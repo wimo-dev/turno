@@ -78,3 +78,17 @@ test("escapes what MDX would read as JSX, outside code", () => {
 test("a description keeps the underscores of a name", () => {
   assert.equal(plainSentence("`browser_act` is _new_: more."), "browser_act is new.");
 });
+
+test("a turno-browser version with only patch entries lists them as fixes", () => {
+  const page = renderPage({
+    product: "browser",
+    title: "turno-browser",
+    package: "turno-browser",
+    dir: "browser",
+    version: "0.12.1",
+    date: "2026-12-01",
+    section: "### Patch Changes\n\n- eeeeeee: A fix.",
+  });
+  assert.match(page, /## Fixes\n\n- A fix\.\n/);
+  assert.doesNotMatch(page, /## Changes/);
+});
