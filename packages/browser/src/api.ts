@@ -11,7 +11,7 @@ import { exportSession, importSession, readSessionExport } from "./session-expor
 import { flowsDir, listFlows, readFlow, removeFlow } from "./flows.js";
 import { listRecordings, openTraceViewer, recordingsDir, traceViewerCommand } from "./recordings.js";
 import { replayFlow } from "./replay.js";
-import { liveLink, livePause, liveResume, liveStatus } from "./live-client.js";
+import { liveLink, livePause, liveResume, liveStatus, liveTeach } from "./live-client.js";
 import { parseTotpSecret } from "./totp.js";
 import { vaultAdd, vaultClear, vaultList, vaultRemove, vaultSetSubmit } from "./vault.js";
 import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "./settings.js";
@@ -31,7 +31,7 @@ import { browserCli } from "./cli/commands.js";
  *
  * `test/api.test.ts` lists the members, so a change here cannot ship without the version.
  */
-export const API_VERSION = Object.freeze({ major: 1, minor: 14 } as const);
+export const API_VERSION = Object.freeze({ major: 1, minor: 15 } as const);
 
 /** What `API_VERSION` looks like to a reader that does not know this package's version. */
 export interface ApiVersion {
@@ -57,7 +57,8 @@ export interface ApiVersion {
  * as `turno browser <cmd>` and `turno identity ... browser:<id>` with a host of its own,
  * and (1.13) `readLoginRecord`, the last sign-in by hand, `profileHasCookies`, and the sites `loginIdentity` returns,
  * and (1.14) the `browser` key of identity.json: `detectBrowsers`, `browserLabel`, `profileLastVersion`,
- * `browserSwitchProblem` and `installBrowser`.
+ * `browserSwitchProblem` and `installBrowser`,
+ * and (1.15) `liveTeach`, teach mode over the live control socket.
  */
 const functions = {
   ENGINES,
@@ -104,6 +105,7 @@ const functions = {
   livePause,
   liveResume,
   liveLink,
+  liveTeach,
   startBackground,
   backgroundStatus,
   stopBackground,
