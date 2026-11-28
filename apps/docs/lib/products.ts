@@ -14,6 +14,18 @@ export function productOf(path: string): SidebarProduct {
   return "turno";
 }
 
+/**
+ * Where each tool of the switch leads from a page, without the language prefix: the same kind of
+ * page for the other tool. From the docs it is the other tool's docs and from the releases its
+ * releases; only the landing pages lead to each other. A reader in the docs who picks
+ * turno-browser wants its docs, not its landing page.
+ */
+export function switchTargets(path: string): { turno: string; browser: string } {
+  if (under(path, "/docs")) return { turno: "/docs", browser: "/docs/browser" };
+  if (under(path, "/releases")) return { turno: "/releases/cli", browser: "/releases/browser" };
+  return { turno: "/", browser: "/browser" };
+}
+
 /** A pathname without its language prefix ("" for English, "/es" for Spanish). */
 export function withoutPrefix(pathname: string, prefix: string): string {
   return prefix && under(pathname, prefix) ? pathname.slice(prefix.length) || "/" : pathname;
