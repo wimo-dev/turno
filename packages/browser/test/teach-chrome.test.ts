@@ -60,11 +60,11 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
   });
 
   /** A teach session on a fresh context, with the person's steps done by `act`. */
-  async function teach(name: string, act: (page: import("patchright-core").Page) => Promise<void>) {
+  async function teach(name: string, act: (page: import("patchright-core").Page) => Promise<void>, start = url) {
     const context = await browser.newContext();
     const page = await context.newPage();
     const session = new TeachSession(context, { id: "teach", env: sb.env }, new Redactor(), name, () => {});
-    await session.start(url, page);
+    await session.start(start, page);
     await act(page);
     // The last report crosses the protocol after the input: wait for it.
     await expect.poll(() => session.count, { timeout: 5_000 }).toBeGreaterThan(1);
@@ -114,6 +114,18 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
       await transport.close();
     }
   }, 120_000);
+
+  it("keeps the start address without its query and fragment", async () => {
+    const { flow, file } = await teach(
+      "magic-link",
+      async (page) => {
+        await page.getByLabel("Gift wrap").click();
+      },
+      `${url}?code=Sso-c0de#token=Fr4g`,
+    );
+    expect(flow.steps[0]).toMatchObject({ tool: "browser_navigate", args: { url } });
+    expect(readFileSync(file, "utf8")).not.toMatch(/Sso-c0de|Fr4g/);
+  }, 60_000);
 
   it("never writes a password the person typed: not in the flow, not in what the panel shows", async () => {
     const { file, views } = await teach("sign-in", async (page) => {

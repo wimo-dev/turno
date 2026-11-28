@@ -277,7 +277,9 @@ export class TeachSession {
     const first = page ?? pages[pages.length - 1] ?? (await this.context.newPage());
     if (url) {
       await first.goto(url, { waitUntil: "domcontentloaded" });
-      this.add({ tool: "browser_navigate", args: { url: first.url() } }, [], { detail: shortUrl(first.url()) });
+      // Without its query and fragment, as every address a flow keeps (they can carry tokens).
+      const at = plainUrl(first.url()) ?? new URL(url).origin;
+      this.add({ tool: "browser_navigate", args: { url: at } }, [], { detail: shortUrl(at) });
     }
     this.lastPage = first;
     await first.bringToFront().catch(() => {});
@@ -437,8 +439,10 @@ export class TeachSession {
     const history = await cdp.send("Page.getNavigationHistory").catch(() => undefined);
     const entry = history?.entries[history.currentIndex];
     if (!entry || !TYPED.has(entry.transitionType) || !/^https?:/.test(url)) return;
+    const at = plainUrl(entry.url || url);
+    if (!at) return;
     this.toTab(page);
-    this.add({ tool: "browser_navigate", args: { url: entry.url || url } }, [], { detail: shortUrl(url) });
+    this.add({ tool: "browser_navigate", args: { url: at } }, [], { detail: shortUrl(at) });
   }
 
   /** A move to another tab before an input there: a step that selects it. */
