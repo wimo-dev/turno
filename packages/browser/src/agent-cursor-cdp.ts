@@ -25,6 +25,14 @@ import type { HumanCue } from "./live-effects.js";
  * a drag, violet while the agent types, red for a moment when the call fails, and amber while the
  * browser waits for the person (a pause, or a person step: the step's target, else an outline
  * around the page). Chrome draws one highlight at a time, so each replaces the last.
+ *
+ * The boxes here are CSS pixels (Playwright's `boundingBox`, the viewport the page reports), and
+ * `Overlay.highlightRect` does not take them as such. Measured on Chrome 158 on macOS: it draws
+ * the rectangle it gets times the screen's scale factor, in device-independent pixels, and leaves
+ * the page zoom out. Sent as is, a box on a Retina screen lands at twice its place and size, and
+ * on a zoomed page it misses by the zoom too. So each box goes into device-independent pixels
+ * (times the zoom) and is divided by the scale factor, both from `Page.getLayoutMetrics` when the
+ * box is drawn: the window can move to another screen and the zoom can change.
  */
 
 /** The tones of the highlight, from the live view's light theme. */
@@ -35,6 +43,43 @@ const TONES = {
   human: [200, 106, 18],
 } as const;
 type Tone = keyof typeof TONES;
+
+/** The parts of `Page.getLayoutMetrics` that tell CSS pixels from Chrome's pixels. */
+export interface LayoutMetrics {
+  /** The layout viewport in device pixels. */
+  layoutViewport?: { clientWidth: number; clientHeight: number };
+  /** The same viewport in CSS pixels. */
+  cssLayoutViewport?: { clientWidth: number; clientHeight: number };
+  /** The page zoom (`zoom`, CSS to device-independent pixels). */
+  cssVisualViewport?: { zoom?: number };
+}
+
+/**
+ * What a CSS pixel is worth in `Overlay.highlightRect`: the page zoom over the screen's scale
+ * factor. The layout viewport measured in device and in CSS pixels gives the scale factor times
+ * the zoom. 1 when the metrics lack a size.
+ */
+export function highlightScale(m: LayoutMetrics | undefined): number {
+  const device = m?.layoutViewport;
+  const css = m?.cssLayoutViewport;
+  if (!device || !css) return 1;
+  const perCss = css.clientWidth > 0 ? device.clientWidth / css.clientWidth : device.clientHeight / css.clientHeight;
+  if (!Number.isFinite(perCss) || perCss <= 0) return 1;
+  const z = m?.cssVisualViewport?.zoom;
+  const zoom = typeof z === "number" && Number.isFinite(z) && z > 0 ? z : 1;
+  // perCss is the scale factor times the zoom: zoom / scale factor = zoom * zoom / perCss.
+  return (zoom * zoom) / perCss;
+}
+
+/** A box in CSS pixels as `Overlay.highlightRect` takes it (whole numbers, at least 1 wide). */
+export function highlightRect(box: OverlayBox, scale: number): { x: number; y: number; width: number; height: number } {
+  return {
+    x: Math.round(box.x * scale),
+    y: Math.round(box.y * scale),
+    width: Math.max(1, Math.round(box.width * scale)),
+    height: Math.max(1, Math.round(box.height * scale)),
+  };
+}
 
 /** How long a failed call's box stays red. */
 const FAILED_MS = 700;
@@ -89,12 +134,12 @@ export class BrowserDrawnCursor extends AgentCursor {
       return;
     }
     const [r, g, b] = TONES[tone];
+    const metrics = (await d.cdp.send("Page.getLayoutMetrics").catch(() => undefined)) as LayoutMetrics | undefined;
+    // Another box (or none) may have replaced this one while the metrics were read.
+    if (d.box !== box || d.tone !== tone) return;
     await d.cdp
       .send("Overlay.highlightRect", {
-        x: Math.round(box.x),
-        y: Math.round(box.y),
-        width: Math.max(1, Math.round(box.width)),
-        height: Math.max(1, Math.round(box.height)),
+        ...highlightRect(box, highlightScale(metrics)),
         color: { r, g, b, a: outline ? 0 : 0.12 },
         outlineColor: { r, g, b, a: 0.9 },
       })
