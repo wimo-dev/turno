@@ -123,8 +123,10 @@ export class BrowserDrawnCursor extends AgentCursor {
 
   /** A failed call: its box turns red a moment, unless another box replaced it meanwhile. */
   private flashFailed(d: Drawn): void {
+    // The amber of a step that waits for the person stays: a call that fails meanwhile is not theirs.
+    if (d.outline || d.tone === "human") return;
     const box = d.box;
-    if (!box || d.outline) {
+    if (!box) {
       void this.show(d, null);
       return;
     }
