@@ -66,6 +66,10 @@ The panel lists the steps as they come, showing only how many characters you typ
 
 A layer of pixels over the agent's tab, drawn by the view's own WebGL2 shader, gives every kind of action its own look and color, so you can tell what the agent does without reading the timeline. A box converges on the element the agent clicks or types into and a ripple marks where a click lands, a band scans the page while the agent reads it, the picture dissolves as it opens a page, and a trail follows a scroll or a drag.
 
+<div className="d-hl-wide">
+  <img src="/browser-live-view-panel.png" width="1512" height="754" alt="The live view in the Balanced mode while the agent types into a checkout form: violet pixels around the field it types into, and on the right the Now card (typed 13 characters) above the timeline of its steps" />
+</div>
+
 Typing is violet, reading cyan and a failure red, with its code when it has one. A click the last-click rule leaves to you is amber and says "Handed to you", not a failure. A step that waits for you is amber too, and the "Now" card says what to do and has the "I am done" button. The end of a run is green. The effects never say what the agent typed, only how many characters.
 
 The Effects control in the header has three modes, kept in that browser:
