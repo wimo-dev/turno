@@ -21,6 +21,8 @@ export async function replaceStartupTab(context: BrowserContext): Promise<void> 
     await context.newPage();
     await startup.close();
   } catch {
-    /* the bar stays: Chrome still runs as launched */
+    // The bar stays: Chrome runs as launched, with its first tab only. A tab Chrome opened before
+    // newPage failed may lack what newPage sets up (the coherent user agent), so it goes.
+    for (const page of context.pages()) if (page !== startup) await page.close().catch(() => {});
   }
 }
