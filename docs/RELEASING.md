@@ -57,8 +57,8 @@ to `main`, in four jobs:
    so no project or dependency code runs where the publish token lives.
 4. **tag**: creates the `name@version` git tags and GitHub releases, with the SBOM attached.
    Each release's notes are its package's `CHANGELOG.md` section for that version, under a
-   link to the release page of turno's version on the site (or to the list of releases when
-   that version has no page).
+   link to that package's release page on the site (or to the list of releases when the
+   package has no page for that version, as turno-core and turno-fonts never do).
 
 ### The release pages
 
@@ -82,19 +82,33 @@ with: ["turno-cli@0.6.2"]   # optional: other packages published in the same rel
 
 The page shows the date, the package with its GitHub release and changelog, the packages in
 `with` (linking their own page when they have one) and the older and newer versions by itself.
-Write it from the pending changesets while the "version packages" pull request is open, and copy
-the shape of the newest page of that product, in this order:
+
+`pnpm version-packages` drafts the page of each product whose version it moves
+(`scripts/release-pages.mjs`), so the "version packages" pull request carries it. The draft has
+the frontmatter, with `date` set to the day the draft was made in Monterrey and `with` listing
+every other package the release moves; a first paragraph; `## Upgrade` when the turno-cli page
+goes with a turno-browser version or an entry says "Behavior change" or names a migration; and
+the CHANGELOG entries as `## Changes` (minor and major) and `## Fixes` (patch next to a minor),
+without "Updated dependencies" and with links to the site turned into site paths. A version with
+only patch entries lists them under `## Changes`. A changeset that names both packages lands in
+both CHANGELOGs; the draft lists it on the turno-browser page only, and the turno-cli page links
+there. An existing page is never overwritten, and the changesets action redrafts the pages each
+time it rebuilds the pull request, so edit them after the last changeset of the release is in.
+
+Then polish the draft in that pull request, copying the shape of the newest page of that
+product:
 
 1. A paragraph with the headline features in bold, each linked to the docs page that explains it.
    When the version only follows the other product, say so in one sentence and link its page.
 2. `## Upgrade` with `<Upgrade>`; its children are what to run after upgrading, when there is
-   something (`<Upgrade />` when there is not).
+   something. Leave the section out when there is nothing.
 3. `## Highlights`: one `<Highlight area="Gateway" title="..." href="/docs/..." more="...">` per
    headline feature, with two or three lines and a short code block (comments under about 30
    characters, so it fits beside the text). `area` is CLI, Gateway, Browser, Accounts or Docs.
-4. One `##` per area (CLI, Gateway, Accounts, Security, Browser), then `## Fixes`,
-   `## Changed behavior` for anything that can break a script, and `## Links`. These are plain
-   Markdown lists, one item per change: `- **The thing**: what changed.`
+4. The changes as short items, `- **The thing**: what changed.`, then `## Fixes`,
+   `## Changed behavior` for anything that can break a script, and `## Links`. Move a sentence
+   about turno-cli out of a shared entry onto the turno-cli page, and fix `date` when the
+   release goes out on another day.
 
 Browser highlights and changes go on the turno-browser page, the rest on the turno-cli page.
 Merge the pages just before merging the version pull request, so the site and the GitHub

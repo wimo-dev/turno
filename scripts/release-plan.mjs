@@ -42,9 +42,18 @@ export function publishOrder(manifests) {
 
 const SITE = "https://turno.wimo.dev";
 
-/** The slug of a release page on the site: 0.3.0 -> v0-3-0. */
+/** The product of each package that has release pages on the site (content/releases/<product>). */
+export const PAGE_PRODUCTS = { "turno-cli": "cli", "turno-browser": "browser" };
+
+/** The slug of a release page on the site: 0.3.0 -> 0-3-0. */
 export function releaseSlug(version) {
-  return `v${version.replace(/\+.*$/, "").replace(/[.]/g, "-")}`;
+  return version.replace(/\+.*$/, "").replace(/[.]/g, "-");
+}
+
+/** The site path of a package version's release page, or undefined when the package has none. */
+export function releasePagePath(name, version) {
+  const product = PAGE_PRODUCTS[name];
+  return product ? `/releases/${product}/${releaseSlug(version)}` : undefined;
 }
 
 /**
@@ -64,14 +73,13 @@ export function changelogSection(changelog, version) {
 }
 
 /**
- * The GitHub release notes of a package: a link to the release page of turno's version on the
- * site (or to the list of releases when that version has no page), then the package's own
- * CHANGELOG section.
+ * The GitHub release notes of a package: a link to its release page on the site (or to the list
+ * of releases when it has none), then the package's own CHANGELOG section.
  */
-export function releaseNotes({ changelog, version, turnoVersion, hasPage }) {
-  const page = hasPage
-    ? `What's new in turno ${turnoVersion}: ${SITE}/docs/releases/${releaseSlug(turnoVersion)}`
-    : `Every release of turno: ${SITE}/docs/releases`;
+export function releaseNotes({ changelog, name, version, hasPage }) {
+  const path = releasePagePath(name, version);
+  const page =
+    hasPage && path ? `What's new in ${name} ${version}: ${SITE}${path}` : `Every release of turno: ${SITE}/releases`;
   const section = changelogSection(changelog, version) || "See CHANGELOG.md.";
   return `${page}\n\n${section}\n\nA CycloneDX SBOM is attached.\n`;
 }
@@ -93,8 +101,10 @@ function main() {
     }
   }
 
-  const turnoVersion = JSON.parse(readFileSync(join(root, "packages/turno/package.json"), "utf8")).version;
-  const hasPage = existsSync(join(root, "apps/docs/content/docs/releases", `${releaseSlug(turnoVersion)}.mdx`));
+  const pageFile = (name, version) => {
+    const product = PAGE_PRODUCTS[name];
+    return product && join(root, "apps/docs/content/releases", product, `${releaseSlug(version)}.mdx`);
+  };
   const plan = [];
   const folders = readdirSync(join(root, "packages")).map((dir) => ({
     dir,
@@ -129,7 +139,12 @@ function main() {
     const changelog = existsSync(changelogPath) ? readFileSync(changelogPath, "utf8") : "";
     writeFileSync(
       join(out, `${pkg.name}-${pkg.version}.notes.md`),
-      releaseNotes({ changelog, version: pkg.version, turnoVersion, hasPage }),
+      releaseNotes({
+        changelog,
+        name: pkg.name,
+        version: pkg.version,
+        hasPage: Boolean(pageFile(pkg.name, pkg.version) && existsSync(pageFile(pkg.name, pkg.version))),
+      }),
     );
     const pre = /-([a-z]+)/.exec(pkg.version);
     plan.push({ name: pkg.name, version: pkg.version, tag: pre ? pre[1] : "latest", tarball });

@@ -1,0 +1,223 @@
+#!/usr/bin/env node
+// Drafts the site's release page of each product whose version this checkout changed, from the
+// product's CHANGELOG section. Runs in `pnpm version-packages`, right after `changeset version`,
+// so the "Version packages" pull request carries the drafts; polish them in that pull request
+// (the description, the intro, Highlights) before it merges.
+//   node scripts/release-pages.mjs
+// A product's version "changed" when its package.json differs from the one at HEAD. An existing
+// page is never overwritten. The pages and their frontmatter are described in docs/RELEASING.md
+// and checked by apps/docs/lib/release-frontmatter.ts when the site builds.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { changelogSection, releaseSlug } from "./release-plan.mjs";
+
+/** The products with release pages: their folder under content/releases, package and title. */
+export const PRODUCTS = [
+  { product: "cli", package: "turno-cli", dir: "turno", title: "turno" },
+  { product: "browser", package: "turno-browser", dir: "browser", title: "turno-browser" },
+];
+
+const SITE = "https://turno.wimo.dev";
+
+/**
+ * The entries of a CHANGELOG section by kind, each as { hash, text }: the commit of its
+ * changeset and its text with continuation lines. "Updated dependencies" entries are left out.
+ */
+export function parseSection(section) {
+  const out = { major: [], minor: [], patch: [] };
+  let kind;
+  let entry;
+  const flush = () => {
+    if (kind && entry && !/^Updated dependencies/.test(entry.text)) {
+      out[kind].push({ hash: entry.hash, text: entry.text.trimEnd() });
+    }
+    entry = undefined;
+  };
+  for (const line of section.split("\n")) {
+    const heading = /^### (Major|Minor|Patch) Changes/.exec(line);
+    if (heading) {
+      flush();
+      kind = heading[1].toLowerCase();
+      continue;
+    }
+    const start = /^- (?:([0-9a-f]{7,40}): )?(.*)$/.exec(line);
+    if (start) {
+      flush();
+      entry = { hash: start[1], text: start[2] };
+      continue;
+    }
+    if (entry) entry.text += `\n${line}`;
+  }
+  flush();
+  return out;
+}
+
+/**
+ * CHANGELOG text that MDX reads as written: `<` and `{` outside code would open a JSX tag or
+ * an expression, so they are escaped there. Code spans and fenced blocks stay as they are.
+ */
+export function mdxText(text) {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced) return line;
+      return line
+        .split(/(`[^`]*`)/)
+        .map((part, i) => (i % 2 ? part : part.replace(/[<{]/g, (c) => `\\${c}`)))
+        .join("");
+    })
+    .join("\n");
+}
+
+/** Links to the site become site paths, as the release pages write them. */
+export function sitePaths(text) {
+  return text.replaceAll(`${SITE}/`, "/");
+}
+
+/**
+ * An entry as list items. A changeset whose text is itself a list (`- - a`) gives one item per
+ * line of that list, so the page does not show a bullet holding only another bullet.
+ */
+export function bullet(text) {
+  if (!text.startsWith("- ")) return `- ${text}`;
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^ {2}/, ""))
+    .join("\n");
+}
+
+/** The first sentence of an entry as plain text: no code marks, links as their text. */
+export function plainSentence(text) {
+  const first = text.replace(/^- /, "").split("\n")[0];
+  const plain = first
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*]/g, "")
+    .replace(/(^|\s)_+|_+(?=\s|[.,;:]|$)/g, "$1")
+    .trim();
+  const end = plain.search(/[.:;](\s|$)/);
+  const sentence = end === -1 ? plain : plain.slice(0, end);
+  return `${sentence.replace(/[,\s]+$/, "")}.`;
+}
+
+/** Today's date in Monterrey, the day the release pages use. */
+export function releaseDay(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey" }).format(now);
+}
+
+/**
+ * The draft page of one product version. `shared` holds the commits of entries that belong to
+ * the sibling page (`sibling`: { title, product, version }), released together: a changeset that
+ * names both packages lands in both CHANGELOGs, and only the sibling's page lists it.
+ */
+export function renderPage({ product, title, version, date, section, withTags = [], shared = new Set(), sibling }) {
+  const all = parseSection(section);
+  const own = (entries) => entries.filter((e) => !e.hash || !shared.has(e.hash));
+  const major = own(all.major);
+  const minor = own(all.minor);
+  const patch = own(all.patch);
+  const changes = [...major, ...minor];
+  const first = changes[0] ?? patch[0];
+  const siblingLink =
+    sibling &&
+    `[${sibling.title} ${sibling.version}](/releases/${sibling.product}/${sibling.version.replace(/\./g, "-")})`;
+  const description = first
+    ? plainSentence(first.text)
+    : sibling
+      ? `${title} ${version} goes with ${sibling.title} ${sibling.version}.`
+      : `${title} ${version}.`;
+  const upgrade = [...changes, ...patch].filter((e) => /Behavior change|migrat/i.test(e.text));
+  const bullets = (entries) => entries.map((e) => bullet(mdxText(sitePaths(e.text)))).join("\n");
+  const front = [
+    "---",
+    `title: ${title} ${version}`,
+    `description: ${JSON.stringify(description)}`,
+    `product: ${product}`,
+    `version: ${version}`,
+    `date: ${date}`,
+    ...(withTags.length ? [`with: ${JSON.stringify(withTags)}`] : []),
+    "---",
+  ].join("\n");
+  const intro = [first ? description : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
+  const body = [intro.filter(Boolean).join(" ") || description];
+  const together = product === "cli" && withTags.some((t) => t.startsWith("turno-browser@"));
+  if (upgrade.length || together) {
+    const items = [
+      ...(together ? ["**Update `turno-cli` and `turno-browser` together**, as with every release."] : []),
+      ...upgrade.map((e) => mdxText(sitePaths(e.text.split("\n")[0]))),
+    ];
+    body.push(`## Upgrade\n\n<Upgrade>\n\n${items.join("\n\n")}\n\n</Upgrade>`);
+  }
+  // A version with only patch entries lists them as its changes: turno-cli moves by a patch for
+  // a feature too. Next to a minor or major entry, a patch entry is a fix.
+  if (changes.length) body.push(`## Changes\n\n${bullets(changes)}`);
+  if (patch.length) body.push(`## ${changes.length ? "Fixes" : "Changes"}\n\n${bullets(patch)}`);
+  return `${front}\n\n${body.join("\n\n")}\n`;
+}
+
+const isMain = process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main();
+
+function main() {
+  const root = new URL("..", import.meta.url).pathname;
+  const versionAt = (dir, ref) => {
+    const path = `packages/${dir}/package.json`;
+    try {
+      const text = ref
+        ? execFileSync("git", ["show", `${ref}:${path}`], {
+            cwd: root,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "ignore"],
+          })
+        : readFileSync(join(root, path), "utf8");
+      return JSON.parse(text).version;
+    } catch {
+      return undefined;
+    }
+  };
+  // Every public package this checkout moves to a new version, for the `with` of each page.
+  const moved = readdirSync(join(root, "packages"))
+    .filter((dir) => existsSync(join(root, "packages", dir, "package.json")))
+    .map((dir) => ({ dir, pkg: JSON.parse(readFileSync(join(root, "packages", dir, "package.json"), "utf8")) }))
+    .filter(({ dir, pkg }) => !pkg.private && pkg.version !== versionAt(dir, "HEAD"))
+    .map(({ pkg }) => `${pkg.name}@${pkg.version}`);
+  const date = releaseDay();
+  const released = PRODUCTS.filter((p) => versionAt(p.dir) !== versionAt(p.dir, "HEAD"));
+  const sectionOf = (p) =>
+    changelogSection(readFileSync(join(root, "packages", p.dir, "CHANGELOG.md"), "utf8"), versionAt(p.dir));
+  const browser = released.find((p) => p.product === "browser");
+  for (const p of released) {
+    const version = versionAt(p.dir);
+    // The site has pages for x.y.z versions only: a prerelease gets none.
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      console.log(`skip ${p.package}@${version}: a prerelease has no page`);
+      continue;
+    }
+    const file = join(root, "apps/docs/content/releases", p.product, `${releaseSlug(version)}.mdx`);
+    if (existsSync(file)) {
+      console.log(`keep ${p.product}/${releaseSlug(version)}.mdx: it exists`);
+      continue;
+    }
+    const withTags = moved.filter((tag) => !tag.startsWith(`${p.package}@`));
+    // The CLI page leaves a changeset it shares with turno-browser to the browser page.
+    const sibling = p.product === "cli" && browser ? { ...browser, version: versionAt(browser.dir) } : undefined;
+    const shared = new Set(
+      sibling
+        ? Object.values(parseSection(sectionOf(browser)))
+            .flat()
+            .map((e) => e.hash)
+            .filter(Boolean)
+        : [],
+    );
+    const page = renderPage({ ...p, version, date, section: sectionOf(p), withTags, shared, sibling });
+    mkdirSync(join(root, "apps/docs/content/releases", p.product), { recursive: true });
+    writeFileSync(file, page);
+    console.log(`draft ${p.product}/${releaseSlug(version)}.mdx`);
+  }
+}
