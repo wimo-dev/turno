@@ -248,6 +248,26 @@ interface SignIn {
   login: number;
 }
 
+/** A field named only for a code (`code`, `verification-code`), which `secretField` leaves alone. */
+const CODE_NAME = /^(code|otp|one-?time[-_]?(code|password)?|verification[-_]?code|verify[-_]?code)$/i;
+/** A form or page for signing in or confirming one. */
+const SIGN_IN = /log-?in|sign-?in|auth|verif|2fa|mfa|otp|two-?factor/i;
+
+/**
+ * A one-time code typed into a sign-in form that names its field only `code` (no autocomplete):
+ * kept as a parameter with no value, as `secretField` does for the fields it knows.
+ */
+function oneTimeCode(info: ElementInfo, form: string, url: string): boolean {
+  if (!form || !(CODE_NAME.test(info.name) || CODE_NAME.test(info.id))) return false;
+  let path = "";
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    /* none */
+  }
+  return SIGN_IN.test(form) || SIGN_IN.test(path);
+}
+
 /** Transition types of a navigation the person made in the address bar (not a link or a form). */
 const TYPED = new Set(["typed", "address_bar", "auto_bookmark", "generated", "keyword", "keyword_generated"]);
 
@@ -492,7 +512,11 @@ export class TeachSession {
     }
     // Typing.
     const value = r.value ?? "";
-    const sensitive = r.sensitive === true || secretField(r.el.info) || (value !== "" && this.redactor.covers(value));
+    const sensitive =
+      r.sensitive === true ||
+      secretField(r.el.info) ||
+      oneTimeCode(r.el.info, r.el.form, url) ||
+      (value !== "" && this.redactor.covers(value));
     if (sensitive && this.signInAt(page, url, r.el.form)) return;
     const slot: Slot = {
       path: "text",
