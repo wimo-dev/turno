@@ -1106,6 +1106,18 @@ a.d-rel-step:focus-visible {
   border: 1px solid var(--d-line);
   border-radius: 12px;
 }
+/* A wide screenshot runs across the column, between the paragraphs. */
+#nd-page .prose .d-hl-wide {
+  margin: 18px 0 0;
+}
+#nd-page .prose .d-hl-wide img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0;
+  border: 1px solid var(--d-line);
+  border-radius: 12px;
+}
 .d-hl-more {
   display: inline-flex;
   gap: 6px;
