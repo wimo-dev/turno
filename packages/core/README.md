@@ -20,4 +20,4 @@ It is internal to turno. For per-folder accounts and the MCP gateway, install
 identity, [turno-browser](https://www.npmjs.com/package/turno-browser).
 
 [turno.wimo.dev](https://turno.wimo.dev) · [Security](https://turno.wimo.dev/docs/security) ·
-[Releases](https://turno.wimo.dev/docs/releases) · Apache-2.0
+[Releases](https://turno.wimo.dev/releases) · Apache-2.0
