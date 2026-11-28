@@ -152,6 +152,10 @@ sesiones que tú iniciaste a mano.
 - **El último clic es tuyo.** El agente no hace clic en un botón que hace un pedido, paga, envía,
   publica o confirma un borrado: te lo pide a ti, y tu sistema muestra una notificación cada vez
   que el agente te espera.
+- **Ves lo que hace, y puedes enseñarle una tarea.** En un Chrome con ventana, el panel lateral
+  de la propia ventana del agente lista sus pasos, con Pausar y Devolver el control.
+  `turno browser teach <id> --name <flujo>` guarda como flujo una tarea que haces una vez en
+  esa ventana, y el agente la repite.
 - **Sesiones que se pueden mover.** `turno browser export <id> --out <archivo>` escribe las
   cookies y el almacenamiento de una identidad en un archivo cifrado con una frase, con
   vencimiento, y `turno browser import <archivo>` lo lee en otra máquina. La bóveda de
