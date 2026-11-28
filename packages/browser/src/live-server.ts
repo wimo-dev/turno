@@ -229,7 +229,11 @@ export class LiveServer implements BrowserWatch {
   /** `chrome-extension://<id>`: the one origin a panel's request may come from. */
   private panelOrigin: string | undefined;
   /** Teach mode (`teach.ts`): the session the person is showing, and where it stands. */
-  private teaching: { session: TeachSession; phase: "teaching" | "review"; held: boolean } | undefined;
+  private teaching:
+    | { session: TeachSession; phase: "teaching" | "review"; held: boolean; overwrite: boolean }
+    | undefined;
+  /** A teach mode that is starting (the agent's pause first): a second start is refused meanwhile. */
+  private teachStarting = false;
   /** The last flow teach mode saved, until the next one starts. */
   private taught: { name: string; steps: number; file: string } | undefined;
   private cast: { page: Page; cdp: CDPSession; download: (d: { suggestedFilename(): string }) => void } | undefined;
@@ -881,6 +885,7 @@ export class LiveServer implements BrowserWatch {
   /** The person starts showing a flow: the agent waits until it is saved or dropped. */
   private async teachStart(name: string, url: unknown, overwrite: boolean, by: string, t: TeachWords): Promise<void> {
     if (this.teaching) throw new HttpError(409, fill(t.already, { name: this.teaching.session.name }));
+    if (this.teachStarting) throw new HttpError(409, fill(t.already, { name }));
     assertFlowName(name);
     if (name.startsWith(AUTO_PREFIX)) throw new FlowError(fill(t.autoName, { prefix: AUTO_PREFIX }));
     if (!overwrite && existsSync(flowPath(this.o.identity.id, name, this.o.identity.env)))
@@ -898,10 +903,18 @@ export class LiveServer implements BrowserWatch {
     // Teach mode listens over the DevTools protocol, in turno's own Chrome.
     if (!b || b.userBrowser || b.engine !== "chrome") throw new HttpError(409, b ? t.noEngine : t.noBrowser);
     this.taught = undefined;
-    // A pause that runs already (a person step, the person's own) stays theirs to end.
-    const held = await this.pause(by === "the side panel" ? "teach mode" : `${by} teach`, true);
+    // Claimed before the first await: a start from the panel and one from the CLI cannot both pass.
+    this.teachStarting = true;
+    let held: boolean;
+    try {
+      // A pause that runs already (a person step, the person's own) stays theirs to end.
+      held = await this.pause(by === "the side panel" ? "teach mode" : `${by} teach`, true);
+    } finally {
+      this.teachStarting = false;
+    }
     const session = new TeachSession(b.context, this.o.identity, this.o.redactor, name, () => this.pushTeach());
-    this.teaching = { session, phase: "teaching", held };
+    // `overwrite` given at the start holds for the save, which the panel or Enter asks for later.
+    this.teaching = { session, phase: "teaching", held, overwrite };
     try {
       await session.start(start, this.target());
     } catch (error) {
@@ -930,7 +943,10 @@ export class LiveServer implements BrowserWatch {
     const t = this.teaching;
     if (!t) throw new HttpError(409, words.none);
     if (t.phase === "teaching") await this.teachStop(words);
-    const { flow, file } = t.session.save(edits, { overwrite, ...(description ? { description } : {}) });
+    const { flow, file } = t.session.save(edits, {
+      overwrite: overwrite || t.overwrite,
+      ...(description ? { description } : {}),
+    });
     this.taught = { name: flow.name, steps: flow.steps.length, file };
     this.o.log?.(`"${this.o.identity.id}" teach mode saved flow "${flow.name}" (${flow.steps.length} steps)`);
     await this.endTeach();
