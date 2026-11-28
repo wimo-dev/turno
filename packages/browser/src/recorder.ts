@@ -144,7 +144,8 @@ export function elementInfoInPage(el: Element): ElementInfo {
     }
     css = parts.join(" > ");
   }
-  const text = (el.textContent ?? "").trim().replace(/\s+/g, " ");
+  // What an editable element says is what was typed into it: never a locator.
+  const text = (el as HTMLElement).isContentEditable ? "" : (el.textContent ?? "").trim().replace(/\s+/g, " ");
   return {
     tag: el.localName,
     type: (input.type || "").toLowerCase(),
