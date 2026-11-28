@@ -303,7 +303,7 @@ ${stageScript()}
 const FX = createStage({ stage: stageEl, canvas: $("fx"), view, shell, frame: () => geom, reduce, tone, css });
 let mood = ["agent", 0.18, ""];
 function setMood(t, amb, how) { mood = [t, amb, how]; FX.mood(t, amb, how); }
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setMood(mood[0], mood[1], mood[2]));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { FX.retone(); setMood(mood[0], mood[1], mood[2]); });
 
 // The state pill and the "Now" card.
 function pill(text, t, running) {
@@ -703,7 +703,8 @@ events.addEventListener("frame", (e) => {
 });
 // A picture of another size or scroll moves the effects once it shows; others change only what is under them.
 frame.addEventListener("load", () => { if (moved) { moved = false; FX.wake(); } });
-events.onerror = () => { pill(T.disconnected, "muted", false); announce(T.disconnected); };
+// A dropped stream sends no "end" for the call it was in: the stage stops moving, nothing stays lit.
+events.onerror = () => { pill(T.disconnected, "muted", false); announce(T.disconnected); setMood("agent", 0, ""); unfocus(); FX.edge(0); };
 $("pause").onclick = () => post("/pause");
 $("resume").onclick = () => post("/resume");
 $("takeback").onclick = () => post("/resume");
