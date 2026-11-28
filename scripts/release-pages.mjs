@@ -20,6 +20,7 @@ export const PRODUCTS = [
 ];
 
 const SITE = "https://turno.wimo.dev";
+const REPO = "https://github.com/wimo-dev/turno";
 
 /**
  * The entries of a CHANGELOG section by kind, each as { hash, text }: the commit of its
@@ -116,7 +117,18 @@ export function releaseDay(now = new Date()) {
  * the sibling page (`sibling`: { title, product, version }), released together: a changeset that
  * names both packages lands in both CHANGELOGs, and only the sibling's page lists it.
  */
-export function renderPage({ product, title, version, date, section, withTags = [], shared = new Set(), sibling }) {
+export function renderPage({
+  product,
+  title,
+  package: packageName,
+  dir,
+  version,
+  date,
+  section,
+  withTags = [],
+  shared = new Set(),
+  sibling,
+}) {
   const all = parseSection(section);
   const own = (entries) => entries.filter((e) => !e.hash || !shared.has(e.hash));
   const major = own(all.major);
@@ -154,10 +166,12 @@ export function renderPage({ product, title, version, date, section, withTags = 
     ];
     body.push(`## Upgrade\n\n<Upgrade>\n\n${items.join("\n\n")}\n\n</Upgrade>`);
   }
-  // A version with only patch entries lists them as its changes: turno-cli moves by a patch for
-  // a feature too. Next to a minor or major entry, a patch entry is a fix.
+  // turno-cli moves by a patch for a feature too, so its patch entries are its changes. For
+  // turno-browser a patch entry is a fix.
+  const patchHeading = product === "cli" && !changes.length ? "Changes" : "Fixes";
   if (changes.length) body.push(`## Changes\n\n${bullets(changes)}`);
-  if (patch.length) body.push(`## ${changes.length ? "Fixes" : "Changes"}\n\n${bullets(patch)}`);
+  if (patch.length) body.push(`## ${patchHeading}\n\n${bullets(patch)}`);
+  body.push(`## Links\n\n- Full changelog: [${packageName}](${REPO}/blob/main/packages/${dir}/CHANGELOG.md).`);
   return `${front}\n\n${body.join("\n\n")}\n`;
 }
 

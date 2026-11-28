@@ -88,8 +88,9 @@ The page shows the date, the package with its GitHub release and changelog, the 
 the frontmatter, with `date` set to the day the draft was made in Monterrey and `with` listing
 every other package the release moves; a first paragraph; `## Upgrade` when the turno-cli page
 goes with a turno-browser version or an entry says "Behavior change" or names a migration; and
-the CHANGELOG entries as `## Changes` (minor and major) and `## Fixes` (patch next to a minor),
-without "Updated dependencies" and with links to the site turned into site paths. A version with
+the CHANGELOG entries as `## Changes` (minor and major) and `## Fixes` (patch), without "Updated
+dependencies" and with links to the site turned into site paths; and `## Links` with the
+product's changelog. turno-cli moves by a patch for a feature too, so a turno-cli version with
 only patch entries lists them under `## Changes`. A changeset that names both packages lands in
 both CHANGELOGs; the draft lists it on the turno-browser page only, and the turno-cli page links
 there. An existing page is never overwritten, and the changesets action redrafts the pages each

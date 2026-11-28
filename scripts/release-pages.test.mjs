@@ -32,6 +32,8 @@ test("drafts a page: frontmatter, upgrade, changes and fixes", () => {
   const page = renderPage({
     product: "browser",
     title: "turno-browser",
+    package: "turno-browser",
+    dir: "browser",
     version: "0.12.0",
     date: "2026-12-01",
     section: BROWSER,
@@ -42,13 +44,18 @@ test("drafts a page: frontmatter, upgrade, changes and fixes", () => {
   assert.match(page, /<Upgrade>\n\nBehavior change: the old flag is gone\./);
   assert.match(page, /## Changes\n\n- Shared feature\. It is on by default\.\n- Behavior change/);
   // A changeset written as a list gives one item per line, not a bullet holding a bullet.
-  assert.match(page, /## Fixes\n\n- A fix that is a list\.\n- A second fix\.\n$/);
+  assert.match(
+    page,
+    /## Fixes\n\n- A fix that is a list\.\n- A second fix\.\n\n## Links\n\n- Full changelog: \[turno-browser\]\(https:\/\/github\.com\/wimo-dev\/turno\/blob\/main\/packages\/browser\/CHANGELOG\.md\)\.\n$/,
+  );
 });
 
 test("the CLI page leaves shared changesets to the browser page and links it", () => {
   const page = renderPage({
     product: "cli",
     title: "turno",
+    package: "turno-cli",
+    dir: "turno",
     version: "0.6.3",
     date: "2026-12-01",
     section: CLI,
@@ -60,7 +67,7 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
   assert.match(page, /It goes with \[turno-browser 0\.12\.0\]\(\/releases\/browser\/0-12-0\)\./);
   assert.match(page, /\*\*Update `turno-cli` and `turno-browser` together\*\*/);
   // Only patch entries: they are the version's changes, with site links as paths.
-  assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n$/);
+  assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n\n## Links/);
 });
 
 test("escapes what MDX would read as JSX, outside code", () => {
@@ -70,4 +77,18 @@ test("escapes what MDX would read as JSX, outside code", () => {
 
 test("a description keeps the underscores of a name", () => {
   assert.equal(plainSentence("`browser_act` is _new_: more."), "browser_act is new.");
+});
+
+test("a turno-browser version with only patch entries lists them as fixes", () => {
+  const page = renderPage({
+    product: "browser",
+    title: "turno-browser",
+    package: "turno-browser",
+    dir: "browser",
+    version: "0.12.1",
+    date: "2026-12-01",
+    section: "### Patch Changes\n\n- eeeeeee: A fix.",
+  });
+  assert.match(page, /## Fixes\n\n- A fix\.\n/);
+  assert.doesNotMatch(page, /## Changes/);
 });
