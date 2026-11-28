@@ -57,7 +57,8 @@ export interface ApiVersion {
  * as `turno browser <cmd>` and `turno identity ... browser:<id>` with a host of its own,
  * and (1.13) `readLoginRecord`, the last sign-in by hand, `profileHasCookies`, and the sites `loginIdentity` returns,
  * and (1.14) the `browser` key of identity.json: `detectBrowsers`, `browserLabel`, `profileLastVersion`,
- * `browserSwitchProblem` and `installBrowser`.
+ * `browserSwitchProblem` and `installBrowser`,
+ * and (1.15) `liveTeach`, teach mode over the live control socket.
  */
 const functions = {
   ENGINES,
