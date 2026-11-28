@@ -11,6 +11,7 @@ import { CHROME_PROXY_ARGS, resolveProxy } from "./network.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
+import { replaceStartupTab } from "./startup-tab.js";
 import {
   type HealthCheck,
   SYSTEM_MEDIA,
@@ -159,6 +160,8 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       // identity's time zone and locale (`launchSettings`).
       env: { ...chromeEnv(env), ...applied.env },
     });
+    // Before the tabs are watched: closing the first one must not read as the person leaving.
+    await replaceStartupTab(ctx);
     const sites = new Set<string>();
     // The last page that showed a sign-out link: the health check turno uses when the person
     // set none (`health-detect.ts`). Not with health: false, or a check of the person's own.

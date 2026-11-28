@@ -12,6 +12,7 @@ import { type ResolvedProxy, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
 import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
+import { replaceStartupTab } from "./startup-tab.js";
 import {
   type IdentitySettings,
   keychainArgs,
@@ -342,6 +343,8 @@ const chromeEngine: Engine = {
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
       }
+      // Without the bar Chrome puts on its first tab for the launch switches (`startup-tab.ts`).
+      await replaceStartupTab(context);
       try {
         await browser.bind(title, { workspaceDir: clientInfo.cwd });
       } catch (err) {
