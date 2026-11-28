@@ -54,6 +54,28 @@ export function parseSection(section) {
   return out;
 }
 
+/**
+ * CHANGELOG text that MDX reads as written: `<` and `{` outside code would open a JSX tag or
+ * an expression, so they are escaped there. Code spans and fenced blocks stay as they are.
+ */
+export function mdxText(text) {
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      if (/^\s*```/.test(line)) {
+        fenced = !fenced;
+        return line;
+      }
+      if (fenced) return line;
+      return line
+        .split(/(`[^`]*`)/)
+        .map((part, i) => (i % 2 ? part : part.replace(/[<{]/g, (c) => `\\${c}`)))
+        .join("");
+    })
+    .join("\n");
+}
+
 /** Links to the site become site paths, as the release pages write them. */
 export function sitePaths(text) {
   return text.replaceAll(`${SITE}/`, "/");
@@ -76,7 +98,8 @@ export function plainSentence(text) {
   const first = text.replace(/^- /, "").split("\n")[0];
   const plain = first
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/[`*_]/g, "")
+    .replace(/[`*]/g, "")
+    .replace(/(^|\s)_+|_+(?=\s|[.,;:]|$)/g, "$1")
     .trim();
   const end = plain.search(/[.:;](\s|$)/);
   const sentence = end === -1 ? plain : plain.slice(0, end);
@@ -110,7 +133,7 @@ export function renderPage({ product, title, version, date, section, withTags = 
       ? `${title} ${version} goes with ${sibling.title} ${sibling.version}.`
       : `${title} ${version}.`;
   const upgrade = [...changes, ...patch].filter((e) => /Behavior change|migrat/i.test(e.text));
-  const bullets = (entries) => entries.map((e) => bullet(sitePaths(e.text))).join("\n");
+  const bullets = (entries) => entries.map((e) => bullet(mdxText(sitePaths(e.text)))).join("\n");
   const front = [
     "---",
     `title: ${title} ${version}`,
@@ -127,7 +150,7 @@ export function renderPage({ product, title, version, date, section, withTags = 
   if (upgrade.length || together) {
     const items = [
       ...(together ? ["**Update `turno-cli` and `turno-browser` together**, as with every release."] : []),
-      ...upgrade.map((e) => sitePaths(e.text.split("\n")[0])),
+      ...upgrade.map((e) => mdxText(sitePaths(e.text.split("\n")[0]))),
     ];
     body.push(`## Upgrade\n\n<Upgrade>\n\n${items.join("\n\n")}\n\n</Upgrade>`);
   }
@@ -171,6 +194,11 @@ function main() {
   const browser = released.find((p) => p.product === "browser");
   for (const p of released) {
     const version = versionAt(p.dir);
+    // The site has pages for x.y.z versions only: a prerelease gets none.
+    if (!/^\d+\.\d+\.\d+$/.test(version)) {
+      console.log(`skip ${p.package}@${version}: a prerelease has no page`);
+      continue;
+    }
     const file = join(root, "apps/docs/content/releases", p.product, `${releaseSlug(version)}.mdx`);
     if (existsSync(file)) {
       console.log(`keep ${p.product}/${releaseSlug(version)}.mdx: it exists`);

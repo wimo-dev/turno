@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSection, renderPage } from "./release-pages.mjs";
+import { mdxText, parseSection, plainSentence, renderPage } from "./release-pages.mjs";
 
 const BROWSER = `### Minor Changes
 
@@ -61,4 +61,13 @@ test("the CLI page leaves shared changesets to the browser page and links it", (
   assert.match(page, /\*\*Update `turno-cli` and `turno-browser` together\*\*/);
   // Only patch entries: they are the version's changes, with site links as paths.
   assert.match(page, /## Changes\n\n- `turno help` lists \[the docs\]\(\/docs\/cli\)\.\n$/);
+});
+
+test("escapes what MDX would read as JSX, outside code", () => {
+  assert.equal(mdxText("set <id> to {x}, `set <id> {x}`"), "set \\<id> to \\{x}, `set <id> {x}`");
+  assert.equal(mdxText("```sh\nturno <id>\n```"), "```sh\nturno <id>\n```");
+});
+
+test("a description keeps the underscores of a name", () => {
+  assert.equal(plainSentence("`browser_act` is _new_: more."), "browser_act is new.");
 });
