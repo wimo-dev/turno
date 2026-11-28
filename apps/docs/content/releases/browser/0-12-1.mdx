@@ -6,12 +6,13 @@ version: 0.12.1
 date: 2026-11-28
 ---
 
-Chrome's highlight of the agent's target lands on the element again on a Retina screen and on a zoomed page, in the agent's window and in the live view.
+One fix, with no other package changed: the box Chrome draws on the element the agent acts on is back on the element on a Retina screen and on a zoomed page.
 
 ## Fixes
 
-- Chrome's highlight of the agent's target lands on the element again on a Retina screen and on a zoomed page, in the agent's window and in the live view. It was drawn at twice its place and size (or off the page) because Chrome scales the rectangle it is given by the screen's scale factor; the box is now converted with the page's layout metrics each time it is drawn.
+- **The highlight lands on its element**: Chrome's highlight of the agent's target, the default [agent cursor](/docs/browser/agent-cursor#drawn-by-chrome-the-default), was drawn at twice its place and size on a Retina screen, or off the page, and in the wrong place on a zoomed page. It showed in the agent's window and in the live view. Chrome scales the rectangle it is given by the screen's scale factor, so the box is now converted with the page's layout metrics each time it is drawn. A page zoomed with a pinch is not covered.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/main/packages/browser/CHANGELOG.md).
+- [The agent cursor](/docs/browser/agent-cursor) and [the live view](/docs/browser/live-view).
