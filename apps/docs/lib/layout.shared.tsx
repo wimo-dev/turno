@@ -47,7 +47,7 @@ export function baseOptions(lang: string): BaseLayoutProps {
     nav: {
       title: NavTitle,
       url: localePath(lang, "/"),
-      children: <ProductSwitch lang={lang} home={localePath(lang, "/")} browser={localePath(lang, "/browser")} />,
+      children: <ProductSwitch lang={lang} home={localePath(lang, "/")} />,
     },
     githubUrl: REPO,
     links: [
