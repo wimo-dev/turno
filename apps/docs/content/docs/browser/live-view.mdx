@@ -80,9 +80,9 @@ latest call) as the default, and Pause and Hand back buttons. Your clicks, keys 
 picture go to that tab. In a headed Chrome you can also use the window itself: `turno-browser
 pause` brings the agent's tab to the front.
 
-![The live view while the agent types into a checkout form: the field it types into, the agent's cursor, and its steps on the right](/browser-live-view-panel.png)
+![The live view with Balanced effects while the agent types into a checkout form: the field it types into, the agent's cursor, and its steps on the right](/browser-live-view-panel.png)
 
-![A recording of a run in the dark theme: the agent opens the checkout, reads it, fills the form, scrolls, and hands the Pay button to the person](/browser-live-view.gif)
+![A recording of a run in the dark theme on a demo shop: the agent opens the shop, adds an item to the cart, fills the checkout form, scrolls, and hands the Finish button to the person](/browser-live-view.gif)
 
 ## What each action looks like
 
@@ -107,7 +107,7 @@ tell at a glance what the agent does without reading the timeline:
 | gives you the controls (you took over, or pressed Pause) | a softer amber band and a chip with Hand back | amber |
 | ends a run (no call for 20 seconds) | a green ripple and how many steps it took | green |
 
-![The live view while the agent waits for the person: an amber band, a box on the Pay button, and the "Now" card that says the last click is yours, with the "I am done" button](/browser-live-view-panel-dark.png)
+![The live view while the agent waits for the person: an amber band, a box on the Finish button, and the "Now" card that says it is your turn, with the "I am done" button](/browser-live-view-panel-dark.png)
 
 What it is made of: the view's own WebGL2 shader (no library), drawn only while something moves and
 only while the view is visible, at most 30 frames a second, 5 while only the field around the
