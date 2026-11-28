@@ -100,6 +100,9 @@ function targetSession(cdp: CDPSession, sessionId: string): { send: Send; detach
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** How long opening the panel may take before the launch goes on without it. */
+const OPEN_TIMEOUT_MS = 15_000;
+
 export interface SidePanelOptions {
   /** A fresh offer for a panel that opens; undefined when the live server is not up. */
   offer(origin: string): Promise<PanelOffer | undefined>;
@@ -122,15 +125,39 @@ export class SidePanel {
   /**
    * Loads the extension into the Chrome of `context` and opens the panel in its windows.
    * Undefined when Chrome refuses (an engine or a Chrome without the protocol's extension
-   * domain, or no `--enable-unsafe-extension-debugging`): the browser runs on without it.
+   * domain, or no `--enable-unsafe-extension-debugging`) or does not answer within 15 s:
+   * the browser runs on without it.
    */
   static async open(context: BrowserContext, options: SidePanelOptions): Promise<SidePanel | undefined> {
+    const held: { cdp?: CDPSession; late: boolean } = { late: false };
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), OPEN_TIMEOUT_MS);
+    });
+    const opening = SidePanel.opening(context, options, held);
+    const first = await Promise.race([opening, late]);
+    clearTimeout(timer);
+    if (first !== "late") return first;
+    // Chrome stopped answering (a lost opener tab): the launch goes on without the panel.
+    held.late = true;
+    options.log?.(`the side panel did not open within ${OPEN_TIMEOUT_MS / 1000} s; the browser runs without it`);
+    await held.cdp?.detach().catch(() => {});
+    void opening.then((panel) => panel?.close());
+    return undefined;
+  }
+
+  private static async opening(
+    context: BrowserContext,
+    options: SidePanelOptions,
+    held: { cdp?: CDPSession; late: boolean },
+  ): Promise<SidePanel | undefined> {
     let cdp: CDPSession | undefined;
     try {
       const browser = context.browser();
       if (!browser) return undefined;
       const dir = installSidePanelExtension(options.env);
       cdp = await browser.newBrowserCDPSession();
+      held.cdp = cdp;
       const send = cdp.send.bind(cdp) as unknown as Send;
       const { id } = (await send("Extensions.loadUnpacked", { path: dir })) as { id: string };
       const panel = new SidePanel(context, cdp, `chrome-extension://${id}`, options);
@@ -151,7 +178,7 @@ export class SidePanel {
       await panel.openInWindows();
       return panel;
     } catch (error) {
-      options.log?.(`the side panel did not open: ${(error as Error).message.split("\n")[0]}`);
+      if (!held.late) options.log?.(`the side panel did not open: ${(error as Error).message.split("\n")[0]}`);
       await cdp?.detach().catch(() => {});
       return undefined;
     }
