@@ -21,7 +21,7 @@ turno-browser set school --side-panel false
 
 identity.json keeps it as `"sidePanel": false`, in format 14.
 
-**The live view draws each action with pixels**, in the Balanced mode. The Effects control in the view's header has Full and Calm too, and the choice is kept in that browser. A laptop on battery starts in Calm, and with reduced motion or without WebGL2 the view is Calm.
+**The live view draws each action with pixels**, in the Balanced mode. The Effects control in the view's header has Full and Calm too, and the choice is kept in that browser. A laptop on battery starts in Calm until you pick a mode, and with reduced motion or without WebGL2 the view is Calm.
 
 **Update `turno-cli` and `turno-browser` together**: turno-browser's API goes to 1.15, and turno 0.6.3 needs it.
 
@@ -35,7 +35,7 @@ The agent's own Chrome window shows what it does in Chrome's side panel, next to
 
 Pause and Hand back are there, and when the agent waits for you (a person step, the last click, a passkey, a captcha) an amber card says what to do, with "I am done". "Live view" opens the full view in an app window, and "Teach a flow" starts teach mode.
 
-The panel is a small extension that ships inside turno-browser and that Chrome loads at each start over the DevTools protocol. Its only permission is `sidePanel`: it has no content scripts, no host permissions and no web accessible resources, so it reads and changes no page. It reads the live view's server on 127.0.0.1, with a code that works once and a token of its own. Like the live view, it shows no typed text and no vault value.
+The panel is a small extension that ships inside turno-browser and that Chrome loads at each start over the DevTools protocol. Its only permission is `sidePanel`: it has no content scripts, no host permissions and no web accessible resources, so it reads and changes no page. It reads the live view's server on 127.0.0.1, with a code that works once and a token of its own. Like the live view's timeline, it shows no typed text, and it gets no picture of the page.
 
 <figure className="d-hl-shot">
   <img src="/browser-side-panel.png" width="370" height="812" alt="The side panel while the agent signs in on a demo shop: the Now card says it types into the Username field (13 characters), with Pause and Hand back, and its steps below" />
@@ -72,7 +72,7 @@ The Effects control in the header has three modes, kept in that browser:
 
 - **Full**: a field of pixels around the window, denser near the element the agent works on, that breathes while the agent thinks.
 - **Balanced** (the default): pixels only where the agent acts, and nothing drawn between actions.
-- **Calm**: plain boxes and ripples, no pixels. A laptop on battery starts here.
+- **Calm**: plain boxes and ripples, no pixels. A laptop on battery starts here until you pick a mode.
 
 The effects run only while something moves and the view is visible, at most 30 frames a second, and an effect over the page ends with its step. `turno-browser live school` opens the view.
 
