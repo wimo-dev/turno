@@ -39,7 +39,7 @@ tell at a glance what the agent does without reading the timeline:
 
 | The agent | On the stage | Color |
 | --- | --- | --- |
-| thinks (no call for a moment) | the field around the window breathes slowly; the timeline shows how long it thought | blue |
+| thinks (no call for a moment) | in Full, the field around the window breathes slowly; the timeline shows how long it thought | blue |
 | opens a page | the picture dissolves into pixels and back, and the address bar fills | blue |
 | reads the page or looks for an element (a snapshot, the text, a find) | a band scans down the picture | cyan |
 | clicks, hovers, selects | a box converges on the element, then a ripple where the click landed | blue |
@@ -61,15 +61,14 @@ What it is made of: the view's own WebGL2 shader (no library), drawn only while 
 only while the view is visible, at most 30 frames a second, 5 while only the field around the
 window drifts. The Effects control in the header sets how much it draws, for this browser only:
 
-- **Full** (the default): everything above, with a field of pixels around the window (never over
-  the page) whose density drifts slowly and is brighter near the element the agent works on.
-- **Balanced**: pixels only where the agent acts (the box, the ripple, a short scan, the dissolve,
-  the amber band), still once they are in place, and nothing drawn between actions.
+- **Full**: everything above, with a field of pixels around the window (never over the page)
+  whose density drifts slowly and is brighter near the element the agent works on.
+- **Balanced** (the default): pixels only where the agent acts (the box, the ripple, a short scan,
+  the dissolve, the amber band), still once they are in place, and nothing drawn between actions.
 - **Calm**: no pixels at all: plain boxes and ripples in the color of each action, close to what
   the view drew before the stage.
 
-A view that opens in a background window, or on a laptop that runs on battery, starts in Balanced
-until you choose. When your system asks for reduced motion, or the browser has no WebGL2, the view
+A view on a laptop that runs on battery starts in Calm until you choose. When your system asks for reduced motion, or the browser has no WebGL2, the view
 is Calm and nothing moves. An effect over the page ends with its step: a scan or a dissolve never
 stays on the text. It follows your system's light or dark
 theme. The effects come from what turno already measures for [the agent cursor](/docs/browser/agent-cursor) (the

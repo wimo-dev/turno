@@ -18,8 +18,8 @@ import { pageToStage, stageToCanvas } from "./live-map.js";
  * Three modes, chosen per viewer (`STAGE_MODES`): "full" (all of the above), "balanced" (pixels
  * only where the action is: no ambient field, the boxes and bands still once they are in place,
  * and the loop runs only while something moves) and "calm" (no canvas: plain CSS rings and
- * ripples in the colors of each kind, the view before this layer). Reduced motion and a browser
- * without WebGL2 get "calm".
+ * ripples in the colors of each kind, the view before this layer). A viewer who has not chosen
+ * gets "balanced" (`DEFAULT_STAGE_MODE`). Reduced motion and a browser without WebGL2 get "calm".
  *
  * Boxes and points are kept in page coordinates with the scroll they were measured at, and mapped
  * onto the picture on every frame (`live-map.ts`), so they stay on their element as the page
@@ -28,9 +28,11 @@ import { pageToStage, stageToCanvas } from "./live-map.js";
  * library: the shader and the loop are below.
  */
 
-/** The viewer's choice of effects, the first being the default. */
+/** The viewer's choice of effects, from the most drawn to the least. */
 export const STAGE_MODES = ["full", "balanced", "calm"] as const;
 export type StageMode = (typeof STAGE_MODES)[number];
+/** The mode of a viewer who has not chosen one. */
+export const DEFAULT_STAGE_MODE: StageMode = "balanced";
 
 /** The numbers that shape the effects (sizes in CSS pixels, times in seconds). */
 const STAGE_TUNING = {
@@ -206,6 +208,8 @@ ${pageToStage.toString()}
 ${stageToCanvas.toString()}
 const STAGE_TUNING = ${JSON.stringify(STAGE_TUNING)};
 function createStage(o) {
+  const STAGE_MODES = ${JSON.stringify(STAGE_MODES)};
+  const DEFAULT_STAGE_MODE = ${JSON.stringify(DEFAULT_STAGE_MODE)};
   const VS = ${JSON.stringify(VERTEX)};
   const FS = ${JSON.stringify(FRAGMENT)};
   const reduce = o.reduce;
@@ -217,7 +221,7 @@ function createStage(o) {
     scan: null, dis: null, edge: 0, edgeT: 0, edgeTone: o.tone("human"), edgeToneName: "human",
   };
   let gl = null, U = {}, W = 1, H = 1, dpr = 1, raf = 0;
-  let mode = "full";
+  let mode = DEFAULT_STAGE_MODE;
   const mooded = { amb: 0, live: false, breathe: false };
   const t0 = performance.now();
   const clock = () => (performance.now() - t0) / 1000;
@@ -409,13 +413,13 @@ function createStage(o) {
     fx.breathe = full() && mooded.breathe;
   }
   /** The mode the viewer chose; a lost WebGL context draws Calm until the context comes back. */
-  let chosen = "full";
+  let chosen = DEFAULT_STAGE_MODE;
   function choose(next) {
     chosen = next;
     return setMode(next);
   }
   function setMode(next) {
-    mode = reduce || !gl ? "calm" : STAGE_MODES.includes(next) ? next : "full";
+    mode = reduce || !gl ? "calm" : STAGE_MODES.includes(next) ? next : DEFAULT_STAGE_MODE;
     o.css.mode(mode);
     applyMood();
     if (!full()) fx.amb = 0;
@@ -423,7 +427,6 @@ function createStage(o) {
     wake();
     return mode;
   }
-  const STAGE_MODES = ${JSON.stringify(STAGE_MODES)};
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
   init();
   o.canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); gl = null; setMode("calm"); });

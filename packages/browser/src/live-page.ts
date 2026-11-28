@@ -1,5 +1,5 @@
 import { TOOL_KINDS } from "./live-effects.js";
-import { STAGE_MODES, stageScript } from "./live-stage.js";
+import { DEFAULT_STAGE_MODE, STAGE_MODES, stageScript } from "./live-stage.js";
 import { names } from "./names.js";
 import { type UiLocale, fill, uiStrings } from "./ui-strings.js";
 
@@ -708,11 +708,12 @@ $("pause").onclick = () => post("/pause");
 $("resume").onclick = () => post("/resume");
 $("takeback").onclick = () => post("/resume");
 $("now-done").onclick = () => post("/resume");
-// The viewer's choice of effects, kept in this browser only (storage may be refused: then Full).
+// The viewer's choice of effects, kept in this browser only (storage may be refused: then the default).
 const MODE_KEY = "turno-live-effects";
+let picked = false;
 function setMode(mode, keep) {
   const got = FX.mode(mode);
-  if (keep) try { localStorage.setItem(MODE_KEY, got); } catch { /* not kept */ }
+  if (keep) { picked = true; try { localStorage.setItem(MODE_KEY, got); } catch { /* not kept */ } }
 }
 let kept = null;
 try { kept = localStorage.getItem(MODE_KEY); } catch { /* none */ }
@@ -720,10 +721,10 @@ try { kept = localStorage.getItem(MODE_KEY); } catch { /* none */ }
 kept = ({ lite: "balanced", off: "calm" })[kept] || kept;
 for (const b of $("fxlevel").querySelectorAll("button")) b.onclick = () => setMode(b.dataset.level, true);
 if (kept === "full" || kept === "balanced" || kept === "calm") setMode(kept, false);
-else if (document.hidden) setMode("balanced", false);
 else {
-  setMode("full", false);
-  if (navigator.getBattery) navigator.getBattery().then((b) => { if (!b.charging) setMode("balanced", false); }).catch(() => {});
+  setMode(${JSON.stringify(DEFAULT_STAGE_MODE)}, false);
+  // On battery, one step lighter: Calm draws no pixels. A choice made meanwhile stays.
+  if (navigator.getBattery) navigator.getBattery().then((b) => { if (!b.charging && !picked) setMode("calm", false); }).catch(() => {});
 }
 function point(e) {
   const r = frame.getBoundingClientRect();
@@ -794,7 +795,7 @@ export function livePage(nonce: string, locale: UiLocale = "en"): string {
 <span class="chip" id="agent" title="${e(t.stage.agentTitle)}"></span>
 <span class="pill" id="pill"><span class="pix" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="status">${e(t.connecting)}</span></span>
 <span class="spacer"></span>
-<div class="seg" id="fxlevel" role="group" aria-label="${e(t.stage.effects)}"><span class="k" aria-hidden="true">${e(t.stage.effects)}</span>${STAGE_MODES.map((m) => `<button type="button" data-level="${m}" aria-pressed="${m === "full"}" title="${e(t.stage.effectsHint[m])}">${e(t.stage.effectsLevel[m])}</button>`).join("")}</div>
+<div class="seg" id="fxlevel" role="group" aria-label="${e(t.stage.effects)}"><span class="k" aria-hidden="true">${e(t.stage.effects)}</span>${STAGE_MODES.map((m) => `<button type="button" data-level="${m}" aria-pressed="${m === DEFAULT_STAGE_MODE}" title="${e(t.stage.effectsHint[m])}">${e(t.stage.effectsLevel[m])}</button>`).join("")}</div>
 <button class="btn" id="pause" type="button">${e(t.pause)}</button>
 <button class="btn primary" id="resume" type="button" disabled>${e(t.resume)}</button>
 </header>
