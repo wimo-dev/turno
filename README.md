@@ -274,6 +274,7 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 | `turno browser vault add\|list\|remove\|submit` | sign-in credentials per site in the OS secret store, filled by the `browser_login` tool |
 | `turno browser export <id> --out <file>`, `turno browser import <file>` | move an identity's session to another machine as one encrypted file |
 | `turno browser flows\|replay <id>`, `turno browser record\|traces <id>` | saved flows and replaying them; recordings (flows and screenshots by default, traces when you turn them on) and the trace viewer |
+| `turno browser teach <id> --name <flow>` | show the agent a task once in the identity's Chrome; it is saved as a flow |
 | `turno browser doctor [--fix]`, `turno browser reputation [<id>]` | check Chrome and every identity; how often each site challenged it |
 | `turno browser bench` | developer diagnostic: browser engine compatibility |
 
@@ -387,6 +388,10 @@ languages and locale fixed (`turno browser show|set <id>`).
 - **The last click is yours.** The agent does not click a button that places an order, pays,
   sends, publishes or confirms a deletion: it asks you, and your system shows a notification
   whenever the agent waits for you.
+- **You see what it does, and can show it a task.** In a Chrome with a window, the side panel
+  of the agent's own window lists its steps, with Pause and Hand back.
+  `turno browser teach <id> --name <flow>` saves a task you do once in that window as a flow
+  the agent runs again.
 - **Sessions you can move.** `turno browser export <id> --out <file>` writes an identity's
   cookies and storage as one file encrypted with a passphrase, with an expiry, and
   `turno browser import <file>` reads it on another machine. The vault never leaves.

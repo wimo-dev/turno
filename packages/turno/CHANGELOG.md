@@ -1,5 +1,11 @@
 # turno-cli
 
+## 0.6.3
+
+### Patch Changes
+
+- 41a901d: Needs turno-browser's API 1.15 (teach mode), so `turno browser teach` is there whenever turno-browser is.
+
 ## 0.6.2
 
 ### Patch Changes
