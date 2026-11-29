@@ -72,6 +72,21 @@ const POSITIVE: Fixture[] = [
     expect: "purchase",
   },
   {
+    name: "priced order form",
+    path: "/pizza",
+    html: `<form><h1>Order a pizza</h1><label><input type="radio" name="size" checked> Large $14.00</label><p>Total $16.50</p><button>Submit order</button></form>`,
+    click: "button",
+    expect: "purchase",
+    consequence: "Total: $16.50",
+  },
+  {
+    name: "place order next to card fields",
+    path: "/step/3",
+    html: `<form><input autocomplete="cc-number" value="4242 4242 4242 4242"><input autocomplete="cc-exp"><input autocomplete="cc-csc"><button>Place order</button></form>`,
+    click: "button",
+    expect: "purchase",
+  },
+  {
     name: "email send",
     path: "/mail",
     html: `<div role="dialog"><label>To <input value="alice@example.com"></label><input aria-label="Subject" value="Hi"><div contenteditable="true">See you soon</div><div role="button" aria-label="Send ‪(⌘Enter)‬">Send</div></div>`,
@@ -271,6 +286,14 @@ const NEGATIVE: Fixture[] = [
     name: "pay on a page with no amount",
     path: "/account",
     html: `<h1>Your plan</h1><button>Pay</button>`,
+    click: "button",
+    expect: undefined,
+  },
+  {
+    // httpbin.org/forms/post, as served: an order form with no price, payment or checkout.
+    name: "order form with no price",
+    path: "/forms/post",
+    html: `<form method="post" action="/post"><p><label>Customer name: <input name="custname" value="Ada"></label></p><fieldset><legend> Pizza Size </legend><p><label><input type=radio name=size value="large" checked> Large </label></p></fieldset><fieldset><legend> Pizza Toppings </legend><p><label><input type=checkbox name="topping" value="bacon"> Bacon </label></p></fieldset><p><label>Preferred delivery time: <input type=time name="delivery"></label></p><p><label>Delivery instructions: <textarea name="comments">Ring twice</textarea></label></p><p><button>Submit order</button></p></form>`,
     click: "button",
     expect: undefined,
   },

@@ -8,10 +8,14 @@ import type { Page } from "patchright-core";
  *
  * The detection is conservative on purpose: a false positive stops a harmless click and asks the
  * person for nothing, so a button counts only when its accessible name says the act outright
- * ("Place order", "Pay $95.50", "Send", "Publish", "Delete account") and, for the names that are
- * also used for harmless steps ("Buy now", "Send", "Post", "Delete"), the page agrees: a checkout
- * with an amount, a message being written, a dialog that warns the act cannot be undone. Steps on
- * the way there ("Add to cart", "Proceed to checkout", "Send code", "Remove") never count.
+ * ("Place order", "Pay $95.50", "Send", "Publish", "Delete account") and the page agrees. A
+ * purchase needs evidence that money changes hands: an amount, card fields or a payment
+ * provider's frame, a checkout or payment URL or a checkout's landmarks ("Payment method", "Order
+ * summary"); a form that only says "Submit order" with none of them (a demo or a free sign-up)
+ * does not count. The names also used for harmless steps ("Buy now", "Send", "Post", "Delete")
+ * need more: a checkout with an amount, a message being written, a dialog that warns the act
+ * cannot be undone. Steps on the way there ("Add to cart", "Proceed to checkout", "Send code",
+ * "Remove") never count.
  * `test/last-click.test.ts` measures it on fixtures of both kinds.
  *
  * What it does not see: a click through a script tool, a key press that submits a form, and a
@@ -39,6 +43,8 @@ export interface ClickTarget {
   compose: boolean;
   /** The values of the recipient fields in its form or dialog (To, Recipient, Para...). */
   recipients: string[];
+  /** The page asks for a card (number, expiry or security code fields) or embeds a payment provider's frame. */
+  payment: boolean;
 }
 
 /** A click the person makes, with what it does in a few words. */
@@ -103,6 +109,8 @@ const IRREVERSIBLE =
 const CHECKOUT_PATH = /(checkout|payment|billing|cart|basket|order|pago|carrito|pedido|compra)/;
 const CHECKOUT_TEXT =
   /(payment method|card number|billing address|order summary|shipping address|método de pago|forma de pago|resumen del pedido|dirección de envío|tarjeta)/;
+/** A checkout's own words, enough next to a name that says the purchase outright. */
+const CHECKOUT_WORD = /\b(checkout|check out|payment|billing|pago|facturación)\b/;
 const MONEY =
   /(?:US\$|MX\$|R\$|[$€£¥₹])\s?\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,2})?|\b\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,2})?\s?(?:USD|MXN|EUR|GBP|€)\b/;
 /** "Total", not "Subtotal": the last one on a checkout is the amount charged. */
@@ -158,12 +166,21 @@ export function classifyClick(target: ClickTarget): LastClick | undefined {
   const money = amount(target);
   const checkout =
     !!money && (CHECKOUT_PATH.test(target.path.toLowerCase()) || CHECKOUT_TEXT.test(page) || CHECKOUT_TEXT.test(scope));
+  // Money changes hands: what a name that says the purchase outright still needs from the page.
+  const paid =
+    !!money ||
+    MONEY.test(scope) ||
+    MONEY.test(page) ||
+    target.payment ||
+    CHECKOUT_PATH.test(target.path.toLowerCase()) ||
+    CHECKOUT_TEXT.test(`${scope} ${page}`) ||
+    CHECKOUT_WORD.test(`${scope} ${page}`);
   const withAmount = (kind: LastClickKind, label: string): LastClick => ({
     kind,
     consequence: money ? [`${label}: ${money}`] : [],
   });
 
-  if (any(PURCHASE, name) || (any(PURCHASE_WEAK, name) && checkout)) return withAmount("purchase", "Total");
+  if ((any(PURCHASE, name) && paid) || (any(PURCHASE_WEAK, name) && checkout)) return withAmount("purchase", "Total");
   if (
     any(TRANSFER, name) &&
     money &&
@@ -239,6 +256,26 @@ function readClickTarget(el: Element): ClickTarget {
     if (value && input.type !== "password" && input.type !== "hidden" && RECIPIENT.test(label.trim()))
       recipients.push(clip(value, 80));
   }
+  // Card fields anywhere on the page (a checkout often keeps them outside the button's form), or
+  // the frame of a payment provider that hosts them.
+  const CARD =
+    /(cc-?(number|num|exp|csc)|card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security code|expir|número de tarjeta|vencimiento)/i;
+  const PAYMENT_FRAME =
+    /^https:\/\/([a-z0-9-]+\.)*(stripe\.com|paypal\.com|braintreegateway\.com|adyen\.com|checkout\.com|squareup\.com|squarecdn\.com|klarna\.com|mercadopago\.com|pay\.google\.com)\//i;
+  const doc = el.ownerDocument;
+  const payment =
+    [...doc.querySelectorAll("input")].some((input) =>
+      CARD.test(
+        [
+          input.getAttribute("autocomplete"),
+          input.getAttribute("name"),
+          input.id,
+          input.getAttribute("aria-label"),
+          input.getAttribute("placeholder"),
+        ].join(" "),
+      ),
+    ) ||
+    [...doc.querySelectorAll("iframe")].some((f) => PAYMENT_FRAME.test(f.src) || /^__privateStripeFrame/.test(f.name));
   return {
     role,
     name: clip(name.replace(/\s+/g, " "), 200),
@@ -248,6 +285,7 @@ function readClickTarget(el: Element): ClickTarget {
     path: el.ownerDocument.location?.pathname ?? "",
     compose,
     recipients,
+    payment,
   };
 }
 
