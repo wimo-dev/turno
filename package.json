@@ -17,6 +17,7 @@
     "bench:fingerprint": "node bench/browser/fingerprint.mjs",
     "bench:reputation": "node bench/browser/reputation.mjs",
     "bench:snapshot": "node bench/browser/snapshot.mjs",
+    "bench:storage": "node bench/browser/storage.mjs",
     "typecheck": "pnpm --filter \"./packages/*\" run typecheck",
     "lint": "biome check && knip",
     "format": "biome format --write",

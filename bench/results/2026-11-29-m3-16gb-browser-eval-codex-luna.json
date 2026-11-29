@@ -1,0 +1,634 @@
+{
+  "version": 1,
+  "kind": "turno-browser-eval",
+  "startedAt": "2026-11-29T19:18:24.506Z",
+  "finishedAt": "2026-11-29T19:21:14.971Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "browser": "Chrome 158.0.8127.37",
+  "headed": false,
+  "rounds": 1,
+  "driver": "codex",
+  "model": "gpt-5.6-luna",
+  "tasks": [
+    {
+      "id": "form",
+      "title": "Fill a sign-up form (text, email, select, radio, checkbox) and submit it"
+    },
+    {
+      "id": "overlay",
+      "title": "Click a button that a cookie banner covers: read the error, dismiss the banner, retry"
+    },
+    {
+      "id": "shadow",
+      "title": "Type a promo code into a field two shadow roots deep and apply it"
+    },
+    {
+      "id": "dialog",
+      "title": "Delete a draft behind a confirm() dialog"
+    },
+    {
+      "id": "find",
+      "title": "Read one price from a 400-row catalog without reading the whole page"
+    }
+  ],
+  "configs": [
+    {
+      "name": "default",
+      "description": "the server as installed, no identity.json keys",
+      "versions": {
+        "turnoBrowser": "0.12.1",
+        "patchrightCore": "1.64.3"
+      }
+    }
+  ],
+  "unsupported": {},
+  "results": [
+    {
+      "task": "form",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 19014,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 2060,
+      "tokens": 515,
+      "observationTokens": 240,
+      "snapshots": 2,
+      "peakMiB": 1078,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "codex",
+        "model": "gpt-5.6-luna",
+        "cliMs": 19011,
+        "inputTokens": 170107,
+        "cachedInputTokens": 151040,
+        "outputTokens": 449
+      },
+      "clicks": [
+        {
+          "beforeMs": 89,
+          "inputMs": 0.1,
+          "afterMs": 219,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 103,
+          "start": 1795979914104,
+          "end": 1795979914207,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 42,
+          "start": 1795979915748,
+          "end": 1795979915790,
+          "bytes": 538,
+          "snapshotBytes": 431,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 455,
+          "start": 1795979919267,
+          "end": 1795979919722,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 309,
+          "start": 1795979921334,
+          "end": 1795979921643,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 17,
+          "start": 1795979923012,
+          "end": 1795979923029,
+          "bytes": 636,
+          "snapshotBytes": 529,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 15454,
+      "calls": 3,
+      "errors": 0,
+      "bytes": 1035,
+      "tokens": 259,
+      "observationTokens": 129,
+      "snapshots": 2,
+      "peakMiB": 992,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_batch": 1
+      },
+      "model": {
+        "cli": "codex",
+        "model": "gpt-5.6-luna",
+        "cliMs": 15452,
+        "inputTokens": 122198,
+        "cachedInputTokens": 98816,
+        "outputTokens": 297
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 186,
+          "start": 1795979939645,
+          "end": 1795979939831,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 15,
+          "start": 1795979940961,
+          "end": 1795979940976,
+          "bytes": 455,
+          "snapshotBytes": 348,
+          "error": false
+        },
+        {
+          "tool": "browser_batch",
+          "ms": 660,
+          "start": 1795979943484,
+          "end": 1795979944144,
+          "bytes": 336,
+          "snapshotBytes": 167,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 21775,
+      "calls": 3,
+      "errors": 0,
+      "bytes": 953,
+      "tokens": 239,
+      "observationTokens": 115,
+      "snapshots": 2,
+      "peakMiB": 989,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_batch": 1
+      },
+      "model": {
+        "cli": "codex",
+        "model": "gpt-5.6-luna",
+        "cliMs": 21762,
+        "inputTokens": 122032,
+        "cachedInputTokens": 98560,
+        "outputTokens": 289
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 566,
+          "start": 1795979969947,
+          "end": 1795979970513,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 28,
+          "start": 1795979971771,
+          "end": 1795979971799,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_batch",
+          "ms": 1498,
+          "start": 1795979973887,
+          "end": 1795979975385,
+          "bytes": 392,
+          "snapshotBytes": 231,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "dialog",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 29913,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1161,
+      "tokens": 291,
+      "observationTokens": 76,
+      "snapshots": 2,
+      "peakMiB": 939,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_click": 1,
+        "browser_handle_dialog": 1
+      },
+      "model": {
+        "cli": "codex",
+        "model": "gpt-5.6-luna",
+        "cliMs": 29863,
+        "inputTokens": 167664,
+        "cachedInputTokens": 143616,
+        "outputTokens": 324
+      },
+      "clicks": [
+        {
+          "beforeMs": 740,
+          "inputMs": 0.1,
+          "afterMs": 874,
+          "requests": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 1941,
+          "start": 1795980001329,
+          "end": 1795980003270,
+          "bytes": 232,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 289,
+          "start": 1795980005868,
+          "end": 1795980006157,
+          "bytes": 250,
+          "snapshotBytes": 154,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1614,
+          "start": 1795980007688,
+          "end": 1795980009302,
+          "bytes": 362,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Delete draft"
+            }
+          ]
+        },
+        {
+          "tool": "browser_handle_dialog",
+          "ms": 637,
+          "start": 1795980012163,
+          "end": 1795980012800,
+          "bytes": 71,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 198,
+          "start": 1795980014290,
+          "end": 1795980014488,
+          "bytes": 246,
+          "snapshotBytes": 150,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 41088,
+      "calls": 3,
+      "errors": 1,
+      "bytes": 1271,
+      "tokens": 318,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 1031,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_extract": 1,
+        "browser_find": 1
+      },
+      "model": {
+        "cli": "codex",
+        "model": "gpt-5.6-luna",
+        "cliMs": 41079,
+        "inputTokens": 122710,
+        "cachedInputTokens": 104704,
+        "outputTokens": 287
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 1909,
+          "start": 1795980044517,
+          "end": 1795980046426,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_extract",
+          "ms": 19990,
+          "start": 1795980048545,
+          "end": 1795980068535,
+          "bytes": 611,
+          "snapshotBytes": 0,
+          "error": true
+        },
+        {
+          "tool": "browser_find",
+          "ms": 549,
+          "start": 1795980070749,
+          "end": 1795980071298,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cells": {
+      "form": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 19014,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 515,
+          "observationTokens": 240,
+          "peakMiB": 1078,
+          "actions": 2,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": null,
+            "inputTokens": 170107,
+            "cachedInputTokens": 151040,
+            "outputTokens": 449,
+            "costUsd": null
+          }
+        }
+      },
+      "overlay": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 15454,
+          "calls": 3,
+          "errors": 0,
+          "tokens": 259,
+          "observationTokens": 129,
+          "peakMiB": 992,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": null,
+            "inputTokens": 122198,
+            "cachedInputTokens": 98816,
+            "outputTokens": 297,
+            "costUsd": null
+          }
+        }
+      },
+      "shadow": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 21775,
+          "calls": 3,
+          "errors": 0,
+          "tokens": 239,
+          "observationTokens": 115,
+          "peakMiB": 989,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": null,
+            "inputTokens": 122032,
+            "cachedInputTokens": 98560,
+            "outputTokens": 289,
+            "costUsd": null
+          }
+        }
+      },
+      "dialog": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 29913,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 291,
+          "observationTokens": 76,
+          "peakMiB": 939,
+          "actions": 1,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": null,
+            "inputTokens": 167664,
+            "cachedInputTokens": 143616,
+            "outputTokens": 324,
+            "costUsd": null
+          }
+        }
+      },
+      "find": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 41088,
+          "calls": 3,
+          "errors": 1,
+          "tokens": 318,
+          "observationTokens": 0,
+          "peakMiB": 1031,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": null,
+            "inputTokens": 122710,
+            "cachedInputTokens": 104704,
+            "outputTokens": 287,
+            "costUsd": null
+          }
+        }
+      }
+    },
+    "configs": {
+      "default": {
+        "runs": 5,
+        "successRate": 1,
+        "actions": 3,
+        "wrongPer1000": 0,
+        "noEffect": 0,
+        "perTool": {
+          "browser_navigate": {
+            "calls": 5,
+            "medianMs": 566
+          },
+          "browser_snapshot": {
+            "calls": 6,
+            "medianMs": 35
+          },
+          "browser_fill_form": {
+            "calls": 1,
+            "medianMs": 455
+          },
+          "browser_click": {
+            "calls": 2,
+            "medianMs": 961.5
+          },
+          "browser_batch": {
+            "calls": 2,
+            "medianMs": 1079
+          },
+          "browser_handle_dialog": {
+            "calls": 1,
+            "medianMs": 637
+          },
+          "browser_extract": {
+            "calls": 1,
+            "medianMs": 19990
+          },
+          "browser_find": {
+            "calls": 1,
+            "medianMs": 549
+          }
+        },
+        "clicks": {
+          "all": {
+            "n": 2,
+            "beforeMs": 414.5,
+            "inputMs": 0.1,
+            "afterMs": 546.5,
+            "totalMs": 961.0999999999999
+          },
+          "withoutRequests": {
+            "n": 1,
+            "beforeMs": 740,
+            "inputMs": 0.1,
+            "afterMs": 874,
+            "totalMs": 1614.1
+          },
+          "withRequests": {
+            "n": 1,
+            "beforeMs": 89,
+            "inputMs": 0.1,
+            "afterMs": 219,
+            "totalMs": 308.1
+          }
+        }
+      }
+    }
+  }
+}

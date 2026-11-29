@@ -1,0 +1,721 @@
+{
+  "version": 1,
+  "kind": "turno-browser-eval",
+  "startedAt": "2026-11-29T19:16:40.807Z",
+  "finishedAt": "2026-11-29T19:18:17.358Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "browser": "Chrome 158.0.8127.37",
+  "headed": false,
+  "rounds": 1,
+  "driver": "claude-code",
+  "model": "claude-haiku-5-5",
+  "tasks": [
+    {
+      "id": "form",
+      "title": "Fill a sign-up form (text, email, select, radio, checkbox) and submit it"
+    },
+    {
+      "id": "overlay",
+      "title": "Click a button that a cookie banner covers: read the error, dismiss the banner, retry"
+    },
+    {
+      "id": "shadow",
+      "title": "Type a promo code into a field two shadow roots deep and apply it"
+    },
+    {
+      "id": "dialog",
+      "title": "Delete a draft behind a confirm() dialog"
+    },
+    {
+      "id": "find",
+      "title": "Read one price from a 400-row catalog without reading the whole page"
+    }
+  ],
+  "configs": [
+    {
+      "name": "default",
+      "description": "the server as installed, no identity.json keys",
+      "versions": {
+        "turnoBrowser": "0.12.1",
+        "patchrightCore": "1.64.3"
+      }
+    }
+  ],
+  "unsupported": {},
+  "results": [
+    {
+      "task": "form",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 18694,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 2060,
+      "tokens": 515,
+      "observationTokens": 240,
+      "snapshots": 2,
+      "peakMiB": 975,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 18653,
+        "turns": 6,
+        "inputTokens": 97878,
+        "cachedInputTokens": 92745,
+        "outputTokens": 487,
+        "costUsd": 0.00219675
+      },
+      "clicks": [
+        {
+          "beforeMs": 658,
+          "inputMs": 0.3,
+          "afterMs": 3209,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 721,
+          "start": 1795979817602,
+          "end": 1795979818323,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 202,
+          "start": 1795979818656,
+          "end": 1795979818858,
+          "bytes": 538,
+          "snapshotBytes": 431,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 3539,
+          "start": 1795979820260,
+          "end": 1795979823799,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 3868,
+          "start": 1795979825698,
+          "end": 1795979829566,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 355,
+          "start": 1795979829999,
+          "end": 1795979830354,
+          "bytes": 636,
+          "snapshotBytes": 529,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 12215,
+      "calls": 6,
+      "errors": 0,
+      "bytes": 1633,
+      "tokens": 409,
+      "observationTokens": 129,
+      "snapshots": 2,
+      "peakMiB": 965,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_click": 2,
+        "browser_network_requests": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 12205,
+        "turns": 7,
+        "inputTokens": 97623,
+        "cachedInputTokens": 92700,
+        "outputTokens": 458,
+        "costUsd": 0.0021398
+      },
+      "clicks": [
+        {
+          "beforeMs": 1311,
+          "inputMs": 25.8,
+          "afterMs": 565,
+          "requests": false
+        },
+        {
+          "beforeMs": 400,
+          "inputMs": 0,
+          "afterMs": 365,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 703,
+          "start": 1795979852658,
+          "end": 1795979853361,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 65,
+          "start": 1795979853416,
+          "end": 1795979853481,
+          "bytes": 455,
+          "snapshotBytes": 348,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1916,
+          "start": 1795979854819,
+          "end": 1795979856735,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Reject all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 765,
+          "start": 1795979856769,
+          "end": 1795979857534,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_network_requests",
+          "ms": 58,
+          "start": 1795979858547,
+          "end": 1795979858605,
+          "bytes": 141,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 53,
+          "start": 1795979858567,
+          "end": 1795979858620,
+          "bytes": 274,
+          "snapshotBytes": 167,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 6581,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1247,
+      "tokens": 312,
+      "observationTokens": 115,
+      "snapshots": 2,
+      "peakMiB": 989,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 6573,
+        "turns": 6,
+        "inputTokens": 72530,
+        "cachedInputTokens": 67923,
+        "outputTokens": 367,
+        "costUsd": 0.0017835300000000002
+      },
+      "clicks": [
+        {
+          "beforeMs": 152,
+          "inputMs": 4.1,
+          "afterMs": 229,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 429,
+          "start": 1795979873002,
+          "end": 1795979873431,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 11,
+          "start": 1795979873448,
+          "end": 1795979873459,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 545,
+          "start": 1795979874504,
+          "end": 1795979875049,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 383,
+          "start": 1795979875072,
+          "end": 1795979875455,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 37,
+          "start": 1795979875476,
+          "end": 1795979875513,
+          "bytes": 330,
+          "snapshotBytes": 231,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "dialog",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 7299,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1161,
+      "tokens": 291,
+      "observationTokens": 76,
+      "snapshots": 2,
+      "peakMiB": 1030,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_click": 1,
+        "browser_handle_dialog": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 7297,
+        "turns": 6,
+        "inputTokens": 96778,
+        "cachedInputTokens": 92240,
+        "outputTokens": 341,
+        "costUsd": 0.0019997
+      },
+      "clicks": [
+        {
+          "beforeMs": 102,
+          "inputMs": 0.2,
+          "afterMs": 761,
+          "requests": false
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 249,
+          "start": 1795979883454,
+          "end": 1795979883703,
+          "bytes": 232,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 46,
+          "start": 1795979883736,
+          "end": 1795979883782,
+          "bytes": 250,
+          "snapshotBytes": 154,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 863,
+          "start": 1795979884713,
+          "end": 1795979885576,
+          "bytes": 362,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Delete draft"
+            }
+          ]
+        },
+        {
+          "tool": "browser_handle_dialog",
+          "ms": 155,
+          "start": 1795979886571,
+          "end": 1795979886726,
+          "bytes": 71,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1795979886731,
+          "end": 1795979886737,
+          "bytes": 246,
+          "snapshotBytes": 150,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "default",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 5396,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 997,
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 5394,
+        "turns": 3,
+        "inputTokens": 47758,
+        "cachedInputTokens": 43821,
+        "outputTokens": 229,
+        "costUsd": 0.00133971
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 568,
+          "start": 1795979892953,
+          "end": 1795979893521,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 64,
+          "start": 1795979893625,
+          "end": 1795979893689,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cells": {
+      "form": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 18694,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 515,
+          "observationTokens": 240,
+          "peakMiB": 975,
+          "actions": 2,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": 6,
+            "inputTokens": 97878,
+            "cachedInputTokens": 92745,
+            "outputTokens": 487,
+            "costUsd": 0.00219675
+          }
+        }
+      },
+      "overlay": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 12215,
+          "calls": 6,
+          "errors": 0,
+          "tokens": 409,
+          "observationTokens": 129,
+          "peakMiB": 965,
+          "actions": 2,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": 7,
+            "inputTokens": 97623,
+            "cachedInputTokens": 92700,
+            "outputTokens": 458,
+            "costUsd": 0.0021398
+          }
+        }
+      },
+      "shadow": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 6581,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 312,
+          "observationTokens": 115,
+          "peakMiB": 989,
+          "actions": 2,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": 6,
+            "inputTokens": 72530,
+            "cachedInputTokens": 67923,
+            "outputTokens": 367,
+            "costUsd": 0.0017835300000000002
+          }
+        }
+      },
+      "dialog": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 7299,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 291,
+          "observationTokens": 76,
+          "peakMiB": 1030,
+          "actions": 1,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": 6,
+            "inputTokens": 96778,
+            "cachedInputTokens": 92240,
+            "outputTokens": 341,
+            "costUsd": 0.0019997
+          }
+        }
+      },
+      "find": {
+        "default": {
+          "runs": 1,
+          "ok": 1,
+          "successRate": 1,
+          "wallMs": 5396,
+          "calls": 2,
+          "errors": 0,
+          "tokens": 165,
+          "observationTokens": 0,
+          "peakMiB": 997,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0,
+          "model": {
+            "turns": 3,
+            "inputTokens": 47758,
+            "cachedInputTokens": 43821,
+            "outputTokens": 229,
+            "costUsd": 0.00133971
+          }
+        }
+      }
+    },
+    "configs": {
+      "default": {
+        "runs": 5,
+        "successRate": 1,
+        "actions": 7,
+        "wrongPer1000": 0,
+        "noEffect": 0,
+        "perTool": {
+          "browser_navigate": {
+            "calls": 5,
+            "medianMs": 568
+          },
+          "browser_snapshot": {
+            "calls": 8,
+            "medianMs": 49.5
+          },
+          "browser_fill_form": {
+            "calls": 2,
+            "medianMs": 2042
+          },
+          "browser_click": {
+            "calls": 5,
+            "medianMs": 863
+          },
+          "browser_network_requests": {
+            "calls": 1,
+            "medianMs": 58
+          },
+          "browser_handle_dialog": {
+            "calls": 1,
+            "medianMs": 155
+          },
+          "browser_find": {
+            "calls": 1,
+            "medianMs": 64
+          }
+        },
+        "clicks": {
+          "all": {
+            "n": 5,
+            "beforeMs": 400,
+            "inputMs": 0.3,
+            "afterMs": 565,
+            "totalMs": 863.2
+          },
+          "withoutRequests": {
+            "n": 2,
+            "beforeMs": 706.5,
+            "inputMs": 13,
+            "afterMs": 663,
+            "totalMs": 1382.5
+          },
+          "withRequests": {
+            "n": 3,
+            "beforeMs": 400,
+            "inputMs": 0.3,
+            "afterMs": 365,
+            "totalMs": 765
+          }
+        }
+      }
+    }
+  }
+}

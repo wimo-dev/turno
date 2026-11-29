@@ -19,8 +19,11 @@
 //   --json                print the JSON report instead of tables
 //   --out <file>          also write the JSON report to a file
 //   --seed <n>            seed of the bootstrap intervals (default 1)
-//   --driver <module>     drive the tasks with a module instead of their scripts (a model, say);
-//                         see "Model-driven runs" below
+//   --driver <module>     drive the tasks with a model instead of their scripts: claude-code
+//                         (`claude -p`), codex (`codex exec`), or the path of a module; see
+//                         "Model-driven runs" below
+//   --model <id>          the model a driver uses (claude-code: claude-haiku-5-5 by default,
+//                         codex: gpt-5.6-luna)
 //
 // Every run starts the built turno-browser-mcp on a throwaway identity in a throwaway HOME and
 // a fresh fixture site, launches Chrome before measuring (a browser_evaluate that reads the
@@ -34,13 +37,18 @@
 // when any run failed or errored; configurations the server does not support are skipped and
 // reported.
 //
-// Model-driven runs: --driver <module> loads an ES module whose default export is
-// `{ name, async run({ goal, startUrl, agent, tools }) }`. For every task it gets the request in
-// words (`goal`), the page to start on, the run's Agent (lib/server.mjs: `agent.call(tool, args)`
-// calls a tool and records it like the scripted runs do) and the server's tool list, and it
-// returns the answer for read-only tasks (`find`). The check is the same as for scripted runs, so
-// success, steps, time, tokens and wrong-element actions compare directly. The suite ships no
-// driver and needs no model: scripted runs are the default.
+// Model-driven runs: --driver loads an ES module whose default export is
+// `{ name, defaultModel?, available?(), async run({ goal, startUrl, agent, tools, model, report }) }`.
+// For every task it gets the request in words (`goal`), the page to start on, the run's Agent
+// (lib/server.mjs: `agent.call(tool, args)` calls a tool and records it like the scripted runs
+// do), the server's tool list, the --model value and `report(usage)` for what the model spent
+// (turns, inputTokens, cachedInputTokens, outputTokens, costUsd), and it returns the answer for
+// read-only tasks (`find`). The check is the same as for scripted runs, so success, steps, time,
+// tokens and wrong-element actions compare directly. `available()` says whether the driver can
+// run here (`{ ok, reason }`); when it cannot, the suite says why and exits 0 without running
+// anything. The drivers in bench/browser/drivers run a coding agent CLI on the user's own login,
+// so they spend that subscription, and they never run in CI (CI set). Scripted runs are the
+// default and need no model.
 
 import { writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
@@ -67,6 +75,7 @@ const { values } = parseArgs({
     out: { type: "string" },
     seed: { type: "string", default: "1" },
     driver: { type: "string" },
+    model: { type: "string" },
     list: { type: "boolean", default: false },
   },
 });
@@ -106,14 +115,37 @@ if (configs.length === 2 && configs[0].name === configs[1].name) {
   log("eval: A and B are the same configuration; the differences show the noise of this machine");
 }
 
+/** The drivers this suite ships, by name. */
+const DRIVERS = {
+  "claude-code": "drivers/claude-code.mjs",
+  claude: "drivers/claude-code.mjs",
+  codex: "drivers/codex.mjs",
+};
+
 let driver;
+if (values.model && !values.driver) fail("--model needs --driver");
 if (values.driver) {
+  const builtin = DRIVERS[values.driver];
+  const href = builtin ? new URL(builtin, import.meta.url).href : pathToFileURL(resolve(values.driver)).href;
   try {
-    driver = (await import(pathToFileURL(resolve(values.driver)).href)).default;
+    driver = (await import(href)).default;
   } catch (err) {
     fail(`--driver: ${err.message}`);
   }
   if (typeof driver?.run !== "function") fail("--driver: the module's default export has no run function");
+  const why = driver.available ? await driver.available() : { ok: true };
+  if (!why.ok) {
+    log(`eval: skipping the ${driver.name ?? values.driver} driver: ${why.reason}`);
+    process.exit(0);
+  }
+}
+const model = values.model ?? driver?.defaultModel;
+
+/** Calls of a run by tool, like `{ browser_click: 3, browser_snapshot: 1 }`. */
+function toolCounts(steps) {
+  const out = {};
+  for (const s of steps) out[s.tool] = (out[s.tool] ?? 0) + 1;
+  return out;
 }
 
 async function runOne({ task, config, round }) {
@@ -139,9 +171,19 @@ async function runOne({ task, config, round }) {
     const tools = driver ? (await server.client.listTools()).tools : undefined;
     const t0 = performance.now();
     let failure;
+    let usage;
     try {
       if (driver)
-        ctx.answer = await driver.run({ goal: task.goal, startUrl: `${site.url}${task.start}`, agent, tools });
+        ctx.answer = await driver.run({
+          goal: task.goal,
+          startUrl: `${site.url}${task.start}`,
+          agent,
+          tools,
+          model,
+          report: (u) => {
+            usage = u;
+          },
+        });
       else await task.run(ctx);
     } catch (err) {
       failure = String(err?.message ?? err);
@@ -167,6 +209,8 @@ async function runOne({ task, config, round }) {
       wrongElement: count("wrong"),
       noEffect: count("none"),
       ...(count("wrong") ? { wrong: audit.filter((a) => a.outcome === "wrong") } : {}),
+      toolsCalled: toolCounts(agent.steps),
+      ...(usage ? { model: usage } : {}),
       clicks: clickTimings(agent.steps, site.actions, site.requests),
       steps: agent.steps,
     };
@@ -193,13 +237,15 @@ for (const [i, item] of plan.entries()) {
   results.push(r);
   const what =
     r.status === "ok" || r.status === "failed"
-      ? `${r.status === "ok" ? "ok" : `FAILED (${r.detail})`} ${r.wallMs} ms, ${r.calls} calls, ~${r.tokens} tokens, ${r.peakMiB} MiB`
+      ? `${r.status === "ok" ? "ok" : `FAILED (${r.detail})`} ${r.wallMs} ms, ${r.calls} calls, ~${r.tokens} tokens, ${r.peakMiB} MiB${Number.isFinite(r.model?.costUsd) ? `, $${r.model.costUsd.toFixed(4)}` : ""}`
       : `${r.status.toUpperCase()} (${r.detail})`;
   log(`[${i + 1}/${plan.length}] round ${item.round + 1} ${item.task.id} ${item.config.name}: ${what}`);
 }
 
 const measured = (r) => r.status === "ok" || r.status === "failed";
 const METRICS = ["wallMs", "calls", "errors", "tokens", "observationTokens", "peakMiB"];
+/** What a driver reports the model spent, per run (medians in the summary). */
+const MODEL_METRICS = ["turns", "inputTokens", "cachedInputTokens", "outputTokens", "costUsd"];
 
 /** Wrong-element actions per 1,000 actions that reached the page, over a set of runs. */
 function wrongPer1000(runs) {
@@ -214,7 +260,9 @@ function cell(task, config) {
   for (const m of METRICS) out[m] = median(runs.map((r) => r[m]));
   out.actions = runs.reduce((n, r) => n + (r.actions ?? 0), 0);
   out.wrongPer1000 = wrongPer1000(runs);
+  out.wrongElement = runs.reduce((n, r) => n + (r.wrongElement ?? 0), 0);
   out.noEffect = runs.reduce((n, r) => n + (r.noEffect ?? 0), 0);
+  if (driver) out.model = Object.fromEntries(MODEL_METRICS.map((m) => [m, median(runs.map((r) => r.model?.[m]))]));
   return out;
 }
 
@@ -311,6 +359,7 @@ const report = {
   headed: values.headed,
   rounds,
   driver: driver?.name ?? "scripted",
+  ...(driver ? { model } : {}),
   tasks: tasks.map((t) => ({ id: t.id, title: t.title })),
   configs: configs.map((c) => ({
     ...c,
@@ -425,6 +474,34 @@ if (values.json) {
       }
     }
     console.log(table(crow));
+  }
+  if (driver) {
+    console.log(`\n${driver.name} on ${model}, per task (medians): success, seconds, dollars, steps\n`);
+    for (const t of tasks) {
+      for (const c of measuredConfigs) {
+        const s = summary.cells[t.id][c.name];
+        const usd = s.model?.costUsd;
+        const dollars = Number.isFinite(usd) ? `$${usd.toFixed(4)}` : "$ n/a";
+        const seconds = Number.isFinite(s.wallMs) ? `${(s.wallMs / 1000).toFixed(1)} s` : "- s";
+        const tok = s.model
+          ? `; model turns ${fmt(s.model.turns)}, tokens in ${fmt(s.model.inputTokens)} (cached ${fmt(s.model.cachedInputTokens)}), out ${fmt(s.model.outputTokens)}`
+          : "";
+        const label = configs.length > 1 ? `${t.id} ${c.name}` : t.id;
+        console.log(
+          `${label}: ${s.ok}/${s.runs}, ${seconds}, ${dollars}, ${fmt(s.calls)} steps, ${s.wrongElement} wrong-element${tok}`,
+        );
+      }
+    }
+    const runsCalled = results.filter((r) => r.toolsCalled);
+    const called = {};
+    for (const r of runsCalled)
+      for (const [tool, n] of Object.entries(r.toolsCalled)) called[tool] = (called[tool] ?? 0) + n;
+    console.log(
+      `\nTools called over ${runsCalled.length} run(s): ${Object.entries(called)
+        .sort((a, b) => b[1] - a[1])
+        .map(([tool, n]) => `${tool} ${n}`)
+        .join(", ")}`,
+    );
   }
   if (summary.paired && !unsupported.size) {
     console.log(

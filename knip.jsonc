@@ -2,7 +2,14 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "bench/*.mjs", "bench/browser/*.mjs"],
+      // The eval loads its drivers by --driver, and a driven CLI starts bridge-server.mjs by path.
+      "entry": [
+        "scripts/*.mjs",
+        "bench/*.mjs",
+        "bench/browser/*.mjs",
+        "bench/browser/drivers/*.mjs",
+        "bench/browser/lib/bridge-server.mjs"
+      ],
       "project": ["scripts/*.mjs", "bench/**/*.mjs"]
     },
     "packages/turno": {

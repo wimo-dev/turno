@@ -77,7 +77,7 @@ Once the gateway runs, `turno mcp savings` compares its memory now with an estim
 
 ## turno-browser
 
-Three scripts in `bench/browser` measure the browser server itself. All of them start the built `turno-browser-mcp` the way an agent does, over stdio, on a throwaway identity in a throwaway `HOME`, so they test the real server and never read or change your own profiles.
+The scripts in `bench/browser` measure the browser server itself. All of them start the built `turno-browser-mcp` the way an agent does, over stdio, on a throwaway identity in a throwaway `HOME`, so they test the real server and never read or change your own profiles.
 
 ```sh
 git clone https://github.com/wimo-dev/turno && cd turno
@@ -92,6 +92,8 @@ pnpm bench:browser --b settle-100 --rounds 5
 pnpm bench:fingerprint
 # leak and consistency detectors, against plain Chrome
 pnpm bench:reputation
+# per-call storage work with thousands of cookies
+pnpm bench:storage
 ```
 
 ### Evaluation suite
@@ -157,7 +159,36 @@ A configuration the server does not accept (an unknown `identity.json` key, engi
 pnpm bench:browser --config-file configs.json --a main --b default --rounds 5
 ```
 
-The tasks are scripted so the suite needs no model. For a model-driven run, `--driver <module>` loads an ES module whose default export is `{ name, async run({ goal, startUrl, agent, tools }) }`: it gets each task's request in words, the page to start on, the server's tool list and an `agent` whose `call(tool, args)` calls a tool and records it like a scripted step, and it returns the answer for read-only tasks. The checks stay the same, so success, steps, time, tokens and wrong-element actions compare directly with the scripted runs.
+The tasks are scripted so the suite needs no model. `--driver` runs them with a real model deciding instead: `claude-code` drives each task with one `claude -p`, `codex` with one `codex exec`, both on your own login, and `--model` picks the model (`claude-haiku-5-5` and `gpt-5.6-luna` by default, low reasoning effort for Codex; `--model claude-sonnet-5-5` for a quality run). The CLI gets each task's request in words and the page to start on, and talks to the run's own server through a small stdio MCP server that forwards every call to the suite, so each call is recorded like a scripted step and the checks stay the same: success, steps, time, tokens and wrong-element actions compare directly with the scripted runs.
+
+```sh
+pnpm bench:browser --driver claude-code --tasks form,overlay,shadow,dialog,find --rounds 1
+pnpm bench:browser --driver codex --tasks form,overlay,shadow,dialog,find --rounds 1
+```
+
+The CLI only gets the browser for that one invocation, and nothing is added to or changed in your configuration:
+
+| | Claude Code | Codex |
+|---|---|---|
+| MCP server | `--mcp-config` with `--strict-mcp-config` | `-c mcp_servers.turno-browser...` overrides, with `--ignore-user-config` |
+| Other tools | built-in tools off (`--tools ""`), only `mcp__turno-browser` allowed, everything else refused (`--permission-mode dontAsk`) | shell, apps, plugins, hooks, subagents, image tools and web search off; read-only sandbox on a throwaway folder; nothing approved; a run that used any other tool fails |
+| Settings | no settings files, no slash commands (`--setting-sources ""`, `--disable-slash-commands`) | no `config.toml`, no rules (`--ignore-rules`) |
+| Session | not saved (`--no-session-persistence`) | not saved (`--ephemeral`); its databases and logs go to a throwaway folder |
+| Reported | turns, tokens in and out (cache included), cost at list prices | tokens in and out; no cost |
+
+The run also reports the model's usage per task and a line per task with success, seconds, dollars and steps, and which tools it called. A run spends your subscription or API credit, so pick a few tasks and one round. The drivers never run in CI (when `CI` is set they say so and exit 0), and when a CLI is not installed or not logged in the suite says which and runs nothing. Wall time includes starting the CLI. Actions inside a `browser_batch` are not checked for the wrong element (the count covers the calls that name one).
+
+First baseline: Apple M3, 16 GB, macOS, Node 26.13, Chrome 158 headless, turno-browser 0.12.1, Claude Code 2.1.332 and Codex 0.153.2, 2026-11-29, one round each (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). Success, seconds, dollars, steps:
+
+| Task | Claude Code, `claude-haiku-5-5` | Codex, `gpt-5.6-luna` |
+|---|---|---|
+| `form` | 1/1, 18.7 s, $0.0022, 5 steps | 1/1, 19.0 s, 5 steps |
+| `overlay` | 1/1, 12.2 s, $0.0021, 6 steps | 1/1, 15.5 s, 3 steps |
+| `shadow` | 1/1, 6.6 s, $0.0018, 5 steps | 1/1, 21.8 s, 3 steps |
+| `dialog` | 1/1, 7.3 s, $0.0020, 5 steps | 1/1, 29.9 s, 5 steps |
+| `find` | 1/1, 5.4 s, $0.0013, 2 steps | 1/1, 41.1 s, 3 steps (1 error) |
+
+No wrong-element actions in either. Claude Code read 48,000 to 98,000 input tokens per task, 90 to 95% of them from its cache, and wrote 230 to 490; Codex read 122,000 to 170,000 (80 to 89% cached) and wrote 290 to 450. Codex finished three tasks in fewer calls by grouping actions in `browser_batch`. One round is a smoke test of the harness, not a comparison: use more rounds before reading a difference.
 
 Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 2026-11-18, `default` against `settle-100`, five rounds (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). Medians, then the median of the paired differences with its 95% interval:
 
@@ -175,6 +206,21 @@ Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 20
 | all nine | 108 | 9,865 | | | -36% [-11.8, -4.4 s] |
 
 Every run of both configurations succeeded, with the same calls and tokens: a shorter settle changes only the wait. It saves the most where a task is mostly actions (`shadow`, `frames`, `dialog`), little where the time goes to the page (`slow`, whose interval crosses zero) or to one call (`find`). Peak memory was about 1,000 MiB per run (1,630 MiB with ten tabs open) in both. The `overlay` task spends about 5 s in its first click: the click waits out the action timeout before turno says which element covers the button. The machine was busy with other work during the run, which is what the pairs are for.
+
+### Per-call storage work
+
+After every browser call the server reads the context's cookies and the page's web storage so that cookie and storage values never reach the model, and a call that ends on a page that just loaded waits, up to 2 s, for that page's challenge check. `pnpm bench:storage` measures both on a throwaway identity seeded with 0, 1,000 and 5,000 cookies (`--cookies` for other counts): the wall time of `browser_tabs list`, a call with no browser work of its own; `context.cookies()` alone; the masking step on the same cookies, first and then warm; and the challenge check on the blank page and the 400-row catalog.
+
+Apple M3, 16 GB, macOS, Chrome 158 headless, turno-browser 0.12.1, 2026-11-29, medians of 15 calls, in ms:
+
+| Cookies | Call | Read | Mask, first | Mask, warm | Check, blank | Check, catalog |
+|---|---|---|---|---|---|---|
+| 0 | 42.1 | 0.4 | 0.2 | 0.0 | 0.4 | 1.0 |
+| 1,000 | 43.8 | 6.4 | 15.2 | 0.3 | 0.4 | 1.3 |
+| 5,000 | 52.9 | 17.2 | 26.9 | 1.3 | 0.3 | 1.0 |
+| 10,000 | 52.3 | 14.6 | 39.7 | 16.9 | 0.2 | 1.8 |
+
+Five thousand cookies add about 10 ms to every call, most of it the read; the challenge check takes 1 to 2 ms on these pages, far below its 2 s limit. Past 8,192 values the masking cache starts forgetting values it needs again, so with 10,000 cookies the warm step goes from 1.3 to 16.9 ms.
 
 ### Fingerprint and event bench
 

@@ -99,7 +99,10 @@ export class Agent {
     return targets.map((f) => this.refs.get(f.target) ?? { role: f.type ?? "", name: f.name ?? f.element ?? "" });
   }
 
-  /** Calls a tool. A tool error is a result (agents read it and go on), not an exception. */
+  /**
+   * Calls a tool. A tool error is a result (agents read it and go on), not an exception. The
+   * result's content parts come back too, for a driver that hands them to a model.
+   */
   async call(tool, args = {}) {
     const intents = this.intents(tool, args);
     const start = Date.now();
@@ -124,7 +127,7 @@ export class Agent {
       ...(intents ? { intents } : {}),
     };
     this.steps.push(step);
-    return { text, error: step.error };
+    return { text, error: step.error, content: res.content ?? [] };
   }
 
   /** Like `call`, but a tool error throws: for steps a task cannot go on without. */
