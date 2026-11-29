@@ -363,6 +363,16 @@ export function vaultHasSites(id: string, env: NodeJS.ProcessEnv = process.env):
   }
 }
 
+/** The host names of every origin in the vault, from the index alone; undefined when it is unreadable. */
+export function vaultHosts(id: string, env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+  try {
+    const hosts = Object.values(readIndex(id, env).sites).flatMap((s) => s.origins.map((o) => new URL(o).hostname));
+    return [...new Set(hosts)];
+  } catch {
+    return undefined;
+  }
+}
+
 /** True when `url` is on one of the site's origins. */
 export function originAllowed(site: Pick<VaultSite, "origins">, url: string): boolean {
   try {

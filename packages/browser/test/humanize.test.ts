@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  type FieldHints,
   MAX_TYPED,
   Rng,
   clickTiming,
   hashSeed,
+  isSearchField,
   keyDelays,
   moveDuration,
   personaFor,
@@ -11,6 +13,7 @@ import {
   planMove,
   planTime,
   planWheel,
+  siteOf,
 } from "../src/humanize.js";
 
 /** The planning half of human-like input: pure, and the same plan for the same seed. */
@@ -192,5 +195,61 @@ describe("planWheel", () => {
     const waits = steps.slice(1).map((s) => s.wait);
     expect(Math.max(...waits)).toBeGreaterThan(120);
     expect(Math.min(...waits)).toBeLessThan(75);
+  });
+});
+
+describe("the typing budget's field and site checks", () => {
+  const field = (h: Partial<FieldHints>): FieldHints => ({
+    tag: "input",
+    type: "text",
+    role: "",
+    autocomplete: "",
+    inputMode: "",
+    enterKeyHint: "",
+    name: "",
+    words: "",
+    landmark: false,
+    formMethod: "get",
+    formFields: 1,
+    formPersonal: false,
+    pagePassword: false,
+    signedIn: false,
+    ...h,
+  });
+
+  it("takes a field for a search box only when it says so, alone in a form that sends nothing personal", () => {
+    const search = [
+      field({ type: "search", name: "search", words: "searchinput search wikipedia", landmark: true }),
+      field({ tag: "textarea", type: "", role: "combobox", name: "q", autocomplete: "off" }),
+      field({ name: "s", formFields: 2 }),
+      field({ words: "buscar productos", formFields: 0, formMethod: "" }),
+    ];
+    for (const h of search) expect(isSearchField(h), JSON.stringify(h)).toBe(true);
+    const not = [
+      // A search box on a page that signs in or is signed in, or in a form with an email field.
+      field({ type: "search", name: "q", pagePassword: true }),
+      field({ type: "search", name: "q", signedIn: true }),
+      field({ type: "search", name: "q", formPersonal: true }),
+      // Fields that hold the person's data, whatever they are named.
+      field({ type: "email", name: "q" }),
+      field({ name: "q", autocomplete: "username" }),
+      field({ name: "q", autocomplete: "section-ship street-address" }),
+      // A contact form, a comment box, a filter form, a city picker.
+      field({ name: "fullname", formMethod: "post", formFields: 3 }),
+      field({ tag: "textarea", type: "", name: "comment", words: "search" }),
+      field({ name: "q", formFields: 4 }),
+      field({ role: "combobox", name: "city", words: "city" }),
+      field({ name: "q", formMethod: "post" }),
+      field({ tag: "div", type: "", role: "searchbox" }),
+    ];
+    for (const h of not) expect(isSearchField(h), JSON.stringify(h)).toBe(false);
+  });
+
+  it("groups the hosts of a site, so a challenge on one keeps the budget off on all of them", () => {
+    expect(siteOf("en.wikipedia.org")).toBe("wikipedia.org");
+    expect(siteOf("WWW.Wikipedia.org.")).toBe("wikipedia.org");
+    expect(siteOf("shop.example.co.uk")).toBe("example.co.uk");
+    expect(siteOf("example.com")).toBe("example.com");
+    expect(siteOf("192.168.1.20")).toBe("192.168.1.20");
   });
 });
