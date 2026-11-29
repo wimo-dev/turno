@@ -1,0 +1,130 @@
+---
+title: Speed comes from turns, not milliseconds
+description: A browser step in turno-browser takes milliseconds on the server, and a model turn takes seconds. Measuring both showed where an agent's time goes, and the one step that was slow for its own reasons.
+date: 2026-11-29
+tags: [performance, benchmarks]
+product: browser
+releases: ["turno-browser@0.12.1", "turno-browser@0.13.0"]
+measured: 2026-11-29
+method: https://github.com/wimo-dev/turno/tree/main/bench/browser
+environment: Apple M3 MacBook, 16 GB, macOS 27.2.1, Chrome 158 headless
+stat:
+  value: 205 ms
+  label: one click on the server, while a model turn takes seconds
+---
+
+When an agent feels slow in a browser, the first idea is to make the browser faster. Before doing that, each step of turno-browser 0.12.1 was timed on the server, and the same kind of task was timed with a model driving it.
+
+The server answers in milliseconds. A model turn takes seconds. Most of the time an agent spends on a page is spent deciding, so the way to make it faster is to need fewer decisions.
+
+## What a step costs on the server
+
+Each tool was timed from the call to its result, in headless Chrome on public pages.
+
+<Bench
+  title="One step on the server"
+  unit="ms"
+  better="none"
+  scale="log"
+  rows={[
+    { label: "snapshot", note: "4 to 98 ms by page", value: 98, min: 4, max: 98 },
+    { label: "screenshot", note: "66 to 91 ms", value: 91, min: 66, max: 91 },
+    { label: "click", note: "humanize off", value: 205 },
+    { label: "navigation", note: "0.4 to 1.8 s by site", value: 1800, min: 400, max: 1800 },
+    { label: "typing", note: "14 characters", value: 2087 },
+    { label: "typing", note: "60 characters", value: 6887 },
+  ]}
+  method="Each tool timed from the call to its result, on public pages. Bars show the slowest case of each range."
+  env="Apple M3 MacBook, macOS 27.2.1, Chrome 158 headless, turno-browser 0.12.1"
+  measured="2026-11-29"
+  caption="On a log scale, so a 91 ms screenshot and a 6,887 ms typing step fit on one axis. Replay it to feel the difference."
+/>
+
+Reading the page, taking a screenshot and clicking all finish in about a fifth of a second or less. A navigation takes as long as the site takes to answer.
+
+<Aside label="Why typing stands apart">
+With the default humanize, text is typed key by key at a person's pace. The time is spent on purpose, not lost.
+</Aside>
+
+Typing is the exception, and it gets its own section below.
+
+## What a turn costs
+
+The repository's eval runs small tasks on local pages with a real model in the loop: fill a form, close an overlay, reach into a shadow root, answer a dialog, find a control. Each task was run once with two coding agents, and the time includes starting the agent.
+
+| Task | Claude Code, Haiku 5.5 | Steps | Codex, gpt-5.6-luna | Steps |
+| --- | ---: | ---: | ---: | ---: |
+| Form | 8.3 s | 6 | 24.1 s | 4 |
+| Overlay | 13.9 s | 9 | 20.5 s | 4 |
+| Shadow root | 9.8 s | 5 | 19.4 s | 3 |
+| Dialog | 9.8 s | 6 | 22.3 s | 5 |
+| Find | 7.3 s | 2 | 11.2 s | 2 |
+
+All five tasks passed with both, with no click on a wrong element.
+
+A task of two to nine steps takes between 7 and 24 seconds. The server's part of each of those steps is the fifth of a second from the chart above. The rest is the model reading what came back and choosing the next call.
+
+This is one round on five tasks, so it does not rank the two agents. It shows the scale: seconds per decision against milliseconds per action.
+
+## What the model reads on each turn
+
+A turn is slow in proportion to what the model has to read, so the size of each answer matters more than the time it takes to produce.
+
+The largest answer is the page itself. turno-browser returns a compact snapshot, and the table compares it with the snapshot Playwright writes for the same page, in tokens estimated as bytes divided by four.
+
+| Page | Compact | Original |
+| --- | ---: | ---: |
+| example.com | 381 | 418 |
+| Hacker News | 3,633 | 11,361 |
+| BBC News | 6,430 | 11,886 |
+| A GitHub repository page | 10,001 | 21,624 |
+| A Wikipedia article | 462 | 34,425 |
+
+The Wikipedia article is still long once compact, so it [comes back as a table of contents](/docs/browser/actions) and the agent reads the part it needs.
+
+<Bench
+  title="Snapshot of a GitHub repository page"
+  unit="tokens"
+  better="lower"
+  rows={[
+    { label: "compact", note: "turno-browser 0.12.1", value: 10001 },
+    { label: "original", note: "as Playwright writes it", value: 21624, tone: "base" },
+  ]}
+  method="One snapshot of the same page in each format. Tokens estimated as bytes divided by four."
+  env="Apple M3 MacBook, macOS 27.2.1, Chrome 158 headless"
+  measured="2026-11-29"
+/>
+
+Two more things are read on every turn. A screenshot of 1200 by 765 pixels costs about 1,204 image tokens, less than most snapshots, which is why a picture is sometimes the cheaper way to look. And the tool list itself is text the model carries: the default list has 76 tools whose definitions take 58,065 bytes, about 14,516 tokens.
+
+In the eval, listing only the page and tab tools cut the input tokens of a task by about 40% against the first run with every tool listed.
+
+## Typing was the exception
+
+Typing was the one step where the server itself took seconds: 2,087 ms for 14 characters and 6,887 ms for 60.
+
+In most fields that time is the point. In a plain search box on a public site it bought little, so [turno-browser 0.13.0](/releases/browser/0-13-0) gives typing a budget there. Text of up to 12 characters is typed key by key at a fast typist's pace, and longer text is inserted in one step after the pointer has traveled to the field and clicked into it.
+
+<Bench
+  title="Typing 60 characters into a plain search box"
+  unit="s"
+  better="lower"
+  rows={[
+    { label: "with the budget", note: "turno-browser 0.13.0", value: 0.4 },
+    { label: "without it", note: "typed key by key", value: 9.3, tone: "base" },
+  ]}
+  method="One browser_type under the default humanize, each on a freshly loaded page."
+  env="Chrome 158 headless on macOS"
+  runs="median of 5"
+  measured="2026-11-29"
+  reproduce="/docs/browser/actions#typing-budget"
+  caption="Replay it: the second bar takes as long as the typing did."
+/>
+
+Wikipedia's search box, with 18 characters, went from 3.0 s to 0.9 s. A sign-in page, a form with a name field, or a site the identity signs in to are typed as before. The [conditions and the full table](/docs/browser/actions#typing-budget) are in the docs.
+
+## Where the time is
+
+A faster protocol call would save milliseconds on steps that already take milliseconds. The seconds are in the turns: how many the task needs, and how much the model reads in each.
+
+That is where the work on turno-browser's speed goes from here. It is a direction and not a feature list: answers that already carry what the next decision needs, a tool list no longer than the task, and several actions in one call where the page allows it.
