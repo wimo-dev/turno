@@ -88,6 +88,102 @@ The text is Markdown; these parts of it have their own look on the blog:
   and `<div data-width="full">` spans the rail too. Both fall back to the text width on smaller
   screens.
 
+## Figures and data
+
+Four components, written as JSX in the post, show what a post found: images, before and after,
+measurements and notes in the margin. They draw text and boxes, not pictures of text, so they
+stay sharp, follow the light and dark theme, can be selected and translated, and fit a phone.
+They live in `apps/docs/components/blog/`, with their styles in `apps/docs/app/blog-figures.css`.
+A wrong prop fails the build with the component and the field.
+
+Each figure takes `size`: `text` (the default, the width of the text), `wide` (out into the right
+margin) or `full`. Each takes `caption`, text or JSX, under a numbered label (FIG. 1).
+
+### Figure
+
+An image, or a drawing made of HTML, as a numbered figure. An image opens at full size with a
+click, Enter or Space; `width` and `height` are its pixels, so the page keeps its place while it
+loads. `dark` is the same image for the dark theme, at the same size. `frame={false}` drops the
+hairline around it.
+
+```mdx
+<Figure
+  src="/blog/faster-snapshots/tree.png"
+  dark="/blog/faster-snapshots/tree-dark.png"
+  alt="The accessibility tree of the page, folded from 412 nodes to 96"
+  width={1645}
+  height={1155}
+  size="wide"
+  caption="The same page before and after folding."
+/>
+```
+
+With children instead of `src`, the children are the figure, in the same frame and with the same
+caption: `<Figure caption="Where a request goes."><div>...</div></Figure>`.
+
+### Compare
+
+Two screenshots of the same thing, before and after a change, split by a divider the reader
+drags (or moves with the arrow keys). Before, Split and After show either one whole, and either
+opens at full size. Both images have the same size. `alt` says what both show; `beforeLabel` and
+`afterLabel` default to Before and After; `start` is where the divider begins, in percent.
+
+```mdx
+<Compare
+  before="/blog/highlight-at-twice-its-place/before.png"
+  after="/blog/highlight-at-twice-its-place/after.png"
+  beforeLabel="0.12.0"
+  afterLabel="0.12.1"
+  alt="The sign-in form while the agent types into Username"
+  width={1645}
+  height={1155}
+  caption="The same field, before and after the fix."
+/>
+```
+
+### Bench
+
+Measured results as bars on an axis, with the exact values, how and when they were taken, and a
+table of the same numbers ("View data"). `better` is `lower` or `higher`; the best row is blue
+and a row with `tone: "base"` is the baseline the others are compared with ("2.2x less"). With
+exactly two rows the one that is not the best is the baseline. `scale="log"` is for values that
+span decades; a row's `min` and `max` draw the spread of its runs. With `unit` `ms` or `s` and no
+value over 10 seconds, "Replay in real time" grows each bar for exactly the time it measured.
+
+`method` (one sentence) and `measured` (`YYYY-MM-DD`) are required: a number comes with how and
+when it was taken. `env`, `runs` and `reproduce` (an `https://` URL or a site path) are optional.
+
+```mdx
+<Bench
+  title="Snapshot size on a GitHub repository page"
+  unit="tokens"
+  better="lower"
+  rows={[
+    { label: "compact", note: "turno-browser 0.12.1", value: 10001 },
+    { label: "Playwright's original", note: "@playwright/mcp", value: 21624, tone: "base" },
+  ]}
+  method="One snapshot of the same page in each format; tokens are bytes divided by 4."
+  env="Apple M3, macOS 27.2.1, Chrome 158"
+  runs="median of 5"
+  measured="2026-11-28"
+  reproduce="https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md"
+/>
+```
+
+### Aside
+
+A note on the paragraph above it. On a wide screen it sits in the right margin, level with that
+paragraph, and a wide or full figure after it starts below it; on a narrower screen it is a small
+box right after the paragraph. `label` is the word on top, Note by default.
+
+```mdx
+The metrics are read on every draw, not once.
+
+<Aside label="Why every time">
+A window can be dragged to another screen, and a page can be zoomed at any moment.
+</Aside>
+```
+
 ## Posts and releases
 
 A post lists the releases it is about in `releases`. Its page links each one to its release page,

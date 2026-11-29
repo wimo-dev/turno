@@ -1,4 +1,5 @@
 import "@/app/blog.css";
+import "@/app/blog-figures.css";
 import type { TOCItemType } from "fumadocs-core/toc";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";

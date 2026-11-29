@@ -1,0 +1,297 @@
+import type { CSSProperties, ReactNode } from "react";
+import { BenchControls } from "./bench-controls";
+import { type BenchScaleKind, decimalsOf, formatValue, position, ratioOf, scaleOf, ticksOf } from "./bench-scale";
+import { Caption, type FigureSize, sizeOf } from "./figure";
+
+/** One measured result: a bar of the chart and a row of its table. */
+export interface BenchRow {
+  /** What was measured: a tool, a mode, a step. */
+  label: string;
+  /** A short line under the label, in mono: a version, a condition. */
+  note?: string;
+  value: number;
+  /** "best" draws the bar in turno's blue; "base" is the row the others are compared with. */
+  tone?: "best" | "base";
+  /** The spread of the runs, drawn as a thin whisker over the bar. */
+  min?: number;
+  max?: number;
+}
+
+/** The long name of a unit, for the line under the title and the head of the table. */
+const UNIT_NAMES: Record<string, string> = { ms: "milliseconds", s: "seconds", "%": "percent" };
+
+/** Replaying in real time is worth it up to this long: a longer wait loses the reader. */
+const REPLAY_LIMIT_SECONDS = 10;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Measured results drawn as data, not as a picture: bars on an axis, the exact values, how they
+ * were taken and a table of the same numbers.
+ *
+ *   <Bench
+ *     title="Snapshot size on a GitHub repository page"
+ *     unit="tokens"
+ *     better="lower"
+ *     rows={[
+ *       { label: "compact", note: "turno-browser 0.12.1", value: 10001 },
+ *       { label: "Playwright's original", note: "@playwright/mcp", value: 21624, tone: "base" },
+ *     ]}
+ *     method="One snapshot of the same page with each format, counted with the same tokenizer."
+ *     env="Apple M3, macOS 27.2.1, Chrome 158"
+ *     runs="median of 5"
+ *     measured="2026-11-28"
+ *     reproduce="https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md"
+ *   />
+ *
+ * `better` is "lower" or "higher": the best row (or the one marked `tone: "best"`) is blue, the
+ * baseline (`tone: "base"`) is ink. With a baseline, or with exactly two rows, each other value
+ * shows how many times it is of the baseline. `scale="log"` is for values that span decades.
+ * A row's `min` and `max` draw its spread. With `unit` "ms" or "s" and no value over 10 seconds,
+ * the reader can replay the measurement in real time: each bar grows for exactly its value.
+ *
+ * `method` (one sentence) and `measured` (YYYY-MM-DD) are required: no number without how and
+ * when. `env`, `runs`, `reproduce` (a URL), `caption` and `size` are optional. A wrong prop fails
+ * the build with the field.
+ */
+export function Bench({
+  title,
+  unit,
+  better,
+  rows,
+  scale: scaleKind = "linear",
+  method,
+  env,
+  runs,
+  measured,
+  reproduce,
+  size,
+  caption,
+}: {
+  title: string;
+  unit: string;
+  better: "lower" | "higher";
+  rows: BenchRow[];
+  scale?: BenchScaleKind;
+  method: string;
+  env?: string;
+  runs?: string;
+  measured: string;
+  reproduce?: string;
+  size?: FigureSize;
+  caption?: ReactNode;
+}) {
+  const layout = sizeOf("Bench", size);
+  checkBench({ title, unit, better, rows, scale: scaleKind, method, measured, reproduce });
+
+  const values = rows.map((row) => row.value);
+  const scale = scaleOf(scaleKind, [...values, ...rows.flatMap((row) => [row.min, row.max]).filter((v) => v !== undefined)]);
+  const ticks = ticksOf(scale);
+  const decimals = values.map(decimalsOf);
+  const text = values.map((value, i) => formatValue(value, decimals[i]!, unit));
+  // The value column is as wide as its longest value, so a replay that counts up does not move it.
+  const valueWidth = Math.max(...text.map((t) => t.length));
+
+  // The best row: marked by hand, or the lowest or highest value.
+  const marked = rows.some((row) => row.tone === "best");
+  const target = better === "lower" ? Math.min(...values) : Math.max(...values);
+  const isBest = rows.map((row) => (marked ? row.tone === "best" : row.value === target && row.tone !== "base"));
+  // The baseline: marked by hand or, with two rows, the one that is not the best.
+  let base = rows.findIndex((row) => row.tone === "base");
+  if (base === -1 && rows.length === 2 && isBest.filter(Boolean).length === 1) base = isBest.indexOf(false);
+  const ratios = rows.map((row, i) => (base === -1 || i === base ? undefined : ratioOf(row.value, rows[base]!.value)));
+  const spread = rows.some((row) => row.min !== undefined || row.max !== undefined);
+
+  const unitName = UNIT_NAMES[unit] ?? unit;
+  const seconds = unit === "s" ? Math.max(...values) : unit === "ms" ? Math.max(...values) / 1000 : Number.POSITIVE_INFINITY;
+  const replay = seconds <= REPLAY_LIMIT_SECONDS;
+  const tableUnit = unitName.charAt(0).toUpperCase() + unitName.slice(1);
+  const plain = (value: number, d: number) => formatValue(value, d, "");
+
+  return (
+    <figure
+      className="b-bench not-prose"
+      data-width={layout}
+      data-ratio={base === -1 ? undefined : ""}
+      style={{ "--b-value-width": `${valueWidth}ch` } as CSSProperties}
+    >
+      <div className="b-bench-card">
+        <div className="b-bench-head">
+          <p className="b-bench-title">{title}</p>
+          <p className="b-bench-sub">
+            {unitName}
+            {scale.kind === "log" ? " · log scale" : ""} · {better} is better
+          </p>
+        </div>
+
+        {/* The chart is the drawing of the table below, which is what assistive technology reads. */}
+        <div className="b-bench-chart" aria-hidden>
+          <ol className="b-bench-rows">
+            {rows.map((row, i) => {
+              const tone = isBest[i] ? "best" : i === base ? "base" : undefined;
+              const style = {
+                "--b-i": i,
+                "--b-v": position(scale, row.value),
+                "--b-lo": position(scale, row.min ?? row.value),
+                "--b-hi": position(scale, row.max ?? row.value),
+              } as CSSProperties;
+              return (
+                <li key={`${row.label}-${i}`} className="b-bench-row" data-tone={tone} style={style}>
+                  <span className="b-bench-label">
+                    <span className="b-bench-name">{row.label}</span>
+                    {row.note ? <span className="b-bench-note">{row.note}</span> : null}
+                  </span>
+                  <span className="b-bench-track">
+                    <span className="b-bench-bar" />
+                    {row.min !== undefined || row.max !== undefined ? <span className="b-bench-spread" /> : null}
+                  </span>
+                  <span className="b-bench-value">{text[i]}</span>
+                  {base === -1 ? null : <span className="b-bench-ratio">{i === base ? "baseline" : ratios[i]}</span>}
+                </li>
+              );
+            })}
+          </ol>
+          <div className="b-bench-axis">
+            <span className="b-bench-ticks">
+              {ticks.map((tick) => (
+                <span
+                  key={tick.value}
+                  className="b-bench-tick"
+                  data-minor={tick.label === undefined ? "" : undefined}
+                  data-edge={tick.at === 0 ? "start" : tick.at === 1 ? "end" : undefined}
+                  style={{ "--b-at": tick.at } as CSSProperties}
+                >
+                  {tick.label === undefined ? null : <span>{tick.label}</span>}
+                </span>
+              ))}
+            </span>
+          </div>
+        </div>
+
+        <div className="b-bench-data">
+          <table className="b-bench-table">
+            <caption>
+              {title}, in {unitName}, {better} is better
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Result</th>
+                <th scope="col" data-num="">
+                  {tableUnit}
+                </th>
+                {base === -1 ? null : <th scope="col">Vs. baseline</th>}
+                {spread ? (
+                  <>
+                    <th scope="col" data-num="">
+                      Min
+                    </th>
+                    <th scope="col" data-num="">
+                      Max
+                    </th>
+                  </>
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={`${row.label}-${i}`} data-tone={isBest[i] ? "best" : undefined}>
+                  <th scope="row">
+                    {row.label}
+                    {row.note ? <span className="b-bench-note">{row.note}</span> : null}
+                  </th>
+                  <td data-num="">{plain(row.value, decimals[i]!)}</td>
+                  {base === -1 ? null : <td>{i === base ? "baseline" : ratios[i]}</td>}
+                  {spread ? (
+                    <>
+                      <td data-num="">{row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
+                      <td data-num="">{row.max === undefined ? "" : plain(row.max, decimalsOf(row.max))}</td>
+                    </>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="b-bench-foot">
+          <p className="b-bench-method">{method}</p>
+          <dl className="b-bench-facts">
+            {env ? (
+              <div>
+                <dt>Env</dt>
+                <dd>{env}</dd>
+              </div>
+            ) : null}
+            {runs ? (
+              <div>
+                <dt>Runs</dt>
+                <dd>{runs}</dd>
+              </div>
+            ) : null}
+            <div>
+              <dt>Measured</dt>
+              <dd>
+                <time dateTime={measured}>{measured}</time>
+              </dd>
+            </div>
+          </dl>
+          <div className="b-bench-actions">
+            <BenchControls replay={replay} values={values} decimals={decimals} unit={unit} scale={scale} />
+            {reproduce ? (
+              <a className="b-bench-action" href={reproduce} target="_blank" rel="noreferrer noopener">
+                Reproduce
+                <span aria-hidden>↗</span>
+              </a>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <Caption>{caption}</Caption>
+    </figure>
+  );
+}
+
+/** The checks of a <Bench>, each failing with the field it names, so a post cannot draw a wrong chart. */
+function checkBench(props: {
+  title: unknown;
+  unit: unknown;
+  better: unknown;
+  rows: unknown;
+  scale: unknown;
+  method: unknown;
+  measured: unknown;
+  reproduce: unknown;
+}) {
+  const { title, unit, better, rows, scale, method, measured, reproduce } = props;
+  const which = typeof title === "string" && title ? `<Bench title="${title}">` : "<Bench>";
+  const fail = (message: string): never => {
+    throw new Error(`${which} ${message}`);
+  };
+  if (typeof title !== "string" || !title.trim()) fail("title is required");
+  if (typeof unit !== "string" || !unit.trim()) fail('unit is required, like "ms", "s" or "tokens"');
+  if (better !== "lower" && better !== "higher") fail(`better must be "lower" or "higher", got ${JSON.stringify(better)}`);
+  if (scale !== "linear" && scale !== "log") fail(`scale must be "linear" or "log", got ${JSON.stringify(scale)}`);
+  if (typeof method !== "string" || !method.trim()) fail("method is required: one sentence on how the numbers were taken");
+  if (typeof measured !== "string" || !DAY.test(measured)) fail(`measured must be the day of the numbers, YYYY-MM-DD, got ${JSON.stringify(measured)}`);
+  if (reproduce !== undefined && (typeof reproduce !== "string" || !/^(https:\/\/|\/)\S+$/.test(reproduce))) {
+    fail(`reproduce must be an https:// URL or a path on this site, got ${JSON.stringify(reproduce)}`);
+  }
+  if (!Array.isArray(rows) || rows.length === 0) fail("rows is empty: a chart needs at least one result");
+  for (const [i, row] of (rows as BenchRow[]).entries()) {
+    const at = `rows[${i}]`;
+    if (!row || typeof row !== "object") fail(`${at} must be { label, value }`);
+    if (typeof row.label !== "string" || !row.label.trim()) fail(`${at}.label is required`);
+    const number = (field: "value" | "min" | "max", v: unknown) => {
+      if (typeof v !== "number" || !Number.isFinite(v)) fail(`${at}.${field} must be a finite number, got ${JSON.stringify(v)}`);
+      if (scale === "log" && (v as number) <= 0) fail(`${at}.${field} is ${v as number}: a log scale cannot draw 0 or less`);
+      if ((v as number) < 0) fail(`${at}.${field} is ${v as number}: bars start at 0`);
+    };
+    number("value", row.value);
+    if (row.min !== undefined) number("min", row.min);
+    if (row.max !== undefined) number("max", row.max);
+    if (row.min !== undefined && row.min > row.value) fail(`${at}.min (${row.min}) is above its value (${row.value})`);
+    if (row.max !== undefined && row.max < row.value) fail(`${at}.max (${row.max}) is below its value (${row.value})`);
+    if (row.tone !== undefined && row.tone !== "best" && row.tone !== "base") fail(`${at}.tone must be "best" or "base", got ${JSON.stringify(row.tone)}`);
+  }
+  if ((rows as BenchRow[]).filter((row) => row.tone === "base").length > 1) fail('marks more than one row tone: "base"');
+}
