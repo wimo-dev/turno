@@ -133,11 +133,14 @@ const SYMBOL_BEFORE = String.raw`(?:US|MX|R|C|A|NZ|HK|S|RD)\$|S\/\.?|(?<![A-Za-z
 const SYMBOL_AFTER = String.raw`[€£¥₹₩₽₺₪₫₱₦₴฿₲₡$]|(?:zł|Kč|kr|Ft|lei|Bs\.?)(?![\p{L}])`;
 const MONEY_SOURCE = String.raw`(?:${SYMBOL_BEFORE}|${CODE})\s*(?:${NUM})|(?<![\d.,])(?:${NUM})\s*(?:${SYMBOL_AFTER}|${CODE})`;
 const MONEY = new RegExp(MONEY_SOURCE, "u");
-/** "Total", not "Subtotal": the last one on a checkout is the amount charged. */
-const TOTAL = new RegExp(
-  String.raw`(?<![a-z])((?i:order total|total due|total to pay|grand total|amount due|total|importe total|total a pagar|monto|importe|amount))\b[^\d]{0,30}?(${MONEY_SOURCE})`,
-  "gu",
-);
+/**
+ * "Total", not "Subtotal": the last one on a checkout is the amount charged. The label is matched
+ * in any case and the amount after it with MONEY's own case, in two steps: an inline modifier
+ * group (case-insensitive for the label only) would do it in one, but Node 22 does not parse it.
+ */
+const TOTAL_LABEL =
+  /(?<![a-z])(order total|total due|total to pay|grand total|amount due|total|importe total|total a pagar|monto|importe|amount)\b/giu;
+const AFTER_LABEL = new RegExp(String.raw`^[^\d]{0,30}?(${MONEY_SOURCE})`, "u");
 
 function normal(name: string): string {
   return (
@@ -159,8 +162,10 @@ function amount(target: ClickTarget): string | undefined {
   const own = MONEY.exec(target.name)?.[0];
   if (own) return own.trim();
   for (const text of [target.scopeText, target.pageText]) {
-    const totals = [...text.replace(/\s+/g, " ").matchAll(TOTAL)];
-    const last = totals.at(-1)?.[2];
+    const flat = text.replace(/\s+/g, " ");
+    let last: string | undefined;
+    for (const label of flat.matchAll(TOTAL_LABEL))
+      last = AFTER_LABEL.exec(flat.slice(label.index + label[0].length))?.[1] ?? last;
     if (last) return last.trim();
   }
   return undefined;
