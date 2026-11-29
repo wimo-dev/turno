@@ -462,15 +462,15 @@ export class HumanInput {
    * Clicks into a field unless it has the focus, and says where its text goes:
    *
    * - the field itself, read as focused after a click that went through: typed at the focus;
-   * - a field the page put in its place (`swappedField`), only when the clicked one is gone or the
-   *   click went through and the focus moved, and only when both are plain search boxes
-   *   (`isSearchField`): text never goes to a field of another kind;
+   * - a field the page put in its place (`swappedField`), only after a click that went through,
+   *   and only when both are plain search boxes (`isSearchField`): text never goes to a field of
+   *   another kind;
    * - `"element"` when the click failed or the field cannot be read in time (a focus handler that
    *   keeps the page busy) while it is still on the page: the focus may be anywhere, even on the
    *   username field before it, so the text is typed through the element itself (`typeThrough`),
    *   never at the focus;
-   * - undefined when the field cannot be aimed at, or it is gone with nothing in its place: the
-   *   caller runs Playwright's own call on it.
+   * - undefined when the field cannot be aimed at, or it is gone after a failed click or with
+   *   nothing in its place: the caller runs Playwright's own call on it.
    */
   private async clickInto(
     page: Page,
@@ -495,6 +495,7 @@ export class HumanInput {
       if (!own || !clicked) return "element";
       if (own.focused) return { locator, state: own };
     }
+    if (!clicked) return attached ? "element" : undefined;
     const swapped = isSearchField(before.hints) ? await this.swappedField(page, before) : undefined;
     if (swapped && isSearchField(swapped.state.hints)) return swapped;
     return attached ? "element" : undefined;

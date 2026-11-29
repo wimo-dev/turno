@@ -103,6 +103,8 @@ class FakeLocator {
   slowAfterClick = false;
   /** The page is busy before the click lands: the click times out without a press, and so does reading the field. */
   clickTimesOut = false;
+  /** The press lands and the page swaps the field, but the click call still throws (the element went away under it). */
+  clickThrowsAfterSwap = false;
   private gone = false;
   private busy = false;
   constructor(private readonly page: FakePage) {}
@@ -131,6 +133,7 @@ class FakeLocator {
       this.replacement.field = { ...this.replacement.field, focused: true };
       if (this.replaceIn) this.replaceIn.focused = this.replacement;
       else this.page.focused = this.replacement;
+      if (this.clickThrowsAfterSwap) throw new Error("Element is not attached to the DOM");
     } else {
       this.field = { ...this.field, focused: true };
       this.busy = this.slowAfterClick;
@@ -564,6 +567,20 @@ describe("the typing budget of auto", () => {
     expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
     expect(username.calls).toEqual([]);
     expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
+  });
+
+  it("trusts a swapped-in search box only when the click went through", async () => {
+    // The page swapped in a focused search box, but the click itself threw: the focus is not
+    // trusted, and the call runs Playwright's own fill on the element it was given.
+    const s = search("auto");
+    const next = new FakeLocator(s.page);
+    next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+    s.locator.replacement = next;
+    s.locator.clickThrowsAfterSwap = true;
+    await s.wrapped.fill("browser automation");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(next.calls).toEqual([]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
   });
 
   it("looks for the swapped-in field in the clicked field's own frame", async () => {
