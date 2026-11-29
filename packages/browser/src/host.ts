@@ -773,8 +773,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const aim =
         input ?? (launched.engine === "lightpanda" ? undefined : new HumanInput({ ...tuning.humanize, level: "off" }));
       // A navigation's result carries its page, read once the page has drawn (`action-wait.ts`).
-      const inline = adaptiveWait(launched.engine) && this.host.snapshotForm !== "full";
-      const settled = inline ? settleNavigations(stock) : stock;
+      const settled =
+        this.host.snapshotForm === "full" ? stock : settleNavigations(stock, adaptiveWait(launched.engine));
       const humanized = aim ? humanizeTools(settled, aim) : settled;
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
       const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, input !== undefined)) : humanized;

@@ -27,10 +27,12 @@ snapshot, or the table of contents of a long page, where Playwright links the fi
 refs are the ones `browser_snapshot` would show right after, so the agent's next call acts on
 them instead of spending a turn asking for the page, and the tool descriptions say so. The call
 waits for the page's `DOMContentLoaded` (`browser_navigate` waits for `load` too, at most 5 s
-more, as in Playwright), then at most `settle` (500 ms by default) for the requests the page still
-runs and for nothing on it to change for two animation frames, so a page that fetches its
-content after it loads arrives drawn. A navigation that fails answers with the error and no
-page. `TURNO_BROWSER_SNAPSHOT=full` keeps Playwright's link to the file.
+more, as in Playwright; a page Chrome restores from its back/forward cache is ready at once),
+then at most `settle` (500 ms by default) for the requests the page still runs and for nothing on
+it to change for two animation frames, so a page that fetches its content after it loads arrives
+drawn. Camoufox and read mode wait for `DOMContentLoaded` only. A navigation that fails answers
+with the error and no page. A JSON result (`_meta.json`) keeps Playwright's link, and so does
+`TURNO_BROWSER_SNAPSHOT=full`.
 
 Opening a page and having its refs, measured on 2026-11-29 (median of 3, tokens are bytes / 4,
 headless Chrome; every navigation's refs matched a `browser_snapshot` right after):

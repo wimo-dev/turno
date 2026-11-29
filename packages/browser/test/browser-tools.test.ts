@@ -157,6 +157,9 @@ async function site(): Promise<{
       </form><p id="out"></p>`,
     "/api/save": "{}",
     // The page notes any change to its body in the title: the wait after an action must not make one.
+    // A page that says when Chrome's back/forward cache restored it.
+    "/cached": `<title>cached</title><h1>Cached</h1><a href="/mixed">Away</a>
+      <script>addEventListener("pageshow", (e) => { if (e.persisted) document.title = "restored"; });</script>`,
     "/still": `<title>quiet</title><button id="noop">Noop</button>
       <button id="load" onclick="fetch('/api/slow').then((r) => r.text()).then((t) => { document.title = t; })">Load</button>
       <a id="file" href="/api/file">Export</a>
@@ -448,6 +451,22 @@ describe.skipIf(reason !== undefined)(
       const mixed = yaml(await call(client, "browser_navigate", { url: `${web.url}/mixed` }));
       expect(mixed).toBe(yaml(await call(client, "browser_snapshot")));
       expect(yaml(await call(client, "browser_navigate_back"))).toBe(yaml(await call(client, "browser_read")));
+    }, 90_000);
+
+    it("answers going back to a page the back/forward cache restores at once, with that page", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      // The low-resource preset (on by itself on a machine short of memory) turns the cache off.
+      writeIdentitySettings("bfcache", { resources: "normal" }, sb.env);
+      const client = await start("bfcache");
+      await call(client, "browser_navigate", { url: `${web.url}/cached` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      const t0 = performance.now();
+      const back = await call(client, "browser_navigate_back");
+      // A restored page fires no DOMContentLoaded: waiting for one would take the 10 s cap.
+      expect(performance.now() - t0).toBeLessThan(3_000);
+      expect(back).toContain("- Page Title: restored");
+      expect(back).toMatch(/```yaml\n[\s\S]*heading "Cached"/);
     }, 90_000);
 
     it("waits after an action only until the page is done with it, and for the request it started", async () => {

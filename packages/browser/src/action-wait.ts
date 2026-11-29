@@ -64,16 +64,18 @@ interface NavigationContext {
 }
 
 /**
- * The stock tools that load a page (`LOADS_PAGE`), with the same wait after their navigation:
- * their result carries the page's snapshot, which upstream reads as soon as the handler returns.
+ * The stock tools that load a page (`LOADS_PAGE`), with a wait after their navigation: their
+ * result carries the page's snapshot, which upstream reads as soon as the handler returns.
  * `browser_navigate` returns at `load` (at most 5 s after `DOMContentLoaded`), going back or
  * forward at the commit, before the document is parsed; a page that fetches its content after
  * `load` draws it a moment later. The model used to call browser_snapshot a turn later, when the
- * page had long drawn; now the snapshot comes with the call, so the call waits for the document,
- * then at most `settle` for the requests the page still runs and for its DOM to be still, as
- * after an action. `browser_tabs` waits only when it opens a tab at a URL.
+ * page had long drawn; now the snapshot comes with the call, so the call waits for the document
+ * and, with `adaptive` (patchright's utility world, as for `installAdaptiveWait`), at most
+ * `settle` more for the requests the page still runs and for its DOM to be still, as after an
+ * action. `browser_tabs` waits only when it opens a tab at a URL. The call's abort signal ends
+ * the wait.
  */
-export function settleNavigations<T extends UpstreamTool>(tools: readonly T[]): T[] {
+export function settleNavigations<T extends UpstreamTool>(tools: readonly T[], adaptive: boolean): T[] {
   return tools.map((tool) => {
     if (!LOADS_PAGE.has(tool.schema.name)) return tool;
     const handled = tool as unknown as T & { handle: Handle };
@@ -81,13 +83,18 @@ export function settleNavigations<T extends UpstreamTool>(tools: readonly T[]): 
       const run = () => handled.handle(context, params, response, signal);
       const p = params as { action?: string; url?: string } | undefined;
       if (tool.schema.name === "browser_tabs" && !(p?.action === "new" && p.url)) return run();
-      return settleNavigation(context as NavigationContext, run);
+      return settleNavigation(context as NavigationContext, run, adaptive, signal);
     };
     return { ...tool, handle };
   });
 }
 
-async function settleNavigation<T>(context: NavigationContext, navigate: () => Promise<T>): Promise<T> {
+async function settleNavigation<T>(
+  context: NavigationContext,
+  navigate: () => Promise<T>,
+  adaptive: boolean,
+  signal: AbortSignal | undefined,
+): Promise<T> {
   const settleOf = (tab: UpstreamTab) => Math.max(0, tab.context.config.timeouts?.settle ?? 500);
   const before = context.currentTab();
   // Watched from the start, so a request the page made while it loaded counts as the call's.
@@ -100,25 +107,57 @@ async function settleNavigation<T>(context: NavigationContext, navigate: () => P
     throw error;
   }
   const tab = context.currentTab();
-  if (!tab || tab.page.isClosed()) {
+  if (!tab || tab.page.isClosed() || signal?.aborted) {
     watch?.dispose();
     return result;
   }
+  // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's goto);
+  // going back or forward waits here, unless no document was fetched: a page restored from
+  // Chrome's back/forward cache fires no DOMContentLoaded, and its document is complete already.
+  const loading = tab === before && watch!.fetchedDocument && !(adaptive && (await parsed(tab.page)));
   // The first page of a session, or a new tab: its requests so far are not known.
   if (tab !== before) {
     watch?.dispose();
     watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
   }
-  const modal = () => tab.modalStates().length > 0;
+  const aborted = abortion(signal);
   try {
-    await tab._raceAgainstModalStates(() =>
-      tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
-    );
-    await watch!.done(modal);
+    if (loading)
+      await Promise.race([
+        tab._raceAgainstModalStates(() =>
+          tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
+        ),
+        aborted.promise,
+      ]);
+    if (adaptive && !signal?.aborted) await watch!.done(() => tab.modalStates().length > 0 || !!signal?.aborted);
   } finally {
+    aborted.dispose();
     watch!.dispose();
   }
   return result;
+}
+
+/** Whether the top document of a page is parsed (`interactive` or `complete`), read in the utility world. */
+async function parsed(page: Page): Promise<boolean> {
+  try {
+    // The fourth argument is patchright's: true runs it in the utility world.
+    const state = await page.mainFrame().evaluate(() => document.readyState, undefined, undefined, true);
+    return state !== "loading";
+  } catch {
+    return false;
+  }
+}
+
+/** A promise that resolves when `signal` aborts, and the listener's removal. */
+function abortion(signal: AbortSignal | undefined): { promise: Promise<void>; dispose: () => void } {
+  if (!signal) return { promise: new Promise(() => {}), dispose: () => {} };
+  let listener: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    listener = () => resolve();
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", listener, { once: true });
+  });
+  return { promise, dispose: () => signal.removeEventListener("abort", listener) };
 }
 
 /** Runs `callback` (the action) and waits for the page to be done with it. */
@@ -149,6 +188,10 @@ class ActionWatch {
   /** Bumped on every request that starts or ends and every commit: a DOM check older than it is stale. */
   private activity = 0;
   private navigated = false;
+  /** Whether a document request of the top frame started since the watch began (none for a page the back/forward cache restores). */
+  get fetchedDocument(): boolean {
+    return this.navigated;
+  }
   private committed = false;
   private wake: (() => void) | undefined;
   private readonly onRequest = (request: Request) => this.request(request);
