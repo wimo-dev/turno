@@ -1,0 +1,41 @@
+---
+title: turno-browser 0.13.0
+description: "With the default humanize (auto), typing into a plain search box on a public site is much faster, and everywhere else the agent types as before."
+product: browser
+version: 0.13.0
+date: 2026-11-29
+---
+
+**[turno-browser](/browser)** now types much faster into a plain search box on a public site. Typing key by key was the slowest step an agent took on a page, and in a search box it bought little.
+
+## Upgrade
+
+<Upgrade>
+
+**Nothing to migrate.** No other package changed.
+
+**Typing into a search box changes under the default humanize (`auto`).** To keep typing key by key everywhere, set a level: `turno-browser set school --humanize light`. A level set in `identity.json` or with `--humanize`, and `browser_type` with `slowly: true`, keep typing as before.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="A typing budget for search boxes" href="/docs/browser/actions#typing-budget" more="Typing budget">
+
+With the default humanize (`auto`), a `browser_type` into a plain search box on a public site types less:
+
+- **Up to 12 characters** are typed key by key, at a fast typist's pace.
+- **Longer text** is inserted in one step, after the pointer has traveled to the field and clicked into it.
+
+It applies only when all of these hold, and otherwise the field is typed as before:
+
+- **The field** says it is a search box.
+- **The page** is not a sign-in, account, payment, checkout or support page, and has no password field and no sign-out control.
+- **The site** is not in the identity's reputation log, and is not one it signs in to (its vault or its health check). When the log or the vault cannot be read, the budget stays off.
+
+</Highlight>
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/main/packages/browser/CHANGELOG.md).
+- [The typing budget](/docs/browser/actions#typing-budget), with every condition and its measurements.
