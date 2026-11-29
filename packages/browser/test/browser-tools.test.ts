@@ -161,10 +161,12 @@ async function site(): Promise<{
     "/cached": `<title>cached</title><h1>Cached</h1><a href="/mixed">Away</a>
       <script>addEventListener("pageshow", (e) => { if (e.persisted) document.title = "restored"; });</script>`,
     // Pages that open a dialog: as they load, and a moment after (while the call still waits).
-    // Never cached, so going back loads them again.
-    "/alert-load": `<title>alerting</title><h1>Alerting</h1><script>alert("on load")</script>`,
+    // Going back may load them again or restore them from the back/forward cache (Chrome keeps
+    // even no-store pages there), so they open it on both: on parse or restore, and on pageshow.
+    "/alert-load": `<title>alerting</title><h1>Alerting</h1><script>alert("on load");
+      addEventListener("pageshow", (e) => { if (e.persisted) alert("restored"); });</script>`,
     "/alert-late": `<title>late alert</title><h1>Late alert</h1>
-      <script>addEventListener("load", () => {
+      <script>addEventListener("pageshow", () => {
         const busy = setInterval(() => { document.body.dataset.tick = String(Date.now()); }, 10);
         setTimeout(() => { clearInterval(busy); alert("after load"); }, 150);
       });</script>`,
@@ -234,7 +236,6 @@ async function site(): Promise<{
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
-    if (req.url?.startsWith("/alert-")) res.setHeader("cache-control", "no-store");
     res.end(pages[new URL(req.url ?? "/", "http://x").pathname] ?? "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -481,6 +482,10 @@ describe.skipIf(reason !== undefined)(
     it("answers a navigation at once when the page opens a dialog as it loads or while the call waits", async () => {
       const web = await site();
       onTestFinished(() => web.close());
+      // The back/forward cache on (the low-resource preset, on by itself on a machine short of
+      // memory, turns it off), and a settle wait long enough that the late dialog, 150 ms after
+      // pageshow while the page keeps changing, always opens inside it.
+      writeIdentitySettings("dialogs", { resources: "normal", settle: "3s" }, sb.env);
       const client = await start("dialogs");
       // The page runs no script while a dialog is open: a wait that reads it would never end, and
       // the agent could not answer the dialog while its call is still running.
@@ -491,6 +496,8 @@ describe.skipIf(reason !== undefined)(
         expect(text).toMatch(/### Modal state\n[^\n]*alert/);
         await call(client, "browser_handle_dialog", { accept: true });
       };
+      // Chrome starts on the first call: not part of what is timed.
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
       await prompt("browser_navigate", { url: `${web.url}/alert-load` });
       await call(client, "browser_navigate", { url: `${web.url}/mixed` });
       await prompt("browser_navigate_back");

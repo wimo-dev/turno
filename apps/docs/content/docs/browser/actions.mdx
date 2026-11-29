@@ -30,7 +30,9 @@ waits for the page's `DOMContentLoaded` (`browser_navigate` waits for `load` too
 more, as in Playwright; a page Chrome restores from its back/forward cache is ready at once),
 then at most `settle` (500 ms by default) for the requests the page still runs and for nothing on
 it to change for two animation frames, so a page that fetches its content after it loads arrives
-drawn. Camoufox and read mode wait for `DOMContentLoaded` only. A navigation that fails answers
+drawn. A dialog the page opens (an `alert` as it loads or as it is restored) ends the call at
+once, with the dialog in the result for `browser_handle_dialog`. Camoufox and read mode wait for
+`DOMContentLoaded` only. A navigation that fails answers
 with the error and no page. A JSON result (`_meta.json`) keeps Playwright's link, and so does
 `TURNO_BROWSER_SNAPSHOT=full`.
 

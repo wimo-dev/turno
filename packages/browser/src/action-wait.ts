@@ -74,6 +74,10 @@ interface NavigationContext {
  * `settle` more for the requests the page still runs and for its DOM to be still, as after an
  * action. `browser_tabs` waits only when it opens a tab at a URL. The call's abort signal ends
  * the wait.
+ *
+ * Going back, forward or reloading also ends when the page opens a dialog: upstream runs those
+ * without racing dialogs (its `goto` races them), and a page that alerts as the back/forward
+ * cache restores it held the call, which the agent could not answer, until the dialog closed.
  */
 export function settleNavigations<T extends UpstreamTool>(tools: readonly T[], adaptive: boolean): T[] {
   return tools.map((tool) => {
@@ -83,25 +87,37 @@ export function settleNavigations<T extends UpstreamTool>(tools: readonly T[], a
       const run = () => handled.handle(context, params, response, signal);
       const p = params as { action?: string; url?: string } | undefined;
       if (tool.schema.name === "browser_tabs" && !(p?.action === "new" && p.url)) return run();
-      return settleNavigation(context as NavigationContext, run, adaptive, signal);
+      return settleNavigation(context as NavigationContext, run, adaptive, signal, IN_PLACE.has(tool.schema.name));
     };
     return { ...tool, handle };
   });
 }
+
+/** The stock tools that navigate the current tab without racing its dialogs. */
+const IN_PLACE = new Set(["browser_navigate_back", "browser_navigate_forward", "browser_reload"]);
 
 async function settleNavigation<T>(
   context: NavigationContext,
   navigate: () => Promise<T>,
   adaptive: boolean,
   signal: AbortSignal | undefined,
+  raceDialogs: boolean,
 ): Promise<T> {
   const settleOf = (tab: UpstreamTab) => Math.max(0, tab.context.config.timeouts?.settle ?? 500);
   const before = context.currentTab();
   // Watched from the start, so a request the page made while it loaded counts as the call's.
   let watch = before ? new ActionWatch(before.page, settleOf(before), settleOf(before)) : undefined;
-  let result: T;
+  let result: T | undefined;
   try {
-    result = await navigate();
+    if (raceDialogs && before) {
+      // A dialog answers the call with upstream's modal state; the navigation goes on behind it
+      // and ends when the agent answers the dialog.
+      const running = navigate();
+      running.catch(() => {});
+      await before._raceAgainstModalStates(async () => {
+        result = await running;
+      });
+    } else result = await navigate();
   } catch (error) {
     watch?.dispose();
     throw error;
@@ -109,14 +125,14 @@ async function settleNavigation<T>(
   const tab = context.currentTab();
   if (!tab) {
     watch?.dispose();
-    return result;
+    return result as T;
   }
   // While a dialog is open the page runs no script: nothing below could end, and the agent
   // answers the dialog only once this call returns (upstream's result names it).
   const stopped = () => tab.modalStates().length > 0 || !!signal?.aborted;
   if (tab.page.isClosed() || stopped()) {
     watch?.dispose();
-    return result;
+    return result as T;
   }
   // The first page of a session, or a new tab: its requests so far are not known.
   if (tab !== before) {
@@ -148,7 +164,7 @@ async function settleNavigation<T>(
     aborted.dispose();
     watched.dispose();
   }
-  return result;
+  return result as T;
 }
 
 /** Whether the top document of a page is parsed (`interactive` or `complete`), read in the utility world. */
