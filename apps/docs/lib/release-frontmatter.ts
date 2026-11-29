@@ -1,9 +1,8 @@
-import { pageSchema } from "fumadocs-core/source/schema";
-
 /*
  * The frontmatter of the pages in content/releases, checked when each file is compiled, so a
- * wrong value fails the build with the file and the field. lib/source.ts evaluates this module
- * at build time outside Next, so it imports packages and relative files only, never `@/`.
+ * wrong value fails the build with the file and the field (lib/page-frontmatter.ts). lib/source.ts
+ * evaluates this module at build time outside Next, so it imports packages and relative files
+ * only, never `@/`.
  */
 
 /** The two products with release pages: the folder name, the name a reader knows, the package. */
@@ -32,11 +31,6 @@ export interface ReleaseFrontmatter {
   with?: string[];
 }
 
-type BasePage = NonNullable<(typeof pageSchema)["~standard"]["types"]>["output"];
-
-/** Every page's frontmatter: release pages also carry the release fields. */
-type PageFrontmatter = BasePage & Partial<ReleaseFrontmatter>;
-
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** "0.10.0" to [0, 10, 0], or undefined when it is not x.y.z. */
@@ -63,9 +57,9 @@ export function parseTag(tag: string): { name: string; version: string } | undef
 
 // The shape of a Standard Schema (standardschema.dev), which fumadocs-mdx validates with. Written
 // out here so the site needs no schema library of its own.
-type Issue = { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> };
-type Result<T> = { readonly value: T; readonly issues?: undefined } | { readonly issues: ReadonlyArray<Issue> };
-interface Schema<T> {
+export type Issue = { readonly message: string; readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> };
+export type Result<T> = { readonly value: T; readonly issues?: undefined } | { readonly issues: ReadonlyArray<Issue> };
+export interface Schema<T> {
   readonly "~standard": {
     readonly version: 1;
     readonly vendor: string;
@@ -100,48 +94,34 @@ function releaseIssues(data: Record<string, unknown>, file: string): Issue[] {
   return issues;
 }
 
-function isDay(value: string): boolean {
+/** A real day written YYYY-MM-DD. */
+export function isDay(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const day = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value);
 }
 
 /**
- * The page schema of the whole content folder: Fumadocs' own, plus the release fields on the
- * version pages of content/releases. Those must be named after their version
- * (`browser/0-11-0.mdx`, or `browser/0-11-0.es.mdx` for a translation).
+ * The release fields of a page of content/releases, by its file there without the extension or
+ * the language (`browser/0-11-0`); none on the index pages. A version page must be named after
+ * its version (`browser/0-11-0.mdx`, or `browser/0-11-0.es.mdx` for a translation).
  */
-export function pageFrontmatterSchema(ctx: { path: string }): Schema<PageFrontmatter> {
-  const path = ctx.path.replaceAll("\\", "/");
-  const at = path.lastIndexOf("/content/releases/");
-  // The file inside content/releases without its extension or language: "browser/0-11-0".
-  const file = at === -1 ? undefined : path.slice(at + "/content/releases/".length).replace(/(\.[a-z]{2})?\.mdx?$/, "");
-
+export function releaseFields(value: Record<string, unknown>, file: string): Result<Partial<ReleaseFrontmatter>> {
+  if (INDEX_PAGES.has(file)) return { value: {} };
+  // A YAML parser may read an unquoted date as a Date; the pages want the day as written.
+  const raw = { ...value };
+  if (raw.date instanceof Date) raw.date = raw.date.toISOString().slice(0, 10);
+  if (!/^[a-z]+\/[^/]+$/.test(file)) {
+    return { issues: [{ message: `a release page lives in content/releases/<product>/<x-y-z>.mdx, not content/releases/${file}` }] };
+  }
+  const issues = releaseIssues(raw, file);
+  if (issues.length) return { issues };
   return {
-    "~standard": {
-      version: 1,
-      vendor: "turno-docs",
-      async validate(value) {
-        const base = await pageSchema["~standard"].validate(value);
-        if (base.issues) return { issues: base.issues };
-        const page: PageFrontmatter = base.value;
-        if (file === undefined || INDEX_PAGES.has(file)) return { value: page };
-        // A YAML parser may read an unquoted date as a Date; the pages want the day as written.
-        const raw = { ...(value as Record<string, unknown>) };
-        if (raw.date instanceof Date) raw.date = raw.date.toISOString().slice(0, 10);
-        if (!/^[a-z]+\/[^/]+$/.test(file)) {
-          return { issues: [{ message: `a release page lives in content/releases/<product>/<x-y-z>.mdx, not content/releases/${file}` }] };
-        }
-        const issues = releaseIssues(raw, file);
-        if (issues.length) return { issues };
-        const release: ReleaseFrontmatter = {
-          product: raw.product as Product,
-          version: raw.version as string,
-          date: raw.date as string,
-          ...(raw.with ? { with: raw.with as string[] } : {}),
-        };
-        return { value: { ...page, ...release } };
-      },
+    value: {
+      product: raw.product as Product,
+      version: raw.version as string,
+      date: raw.date as string,
+      ...(raw.with ? { with: raw.with as string[] } : {}),
     },
   };
 }

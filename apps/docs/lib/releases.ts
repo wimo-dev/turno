@@ -44,15 +44,3 @@ export function releasePageOf(tag: string, lang: string): ReleasePage | undefine
   if (!parsed || !product) return undefined;
   return releasePages(lang, product).find((page) => page.data.version === parsed.version);
 }
-
-/** The Atom feed of a releases page: the product's own, or both on /releases. English only. */
-export function feedOf(url: string, lang: string): { href: string; title: string } | undefined {
-  // English URLs have no prefix; another language's start with it (/es/releases).
-  const path = url.startsWith(`/${lang}/`) ? url.slice(lang.length + 1) : url;
-  for (const product of Object.keys(PRODUCTS) as Product[]) {
-    if (path === `/releases/${product}` || path.startsWith(`/releases/${product}/`)) {
-      return { href: `/releases/${product}/feed.xml`, title: `${PRODUCTS[product].name} releases` };
-    }
-  }
-  return path === "/releases" ? { href: "/releases/feed.xml", title: "turno and turno-browser releases" } : undefined;
-}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { postsOfRelease } from "@/lib/blog";
 import { PRODUCTS } from "@/lib/release-frontmatter";
 import { type ReleasePage, releaseNeighbors, releasePageOf } from "@/lib/releases";
 import { releaseDate, releasedPackage } from "./data";
@@ -7,14 +8,16 @@ import { PackageChip } from "./package-chip";
 /**
  * The facts of a release page, under its title, all from the frontmatter: the day, the package
  * with its GitHub release and changelog, the packages published with it (linking their own page
- * when they have one), and the older and newer versions of the same product by semver. The page
- * view renders it, so the MDX starts with the text.
+ * when they have one), the posts that name the release in their `releases` (content/blog), and
+ * the older and newer versions of the same product by semver. The page view renders it, so the
+ * MDX starts with the text.
  */
 export function ReleaseFacts({ page, lang }: { page: ReleasePage; lang: string }) {
   const { product, version, date } = page.data;
   const pkg = releasedPackage(`${PRODUCTS[product].package}@${version}`);
   const siblings = (page.data.with ?? []).map((tag) => ({ pkg: releasedPackage(tag), page: releasePageOf(tag, lang) }));
   const { older, newer } = releaseNeighbors(page, lang);
+  const posts = postsOfRelease(`${pkg.name}@${version}`, lang);
 
   return (
     <div className="d-rel">
@@ -51,6 +54,22 @@ export function ReleaseFacts({ page, lang }: { page: ReleasePage; lang: string }
                     ) : (
                       <ExternalLinks release={sibling.pkg.release} changelog={sibling.pkg.changelog} />
                     )}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
+        {posts.length > 0 ? (
+          <div className="d-rel-fact d-rel-fact-wide">
+            <dt>From the blog</dt>
+            <dd>
+              <ul className="d-rel-pkgs">
+                {posts.map((post) => (
+                  <li key={post.url} className="d-rel-pkg">
+                    <span className="d-rel-pkg-links">
+                      <Link href={post.url}>{post.data.title}</Link>
+                    </span>
                   </li>
                 ))}
               </ul>

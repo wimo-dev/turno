@@ -7,9 +7,10 @@ import type { SidebarProduct } from "@/lib/products";
  * The areas of the site, each a folder of the page tree with its own home. The root folders of
  * content/docs are `(docs)` (a folder group, so its pages keep their URLs), `browser`
  * (turno-browser's own docs), `reference` and `troubleshooting`; content/releases is one more,
- * with a folder per product. The sidebar lists the areas of the product the page is about.
+ * with a folder per product, and content/blog another. The sidebar lists the areas of the product
+ * the page is about.
  */
-export type AreaId = "docs" | "reference" | "troubleshooting" | "releases" | "browser" | "browser-releases" | "whats-new";
+export type AreaId = "docs" | "reference" | "troubleshooting" | "releases" | "browser" | "browser-releases" | "whats-new" | "blog";
 
 const PATHS: Record<AreaId, string> = {
   docs: "/docs",
@@ -19,13 +20,18 @@ const PATHS: Record<AreaId, string> = {
   browser: "/docs/browser",
   "browser-releases": "/releases/browser",
   "whats-new": "/releases",
+  blog: "/blog",
 };
 
-/** The areas each product's sidebar lists, in order; the combined releases page lists both products' releases. */
+/**
+ * The areas each product's sidebar lists, in order; the combined releases page lists both
+ * products' releases, and the blog, which is about both tools, sits next to what's new.
+ */
 const SIDEBARS: Record<SidebarProduct, AreaId[]> = {
   turno: ["docs", "reference", "troubleshooting", "releases"],
   browser: ["browser", "browser-releases", "troubleshooting"],
   releases: ["whats-new", "releases", "browser-releases"],
+  blog: ["blog", "whats-new"],
 };
 
 /**
@@ -33,7 +39,7 @@ const SIDEBARS: Record<SidebarProduct, AreaId[]> = {
  * product folders of releases come before the releases root, and turno-browser's docs come last,
  * since its sidebar also links pages of other areas (environment variables, what's new).
  */
-const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases", "browser-releases", "whats-new", "browser"];
+const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases", "browser-releases", "whats-new", "blog", "browser"];
 
 /**
  * Two names per area: the short one inside a product's own list, where the product is clear,
@@ -49,6 +55,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       browser: "Docs",
       "browser-releases": "Releases",
       "whats-new": "What's new",
+      blog: "Blog",
     },
     full: {
       docs: "Docs",
@@ -58,6 +65,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       browser: "turno-browser",
       "browser-releases": "turno-browser releases",
       "whats-new": "What's new",
+      blog: "Blog",
     },
   },
   es: {
@@ -69,6 +77,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       browser: "Documentación",
       "browser-releases": "Versiones",
       "whats-new": "Novedades",
+      blog: "Blog",
     },
     full: {
       docs: "Documentación",
@@ -78,6 +87,7 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       browser: "turno-browser",
       "browser-releases": "Versiones de turno-browser",
       "whats-new": "Novedades",
+      blog: "Blog",
     },
   },
 };
@@ -128,7 +138,12 @@ function areaLink(tree: PageTree.Root, lang: string, id: AreaId, names: Record<A
 export function areaLists(tree: PageTree.Root, lang: string): AreaLists {
   const names = NAMES[lang] ?? NAMES.en!;
   const list = (product: SidebarProduct, kind: "short" | "full") => SIDEBARS[product].map((id) => areaLink(tree, lang, id, names[kind]));
-  return { turno: list("turno", "short"), browser: list("browser", "short"), releases: list("releases", "full") };
+  return {
+    turno: list("turno", "short"),
+    browser: list("browser", "short"),
+    releases: list("releases", "full"),
+    blog: list("blog", "full"),
+  };
 }
 
 export interface PagePlace {

@@ -1,0 +1,9 @@
+{
+  "title": "Blog",
+  "description": "Technical notes from building turno and turno-browser",
+  "root": true,
+  "pages": [
+    "index",
+    "..."
+  ]
+}

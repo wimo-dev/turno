@@ -952,6 +952,12 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   text-decoration-color: transparent;
 }
 
+/* The facts under a post's title (components/blog/post-facts.tsx), in the same cells. */
+.d-post {
+  margin-bottom: 36px;
+  border-block: 1px solid var(--d-line);
+}
+
 /* A phone stacks the facts: the date, then a row per package. */
 @media (max-width: 640px) {
   .d-rel-facts {

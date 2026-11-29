@@ -36,9 +36,9 @@ export function localePath(lang: string, path: string): string {
   return lang === i18n.defaultLanguage ? path : `/${lang}${path === "/" ? "" : path}`;
 }
 
-const NAV: Record<string, { docs: string; reference: string; troubleshooting: string; releases: string }> = {
-  en: { docs: "Docs", reference: "Reference", troubleshooting: "Troubleshooting", releases: "Releases" },
-  es: { docs: "Documentación", reference: "Referencia", troubleshooting: "Solución de problemas", releases: "Versiones" },
+const NAV: Record<string, { docs: string; reference: string; troubleshooting: string; releases: string; blog: string }> = {
+  en: { docs: "Docs", reference: "Reference", troubleshooting: "Troubleshooting", releases: "Releases", blog: "Blog" },
+  es: { docs: "Documentación", reference: "Referencia", troubleshooting: "Solución de problemas", releases: "Versiones", blog: "Blog" },
 };
 
 export function baseOptions(lang: string): BaseLayoutProps {
@@ -55,6 +55,7 @@ export function baseOptions(lang: string): BaseLayoutProps {
       { text: t.reference, url: localePath(lang, "/docs/reference"), active: "nested-url" },
       { text: t.troubleshooting, url: localePath(lang, "/docs/troubleshooting"), active: "nested-url" },
       { text: t.releases, url: localePath(lang, "/releases"), active: "nested-url" },
+      { text: t.blog, url: localePath(lang, "/blog"), active: "nested-url" },
     ],
   };
 }

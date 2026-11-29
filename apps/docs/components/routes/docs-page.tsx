@@ -4,14 +4,19 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentProps } from "react";
+import { PostFacts } from "@/components/blog/post-facts";
+import { PostList } from "@/components/blog/post-list";
 import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
 import { ReleaseList } from "@/components/releases/release-list";
 import { placeOf } from "@/lib/areas";
+import { isPostPage, type PostPage, postCard, postJsonLd } from "@/lib/blog";
+import { AUTHOR, TAGS } from "@/lib/blog-frontmatter";
+import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
 import { REPO } from "@/lib/layout.shared";
-import { feedOf, isReleasePage } from "@/lib/releases";
+import { isReleasePage } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
 
 const TEXT: Record<string, { source: string; feed: string; fallback?: string }> = {
@@ -40,9 +45,10 @@ function sourceFile(page: SourcePage): string {
 }
 
 /**
- * A page of the content folder, by its full slugs: the docs route passes ["docs", ...] and the
- * releases route ["releases", ...]. A release page gets its facts (date, packages, older and
- * newer) from its frontmatter, under the title.
+ * A page of the content folder, by its full slugs: the docs route passes ["docs", ...], the
+ * releases route ["releases", ...] and the blog route ["blog", ...]. A release page gets its facts
+ * (date, packages, older and newer) from its frontmatter, under the title, and so does a post
+ * (date, author, tags, releases, when its numbers were measured).
  */
 export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
   const page = source.getPage(slugs, lang);
@@ -53,9 +59,9 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   // The English text of a fallback page says so to screen readers and translators.
   const contentLang = fallback ? i18n.defaultLanguage : undefined;
   const place = placeOf(source.getPageTree(lang), lang, page.url);
-  // The three lists of releases (the pages under /releases that are not a version) offer their
-  // feed next to the other page actions.
-  const feed = isReleasePage(page) ? undefined : feedOf(page.url, lang);
+  // The three lists of releases (the pages under /releases that are not a version) and the list
+  // of posts offer their feed next to the other page actions.
+  const feed = isReleasePage(page) || isPostPage(page) ? undefined : feedOf(page.url, lang);
   const MDX = page.data.body;
   return (
     <DocsPage toc={page.data.toc} full={page.data.full} breadcrumb={{ enabled: false }} slots={{ footer: PageFooter }}>
@@ -93,12 +99,23 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
         </div>
       </header>
       {isReleasePage(page) ? <ReleaseFacts page={page} lang={lang} /> : null}
+      {isPostPage(page) ? (
+        <>
+          <PostFacts page={page} lang={lang} />
+          <script
+            type="application/ld+json"
+            // Escaped so a title cannot close the script tag.
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(postJsonLd(page)).replace(/</g, "\\u003c") }}
+          />
+        </>
+      ) : null}
       <DocsBody lang={contentLang}>
         <MDX
           components={getMDXComponents({
             a: createRelativeLink(source, page),
             // The lists link the pages of the reader's language.
             ReleaseList: (props: ComponentProps<typeof ReleaseList>) => <ReleaseList {...props} lang={lang} />,
+            PostList: (props: ComponentProps<typeof PostList>) => <PostList {...props} lang={lang} />,
           })}
         />
       </DocsBody>
@@ -106,7 +123,7 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   );
 }
 
-/** The slugs of one language under one section ("docs" or "releases"), for generateStaticParams. */
+/** The slugs of one language under one section ("docs", "releases" or "blog"), for generateStaticParams. */
 export function pageParams(lang: string, section: string) {
   return source
     .generateParams()
@@ -127,5 +144,27 @@ export function pageMetadata(lang: string, slugs: string[]): Metadata {
         ...(feed ? { "application/atom+xml": [{ url: feed.href, title: feed.title }] } : {}),
       },
     },
+    ...(isPostPage(page) ? postSocial(page) : {}),
+  };
+}
+
+/** A post's own social card and article fields; Next replaces openGraph and twitter as a whole, so the site's are repeated. */
+function postSocial(page: PostPage): Metadata {
+  const images = [{ url: postCard(page), width: 1200, height: 630, alt: page.data.title }];
+  return {
+    authors: [{ name: AUTHOR.name, url: AUTHOR.url }],
+    openGraph: {
+      siteName: "turno",
+      type: "article",
+      title: page.data.title,
+      description: page.data.description,
+      url: page.url,
+      images,
+      publishedTime: page.data.date,
+      modifiedTime: page.data.updated ?? page.data.date,
+      authors: [AUTHOR.url],
+      tags: page.data.tags.map((tag) => TAGS[tag]),
+    },
+    twitter: { card: "summary_large_image", title: page.data.title, description: page.data.description, images },
   };
 }
