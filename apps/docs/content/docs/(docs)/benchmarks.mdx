@@ -1,6 +1,6 @@
 ---
 title: Benchmarks
-description: How much memory MCP servers take with and without the gateway, how turno-browser does on a fixed set of browser tasks, and what a page can observe about it.
+description: How much memory MCP servers take with and without the gateway, how turno-browser does on a fixed set of browser tasks and against other browser servers, and what a page can observe about it.
 ---
 
 This page gives the memory numbers behind turno's claim, how they were measured, and the command that reproduces them on your machine. The [turno-browser](#turno-browser) section covers the browser server: an evaluation suite of browser tasks with paired A/B runs, a fingerprint and event bench, and a reputation bench that compares turno's Chrome with a plain one.
@@ -96,6 +96,8 @@ pnpm bench:reputation
 pnpm bench:storage
 # what one step costs: tool list, snapshot, click, type, screenshot, navigation
 pnpm bench:steps --public
+# other browser servers, same model and tasks
+pnpm bench:compare --install && pnpm bench:compare
 ```
 
 ### Evaluation suite
@@ -208,6 +210,69 @@ Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 20
 | all nine | 108 | 9,865 | | | -36% [-11.8, -4.4 s] |
 
 Every run of both configurations succeeded, with the same calls and tokens: a shorter settle changes only the wait. It saves the most where a task is mostly actions (`shadow`, `frames`, `dialog`), little where the time goes to the page (`slow`, whose interval crosses zero) or to one call (`find`). Peak memory was about 1,000 MiB per run (1,630 MiB with ten tabs open) in both. The `overlay` task spends about 5 s in its first click: the click waits out the action timeout before turno says which element covers the button. The machine was busy with other work during the run, which is what the pairs are for.
+
+### Against other browser servers
+
+`pnpm bench:compare` gives the same model the same tasks through five browser MCP servers and records what each run cost. It uses the evaluation suite's ten fixture tasks and four read-only public ones: the year Python first appeared, from Wikipedia's main page through its search; the account that posted Hacker News item 1; the year in the Express license on GitHub; and a pizza order on httpbin's test form, checked from the echo httpbin sends back. There are no sign-ins and no writes to a real account.
+
+| Server | Version | Excluded tools |
+|---|---|---|
+| turno-browser | 0.12.1, this repository's build | the eval bridge's list: code in the server, files (upload, PDF, video, tracing, recording, flows, storage state), cookie, storage, route and network writes, the vault, the tools that wait for a person or show something to one, and `act`/`extract`/`observe` |
+| [Playwright MCP](https://github.com/microsoft/playwright-mcp) | 0.0.86 | `browser_run_code_unsafe`, file upload, drop |
+| [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) | 1.14.0 | file upload, heap snapshot, screencast, Lighthouse; usage statistics and CrUX lookups off |
+| [agent-browser](https://github.com/vercel-labs/agent-browser) | 0.45.0 | saved flows; the `extraArgs`, `session` and file path arguments |
+| [Public Browser](https://www.npmjs.com/package/public-browser) | 3.0.0 | file upload, download, page data, `configure_session` (a real Chrome profile) |
+
+**Method.** The third-party servers are pinned in `bench/browser/compare` with a lockfile and installed without install scripts into a folder outside the repository (`--install`). Every run starts the server on a throwaway `HOME` and temp folder, with its own headless Chrome (the installed Chrome 158) on a throwaway profile: Playwright MCP and Chrome DevTools MCP with `--isolated`, Public Browser with its own `--user-data-dir`, agent-browser with its own sessions closed afterwards. None attaches to a Chrome you have open. The viewport is 1280x720 where the server has an option for it; agent-browser's page is 1280x633 and Public Browser's 1280x800. The browser opens a blank fixture page before the clock starts (Public Browser also gets its `virtual_desk` call, which its instructions ask for first). Claude Code then gets the task with one MCP server named `browser` that shows only the allowed tools, the same prompt for every server, `--tools ""` and a $1 budget per run. Tool calls that run code in the server or write files are not shown and are refused if a batch asks for them. Success comes from what the fixture site received or, for a public task, from the answer and the page the browser ended on, which the suite reads with the server's own evaluate tool after the run. The order of the servers rotates with every round and task. Tool definitions are measured as the input tokens of one fixed turn with the server, minus the same turn with an empty one.
+
+Public Browser starts Chrome without the mock keychain the other four pass. Under the throwaway `HOME` that Chrome waits on the Keychain and loads no http page, so it gets the same Chrome through a two-line wrapper that adds `--use-mock-keychain --password-store=basic`.
+
+Apple M3, 16 GB, macOS 27.2, Node 26.13, Chrome 158.0.8127.37 headless, Claude Code 2.1.332 with `claude-haiku-5-5`, 2026-11-29 (21:16 to 22:25 UTC), three rounds, 210 runs, $0.55 (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). turno-browser was built from `4aa8379`, the browser code of `main` at `b9dcde6`. Success over all runs, then the sum over the 14 tasks of each task's median:
+
+| Server | Success | Wall | Calls | Tokens in | Tokens out | Dollars | Wrong-element per 1,000 | Tool definitions |
+|---|---|---|---|---|---|---|---|---|
+| turno-browser | 36/42 | 176.3 s | 112 | 901,953 | 8,926 | $0.032 | 0 | 36 tools, 9,115 tokens |
+| Playwright MCP | 42/42 | 143.8 s | 113 | 852,509 | 8,860 | $0.031 | 0 | 22 tools, 6,098 tokens |
+| Chrome DevTools MCP | 42/42 | 185.4 s | 119 | 1,447,433 | 11,690 | $0.044 | 25 | 28 tools, 10,816 tokens |
+| agent-browser | 42/42 | 178.7 s | 144 | 1,129,332 | 11,415 | $0.036 | 0 | 36 tools, 8,517 tokens |
+| Public Browser | 42/42 | 206.9 s | 105 | 1,119,361 | 10,592 | $0.037 | 0 | 21 tools, 7,586 tokens |
+
+Per task, successes, median wall time and median tool calls:
+
+| Task | turno-browser | Playwright MCP | Chrome DevTools MCP | agent-browser | Public Browser |
+|---|---|---|---|---|---|
+| `form` | 3/3, 11.6 s, 5 | 3/3, 9.7 s, 5 | 3/3, 9.9 s, 5 | 3/3, 13.9 s, 12 | 3/3, 12.3 s, 5 |
+| `popup` | 3/3, 9.9 s, 9 | 3/3, 10.7 s, 7 | 3/3, 10.9 s, 8 | 3/3, 17.9 s, 10 | 3/3, 18.1 s, 9 |
+| `overlay` | 3/3, 7.0 s, 7 | 3/3, 9.0 s, 7 | 3/3, 13.4 s, 8 | 3/3, 13.3 s, 9 | 3/3, 10.4 s, 6 |
+| `slow` | 0/3, 10.2 s, 8 | 3/3, 9.7 s, 6 | 3/3, 24.4 s, 6 | 3/3, 21.4 s, 8 | 3/3, 12.2 s, 6 |
+| `tabs` | 3/3, 18.0 s, 29 | 3/3, 13.5 s, 27 | 3/3, 15.8 s, 26 | 3/3, 18.7 s, 29 | 3/3, 29.1 s, 7 |
+| `shadow` | 3/3, 5.7 s, 5 | 3/3, 6.4 s, 5 | 3/3, 7.8 s, 5 | 3/3, 12.4 s, 8 | 3/3, 7.1 s, 5 |
+| `frames` | 3/3, 12.2 s, 8 | 3/3, 10.6 s, 8 | 3/3, 10.2 s, 8 | 3/3, 11.9 s, 12 | 3/3, 15.0 s, 9 |
+| `dialog` | 3/3, 8.8 s, 6 | 3/3, 7.6 s, 5 | 3/3, 7.0 s, 5 | 3/3, 7.1 s, 6 | 3/3, 6.9 s, 5 |
+| `find` | 3/3, 4.0 s, 2 | 3/3, 4.6 s, 2 | 3/3, 6.0 s, 3 | 3/3, 7.5 s, 3 | 3/3, 16.1 s, 9 |
+| `clicks` | 3/3, 14.5 s, 15 | 3/3, 16.1 s, 15 | 3/3, 16.9 s, 17 | 3/3, 7.9 s, 15 | 3/3, 7.6 s, 4 |
+| `wikipedia` | 3/3, 35.9 s, 6 | 3/3, 21.6 s, 15 | 3/3, 14.7 s, 7 | 3/3, 14.3 s, 9 | 3/3, 30.6 s, 15 |
+| `hn` | 3/3, 8.8 s, 4 | 3/3, 7.8 s, 4 | 3/3, 9.1 s, 5 | 3/3, 8.9 s, 4 | 3/3, 10.8 s, 5 |
+| `github` | 3/3, 4.8 s, 2 | 3/3, 5.7 s, 2 | 3/3, 7.2 s, 3 | 3/3, 6.2 s, 2 | 3/3, 8.4 s, 3 |
+| `httpbin` | 0/3, 25.1 s, 6 | 3/3, 10.8 s, 5 | 3/3, 32.0 s, 13 | 3/3, 17.4 s, 17 | 3/3, 22.3 s, 17 |
+
+turno-browser's six failures are its last-click guard: in `slow` ("Confirm order", with the total on a checkout page) and in `httpbin` ("Submit order", with no price on the page) the click was refused as a purchase and handed to the person, and the model stopped there. With the guard off (`turno-browser-last-click-off`, three more rounds of those two tasks, $0.01) all six passed: `slow` in 14.3 s and 8 calls, `httpbin` in 18.1 s and 6 calls. Over the twelve tasks every server passed, the sums are 141.1 s for turno-browser, 123.2 s for Playwright MCP, 129.0 s for Chrome DevTools MCP, 139.9 s for agent-browser and 172.3 s for Public Browser. Peak memory per run, server and Chrome together, had a median of 996 MiB for turno-browser, 704 MiB for Playwright MCP, 662 MiB for Chrome DevTools MCP, 1,062 MiB for agent-browser and 896 MiB for Public Browser. The two wrong-element actions are Chrome DevTools MCP's in `overlay`: a click on the button under the cookie banner reported success while its events landed on the banner; Playwright MCP and turno-browser refuse that click with an error.
+
+One round of six tasks (`form`, `overlay`, `tabs`, `frames`, `dialog`, `wikipedia`) with `claude-sonnet-5-5`, 30 runs, $1.31: every server passed every task except Chrome DevTools MCP in `wikipedia`, whose answer put a sentence before the year the check expects alone. Sums of the six: turno-browser 80.6 s, 33 calls, 461,066 tokens in, $0.177; Playwright MCP 65.2 s, 34, 347,129, $0.164; Chrome DevTools MCP 59.2 s, 35, 576,125, $0.278; agent-browser 57.3 s, 45, 455,345, $0.254; Public Browser 66.2 s, 29, 282,134, $0.162. turno-browser's `wikipedia` took 31.1 s against 6.3 to 10.9 s for the others.
+
+Not included: browser-use's MCP server (its one action tool runs Python in the server's process, and by default it attaches to your own Chrome), Stagehand and Browserbase (a cloud account and API keys), Browser MCP (an extension in your own Chrome), `@agent-infra/mcp-server-browser` (no recent release), and the Playwright CLI (a shell tool, not an MCP server). Running Playwright MCP and Chrome DevTools MCP here is the one place turno drives them; they are benchmark subjects, isolated as above.
+
+Reproduce:
+
+```sh
+pnpm install && pnpm build
+pnpm bench:compare --install
+pnpm bench:compare --rounds 3 --name mine
+pnpm bench:compare --subjects turno-browser-last-click-off --tasks slow,httpbin --name guard-off
+pnpm bench:compare --model claude-sonnet-5-5 --tasks form,overlay,tabs,frames,dialog,wikipedia --rounds 1 --name sonnet
+```
+
+Set `TMPDIR` to a folder of your choice to keep every throwaway `HOME`, profile and the installed servers there. The full run takes about 70 minutes and $0.60 with Haiku. Caveats: one machine, which was short on memory and swapping during the runs; three rounds are enough to see the large gaps above, not differences of a second or two; the public sites change, and their timings include the network; wall time includes the CLI and the model, which is most of every run; and the model's own choices (a `wait_for` of 5 s, a selector instead of a ref) differ between runs of the same server.
 
 ### Per-call storage work
 
