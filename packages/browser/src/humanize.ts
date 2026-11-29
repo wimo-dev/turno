@@ -23,7 +23,7 @@
  *   for every other interaction. Humanizing costs time (0.4 to 2 s an action at `light`), so it
  *   goes where a site watches the input and stays out of the way elsewhere. Within `light`, the
  *   typing budget (`isSearchField`, `QUICK_TYPED`) makes a plain search box cheaper: short text
- *   is typed at a quick pace and longer text pasted after the click into the field.
+ *   is typed at a quick pace and longer text inserted at once after the click into the field.
  *
  * The numbers come from published measurements: a mouse move to a 20 px target 630 px away takes
  * a person about 750-850 ms; the average typist types 52 words a minute (about 230 ms a
@@ -87,11 +87,14 @@ export const MAX_TYPED = 80;
 /**
  * The typing budget of `auto`: in a plain search box (`isSearchField`) on a site where `auto`
  * picks `light` and the identity has no challenge and is not signed in, text up to this many
- * characters is typed at `QUICK_PACE`, and longer text is pasted once the pointer has clicked
- * into the field. A search query is where people paste most (a name, a title, an error copied
- * from elsewhere), and the browser agents sites see every day paste there too; what reads as a
- * script is text that appears in a field nobody clicked or typed into, or keys a few
- * milliseconds apart, so the click stays and short text is still typed key by key.
+ * characters is typed at `QUICK_PACE`, and longer text is inserted in one step (Playwright's
+ * `fill`: one `input` event of type `insertText`, as an input method or a text expander gives,
+ * with no key events and no `paste` event) once the pointer has clicked into the field. A real
+ * paste is not played: Chrome takes it only from the system clipboard, which is the person's.
+ * What reads most as a script is text in a field nobody clicked, or keys a few milliseconds
+ * apart, so the click stays, short text is still typed key by key, and the budget is kept to
+ * search boxes, where text that arrives whole (pasted, autofilled, picked from a suggestion) is
+ * ordinary.
  */
 export const QUICK_TYPED = 12;
 
@@ -184,19 +187,17 @@ export function isSearchField(h: FieldHints): boolean {
 }
 
 /**
- * The site a host name belongs to, roughly its registrable domain: `en.wikipedia.org` and
- * `www.wikipedia.org` are `wikipedia.org`, `shop.example.co.uk` is `example.co.uk`. A challenge on
- * one host of a site keeps the typing budget off on all of them. An IP address stays whole.
+ * The key the typing budget groups host names by: the last two labels (`en.wikipedia.org` and
+ * `www.wikipedia.org` are `wikipedia.org`, `community.fly.io` and `fly.io` are `fly.io`). Without
+ * a public suffix list this is wider than a registrable domain, never narrower: every site under
+ * `co.uk` or `github.io` shares one key, so a challenge on one keeps the budget off on all of
+ * them, which costs only speed, while a narrower guess could let the budget run on a site the
+ * identity signs in to. An IP address stays whole.
  */
 export function siteOf(host: string): string {
   const h = host.toLowerCase().replace(/\.$/, "");
   if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
-  const labels = h.split(".");
-  if (labels.length <= 2) return h;
-  const tld = labels.at(-1)!;
-  const second = labels.at(-2)!;
-  const take = tld.length === 2 && second.length <= 3 ? 3 : 2;
-  return labels.slice(-take).join(".");
+  return h.split(".").slice(-2).join(".");
 }
 
 export interface Point {

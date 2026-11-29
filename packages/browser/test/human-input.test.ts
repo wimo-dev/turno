@@ -1,6 +1,6 @@
 import type { Locator, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   HUMANIZED_TOOLS,
@@ -11,7 +11,7 @@ import {
   humanizeTools,
 } from "../src/human-input.js";
 import type { FieldHints, HumanizeLevel } from "../src/humanize.js";
-import { recordChallenge } from "../src/reputation.js";
+import { recordChallenge, reputationPath } from "../src/reputation.js";
 import { vaultPath } from "../src/vault.js";
 import type { UpstreamTool } from "../src/upstream.js";
 import { sandbox } from "./helpers/sandbox.js";
@@ -54,6 +54,7 @@ interface FieldState {
   focused: boolean;
   empty: boolean;
   hints?: FieldHints;
+  frame?: string;
 }
 
 class FakeLocator {
@@ -428,7 +429,7 @@ describe("the typing budget of auto", () => {
     return s;
   }
 
-  it("in a plain search box on a public site, clicks in and pastes longer text, and types short text quicker", async () => {
+  it("in a plain search box on a public site, clicks in and inserts longer text at once, and types short text quicker", async () => {
     const long = search("auto");
     await long.wrapped.fill("browser automation");
     expect(long.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
@@ -453,13 +454,21 @@ describe("the typing budget of auto", () => {
       search("light"),
       search("auto", { watched: ["www.example.com"] }),
       search("auto", { watched: false }),
+      search("auto", { watched: () => undefined }),
       search("auto", { watched: [] }, { ...SEARCH, pagePassword: true }),
       search("auto", { watched: [] }, { ...SEARCH, signedIn: true }),
       search("auto", { watched: [] }, contact),
     ];
     const challenged = search("auto");
     challenged.input.noteChallenge("example.com");
-    cases.push(challenged);
+    // A sign-in form of another site embedded in the page is judged by its own frame.
+    const framed = search("auto");
+    framed.locator.field.frame = "https://accounts.example.org/embed";
+    // The list is asked at each decision: a site added to the vault mid-session counts at once.
+    const listed: string[] = [];
+    const later = search("auto", { watched: () => listed });
+    listed.push("example.com");
+    cases.push(challenged, framed, later);
     for (const c of cases) {
       await c.wrapped.fill(text);
       expect(keys(c.page)).toHaveLength(text.length);
@@ -467,7 +476,7 @@ describe("the typing budget of auto", () => {
     }
   });
 
-  it("skips every site of the reputation log and of the vault, and stays off when the vault cannot be read", () => {
+  it("skips every site of the reputation log and of the vault, and stays off when either cannot be read", () => {
     const sb = sandbox();
     try {
       recordChallenge(
@@ -491,6 +500,17 @@ describe("the typing budget of auto", () => {
         "old.example",
       ]);
       expect(budgetWatched("nobody", sb.env)).toEqual([]);
+      // A line torn mid-write still counts by its site; a line with no site turns the budget off.
+      appendFileSync(reputationPath("work", sb.env), '{"ts":"2026-11-20T10:00:00.000Z","site":"torn.example","ki\n');
+      expect(budgetWatched("work", sb.env)).toContain("torn.example");
+      appendFileSync(reputationPath("work", sb.env), '{"ts":"2026-11-20T10:0\n');
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      // A log or a vault index that cannot be read turns it off too.
+      writeFileSync(reputationPath("work", sb.env), "");
+      expect(budgetWatched("work", sb.env)).toEqual(["github.com"]);
+      chmodSync(reputationPath("work", sb.env), 0o000);
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      chmodSync(reputationPath("work", sb.env), 0o600);
       writeFileSync(vaultPath("work", sb.env), "{");
       expect(budgetWatched("work", sb.env)).toBeUndefined();
     } finally {

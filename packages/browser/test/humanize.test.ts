@@ -245,11 +245,18 @@ describe("the typing budget's field and site checks", () => {
     for (const h of not) expect(isSearchField(h), JSON.stringify(h)).toBe(false);
   });
 
-  it("groups the hosts of a site, so a challenge on one keeps the budget off on all of them", () => {
-    expect(siteOf("en.wikipedia.org")).toBe("wikipedia.org");
-    expect(siteOf("WWW.Wikipedia.org.")).toBe("wikipedia.org");
-    expect(siteOf("shop.example.co.uk")).toBe("example.co.uk");
-    expect(siteOf("example.com")).toBe("example.com");
-    expect(siteOf("192.168.1.20")).toBe("192.168.1.20");
+  it("groups host names by their last two labels, so a site never gets a narrower key than its own", () => {
+    for (const [host, site] of [
+      ["en.wikipedia.org", "wikipedia.org"],
+      ["WWW.Wikipedia.org.", "wikipedia.org"],
+      ["community.fly.io", "fly.io"],
+      ["www.web.de", "web.de"],
+      ["app.n8n.io", "n8n.io"],
+      ["passport.ya.ru", "ya.ru"],
+      // Wider than the registrable domain: every co.uk site shares a key, which keeps the budget off.
+      ["shop.example.co.uk", "co.uk"],
+      ["192.168.1.20", "192.168.1.20"],
+    ])
+      expect(siteOf(host!)).toBe(siteOf(site!));
   });
 });

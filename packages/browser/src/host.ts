@@ -700,7 +700,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ? {
                     persona: identity.id,
                     challenged: adaptiveSites(identity.id, identity.env),
-                    watched: budgetWatched(identity.id, identity.env, settings?.health) ?? false,
+                    watched: () => budgetWatched(identity.id, identity.env, settings?.health),
                   }
                 : {}),
             });
