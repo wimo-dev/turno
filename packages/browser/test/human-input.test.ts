@@ -1,6 +1,6 @@
 import type { Locator, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
-import { appendFileSync, chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   HUMANIZED_TOOLS,
@@ -505,13 +505,19 @@ describe("the typing budget of auto", () => {
       expect(budgetWatched("work", sb.env)).toContain("torn.example");
       appendFileSync(reputationPath("work", sb.env), '{"ts":"2026-11-20T10:0\n');
       expect(budgetWatched("work", sb.env)).toBeUndefined();
-      // A log or a vault index that cannot be read turns it off too.
+      // A log or a vault index that cannot be read turns it off too: a directory where the file
+      // should be fails the read on every OS (EISDIR), unlike a mode Windows ignores.
       writeFileSync(reputationPath("work", sb.env), "");
       expect(budgetWatched("work", sb.env)).toEqual(["github.com"]);
-      chmodSync(reputationPath("work", sb.env), 0o000);
+      rmSync(reputationPath("work", sb.env));
+      mkdirSync(reputationPath("work", sb.env));
       expect(budgetWatched("work", sb.env)).toBeUndefined();
-      chmodSync(reputationPath("work", sb.env), 0o600);
+      rmSync(reputationPath("work", sb.env), { recursive: true });
+      expect(budgetWatched("work", sb.env)).toEqual(["github.com"]);
       writeFileSync(vaultPath("work", sb.env), "{");
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      rmSync(vaultPath("work", sb.env));
+      mkdirSync(vaultPath("work", sb.env));
       expect(budgetWatched("work", sb.env)).toBeUndefined();
     } finally {
       sb.cleanup();
