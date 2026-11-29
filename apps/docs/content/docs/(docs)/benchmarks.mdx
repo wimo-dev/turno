@@ -227,7 +227,7 @@ Every run of both configurations succeeded, with the same calls and tokens: a sh
 
 Public Browser starts Chrome without the mock keychain the other four pass. Under the throwaway `HOME` that Chrome waits on the Keychain and loads no http page, so it gets the same Chrome through a two-line wrapper that adds `--use-mock-keychain --password-store=basic`.
 
-Apple M3, 16 GB, macOS 27.2, Node 26.13, Chrome 158.0.8127.37 headless, Claude Code 2.1.332 with `claude-haiku-5-5`, 2026-11-29 (21:16 to 22:25 UTC), three rounds, 210 runs, $0.55 (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). turno-browser was built from `4aa8379`, the browser code of `main` at `b9dcde6`. Success over all runs, then the sum over the 14 tasks of each task's median:
+Apple M3, 16 GB, macOS 27.2, Node 26.13, Chrome 158.0.8127.37 headless, Claude Code 2.1.332 with `claude-haiku-5-5`, 2026-11-29 (21:16 to 22:25 UTC), three rounds, 210 runs, $0.55 (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). turno-browser was built from `4aa8379`, the browser code of `main` at `b9dcde6`, which was released unchanged as 0.13.0. Success over all runs, then the sum over the 14 tasks of each task's median:
 
 | Server | Success | Wall | Calls | Tokens in | Tokens out | Dollars | Wrong-element per 1,000 | Tool definitions |
 |---|---|---|---|---|---|---|---|---|
