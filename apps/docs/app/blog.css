@@ -799,20 +799,23 @@
   vertical-align: 0.2em;
 }
 
-/* Lists: the knot of the thread as the bullet, mono numbers. */
-.b-prose :is(ul, ol) {
+/*
+ * Lists: the knot of the thread as the bullet, mono numbers. A list inside a figure component
+ * (its root is marked not-prose) is the component's own and keeps its own look.
+ */
+.b-prose :is(ul, ol):not(.not-prose *) {
   padding-left: 1.5em;
 }
-.b-prose ul {
+.b-prose ul:not(.not-prose *) {
   list-style: none;
 }
-.b-prose li + li {
+.b-prose li:not(.not-prose *) + li {
   margin-top: 8px;
 }
-.b-prose ul > li {
+.b-prose ul:not(.not-prose *) > li {
   position: relative;
 }
-.b-prose ul > li::before {
+.b-prose ul:not(.not-prose *) > li::before {
   content: "";
   position: absolute;
   top: 0.66em;
@@ -821,15 +824,15 @@
   height: 5px;
   background: color-mix(in oklab, var(--b-blue) 75%, var(--b-paper));
 }
-.b-prose ol {
+.b-prose ol:not(.not-prose *) {
   list-style: decimal;
 }
-.b-prose ol > li::marker {
+.b-prose ol:not(.not-prose *) > li::marker {
   font-family: var(--b-mono);
   font-size: 0.78em;
   color: var(--b-dim);
 }
-.b-prose li > :is(ul, ol) {
+.b-prose li:not(.not-prose *) > :is(ul, ol) {
   margin-top: 8px;
 }
 
