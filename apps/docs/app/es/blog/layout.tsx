@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { DocsLayoutView } from "@/components/routes/layouts";
+import { BlogLayoutView } from "@/components/routes/blog";
 
 export default function Layout({ children }: { children: ReactNode }) {
-  return <DocsLayoutView lang="es">{children}</DocsLayoutView>;
+  return <BlogLayoutView lang="es">{children}</BlogLayoutView>;
 }

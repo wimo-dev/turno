@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { productOf, switchTargets, withoutPrefix } from "@/lib/products";
+import { isBlogPath, productOf, switchTargets, withoutPrefix } from "@/lib/products";
 
 const LABEL: Record<string, string> = { en: "Tools", es: "Herramientas" };
 
@@ -17,7 +17,7 @@ export function ProductSwitch({ lang, home }: { lang: string; home: string }) {
   const pathname = usePathname();
   const prefix = home === "/" ? "" : home;
   const path = withoutPrefix(pathname, prefix);
-  const product = path === "/browser" ? "browser" : productOf(path);
+  const product = path === "/browser" ? "browser" : isBlogPath(path) ? undefined : productOf(path);
   const targets = switchTargets(path);
   const href = (target: string) => (target === "/" ? home : `${prefix}${target}`);
   return (

@@ -1,4 +1,4 @@
-import { AUTHOR, type PostFrontmatter } from "@/lib/blog-frontmatter";
+import { AUTHOR, lastChange, type PostFrontmatter } from "@/lib/blog-frontmatter";
 import { SITE } from "@/lib/layout.shared";
 import { type SourcePage, source } from "@/lib/source";
 
@@ -42,9 +42,26 @@ export function postJsonLd(page: PostPage) {
     headline: page.data.title,
     description: page.data.description,
     datePublished: page.data.date,
-    dateModified: page.data.updated ?? page.data.date,
+    dateModified: lastChange(page.data) ?? page.data.date,
     author: { "@type": "Person", name: AUTHOR.name, url: AUTHOR.url },
     url: `${SITE}${page.url}`,
     image: `${SITE}${postCard(page)}`,
   };
+}
+
+/** The posts on either side of one, by the day they were published: older is below it on the list. */
+export function postNeighbors(page: PostPage, lang: string): { older?: PostPage; newer?: PostPage } {
+  const pages = postPages(lang);
+  const at = pages.findIndex((post) => post.url === page.url);
+  return { newer: at > 0 ? pages[at - 1] : undefined, older: at === -1 ? undefined : pages[at + 1] };
+}
+
+/** Words read per minute for the reading time: a careful pace for technical prose. */
+const WORDS_PER_MINUTE = 220;
+
+/** Minutes to read a post, from its processed Markdown (the text of llms.txt), at least one. */
+export async function readingMinutes(page: PostPage): Promise<number> {
+  const text = await page.data.getText("processed");
+  const words = text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  return Math.max(1, Math.round(words / WORDS_PER_MINUTE));
 }

@@ -1,0 +1,1857 @@
+/*
+ * The blog: a paper for people who measure. A serif for reading, Geist Sans for section
+ * headings, Geist Mono for every label and number, and turno's blue thread down the left as the
+ * table of contents and the reading progress at once. The site's rules hold: paper and ink,
+ * hairlines, square corners, hover as an instant swap of ink and paper.
+ *
+ * Loaded by the blog's layout only (components/routes/blog.tsx), and every rule sits under
+ * .b-root, so the docs and the release pages never see it. The b-* classes belong to
+ * components/blog/. The figure components use the custom properties of .b-root and the
+ * breakouts below (data-width on a direct child of .b-prose).
+ */
+
+.b-root {
+  /* Faces. */
+  --b-serif: var(--font-newsreader), "Iowan Old Style", "Charter", Georgia, serif;
+  --b-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --b-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+  /* The site's paper and ink (app/global.css), and turno's blue. */
+  --b-ink: var(--color-fd-foreground);
+  --b-paper: var(--color-fd-background);
+  --b-dim: var(--color-fd-muted-foreground);
+  --b-line: var(--color-fd-border);
+  --b-card: var(--color-fd-card);
+  --b-blue: var(--tone-keep);
+  --b-blue-soft: color-mix(in oklab, var(--b-blue) 9%, var(--b-paper));
+  --b-tint: color-mix(in oklab, var(--b-ink) 6%, transparent);
+  /* The shadow on the edge of something that scrolls sideways. */
+  --b-shade: color-mix(in oklab, var(--b-ink) 12%, transparent);
+  /* The three zones: the thread's rail, the text, a free margin for notes and wide figures. */
+  --b-text: 42.5rem;
+  --b-margin: 16rem;
+  --b-rail: 12.5rem;
+  --b-gap: 3.5rem;
+  --b-gutter: 32px;
+  /* The site's sticky header (Fumadocs' HomeLayout). */
+  --b-nav: 56px;
+  /* The margin as wide as it is at this window: it gives way first when the window narrows. */
+  --b-margin-now: clamp(0px, 100cqw - 2 * var(--b-gutter) - var(--b-rail) - 2 * var(--b-gap) - var(--b-text), var(--b-margin));
+
+  flex: 1;
+  container-type: inline-size;
+  padding-bottom: 96px;
+  background: var(--b-paper);
+  color: var(--b-ink);
+  font-family: var(--b-sans);
+}
+
+/* Light text on the dark page reads heavier: the serif steps its weight down a little there. */
+.dark .b-root {
+  --b-shade: color-mix(in oklab, #000 55%, transparent);
+  --b-text-weight: 370;
+}
+
+/* A smooth jump to a section, unless the reader asked for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.b-root) {
+    scroll-behavior: smooth;
+  }
+}
+
+.b-root :focus-visible {
+  outline: 2px solid var(--b-blue);
+  outline-offset: 2px;
+}
+
+.b-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* The grid: rail, text, margin                                                                */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-grid {
+  display: grid;
+  grid-template-columns:
+    [rail-start] var(--b-rail) [rail-end] var(--b-gap) [text-start] var(--b-text) [text-end] var(--b-gap)
+    [margin-start] minmax(0, var(--b-margin)) [margin-end];
+  justify-content: center;
+  padding: 64px var(--b-gutter) 0;
+}
+
+.b-post > .b-rail {
+  grid-column: rail;
+  grid-row: 1 / span 3;
+}
+.b-post > .b-head,
+.b-post > .b-end {
+  grid-column: text-start / margin-end;
+}
+.b-post > .b-head {
+  grid-row: 1;
+}
+.b-post > .b-prose {
+  grid-column: text;
+  grid-row: 2;
+}
+.b-post > .b-end {
+  grid-row: 3;
+}
+
+/* Rail and text: the margin goes, and what was wide keeps to the text. */
+@media (max-width: 1239px) {
+  .b-root {
+    --b-margin-now: 0px;
+  }
+  .b-grid {
+    grid-template-columns: [rail-start] var(--b-rail) [rail-end] var(--b-gap) [text-start] minmax(0, var(--b-text)) [text-end margin-start margin-end];
+  }
+}
+
+/* Text only; the rail becomes the bar under the header. */
+@media (max-width: 899px) {
+  .b-root {
+    --b-gutter: 20px;
+    --b-nav: 56px;
+  }
+  .b-grid {
+    grid-template-columns: [rail-start rail-end text-start] minmax(0, var(--b-text)) [text-end margin-start margin-end];
+    padding-top: 36px;
+  }
+  .b-post > .b-rail {
+    grid-column: text;
+    grid-row: 2;
+  }
+  .b-post > .b-prose {
+    grid-row: 3;
+  }
+  .b-post > .b-end {
+    grid-row: 4;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Post header                                                                                 */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-fallback {
+  margin: 0 0 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed var(--b-line);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--b-dim);
+}
+
+.b-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 0;
+  font-family: var(--b-mono);
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-eyebrow > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--b-ink);
+}
+.b-eyebrow > a::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  background: var(--b-blue);
+}
+.b-eyebrow > a:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+}
+.b-eyebrow-product {
+  color: var(--b-ink);
+}
+
+.b-title {
+  max-width: 21em;
+  margin: 22px 0 0;
+  font-family: var(--b-serif);
+  font-size: 56px;
+  font-weight: 500;
+  line-height: 60px;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.b-deck {
+  max-width: 34em;
+  margin: 20px 0 0;
+  font-family: var(--b-serif);
+  font-size: 22px;
+  line-height: 32px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+}
+
+.b-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 32px;
+  margin-top: 32px;
+}
+.b-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  margin: 0;
+  font-family: var(--b-mono);
+  font-size: 12px;
+  line-height: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--b-ink);
+  font-variant-numeric: tabular-nums;
+}
+.b-meta-line > * + *::before {
+  content: "/";
+  margin-inline: 12px;
+  color: var(--b-line);
+}
+.b-meta-line > a {
+  color: var(--b-dim);
+}
+.b-meta-line > a:hover {
+  color: var(--b-ink);
+}
+
+/* Copy link, copy as Markdown, source, feed: quiet labels that swap on hover. */
+.b-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-right: -6px;
+}
+.b-action {
+  padding: 2px 6px;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+  cursor: pointer;
+}
+.b-action:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+}
+
+/* The facts strip: hairline cells, the site's release facts in one row. */
+.b-facts {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 20px 0 0;
+  border-block: 1px solid var(--b-line);
+}
+.b-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 28px 16px 0;
+}
+.b-fact + .b-fact {
+  padding-left: 28px;
+  border-left: 1px solid var(--b-line);
+}
+.b-fact-grow {
+  flex: 1 1 18rem;
+}
+.b-fact:last-child {
+  padding-right: 0;
+}
+.b-root :is(.b-fact, .b-cell) dt {
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-root :is(.b-fact, .b-cell) dd {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--b-ink);
+}
+.b-fact-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+}
+.b-fact-note {
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--b-dim);
+}
+.b-dim {
+  color: var(--b-dim);
+}
+
+/* A link in the apparatus: ink, a blue hairline under it, ink and paper swap on hover. */
+.b-link {
+  color: var(--b-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, var(--b-blue) 55%, transparent);
+  text-underline-offset: 4px;
+}
+.b-link:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+  text-decoration-color: transparent;
+}
+
+.b-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.b-chip-link {
+  display: inline-flex;
+  align-items: stretch;
+}
+.b-chip-out {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border: 1px solid var(--b-line);
+  border-left: 0;
+  font-family: var(--b-mono);
+  font-size: 12px;
+  color: var(--b-dim);
+}
+.b-chip-link:hover :is(.d-chip, .d-chip-version, .b-chip-out) {
+  background: var(--b-ink);
+  border-color: var(--b-ink);
+  color: var(--b-paper);
+}
+
+@media (max-width: 899px) {
+  .b-title {
+    font-size: 36px;
+    line-height: 40px;
+    letter-spacing: -0.015em;
+  }
+  .b-deck {
+    margin-top: 14px;
+    font-size: 19px;
+    line-height: 28px;
+  }
+  .b-meta {
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 24px;
+  }
+  /* A wrapped line would start with a slash: on a phone the gap alone separates. */
+  .b-meta-line {
+    gap: 4px 18px;
+  }
+  .b-meta-line > * + *::before {
+    content: none;
+  }
+  .b-actions {
+    margin-left: -6px;
+  }
+  .b-facts {
+    flex-direction: column;
+  }
+  .b-fact,
+  .b-fact + .b-fact {
+    padding: 12px 0 14px;
+    border-left: 0;
+  }
+  .b-fact + .b-fact {
+    border-top: 1px solid var(--b-line);
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* The thread                                                                                  */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-thread {
+  position: sticky;
+  top: calc(var(--b-nav) + 40px);
+  max-height: calc(100vh - var(--b-nav) - 64px);
+  overflow-y: auto;
+  /* Room for the focus ring of the labels. */
+  padding: 2px 4px 8px 2px;
+  scrollbar-width: none;
+}
+
+.b-back {
+  display: inline-flex;
+  gap: 8px;
+  padding: 0 4px;
+  margin-left: -4px;
+  font-family: var(--b-mono);
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-back:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+}
+
+.b-thread-list {
+  --b-progress: 0;
+  position: relative;
+  margin: 30px 0 0;
+  padding: 0 0 28px;
+  list-style: none;
+}
+/* The line, and the blue that fills it to the reading position. It ends in a short tick. */
+.b-thread-list::before,
+.b-thread-list::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--b-line);
+}
+.b-thread-list::after {
+  background: var(--b-blue);
+  transform: scaleY(var(--b-progress));
+  transform-origin: top;
+}
+.b-thread > .b-thread-list {
+  border-bottom: 0;
+}
+.b-thread > .b-thread-list > .b-thread-item:last-child::after {
+  content: "";
+  position: absolute;
+  bottom: -28px;
+  left: 1px;
+  width: 7px;
+  height: 1px;
+  background: var(--b-line);
+}
+.b-thread-item {
+  position: relative;
+}
+.b-thread-item > a {
+  position: relative;
+  z-index: 1;
+  display: block;
+  padding: 5px 0 5px 22px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+}
+.b-thread-item[data-depth="2"] + .b-thread-item[data-depth="2"] > a,
+.b-thread-item[data-depth="3"] + .b-thread-item[data-depth="2"] > a {
+  margin-top: 8px;
+}
+/* A section's knot: an empty square on the line, filled once the reader has reached it. */
+.b-knot {
+  position: absolute;
+  top: 10px;
+  left: 1px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--b-blue);
+  background: var(--b-paper);
+}
+.b-thread-item[data-passed] .b-knot {
+  background: var(--b-blue);
+}
+/* A part of a section: indented, with a tick off the line instead of a knot. */
+.b-thread-item[data-depth="3"] > a {
+  padding: 3px 0 3px 34px;
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.b-thread-item[data-depth="3"] .b-knot {
+  top: 11px;
+  left: 5px;
+  width: 8px;
+  height: 1px;
+  border: 0;
+  background: var(--b-line);
+}
+.b-thread-item[data-depth="3"][data-passed] .b-knot {
+  background: var(--b-blue);
+}
+/* What is on screen reads in ink; the rest stays dim. */
+.b-thread-item[data-in-view] > a {
+  color: var(--b-ink);
+}
+.b-thread-item[data-depth="2"][data-in-view] > a {
+  font-weight: 500;
+}
+.b-thread-item > a:hover {
+  color: var(--b-ink);
+}
+.b-thread-item > a:hover .b-thread-label {
+  background: var(--b-ink);
+  color: var(--b-paper);
+  box-shadow:
+    -3px 0 0 var(--b-ink),
+    3px 0 0 var(--b-ink);
+}
+.b-thread-item > a:focus-visible {
+  outline-offset: 0;
+}
+.b-thread-label code {
+  font-family: var(--b-mono);
+  font-size: 0.92em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .b-thread-list::after {
+    transition: transform 120ms linear;
+  }
+}
+
+/* The bar of a phone: the current section under the header, with the progress under it. */
+.b-bar {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .b-thread {
+    display: none;
+  }
+  .b-post > .b-rail {
+    position: sticky;
+    top: var(--b-nav);
+    z-index: 20;
+    align-self: start;
+    margin: 28px calc(-1 * var(--b-gutter)) 0;
+  }
+  .b-bar {
+    --b-progress: 0;
+    display: block;
+    position: relative;
+    background: var(--b-paper);
+    border-block: 1px solid var(--b-line);
+  }
+  .b-bar-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    padding: 0 var(--b-gutter);
+    list-style: none;
+    cursor: pointer;
+  }
+  .b-bar-head::-webkit-details-marker {
+    display: none;
+  }
+  .b-bar-head:focus-visible {
+    outline-offset: -2px;
+  }
+  .b-bar-step {
+    flex: none;
+    min-width: 3ch;
+    font-family: var(--b-mono);
+    font-size: 11px;
+    letter-spacing: 0.04em;
+    color: var(--b-dim);
+    font-variant-numeric: tabular-nums;
+  }
+  .b-bar-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .b-bar-chevron {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-top: -4px;
+    border-right: 1.5px solid var(--b-ink);
+    border-bottom: 1.5px solid var(--b-ink);
+    transform: rotate(45deg);
+  }
+  .b-bar[open] .b-bar-chevron {
+    margin-top: 4px;
+    transform: rotate(225deg);
+  }
+  .b-bar-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: var(--b-blue);
+    transform: scaleX(var(--b-progress));
+    transform-origin: left;
+  }
+  .b-bar-panel {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+    padding: 18px var(--b-gutter) 8px;
+    border-bottom: 1px solid var(--b-ink);
+    background: var(--b-paper);
+  }
+  .b-bar-panel .b-thread-list {
+    margin: 0;
+    padding-bottom: 12px;
+  }
+  .b-bar-panel .b-thread-item > a {
+    padding-block: 8px;
+    font-size: 15px;
+    line-height: 20px;
+  }
+  .b-bar-panel .b-thread-item[data-depth="3"] > a {
+    padding-block: 6px;
+    font-size: 14px;
+  }
+  .b-bar-panel .b-knot {
+    top: 13px;
+  }
+  .b-bar-panel .b-thread-item[data-depth="3"] .b-knot {
+    top: 15px;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Running text                                                                                */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-prose {
+  --b-flow: 24px;
+  counter-reset: b-fig;
+  min-width: 0;
+  margin-top: 56px;
+  font-family: var(--b-serif);
+  font-size: 19px;
+  font-weight: var(--b-text-weight, 400);
+  line-height: 31px;
+  /*
+   * A text cut, set by hand: Newsreader's automatic optical size at 19px is a narrow display
+   * cut that fits 85 characters in the column. At 12.5 the letters are wider and sturdier, and
+   * the line holds about 72, the measure the column was drawn for.
+   */
+  font-optical-sizing: none;
+  font-variation-settings: "opsz" 12.5;
+  font-variant-numeric: lining-nums proportional-nums;
+  font-kerning: normal;
+  color: var(--b-ink);
+  text-wrap: pretty;
+  hyphens: manual;
+}
+.b-prose > * {
+  margin-block: 0;
+}
+.b-prose > * + * {
+  margin-top: var(--b-flow);
+}
+/* The first paragraph opens a little larger. */
+.b-prose > p:first-child {
+  font-size: 21px;
+  line-height: 33px;
+  font-variation-settings: "opsz" 14;
+}
+
+.b-prose strong {
+  font-weight: 600;
+}
+.b-prose em {
+  font-style: italic;
+}
+
+/* Links: ink, with a blue hairline under them that turns solid on hover. */
+.b-prose a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in oklab, var(--b-blue) 45%, transparent);
+  text-underline-offset: 3px;
+  text-decoration-skip-ink: auto;
+}
+.b-prose a:hover {
+  text-decoration-color: var(--b-blue);
+}
+
+/* Inline code: Geist Mono on a faint tint, no border, so the line keeps its rhythm. */
+.b-prose :not(pre) > code {
+  padding: 0.12em 0.32em;
+  background: var(--b-tint);
+  font-family: var(--b-mono);
+  font-size: 0.86em;
+  font-variant-numeric: normal;
+  overflow-wrap: break-word;
+}
+.b-prose a > code {
+  background: transparent;
+  padding: 0;
+}
+
+.b-prose kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--b-line);
+  border-bottom-width: 2px;
+  background: var(--b-paper);
+  font-family: var(--b-mono);
+  font-size: 0.72em;
+  line-height: 1.5;
+  text-align: center;
+  vertical-align: 0.1em;
+}
+
+/* Headings: Geist Sans, with the copy-link control in the gutter on hover or focus. */
+.b-prose :is(h2, h3) {
+  position: relative;
+  font-family: var(--b-sans);
+  font-weight: 600;
+  color: var(--b-ink);
+  text-wrap: balance;
+  scroll-margin-top: calc(var(--b-nav) + 28px);
+}
+.b-prose > h2 {
+  margin-top: 64px;
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.b-prose > h3 {
+  margin-top: 44px;
+  font-size: 19px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+}
+.b-prose > :is(h2, h3) + * {
+  margin-top: 14px;
+}
+.b-prose > h2 + h3 {
+  margin-top: 28px;
+}
+.b-anchor {
+  position: absolute;
+  top: 0;
+  left: -34px;
+  width: 26px;
+  height: 100%;
+  max-height: 32px;
+  font-family: var(--b-mono);
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--b-dim);
+  opacity: 0;
+  cursor: pointer;
+}
+.b-anchor:hover {
+  color: var(--b-blue);
+}
+.b-h:hover .b-anchor,
+.b-anchor:focus-visible {
+  opacity: 1;
+}
+.b-anchor:focus-visible {
+  outline-offset: -2px;
+}
+.b-anchor-note {
+  margin-left: 12px;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-blue);
+  vertical-align: 0.2em;
+}
+
+/* Lists: the knot of the thread as the bullet, mono numbers. */
+.b-prose :is(ul, ol) {
+  padding-left: 1.5em;
+}
+.b-prose ul {
+  list-style: none;
+}
+.b-prose li + li {
+  margin-top: 8px;
+}
+.b-prose ul > li {
+  position: relative;
+}
+.b-prose ul > li::before {
+  content: "";
+  position: absolute;
+  top: 0.66em;
+  left: -1.15em;
+  width: 5px;
+  height: 5px;
+  background: color-mix(in oklab, var(--b-blue) 75%, var(--b-paper));
+}
+.b-prose ol {
+  list-style: decimal;
+}
+.b-prose ol > li::marker {
+  font-family: var(--b-mono);
+  font-size: 0.78em;
+  color: var(--b-dim);
+}
+.b-prose li > :is(ul, ol) {
+  margin-top: 8px;
+}
+
+/* A pull quote: larger italic serif on a blue hairline that hangs in the gutter. */
+.b-prose > blockquote {
+  margin-block: 40px;
+  margin-left: -25px;
+  padding: 2px 0 2px 24px;
+  border-left: 1px solid var(--b-blue);
+  font-size: 25px;
+  font-style: italic;
+  line-height: 36px;
+  font-optical-sizing: auto;
+  font-variation-settings: normal;
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+.b-prose > blockquote > * + * {
+  margin-top: 12px;
+}
+
+/* A break: a hairline with a knot in the middle. */
+.b-prose > hr {
+  position: relative;
+  height: 1px;
+  margin-block: 56px;
+  overflow: visible;
+  border: 0;
+  background: var(--b-line);
+}
+.b-prose > hr::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: calc(50% - 4px);
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--b-blue);
+  background: var(--b-paper);
+}
+
+/* Callouts (components/docs/cards.tsx): sans on the card, a blue edge. */
+.b-prose > .d-callout {
+  max-width: none;
+  margin-block: 32px;
+  padding: 16px 20px 18px;
+  border-left: 2px solid var(--b-blue);
+  font-family: var(--b-sans);
+  font-size: 15.5px;
+  line-height: 25px;
+}
+.b-prose > .d-callout-strong {
+  border-left-color: var(--b-ink);
+}
+.b-prose .d-callout-body > * + * {
+  margin-top: 10px;
+}
+
+/* Footnotes (remark-gfm): sans, small, after a hairline. */
+.b-prose > .footnotes {
+  margin-top: 56px;
+  padding-top: 20px;
+  border-top: 1px solid var(--b-line);
+  font-family: var(--b-sans);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--b-dim);
+}
+.b-prose > .footnotes h2 {
+  font-family: var(--b-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.b-prose sup a {
+  font-family: var(--b-mono);
+  font-size: 0.7em;
+  text-decoration: none;
+}
+
+/* Breakouts, asked for by the figure components on a direct child of .b-prose. */
+.b-prose > [data-width="wide"] {
+  width: calc(var(--b-text) + var(--b-gap) + var(--b-margin-now));
+  max-width: none;
+}
+.b-prose > [data-width="full"] {
+  position: relative;
+  z-index: 2;
+  width: calc(var(--b-rail) + 2 * var(--b-gap) + var(--b-text) + var(--b-margin-now));
+  max-width: none;
+  margin-left: calc(-1 * (var(--b-rail) + var(--b-gap)));
+  background: var(--b-paper);
+}
+.b-prose > :is([data-width="wide"], [data-width="full"]) {
+  margin-block: 40px;
+}
+
+@media (max-width: 1239px) {
+  .b-prose > [data-width="wide"] {
+    width: auto;
+  }
+}
+
+@media (max-width: 899px) {
+  .b-prose {
+    --b-flow: 20px;
+    margin-top: 32px;
+    font-size: 18px;
+    line-height: 29px;
+  }
+  .b-prose > p:first-child {
+    font-size: 19.5px;
+    line-height: 31px;
+  }
+  .b-prose > h2 {
+    margin-top: 48px;
+    font-size: 23px;
+    line-height: 29px;
+  }
+  .b-prose > h3 {
+    margin-top: 36px;
+    font-size: 18px;
+    line-height: 26px;
+  }
+  .b-prose :is(h2, h3) {
+    scroll-margin-top: calc(var(--b-nav) + 64px);
+  }
+  .b-anchor {
+    display: none;
+  }
+  .b-prose > blockquote {
+    margin-left: 0;
+    padding-left: 18px;
+    font-size: 22px;
+    line-height: 32px;
+  }
+  /* On a phone, full bleeds to the screen's edges. */
+  .b-prose > [data-width="full"] {
+    width: auto;
+    margin-inline: calc(-1 * var(--b-gutter));
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Code blocks (components/blog/code-frame.tsx)                                                */
+/* ------------------------------------------------------------------------------------------ */
+
+/* 24px out on each side, so the code's first column lines up with the text. */
+.b-prose > .b-code {
+  margin: 36px -24px;
+}
+.b-prose > .b-code + .b-code {
+  margin-top: 16px;
+}
+.b-code {
+  position: relative;
+  border: 1px solid var(--b-line);
+  background: var(--b-card);
+  font-family: var(--b-mono);
+}
+.b-code-head {
+  display: flex;
+  align-items: stretch;
+  min-height: 36px;
+  border-bottom: 1px solid var(--b-line);
+  font-size: 12px;
+  line-height: 16px;
+}
+.b-code-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  align-self: center;
+  padding: 0 16px 0 23px;
+  color: var(--b-ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* A long path keeps its file name: the start gives way first. */
+  direction: rtl;
+  text-align: left;
+}
+.b-code-lang {
+  align-self: center;
+  padding: 0 14px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-code-btn {
+  padding: 0 12px;
+  border-left: 1px solid var(--b-line);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+  cursor: pointer;
+}
+.b-code-btn:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+}
+.b-code-btn[aria-pressed="true"],
+.b-code-btn[data-copied] {
+  color: var(--b-blue);
+}
+.b-code-btn:focus-visible {
+  outline-offset: -2px;
+}
+/* Wrapping only means something when a line is wider than the column. */
+.b-code:not([data-overflow], [data-wrap]) .b-code-wrap {
+  display: none;
+}
+.b-code-body {
+  position: relative;
+}
+.b-code-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--b-line) transparent;
+}
+.b-code-scroll:focus-visible {
+  outline-offset: -2px;
+}
+.b-code pre {
+  min-width: 100%;
+  width: max-content;
+  margin: 0;
+  padding: 14px 0 16px;
+  background: transparent !important;
+  font-family: var(--b-mono);
+  font-size: 14px;
+  line-height: 22px;
+  tab-size: 2;
+  font-variant-ligatures: none;
+}
+.b-code pre > code {
+  display: flex;
+  flex-direction: column;
+}
+.b-code .line {
+  position: relative;
+  min-height: 22px;
+  padding: 0 24px 0 23px;
+}
+.b-code[data-wrap] pre {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+/* A wrapped line hangs: its continuation sits two characters in from where the line starts. */
+.b-code[data-wrap] .line {
+  padding-left: calc(23px + 2ch);
+  text-indent: -2ch;
+}
+
+/*
+ * Code in ink, as in the docs: color on this site means an account, so syntax colors would say
+ * something false. Comments and keywords step back to the dim gray. The selectors match the
+ * colors of the github themes that render the code.
+ */
+.b-code code span {
+  color: var(--b-ink);
+}
+.b-code code span[style*="--shiki-light:#6A737D"],
+.b-code code span[style*="--shiki-light:#D73A49"] {
+  color: var(--b-dim);
+}
+
+/* Lines the author marks: a blue tint and a blue bar; a diff adds a +/- gutter. */
+.b-code .line.highlighted {
+  background: color-mix(in oklab, var(--b-blue) 10%, var(--b-card));
+  box-shadow: inset 2px 0 0 var(--b-blue);
+}
+.b-code .highlighted-word {
+  background: color-mix(in oklab, var(--b-blue) 16%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--b-blue) 16%, transparent);
+}
+.b-code pre.has-focused .line:not(.focused) {
+  opacity: 0.45;
+}
+.b-code pre.has-diff .line {
+  padding-left: 43px;
+}
+.b-code .line.diff::before {
+  position: absolute;
+  left: 23px;
+  width: 12px;
+  color: var(--b-dim);
+}
+.b-code .line.diff.add {
+  background: color-mix(in oklab, var(--b-blue) 9%, var(--b-card));
+}
+.b-code .line.diff.add::before {
+  content: "+";
+  color: var(--b-blue);
+}
+.b-code .line.diff.remove {
+  background: color-mix(in oklab, var(--b-ink) 5%, var(--b-card));
+}
+.b-code .line.diff.remove::before {
+  content: "-";
+}
+.b-code .line.diff.remove span {
+  color: var(--b-dim);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in oklab, var(--b-dim) 50%, transparent);
+}
+.b-code .line:empty::before {
+  content: " ";
+}
+
+/* The edge that hides more code or more columns: a soft shadow, gone at the end. */
+.b-code-body::before,
+.b-code-body::after,
+.b-table::before,
+.b-table::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 28px;
+  pointer-events: none;
+  opacity: 0;
+}
+.b-code-body::before,
+.b-table::before {
+  left: 0;
+  background: linear-gradient(to right, var(--b-shade), transparent);
+}
+.b-code-body::after,
+.b-table::after {
+  right: 0;
+  background: linear-gradient(to left, var(--b-shade), transparent);
+}
+.b-code[data-more-start]:not([data-wrap]) .b-code-body::before,
+.b-code[data-more-end]:not([data-wrap]) .b-code-body::after,
+.b-table[data-more-end]::after {
+  opacity: 1;
+}
+
+@media (max-width: 899px) {
+  /* On a phone the code runs to the screen's edges, still lined up with the text. */
+  .b-prose > .b-code {
+    margin-inline: calc(-1 * var(--b-gutter));
+    border-inline: 0;
+  }
+  .b-code-title {
+    padding-left: var(--b-gutter);
+  }
+  .b-code .line {
+    padding-inline: var(--b-gutter);
+  }
+  .b-code pre.has-diff .line {
+    padding-left: calc(var(--b-gutter) + 18px);
+  }
+  .b-code .line.diff::before {
+    left: calc(var(--b-gutter) - 2px);
+  }
+  .b-code pre {
+    font-size: 13px;
+    line-height: 21px;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Tables (components/blog/scroll-edges.tsx)                                                   */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-prose > .b-table,
+.b-prose > * > .b-table {
+  margin-block: 36px;
+}
+.b-table {
+  position: relative;
+}
+.b-table-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--b-line) transparent;
+}
+.b-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--b-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-variant-numeric: lining-nums;
+}
+.b-table th {
+  padding: 0 20px 10px 0;
+  border-bottom: 1px solid var(--b-ink);
+  font-family: var(--b-mono);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 15px;
+  letter-spacing: 0.08em;
+  text-align: left;
+  text-transform: uppercase;
+  color: var(--b-dim);
+  vertical-align: bottom;
+}
+.b-table td {
+  padding: 11px 20px 11px 0;
+  border-bottom: 1px solid var(--b-line);
+  vertical-align: top;
+}
+.b-table :is(th, td):last-child {
+  padding-right: 0;
+}
+/* A column the author right-aligns is numeric: mono, tabular figures, right aligned. */
+.b-table :is(th, td)[style*="text-align:right"] {
+  text-align: right;
+}
+.b-table td[style*="text-align:right"] {
+  font-family: var(--b-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.b-table td code {
+  font-family: var(--b-mono);
+  font-size: 0.92em;
+}
+.b-table tbody tr:hover td {
+  background: var(--b-tint);
+}
+
+@media (max-width: 899px) {
+  /* The table scrolls inside its frame, which reaches the screen's edges; the first column stays. */
+  .b-prose > .b-table,
+  .b-prose > * > .b-table {
+    margin-inline: calc(-1 * var(--b-gutter));
+  }
+  .b-table-scroll {
+    padding-inline: var(--b-gutter);
+    scroll-padding-inline: var(--b-gutter);
+  }
+  .b-table table {
+    width: max-content;
+    min-width: 100%;
+    font-size: 14px;
+  }
+  .b-table td {
+    max-width: 16em;
+  }
+  .b-table :is(th, td):first-child {
+    position: sticky;
+    left: calc(-1 * var(--b-gutter));
+    z-index: 1;
+    padding-left: var(--b-gutter);
+    margin-left: calc(-1 * var(--b-gutter));
+    background: var(--b-paper);
+  }
+  .b-table[data-more-start] :is(th, td):first-child {
+    box-shadow: 1px 0 0 var(--b-line);
+  }
+  .b-table td:first-child {
+    min-width: 9em;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Figures: a plain Markdown image (components/blog/prose.tsx), and the caption the figure     */
+/* components share                                                                            */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-prose > .b-figure {
+  margin-block: 40px;
+}
+.b-figure-frame {
+  border: 1px solid var(--b-line);
+  background: var(--b-card);
+}
+.b-figure-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0;
+}
+
+.b-caption {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  align-items: baseline;
+  margin-top: 12px;
+  font-family: var(--b-sans);
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+}
+/* Every caption label counts the figures of the post; an empty one shows its own number. */
+.b-caption-label {
+  counter-increment: b-fig;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-ink);
+  white-space: nowrap;
+}
+.b-caption-label:empty::before {
+  content: "Fig. " counter(b-fig);
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* End of a post                                                                               */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-end {
+  margin-top: 88px;
+}
+.b-evidence {
+  scroll-margin-top: calc(var(--b-nav) + 28px);
+}
+.b-end-title {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+  letter-spacing: -0.02em;
+}
+.b-cells {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 18px 0 0;
+  border-top: 1px solid var(--b-ink);
+}
+.b-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 24px 16px 0;
+  border-bottom: 1px solid var(--b-line);
+}
+.b-cell:nth-child(2n) {
+  padding-left: 24px;
+  padding-right: 0;
+  border-left: 1px solid var(--b-line);
+}
+.b-cell-wide,
+.b-cell-wide:nth-child(2n) {
+  grid-column: 1 / -1;
+  padding-left: 0;
+  border-left: 0;
+}
+.b-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.b-changes > li {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 16px;
+}
+.b-changes time {
+  font-family: var(--b-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Older and newer: two cells in the site's pager look. */
+.b-pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 56px;
+  border-block: 1px solid var(--b-line);
+}
+.b-pager-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 20px 20px 0;
+  color: var(--b-ink);
+}
+.b-pager-next {
+  align-items: flex-end;
+  padding: 18px 0 20px 20px;
+  border-left: 1px solid var(--b-line);
+  text-align: end;
+}
+.b-pager-dir {
+  font-family: var(--b-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-pager-name {
+  font-family: var(--b-serif);
+  font-size: 20px;
+  line-height: 26px;
+  text-wrap: balance;
+}
+a.b-pager-cell:hover,
+a.b-pager-cell:focus-visible {
+  background: var(--b-ink);
+  color: var(--b-paper);
+  padding-inline: 20px;
+}
+a.b-pager-cell:hover .b-pager-dir,
+a.b-pager-cell:focus-visible .b-pager-dir {
+  color: inherit;
+  opacity: 0.75;
+}
+a.b-pager-cell:focus-visible {
+  outline-offset: -2px;
+  outline-color: var(--b-paper);
+}
+
+.b-end-links {
+  display: flex;
+  gap: 6px;
+  margin: 14px 0 0 -6px;
+}
+.b-end-links > a,
+.b-posts-count > a {
+  padding: 2px 6px;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-ink);
+}
+.b-end-links > a:hover,
+.b-posts-count > a:hover {
+  background: var(--b-ink);
+  color: var(--b-paper);
+}
+.b-author {
+  margin: 40px 0 0;
+  font-family: var(--b-serif);
+  font-size: 17px;
+  font-style: italic;
+  line-height: 26px;
+  color: var(--b-dim);
+}
+.b-author .b-link {
+  font-style: normal;
+}
+
+@media (max-width: 899px) {
+  .b-end {
+    margin-top: 64px;
+  }
+  .b-cells {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .b-cell,
+  .b-cell:nth-child(2n) {
+    padding: 12px 0 14px;
+    border-left: 0;
+  }
+  .b-changes > li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .b-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .b-pager-next {
+    align-items: flex-start;
+    padding: 18px 0 20px;
+    border-left: 0;
+    border-top: 1px solid var(--b-line);
+    text-align: start;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* The list of posts (components/blog/post-list.tsx)                                           */
+/* ------------------------------------------------------------------------------------------ */
+
+.b-index-head {
+  grid-column: text-start / margin-end;
+}
+.b-index-title {
+  margin: 0;
+  font-family: var(--b-serif);
+  font-size: 88px;
+  font-weight: 500;
+  line-height: 88px;
+  letter-spacing: -0.03em;
+}
+.b-index-body {
+  display: grid;
+  grid-column: rail-start / margin-end;
+  grid-template-columns: subgrid;
+}
+.b-index-body > p {
+  grid-column: text;
+  max-width: 34em;
+  margin: 24px 0 0;
+  font-family: var(--b-serif);
+  font-size: 22px;
+  line-height: 32px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+}
+.b-index-body > .b-posts-none {
+  color: var(--b-ink);
+}
+.b-posts,
+.b-year {
+  display: grid;
+  grid-column: rail-start / margin-end;
+  grid-template-columns: subgrid;
+}
+.b-posts-count {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  grid-column: text-start / margin-end;
+  margin: 28px 0 0;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--b-line);
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-posts-count > a {
+  margin-left: auto;
+}
+.b-year {
+  position: relative;
+}
+.b-year:first-of-type {
+  padding-top: 48px;
+}
+/* The year sits in the rail and stays there while its posts go by. */
+.b-year-label {
+  grid-column: rail;
+  align-self: start;
+  position: sticky;
+  top: calc(var(--b-nav) + 32px);
+  margin: 0;
+  font-family: var(--b-mono);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0.08em;
+  text-align: right;
+  color: var(--b-dim);
+}
+.b-rows {
+  grid-column: text-start / margin-end;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A post on the thread: the line runs from its knot down to the next one. */
+.b-row {
+  --b-knot-x: -32px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, var(--b-text)) minmax(0, 1fr);
+  column-gap: var(--b-gap);
+  padding-bottom: 64px;
+}
+.b-row::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: -6px;
+  left: calc(var(--b-knot-x) + 3px);
+  width: 1px;
+  background: color-mix(in oklab, var(--b-blue) 70%, transparent);
+}
+.b-year:last-child .b-row:last-child {
+  padding-bottom: 0;
+}
+.b-year:last-child .b-row:last-child::before {
+  display: none;
+}
+.b-row-knot {
+  position: absolute;
+  top: 2px;
+  left: var(--b-knot-x);
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--b-blue);
+  background: var(--b-paper);
+}
+.b-row[data-newest] .b-row-knot {
+  top: 1px;
+  left: calc(var(--b-knot-x) - 1px);
+  width: 9px;
+  height: 9px;
+  background: var(--b-blue);
+}
+.b-row-main {
+  display: flex;
+  flex-direction: column;
+}
+.b-row-date {
+  margin: 0;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+  font-variant-numeric: tabular-nums;
+}
+.b-row-title {
+  margin: 14px 0 0;
+  font-family: var(--b-serif);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 36px;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.b-row-title a {
+  color: var(--b-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: transparent;
+  text-underline-offset: 5px;
+}
+/* The whole row is the link's target. */
+.b-row-title a::after {
+  content: "";
+  position: absolute;
+  inset: -16px -16px 40px -48px;
+  z-index: 1;
+}
+.b-row[data-newest] .b-row-title {
+  font-size: 44px;
+  line-height: 50px;
+  letter-spacing: -0.02em;
+}
+.b-row-deck {
+  max-width: 36em;
+  margin: 12px 0 0;
+  font-family: var(--b-serif);
+  font-size: 18px;
+  line-height: 28px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.b-row[data-newest] .b-row-deck {
+  font-size: 20px;
+  line-height: 30px;
+  -webkit-line-clamp: none;
+}
+.b-row-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 16px 0 0;
+  font-family: var(--b-mono);
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--b-dim);
+}
+.b-row-product {
+  color: var(--b-ink);
+}
+
+/* The cover of a post: its headline number. */
+.b-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-self: start;
+  margin: 26px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--b-line);
+}
+.b-stat-value {
+  font-family: var(--b-mono);
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 44px;
+  letter-spacing: -0.04em;
+  color: var(--b-ink);
+  font-variant-numeric: tabular-nums;
+}
+.b-row[data-newest] .b-stat-value {
+  font-size: 64px;
+  line-height: 60px;
+  color: var(--b-blue);
+}
+.b-stat-label {
+  max-width: 15em;
+  font-size: 13px;
+  line-height: 19px;
+  color: var(--b-dim);
+  text-wrap: pretty;
+}
+
+/* Hover and focus: the knot fills, the title takes the blue underline. */
+.b-row:hover .b-row-knot,
+.b-row:focus-within .b-row-knot {
+  background: var(--b-blue);
+}
+.b-row:hover .b-row-title a,
+.b-row-title a:focus-visible {
+  text-decoration-color: var(--b-blue);
+}
+.b-row-title a:focus-visible {
+  outline: none;
+}
+.b-row:has(.b-row-title a:focus-visible) .b-row-main {
+  outline: 2px solid var(--b-blue);
+  outline-offset: 12px;
+}
+
+@media (max-width: 1239px) {
+  .b-index-head {
+    grid-column: text;
+  }
+  .b-posts-count,
+  .b-rows {
+    grid-column: text;
+  }
+  .b-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 32px;
+  }
+  .b-stat {
+    max-width: 10rem;
+  }
+}
+
+@media (max-width: 899px) {
+  .b-index-title {
+    font-size: 56px;
+    line-height: 56px;
+  }
+  .b-index-body > p {
+    font-size: 19px;
+    line-height: 28px;
+  }
+  .b-year-label {
+    position: relative;
+    top: 0;
+    grid-column: text;
+    margin: 0 0 24px;
+    padding-left: 24px;
+    text-align: left;
+  }
+  .b-year:first-of-type {
+    padding-top: 36px;
+  }
+  .b-year + .b-year .b-year-label {
+    padding-top: 0;
+  }
+  .b-rows {
+    padding-left: 24px;
+  }
+  .b-row {
+    --b-knot-x: -24px;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 48px;
+  }
+  .b-row-title,
+  .b-row[data-newest] .b-row-title {
+    font-size: 26px;
+    line-height: 32px;
+  }
+  .b-row[data-newest] .b-row-title {
+    font-size: 32px;
+    line-height: 38px;
+  }
+  .b-row-deck,
+  .b-row[data-newest] .b-row-deck {
+    font-size: 17px;
+    line-height: 26px;
+  }
+  .b-row-title a::after {
+    inset: -12px -8px 0 -32px;
+  }
+  .b-stat {
+    flex-direction: row;
+    align-items: baseline;
+    align-self: stretch;
+    max-width: none;
+    gap: 14px;
+    margin-top: 18px;
+    padding-top: 12px;
+  }
+  .b-stat-label {
+    flex: 1;
+    max-width: 22em;
+  }
+  /* The thread runs on past the year between two groups. */
+  .b-year + .b-year .b-year-label::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: -24px;
+    left: 3px;
+    width: 1px;
+    background: color-mix(in oklab, var(--b-blue) 70%, transparent);
+  }
+  .b-stat-value,
+  .b-row[data-newest] .b-stat-value {
+    font-size: 32px;
+    line-height: 32px;
+  }
+}

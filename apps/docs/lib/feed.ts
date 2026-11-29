@@ -1,4 +1,4 @@
-import { AUTHOR, TAGS } from "@/lib/blog-frontmatter";
+import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
 import { postPages } from "@/lib/blog";
 import { SITE } from "@/lib/layout.shared";
 import { PRODUCTS, type Product } from "@/lib/release-frontmatter";
@@ -80,7 +80,7 @@ export function blogFeed(): Response {
       title: page.data.title,
       summary: page.data.description ?? "",
       published: page.data.date,
-      updated: page.data.updated ?? page.data.date,
+      updated: lastChange(page.data) ?? page.data.date,
       categories: page.data.tags.map((tag) => ({ term: tag, label: TAGS[tag] })),
     })),
   });

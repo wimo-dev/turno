@@ -1,7 +1,7 @@
 # Writing a blog post
 
 The blog at `/blog` holds technical notes from building turno and turno-browser: measurements,
-bugs and the decisions behind a change. A post is one file; the list, the sidebar, the feed
+bugs and the decisions behind a change. A post is one file; the list, the feed
 (`/blog/feed.xml`), `llms.txt`, the Markdown copy of the page (its URL plus `.md`), the social
 card and the links from release pages all come from its frontmatter.
 
@@ -23,19 +23,28 @@ Images go in `apps/docs/public/blog/<slug>/` and are linked from the post as
 title: The highlight that drew at twice its place
 description: One sentence that says what the post finds.
 date: 2026-11-30
-updated: 2026-12-02
 tags: [debugging]
 product: browser
 releases: ["turno-browser@0.12.1"]
 measured: 2026-11-28
 method: https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md
+environment: Apple M3 MacBook, macOS 27.2.1, Chrome 158
+stat:
+  value: 2x
+  label: where the box landed on a Retina screen
+changes:
+  - date: 2026-12-02
+    note: The table of the four rectangles now gives the page zoom of each run.
 ---
 ```
 
 - `title`: required.
 - `description`: required, one sentence. It is the summary in the list, the feed and search results.
 - `date`: required, `YYYY-MM-DD`, the day the post was published.
-- `updated`: optional, `YYYY-MM-DD`, the day the post last changed in substance. Not before `date`.
+- `changes`: optional, what changed in substance after the post was published, oldest first:
+  each item has a `date` (`YYYY-MM-DD`, not before `date`) and a `note` of one sentence. The
+  last one is the day the post counts as updated (in the feed, the structured data, `llms.txt`
+  and the line under the title). A typo fix is not a change. There is no `updated` field.
 - `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`. The
   list lives in `TAGS` in `apps/docs/lib/blog-frontmatter.ts`; a new tag is one line there.
 - `product`: optional, `cli` or `browser`. Leave it out when the post is about both tools or
@@ -44,10 +53,40 @@ method: https://github.com/wimo-dev/turno/blob/main/BENCHMARKS.md
 - `measured` and `method`: both or neither. `measured` is the day the post's numbers were
   taken; `method` is where the way they were taken is written down: a path on this site
   (`/docs/...`) or an `https://` URL.
+- `environment`: optional, only with `measured`. The machine, system and browser the numbers
+  were taken on, in at most 120 characters.
+- `stat`: optional, the post's headline number, shown large in the list of posts and on the
+  social card instead of a picture. `value` is a string of at most 8 characters (`2x`, `14.5k`,
+  `-82%`); `label` says what it counts in at most 60 characters.
 
 There is no `author` field: every post is by William Monroy (`AUTHOR` in the same file), and
 the build fails if a post names another. A wrong value of any field fails the build with the
 file and the field.
+
+## On the page
+
+The text is Markdown; these parts of it have their own look on the blog:
+
+- Code fences take a file name and mark lines with comments that do not show on the page:
+
+  ````md
+  ```ts title="packages/browser/src/agent-cursor-cdp.ts"
+  return (zoom * zoom) / perCss; // [!code highlight]
+  if (last && sameShape(last.row, row)) last.count++; // [!code --]
+  if (last && sameShape(last.row, row) && !row.focused) last.count++; // [!code ++]
+  ```
+  ````
+
+  The language shows over the code. Copying a `sh` block leaves out the `$` of a prompt, and
+  copying a diff leaves out the removed lines.
+- A table column aligned right (`---:`) is a column of numbers: set in mono with figures that
+  line up.
+- An image on its own line becomes a numbered figure, and its alt text is the caption, so the
+  alt text is a full description.
+- A blockquote is a pull quote: one or two sentences from the post itself.
+- A block can be wider than the text: `<div data-width="wide">` reaches into the right margin
+  and `<div data-width="full">` spans the rail too. Both fall back to the text width on smaller
+  screens.
 
 ## Posts and releases
 

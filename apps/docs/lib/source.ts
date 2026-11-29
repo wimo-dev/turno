@@ -1,9 +1,11 @@
+import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import type * as PageTree from "fumadocs-core/page-tree";
 import { llms, loader } from "fumadocs-core/source";
 import { lucideIconsPlugin } from "fumadocs-core/source/plugins/lucide-icons";
+import { applyMdxPreset } from "fumadocs-mdx/config";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { i18n } from "@/lib/i18n";
-import { AUTHOR } from "./blog-frontmatter";
+import { AUTHOR, lastChange } from "./blog-frontmatter";
 import { pageFrontmatterSchema } from "./page-frontmatter";
 import { compareVersions } from "./release-frontmatter";
 
@@ -17,6 +19,9 @@ const content = defineDocs({
   dir: "content",
   docs: {
     schema: pageFrontmatterSchema,
+    // Fumadocs' own MDX setup, plus the language of each code block as a class on its <code>,
+    // which the blog's code blocks show in their header (components/blog/code-block.tsx).
+    mdxOptions: applyMdxPreset({ rehypeCodeOptions: { ...rehypeCodeDefaultOptions, addLanguageClass: true } }),
     // The processed Markdown of each page feeds llms.txt and the "copy as Markdown" button.
     postprocess: { includeProcessedMarkdown: true },
   },
@@ -76,7 +81,10 @@ export type SourcePage = NonNullable<ReturnType<typeof source.getPage>>;
 
 /** The line under a page's description: when a release came out, or when a post was published and by whom. */
 function dateLine(data: SourcePage["data"]): string {
-  if (data.tags && data.date) return `\nPublished ${data.date} by ${AUTHOR.name}.${data.updated ? ` Updated ${data.updated}.` : ""}\n`;
+  if (data.tags && data.date) {
+    const updated = lastChange(data);
+    return `\nPublished ${data.date} by ${AUTHOR.name}.${updated ? ` Updated ${updated}.` : ""}\n`;
+  }
   return data.date ? `\nReleased ${data.date}.\n` : "";
 }
 

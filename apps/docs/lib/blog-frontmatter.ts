@@ -20,11 +20,26 @@ export const TAGS = {
 
 export type Tag = keyof typeof TAGS;
 
+/** A change to a post after it was published: the day, and one sentence that says what changed. */
+export interface PostChange {
+  /** YYYY-MM-DD; not before the post's `date`. */
+  date: string;
+  note: string;
+}
+
+/** The headline number of a post, shown big on the list of posts and on the social card. */
+export interface PostStat {
+  /** At most 8 characters: `2x`, `14.5k`, `-38%`. */
+  value: string;
+  /** At most 60 characters: what the number is. */
+  label: string;
+}
+
 export interface PostFrontmatter {
   /** YYYY-MM-DD, the day the post was published. */
   date: string;
-  /** YYYY-MM-DD, the day the post last changed in substance; not before `date`. */
-  updated?: string;
+  /** What changed in the post after it was published, oldest first. */
+  changes?: PostChange[];
   tags: Tag[];
   /** The product the post is about; none when it is about both or neither. */
   product?: Product;
@@ -34,7 +49,19 @@ export interface PostFrontmatter {
   measured?: string;
   /** Where the method of the measurement is: a site path (`/docs/...`) or an https:// URL. */
   method?: string;
+  /** The machine and versions the numbers were measured on; only with `measured`. */
+  environment?: string;
+  stat?: PostStat;
 }
+
+/** The day a post last changed: its last change's, or none when it has not changed since it was published. */
+export function lastChange(data: { changes?: PostChange[] }): string | undefined {
+  return data.changes?.at(-1)?.date;
+}
+
+const STAT_VALUE_MAX = 8;
+const STAT_LABEL_MAX = 60;
+const ENVIRONMENT_MAX = 120;
 
 /** A post's file name: kebab-case, the slug of its URL. */
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -59,9 +86,8 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   const issues: Issue[] = [];
   const fail = (field: string, message: string) => issues.push({ message, path: [field] });
   const date = dayOf(value.date);
-  const updated = dayOf(value.updated);
   const measured = dayOf(value.measured);
-  const { description, tags, product, releases, method } = value;
+  const { description, tags, product, releases, method, environment, stat, changes } = value;
   const day = (field: string, v: unknown): string | undefined => {
     if (typeof v === "string" && isDay(v)) return v;
     fail(field, "must be a day written YYYY-MM-DD, like 2026-11-28");
@@ -71,8 +97,8 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   if (value.author !== undefined) fail("author", `is not a field: every post is by ${AUTHOR.name}`);
   if (typeof description !== "string" || !description.trim()) fail("description", "is required: one sentence that says what the post finds");
   const published = day("date", date);
-  const changed = updated === undefined ? undefined : day("updated", updated);
-  if (changed && published && changed < published) fail("updated", `is ${changed}, before the post was published (${published})`);
+  if (value.updated !== undefined) fail("updated", 'is not a field: list what changed and when in "changes" (docs/BLOG.md)');
+  const changeList = postChanges(changes, published, fail);
   const tagNames = Object.keys(TAGS);
   if (!Array.isArray(tags) || tags.length === 0) fail("tags", `must list at least one of ${tagNames.join(", ")}`);
   else {
@@ -96,16 +122,70 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   }
   if (measured !== undefined && method === undefined) fail("method", 'is required with "measured": where the method of the measurement is');
   if (method !== undefined && measured === undefined) fail("measured", 'is required with "method": the day the numbers were measured');
+  if (environment !== undefined) {
+    if (typeof environment !== "string" || !environment.trim() || environment.length > ENVIRONMENT_MAX) {
+      fail("environment", `must be the machine and versions the numbers were measured on, at most ${ENVIRONMENT_MAX} characters`);
+    } else if (measured === undefined) fail("environment", 'goes with "measured": the day the numbers were taken on that machine');
+  }
+  if (stat !== undefined) postStatIssues(stat, fail);
   if (issues.length) return { issues };
 
   return {
     value: {
       date: published as string,
       tags: tags as Tag[],
-      ...(updated !== undefined ? { updated: updated as string } : {}),
+      ...(changeList ? { changes: changeList } : {}),
       ...(product !== undefined ? { product: product as Product } : {}),
       ...(releases !== undefined ? { releases: releases as string[] } : {}),
       ...(measured !== undefined ? { measured: measured as string, method: method as string } : {}),
+      ...(environment !== undefined ? { environment: (environment as string).trim() } : {}),
+      ...(stat !== undefined ? { stat: { value: (stat as PostStat).value, label: (stat as PostStat).label } } : {}),
     },
   };
+}
+
+/** The changes of a post, checked: each a day not before `date`, oldest first, with one sentence. */
+function postChanges(value: unknown, published: string | undefined, fail: (field: string, message: string) => void): PostChange[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0) {
+    fail("changes", 'must be a list of { date, note }, like [{ date: 2026-12-02, note: "The table now has the 3x screen." }], or left out');
+    return undefined;
+  }
+  const list: PostChange[] = [];
+  value.forEach((entry: unknown, i) => {
+    const where = `changes[${i}]`;
+    if (typeof entry !== "object" || entry === null) {
+      fail("changes", `${where} must be { date, note }`);
+      return;
+    }
+    const { date, note, ...rest } = entry as Record<string, unknown>;
+    const day = dayOf(date);
+    for (const key of Object.keys(rest)) fail("changes", `${where} has "${key}", which is not a field: only date and note`);
+    if (typeof day !== "string" || !isDay(day)) fail("changes", `${where}.date must be a day written YYYY-MM-DD, like 2026-12-02`);
+    else if (published && day < published) fail("changes", `${where}.date is ${day}, before the post was published (${published})`);
+    else if (list.length && day < list.at(-1)!.date) fail("changes", `${where}.date is ${day}, before the change above it: list the changes oldest first`);
+    // One sentence: one line that ends with a period and has no sentence break inside.
+    if (typeof note !== "string" || !note.trim() || /\n/.test(note.trim()) || !/[.!?]$/.test(note.trim()) || /[.!?]\s+[A-Z]/.test(note.trim())) {
+      fail("changes", `${where}.note must be one sentence that says what changed, ending with a period`);
+    }
+    if (typeof day === "string" && typeof note === "string") list.push({ date: day, note: note.trim() });
+  });
+  return list;
+}
+
+/** The headline number: a short value and a short label, both as text. */
+function postStatIssues(value: unknown, fail: (field: string, message: string) => void) {
+  const example = 'like { value: "2x", label: "where the box landed on a Retina screen" }';
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    fail("stat", `must be { value, label }, ${example}`);
+    return;
+  }
+  const { value: shown, label, ...rest } = value as Record<string, unknown>;
+  for (const key of Object.keys(rest)) fail("stat", `has "${key}", which is not a field: only value and label`);
+  if (typeof shown !== "string" || !shown.trim() || shown.length > STAT_VALUE_MAX) {
+    fail("stat", `value must be text of at most ${STAT_VALUE_MAX} characters, in quotes: "2x", "14.5k"`);
+  }
+  if (typeof label !== "string" || !label.trim() || label.length > STAT_LABEL_MAX) {
+    fail("stat", `label must be a short phrase of at most ${STAT_LABEL_MAX} characters that says what the number is`);
+  }
 }
