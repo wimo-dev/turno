@@ -21,7 +21,7 @@ const SERVER = join(dirname(fileURLToPath(import.meta.url)), "bridge-server.mjs"
  * browser_observe are out too: they ask the client for a model (sampling), which the bridge does
  * not relay. `filename` (save a result to a file) is removed from the tools that take it.
  */
-const BRIDGE_TOOLS = new Set([
+export const BRIDGE_TOOLS = new Set([
   "browser_navigate",
   "browser_navigate_back",
   "browser_snapshot",
@@ -60,23 +60,41 @@ const BRIDGE_TOOLS = new Set([
   "browser_sessionstorage_get",
 ]);
 
-/** A tool as the CLI sees it: without the `filename` argument. */
-function exposed(tool) {
+/**
+ * What a driven CLI may call on a server: the tools it sees (`tools`), the arguments taken out of
+ * them because they name a file or reach past the browser (`dropArgs`), and the tool that runs
+ * other tools as steps, if the server has one (`batch`: its name, the list argument, and the
+ * step's tool and arguments keys), whose every step is checked the same way. This one is
+ * turno-browser's; bench:compare gives each server its own (lib/subjects.mjs).
+ */
+export const TURNO_POLICY = {
+  tools: BRIDGE_TOOLS,
+  dropArgs: ["filename"],
+  batch: { tool: "browser_batch", list: "actions", name: "tool", args: "arguments" },
+};
+
+/** A tool as the CLI sees it: without the arguments the policy drops. */
+function exposed(tool, policy) {
   const schema = tool.inputSchema ?? {};
-  if (!schema.properties?.filename) return tool;
-  const { filename: _, ...properties } = schema.properties;
-  const required = (schema.required ?? []).filter((k) => k !== "filename");
+  const drop = policy.dropArgs.filter((k) => schema.properties?.[k] !== undefined);
+  if (!drop.length) return tool;
+  const properties = Object.fromEntries(Object.entries(schema.properties).filter(([k]) => !drop.includes(k)));
+  const required = (schema.required ?? []).filter((k) => !drop.includes(k));
   return { ...tool, inputSchema: { ...schema, properties, ...(schema.required ? { required } : {}) } };
 }
 
-/** Why the bridge refuses a call, or undefined: a tool it does not show, a file, or a batch step that is either. */
-function refusal(name, args) {
-  if (!BRIDGE_TOOLS.has(name)) return `Unknown tool: ${name}`;
-  if (args?.filename !== undefined) return `${name}: filename is not available in this run`;
-  if (name === "browser_batch") {
-    for (const [i, a] of (Array.isArray(args?.actions) ? args.actions : []).entries()) {
-      const why = a?.tool === "browser_batch" ? "a batch cannot hold a batch" : refusal(a?.tool, a?.arguments);
-      if (why) return `browser_batch action ${i + 1}: ${why}`;
+/** Why the bridge refuses a call, or undefined: a tool it does not show, a dropped argument, or a batch step that is either. */
+function refusal(name, args, policy = TURNO_POLICY) {
+  if (!policy.tools.has(name)) return `Unknown tool: ${name}`;
+  for (const k of policy.dropArgs) if (args?.[k] !== undefined) return `${name}: ${k} is not available in this run`;
+  const batch = policy.batch;
+  if (batch && name === batch.tool) {
+    for (const [i, a] of (Array.isArray(args?.[batch.list]) ? args[batch.list] : []).entries()) {
+      const why =
+        a?.[batch.name] === batch.tool
+          ? "a batch cannot hold a batch"
+          : refusal(a?.[batch.name], a?.[batch.args], policy);
+      if (why) return `${batch.tool} step ${i + 1}: ${why}`;
     }
   }
   return undefined;
@@ -106,12 +124,20 @@ function readJson(req) {
 }
 
 /**
- * Serves the allowed part of `tools` (BRIDGE_TOOLS) and forwards calls to `agent` on 127.0.0.1,
- * behind a bearer token made for this run; any other call is refused before it reaches the
- * server. `mcpServer()` is the stdio server entry to hand the CLI (command, args, env).
+ * Serves the allowed part of `tools` (the policy's, turno-browser's by default) and forwards
+ * calls to `agent` on 127.0.0.1, behind a bearer token made for this run; any other call is
+ * refused before it reaches the server. `instructions` are the server's own, passed on as the
+ * bridge's, and `serverName` the name it gives itself. `mcpServer()` is the stdio server entry to
+ * hand the CLI (command, args, env).
  */
-export async function startBridge({ agent, tools: all }) {
-  const tools = all.filter((t) => BRIDGE_TOOLS.has(t.name)).map(exposed);
+export async function startBridge({
+  agent,
+  tools: all,
+  policy = TURNO_POLICY,
+  instructions,
+  serverName = "turno-browser",
+}) {
+  const tools = all.filter((t) => policy.tools.has(t.name)).map((t) => exposed(t, policy));
   const token = randomBytes(24).toString("hex");
   const http = createServer(async (req, res) => {
     const send = (status, body) => {
@@ -120,10 +146,10 @@ export async function startBridge({ agent, tools: all }) {
     };
     if (req.headers.authorization !== `Bearer ${token}`) return send(401, { error: "unauthorized" });
     try {
-      if (req.method === "GET" && req.url === "/tools") return send(200, { tools });
+      if (req.method === "GET" && req.url === "/tools") return send(200, { tools, instructions });
       if (req.method === "POST" && req.url === "/call") {
         const { name, arguments: args } = await readJson(req);
-        const why = tools.some((t) => t.name === name) ? refusal(name, args) : `Unknown tool: ${name}`;
+        const why = tools.some((t) => t.name === name) ? refusal(name, args, policy) : `Unknown tool: ${name}`;
         if (why) return send(200, { isError: true, content: [{ type: "text", text: why }] });
         const r = await agent.call(name, args ?? {});
         return send(200, { isError: r.error, content: r.content });
@@ -141,7 +167,7 @@ export async function startBridge({ agent, tools: all }) {
     mcpServer: () => ({
       command: process.execPath,
       args: [SERVER],
-      env: { TURNO_EVAL_BRIDGE_URL: url, TURNO_EVAL_BRIDGE_TOKEN: token },
+      env: { TURNO_EVAL_BRIDGE_URL: url, TURNO_EVAL_BRIDGE_TOKEN: token, TURNO_EVAL_BRIDGE_NAME: serverName },
     }),
     close: () =>
       new Promise((r) => {

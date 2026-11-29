@@ -47,7 +47,7 @@ const DISABLED = [
 const toml = (s) => JSON.stringify(String(s));
 
 /** What a `codex exec --json` run reports: its last message, tokens, and the tools it used that are not the browser. */
-export function parseCodexEvents(stdout) {
+export function parseCodexEvents(stdout, server = SERVER) {
   const out = {
     text: "",
     inputTokens: 0,
@@ -79,7 +79,7 @@ export function parseCodexEvents(stdout) {
       const { type } = e.item;
       if (type === "agent_message") out.text = e.item.text ?? "";
       else if (type === "mcp_tool_call") {
-        if (e.item.server !== SERVER) out.otherTools.push(`${e.item.server}.${e.item.tool}`);
+        if (e.item.server !== server) out.otherTools.push(`${e.item.server}.${e.item.tool}`);
       } else if (!["reasoning", "error", "todo_list"].includes(type)) out.otherTools.push(type);
     }
   }
@@ -100,11 +100,12 @@ export default {
       : { ok: false, reason: "codex is not logged in (codex login)" };
   },
 
-  async run({ goal, startUrl, agent, tools, model, report }) {
+  /** One task; bench:compare passes the same extra fields as to the Claude Code driver. */
+  async run({ goal, startUrl, agent, tools, model, report, policy, instructions, server = SERVER, toolWords, prompt }) {
     const dir = mkdtempSync(join(tmpdir(), "turno-eval-codex-"));
     const cleanup = () => rmSync(dir, { recursive: true, force: true });
     process.once("exit", cleanup);
-    const bridge = await startBridge({ agent, tools });
+    const bridge = await startBridge({ agent, tools, policy, instructions, serverName: server });
     try {
       const mcp = bridge.mcpServer();
       const args = [
@@ -129,18 +130,18 @@ export default {
         "-c",
         `log_dir=${toml(dir)}`,
         "-c",
-        `mcp_servers.${SERVER}.command=${toml(mcp.command)}`,
+        `mcp_servers.${server}.command=${toml(mcp.command)}`,
         "-c",
-        `mcp_servers.${SERVER}.args=[${mcp.args.map(toml).join(", ")}]`,
+        `mcp_servers.${server}.args=[${mcp.args.map(toml).join(", ")}]`,
         // The bridge's address and token reach its server through Codex's environment, not argv.
         "-c",
-        `mcp_servers.${SERVER}.env_vars=[${Object.keys(mcp.env).map(toml).join(", ")}]`,
+        `mcp_servers.${server}.env_vars=[${Object.keys(mcp.env).map(toml).join(", ")}]`,
         "-c",
-        `mcp_servers.${SERVER}.tool_timeout_sec=120`,
+        `mcp_servers.${server}.tool_timeout_sec=120`,
         "-c",
-        `mcp_servers.${SERVER}.default_tools_approval_mode="approve"`,
+        `mcp_servers.${server}.default_tools_approval_mode="approve"`,
         ...DISABLED.flatMap((f) => ["--disable", f]),
-        promptFor(goal, startUrl),
+        prompt ?? promptFor(goal, startUrl, toolWords),
       ];
       const t0 = performance.now();
       const run = await runCli("codex", args, {
@@ -149,7 +150,7 @@ export default {
         timeoutMs: TIMEOUT_MS,
       });
       const cliMs = Math.round(performance.now() - t0);
-      const r = parseCodexEvents(run.stdout);
+      const r = parseCodexEvents(run.stdout, server);
       report({
         cli: "codex",
         model: model ?? this.defaultModel,

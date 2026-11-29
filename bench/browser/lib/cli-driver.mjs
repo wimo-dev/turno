@@ -3,10 +3,13 @@
 
 import { spawn, spawnSync } from "node:child_process";
 
-/** The request a model-driven run gets: the same words for every CLI. */
-export function promptFor(goal, startUrl) {
+/**
+ * The request a model-driven run gets: the same words for every CLI. `tools` names the tools;
+ * bench:compare gives every server the same neutral words.
+ */
+export function promptFor(goal, startUrl, tools = "the turno-browser tools (browser_*)") {
   return [
-    "You control a web browser through the turno-browser tools (browser_*). The browser is already running.",
+    `You control a web browser through ${tools}. The browser is already running.`,
     `Start at this page: ${startUrl}`,
     `Task: ${goal}`,
     "Use only the browser tools, and do not ask questions: act until the task is done.",

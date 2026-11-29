@@ -23,8 +23,11 @@ const { Server } = await sdk("server/index.js");
 const { StdioServerTransport } = await sdk("server/stdio.js");
 const { CallToolRequestSchema, ListToolsRequestSchema } = await sdk("types.js");
 
-const { tools } = await (await fetch(`${url}/tools`, { headers })).json();
-const server = new Server({ name: "turno-browser", version: "0.0.0-eval" }, { capabilities: { tools: {} } });
+const { tools, instructions } = await (await fetch(`${url}/tools`, { headers })).json();
+const server = new Server(
+  { name: process.env.TURNO_EVAL_BRIDGE_NAME || "turno-browser", version: "0.0.0-eval" },
+  { capabilities: { tools: {} }, ...(instructions ? { instructions } : {}) },
+);
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
 server.setRequestHandler(CallToolRequestSchema, async (req) => {
   const res = await fetch(`${url}/call`, {

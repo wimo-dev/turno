@@ -1,0 +1,109 @@
+// Tests for bench:compare that need no model and no server: the bridge enforces another server's
+// policy, and the suite reads each server's refs (the wrong-element count depends on it). Run by
+// `pnpm check`.
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { startBridge } from "./lib/bridge.mjs";
+import { Agent } from "./lib/server.mjs";
+import { subjectById } from "./lib/subjects.mjs";
+
+const schema = (props) => ({ type: "object", properties: props });
+
+/** Calls the bridge the way its stdio server does. */
+async function callBridge(bridge, token, name, args) {
+  const res = await fetch(`${bridge.url}/call`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ name, arguments: args }),
+  });
+  return res.json();
+}
+
+test("another server's policy: its file arguments are gone and every step of its batch tool is checked", async () => {
+  const calls = [];
+  const agent = {
+    async call(name) {
+      calls.push(name);
+      return { error: false, content: [{ type: "text", text: "done" }] };
+    },
+  };
+  const tools = [
+    { name: "click", inputSchema: schema({ ref: { type: "string" } }) },
+    { name: "run_plan", inputSchema: schema({ steps: { type: "array" } }) },
+    { name: "file_upload", inputSchema: schema({ path: { type: "string" } }) },
+    { name: "configure_session", inputSchema: schema({ profile: { type: "string" } }) },
+  ];
+  const pb = await startBridge({ agent, tools, policy: subjectById("public-browser").policy });
+  const ab = await startBridge({
+    agent,
+    tools: [
+      { name: "agent_browser_open", inputSchema: schema({ url: { type: "string" }, extraArgs: { type: "array" } }) },
+    ],
+    policy: subjectById("agent-browser").policy,
+  });
+  try {
+    const token = (b) => b.mcpServer().env.TURNO_EVAL_BRIDGE_TOKEN;
+    const shown = await (await fetch(`${pb.url}/tools`, { headers: { authorization: `Bearer ${token(pb)}` } })).json();
+    assert.deepEqual(
+      shown.tools.map((t) => t.name),
+      ["click", "run_plan"],
+    );
+    const openTool = (
+      await (await fetch(`${ab.url}/tools`, { headers: { authorization: `Bearer ${token(ab)}` } })).json()
+    ).tools[0];
+    assert.deepEqual(Object.keys(openTool.inputSchema.properties), ["url"]);
+    for (const [bridge, name, args] of [
+      [pb, "file_upload", { path: "/etc/hosts" }],
+      [
+        pb,
+        "run_plan",
+        {
+          steps: [
+            { tool: "click", params: { ref: "e1" } },
+            { tool: "file_upload", params: { path: "/x" } },
+          ],
+        },
+      ],
+      [pb, "run_plan", { steps: [{ tool: "run_plan", params: { steps: [] } }] }],
+      [ab, "agent_browser_open", { url: "https://example.com", extraArgs: ["--profile", "Default"] }],
+    ]) {
+      const r = await callBridge(bridge, token(bridge), name, args);
+      assert.equal(r.isError, true, `${name} ${JSON.stringify(args)}`);
+    }
+    assert.deepEqual(calls, []);
+    const ok = await callBridge(pb, token(pb), "run_plan", { steps: [{ tool: "click", params: { ref: "e1" } }] });
+    assert.equal(ok.isError, false);
+    assert.deepEqual(calls, ["run_plan"]);
+  } finally {
+    await pb.close();
+    await ab.close();
+  }
+});
+
+test("each server's snapshot refs give the element an action names", async () => {
+  const cases = [
+    ["chrome-devtools-mcp", 'uid=1_0 RootWebArea "Shop"\n  uid=1_4 button "Apply code"', "click", { uid: "1_4" }],
+    [
+      "agent-browser",
+      '- checkbox "Bacon" [checked=false, ref=e8]\n- button "Submit order" [ref=e1]',
+      "agent_browser_click",
+      { selector: "@e8" },
+    ],
+    ["public-browser", '[e1] RootWebArea "Shop"\n  [e7] button#apply "Apply code"', "click", { ref: "e7" }],
+  ];
+  for (const [id, snapshot, tool, args] of cases) {
+    const replies = [snapshot, "clicked"];
+    const client = { callTool: async () => ({ content: [{ type: "text", text: replies.shift() }] }) };
+    const agent = new Agent(client, subjectById(id).adapter);
+    await agent.call("snapshot");
+    await agent.call(tool, args);
+    const step = agent.steps[1];
+    assert.equal(step.kind, "browser_click", id);
+    assert.deepEqual(
+      step.intents.map((i) => i.name),
+      [id === "agent-browser" ? "Bacon" : "Apply code"],
+      id,
+    );
+  }
+});
