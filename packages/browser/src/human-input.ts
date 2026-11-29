@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import type { Locator, Page } from "patchright-core";
+import type { Frame, Locator, Page } from "patchright-core";
 import {
   type ActionLevel,
   type Box,
@@ -225,16 +225,18 @@ function fieldState(el: Element): {
 
 type FieldState = ReturnType<typeof fieldState>;
 
-/** A text field with the focus, and its state. */
+/** A text field with the focus, and its state; `own` when it is the element that was clicked. */
 interface FocusedField {
   locator: Locator;
-  state: FieldState;
+  own: boolean;
+  /** Without `hints` when the clicked element could not be read in time: then no typing budget. */
+  state: Omit<FieldState, "hints"> & { hints: FieldHints | undefined };
 }
 
-/** The page's focused text field, open shadow roots included (Playwright's CSS engine pierces them). */
+/** A frame's focused text field, open shadow roots included (Playwright's CSS engine pierces them). */
 const FOCUSED_FIELD = 'input:focus, textarea:focus, [contenteditable=""]:focus, [contenteditable="true" i]:focus';
 
-/** How long reading a field after the click may wait: the element is there, or it was replaced. */
+/** How long reading the field that took the focus may wait, once the clicked element is gone or unfocused. */
 const QUICK_FIELD_MS = 250;
 
 export class HumanInput {
@@ -285,7 +287,7 @@ export class HumanInput {
    * a sign-in, payment or support page, no challenge there in 30 days), on a site with no
    * challenge ever and no saved sign-in, and in a plain search box.
    */
-  private budgeted(page: Page, state: { hints?: FieldHints; frame?: string }): boolean {
+  private budgeted(page: Page, state: { hints?: FieldHints | undefined; frame?: string }): boolean {
     if (this.settings.level !== "auto" || !this.watched || !state.hints || !isSearchField(state.hints)) return false;
     const listed = this.watched();
     if (!listed) return false;
@@ -428,22 +430,43 @@ export class HumanInput {
   }
 
   /**
-   * The text field that holds the focus after a click into `locator`: the element itself while it
-   * has the focus, else the focused field of the page. Some sites (Wikipedia's search, many
-   * typeaheads) swap the field the snapshot showed for a widget of their own on the first click,
-   * and move the focus there; the old element is gone, but the keys a person types go on to the
-   * new one. Read in the isolated world, like `fieldState`.
+   * The text field that holds the focus after a click into `locator`. While the element is still
+   * on the page it is read with the usual wait: focused, it is the field; read too slowly (a focus
+   * handler that keeps the page busy), it is still the field, typed key by key as before, with no
+   * budget (`state` without hints). Only when it is gone, or no longer has the focus, is the
+   * focused field of its own frame looked for, with a short wait: some sites (Wikipedia's search,
+   * many typeaheads) swap the field the snapshot showed for a widget of their own on the first
+   * click and move the focus there, and the keys a person types go on to the new one. Read in the
+   * isolated world, like `fieldState`.
    */
-  private async focusedField(page: Page, locator: Locator): Promise<FocusedField | undefined> {
-    const own = await locator.evaluate(fieldState, undefined, { timeout: QUICK_FIELD_MS }).catch(() => undefined);
-    if (own?.focused) return { locator, state: own };
+  private async focusedField(page: Page, locator: Locator, before: FieldState): Promise<FocusedField | undefined> {
+    const attached = await locator.count().catch(() => 0);
+    if (attached > 0) {
+      const own = await locator.evaluate(fieldState, undefined, { timeout: PREPARE_TIMEOUT_MS }).catch(() => undefined);
+      if (!own) return { locator, own: true, state: { ...before, hints: undefined, focused: true } };
+      if (own.focused) return { locator, own: true, state: own };
+    }
+    const frame = HumanInput.frameOf(page, before.frame);
+    if (!frame) return undefined;
     try {
-      const other = page.locator(FOCUSED_FIELD).first();
+      const other = frame.locator(FOCUSED_FIELD).first();
       const state = await other.evaluate(fieldState, undefined, { timeout: QUICK_FIELD_MS });
-      return state.text && state.focused ? { locator: other, state } : undefined;
+      return state.text && state.focused ? { locator: other, own: false, state } : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * The frame a field was read in, by the URL `fieldState` gave: the main frame, or the one other
+   * frame with that URL. Undefined when it is not there or more than one frame has it, so a field
+   * swapped inside a frame is never mistaken for a field of another frame.
+   */
+  private static frameOf(page: Page, url: string | undefined): Frame | undefined {
+    const main = page.mainFrame();
+    if (url === undefined || main.url() === url) return main;
+    const found = page.frames().filter((f) => f.url() === url);
+    return found.length === 1 ? found[0] : undefined;
   }
 
   /**
@@ -458,7 +481,7 @@ export class HumanInput {
     level: "light" | "full",
     before: FieldState,
   ): Promise<FocusedField | undefined> {
-    if (before.focused) return { locator, state: before };
+    if (before.focused) return { locator, own: true, state: before };
     const at = await this.aim(page, locator, level);
     if (!at) return undefined;
     const timing = clickTiming(level, this.rng);
@@ -468,9 +491,10 @@ export class HumanInput {
     } catch {
       // The press may have landed before the page replaced the element: look at the focus anyway.
     }
-    const now = await this.focusedField(page, locator);
+    const now = await this.focusedField(page, locator, before);
     if (!now) return undefined;
-    if (now.locator !== locator && !(isSearchField(before.hints) && isSearchField(now.state.hints))) return undefined;
+    if (!now.own && !(isSearchField(before.hints) && now.state.hints && isSearchField(now.state.hints)))
+      return undefined;
     return now;
   }
 
