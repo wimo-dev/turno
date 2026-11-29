@@ -314,7 +314,7 @@ counts only when its accessible name says the act and the page agrees:
 
 | The button says | It counts only when |
 | --- | --- |
-| Place order, Submit order, Pay $95.50, Confirm and pay, Realizar pedido | money changes hands on the page: an amount, card fields or a payment provider's frame, a checkout or payment address (URL), or a checkout's words (checkout, payment, order summary) |
+| Place order, Submit order, Pay $95.50, Confirm and pay, Realizar pedido | the page does not show that no money changes hands: it counts unless turno can read the whole page (its open shadow roots and same-origin frames included) and finds no amount in any currency, zero included, no card fields or payment provider, no checkout or payment address (URL), and no checkout words (checkout, payment, order summary, ship to). A cross-origin frame, a closed shadow root, a canvas or an image could hold a price, so it counts |
 | Buy now, Pay (with no amount), Book, Subscribe, Comprar, Pagar | the page is a checkout with an amount (its address, or a payment method or order summary on it) |
 | Send, Reply, Enviar | a message is being written next to it (a filled text area or editor) or a recipient is filled in |
 | Transfer, Send money | the page shows an amount and a recipient |
@@ -324,10 +324,10 @@ counts only when its accessible name says the act and the page agrees:
 
 Steps on the way never count: "Add to cart", "Proceed to checkout", "Continue to payment",
 "Send code", "Send link again", "Save draft", "Preview", "Remove", "Cancel", and links in a menu.
-An order form with no price, payment or checkout, such as a demo pizza form whose button says
-"Submit order", is not stopped. On the fixtures in turno's tests (16 acts in English and Spanish,
-and 24 harmless clicks that share their words) every act is caught and no harmless click is
-stopped.
+A plain order form with no price, payment or checkout, such as a demo pizza form whose button
+says "Submit order", is not stopped. On the fixtures in turno's tests (21 acts in English and
+Spanish, and 24 harmless clicks that share their words) every act is caught and no harmless click
+is stopped.
 
 What it does not see: a key press that submits a form, and a click through the script tools
 (`browser_evaluate`, `browser_run_code_unsafe`). A click that `browser_batch` or `browser_act`
