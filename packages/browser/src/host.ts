@@ -36,7 +36,7 @@ import {
 } from "./health.js";
 import { AgentCursor, CursorInput, agentName, cursorTools, resolveCursor } from "./agent-cursor.js";
 import { BrowserDrawnCursor } from "./agent-cursor-cdp.js";
-import { HumanInput, adaptiveSites, humanizeTools } from "./human-input.js";
+import { HumanInput, adaptiveSites, budgetWatched, humanizeTools } from "./human-input.js";
 import { identityStateDir } from "./ids.js";
 import { idleMs } from "./idle-timer.js";
 import {
@@ -696,7 +696,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         tuning.humanize.level === "off"
           ? undefined
           : new HumanInput(tuning.humanize, {
-              ...(identity ? { persona: identity.id, challenged: adaptiveSites(identity.id, identity.env) } : {}),
+              ...(identity
+                ? {
+                    persona: identity.id,
+                    challenged: adaptiveSites(identity.id, identity.env),
+                    watched: () => budgetWatched(identity.id, identity.env, settings?.health),
+                  }
+                : {}),
             });
       // Read mode and attach mode never use the identity's Chrome profile, so the profile's
       // health check, challenge log and resource rules do not apply to them. Camoufox keeps a

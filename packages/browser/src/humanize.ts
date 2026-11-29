@@ -21,7 +21,9 @@
  *   machine's own pages (localhost) and for steps that only look (hover, pointer moves, scrolls),
  *   `full` on sign-in, payment and support pages and on sites that showed a challenge, `light`
  *   for every other interaction. Humanizing costs time (0.4 to 2 s an action at `light`), so it
- *   goes where a site watches the input and stays out of the way elsewhere.
+ *   goes where a site watches the input and stays out of the way elsewhere. Within `light`, the
+ *   typing budget (`isSearchField`, `QUICK_TYPED`) makes a plain search box cheaper: short text
+ *   is typed at a quick pace and longer text inserted at once after the click into the field.
  *
  * The numbers come from published measurements: a mouse move to a 20 px target 630 px away takes
  * a person about 750-850 ms; the average typist types 52 words a minute (about 230 ms a
@@ -81,6 +83,122 @@ export interface HumanizeSettings {
 
 /** Text longer than this is pasted (Playwright's `fill`), not typed. */
 export const MAX_TYPED = 80;
+
+/**
+ * The typing budget of `auto`: in a plain search box (`isSearchField`) on a site where `auto`
+ * picks `light` and the identity has no challenge and is not signed in, text up to this many
+ * characters is typed at `QUICK_PACE`, and longer text is inserted in one step (Playwright's
+ * `fill`: one `input` event of type `insertText`, as an input method or a text expander gives,
+ * with no key events and no `paste` event) once the pointer has clicked into the field. A real
+ * paste is not played: Chrome takes it only from the system clipboard, which is the person's.
+ * What reads most as a script is text in a field nobody clicked, or keys a few milliseconds
+ * apart, so the click stays, short text is still typed key by key, and the budget is kept to
+ * search boxes, where text that arrives whole (pasted, autofilled, picked from a suggestion) is
+ * ordinary.
+ */
+export const QUICK_TYPED = 12;
+
+/** The pace of the typing budget, against the persona's own: a fast typist's 70 to 120 ms a key. */
+export const QUICK_PACE = 0.8;
+
+/**
+ * What the page says about a text field and its form, enough to tell a search box from a field
+ * that holds the person's data. Read in the page's isolated world, decided here.
+ */
+export interface FieldHints {
+  /** `input`, `textarea` or another tag (a content-editable element). */
+  tag: string;
+  /** The input's type, lower case; empty for anything but an input. */
+  type: string;
+  role: string;
+  autocomplete: string;
+  inputMode: string;
+  enterKeyHint: string;
+  name: string;
+  /** The id, placeholder, aria-label and title, lower case, joined by spaces. */
+  words: string;
+  /** Inside a `<search>` element or a `role="search"` landmark. */
+  landmark: boolean;
+  /** The form's method, lower case (`get` when it says none); empty without a form. */
+  formMethod: string;
+  /** Text-like fields of the form (the field itself included); 0 without a form. */
+  formFields: number;
+  /** The form has a password, email or phone field. */
+  formPersonal: boolean;
+  /** The page has a password field anywhere. */
+  pagePassword: boolean;
+  /** The page has a sign-out link or form: the identity is signed in there. */
+  signedIn: boolean;
+}
+
+/** Field names sites give their search box (`q` on most engines, `s` on WordPress). */
+const SEARCH_NAMES = new Set([
+  "q",
+  "s",
+  "k",
+  "p",
+  "query",
+  "search",
+  "search_query",
+  "searchterm",
+  "keyword",
+  "keywords",
+]);
+const SEARCH_WORDS = /search|query|buscar|busca|búsqueda|suche|recherche|pesquis|cerca|zoek/;
+/** Input types that hold the person's data or a number, never a query. */
+const DATA_TYPES = new Set([
+  "password",
+  "email",
+  "tel",
+  "number",
+  "url",
+  "date",
+  "datetime-local",
+  "month",
+  "week",
+  "time",
+]);
+/** `autocomplete` tokens for the person's own data (name, contact, address, payment, sign-in). */
+const DATA_AUTOCOMPLETE =
+  /(^|\s)(name|honorific-|given-|additional-|family-|nickname|email|username|new-password|current-password|one-time-code|organization|street-|address-|country|postal-|cc-|transaction-|bday|sex|tel|impp|url|photo)/;
+
+/**
+ * Whether a field is a plain search box: an input (or a search combobox) that says it is one
+ * (type, role, landmark, name or label), alone in a short form that sends nothing personal, on
+ * a page without a password field or a sign-out link. Anything else, from a contact form to a sign-in form, is not,
+ * so the budget never shortens typing there.
+ */
+export function isSearchField(h: FieldHints): boolean {
+  if (h.pagePassword || h.signedIn || h.formPersonal) return false;
+  if (DATA_TYPES.has(h.type) || DATA_AUTOCOMPLETE.test(h.autocomplete)) return false;
+  const combobox = h.role === "combobox" || h.role === "searchbox";
+  if (h.tag !== "input" && !(h.tag === "textarea" && combobox)) return false;
+  if (h.formFields > 2) return false;
+  if (h.formMethod === "post" && !h.landmark) return false;
+  return (
+    h.type === "search" ||
+    h.role === "searchbox" ||
+    h.landmark ||
+    h.enterKeyHint === "search" ||
+    h.inputMode === "search" ||
+    SEARCH_NAMES.has(h.name) ||
+    SEARCH_WORDS.test(h.words)
+  );
+}
+
+/**
+ * The key the typing budget groups host names by: the last two labels (`en.wikipedia.org` and
+ * `www.wikipedia.org` are `wikipedia.org`, `community.fly.io` and `fly.io` are `fly.io`). Without
+ * a public suffix list this is wider than a registrable domain, never narrower: every site under
+ * `co.uk` or `github.io` shares one key, so a challenge on one keeps the budget off on all of
+ * them, which costs only speed, while a narrower guess could let the budget run on a site the
+ * identity signs in to. An IP address stays whole.
+ */
+export function siteOf(host: string): string {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
+  return h.split(".").slice(-2).join(".");
+}
 
 export interface Point {
   x: number;
@@ -292,15 +410,15 @@ export function keyHold(level: "light" | "full", rng: Rng): number {
  * The wait before each character of `text` (the first one included: the hand moves to the
  * keyboard), in ms. `light`: the persona's pace with jitter. `full`: a skewed draw around the
  * pace, faster inside a word than across a space, longer after punctuation, and now and then a
- * pause to think.
+ * pause to think. `pace` scales the `light` delays (`QUICK_PACE` under the typing budget).
  */
-export function keyDelays(text: string, level: "light" | "full", rng: Rng, persona: Persona): number[] {
+export function keyDelays(text: string, level: "light" | "full", rng: Rng, persona: Persona, pace = 1): number[] {
   const chars = [...text];
   const out: number[] = [];
   for (let i = 0; i < chars.length; i++) {
     const prev = i ? chars[i - 1]! : "";
     if (level === "light") {
-      out.push(persona.keyMs * rng.range(0.6, 1.3) * 0.8);
+      out.push(persona.keyMs * rng.range(0.6, 1.3) * 0.8 * pace);
       continue;
     }
     // A log-normal draw: most keys near the pace, a long tail of slower ones.

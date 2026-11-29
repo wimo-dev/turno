@@ -234,7 +234,7 @@ which picks the level per page:
 - `off` on localhost and for read-only steps (hover, scroll, a pointer move);
 - `full` on sign-in, account, payment, checkout and support pages (from the URL), and on a site
   where the identity met a challenge page;
-- `light` for every other action.
+- `light` for every other action, with a cheaper typing budget in a plain search box (below).
 
 ```sh
 # or off, full, adaptive; --humanize "" goes back to auto
@@ -245,7 +245,7 @@ turno-browser-mcp --identity school --humanize full
 
 | Level | What changes |
 |---|---|
-| `auto` (default) | `off`, `light` or `full` per page and step, as above. Read mode (Lightpanda) is always `off`. |
+| `auto` (default) | `off`, `light` or `full` per page and step, as above, plus the typing budget. Read mode (Lightpanda) is always `off`. |
 | `off` | Playwright's input, except that a click lands at a point inside the target (away from its edges) instead of its exact center, which costs no time. |
 | `light` | The pointer travels a curve from where it last was on that page to a point inside the target (one arc, some 4 to 8% longer than the straight line), with small timing jitter; the button stays down for 40 to 90 ms; text up to 80 characters is typed key by key with per-key delays. |
 | `full` | `light`, plus a move time that follows the distance and the target's size, a slow-fast-slow speed, overshoot and correction on long moves, a short pause the first time a page is acted on, longer gaps between words, and an element out of view scrolled to in wheel notches. `browser_mouse_wheel` scrolls in notches too. |
@@ -276,3 +276,53 @@ solving](/docs/browser/natural-language-and-captchas#captcha-solving)), change w
 automated from a site that asks. No public study measures how much human-like
 input lowers the challenges a site shows, so treat it as a way to act at a human pace on your own
 accounts, not as a guarantee. The [acceptable use](/docs/browser/natural-language-and-captchas#acceptable-use) rules apply the same.
+
+### Typing budget
+
+Typing key by key is the slowest step `light` takes (about 2 s for 14 characters, 7 s for 60), and
+in a search box it buys little: text often arrives there whole (pasted, autofilled, picked from a
+suggestion), and many browser agents already put it there in one step. So under `auto`, a
+`browser_type` into a plain search box types less:
+
+- text of up to 12 characters is typed key by key at a fast typist's pace (70 to 120 ms a key);
+- longer text is inserted in one step after the pointer has traveled to the field and clicked
+  into it. The page sees the click, then one `input` event of type `insertText` (what an input
+  method or a text expander gives), with no key events and no `paste` event: a real paste would
+  have to go through the system clipboard, which is yours, so turno-browser does not play one.
+
+The pointer path and the click stay: what gives a script away most is text that appears in a
+field nobody clicked, or keys a few milliseconds apart. The budget applies only when all of these
+hold, and otherwise the field is typed as `light` or `full` types it:
+
+- the level is `auto`. A level set in `identity.json` or with `--humanize` (`light`, `full`,
+  `adaptive`, `off`) is kept as it is, and `browser_type` with `slowly: true` always types key by
+  key at the level's pace;
+- `auto` picks `light` for the page: not a sign-in, account, payment, checkout or support page,
+  and no challenge on the site in the last 30 days;
+- the site is nowhere in the identity's [reputation log](/docs/browser/identities#reputation-log),
+  however old, has no challenge in this session, and is not a site it signs in to (a site of its
+  [vault](/docs/browser/vault) or of its [health check](/docs/browser/identities#session-health),
+  its own or the one a sign-in found). Sites are compared by the last two labels of the host
+  name, so `community.fly.io` counts as `fly.io`, and every site under `co.uk` counts as one:
+  wider than needed, so the budget stays off rather than run on a site you sign in to. The list
+  is read again at each decision, and when the log or the vault index cannot be read, or the log
+  has a line no site can be read from, the budget is off;
+- the field says it is a search box (an input of type `search`, the `searchbox` role, a search
+  landmark, a name like `q` or a label with "search"), it is not a password, email, phone or
+  other personal data field, its form has at most two text fields, sends nothing personal and is
+  not a `POST` form outside a search landmark, and the page (open shadow roots included) has no
+  password field and no sign-out link, form or button (a page that shows one is signed in). A
+  field in a frame is judged by its frame's URL as well as the page's.
+
+turno-browser reads the field in its own isolated view of the page and decides in its own
+process; nothing runs in the page's own JavaScript world. Measured with Chrome 158 headless on
+macOS, the median of 5 runs per `browser_type`, each on a freshly loaded page:
+
+| `browser_type` under `auto` | Without the budget | With it |
+|---|---|---|
+| Wikipedia's search box, 18 characters | 3.0 s | 0.9 s |
+| A plain search box, 6 characters (typed quicker) | 1.4 s | 1.2 s |
+| A plain search box, 14 characters (inserted at once) | 2.4 s | 0.4 s |
+| A plain search box, 60 characters (inserted at once) | 9.3 s | 0.4 s |
+| A search box on a page with a password field | 2.2 s | 2.3 s (unchanged) |
+| A name field of a plain form | 2.6 s | 2.9 s (unchanged) |

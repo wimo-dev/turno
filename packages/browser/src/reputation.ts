@@ -154,6 +154,35 @@ function readLines<T>(id: string, env: NodeJS.ProcessEnv, keep: (v: unknown) => 
   return out;
 }
 
+/**
+ * Every site the identity's log names, of any kind and age, for a decision that must fail closed
+ * (the typing budget of `auto`): no log yet is an empty list, but a log that cannot be read, or a
+ * line no site can be read from, is undefined. A line that does not parse as JSON (torn by a
+ * crash mid-write) still counts when its `"site"` can be read; a line of a kind this version does
+ * not know counts too.
+ */
+export function readLoggedSites(id: string, env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+  let text: string;
+  try {
+    text = readFileSync(reputationPath(id, env), "utf8");
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? [] : undefined;
+  }
+  const sites = new Set<string>();
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let site: unknown;
+    try {
+      site = (JSON.parse(line) as { site?: unknown } | null)?.site;
+    } catch {
+      site = /"site"\s*:\s*"([^"\\]+)"/.exec(line)?.[1];
+    }
+    if (typeof site !== "string" || !site) return undefined;
+    sites.add(site);
+  }
+  return [...sites];
+}
+
 /** Every challenge of the identity's log, oldest first. Lines that do not parse are skipped. */
 export function readChallenges(id: string, env: NodeJS.ProcessEnv = process.env): ChallengeEvent[] {
   return readLines(id, env, isEvent);

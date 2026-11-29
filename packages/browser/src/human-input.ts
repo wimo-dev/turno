@@ -3,14 +3,18 @@ import type { Locator, Page } from "patchright-core";
 import {
   type ActionLevel,
   type Box,
+  type FieldHints,
   type HumanizeSettings,
   MAX_TYPED,
   type Persona,
   type Point,
+  QUICK_PACE,
+  QUICK_TYPED,
   Rng,
   autoLevel,
   clickTiming,
   hashSeed,
+  isSearchField,
   keyDelays,
   keyHold,
   personaFor,
@@ -18,9 +22,13 @@ import {
   planMove,
   planWheel,
   readingPause,
+  siteOf,
 } from "./humanize.js";
-import { readChallenges } from "./reputation.js";
+import { readDetectedHealth } from "./health-detect.js";
+import { readChallenges, readLoggedSites } from "./reputation.js";
+import type { HealthCheck } from "./settings.js";
 import type { UpstreamTool } from "./upstream.js";
+import { vaultHosts } from "./vault.js";
 
 /**
  * Human-like input, the playing half: plays the plans of `humanize.ts` on a page through
@@ -84,11 +92,43 @@ export function adaptiveSites(id: string, env: NodeJS.ProcessEnv, now: number = 
   }
 }
 
+/**
+ * The host names the typing budget of `auto` never applies to: every site in the identity's
+ * reputation log, however old (a challenge, a "verify it's you" or block page, a solved captcha),
+ * every origin of its credential vault and the page of its health check, its own or the one a
+ * sign-in found (sites it signs in to). Undefined when the log or the vault cannot be read, or
+ * the log has a line no site can be read from: then the budget stays off.
+ */
+export function budgetWatched(id: string, env: NodeJS.ProcessEnv, health?: HealthCheck | false): string[] | undefined {
+  try {
+    const vault = vaultHosts(id, env);
+    const log = readLoggedSites(id, env);
+    if (!vault || !log) return undefined;
+    const checks = [health || undefined, readDetectedHealth(id, env)].flatMap((c) => {
+      try {
+        return c ? [new URL(c.url).hostname] : [];
+      } catch {
+        return [];
+      }
+    });
+    return [...new Set([...log, ...vault, ...checks])];
+  } catch {
+    return undefined;
+  }
+}
+
 export interface HumanInputOptions {
   /** A stable name for the persona (the identity id); without it the seed or a random one. */
   persona?: string;
   /** Sites (host names) where `adaptive` starts at `full`. */
   challenged?: Iterable<string>;
+  /**
+   * Host names whose site (`siteOf`) the typing budget of `auto` skips, or `false` to turn the
+   * budget off. A function is asked again at each decision (the host passes `budgetWatched`, so
+   * a new vault site or challenge counts at once); when it returns undefined the budget is off.
+   * Without it, the budget applies on every site.
+   */
+  watched?: Iterable<string> | false | (() => Iterable<string> | undefined);
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 }
@@ -121,17 +161,66 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 /** True for a character Playwright's keyboard layout has a key for: printable ASCII. */
 const onKeyboard = (ch: string) => ch.length === 1 && ch >= " " && ch <= "~";
 
-/** What a type action needs to know about its element. Runs in the page. */
-function fieldState(el: Element): { text: boolean; focused: boolean; empty: boolean } {
+/**
+ * What a type action needs to know about its element, and the hints the typing budget decides
+ * on (`isSearchField`). Runs in the page's isolated world and only reads.
+ */
+function fieldState(el: Element): {
+  text: boolean;
+  focused: boolean;
+  empty: boolean;
+  hints: FieldHints;
+  frame: string;
+} {
   const TEXT_TYPES = ["", "text", "search", "email", "password", "tel", "url", "number"];
   const active = document.activeElement;
   const focused = active === el || (active !== null && el.contains(active));
-  if (el instanceof HTMLTextAreaElement) return { text: true, focused, empty: el.value === "" };
+  const attr = (name: string) => (el.getAttribute(name) ?? "").trim().toLowerCase();
+  const form = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.form : el.closest("form");
+  const fields = form ? [...form.querySelectorAll("input, textarea")] : [];
+  const typeOf = (f: Element) => (f instanceof HTMLInputElement ? f.type.toLowerCase() : "");
+  // The document and its open shadow roots (a password field or a sign-out button can sit in one).
+  const roots: (Document | ShadowRoot)[] = [document];
+  for (let i = 0; i < roots.length && roots.length < 500; i++)
+    for (const node of roots[i]!.querySelectorAll("*")) if (node.shadowRoot) roots.push(node.shadowRoot);
+  const anywhere = (selector: string, test: (e: Element) => boolean = () => true) =>
+    roots.some((r) => [...r.querySelectorAll(selector)].some(test));
+  // The sign-out link or form `health-detect.ts` looks for, or a sign-out button: only a
+  // signed-in page has one.
+  const signOutLink = ["logout", "log-out", "log_out", "signout", "sign-out", "sign_out"]
+    .map((w) => `a[href*="${w}" i], form[action*="${w}" i]`)
+    .join(", ");
+  const SIGN_OUT = /\b(log ?out|sign ?out|log off|sign off)\b|cerrar sesi[oó]n|\babmelden\b|d[ée]connexion/i;
+  const signOutButton = (e: Element) =>
+    SIGN_OUT.test(
+      `${e.textContent ?? ""} ${e.getAttribute("aria-label") ?? ""} ${e instanceof HTMLInputElement ? e.value : ""}`,
+    );
+  const hints: FieldHints = {
+    tag: el.tagName.toLowerCase(),
+    type: typeOf(el),
+    role: attr("role"),
+    autocomplete: attr("autocomplete"),
+    inputMode: attr("inputmode"),
+    enterKeyHint: attr("enterkeyhint"),
+    name: attr("name"),
+    words: ["id", "placeholder", "aria-label", "title"].map(attr).join(" "),
+    landmark: el.closest('search, [role="search"]') !== null,
+    formMethod: form ? (form.getAttribute("method") ?? "get").trim().toLowerCase() || "get" : "",
+    formFields: fields.filter((f) => f instanceof HTMLTextAreaElement || TEXT_TYPES.includes(typeOf(f))).length,
+    formPersonal: fields.some((f) => ["password", "email", "tel"].includes(typeOf(f))),
+    pagePassword: anywhere('input[type="password" i]'),
+    signedIn:
+      anywhere(signOutLink) ||
+      anywhere('button, [role="button"], input[type="submit" i], input[type="button" i]', signOutButton),
+  };
+  // The field's own frame: an embedded sign-in form is judged by its URL, not the page's.
+  const frame = location.href;
+  if (el instanceof HTMLTextAreaElement) return { text: true, focused, empty: el.value === "", hints, frame };
   if (el instanceof HTMLInputElement)
-    return { text: TEXT_TYPES.includes(el.type.toLowerCase()), focused, empty: el.value === "" };
+    return { text: TEXT_TYPES.includes(el.type.toLowerCase()), focused, empty: el.value === "", hints, frame };
   if (el instanceof HTMLElement && el.isContentEditable)
-    return { text: true, focused, empty: (el.textContent ?? "") === "" };
-  return { text: false, focused, empty: true };
+    return { text: true, focused, empty: (el.textContent ?? "") === "", hints, frame };
+  return { text: false, focused, empty: true, hints, frame };
 }
 
 function isFocused(el: Element): boolean {
@@ -149,6 +238,10 @@ export class HumanInput {
   /** The URL each page had when it was last acted on, for the reading pause. */
   private readonly seen = new WeakMap<Page, string>();
   private readonly challenged: Set<string>;
+  /** The host names the typing budget skips, asked at each decision; undefined when the budget is off. */
+  private readonly watched: (() => Iterable<string> | undefined) | undefined;
+  /** Sites (`siteOf`) that showed a challenge in this session. */
+  private readonly challengedSites = new Set<string>();
   /** The real locator behind each humanized one (a drag's target). */
   private readonly originals = new WeakMap<object, Locator>();
 
@@ -162,11 +255,44 @@ export class HumanInput {
     this.sleep = options.sleep ?? defaultSleep;
     this.now = options.now ?? Date.now;
     this.challenged = new Set(options.challenged ?? []);
+    const watched = options.watched;
+    if (watched === false) this.watched = undefined;
+    else if (typeof watched === "function") this.watched = watched;
+    else {
+      const list = [...(watched ?? [])];
+      this.watched = () => list;
+    }
   }
 
-  /** A challenge page on this site: `adaptive` uses `full` there from now on. */
+  /** A challenge page on this site: `adaptive` uses `full` there from now on, and the budget stays off. */
   noteChallenge(site: string): void {
     this.challenged.add(site);
+    this.challengedSites.add(siteOf(site));
+  }
+
+  /**
+   * Whether the typing budget applies to a field: only under `auto` (a level the identity or the
+   * server's flag set explicitly is kept as it is), where `auto` picks `light` (not localhost, not
+   * a sign-in, payment or support page, no challenge there in 30 days), on a site with no
+   * challenge ever and no saved sign-in, and in a plain search box.
+   */
+  private budgeted(page: Page, state: { hints?: FieldHints; frame?: string }): boolean {
+    if (this.settings.level !== "auto" || !this.watched || !state.hints || !isSearchField(state.hints)) return false;
+    const listed = this.watched();
+    if (!listed) return false;
+    const sites = new Set([...listed].map(siteOf));
+    // The page and the field's own frame (an embedded form from another site) must both qualify.
+    for (const url of new Set([page.url(), state.frame ?? page.url()])) {
+      if (autoLevel(url, this.challenged, false) !== "light") return false;
+      let host: string;
+      try {
+        host = new URL(url).hostname;
+      } catch {
+        return false;
+      }
+      if (sites.has(siteOf(host)) || this.challengedSites.has(siteOf(host))) return false;
+    }
+    return true;
   }
 
   /** The level of an action on this page; `readOnly` for a step that only looks (`auto`). */
@@ -275,10 +401,10 @@ export class HumanInput {
     return { x: at.point.x - at.box.x, y: at.point.y - at.box.y };
   }
 
-  /** Types `text` at the focus, key by key. */
-  async typeText(page: Page, text: string, level: "light" | "full"): Promise<void> {
+  /** Types `text` at the focus, key by key; `pace` scales the `light` delays. */
+  async typeText(page: Page, text: string, level: "light" | "full", pace = 1): Promise<void> {
     const chars = [...text];
-    const delays = keyDelays(text, level, this.rng, this.persona);
+    const delays = keyDelays(text, level, this.rng, this.persona, pace);
     let held = 0;
     for (let i = 0; i < chars.length; i++) {
       const ch = chars[i]!;
@@ -372,12 +498,15 @@ export class HumanInput {
           .catch(() => undefined);
         if (!state?.text || !(await this.focus(page, original, l, state.focused)))
           return await original.fill(value, options);
+        // The typing budget: in a plain search box, clicked into, longer text is inserted at once.
+        const quick = this.budgeted(page, state);
+        if (quick && [...value].length > QUICK_TYPED) return await original.fill(value, options);
         if (!state.empty) {
           // Typing over a selection replaces it, as fill does.
           await page.keyboard.press("ControlOrMeta+a", { delay: keyHold(l, this.rng) });
           if (value === "") return await page.keyboard.press("Backspace", { delay: keyHold(l, this.rng) });
         }
-        await this.typeText(page, value, l);
+        await this.typeText(page, value, l, quick ? QUICK_PACE : 1);
       },
       pressSequentially: async (text: string, options?: Options) => {
         const l = level();

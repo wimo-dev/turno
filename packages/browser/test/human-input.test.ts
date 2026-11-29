@@ -1,8 +1,18 @@
 import type { Locator, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
-import { HUMANIZED_TOOLS, HumanInput, adaptiveSites, humanizeTools } from "../src/human-input.js";
-import type { HumanizeLevel } from "../src/humanize.js";
-import { recordChallenge } from "../src/reputation.js";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import {
+  HUMANIZED_TOOLS,
+  type HumanInputOptions,
+  HumanInput,
+  adaptiveSites,
+  budgetWatched,
+  humanizeTools,
+} from "../src/human-input.js";
+import type { FieldHints, HumanizeLevel } from "../src/humanize.js";
+import { recordChallenge, reputationPath } from "../src/reputation.js";
+import { vaultPath } from "../src/vault.js";
 import type { UpstreamTool } from "../src/upstream.js";
 import { sandbox } from "./helpers/sandbox.js";
 
@@ -43,6 +53,8 @@ interface FieldState {
   text: boolean;
   focused: boolean;
   empty: boolean;
+  hints?: FieldHints;
+  frame?: string;
 }
 
 class FakeLocator {
@@ -114,7 +126,7 @@ class FakeTab {
   }
 }
 
-function setup(level: HumanizeLevel, seed = 1) {
+function setup(level: HumanizeLevel, seed = 1, options: HumanInputOptions = {}) {
   let t = 0;
   const sleeps: number[] = [];
   const page = new FakePage();
@@ -122,6 +134,7 @@ function setup(level: HumanizeLevel, seed = 1) {
   const input = new HumanInput(
     { level, seed },
     {
+      ...options,
       now: () => t,
       sleep: async (ms) => {
         sleeps.push(ms);
@@ -385,6 +398,127 @@ describe("adaptive", () => {
       expect(adaptiveSites("nobody", sb.env, now)).toEqual([]);
       const input = new HumanInput({ level: "adaptive", seed: 1 }, { challenged: adaptiveSites("work", sb.env, now) });
       expect(input.levelFor({ url: () => "https://shop.example/cart" } as unknown as Page)).toBe("full");
+    } finally {
+      sb.cleanup();
+    }
+  });
+});
+
+describe("the typing budget of auto", () => {
+  const SEARCH: FieldHints = {
+    tag: "input",
+    type: "search",
+    role: "",
+    autocomplete: "off",
+    inputMode: "",
+    enterKeyHint: "",
+    name: "q",
+    words: "search",
+    landmark: true,
+    formMethod: "get",
+    formFields: 1,
+    formPersonal: false,
+    pagePassword: false,
+    signedIn: false,
+  };
+  const keys = (page: FakePage) => page.log.filter((c) => c[0] === "press").map((c) => c[1]);
+
+  function search(level: HumanizeLevel, options: HumanInputOptions = { watched: [] }, hints = SEARCH) {
+    const s = setup(level, 1, options);
+    s.locator.field = { text: true, focused: false, empty: true, hints };
+    return s;
+  }
+
+  it("in a plain search box on a public site, clicks in and inserts longer text at once, and types short text quicker", async () => {
+    const long = search("auto");
+    await long.wrapped.fill("browser automation");
+    expect(long.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(long.locator.calls[1]).toEqual(["fill", "browser automation", undefined]);
+    expect(long.page.moves().length).toBeGreaterThan(5);
+    expect(keys(long.page)).toEqual([]);
+
+    // The same seed draws the same plan, so only the pace differs.
+    const quick = search("auto");
+    await quick.wrapped.fill("turing");
+    const light = search("light");
+    await light.wrapped.fill("turing");
+    expect(keys(quick.page)).toEqual(["t", "u", "r", "i", "n", "g"]);
+    expect(keys(light.page)).toEqual(keys(quick.page));
+    expect(quick.elapsed()).toBeLessThan(light.elapsed());
+  });
+
+  it("types as before with an explicit level, on a watched site or one that showed a challenge, and in any other field", async () => {
+    const text = "hello world 12";
+    const contact: FieldHints = { ...SEARCH, type: "text", name: "fullname", landmark: false, formFields: 3 };
+    const cases = [
+      search("light"),
+      search("auto", { watched: ["www.example.com"] }),
+      search("auto", { watched: false }),
+      search("auto", { watched: () => undefined }),
+      search("auto", { watched: [] }, { ...SEARCH, pagePassword: true }),
+      search("auto", { watched: [] }, { ...SEARCH, signedIn: true }),
+      search("auto", { watched: [] }, contact),
+    ];
+    const challenged = search("auto");
+    challenged.input.noteChallenge("example.com");
+    // A sign-in form of another site embedded in the page is judged by its own frame.
+    const framed = search("auto");
+    framed.locator.field.frame = "https://accounts.example.org/embed";
+    // The list is asked at each decision: a site added to the vault mid-session counts at once.
+    const listed: string[] = [];
+    const later = search("auto", { watched: () => listed });
+    listed.push("example.com");
+    cases.push(challenged, framed, later);
+    for (const c of cases) {
+      await c.wrapped.fill(text);
+      expect(keys(c.page)).toHaveLength(text.length);
+      expect(c.locator.calls.some((call) => call[0] === "fill")).toBe(false);
+    }
+  });
+
+  it("skips every site of the reputation log and of the vault, and stays off when either cannot be read", () => {
+    const sb = sandbox();
+    try {
+      recordChallenge(
+        "work",
+        sb.env,
+        { site: "old.example", kind: "verify", markers: [] },
+        new Date(Date.UTC(2025, 0, 1)),
+      );
+      mkdirSync(dirname(vaultPath("work", sb.env)), { recursive: true });
+      writeFileSync(
+        vaultPath("work", sb.env),
+        JSON.stringify({
+          version: 1,
+          submit: "confirm",
+          sites: { github: { origins: ["https://github.com"], totp: false, created: "", updated: "" } },
+        }),
+      );
+      expect(budgetWatched("work", sb.env, { url: "https://mail.example.org/inbox", text: "Inbox" })?.sort()).toEqual([
+        "github.com",
+        "mail.example.org",
+        "old.example",
+      ]);
+      expect(budgetWatched("nobody", sb.env)).toEqual([]);
+      // A line torn mid-write still counts by its site; a line with no site turns the budget off.
+      appendFileSync(reputationPath("work", sb.env), '{"ts":"2026-11-20T10:00:00.000Z","site":"torn.example","ki\n');
+      expect(budgetWatched("work", sb.env)).toContain("torn.example");
+      appendFileSync(reputationPath("work", sb.env), '{"ts":"2026-11-20T10:0\n');
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      // A log or a vault index that cannot be read turns it off too: a directory where the file
+      // should be fails the read on every OS (EISDIR), unlike a mode Windows ignores.
+      writeFileSync(reputationPath("work", sb.env), "");
+      expect(budgetWatched("work", sb.env)).toEqual(["github.com"]);
+      rmSync(reputationPath("work", sb.env));
+      mkdirSync(reputationPath("work", sb.env));
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      rmSync(reputationPath("work", sb.env), { recursive: true });
+      expect(budgetWatched("work", sb.env)).toEqual(["github.com"]);
+      writeFileSync(vaultPath("work", sb.env), "{");
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
+      rmSync(vaultPath("work", sb.env));
+      mkdirSync(vaultPath("work", sb.env));
+      expect(budgetWatched("work", sb.env)).toBeUndefined();
     } finally {
       sb.cleanup();
     }
