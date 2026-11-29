@@ -1,5 +1,6 @@
 import type { Frame, Page, Request } from "patchright-core";
-import type { UpstreamTab } from "./upstream.js";
+import { LOADS_PAGE } from "./snapshot-compact.js";
+import type { UpstreamTab, UpstreamTool } from "./upstream.js";
 
 /**
  * The wait after an action, per tab. Playwright's MCP tools wait the same way after every click,
@@ -55,6 +56,71 @@ export function installAdaptiveWait(tab: UpstreamTab): void {
   };
 }
 
+type Handle = (context: object, params: unknown, response: unknown, signal?: AbortSignal) => Promise<unknown>;
+
+/** What a navigation tool's handler sees of upstream's `Context`. */
+interface NavigationContext {
+  currentTab(): UpstreamTab | undefined;
+}
+
+/**
+ * The stock tools that load a page (`LOADS_PAGE`), with the same wait after their navigation:
+ * their result carries the page's snapshot, which upstream reads as soon as the handler returns.
+ * `browser_navigate` returns at `load` (at most 5 s after `DOMContentLoaded`), going back or
+ * forward at the commit, before the document is parsed; a page that fetches its content after
+ * `load` draws it a moment later. The model used to call browser_snapshot a turn later, when the
+ * page had long drawn; now the snapshot comes with the call, so the call waits for the document,
+ * then at most `settle` for the requests the page still runs and for its DOM to be still, as
+ * after an action. `browser_tabs` waits only when it opens a tab at a URL.
+ */
+export function settleNavigations<T extends UpstreamTool>(tools: readonly T[]): T[] {
+  return tools.map((tool) => {
+    if (!LOADS_PAGE.has(tool.schema.name)) return tool;
+    const handled = tool as unknown as T & { handle: Handle };
+    const handle: Handle = (context, params, response, signal) => {
+      const run = () => handled.handle(context, params, response, signal);
+      const p = params as { action?: string; url?: string } | undefined;
+      if (tool.schema.name === "browser_tabs" && !(p?.action === "new" && p.url)) return run();
+      return settleNavigation(context as NavigationContext, run);
+    };
+    return { ...tool, handle };
+  });
+}
+
+async function settleNavigation<T>(context: NavigationContext, navigate: () => Promise<T>): Promise<T> {
+  const settleOf = (tab: UpstreamTab) => Math.max(0, tab.context.config.timeouts?.settle ?? 500);
+  const before = context.currentTab();
+  // Watched from the start, so a request the page made while it loaded counts as the call's.
+  let watch = before ? new ActionWatch(before.page, settleOf(before), settleOf(before)) : undefined;
+  let result: T;
+  try {
+    result = await navigate();
+  } catch (error) {
+    watch?.dispose();
+    throw error;
+  }
+  const tab = context.currentTab();
+  if (!tab || tab.page.isClosed()) {
+    watch?.dispose();
+    return result;
+  }
+  // The first page of a session, or a new tab: its requests so far are not known.
+  if (tab !== before) {
+    watch?.dispose();
+    watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
+  }
+  const modal = () => tab.modalStates().length > 0;
+  try {
+    await tab._raceAgainstModalStates(() =>
+      tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
+    );
+    await watch!.done(modal);
+  } finally {
+    watch!.dispose();
+  }
+  return result;
+}
+
 /** Runs `callback` (the action) and waits for the page to be done with it. */
 async function settleAfter<T>(tab: UpstreamTab, callback: () => Promise<T>): Promise<T> {
   const settle = Math.max(0, tab.context.config.timeouts?.settle ?? 500);
@@ -93,9 +159,15 @@ class ActionWatch {
   };
   private readonly onClose = () => this.bump();
 
+  /**
+   * `cap`, when given, is the whole wait after the action, whatever it started: a navigation
+   * already waited for its document, and what is left (a request its scripts made, a first
+   * render) gets at most `settle` more.
+   */
   constructor(
     private readonly page: Page,
     private readonly settle: number,
+    private readonly cap?: number,
   ) {
     page.on("request", this.onRequest);
     page.on("framenavigated", this.onNavigated);
@@ -141,6 +213,7 @@ class ActionWatch {
 
   /** The time upstream's wait would end by at the latest, from what the action started so far. */
   private ceiling(): number {
+    if (this.cap !== undefined) return this.actionEnd + this.cap;
     if (!this.tracked) return this.actionEnd + this.settle;
     return this.actionEnd + this.settle + (this.navigated ? NAVIGATION_CAP_MS : REQUEST_CAP_MS) + this.settle;
   }

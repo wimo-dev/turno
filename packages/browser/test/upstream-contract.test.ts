@@ -9,6 +9,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TUNING_FLAGS, buildArgv } from "../src/argv.js";
 import { mcpEntryPath } from "../src/patchright.js";
+import { loadsPageDescription } from "../src/snapshot-compact.js";
 import { TURNO_TOOLS, checkTurnoTools } from "../src/tools.js";
 import { BACKGROUND_SWITCHES } from "../src/tuning.js";
 import { upstream } from "../src/upstream.js";
@@ -133,6 +134,12 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
   });
 
   it("serves exactly the tool definitions of the stock program (names, schemas, annotations)", async () => {
+    // The tools that load a page say that their result carries it; nothing else differs.
+    const described = (tools: unknown[]) =>
+      (tools as { name: string; description: string }[]).map((t) => ({
+        ...t,
+        description: loadsPageDescription(t.name, t.description),
+      }));
     // With no --caps the host lists the default capabilities, so stock gets them by name.
     for (const [caps, stockCaps] of [
       [[], ["--caps", DEFAULT_CAPS.join(",")]],
@@ -148,7 +155,7 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
         sb.home,
       );
       expect(host.length).toBeGreaterThanOrEqual(25 + TURNO_NAMES.length);
-      expect(host.slice(0, host.length - TURNO_NAMES.length)).toEqual(stock);
+      expect(host.slice(0, host.length - TURNO_NAMES.length)).toEqual(described(stock));
       expect(host.slice(-TURNO_NAMES.length).map((t) => (t as { name: string }).name)).toEqual(TURNO_NAMES);
     }
   });

@@ -1,4 +1,4 @@
-import { type SnapNode, YAML_BLOCK, lineOf, parseSnapshot, refOf } from "./snapshot-compact.js";
+import { SNAPSHOT_LINK, type SnapNode, YAML_BLOCK, lineOf, parseSnapshot, refOf } from "./snapshot-compact.js";
 
 /**
  * What changed on a page between two compact snapshots, by ref. After an action that stays on
@@ -149,7 +149,6 @@ const READS = new Set([
 const HEADER =
   "# Changes since the last snapshot of this page: refs not listed are unchanged, and a ref shown without what is inside it keeps its content. browser_snapshot returns the whole page.";
 
-const LINK = /^- \[Snapshot\]\(([^)]+)\)$/m;
 const PAGE_URL = /^- Page URL: (.*)$/m;
 
 /**
@@ -163,8 +162,8 @@ export class SnapshotDeltas {
 
   /**
    * A tool's result went to the session: keep the page it showed when `whole` (browser_snapshot,
-   * browser_read of the whole compact page), or drop what may be stale after anything but a read
-   * or an action that stays on the page.
+   * browser_read of the whole compact page, a navigation, which carries its page inline), or drop
+   * what may be stale after anything but a read or an action that stays on the page.
    */
   saw(session: string, tool: string, text: string, whole: boolean): void {
     const yaml = YAML_BLOCK.exec(text)?.[2];
@@ -182,7 +181,7 @@ export class SnapshotDeltas {
   afterAction(session: string, tool: string, text: string, compactNow: (path: string) => string | undefined): string {
     const held = this.held.get(session);
     if (!DELTA_TOOLS.has(tool)) return text;
-    const link = LINK.exec(text);
+    const link = SNAPSHOT_LINK.exec(text);
     const url = PAGE_URL.exec(text)?.[1];
     if (!held || !link || !url || url !== held.url) {
       // Another page: what the model holds is stale.
@@ -195,7 +194,7 @@ export class SnapshotDeltas {
     if (delta && delta.text.length > now.length / 2) return text;
     this.held.set(session, { url, yaml: now });
     const body = delta ? `${HEADER}\n${delta.text}` : "# The page did not change since the last snapshot.";
-    return text.replace(LINK, (line) => `\`\`\`yaml\n${body}\n\`\`\`\n${line}`);
+    return text.replace(SNAPSHOT_LINK, (line) => `\`\`\`yaml\n${body}\n\`\`\`\n${line}`);
   }
 
   /** The session ended. */

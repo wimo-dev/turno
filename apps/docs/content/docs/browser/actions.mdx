@@ -5,9 +5,9 @@ description: "Compact snapshots, batch actions, errors that say what is in the w
 
 ## Snapshots
 
-A page snapshot a tool returns inline (`browser_snapshot`, a batch's last snapshot, the snapshot
-attached to an error) is compact; after a navigation or an action, Playwright writes the
-snapshot to a file and links it. It keeps every element the agent can act on with its ref, and the text a reader needs
+A page snapshot a tool returns inline (`browser_snapshot`, a navigation, a batch's last snapshot,
+the snapshot attached to an error) is compact; after an action, Playwright writes the snapshot to
+a file and links it. It keeps every element the agent can act on with its ref, and the text a reader needs
 (headings, paragraphs, table cells, labels), and leaves out what only adds tokens: wrappers
 without a name, the link destination under a named link, separators, text that repeats the name
 of the button or link next to it, and refs on elements nobody acts on. Three or more identical
@@ -21,15 +21,41 @@ its level); `browser_read` without a ref reads the whole page, compact, and with
 Playwright wrote it, every wrapper, ref and link destination included.
 `TURNO_BROWSER_SNAPSHOT=full` in the server's environment turns compaction off.
 
+A call that loads a page (`browser_navigate`, `browser_navigate_back`, and `browser_tabs` with
+action `new` and a url) answers with that page: its `### Snapshot` section holds the compact
+snapshot, or the table of contents of a long page, where Playwright links the file it wrote. The
+refs are the ones `browser_snapshot` would show right after, so the agent's next call acts on
+them instead of spending a turn asking for the page, and the tool descriptions say so. The call
+waits for the page's `DOMContentLoaded` (`browser_navigate` waits for `load` too, at most 5 s
+more, as in Playwright), then at most `settle` (500 ms by default) for the requests the page still
+runs and for nothing on it to change for two animation frames, so a page that fetches its
+content after it loads arrives drawn. A navigation that fails answers with the error and no
+page. `TURNO_BROWSER_SNAPSHOT=full` keeps Playwright's link to the file.
+
+Opening a page and having its refs, measured on 2026-11-29 (median of 3, tokens are bytes / 4,
+headless Chrome; every navigation's refs matched a `browser_snapshot` right after):
+
+| Page | Before: `browser_navigate`, then `browser_snapshot` | Now: `browser_navigate` |
+|---|---|---|
+| example.com | 2 calls, 437 tokens | 1 call, 400 tokens |
+| Hacker News front page | 2 calls, 3,696 tokens | 1 call, 3,659 tokens |
+| GitHub repository page | 2 calls, 10,143 tokens | 1 call, 10,088 tokens |
+| Wikipedia article (a table of contents) | 2 calls, 537 tokens | 1 call, 493 tokens |
+
+In `pnpm bench:browser`, 9 of its 10 tasks take one call fewer. The cost falls on a call that did
+not need the page: one price on a 400-row catalog, which `browser_find` answered in about 200
+tokens, now comes with the whole compact page (about 10,000), and a script that acts by CSS
+selector reads the page it never looked at.
+
 After an action that stays on the page (a click, a key, a selection, a drag), the result carries
 what changed since the last snapshot the agent was given, by ref: the elements changed or added,
 each with what is inside it, and the refs removed. Playwright writes the snapshot after an action
 to a file and links it; without the changes, an agent that wants to see what its click did calls
 `browser_snapshot` and reads the whole page again. The changes come only when they are safe and
 smaller: the same session and the same URL as the last whole snapshot, and less than half the
-compact page. A navigation, another tab, a long page's table of contents, or a change that is
-most of the page leave the result as Playwright writes it, and `browser_snapshot` always returns
-the whole page. The changes applied to the last snapshot give the compact page exactly.
+compact page. Another tab, a long page's table of contents, or a change that is most of the page
+leave the result as Playwright writes it, and `browser_snapshot` always returns the whole page. A
+navigation answers with its whole page (above), and the changes after it are against that page. The changes applied to the last snapshot give the compact page exactly.
 `TURNO_BROWSER_SNAPSHOT=compact` turns them off.
 
 Playwright MCP had an incremental snapshot mode and removed it (microsoft/playwright#39777):

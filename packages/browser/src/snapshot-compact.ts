@@ -520,6 +520,50 @@ export function snapshotForm(env: NodeJS.ProcessEnv = process.env): SnapshotForm
 
 export const YAML_BLOCK = /(### Snapshot\n```yaml\n)([\s\S]*?)(\n?```)/;
 
+/** Upstream's link to the snapshot file it wrote, in place of the snapshot. */
+export const SNAPSHOT_LINK = /^- \[Snapshot\]\(([^)]+)\)$/m;
+
+/**
+ * The calls that load a page: upstream answers them with a link to the snapshot file it wrote,
+ * and the model, which needs the page's refs to act, would call browser_snapshot next. Their
+ * result carries that snapshot instead (`inlineSnapshotFile`). `browser_tabs` links one only
+ * when it opens a tab at a URL.
+ */
+export const LOADS_PAGE: ReadonlySet<string> = new Set([
+  "browser_navigate",
+  "browser_navigate_back",
+  "browser_navigate_forward",
+  "browser_reload",
+  "browser_tabs",
+]);
+
+/**
+ * The description a tool that loads a page is listed with: upstream's, plus what its result now
+ * carries, so the model acts on the refs it got instead of asking for the page again.
+ */
+export function loadsPageDescription(name: string, description: string): string {
+  if (!LOADS_PAGE.has(name)) return description;
+  const sentence = /[.!?]$/.test(description) ? description : `${description}.`;
+  return name === "browser_tabs"
+    ? `${sentence} With action "new" and a url, the result includes the new page's snapshot, as browser_navigate does.`
+    : `${sentence} The result includes the page's snapshot (compact, or its table of contents on a long page) with the refs to act on: no browser_snapshot is needed after it.`;
+}
+
+/**
+ * A result text with the snapshot file its `### Snapshot` section links to put inline, exactly
+ * as browser_snapshot returns a snapshot, so `compactResultText` compacts it (or makes its table
+ * of contents) the same way and the refs are the ones a browser_snapshot right after would show.
+ * Upstream wrote the file during the call: no second snapshot is taken. Text without the link,
+ * or whose file `read` cannot read, comes back unchanged.
+ */
+export function inlineSnapshotFile(text: string, read: (path: string) => string | undefined): string {
+  const link = SNAPSHOT_LINK.exec(text);
+  if (!link || !text.slice(0, link.index).endsWith("### Snapshot\n")) return text;
+  const yaml = read(link[1]!);
+  if (yaml === undefined) return text;
+  return `${text.slice(0, link.index)}\`\`\`yaml\n${yaml.replace(/\n$/, "")}\n\`\`\`${text.slice(link.index + link[0].length)}`;
+}
+
 /** The snapshot YAML of a result text, when it carries one inline. */
 export function snapshotYaml(text: string): string | undefined {
   return YAML_BLOCK.exec(text)?.[2];

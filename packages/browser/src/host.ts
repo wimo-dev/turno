@@ -12,7 +12,7 @@ import type { SecretStore } from "turno-core/secrets";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
-import { installAdaptiveWait } from "./action-wait.js";
+import { installAdaptiveWait, settleNavigations } from "./action-wait.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
 import { coveredBeforeCall, explainFailure } from "./diagnose.js";
@@ -133,7 +133,15 @@ import {
   parseArguments,
 } from "./tools.js";
 import { DEFAULT_STEP_WAIT_MS, type OpenStep, StepTable } from "./step-wait.js";
-import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } from "./snapshot-compact.js";
+import {
+  LOADS_PAGE,
+  type SnapshotForm,
+  compactResultText,
+  compactSnapshot,
+  inlineSnapshotFile,
+  loadsPageDescription,
+  snapshotForm,
+} from "./snapshot-compact.js";
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
@@ -146,6 +154,7 @@ import {
   type ServerBackend,
   type ServerBackendFactory,
   type ToolResult,
+  type ToolSchema,
   type ToolSchemaJson,
   type UpstreamTool,
   type ZodObject,
@@ -763,7 +772,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // at no cost (`HumanInput.offCenter`); read mode lays out no page to aim in.
       const aim =
         input ?? (launched.engine === "lightpanda" ? undefined : new HumanInput({ ...tuning.humanize, level: "off" }));
-      const humanized = aim ? humanizeTools(stock, aim) : stock;
+      // A navigation's result carries its page, read once the page has drawn (`action-wait.ts`).
+      const inline = adaptiveWait(launched.engine) && this.host.snapshotForm !== "full";
+      const settled = inline ? settleNavigations(stock) : stock;
+      const humanized = aim ? humanizeTools(settled, aim) : settled;
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
       const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, input !== undefined)) : humanized;
       const backend = new BrowserBackend(sessionConfig, launched.context, tools, {
@@ -1006,6 +1018,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
+    // A call that loaded a page answers with it, so the model needs no browser_snapshot next.
+    if (this.host.snapshotForm !== "full" && LOADS_PAGE.has(name) && !result.isError)
+      result = mapText(result, (text) => inlineSnapshotFile(text, (path) => this.snapshotFile(path)));
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -1020,6 +1035,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
       result = await this.afterCall(name, args, result, session, started);
       result = await this.afterPolicy(result, session, started, json);
+      // The policy took the page back: the model was not given the one the deltas hold.
+      if (result.isError) this.deltas.forget(session ?? DIRECT_SESSION);
       // After the policy: a call it turns into an error (the passkey page went to a host it does
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
@@ -1205,9 +1222,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const storage = this.host.storage;
     storage.patchRestore(browserContext);
     const page = () => context.currentTab()?.page;
-    // The adaptive wait after an action (`action-wait.ts`) needs patchright's utility world:
-    // Camoufox runs on stock Playwright and Lightpanda has no rendering, so they keep upstream's.
-    const adaptive = engine !== "camoufox" && engine !== "lightpanda";
+    const adaptive = adaptiveWait(engine);
     const call = backend.callTool.bind(backend);
     backend.callTool = async (name, args, signal) => {
       if (adaptive) for (const tab of context.tabs()) installAdaptiveWait(tab);
@@ -2058,12 +2073,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (i < 0) return result;
     const text = (result.content[i] as { text: string }).text;
     const changed = this.deltas.afterAction(key, name, text, (path) => {
-      try {
-        const yaml = readFileSync(isAbsolute(path) ? path : resolve(this.info().cwd, path), "utf8");
-        return this.host.redactor.text(compactSnapshot(yaml));
-      } catch {
-        return undefined;
-      }
+      const yaml = this.snapshotFile(path);
+      return yaml === undefined ? undefined : this.host.redactor.text(compactSnapshot(yaml));
     });
     const whole = name !== "browser_read" || (!args.target && args.full !== true);
     this.deltas.saw(key, name, changed, whole);
@@ -2071,6 +2082,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const content = [...result.content];
     content[i] = { ...content[i], text: changed } as ToolResult["content"][number];
     return { ...result, content };
+  }
+
+  /** The snapshot file upstream wrote for a result's `[Snapshot](path)` link, or undefined. */
+  private snapshotFile(path: string): string | undefined {
+    try {
+      return readFileSync(isAbsolute(path) ? path : resolve(this.info().cwd, path), "utf8");
+    } catch {
+      return undefined;
+    }
   }
 
   /** mcpd said a client session ended: with `"sharing": "tabs"` its tabs are free at once. */
@@ -2314,7 +2334,10 @@ export function createHost(options: HostOptions): Host {
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
   const engine = options.engine ?? createEngine(config, options.engineFlags);
   const engineFlags = options.engineFlags ?? engine.flags ?? {};
-  const schemas = [...stock.map((t) => t.schema), ...turnoTools.map((t) => t.schema)];
+  const form = options.snapshot ?? snapshotForm();
+  const listed = (t: ToolSchema) =>
+    form === "full" ? t : { ...t, description: loadsPageDescription(t.name, t.description) };
+  const schemas = [...stock.map((t) => listed(t.schema)), ...turnoTools.map((t) => t.schema)];
   // A client without sampling sees them only when the environment or identity.json has a model.
   const withoutSampling = actOn(false) ? schemas : schemas.filter((t) => !ACT_TOOL_NAMES.includes(t.name));
   const sessionsByName = new Map<string, number>();
@@ -2341,7 +2364,7 @@ export function createHost(options: HostOptions): Host {
     tabLocks: options.tabLocks ?? {},
     engineFlags,
     pressure: options.memory ?? memoryPressureProbe(),
-    snapshotForm: options.snapshot ?? snapshotForm(),
+    snapshotForm: form,
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -2748,16 +2771,29 @@ export function unseenReason(live: { viewerCount: number } | undefined, id: stri
   return `Chrome runs without a window here (--headless) and the live view is off, so the person cannot see the page. Ask the person to run the browser with a window (start turno-browser-mcp without --headless), or to turn the live view on (${start}), then call ${HUMAN_STEP_TOOL} again.`;
 }
 
-/** A result with the page snapshot of each of its text parts compacted (`snapshot-compact.ts`). */
-function compactResult(result: ToolResult): ToolResult {
+/** A result with `map` applied to each of its text parts. */
+function mapText(result: ToolResult, map: (text: string) => string): ToolResult {
   let changed = false;
   const content = result.content.map((part) => {
     if (part.type !== "text") return part;
     const text = (part as { text: string }).text;
-    const compact = compactResultText(text);
-    if (compact === text) return part;
+    const mapped = map(text);
+    if (mapped === text) return part;
     changed = true;
-    return { ...part, text: compact };
+    return { ...part, text: mapped };
   });
   return changed ? { ...result, content } : result;
+}
+
+/** A result with the page snapshot of each of its text parts compacted (`snapshot-compact.ts`). */
+function compactResult(result: ToolResult): ToolResult {
+  return mapText(result, (text) => compactResultText(text));
+}
+
+/**
+ * The adaptive wait (`action-wait.ts`) needs patchright's utility world: Camoufox runs on stock
+ * Playwright and Lightpanda has no rendering, so they keep upstream's.
+ */
+function adaptiveWait(engine: string): boolean {
+  return engine !== "camoufox" && engine !== "lightpanda";
 }

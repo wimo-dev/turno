@@ -415,8 +415,8 @@ describe.skipIf(reason !== undefined)(
       const cancel = /button "Cancel" \[ref=(\w+)\]/.exec(compact)?.[1];
       await call(client, "browser_click", { target: cancel! });
 
-      await call(client, "browser_navigate", { url: `${web.url}/long` });
-      const toc = await call(client, "browser_snapshot");
+      // A long page's navigation answers with its table of contents, as browser_snapshot does.
+      const toc = await call(client, "browser_navigate", { url: `${web.url}/long` });
       expect(toc).toContain("table of contents");
       expect(toc).not.toContain("Chapter 7 line 30");
       const chapter = /heading "Chapter 7" \[level=2\] \[ref=(\w+)\]/.exec(toc)?.[1];
@@ -425,13 +425,15 @@ describe.skipIf(reason !== undefined)(
       expect(part).not.toContain("Chapter 8 line 1 ");
     }, 90_000);
 
-    it("answers an action that stays on the page with its changes, which rebuild the page exactly", async () => {
+    it("answers a navigation with its page and an action that stays on it with its changes, which rebuild the page exactly", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       const client = await start("delta");
       const yaml = (text: string) => /```yaml\n([\s\S]*?)\n?```/.exec(text)?.[1] ?? "";
-      await call(client, "browser_navigate", { url: `${web.url}/changes` });
-      const page = yaml(await call(client, "browser_snapshot"));
+      // The navigation's result is the page browser_snapshot returns, and the changes after it
+      // are against that page: no browser_snapshot in between.
+      const page = yaml(await call(client, "browser_navigate", { url: `${web.url}/changes` }));
+      expect(page).toContain('button "Show details"');
       const ref = (role: string, name: string) =>
         new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(page)![1]!;
       // Typing answers as upstream does, with no page: its change comes with the next action's.
@@ -441,10 +443,11 @@ describe.skipIf(reason !== undefined)(
       expect(changes).toMatch(/^# Changes since the last snapshot of this page/);
       expect(changes.length).toBeLessThan(now.length / 2);
       expect(applyDelta(page, changes)).toBe(now);
-      // A change inside the long list is most of the page, and a navigation is another page: both
-      // answer as upstream does.
+      // A change inside the long list is most of the page: it answers as upstream does.
       expect(yaml(await call(client, "browser_click", { target: ref("button", "Remove item 3") }))).toBe("");
-      expect(yaml(await call(client, "browser_navigate", { url: `${web.url}/mixed` }))).toBe("");
+      const mixed = yaml(await call(client, "browser_navigate", { url: `${web.url}/mixed` }));
+      expect(mixed).toBe(yaml(await call(client, "browser_snapshot")));
+      expect(yaml(await call(client, "browser_navigate_back"))).toBe(yaml(await call(client, "browser_read")));
     }, 90_000);
 
     it("waits after an action only until the page is done with it, and for the request it started", async () => {
