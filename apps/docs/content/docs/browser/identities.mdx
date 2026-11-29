@@ -68,7 +68,7 @@ The [agent cursor](/docs/browser/agent-cursor) row is the `cursor` setting. They
 
 ## Defaults
 
-Every feature has a default that turno works out when Chrome starts, from what it knows then: headless or with a window, the live view, memory pressure, the engine and the policy. The defaults are never written into `identity.json`: the file holds only what you chose, so a key you leave out follows the default of the turno-browser you run. `show`, `status` and `doctor` list each value with where it came from, for example `resources: low (auto: memory pressure)`.
+Every feature has a default that turno works out when Chrome starts, from what it knows then: headless or with a window, the live view, memory pressure, the engine and the policy. The defaults are never written into `identity.json`: the file holds only what you chose, so a key you leave out follows the default of the turno-browser you run. `show`, `status` and `doctor` list each value with where it came from, for example `sharing: tabs (default)`. A default that depends on the moment Chrome starts says so, as in `resources: auto (auto: the low-resource preset while memory is short)`: memory pressure is read only when the server launches Chrome.
 
 | Feature | Default | When |
 |---|---|---|

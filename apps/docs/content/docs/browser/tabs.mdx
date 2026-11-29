@@ -65,8 +65,9 @@ turno-browser-mcp --identity school --resources low   # the flag wins over ident
 turno-browser set school --resources normal          # never, even under memory pressure
 ```
 
-`turno-browser show school` says which applies and why, for example `resources: low (auto: memory
-pressure)`.
+`turno-browser show school` says which applies and why. Without the key it prints
+`resources: auto (auto: the low-resource preset while memory is short)`: memory pressure is read only when the server launches
+Chrome, so `show`, `status` and `doctor` cannot say yet whether the preset will be on.
 
 | What | Default | With `"resources": "low"` |
 |---|---|---|
