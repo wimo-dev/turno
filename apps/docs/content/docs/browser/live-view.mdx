@@ -149,7 +149,10 @@ agent moved to another site. It keeps the last 200 steps.
 
 What a line never shows: the text the agent typed, the values it filled or selected, the code of a
 script, or the query of an address (only its origin and path). Everything else goes through the
-same redaction as the agent's results, so a vault value or a password shows as `[vault: <name>]`.
+same redaction as the agent's results: a value `browser_login` filled from the vault shows as
+`[vault: <site> username]`, `[vault: <site> password]` or `[vault: <site> one-time code]` (also when
+a page shows it again later), and a password or code you typed yourself shows as `[sensitive field]`,
+as every password or code field does in a snapshot.
 
 When the same call on the same element fails three times in a row, the session looks stuck: the
 line and the status say so, in red, until a call of that session works.
