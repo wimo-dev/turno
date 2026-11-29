@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const require = createRequire(join(ROOT, "packages/browser/package.json"));
 const sdk = (p) => import(pathToFileURL(require.resolve(`@modelcontextprotocol/sdk/${p}`)).href);
 
-test("the bridge shows the run's tools to a CLI and records its calls through the run's agent", async () => {
+test("the bridge shows a CLI only the browser tools, refuses the rest and records calls through the run's agent", async () => {
   const calls = [];
   const agent = {
     async call(name, args) {
@@ -23,7 +23,13 @@ test("the bridge shows the run's tools to a CLI and records its calls through th
       return { error: false, content: [{ type: "text", text: `clicked ${args.target}` }] };
     },
   };
-  const tools = [{ name: "browser_click", description: "Click", inputSchema: { type: "object", properties: {} } }];
+  const schema = (props) => ({ type: "object", properties: props });
+  const tools = [
+    { name: "browser_click", description: "Click", inputSchema: schema({ target: { type: "string" } }) },
+    { name: "browser_batch", description: "Batch", inputSchema: schema({ actions: { type: "array" } }) },
+    { name: "browser_snapshot", description: "Snapshot", inputSchema: schema({ filename: { type: "string" } }) },
+    { name: "browser_run_code_unsafe", description: "Code", inputSchema: schema({ code: { type: "string" } }) },
+  ];
   const bridge = await startBridge({ agent, tools });
   const { Client } = await sdk("client/index.js");
   const { StdioClientTransport } = await sdk("client/stdio.js");
@@ -37,15 +43,23 @@ test("the bridge shows the run's tools to a CLI and records its calls through th
         env: { PATH: process.env.PATH, ...entry.env },
       }),
     );
+    const listed = (await client.listTools()).tools;
     assert.deepEqual(
-      (await client.listTools()).tools.map((t) => t.name),
-      ["browser_click"],
+      listed.map((t) => t.name),
+      ["browser_click", "browser_batch", "browser_snapshot"],
     );
+    assert.equal(listed[2].inputSchema.properties.filename, undefined);
     const res = await client.callTool({ name: "browser_click", arguments: { target: "e3" } });
     assert.equal(res.content[0].text, "clicked e3");
     assert.deepEqual(calls, [{ name: "browser_click", args: { target: "e3" } }]);
-    const unknown = await client.callTool({ name: "browser_run_shell", arguments: {} });
-    assert.equal(unknown.isError, true);
+    for (const [name, args] of [
+      ["browser_run_code_unsafe", { code: "async (page) => 1" }],
+      ["browser_batch", { actions: [{ tool: "browser_run_code_unsafe", arguments: { code: "async () => 1" } }] }],
+      ["browser_snapshot", { filename: "/tmp/out.md" }],
+    ]) {
+      const refused = await client.callTool({ name, arguments: args });
+      assert.equal(refused.isError, true, name);
+    }
     assert.equal(calls.length, 1);
     const anonymous = await fetch(`${bridge.url}/tools`);
     assert.equal(anonymous.status, 401);
@@ -82,12 +96,13 @@ test("a Claude Code result gives the answer, turns, tokens in (with the cache) a
   assert.equal(parseClaudeResult("not json"), undefined);
 });
 
-test("Codex events give the last message and the tokens, and flag any tool that is not the browser", () => {
+test("Codex events give the last message and the tokens, flag any tool that is not the browser, and fail only on a failed turn", () => {
   const events = [
     { type: "thread.started" },
     { type: "item.completed", item: { type: "error", message: "a warning" } },
     { type: "item.completed", item: { type: "mcp_tool_call", server: "turno-browser", tool: "browser_click" } },
     { type: "item.completed", item: { type: "command_execution", command: "ls" } },
+    { type: "error", message: "Reconnecting... 1/5" },
     { type: "item.completed", item: { type: "agent_message", text: "Done." } },
     { type: "turn.completed", usage: { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 50 } },
   ];
@@ -97,6 +112,7 @@ test("Codex events give the last message and the tokens, and flag any tool that 
   assert.equal(r.cachedInputTokens, 800);
   assert.equal(r.outputTokens, 50);
   assert.deepEqual(r.otherTools, ["command_execution"]);
+  assert.deepEqual(r.failures, []);
   assert.equal(parseCodexEvents("").empty, true);
 });
 

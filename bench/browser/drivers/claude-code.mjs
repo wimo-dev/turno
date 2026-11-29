@@ -70,6 +70,9 @@ export default {
 
   async run({ goal, startUrl, agent, tools, model, report }) {
     const dir = mkdtempSync(join(tmpdir(), "turno-eval-claude-"));
+    // The MCP config holds the bridge's token: gone even when the suite is stopped with Ctrl-C.
+    const cleanup = () => rmSync(dir, { recursive: true, force: true });
+    process.once("exit", cleanup);
     const bridge = await startBridge({ agent, tools });
     try {
       const config = join(dir, "mcp.json");
@@ -114,7 +117,8 @@ export default {
       return answerOf(r.text);
     } finally {
       await bridge.close();
-      rmSync(dir, { recursive: true, force: true });
+      process.off("exit", cleanup);
+      cleanup();
     }
   },
 };

@@ -141,6 +141,17 @@ if (values.driver) {
 }
 const model = values.model ?? driver?.defaultModel;
 
+/**
+ * A configuration for a model-driven run: the identity's policy turns off, in the server itself,
+ * the tools that reach past the browser (code in the server process, the vault), on top of the
+ * bridge showing only the browser tools (lib/bridge.mjs).
+ */
+function drivenConfig(config) {
+  const policy = config.identity?.policy ?? {};
+  const disabled = [...new Set([...(policy.disabled ?? []), "run_code", "login"])];
+  return { ...config, identity: { ...config.identity, policy: { ...policy, disabled } } };
+}
+
 /** Calls of a run by tool, like `{ browser_click: 3, browser_snapshot: 1 }`. */
 function toolCounts(steps) {
   const out = {};
@@ -154,7 +165,7 @@ async function runOne({ task, config, round }) {
   let server;
   try {
     try {
-      server = await startServer(config, { headed: isHeaded(config, values.headed) });
+      server = await startServer(driver ? drivenConfig(config) : config, { headed: isHeaded(config, values.headed) });
     } catch (err) {
       if (err instanceof UnsupportedConfig) return { ...base, status: "unsupported", detail: err.message };
       return { ...base, status: "error", detail: err.message };

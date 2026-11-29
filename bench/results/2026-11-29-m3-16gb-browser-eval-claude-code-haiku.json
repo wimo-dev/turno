@@ -1,8 +1,8 @@
 {
   "version": 1,
   "kind": "turno-browser-eval",
-  "startedAt": "2026-11-29T19:16:40.807Z",
-  "finishedAt": "2026-11-29T19:18:17.358Z",
+  "startedAt": "2026-11-29T19:34:20.849Z",
+  "finishedAt": "2026-11-29T19:36:02.890Z",
   "machine": {
     "platform": "darwin",
     "arch": "arm64",
@@ -54,66 +54,66 @@
       "config": "default",
       "round": 0,
       "status": "ok",
-      "wallMs": 18694,
-      "calls": 5,
+      "wallMs": 8318,
+      "calls": 6,
       "errors": 0,
-      "bytes": 2060,
-      "tokens": 515,
-      "observationTokens": 240,
-      "snapshots": 2,
-      "peakMiB": 975,
+      "bytes": 2661,
+      "tokens": 666,
+      "observationTokens": 364,
+      "snapshots": 3,
+      "peakMiB": 1029,
       "browser": "Chrome 158.0.8127.37",
       "actions": 2,
       "wrongElement": 0,
       "noEffect": 0,
       "toolsCalled": {
         "browser_navigate": 1,
-        "browser_snapshot": 2,
+        "browser_snapshot": 3,
         "browser_fill_form": 1,
         "browser_click": 1
       },
       "model": {
         "cli": "claude-code",
         "model": "claude-haiku-5-5",
-        "cliMs": 18653,
-        "turns": 6,
-        "inputTokens": 97878,
-        "cachedInputTokens": 92745,
-        "outputTokens": 487,
-        "costUsd": 0.00219675
+        "cliMs": 8310,
+        "turns": 7,
+        "inputTokens": 56944,
+        "cachedInputTokens": 41593,
+        "outputTokens": 534,
+        "costUsd": 0.0037523300000000008
       },
       "clicks": [
         {
-          "beforeMs": 658,
-          "inputMs": 0.3,
-          "afterMs": 3209,
+          "beforeMs": 142,
+          "inputMs": 0.1,
+          "afterMs": 218,
           "requests": true
         }
       ],
       "steps": [
         {
           "tool": "browser_navigate",
-          "ms": 721,
-          "start": 1795979817602,
-          "end": 1795979818323,
+          "ms": 259,
+          "start": 1795980870811,
+          "end": 1795980871070,
           "bytes": 241,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_snapshot",
-          "ms": 202,
-          "start": 1795979818656,
-          "end": 1795979818858,
+          "ms": 9,
+          "start": 1795980871096,
+          "end": 1795980871105,
           "bytes": 538,
           "snapshotBytes": 431,
           "error": false
         },
         {
           "tool": "browser_fill_form",
-          "ms": 3539,
-          "start": 1795979820260,
-          "end": 1795979823799,
+          "ms": 1054,
+          "start": 1795980872535,
+          "end": 1795980873589,
           "bytes": 384,
           "snapshotBytes": 0,
           "error": false,
@@ -141,10 +141,19 @@
           ]
         },
         {
+          "tool": "browser_snapshot",
+          "ms": 74,
+          "start": 1795980873600,
+          "end": 1795980873674,
+          "bytes": 601,
+          "snapshotBytes": 494,
+          "error": false
+        },
+        {
           "tool": "browser_click",
-          "ms": 3868,
-          "start": 1795979825698,
-          "end": 1795979829566,
+          "ms": 360,
+          "start": 1795980874653,
+          "end": 1795980875013,
           "bytes": 261,
           "snapshotBytes": 0,
           "error": false,
@@ -157,9 +166,9 @@
         },
         {
           "tool": "browser_snapshot",
-          "ms": 355,
-          "start": 1795979829999,
-          "end": 1795979830354,
+          "ms": 9,
+          "start": 1795980875019,
+          "end": 1795980875028,
           "bytes": 636,
           "snapshotBytes": 529,
           "error": false
@@ -171,72 +180,97 @@
       "config": "default",
       "round": 0,
       "status": "ok",
-      "wallMs": 12215,
-      "calls": 6,
-      "errors": 0,
-      "bytes": 1633,
-      "tokens": 409,
-      "observationTokens": 129,
-      "snapshots": 2,
-      "peakMiB": 965,
+      "wallMs": 13854,
+      "calls": 9,
+      "errors": 1,
+      "bytes": 2498,
+      "tokens": 625,
+      "observationTokens": 216,
+      "snapshots": 3,
+      "peakMiB": 948,
       "browser": "Chrome 158.0.8127.37",
       "actions": 2,
       "wrongElement": 0,
       "noEffect": 0,
       "toolsCalled": {
         "browser_navigate": 1,
-        "browser_snapshot": 2,
-        "browser_click": 2,
-        "browser_network_requests": 1
+        "browser_snapshot": 3,
+        "browser_click": 3,
+        "browser_network_requests": 1,
+        "browser_network_request": 1
       },
       "model": {
         "cli": "claude-code",
         "model": "claude-haiku-5-5",
-        "cliMs": 12205,
-        "turns": 7,
-        "inputTokens": 97623,
-        "cachedInputTokens": 92700,
-        "outputTokens": 458,
-        "costUsd": 0.0021398
+        "cliMs": 13837,
+        "turns": 10,
+        "inputTokens": 87406,
+        "cachedInputTokens": 81537,
+        "outputTokens": 886,
+        "costUsd": 0.00243097
       },
       "clicks": [
         {
-          "beforeMs": 1311,
-          "inputMs": 25.8,
-          "afterMs": 565,
+          "beforeMs": 524,
+          "inputMs": 11.9,
+          "afterMs": 310,
           "requests": false
         },
         {
-          "beforeMs": 400,
-          "inputMs": 0,
-          "afterMs": 365,
+          "beforeMs": 268,
+          "inputMs": 0.3,
+          "afterMs": 254,
           "requests": true
         }
       ],
       "steps": [
         {
           "tool": "browser_navigate",
-          "ms": 703,
-          "start": 1795979852658,
-          "end": 1795979853361,
+          "ms": 494,
+          "start": 1795980893029,
+          "end": 1795980893523,
           "bytes": 244,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_snapshot",
-          "ms": 65,
-          "start": 1795979853416,
-          "end": 1795979853481,
+          "ms": 67,
+          "start": 1795980893542,
+          "end": 1795980893609,
           "bytes": 455,
           "snapshotBytes": 348,
           "error": false
         },
         {
           "tool": "browser_click",
-          "ms": 1916,
-          "start": 1795979854819,
-          "end": 1795979856735,
+          "ms": 522,
+          "start": 1795980895247,
+          "end": 1795980895769,
+          "bytes": 406,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 81,
+          "start": 1795980895820,
+          "end": 1795980895901,
+          "bytes": 455,
+          "snapshotBytes": 348,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 869,
+          "start": 1795980897463,
+          "end": 1795980898332,
           "bytes": 257,
           "snapshotBytes": 0,
           "error": false,
@@ -248,10 +282,19 @@
           ]
         },
         {
+          "tool": "browser_snapshot",
+          "ms": 46,
+          "start": 1795980898362,
+          "end": 1795980898408,
+          "bytes": 275,
+          "snapshotBytes": 168,
+          "error": false
+        },
+        {
           "tool": "browser_click",
-          "ms": 765,
-          "start": 1795979856769,
-          "end": 1795979857534,
+          "ms": 523,
+          "start": 1795980899463,
+          "end": 1795980899986,
           "bytes": 262,
           "snapshotBytes": 0,
           "error": false,
@@ -264,20 +307,20 @@
         },
         {
           "tool": "browser_network_requests",
-          "ms": 58,
-          "start": 1795979858547,
-          "end": 1795979858605,
-          "bytes": 141,
+          "ms": 27,
+          "start": 1795980900008,
+          "end": 1795980900035,
+          "bytes": 122,
           "snapshotBytes": 0,
           "error": false
         },
         {
-          "tool": "browser_snapshot",
-          "ms": 53,
-          "start": 1795979858567,
-          "end": 1795979858620,
-          "bytes": 274,
-          "snapshotBytes": 167,
+          "tool": "browser_network_request",
+          "ms": 22,
+          "start": 1795980900946,
+          "end": 1795980900968,
+          "bytes": 22,
+          "snapshotBytes": 0,
           "error": false
         }
       ]
@@ -287,14 +330,14 @@
       "config": "default",
       "round": 0,
       "status": "ok",
-      "wallMs": 6581,
+      "wallMs": 9840,
       "calls": 5,
       "errors": 0,
       "bytes": 1247,
       "tokens": 312,
       "observationTokens": 115,
       "snapshots": 2,
-      "peakMiB": 989,
+      "peakMiB": 996,
       "browser": "Chrome 158.0.8127.37",
       "actions": 2,
       "wrongElement": 0,
@@ -308,45 +351,45 @@
       "model": {
         "cli": "claude-code",
         "model": "claude-haiku-5-5",
-        "cliMs": 6573,
+        "cliMs": 9822,
         "turns": 6,
-        "inputTokens": 72530,
-        "cachedInputTokens": 67923,
-        "outputTokens": 367,
-        "costUsd": 0.0017835300000000002
+        "inputTokens": 41195,
+        "cachedInputTokens": 36588,
+        "outputTokens": 370,
+        "costUsd": 0.00147168
       },
       "clicks": [
         {
-          "beforeMs": 152,
-          "inputMs": 4.1,
-          "afterMs": 229,
+          "beforeMs": 413,
+          "inputMs": 7.6,
+          "afterMs": 427,
           "requests": true
         }
       ],
       "steps": [
         {
           "tool": "browser_navigate",
-          "ms": 429,
-          "start": 1795979873002,
-          "end": 1795979873431,
+          "ms": 767,
+          "start": 1795980922922,
+          "end": 1795980923689,
           "bytes": 235,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_snapshot",
-          "ms": 11,
-          "start": 1795979873448,
-          "end": 1795979873459,
+          "ms": 19,
+          "start": 1795980923718,
+          "end": 1795980923737,
           "bytes": 326,
           "snapshotBytes": 227,
           "error": false
         },
         {
           "tool": "browser_fill_form",
-          "ms": 545,
-          "start": 1795979874504,
-          "end": 1795979875049,
+          "ms": 671,
+          "start": 1795980925122,
+          "end": 1795980925793,
           "bytes": 107,
           "snapshotBytes": 0,
           "error": false,
@@ -359,9 +402,9 @@
         },
         {
           "tool": "browser_click",
-          "ms": 383,
-          "start": 1795979875072,
-          "end": 1795979875455,
+          "ms": 855,
+          "start": 1795980925889,
+          "end": 1795980926744,
           "bytes": 249,
           "snapshotBytes": 0,
           "error": false,
@@ -374,9 +417,9 @@
         },
         {
           "tool": "browser_snapshot",
-          "ms": 37,
-          "start": 1795979875476,
-          "end": 1795979875513,
+          "ms": 55,
+          "start": 1795980926757,
+          "end": 1795980926812,
           "bytes": 330,
           "snapshotBytes": 231,
           "error": false
@@ -388,66 +431,66 @@
       "config": "default",
       "round": 0,
       "status": "ok",
-      "wallMs": 7299,
-      "calls": 5,
-      "errors": 0,
-      "bytes": 1161,
-      "tokens": 291,
+      "wallMs": 9801,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1369,
+      "tokens": 343,
       "observationTokens": 76,
       "snapshots": 2,
-      "peakMiB": 1030,
+      "peakMiB": 1022,
       "browser": "Chrome 158.0.8127.37",
       "actions": 1,
       "wrongElement": 0,
       "noEffect": 0,
       "toolsCalled": {
         "browser_navigate": 1,
-        "browser_snapshot": 2,
+        "browser_snapshot": 3,
         "browser_click": 1,
         "browser_handle_dialog": 1
       },
       "model": {
         "cli": "claude-code",
         "model": "claude-haiku-5-5",
-        "cliMs": 7297,
-        "turns": 6,
-        "inputTokens": 96778,
-        "cachedInputTokens": 92240,
-        "outputTokens": 341,
-        "costUsd": 0.0019997
+        "cliMs": 9785,
+        "turns": 7,
+        "inputTokens": 55426,
+        "cachedInputTokens": 50654,
+        "outputTokens": 416,
+        "costUsd": 0.0016681399999999998
       },
       "clicks": [
         {
-          "beforeMs": 102,
-          "inputMs": 0.2,
-          "afterMs": 761,
+          "beforeMs": 638,
+          "inputMs": 0.1,
+          "afterMs": 819,
           "requests": false
         }
       ],
       "steps": [
         {
           "tool": "browser_navigate",
-          "ms": 249,
-          "start": 1795979883454,
-          "end": 1795979883703,
+          "ms": 258,
+          "start": 1795980937530,
+          "end": 1795980937788,
           "bytes": 232,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_snapshot",
-          "ms": 46,
-          "start": 1795979883736,
-          "end": 1795979883782,
+          "ms": 51,
+          "start": 1795980937812,
+          "end": 1795980937863,
           "bytes": 250,
           "snapshotBytes": 154,
           "error": false
         },
         {
           "tool": "browser_click",
-          "ms": 863,
-          "start": 1795979884713,
-          "end": 1795979885576,
+          "ms": 1458,
+          "start": 1795980938922,
+          "end": 1795980940380,
           "bytes": 362,
           "snapshotBytes": 0,
           "error": false,
@@ -459,19 +502,28 @@
           ]
         },
         {
+          "tool": "browser_snapshot",
+          "ms": 763,
+          "start": 1795980940409,
+          "end": 1795980941172,
+          "bytes": 208,
+          "snapshotBytes": 0,
+          "error": true
+        },
+        {
           "tool": "browser_handle_dialog",
-          "ms": 155,
-          "start": 1795979886571,
-          "end": 1795979886726,
+          "ms": 337,
+          "start": 1795980942438,
+          "end": 1795980942775,
           "bytes": 71,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_snapshot",
-          "ms": 6,
-          "start": 1795979886731,
-          "end": 1795979886737,
+          "ms": 95,
+          "start": 1795980942799,
+          "end": 1795980942894,
           "bytes": 246,
           "snapshotBytes": 150,
           "error": false
@@ -483,14 +535,14 @@
       "config": "default",
       "round": 0,
       "status": "ok",
-      "wallMs": 5396,
+      "wallMs": 7342,
       "calls": 2,
       "errors": 0,
       "bytes": 660,
       "tokens": 165,
       "observationTokens": 0,
       "snapshots": 0,
-      "peakMiB": 997,
+      "peakMiB": 948,
       "browser": "Chrome 158.0.8127.37",
       "actions": 0,
       "wrongElement": 0,
@@ -502,29 +554,29 @@
       "model": {
         "cli": "claude-code",
         "model": "claude-haiku-5-5",
-        "cliMs": 5394,
+        "cliMs": 7288,
         "turns": 3,
-        "inputTokens": 47758,
-        "cachedInputTokens": 43821,
-        "outputTokens": 229,
-        "costUsd": 0.00133971
+        "inputTokens": 26872,
+        "cachedInputTokens": 22931,
+        "outputTokens": 217,
+        "costUsd": 0.00112561
       },
       "clicks": [],
       "steps": [
         {
           "tool": "browser_navigate",
-          "ms": 568,
-          "start": 1795979892953,
-          "end": 1795979893521,
+          "ms": 735,
+          "start": 1795980958136,
+          "end": 1795980958871,
           "bytes": 235,
           "snapshotBytes": 0,
           "error": false
         },
         {
           "tool": "browser_find",
-          "ms": 64,
-          "start": 1795979893625,
-          "end": 1795979893689,
+          "ms": 185,
+          "start": 1795980958908,
+          "end": 1795980959093,
           "bytes": 425,
           "snapshotBytes": 0,
           "error": false
@@ -539,22 +591,22 @@
           "runs": 1,
           "ok": 1,
           "successRate": 1,
-          "wallMs": 18694,
-          "calls": 5,
+          "wallMs": 8318,
+          "calls": 6,
           "errors": 0,
-          "tokens": 515,
-          "observationTokens": 240,
-          "peakMiB": 975,
+          "tokens": 666,
+          "observationTokens": 364,
+          "peakMiB": 1029,
           "actions": 2,
           "wrongPer1000": 0,
           "wrongElement": 0,
           "noEffect": 0,
           "model": {
-            "turns": 6,
-            "inputTokens": 97878,
-            "cachedInputTokens": 92745,
-            "outputTokens": 487,
-            "costUsd": 0.00219675
+            "turns": 7,
+            "inputTokens": 56944,
+            "cachedInputTokens": 41593,
+            "outputTokens": 534,
+            "costUsd": 0.0037523300000000008
           }
         }
       },
@@ -563,22 +615,22 @@
           "runs": 1,
           "ok": 1,
           "successRate": 1,
-          "wallMs": 12215,
-          "calls": 6,
-          "errors": 0,
-          "tokens": 409,
-          "observationTokens": 129,
-          "peakMiB": 965,
+          "wallMs": 13854,
+          "calls": 9,
+          "errors": 1,
+          "tokens": 625,
+          "observationTokens": 216,
+          "peakMiB": 948,
           "actions": 2,
           "wrongPer1000": 0,
           "wrongElement": 0,
           "noEffect": 0,
           "model": {
-            "turns": 7,
-            "inputTokens": 97623,
-            "cachedInputTokens": 92700,
-            "outputTokens": 458,
-            "costUsd": 0.0021398
+            "turns": 10,
+            "inputTokens": 87406,
+            "cachedInputTokens": 81537,
+            "outputTokens": 886,
+            "costUsd": 0.00243097
           }
         }
       },
@@ -587,22 +639,22 @@
           "runs": 1,
           "ok": 1,
           "successRate": 1,
-          "wallMs": 6581,
+          "wallMs": 9840,
           "calls": 5,
           "errors": 0,
           "tokens": 312,
           "observationTokens": 115,
-          "peakMiB": 989,
+          "peakMiB": 996,
           "actions": 2,
           "wrongPer1000": 0,
           "wrongElement": 0,
           "noEffect": 0,
           "model": {
             "turns": 6,
-            "inputTokens": 72530,
-            "cachedInputTokens": 67923,
-            "outputTokens": 367,
-            "costUsd": 0.0017835300000000002
+            "inputTokens": 41195,
+            "cachedInputTokens": 36588,
+            "outputTokens": 370,
+            "costUsd": 0.00147168
           }
         }
       },
@@ -611,22 +663,22 @@
           "runs": 1,
           "ok": 1,
           "successRate": 1,
-          "wallMs": 7299,
-          "calls": 5,
-          "errors": 0,
-          "tokens": 291,
+          "wallMs": 9801,
+          "calls": 6,
+          "errors": 1,
+          "tokens": 343,
           "observationTokens": 76,
-          "peakMiB": 1030,
+          "peakMiB": 1022,
           "actions": 1,
           "wrongPer1000": 0,
           "wrongElement": 0,
           "noEffect": 0,
           "model": {
-            "turns": 6,
-            "inputTokens": 96778,
-            "cachedInputTokens": 92240,
-            "outputTokens": 341,
-            "costUsd": 0.0019997
+            "turns": 7,
+            "inputTokens": 55426,
+            "cachedInputTokens": 50654,
+            "outputTokens": 416,
+            "costUsd": 0.0016681399999999998
           }
         }
       },
@@ -635,22 +687,22 @@
           "runs": 1,
           "ok": 1,
           "successRate": 1,
-          "wallMs": 5396,
+          "wallMs": 7342,
           "calls": 2,
           "errors": 0,
           "tokens": 165,
           "observationTokens": 0,
-          "peakMiB": 997,
+          "peakMiB": 948,
           "actions": 0,
           "wrongPer1000": null,
           "wrongElement": 0,
           "noEffect": 0,
           "model": {
             "turns": 3,
-            "inputTokens": 47758,
-            "cachedInputTokens": 43821,
-            "outputTokens": 229,
-            "costUsd": 0.00133971
+            "inputTokens": 26872,
+            "cachedInputTokens": 22931,
+            "outputTokens": 217,
+            "costUsd": 0.00112561
           }
         }
       }
@@ -665,54 +717,58 @@
         "perTool": {
           "browser_navigate": {
             "calls": 5,
-            "medianMs": 568
+            "medianMs": 494
           },
           "browser_snapshot": {
-            "calls": 8,
-            "medianMs": 49.5
+            "calls": 11,
+            "medianMs": 55
           },
           "browser_fill_form": {
             "calls": 2,
-            "medianMs": 2042
+            "medianMs": 862.5
           },
           "browser_click": {
-            "calls": 5,
-            "medianMs": 863
+            "calls": 6,
+            "medianMs": 689
           },
           "browser_network_requests": {
             "calls": 1,
-            "medianMs": 58
+            "medianMs": 27
+          },
+          "browser_network_request": {
+            "calls": 1,
+            "medianMs": 22
           },
           "browser_handle_dialog": {
             "calls": 1,
-            "medianMs": 155
+            "medianMs": 337
           },
           "browser_find": {
             "calls": 1,
-            "medianMs": 64
+            "medianMs": 185
           }
         },
         "clicks": {
           "all": {
             "n": 5,
-            "beforeMs": 400,
+            "beforeMs": 413,
             "inputMs": 0.3,
-            "afterMs": 565,
-            "totalMs": 863.2
+            "afterMs": 310,
+            "totalMs": 845.9
           },
           "withoutRequests": {
             "n": 2,
-            "beforeMs": 706.5,
-            "inputMs": 13,
-            "afterMs": 663,
-            "totalMs": 1382.5
+            "beforeMs": 581,
+            "inputMs": 6,
+            "afterMs": 564.5,
+            "totalMs": 1151.5
           },
           "withRequests": {
             "n": 3,
-            "beforeMs": 400,
+            "beforeMs": 268,
             "inputMs": 0.3,
-            "afterMs": 365,
-            "totalMs": 765
+            "afterMs": 254,
+            "totalMs": 522.3
           }
         }
       }
