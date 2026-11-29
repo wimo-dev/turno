@@ -1,7 +1,7 @@
 ---
 title: The highlight that landed at twice its place
 description: On a Retina screen, the box Chrome draws on the element the agent acts on showed at twice its position and size. Chrome scales the rectangle it is given, and the tests ran where that scale is 1.
-date: 2026-11-30
+date: 2026-11-29
 tags: [debugging]
 product: browser
 releases: ["turno-browser@0.12.1"]
@@ -15,17 +15,17 @@ stat:
 
 turno-browser shows you where the agent is acting. Since 0.11.0 the default [agent cursor](/docs/browser/agent-cursor#drawn-by-chrome-the-default) is a box that Chrome itself draws on the element the agent clicks or types into, in the agent's window and in the [live view](/docs/browser/live-view).
 
-On a Retina screen that box was in the wrong place. Typing into the Username field of a sign-in form, it covered the Login button two rows below and ran off the right edge of the page.
+On a Retina screen that box was in the wrong place. Typing into the Username field of a sign-in form, it landed level with the Login button two rows below, to the right of it, and ran off the right edge of the page.
 
 <Compare
   before="/blog/highlight-at-twice-its-place/before-headed-type.png"
   after="/blog/highlight-at-twice-its-place/after-headed-type.png"
   beforeLabel="0.12.0"
-  afterLabel="0.12.1"
-  alt="The sign-in form of saucedemo.com while the agent types into Username, with the blue box Chrome draws for it"
-  width={1645}
-  height={1155}
-  caption="The agent types into Username on a 2x screen. With 0.12.0 the box sits over the Login button and runs off the right edge; with 0.12.1 it frames the field."
+  afterLabel="0.13.0"
+  alt="The sign-in form of saucedemo.com while the agent types into Username, with the box Chrome draws for it"
+  width={2400}
+  height={1532}
+  caption="The agent types into Username at 2x. With turno-browser 0.12.0 the box sits to the right of the Login button and runs off the right edge; with 0.13.0, which carries the fix of 0.12.1, it frames the field."
 />
 
 ## It looked intermittent
@@ -94,10 +94,10 @@ The same field with the page zoomed to 125%, where the zoom has to be part of th
 
 <Figure
   src="/blog/highlight-at-twice-its-place/after-headed-type-zoom125.png"
-  alt="The sign-in form at 125% page zoom with turno-browser 0.12.1: the blue box frames the Username field"
-  width={1645}
-  height={1155}
-  caption="At 125% page zoom on the same screen, with 0.12.1."
+  alt="The sign-in form at 125% page zoom with turno-browser 0.13.0: the box frames the Username field"
+  width={2400}
+  height={1532}
+  caption="At 2x with the page zoomed to 125%, with turno-browser 0.13.0."
 />
 
 ## What was checked
