@@ -35,7 +35,7 @@
 // dollars (the report says how much). It never runs in CI.
 
 import { mkdirSync, writeFileSync } from "node:fs";
-import { cpus, totalmem } from "node:os";
+import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { auditActions } from "./lib/audit.mjs";
@@ -310,10 +310,17 @@ for (let round = 0; round < rounds; round++)
     for (let j = 0; j < subjects.length; j++)
       plan.push({ round, task, subject: subjects[(j + round + i) % subjects.length] });
 
+const day = startedAt.toISOString().slice(0, 10);
+const file = `${day}-compare${values.name ? `-${values.name}` : ""}`;
+// Each finished run also goes to a scratch file, so a long run that stops halfway keeps its data.
+const partial = join(tmpdir(), `${file}.partial.json`);
+log(`compare: runs so far go to ${partial}`);
+
 const results = [];
 for (const [i, item] of plan.entries()) {
   const r = await runOne(item);
   results.push(r);
+  writeFileSync(partial, `${JSON.stringify({ context, results }, null, 2)}\n`);
   const usd = Number.isFinite(r.model?.costUsd) ? `, $${r.model.costUsd.toFixed(4)}` : "";
   const what =
     r.status === "error"
@@ -417,8 +424,6 @@ const report = {
   results,
 };
 
-const day = startedAt.toISOString().slice(0, 10);
-const file = `${day}-compare${values.name ? `-${values.name}` : ""}`;
 mkdirSync(values["out-dir"], { recursive: true });
 writeFileSync(join(values["out-dir"], `${file}.json`), `${JSON.stringify(report, null, 2)}\n`);
 writeFileSync(join(values["out-dir"], `${file}.md`), markdown(report));

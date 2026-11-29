@@ -9,7 +9,7 @@
 // installed outside the repository (`pnpm bench:compare --install`), never with npx.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -271,6 +271,11 @@ export const SUBJECTS = [
     package: "public-browser",
     bin: "public-browser",
     args: ({ home, port }) => ["--headless", "--port", String(port), "--user-data-dir", join(home, "chrome-profile")],
+    // Public Browser has no option for extra Chrome switches and starts Chrome without the mock
+    // keychain the other four pass. Under the throwaway HOME that Chrome then waits on the
+    // Keychain and never loads an http page (about:blank works). It gets the same Chrome through a
+    // two-line wrapper that adds the two switches every other subject already uses.
+    env: ({ home }) => ({ CHROME_PATH: quietChrome(home) }),
     adapter: actionAdapter(publicBrowserRefs, {
       click: ["browser_click", "ref"],
       type: ["browser_type", "ref"],
@@ -367,6 +372,13 @@ async function freePort() {
  * `agent()` records the model's calls, `call` is the suite's own (uncounted) call, which throws on
  * a tool error.
  */
+/** A launcher for the installed Chrome that adds the mock keychain switches, written into `home`. */
+function quietChrome(home) {
+  const path = join(home, "chrome-quiet");
+  writeFileSync(path, `#!/bin/sh\nexec "${CHROME}" --use-mock-keychain --password-store=basic "$@"\n`, { mode: 0o755 });
+  return path;
+}
+
 export async function startSubject(subject, { dir }) {
   if (subject.id === "turno-browser") {
     const policy = { disabled: ["run_code", "login"] };
@@ -384,7 +396,8 @@ export async function startSubject(subject, { dir }) {
   mkdirSync(tmp);
   // Only PATH from this environment: the server sees a throwaway HOME and temp folder, so its
   // profile, caches, daemons and Chrome's user data all live under `home` and go with it.
-  const env = { PATH: process.env.PATH ?? "", HOME: home, TMPDIR: tmp, ...(subject.env ?? {}) };
+  const extra = typeof subject.env === "function" ? subject.env({ home }) : (subject.env ?? {});
+  const env = { PATH: process.env.PATH ?? "", HOME: home, TMPDIR: tmp, ...extra };
   const { Client } = await sdk("client/index.js");
   const { StdioClientTransport } = await sdk("client/stdio.js");
   const transport = new StdioClientTransport({
