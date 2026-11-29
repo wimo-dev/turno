@@ -14,8 +14,11 @@ export interface ThreadItem {
  * The blue thread of a post: its table of contents and its reading progress at once. Each
  * section hangs on the line as a knot, each part of one as a tick; as the reader goes down, the
  * line fills with blue to the reading position, the knots it passed fill, and every section on
- * screen reads in ink. Under 900px the same list folds into a bar under the site header, with a
- * progress hairline and the current section, which opens the list.
+ * screen reads in ink. Exactly one item is current, in bold: the last heading at or above the
+ * reading position, or none before the first heading reaches it. After a click on an item, that
+ * item stays current once the scroll settles, until the reader scrolls on. Under 900px the same
+ * list folds into a bar under the site header, with a progress hairline and the current section,
+ * which opens the list.
  *
  * The reading position is a line 30% down the window; near the end of the page it slides to
  * the bottom, so the thread is full when the reader reaches the end. Styles: app/blog.css.
@@ -24,6 +27,13 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
   const railRef = useRef<HTMLOListElement>(null);
   const barRef = useRef<HTMLDetailsElement>(null);
   const [current, setCurrent] = useState(-1);
+  // The item the reader clicked: current while the jump scrolls and after it settles, until the
+  // reader scrolls on their own. A heading near the end of the page cannot reach the reading
+  // line, and a short section lets the next heading pass it too, so position alone would pick
+  // another item.
+  const picked = useRef<{ index: number; settled: boolean } | undefined>(undefined);
+  const settleTimer = useRef<number | undefined>(undefined);
+  const repaint = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -87,14 +97,36 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
           li.toggleAttribute("data-in-view", inView);
         }
       });
-      setCurrent(last);
+      setCurrent(picked.current ? picked.current.index : last);
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    repaint.current = schedule;
+    // A scroll after the jump settled is the reader's own: position decides again.
+    const onScroll = () => {
+      const pick = picked.current;
+      if (pick?.settled) picked.current = undefined;
+      else if (pick) {
+        window.clearTimeout(settleTimer.current);
+        settleTimer.current = window.setTimeout(() => {
+          pick.settled = true;
+        }, 150);
+      }
+      schedule();
+    };
+    // The wheel, a touch or a key also hand it back at once, even while the jump still scrolls.
+    const release = () => {
+      if (!picked.current) return;
+      picked.current = undefined;
+      schedule();
+    };
 
     update();
-    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("wheel", release, { passive: true });
+    window.addEventListener("touchstart", release, { passive: true });
+    window.addEventListener("keydown", release);
     window.addEventListener("resize", schedule);
     // Images and fonts that load late move the headings.
     const resize = new ResizeObserver(schedule);
@@ -106,17 +138,39 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
     document.addEventListener("pointerdown", outside);
     return () => {
       cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", schedule);
+      window.clearTimeout(settleTimer.current);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("wheel", release);
+      window.removeEventListener("touchstart", release);
+      window.removeEventListener("keydown", release);
       window.removeEventListener("resize", schedule);
       document.removeEventListener("pointerdown", outside);
       resize.disconnect();
     };
   }, [items]);
 
+  // A jump that does not scroll (the heading is already in place) settles at once.
+  const pick = (index: number) => {
+    picked.current = { index, settled: false };
+    window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => {
+      if (picked.current?.index === index) picked.current.settled = true;
+    }, 150);
+    setCurrent(index);
+    repaint.current();
+  };
+
   const entries = (onPick?: () => void) =>
     items.map((item, i) => (
       <li key={item.id} className="b-thread-item" data-depth={item.depth}>
-        <a href={`#${item.id}`} aria-current={i === current ? "location" : undefined} onClick={onPick}>
+        <a
+          href={`#${item.id}`}
+          aria-current={i === current ? "location" : undefined}
+          onClick={() => {
+            pick(i);
+            onPick?.();
+          }}
+        >
           <span aria-hidden className="b-knot" />
           <span className="b-thread-label">{item.title}</span>
         </a>

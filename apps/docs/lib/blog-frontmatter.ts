@@ -1,3 +1,4 @@
+import { pageSchema } from "fumadocs-core/source/schema";
 import { type Issue, isDay, PACKAGE_DIRS, PRODUCTS, type Product, parseTag, type Result } from "./release-frontmatter";
 
 /*
@@ -63,6 +64,16 @@ const STAT_VALUE_MAX = 8;
 const STAT_LABEL_MAX = 60;
 const ENVIRONMENT_MAX = 120;
 
+/** The fields of a post's own, read by lib/blog.ts and the blog's pages. */
+const POST_FIELDS = new Set(["date", "changes", "tags", "product", "releases", "measured", "method", "environment", "stat"]);
+
+/**
+ * Every key a post's frontmatter may have: Fumadocs' own page fields (title, description and the
+ * rest of its page schema, which lib/page-frontmatter.ts checks first) and the post fields.
+ * `author` and `updated` are left out on purpose: each fails with its own message below.
+ */
+const KNOWN_FIELDS = new Set([...Object.keys(pageSchema.shape), ...POST_FIELDS]);
+
 /** A post's file name: kebab-case, the slug of its URL. */
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -85,6 +96,12 @@ export function postFields(value: Record<string, unknown>, file: string): Result
 
   const issues: Issue[] = [];
   const fail = (field: string, message: string) => issues.push({ message, path: [field] });
+  // A key the site does not read would be ignored without a word, so it fails instead.
+  for (const key of Object.keys(value)) {
+    if (KNOWN_FIELDS.has(key) || key === "author" || key === "updated") continue;
+    if (key === "draft") fail("draft", "is not a field: there is no draft flag, so an unfinished post stays on its branch until it is ready");
+    else fail(key, `is not a field of a post: use only ${[...POST_FIELDS].join(", ")} besides title and description (docs/BLOG.md)`);
+  }
   const date = dayOf(value.date);
   const measured = dayOf(value.measured);
   const { description, tags, product, releases, method, environment, stat, changes } = value;
@@ -97,6 +114,8 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   if (value.author !== undefined) fail("author", `is not a field: every post is by ${AUTHOR.name}`);
   if (typeof description !== "string" || !description.trim()) fail("description", "is required: one sentence that says what the post finds");
   const published = day("date", date);
+  const today = new Date().toISOString().slice(0, 10);
+  if (published && published > today) fail("date", `is ${published}, after the day of this build (${today}, UTC): a post is published on its date, not before`);
   if (value.updated !== undefined) fail("updated", 'is not a field: list what changed and when in "changes" (docs/BLOG.md)');
   const changeList = postChanges(changes, published, fail);
   const tagNames = Object.keys(TAGS);
@@ -164,8 +183,9 @@ function postChanges(value: unknown, published: string | undefined, fail: (field
     if (typeof day !== "string" || !isDay(day)) fail("changes", `${where}.date must be a day written YYYY-MM-DD, like 2026-12-02`);
     else if (published && day < published) fail("changes", `${where}.date is ${day}, before the post was published (${published})`);
     else if (list.length && day < list.at(-1)!.date) fail("changes", `${where}.date is ${day}, before the change above it: list the changes oldest first`);
-    // One sentence: one line that ends with a period and has no sentence break inside.
-    if (typeof note !== "string" || !note.trim() || /\n/.test(note.trim()) || !/[.!?]$/.test(note.trim()) || /[.!?]\s+[A-Z]/.test(note.trim())) {
+    // One sentence: one line that ends with a period. A period inside is allowed, since "vs." or
+    // "e.g." cannot be told from the end of a sentence by a pattern.
+    if (typeof note !== "string" || !note.trim() || /\n/.test(note.trim()) || !/[.!?]$/.test(note.trim())) {
       fail("changes", `${where}.note must be one sentence that says what changed, ending with a period`);
     }
     if (typeof day === "string" && typeof note === "string") list.push({ date: day, note: note.trim() });

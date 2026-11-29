@@ -4,10 +4,11 @@
  * table of contents and the reading progress at once. The site's rules hold: paper and ink,
  * hairlines, square corners, hover as an instant swap of ink and paper.
  *
- * Loaded by the blog's layout only (components/routes/blog.tsx), and every rule sits under
- * .b-root, so the docs and the release pages never see it. The b-* classes belong to
- * components/blog/. The figure components use the custom properties of .b-root and the
- * breakouts below (data-width on a direct child of .b-prose).
+ * Loaded by the blog's layout only (components/routes/blog.tsx). Every rule is scoped by a b-*
+ * class (the root .b-root, or a class of components/blog/ and components/routes/blog.tsx), or
+ * by html:has(.b-root), so the docs and the release pages never match one. The figure components
+ * use the custom properties of .b-root and the breakouts below (data-width on a direct child of
+ * .b-prose).
  */
 
 .b-root {
@@ -257,27 +258,35 @@
   color: var(--b-paper);
 }
 
-/* The facts strip: hairline cells, the site's release facts in one row. */
+/*
+ * The facts strip: hairline cells, the site's release facts in one row. Every cell has a rule and
+ * an indent on its left, pulled 29px back by its margin; the strip clips what falls past its left
+ * edge, so a cell that starts a row (the first, or one that wrapped) lines up with the edge and
+ * shows no rule. The right margin gives the 29px back, so the cells keep their distance.
+ */
 .b-facts {
   display: flex;
   flex-wrap: wrap;
   margin: 20px 0 0;
   border-block: 1px solid var(--b-line);
+  overflow: hidden;
+  overflow: clip;
+  /* Room for the focus ring of a link at the left edge, still short of the hidden rule. */
+  overflow-clip-margin: 4px;
 }
 .b-fact {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 28px 16px 0;
-}
-.b-fact + .b-fact {
-  padding-left: 28px;
+  margin: 0 29px 0 -29px;
+  padding: 14px 28px 16px;
   border-left: 1px solid var(--b-line);
 }
 .b-fact-grow {
   flex: 1 1 18rem;
 }
 .b-fact:last-child {
+  margin-right: 0;
   padding-right: 0;
 }
 .b-root :is(.b-fact, .b-cell) dt {
@@ -307,6 +316,10 @@
   font-size: 13px;
   line-height: 19px;
   color: var(--b-dim);
+}
+/* The machine and versions: balanced lines, so no short word is left alone on the last one. */
+.b-root .b-env {
+  text-wrap: balance;
 }
 .b-dim {
   color: var(--b-dim);
@@ -377,19 +390,40 @@
   .b-meta-line > * + *::before {
     content: none;
   }
+  /* The actions start on the line of the date: the text of the first one, not its padding. */
+  .b-meta {
+    align-items: flex-start;
+  }
   .b-actions {
-    margin-left: -6px;
+    margin-inline: -6px;
   }
   .b-facts {
     flex-direction: column;
   }
+  /* Stacked, each cell is as tall as what it holds. */
   .b-fact,
-  .b-fact + .b-fact {
+  .b-fact:last-child,
+  .b-fact-grow {
+    flex: none;
+    margin: 0;
     padding: 12px 0 14px;
     border-left: 0;
   }
   .b-fact + .b-fact {
     border-top: 1px solid var(--b-line);
+  }
+}
+
+/* Too narrow for the four actions in one row: two rows of two, so none is left alone. */
+@media (max-width: 479px) {
+  .b-actions {
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
+    justify-content: start;
+    column-gap: 12px;
+  }
+  .b-action {
+    justify-self: start;
   }
 }
 
@@ -506,11 +540,13 @@
 .b-thread-item[data-depth="3"][data-passed] .b-knot {
   background: var(--b-blue);
 }
-/* What is on screen reads in ink; the rest stays dim. */
-.b-thread-item[data-in-view] > a {
+/* What is on screen reads in ink; the rest stays dim. The one current section, where the
+   reading line is, is also bold. */
+.b-thread-item[data-in-view] > a,
+.b-thread-item > a[aria-current] {
   color: var(--b-ink);
 }
-.b-thread-item[data-depth="2"][data-in-view] > a {
+.b-thread-item > a[aria-current] {
   font-weight: 500;
 }
 .b-thread-item > a:hover {
@@ -931,8 +967,12 @@
   margin-block: 40px;
 }
 
+/*
+ * Under 1240px the margin is gone: wide keeps to the text, and full keeps its reach over the rail
+ * but ends with the text, since a fixed width would run past the page.
+ */
 @media (max-width: 1239px) {
-  .b-prose > [data-width="wide"] {
+  .b-prose > :is([data-width="wide"], [data-width="full"]) {
     width: auto;
   }
 }
@@ -970,10 +1010,10 @@
     font-size: 22px;
     line-height: 32px;
   }
-  /* On a phone, full bleeds to the screen's edges. */
+  /* With no rail, full is the width of the text. */
   .b-prose > [data-width="full"] {
     width: auto;
-    margin-inline: calc(-1 * var(--b-gutter));
+    margin-inline: 0;
   }
 }
 
@@ -1107,6 +1147,10 @@
 .b-code .line.highlighted {
   background: color-mix(in oklab, var(--b-blue) 10%, var(--b-card));
   box-shadow: inset 2px 0 0 var(--b-blue);
+}
+/* On the dark card a light tint barely shows: the band is stronger there. */
+.dark .b-root .b-code .line.highlighted {
+  background: color-mix(in oklab, var(--b-blue) 30%, var(--b-card));
 }
 .b-code .highlighted-word {
   background: color-mix(in oklab, var(--b-blue) 16%, transparent);

@@ -21,9 +21,14 @@
   --bf-blue: var(--b-blue, var(--color-fd-primary));
   --bf-sans: var(--b-sans, var(--font-sans));
   --bf-mono: var(--b-mono, var(--font-mono));
-  /* A bar that is neither the best nor the baseline, and the faint track under every bar. */
-  --bf-mid: color-mix(in oklab, var(--bf-ink) 34%, var(--bf-paper));
-  --bf-track: color-mix(in oklab, var(--bf-ink) 6%, var(--bf-paper));
+  /* A bar that is neither the best nor the baseline, and the track under every bar: the track
+     shows on the card, and the bar reads at 3:1 or more against the track, in both themes. */
+  --bf-mid: color-mix(in oklab, var(--bf-ink) 60%, var(--bf-paper));
+  --bf-track: color-mix(in oklab, var(--bf-ink) 12%, var(--bf-paper));
+}
+/* Light ink on a dark card shows less of itself: the track takes a little more there. */
+.dark :where(.b-figure, .b-compare, .b-bench, .b-aside) {
+  --bf-track: color-mix(in oklab, var(--bf-ink) 17%, var(--bf-paper));
 }
 
 .b-figure,
@@ -169,7 +174,8 @@
   padding: 0;
   border: 0;
   overflow: hidden;
-  background: color-mix(in oklab, var(--term-bg) 97%, transparent);
+  /* Opaque: the page must not show through behind the controls and the caption. */
+  background: var(--term-bg);
   color: var(--term-fg);
   font-family: var(--bf-sans);
 }
@@ -884,19 +890,18 @@
   color: var(--bf-dim);
   text-wrap: pretty;
 }
+/* One fact per line, the labels in a column of their own, so every value starts at the same x. */
 .b-bench-facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 10px;
   margin: 0;
   font-family: var(--bf-mono);
   font-size: 11.5px;
   line-height: 1.5;
 }
 .b-bench-facts > div {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
+  display: contents;
 }
 .b-bench-facts dt {
   flex: none;
@@ -908,6 +913,7 @@
 .b-bench-facts dd {
   margin: 0;
   color: var(--bf-ink);
+  text-wrap: balance;
 }
 .b-bench-actions {
   display: flex;
@@ -936,6 +942,20 @@
   text-align: right;
   opacity: 0.7;
 }
+/* A button that changes its label keeps the width of the longest one: both labels sit in the
+   same cell and only the current one shows, so the buttons after it do not move. */
+.b-bench-swap {
+  display: inline-grid;
+}
+.b-bench-swap > span {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+  gap: 8px;
+}
+.b-bench-swap > [data-off] {
+  visibility: hidden;
+}
 
 /* Motion: the bars grow in once when first seen (bench-controls.tsx), one after the other. */
 .b-bench[data-motion="armed"] .b-bench-bar {
@@ -957,6 +977,17 @@
 @media (prefers-reduced-motion: reduce) {
   .b-bench .b-bench-bar,
   .b-bench :is(.b-bench-spread, .b-bench-ratio) {
+    transition: none !important;
+  }
+}
+/* On paper every chart is whole, also one that was never scrolled into view or is mid-replay. */
+@media print {
+  .b-bench .b-bench-bar {
+    transform: none !important;
+    transition: none !important;
+  }
+  .b-bench :is(.b-bench-spread, .b-bench-ratio) {
+    opacity: 1 !important;
     transition: none !important;
   }
 }

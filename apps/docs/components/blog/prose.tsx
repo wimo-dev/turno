@@ -3,7 +3,11 @@ import { type ComponentProps, type ComponentType, isValidElement, type ReactNode
 import { getMDXComponents } from "@/components/mdx";
 import type { SourcePage } from "@/lib/source";
 import { source } from "@/lib/source";
+import { Aside } from "./aside";
+import { Bench } from "./bench";
 import { PostCode } from "./code-block";
+import { Compare } from "./compare";
+import { Figure } from "./figure";
 import { PostHeading } from "./heading";
 import { PostList } from "./post-list";
 import { PostTable } from "./scroll-edges";
@@ -38,7 +42,12 @@ function Paragraph({ children, ...props }: ComponentProps<"p">) {
   return <p {...props}>{children}</p>;
 }
 
-/** The MDX components of the blog's pages: the site's own, with the post's headings, code, tables and figures. */
+/**
+ * The MDX components of the blog's pages: the site's own, with the post's headings, code, tables
+ * and figures. Figure, Compare, Bench and Aside are registered here and nowhere else: their styles
+ * (app/blog-figures.css) load with the blog's layout only, so on another page they would show
+ * unstyled.
+ */
 export function blogMDXComponents(page: SourcePage, lang: string) {
   return getMDXComponents({
     a: createRelativeLink(source, page),
@@ -48,6 +57,11 @@ export function blogMDXComponents(page: SourcePage, lang: string) {
     table: PostTable,
     img: PostImage,
     p: Paragraph,
+    // Figures and data of a post (docs/BLOG.md).
+    Figure,
+    Compare,
+    Bench,
+    Aside,
     // The list links the posts of the reader's language.
     PostList: (props: ComponentProps<typeof PostList>) => <PostList {...props} lang={lang} />,
   });

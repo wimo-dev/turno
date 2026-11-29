@@ -9,10 +9,6 @@ import { FolderTree } from "@/components/diagrams/folder-tree";
 import { GatewayDiagram } from "@/components/diagrams/gateway";
 import { ScopeTree } from "@/components/diagrams/scope-tree";
 import { StatusLine } from "@/components/diagrams/status-line";
-import { Aside } from "@/components/blog/aside";
-import { Bench } from "@/components/blog/bench";
-import { Compare } from "@/components/blog/compare";
-import { Figure } from "@/components/blog/figure";
 import { PostList } from "@/components/blog/post-list";
 import { Install } from "@/components/install";
 import { Recording } from "@/components/recording";
@@ -47,13 +43,10 @@ export function getMDXComponents(components?: MDXComponents) {
     ReleaseList,
     Highlight,
     Upgrade,
-    // The blog (content/blog; docs/BLOG.md).
+    // The blog (content/blog; docs/BLOG.md). Its figures and data (Figure, Compare, Bench,
+    // Aside) are registered by the blog's own pages only (components/blog/prose.tsx), since
+    // their styles load with the blog's layout.
     PostList,
-    // Figures and data of a post (components/blog/; docs/BLOG.md).
-    Figure,
-    Compare,
-    Bench,
-    Aside,
     ...components,
   } satisfies MDXComponents;
 }

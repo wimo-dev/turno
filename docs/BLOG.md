@@ -40,7 +40,8 @@ changes:
 
 - `title`: required.
 - `description`: required, one sentence. It is the summary in the list, the feed and search results.
-- `date`: required, `YYYY-MM-DD`, the day the post was published.
+- `date`: required, `YYYY-MM-DD`, the day the post was published. A date after the day of the
+  build (in UTC) fails the build.
 - `changes`: optional, what changed in substance after the post was published, oldest first:
   each item has a `date` (`YYYY-MM-DD`, not before `date`) and a `note` of one sentence. The
   last one is the day the post counts as updated (in the feed, the structured data, `llms.txt`
@@ -61,7 +62,9 @@ changes:
 
 There is no `author` field: every post is by William Monroy (`AUTHOR` in the same file), and
 the build fails if a post names another. A wrong value of any field fails the build with the
-file and the field.
+file and the field, and so does a key that is not one of the fields above (or Fumadocs' own
+page fields, such as `icon`), so a typo cannot pass unnoticed. There is no `draft` field: an
+unfinished post stays on its branch until it is ready.
 
 ## On the page
 
@@ -84,9 +87,13 @@ The text is Markdown; these parts of it have their own look on the blog:
 - An image on its own line becomes a numbered figure, and its alt text is the caption, so the
   alt text is a full description.
 - A blockquote is a pull quote: one or two sentences from the post itself.
-- A block can be wider than the text: `<div data-width="wide">` reaches into the right margin
-  and `<div data-width="full">` spans the rail too. Both fall back to the text width on smaller
-  screens.
+- A block can be wider than the text: `<div data-width="wide">` or `<div data-width="full">`.
+  What each does depends on the width of the window:
+  - 1240px and wider: `wide` reaches into the right margin; `full` spans the rail, the text and
+    the margin.
+  - 900px to 1239px, where there is no margin: `wide` is the width of the text; `full` spans the
+    rail and the text, and ends where the text ends.
+  - Under 900px, where the rail becomes a bar under the header: both are the width of the text.
 
 ## Figures and data
 
@@ -94,10 +101,12 @@ Four components, written as JSX in the post, show what a post found: images, bef
 measurements and notes in the margin. They draw text and boxes, not pictures of text, so they
 stay sharp, follow the light and dark theme, can be selected and translated, and fit a phone.
 They live in `apps/docs/components/blog/`, with their styles in `apps/docs/app/blog-figures.css`.
-A wrong prop fails the build with the component and the field.
+They work in posts only: the blog's pages register them (`components/blog/prose.tsx`) and load
+their styles, and a docs or release page does neither. A wrong prop fails the build with the
+component and the field.
 
-Each figure takes `size`: `text` (the default, the width of the text), `wide` (out into the right
-margin) or `full`. Each takes `caption`, text or JSX, under a numbered label (FIG. 1).
+Each figure takes `size`: `text` (the default, the width of the text), `wide` or `full`, which
+behave at each window width as the `data-width` blocks above. Each takes `caption`, text or JSX, under a numbered label (FIG. 1).
 
 ### Figure
 

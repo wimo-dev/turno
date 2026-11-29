@@ -115,7 +115,7 @@ export async function PostHeader({ page, lang, fallback, contentLang, sourceUrl 
                 <time dateTime={measured}>{releaseDate(measured)}</time>
                 <MethodLink method={method} />
               </span>
-              {environment ? <span className="b-fact-note">{environment}</span> : null}
+              {environment ? <span className="b-fact-note b-env">{environment}</span> : null}
             </dd>
           </div>
         ) : null}
@@ -162,7 +162,7 @@ export function PostEnd({ page, lang, sourceUrl }: { page: PostPage; lang: strin
           {environment ? (
             <div className="b-cell">
               <dt>Environment</dt>
-              <dd>{environment}</dd>
+              <dd className="b-env">{environment}</dd>
             </div>
           ) : null}
           {releases.length > 0 ? (

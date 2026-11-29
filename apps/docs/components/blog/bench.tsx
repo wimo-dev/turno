@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { BenchControls } from "./bench-controls";
 import { type BenchScaleKind, decimalsOf, formatValue, position, ratioOf, scaleOf, ticksOf } from "./bench-scale";
+import { isDay } from "@/lib/release-frontmatter";
 import { Caption, type FigureSize, sizeOf } from "./figure";
 
 /** One measured result: a bar of the chart and a row of its table. */
@@ -23,8 +24,6 @@ const UNIT_NAMES: Record<string, string> = { ms: "milliseconds", s: "seconds", "
 
 /** Replaying in real time is worth it up to this long: a longer wait loses the reader. */
 const REPLAY_LIMIT_SECONDS = 10;
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Measured results drawn as data, not as a picture: bars on an axis, the exact values, how they
@@ -105,9 +104,13 @@ export function Bench({
   const marked = rows.some((row) => row.tone === "best");
   const target = better === "lower" ? Math.min(...points) : Math.max(...points);
   const isBest = rows.map((row) => (marked ? row.tone === "best" : better !== "none" && row.value === target && row.tone !== "base"));
-  // The baseline: marked by hand or, with two rows, the one that is not the best.
+  // The baseline: marked by hand or, with two rows, the one that is not the best. A range has no
+  // single value to compare with, so it is never the baseline.
   let base = rows.findIndex((row) => row.tone === "base");
-  if (base === -1 && rows.length === 2 && isBest.filter(Boolean).length === 1) base = isBest.indexOf(false);
+  if (base === -1 && rows.length === 2 && isBest.filter(Boolean).length === 1) {
+    const other = isBest.indexOf(false);
+    if (rows[other]!.value !== undefined) base = other;
+  }
   const ratios = rows.map((row, i) => (base === -1 || i === base || row.value === undefined ? undefined : ratioOf(row.value, rows[base]!.value as number)));
   const spread = rows.some((row, i) => !isRange[i] && (row.min !== undefined || row.max !== undefined));
 
@@ -167,7 +170,7 @@ export function Bench({
                   key={tick.value}
                   className="b-bench-tick"
                   data-minor={tick.label === undefined ? "" : undefined}
-                  data-edge={tick.at === 0 ? "start" : tick.at === 1 ? "end" : undefined}
+                  data-edge={tick.at < 1e-9 ? "start" : tick.at > 1 - 1e-9 ? "end" : undefined}
                   style={{ "--b-at": tick.at } as CSSProperties}
                 >
                   {tick.label === undefined ? null : <span>{tick.label}</span>}
@@ -284,7 +287,7 @@ function checkBench(props: {
   if (better !== "lower" && better !== "higher" && better !== "none") fail(`better must be "lower", "higher" or "none", got ${JSON.stringify(better)}`);
   if (scale !== "linear" && scale !== "log") fail(`scale must be "linear" or "log", got ${JSON.stringify(scale)}`);
   if (typeof method !== "string" || !method.trim()) fail("method is required: one sentence on how the numbers were taken");
-  if (typeof measured !== "string" || !DAY.test(measured)) fail(`measured must be the day of the numbers, YYYY-MM-DD, got ${JSON.stringify(measured)}`);
+  if (typeof measured !== "string" || !isDay(measured)) fail(`measured must be a real day, the day of the numbers, YYYY-MM-DD, got ${JSON.stringify(measured)}`);
   if (reproduce !== undefined && (typeof reproduce !== "string" || !/^(https:\/\/|\/)\S+$/.test(reproduce))) {
     fail(`reproduce must be an https:// URL or a path on this site, got ${JSON.stringify(reproduce)}`);
   }

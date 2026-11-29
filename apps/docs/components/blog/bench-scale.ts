@@ -46,34 +46,41 @@ export function scaleOf(kind: BenchScaleKind, values: number[]): BenchScale {
   const max = Math.max(...values);
   if (kind === "log") {
     const min = Math.min(...values);
-    const lo = 10 ** Math.floor(Math.log10(min));
-    let hi = 10 ** Math.ceil(Math.log10(max));
+    const lo = clean(10 ** Math.floor(Math.log10(min)));
+    let hi = clean(10 ** Math.ceil(Math.log10(max)));
     if (hi <= lo) hi = lo * 10;
     return { kind, lo, hi };
   }
   if (max === 0) return { kind, lo: 0, hi: 1 };
   const step = niceStep(max, 5);
-  return { kind, lo: 0, hi: Math.ceil(max / step - 1e-9) * step };
+  return { kind, lo: 0, hi: clean(Math.ceil(max / step - 1e-9) * step) };
 }
 
-const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+/** A number without the noise of binary floating point: 3 * 0.2 is 0.6, not 0.6000000000000001. */
+function clean(value: number): number {
+  return Number(value.toPrecision(12));
+}
+
+/** An axis label: compact, with up to three significant digits (1.25K, 0.25, 0.01). */
+const COMPACT = new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 });
 
 /** The ticks of an axis: about five on a linear one, each decade (and its 2 to 9 marks) on a log one. */
 export function ticksOf(scale: BenchScale): BenchTick[] {
+  const tick = (value: number, label?: string): BenchTick => ({ value, at: clean(position(scale, value)), ...(label === undefined ? {} : { label }) });
   if (scale.kind === "log") {
     const ticks: BenchTick[] = [];
-    for (let decade = scale.lo; decade <= scale.hi * 1.0001; decade *= 10) {
-      ticks.push({ value: decade, at: position(scale, decade), label: COMPACT.format(decade) });
+    for (let decade = scale.lo; decade <= scale.hi * 1.0001; decade = clean(decade * 10)) {
+      ticks.push(tick(decade, COMPACT.format(decade)));
       if (decade >= scale.hi) break;
-      for (let k = 2; k <= 9; k++) ticks.push({ value: decade * k, at: position(scale, decade * k) });
+      for (let k = 2; k <= 9; k++) ticks.push(tick(clean(decade * k)));
     }
     return ticks;
   }
   const step = niceStep(scale.hi, 5);
   const ticks: BenchTick[] = [];
   for (let i = 0; i * step <= scale.hi * 1.0001; i++) {
-    const value = Number((i * step).toPrecision(12));
-    ticks.push({ value, at: position(scale, value), label: COMPACT.format(value) });
+    const value = clean(i * step);
+    ticks.push(tick(value, COMPACT.format(value)));
   }
   return ticks;
 }

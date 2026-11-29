@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type BenchScale, formatValue, position } from "./bench-scale";
 
 /** How much of a chart is on screen before its bars grow in. */
@@ -136,14 +136,23 @@ export function BenchControls({
     frame.current = requestAnimationFrame(tick);
   };
 
+  // The table takes the chart's place at least at the chart's height, so the card keeps its size
+  // and the page does not jump; a taller table makes the card taller.
   const toggleData = () => {
     const el = root();
     if (!el) return;
     if (running) stop();
     const next = !data;
+    const table = el.querySelector<HTMLElement>(".b-bench-data");
+    if (next) {
+      const chart = el.querySelector<HTMLElement>(".b-bench-chart");
+      if (table && chart) table.style.minHeight = `${chart.offsetHeight}px`;
+      el.dataset.view = "data";
+    } else {
+      table?.style.removeProperty("min-height");
+      delete el.dataset.view;
+    }
     setData(next);
-    if (next) el.dataset.view = "data";
-    else delete el.dataset.view;
   };
 
   const clock = formatValue(elapsed, unit === "s" ? 1 : 0, unit);
@@ -152,23 +161,43 @@ export function BenchControls({
     <span ref={self} className="b-bench-controls">
       {replay ? (
         <button type="button" className="b-bench-action" data-running={running || undefined} disabled={data} onClick={running ? stop : start}>
-          {running ? (
-            <>
-              <span className="b-bench-stop" aria-hidden />
-              Stop
-              <span className="b-bench-clock">{clock}</span>
-            </>
-          ) : (
-            <>
-              <span className="b-bench-play" aria-hidden />
-              Replay in real time
-            </>
-          )}
+          <Swap
+            on={running ? 1 : 0}
+            labels={[
+              <>
+                <span className="b-bench-play" aria-hidden />
+                Replay in real time
+              </>,
+              <>
+                <span className="b-bench-stop" aria-hidden />
+                Stop
+                <span className="b-bench-clock">{clock}</span>
+              </>,
+            ]}
+          />
         </button>
       ) : null}
       <button type="button" className="b-bench-action" onClick={toggleData}>
-        {data ? "View chart" : "View data"}
+        <Swap on={data ? 1 : 0} labels={["View data", "View chart"]} />
       </button>
+    </span>
+  );
+}
+
+/**
+ * The labels of a button that changes them, stacked in one cell: the button is always as wide as
+ * the longest, so it and the buttons after it keep their place. Only the current label shows and
+ * is read; the others hold the width and are hidden from everyone.
+ */
+function Swap({ on, labels }: { on: number; labels: ReactNode[] }) {
+  return (
+    <span className="b-bench-swap">
+      {/* The labels are fixed and never reorder, so their place is their key. */}
+      {labels.map((label, i) => (
+        <span key={i} data-off={i === on ? undefined : ""} aria-hidden={i === on ? undefined : true}>
+          {label}
+        </span>
+      ))}
     </span>
   );
 }
