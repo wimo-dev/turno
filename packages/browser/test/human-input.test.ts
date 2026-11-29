@@ -101,6 +101,8 @@ class FakeLocator {
   replaceIn?: { focused?: FakeLocator };
   /** A focus handler that keeps the page busy: the element stays, but reading it times out after the click. */
   slowAfterClick = false;
+  /** The page is busy before the click lands: the click times out without a press, and so does reading the field. */
+  clickTimesOut = false;
   private gone = false;
   private busy = false;
   constructor(private readonly page: FakePage) {}
@@ -120,6 +122,10 @@ class FakeLocator {
   async click(o?: unknown) {
     this.calls.push(["click", o]);
     this.page.log.push(["locator.click"]);
+    if (this.clickTimesOut) {
+      this.busy = true;
+      throw new Error("Timeout 3000ms exceeded");
+    }
     if (this.replacement) {
       this.gone = true;
       this.replacement.field = { ...this.replacement.field, focused: true };
@@ -525,20 +531,39 @@ describe("the typing budget of auto", () => {
     expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
   });
 
-  it("types key by key into the clicked field when a busy focus handler makes reading it time out", async () => {
-    // A sign-in field under full: the page is busy after the click, and the focus lookup would
-    // find the same element under another locator. It is still the clicked field: keys, no fill.
+  it("types through the clicked field, never at the focus, when a busy focus handler makes reading it time out", async () => {
+    // A sign-in field under full: the click went through, but the page is busy after it and the
+    // field cannot be read. The focus is not trusted: each key goes through the element.
     const s = setup("full");
     const password: FieldHints = { ...SEARCH, type: "password", name: "password", landmark: false, formPersonal: true };
     s.locator.field = { text: true, focused: false, empty: true, hints: password };
     s.locator.slowAfterClick = true;
-    const same = new FakeLocator(s.page);
-    same.field = { text: true, focused: true, empty: true, hints: password };
-    s.page.focused = same;
     await s.wrapped.fill("hunter22");
-    expect(s.locator.calls.map((c) => c[0])).toEqual(["click"]);
-    expect(keys(s.page)).toEqual([..."hunter22"]);
-    expect(s.page.log.some((c) => c[0] === "insertText")).toBe(false);
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", ...Array(8).fill("press")]);
+    expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+  });
+
+  it("sends nothing to the username field when the password click and read time out", async () => {
+    // browser_login under full, the page busy after the username fill: the password click times
+    // out before any press and the field cannot be read, while the focus is still on the username
+    // field, which has text. Nothing may reach it; the password goes through its own element.
+    const s = setup("full");
+    const password: FieldHints = { ...SEARCH, type: "password", name: "password", landmark: false, formPersonal: true };
+    s.locator.field = { text: true, focused: false, empty: true, hints: password };
+    s.locator.clickTimesOut = true;
+    const username = new FakeLocator(s.page);
+    username.field = {
+      text: true,
+      focused: true,
+      empty: false,
+      hints: { ...password, type: "text", name: "username" },
+    };
+    s.page.focused = username;
+    await s.wrapped.fill("hunter22");
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+    expect(username.calls).toEqual([]);
+    expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
   });
 
   it("looks for the swapped-in field in the clicked field's own frame", async () => {
