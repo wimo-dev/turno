@@ -17,12 +17,16 @@ const IN_VIEW = 0.35;
 export function BenchControls({
   replay,
   values,
+  texts,
   decimals,
   unit,
   scale,
 }: {
   replay: boolean;
+  /** The number each bar ends at: a row's value, or the end of its range. */
   values: number[];
+  /** What each row reads at rest: its value, or "4 to 98 ms" for a range. */
+  texts: string[];
   decimals: number[];
   unit: string;
   scale: BenchScale;
@@ -71,7 +75,7 @@ export function BenchControls({
     p.rows.forEach((row, i) => {
       p.bars[i]?.style.removeProperty("--b-grow");
       const text = p.texts[i];
-      if (text) text.textContent = formatValue(values[i]!, decimals[i]!, unit);
+      if (text) text.textContent = texts[i]!;
       row.removeAttribute("data-done");
     });
     p.el.dataset.motion = "still";
@@ -111,7 +115,7 @@ export function BenchControls({
         const text = p.texts[i];
         if (t >= v) {
           p.bars[i]?.style.setProperty("--b-grow", "1");
-          if (text) text.textContent = formatValue(v, decimals[i]!, unit);
+          if (text) text.textContent = texts[i]!;
           row.setAttribute("data-done", "");
           return;
         }

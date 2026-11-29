@@ -9,7 +9,8 @@ export interface BenchRow {
   label: string;
   /** A short line under the label, in mono: a version, a condition. */
   note?: string;
-  value: number;
+  /** The measured value. Left out, with both `min` and `max`, the row is a range and draws no single point. */
+  value?: number;
   /** "best" draws the bar in turno's blue; "base" is the row the others are compared with. */
   tone?: "best" | "base";
   /** The spread of the runs, drawn as a thin whisker over the bar. */
@@ -48,7 +49,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  * baseline (`tone: "base"`) is ink. `better="none"` is for rows that are parts of one thing and
  * not rivals (what each step of a task costs): no row is the best, unless one is marked. With a baseline, or with exactly two rows, each other value
  * shows how many times it is of the baseline. `scale="log"` is for values that span decades.
- * A row's `min` and `max` draw its spread. With `unit` "ms" or "s" and no value over 10 seconds,
+ * A row's `min` and `max` draw its spread. A row with `min` and `max` and no `value` is a range
+ * (the fastest and the slowest of several pages, say): a bar from one to the other, with no point. With `unit` "ms" or "s" and no value over 10 seconds,
  * the reader can replay the measurement in real time: each bar grows for exactly its value.
  *
  * `method` (one sentence) and `measured` (YYYY-MM-DD) are required: no number without how and
@@ -85,29 +87,34 @@ export function Bench({
   const layout = sizeOf("Bench", size);
   checkBench({ title, unit, better, rows, scale: scaleKind, method, measured, reproduce });
 
-  const values = rows.map((row) => row.value);
+  // A range has no value of its own: where one number is needed (the scale, a replay) its end stands in.
+  const isRange = rows.map((row) => row.value === undefined);
+  const values = rows.map((row) => row.value ?? (row.max as number));
+  const points = values.filter((_, i) => !isRange[i]);
   const scale = scaleOf(scaleKind, [...values, ...rows.flatMap((row) => [row.min, row.max]).filter((v) => v !== undefined)]);
   const ticks = ticksOf(scale);
-  const decimals = values.map(decimalsOf);
-  const text = values.map((value, i) => formatValue(value, decimals[i]!, unit));
+  const decimals = rows.map((row, i) => (isRange[i] ? Math.max(decimalsOf(row.min as number), decimalsOf(row.max as number)) : decimalsOf(values[i]!)));
+  const plain = (value: number, d: number) => formatValue(value, d, "");
+  const text = rows.map((row, i) =>
+    isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${formatValue(row.max as number, decimals[i]!, unit)}` : formatValue(values[i]!, decimals[i]!, unit),
+  );
   // The value column is as wide as its longest value, so a replay that counts up does not move it.
   const valueWidth = Math.max(...text.map((t) => t.length));
 
   // The best row: marked by hand, or the lowest or highest value.
   const marked = rows.some((row) => row.tone === "best");
-  const target = better === "lower" ? Math.min(...values) : Math.max(...values);
+  const target = better === "lower" ? Math.min(...points) : Math.max(...points);
   const isBest = rows.map((row) => (marked ? row.tone === "best" : better !== "none" && row.value === target && row.tone !== "base"));
   // The baseline: marked by hand or, with two rows, the one that is not the best.
   let base = rows.findIndex((row) => row.tone === "base");
   if (base === -1 && rows.length === 2 && isBest.filter(Boolean).length === 1) base = isBest.indexOf(false);
-  const ratios = rows.map((row, i) => (base === -1 || i === base ? undefined : ratioOf(row.value, rows[base]!.value)));
-  const spread = rows.some((row) => row.min !== undefined || row.max !== undefined);
+  const ratios = rows.map((row, i) => (base === -1 || i === base || row.value === undefined ? undefined : ratioOf(row.value, rows[base]!.value as number)));
+  const spread = rows.some((row, i) => !isRange[i] && (row.min !== undefined || row.max !== undefined));
 
   const unitName = UNIT_NAMES[unit] ?? unit;
   const seconds = unit === "s" ? Math.max(...values) : unit === "ms" ? Math.max(...values) / 1000 : Number.POSITIVE_INFINITY;
   const replay = seconds <= REPLAY_LIMIT_SECONDS;
   const tableUnit = unitName.charAt(0).toUpperCase() + unitName.slice(1);
-  const plain = (value: number, d: number) => formatValue(value, d, "");
 
   return (
     <figure
@@ -133,19 +140,19 @@ export function Bench({
               const tone = isBest[i] ? "best" : i === base ? "base" : undefined;
               const style = {
                 "--b-i": i,
-                "--b-v": position(scale, row.value),
-                "--b-lo": position(scale, row.min ?? row.value),
-                "--b-hi": position(scale, row.max ?? row.value),
+                "--b-v": position(scale, values[i]!),
+                "--b-lo": position(scale, row.min ?? values[i]!),
+                "--b-hi": position(scale, row.max ?? values[i]!),
               } as CSSProperties;
               return (
-                <li key={`${row.label}-${i}`} className="b-bench-row" data-tone={tone} style={style}>
+                <li key={`${row.label}-${i}`} className="b-bench-row" data-tone={tone} data-range={isRange[i] ? "" : undefined} style={style}>
                   <span className="b-bench-label">
                     <span className="b-bench-name">{row.label}</span>
                     {row.note ? <span className="b-bench-note">{row.note}</span> : null}
                   </span>
                   <span className="b-bench-track">
                     <span className="b-bench-bar" />
-                    {row.min !== undefined || row.max !== undefined ? <span className="b-bench-spread" /> : null}
+                    {!isRange[i] && (row.min !== undefined || row.max !== undefined) ? <span className="b-bench-spread" /> : null}
                   </span>
                   <span className="b-bench-value">{text[i]}</span>
                   {base === -1 ? null : <span className="b-bench-ratio">{i === base ? "baseline" : ratios[i]}</span>}
@@ -202,12 +209,14 @@ export function Bench({
                     {row.label}
                     {row.note ? <span className="b-bench-note">{row.note}</span> : null}
                   </th>
-                  <td data-num="">{plain(row.value, decimals[i]!)}</td>
+                  <td data-num="">
+                    {isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${plain(row.max as number, decimals[i]!)}` : plain(values[i]!, decimals[i]!)}
+                  </td>
                   {base === -1 ? null : <td>{i === base ? "baseline" : ratios[i]}</td>}
                   {spread ? (
                     <>
-                      <td data-num="">{row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
-                      <td data-num="">{row.max === undefined ? "" : plain(row.max, decimalsOf(row.max))}</td>
+                      <td data-num="">{isRange[i] || row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
+                      <td data-num="">{isRange[i] || row.max === undefined ? "" : plain(row.max, decimalsOf(row.max))}</td>
                     </>
                   ) : null}
                 </tr>
@@ -239,7 +248,7 @@ export function Bench({
             </div>
           </dl>
           <div className="b-bench-actions">
-            <BenchControls replay={replay} values={values} decimals={decimals} unit={unit} scale={scale} />
+            <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} />
             {reproduce ? (
               <a className="b-bench-action" href={reproduce} target="_blank" rel="noreferrer noopener">
                 Reproduce
@@ -289,12 +298,20 @@ function checkBench(props: {
       if (scale === "log" && (v as number) <= 0) fail(`${at}.${field} is ${v as number}: a log scale cannot draw 0 or less`);
       if ((v as number) < 0) fail(`${at}.${field} is ${v as number}: bars start at 0`);
     };
-    number("value", row.value);
     if (row.min !== undefined) number("min", row.min);
     if (row.max !== undefined) number("max", row.max);
+    if (row.tone !== undefined && row.tone !== "best" && row.tone !== "base") fail(`${at}.tone must be "best" or "base", got ${JSON.stringify(row.tone)}`);
+    if (row.value === undefined) {
+      // A range: both ends, no point, and nothing to compare it with.
+      if (row.min === undefined || row.max === undefined) fail(`${at} needs a value, or both min and max for a range`);
+      if ((row.min as number) > (row.max as number)) fail(`${at}.min (${row.min}) is above its max (${row.max})`);
+      if (row.tone !== undefined) fail(`${at} is a range, which cannot be the best row or the baseline`);
+      continue;
+    }
+    number("value", row.value);
     if (row.min !== undefined && row.min > row.value) fail(`${at}.min (${row.min}) is above its value (${row.value})`);
     if (row.max !== undefined && row.max < row.value) fail(`${at}.max (${row.max}) is below its value (${row.value})`);
-    if (row.tone !== undefined && row.tone !== "best" && row.tone !== "base") fail(`${at}.tone must be "best" or "base", got ${JSON.stringify(row.tone)}`);
   }
+  if ((rows as BenchRow[]).every((row) => row.value === undefined) && better !== "none") fail('has only ranges: use better="none"');
   if ((rows as BenchRow[]).filter((row) => row.tone === "base").length > 1) fail('marks more than one row tone: "base"');
 }

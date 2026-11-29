@@ -685,6 +685,19 @@
   transform: scaleX(var(--b-grow, 1));
   transform-origin: left center;
 }
+/* A range: a bar from its fastest to its slowest, with a mark at each end and no point. In a
+   replay it grows from zero like the others, to its slowest, and then goes back to being a range. */
+.b-bench-row[data-range] .b-bench-bar {
+  left: calc(var(--b-lo) * 100%);
+  width: max(2px, calc((var(--b-hi) - var(--b-lo)) * 100%));
+  border-inline: 1px solid var(--bf-ink);
+  background: color-mix(in oklab, var(--bf-mid) 55%, transparent);
+}
+.b-bench[data-motion="replay"] .b-bench-row[data-range]:not([data-done]) .b-bench-bar {
+  left: 0;
+  width: max(2px, calc(var(--b-hi) * 100%));
+  border-inline-start: 0;
+}
 .b-bench-row[data-tone="base"] .b-bench-bar {
   background: var(--bf-ink);
 }

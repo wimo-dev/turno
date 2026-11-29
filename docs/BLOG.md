@@ -147,7 +147,7 @@ Measured results as bars on an axis, with the exact values, how and when they we
 table of the same numbers ("View data"). `better` is `lower` or `higher` (or `none` when the rows are parts of one thing and not rivals); the best row is blue
 and a row with `tone: "base"` is the baseline the others are compared with ("2.2x less"). With
 exactly two rows the one that is not the best is the baseline. `scale="log"` is for values that
-span decades; a row's `min` and `max` draw the spread of its runs. With `unit` `ms` or `s` and no
+span decades; a row's `min` and `max` draw the spread of its runs, and a row with `min` and `max` but no `value` is a range, drawn from one to the other with no point. With `unit` `ms` or `s` and no
 value over 10 seconds, "Replay in real time" grows each bar for exactly the time it measured.
 
 `method` (one sentence) and `measured` (`YYYY-MM-DD`) are required: a number comes with how and

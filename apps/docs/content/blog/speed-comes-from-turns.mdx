@@ -27,17 +27,17 @@ Each tool was timed from the call to its result, in headless Chrome on public pa
   better="none"
   scale="log"
   rows={[
-    { label: "snapshot", note: "4 to 98 ms by page", value: 98, min: 4, max: 98 },
-    { label: "screenshot", note: "66 to 91 ms", value: 91, min: 66, max: 91 },
+    { label: "snapshot", note: "by page", min: 4, max: 98 },
+    { label: "screenshot", note: "by page", min: 66, max: 91 },
     { label: "click", note: "humanize off", value: 205 },
-    { label: "navigation", note: "0.4 to 1.8 s by site", value: 1800, min: 400, max: 1800 },
+    { label: "navigation", note: "by site", min: 400, max: 1800 },
     { label: "typing", note: "14 characters", value: 2087 },
     { label: "typing", note: "60 characters", value: 6887 },
   ]}
-  method="Each tool timed from the call to its result, on public pages. Bars show the slowest case of each range."
+  method="Each tool timed from the call to its result, on public pages. A range runs from the fastest to the slowest page measured."
   env="Apple M3 MacBook, macOS 27.2.1, Chrome 158 headless, turno-browser 0.12.1"
   measured="2026-11-29"
-  caption="On a log scale, so a 91 ms screenshot and a 6,887 ms typing step fit on one axis. Replay it to feel the difference."
+  caption="On a log scale, so a 4 ms snapshot and a 6,887 ms typing step fit on one axis. Replay it to feel the difference."
 />
 
 Reading the page, taking a screenshot and clicking all finish in about a fifth of a second or less. A navigation takes as long as the site takes to answer.
@@ -50,7 +50,7 @@ Typing is the exception, and it gets its own section below.
 
 ## What a turn costs
 
-The repository's eval runs small tasks on local pages with a real model in the loop: fill a form, close an overlay, reach into a shadow root, answer a dialog, find a control. Each task was run once with two coding agents, and the time includes starting the agent.
+The repository's eval runs small tasks on local pages with a real model in the loop: fill a form, close an overlay, reach into a shadow root, answer a dialog, find a control. Each task was run once with two coding agents, and each time includes starting the agent's CLI.
 
 | Task | Claude Code, Haiku 5.5 | Steps | Codex, gpt-5.6-luna | Steps |
 | --- | ---: | ---: | ---: | ---: |
@@ -95,9 +95,9 @@ The Wikipedia article is still long once compact, so it [comes back as a table o
   measured="2026-11-29"
 />
 
-Two more things are read on every turn. A screenshot of 1200 by 765 pixels costs about 1,204 image tokens, less than most snapshots, which is why a picture is sometimes the cheaper way to look. And the tool list itself is text the model carries: the default list has 76 tools whose definitions take 58,065 bytes, about 14,516 tokens.
+Two more things are read on every turn. A screenshot of 1200 by 765 pixels costs about 1,204 image tokens, less than most snapshots, which is why a picture is sometimes the cheaper way to look. And the tool list itself is text the model carries: the default list has 76 tools whose definitions take 58,065 bytes, about 14,516 tokens by the same estimate.
 
-In the eval, listing only the page and tab tools cut the input tokens of a task by about 40% against the first run with every tool listed.
+In this five-task eval, listing only the page and tab tools cut the input tokens of a task by about 40% against the first run with every tool listed.
 
 ## Typing was the exception
 
