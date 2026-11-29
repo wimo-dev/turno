@@ -152,6 +152,7 @@ export class Agent {
       bytes: resultBytes(res),
       snapshotBytes: snapshotBytes(text),
       error: Boolean(res.isError),
+      ...(res.isError ? { errorText: text.slice(0, 300) } : {}),
       args: shortArgs(args),
       ...(action ? { intents: action.intents, ...(action.kind !== tool ? { kind: action.kind } : {}) } : {}),
     };

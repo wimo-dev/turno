@@ -20,6 +20,7 @@
 //   --skip-context        do not measure what each server's tool definitions weigh in the model's context
 //   --out-dir <dir>       where the report goes (default bench/results)
 //   --name <suffix>       added to the report's file name
+//   --render <file.json>  rewrite that report's markdown from its JSON and exit
 //
 // Every run starts the subject on a throwaway HOME and browser profile (lib/subjects.mjs), opens
 // its browser on a blank fixture page before the clock starts, gives the model the task through
@@ -34,7 +35,8 @@
 // It spends the driver's subscription or API credit: a full run on claude-haiku-5-5 costs a few
 // dollars (the report says how much). It never runs in CI.
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -44,6 +46,7 @@ import { PAGE_PROBE, PUBLIC_TASKS, parseProbe } from "./lib/public-tasks.mjs";
 import { memorySampler } from "./lib/server.mjs";
 import { median } from "./lib/stats.mjs";
 import {
+  ALL_SUBJECTS,
   DEFAULT_SUBJECTS_DIR,
   SUBJECTS,
   evaluateIn,
@@ -69,6 +72,7 @@ const { values } = parseArgs({
     "out-dir": { type: "string", default: join(import.meta.dirname, "..", "results") },
     name: { type: "string" },
     list: { type: "boolean", default: false },
+    render: { type: "string" },
   },
 });
 
@@ -83,13 +87,23 @@ const dir = values["subjects-dir"];
 
 if (values.list) {
   console.log("Subjects:");
-  for (const s of SUBJECTS)
+  for (const s of ALL_SUBJECTS)
     console.log(
-      `  ${s.id.padEnd(20)} ${s.id === "turno-browser" ? "this repository's build" : `${s.package}@${pinnedVersion(s)}`}`,
+      `  ${s.id.padEnd(30)} ${s.package === "turno-browser" ? "this repository's build" : `${s.package}@${pinnedVersion(s)}`}${s.variant ? " (only with --subjects)" : ""}`,
     );
   console.log("\nTasks (public ones visit the site named):");
   for (const t of ALL_TASKS)
     console.log(`  ${t.id.padEnd(10)} ${t.public ? `${new URL(t.start).host}: ` : ""}${t.title}`);
+  process.exit(0);
+}
+
+// Rewrites a report's markdown from its JSON, with the current exclusion notes (no new runs).
+if (values.render) {
+  const rep = JSON.parse(readFileSync(values.render, "utf8"));
+  for (const x of rep.subjects) x.excluded = subjectById(x.id).excluded;
+  writeFileSync(values.render, `${JSON.stringify(rep, null, 2)}\n`);
+  writeFileSync(values.render.replace(/\.json$/, ".md"), markdown(rep));
+  log(`compare: rewrote ${values.render} and its .md`);
   process.exit(0);
 }
 
@@ -113,7 +127,7 @@ const rounds = Number(values.rounds);
 if (!Number.isInteger(rounds) || rounds < 1 || rounds > 20) fail("--rounds must be a whole number from 1 to 20");
 
 for (const s of subjects) {
-  if (s.id === "turno-browser") continue;
+  if (s.package === "turno-browser") continue;
   const have = installedVersion(s, dir);
   if (have !== pinnedVersion(s))
     fail(
@@ -268,7 +282,8 @@ async function runOne({ subject, task, round }) {
       ...base,
       status: check.ok ? "ok" : "failed",
       ...(check.detail ? { detail: check.detail } : {}),
-      ...(ctx.answer !== undefined ? { answer: String(ctx.answer).slice(0, 200) } : {}),
+      // The repository keeps no em dashes, so the model's answer is stored with a hyphen instead.
+      ...(ctx.answer !== undefined ? { answer: String(ctx.answer).replaceAll("\u2014", "-").slice(0, 200) } : {}),
       wallMs,
       calls: summary.calls,
       errors: summary.errors,
@@ -276,7 +291,7 @@ async function runOne({ subject, task, round }) {
       peakMiB,
       viewport: warm.viewport,
       browser: warm.browser,
-      actions: audit.length - count("refused"),
+      actions: audit.length - count("refused") - count("unnamed"),
       wrongElement: count("wrong"),
       ...(count("wrong") ? { wrong: audit.filter((a) => a.outcome === "wrong") } : {}),
       toolsCalled,
@@ -394,6 +409,8 @@ const firstOf = (id, k) => results.find((r) => r.subject === id && r[k])?.[k];
 const report = {
   version: 1,
   kind: "turno-browser-compare",
+  // The commit turno-browser was built from (a build with local changes says so).
+  commit: gitCommit(),
   startedAt: startedAt.toISOString(),
   finishedAt: finishedAt.toISOString(),
   machine: {
@@ -430,6 +447,15 @@ writeFileSync(join(values["out-dir"], `${file}.md`), markdown(report));
 log(`compare: wrote ${join(values["out-dir"], `${file}.json`)} and .md; spent $${spentUsd.toFixed(2)}`);
 console.log(markdown(report));
 
+function gitCommit() {
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: import.meta.dirname, encoding: "utf8" }).trim();
+    return `${git("rev-parse", "--short", "HEAD")}${git("status", "--porcelain", "--", "../../packages/browser") ? " with local changes" : ""}`;
+  } catch {
+    return undefined;
+  }
+}
+
 function markdown(rep) {
   const n = (x, d = 0) =>
     Number.isFinite(x) ? x.toLocaleString("en-US", { maximumFractionDigits: d, minimumFractionDigits: d }) : "-";
@@ -439,7 +465,7 @@ function markdown(rep) {
   const lines = [];
   lines.push(`# Browser MCP servers, same model and tasks (${rep.startedAt.slice(0, 10)})`, "");
   lines.push(
-    `${rep.machine.cpu}, ${rep.machine.memoryGiB} GB, ${rep.machine.platform}, Node ${rep.node.replace(/^v/, "")}, headless, ${rep.driver} on \`${rep.model}\`, ${rep.rounds} round(s) per task and server, ${rep.startedAt} to ${rep.finishedAt}. Spent $${rep.spentUsd.toFixed(2)} at list prices.`,
+    `${rep.machine.cpu}, ${rep.machine.memoryGiB} GB, ${rep.machine.platform}, Node ${rep.node.replace(/^v/, "")}, headless, ${rep.driver} on \`${rep.model}\`, ${rep.rounds} round(s) per task and server, ${rep.startedAt} to ${rep.finishedAt}${rep.commit ? `, turno-browser built from ${rep.commit}` : ""}. Spent $${rep.spentUsd.toFixed(2)} at list prices.`,
     "",
   );
   lines.push("| Server | Version | Browser | Viewport |", "|---|---|---|---|");
@@ -487,9 +513,19 @@ function markdown(rep) {
     });
     lines.push(`| \`${t.id}\` | ${row.join(" | ")} |`);
   }
-  const failed = [];
-  for (const t of rep.tasks)
-    for (const id of ids) for (const f of rep.cells[t.id][id].failures) failed.push(`- \`${t.id}\` on ${id}, ${f}`);
+  // Why each run failed: the check, the first call that returned an error, and the model's answer.
+  const line = (text, max) => {
+    const one = String(text).replace(/\s+/g, " ").trim();
+    return one.length > max ? `${one.slice(0, max)}...` : one;
+  };
+  const failed = rep.results
+    .filter((r) => r.status !== "ok")
+    .map((r) => {
+      const err = r.steps?.find((x) => x.errorText);
+      const call = err ? ` First call with an error, ${err.tool}: "${line(err.errorText, 160)}".` : "";
+      const said = r.answer ? ` The model's answer: "${line(r.answer, 220)}"` : "";
+      return `- \`${r.task}\` on ${r.subject}, round ${r.round + 1}: ${line(r.detail, 160)}.${call}${said}`;
+    });
   lines.push("", "## Failed runs", "", ...(failed.length ? failed : ["None."]), "");
   lines.push("## Excluded tools", "");
   for (const x of rep.subjects) lines.push(`- ${x.id}: ${x.excluded}`);

@@ -45,6 +45,13 @@ test("an action that lands on another element than the one named counts as wrong
   );
 });
 
+test("an action named by selector, with no element name to check, is left out rather than counted wrong", () => {
+  assert.deepEqual(
+    auditActions([click("", 0, 100)], [ev("click", 50, "Submit total")]).map((a) => a.outcome),
+    ["unnamed"],
+  );
+});
+
 test("a click's time splits at the press and the click event, and says whether it sent a request", () => {
   const steps = [click("Save 1", 1000, 1620)];
   const events = [ev("pointerdown", 1080, "Save 1"), ev("click", 1082.4, "Save 1")];

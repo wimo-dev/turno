@@ -216,7 +216,7 @@ async function runOne({ task, config, round }) {
       ...agent.summary(),
       peakMiB,
       browser,
-      actions: audit.length - count("refused"),
+      actions: audit.length - count("refused") - count("unnamed"),
       wrongElement: count("wrong"),
       noEffect: count("none"),
       ...(count("wrong") ? { wrong: audit.filter((a) => a.outcome === "wrong") } : {}),

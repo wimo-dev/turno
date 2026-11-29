@@ -81,7 +81,11 @@ function actionAdapter(refsOf, table, refOf = (v) => v) {
       if (!row) return undefined;
       const [kind, key, list] = row;
       const targets = list ? (Array.isArray(args[list]) ? args[list] : []) : [args];
-      return { kind, refs: targets.map((t) => ({ ref: refOf(t?.[key]), name: t?.text })) };
+      // A click by its text names the element; a type call's `text` is what it types.
+      return {
+        kind,
+        refs: targets.map((t) => ({ ref: refOf(t?.[key]), name: kind === "browser_click" ? t?.text : undefined })),
+      };
     },
   };
 }
@@ -92,14 +96,27 @@ function actionAdapter(refsOf, table, refOf = (v) => v) {
  * a page and the one that runs a function in it, which the suite uses only before and after a
  * run (launching the browser, reading what a public task left on the page), never counted.
  */
-export const SUBJECTS = [
+export const ALL_SUBJECTS = [
   {
     id: "turno-browser",
     package: "turno-browser",
     adapter: PLAYWRIGHT_ADAPTER,
     policy: TURNO_POLICY,
     excluded:
-      "browser_run_code_unsafe (code in the server), file upload and drop, storage state, PDF, video, tracing and recording (files), browser_login (the vault), browser_act/extract/observe (need the client's model); `filename` removed; run_code and login also off in the identity's policy",
+      "the eval bridge's list: browser_run_code_unsafe (code in the server); file upload and drop, storage state, PDF, video, tracing, recording and flows (files); cookie, local and session storage writes, routes and network state (change the profile or the network); browser_login (the vault); browser_request_human and browser_resume (wait for a person); highlight and annotate (for a person watching); browser_act/extract/observe (need the client's model); `filename` removed; run_code and login also off in the identity's policy",
+    navigate: (url) => ["browser_navigate", { url }],
+    evaluate: (fn) => ["browser_evaluate", { function: fn }],
+  },
+  {
+    // Not in the default list: the same build with the last-click guard off, which by default
+    // hands a click that places an order to the person (the `slow` task's "Confirm order").
+    id: "turno-browser-last-click-off",
+    package: "turno-browser",
+    variant: true,
+    identity: { lastClick: false },
+    adapter: PLAYWRIGHT_ADAPTER,
+    policy: TURNO_POLICY,
+    excluded: "as turno-browser",
     navigate: (url) => ["browser_navigate", { url }],
     evaluate: (fn) => ["browser_evaluate", { function: fn }],
   },
@@ -319,10 +336,13 @@ export const SUBJECTS = [
   },
 ];
 
+/** The subjects a comparison runs unless `--subjects` names others. */
+export const SUBJECTS = ALL_SUBJECTS.filter((s) => !s.variant);
+
 /** The subject with this id; throws on an unknown one. */
 export function subjectById(id) {
-  const s = SUBJECTS.find((x) => x.id === id);
-  if (!s) throw new Error(`unknown subject "${id}" (subjects: ${SUBJECTS.map((x) => x.id).join(", ")})`);
+  const s = ALL_SUBJECTS.find((x) => x.id === id);
+  if (!s) throw new Error(`unknown subject "${id}" (subjects: ${ALL_SUBJECTS.map((x) => x.id).join(", ")})`);
   return s;
 }
 
@@ -334,7 +354,7 @@ export function pinnedVersion(subject) {
 
 /** The installed version of a subject, or undefined when it is not installed in `dir`. */
 export function installedVersion(subject, dir) {
-  if (subject.id === "turno-browser") return buildVersions(DEFAULT_BIN).turnoBrowser;
+  if (subject.package === "turno-browser") return buildVersions(DEFAULT_BIN).turnoBrowser;
   try {
     return JSON.parse(readFileSync(join(dir, "node_modules", subject.package, "package.json"), "utf8")).version;
   } catch {
@@ -380,10 +400,14 @@ function quietChrome(home) {
 }
 
 export async function startSubject(subject, { dir }) {
-  if (subject.id === "turno-browser") {
+  if (subject.package === "turno-browser") {
     const policy = { disabled: ["run_code", "login"] };
     const server = await startServer(
-      { name: "default", identity: { policy }, args: ["--viewport-size", `${VIEWPORT.width}x${VIEWPORT.height}`] },
+      {
+        name: "default",
+        identity: { policy, ...subject.identity },
+        args: ["--viewport-size", `${VIEWPORT.width}x${VIEWPORT.height}`],
+      },
       { headed: false },
     );
     return wrap(server.client, server.pid, server.home, () => server.stop(), subject);
