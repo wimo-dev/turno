@@ -1,0 +1,289 @@
+{
+  "version": 1,
+  "kind": "turno-browser-steps",
+  "startedAt": "2026-11-29T22:30:11.914Z",
+  "finishedAt": "2026-11-29T22:33:15.846Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "versions": {
+    "turnoBrowser": "0.13.0",
+    "patchrightCore": "1.64.3"
+  },
+  "browser": "Chrome 158.0.8127.37",
+  "headless": true,
+  "public": true,
+  "rounds": 5,
+  "tools": {
+    "ms": 7,
+    "count": 76,
+    "bytes": 58065,
+    "tokens": 14517
+  },
+  "pages": [
+    {
+      "page": "form",
+      "url": "http://127.0.0.1:59685/form",
+      "navigateMs": 120,
+      "snapshotMs": 13,
+      "snapshotTokens": 135,
+      "tableOfContents": false,
+      "originalMs": 8,
+      "originalTokens": 230,
+      "screenshotMs": 46.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 28524
+      }
+    },
+    {
+      "page": "catalog",
+      "url": "http://127.0.0.1:59685/catalog",
+      "navigateMs": 172,
+      "snapshotMs": 68,
+      "snapshotTokens": 10294,
+      "tableOfContents": false,
+      "originalMs": 51,
+      "originalTokens": 18301,
+      "screenshotMs": 74.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 133740
+      }
+    },
+    {
+      "page": "clicks",
+      "url": "http://127.0.0.1:59685/clicks",
+      "navigateMs": 91,
+      "snapshotMs": 21,
+      "snapshotTokens": 151,
+      "tableOfContents": false,
+      "originalMs": 9,
+      "originalTokens": 159,
+      "screenshotMs": 53,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 23600
+      }
+    },
+    {
+      "page": "example.com",
+      "url": "https://example.com/",
+      "navigateMs": 439,
+      "snapshotMs": 13,
+      "snapshotTokens": 381,
+      "tableOfContents": false,
+      "originalMs": 11,
+      "originalTokens": 418,
+      "screenshotMs": 76.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 108348
+      }
+    },
+    {
+      "page": "wikipedia-article",
+      "url": "https://en.wikipedia.org/wiki/Web_browser",
+      "navigateMs": 1508,
+      "snapshotMs": 98,
+      "snapshotTokens": 462,
+      "tableOfContents": true,
+      "originalMs": 87,
+      "originalTokens": 34425,
+      "screenshotMs": 83,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 315880
+      }
+    },
+    {
+      "page": "github-repo",
+      "url": "https://github.com/microsoft/playwright-mcp",
+      "navigateMs": 2224,
+      "snapshotMs": 323,
+      "snapshotTokens": 9982,
+      "tableOfContents": false,
+      "originalMs": 270,
+      "originalTokens": 21600,
+      "screenshotMs": 271,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 198152
+      }
+    },
+    {
+      "page": "bbc-news",
+      "url": "https://www.bbc.com/news",
+      "navigateMs": 2101,
+      "snapshotMs": 970,
+      "snapshotTokens": 6624,
+      "tableOfContents": false,
+      "originalMs": 213,
+      "originalTokens": 12318,
+      "screenshotMs": 415.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 517360
+      }
+    },
+    {
+      "page": "hacker-news",
+      "url": "https://news.ycombinator.com/",
+      "navigateMs": 1735,
+      "snapshotMs": 53,
+      "snapshotTokens": 3639,
+      "tableOfContents": false,
+      "originalMs": 36,
+      "originalTokens": 11348,
+      "screenshotMs": 101.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 258204
+      }
+    }
+  ],
+  "input": [
+    {
+      "level": "off",
+      "clickMs": 284,
+      "clickTokens": 62,
+      "type14Ms": 116,
+      "type60Ms": 86,
+      "samples": {
+        "click": [
+          359,
+          235,
+          267,
+          284,
+          414
+        ],
+        "type14": [
+          350,
+          116,
+          100,
+          116,
+          71
+        ],
+        "type60": [
+          59,
+          67,
+          86,
+          191,
+          174
+        ]
+      }
+    },
+    {
+      "level": "light",
+      "clickMs": 719,
+      "clickTokens": 62,
+      "type14Ms": 1944,
+      "type60Ms": 7663,
+      "samples": {
+        "click": [
+          927,
+          721,
+          718,
+          618,
+          719
+        ],
+        "type14": [
+          2486,
+          1944,
+          1994,
+          1860,
+          1785
+        ],
+        "type60": [
+          7362,
+          7621,
+          7663,
+          7883,
+          8750
+        ]
+      }
+    },
+    {
+      "level": "full",
+      "clickMs": 1567,
+      "clickTokens": 62,
+      "type14Ms": 3098,
+      "type60Ms": 10082,
+      "samples": {
+        "click": [
+          2515,
+          1553,
+          1567,
+          1819,
+          1451
+        ],
+        "type14": [
+          4064,
+          2776,
+          3098,
+          3131,
+          2833
+        ],
+        "type60": [
+          9818,
+          11038,
+          10082,
+          9977,
+          11158
+        ]
+      }
+    },
+    {
+      "level": "auto",
+      "clickMs": 275,
+      "clickTokens": 62,
+      "type14Ms": 100,
+      "type60Ms": 77,
+      "samples": {
+        "click": [
+          289,
+          275,
+          269,
+          262,
+          334
+        ],
+        "type14": [
+          123,
+          100,
+          97,
+          103,
+          83
+        ],
+        "type60": [
+          80,
+          70,
+          67,
+          77,
+          181
+        ]
+      }
+    }
+  ],
+  "publicType": {
+    "page": "wikipedia-search",
+    "chars": 18,
+    "typeMs": 265,
+    "samples": [
+      265,
+      247,
+      307
+    ]
+  }
+}
