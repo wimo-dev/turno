@@ -38,7 +38,12 @@ mark, and a locator that names an element by one is not kept, in the cache or in
 
 Measured with `pnpm bench:cache`: a flow recorded by refs (type an email, type a name, click
 Save), then replayed 3 times against each of five variants of the page, and its three actions
-repeated by CSS selector (`#email`, `#name`, `#save`) on each:
+repeated by CSS selector (`#email`, `#name`, `#save`) on each. The "With the check" column was
+measured again on 2026-11-29 (Apple M3, 16 GB, macOS 27.2, Chrome 158 headless, turno-browser
+0.13.0) with the same counts
+([2026-11-29-m3-16gb-browser-cache.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-cache.json));
+"Before the check" is the build without it, measured when the check was added (2026-11-26, ahead
+of turno-browser 0.11.0):
 
 | | Before the check | With the check |
 |---|---|---|
@@ -48,6 +53,7 @@ repeated by CSS selector (`#email`, `#name`, `#save`) on each:
 | Repeated by selector: on the recorded element | 33 of 45 | 30 of 45 (67%) |
 | Repeated by selector: on another element | 9 (214 per 1,000 that ran) | 0 |
 | Repeated by selector: refused | 0 | 12 (27%) |
+| Repeated by selector: no element found | 3 | 3 (the moved Save button, which lost its id) |
 
 The refused steps are the swapped button, the fields whose ids were swapped, and a field whose
 label changed from "Email" to "Work email": the right field, refused because its name changed.

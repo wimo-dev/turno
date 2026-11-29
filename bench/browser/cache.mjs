@@ -3,6 +3,7 @@
 //
 //   pnpm build && pnpm bench:cache                       # this build
 //   pnpm bench:cache --before ../main/packages/browser/dist/bin/mcp.js   # and another build
+//   pnpm bench:cache --json --out results.json           # the report, with the run's header
 //
 // For each build it starts turno-browser-mcp on a throwaway identity in a throwaway HOME
 // (headless), records a flow on a local form by refs, as an agent does (type an email, type a
@@ -26,16 +27,19 @@
 // script, a batch or `turno-browser do` repeats them: the selectors the recording saw. Wrong-element
 // actions are counted per 1,000 actions that ran.
 
+import { writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { DEFAULT_BIN, startServer } from "./lib/server.mjs";
+import { runInfo } from "./lib/run-info.mjs";
+import { DEFAULT_BIN, startServer, warmUp } from "./lib/server.mjs";
 
 const { values } = parseArgs({
   options: {
     before: { type: "string" },
     rounds: { type: "string", default: "3" },
     json: { type: "boolean", default: false },
+    out: { type: "string" },
   },
 });
 const ROUNDS = Number(values.rounds);
@@ -88,7 +92,9 @@ async function measure(name, bin, site) {
   const byVariant = {};
   const repeated = {};
   const rtally = { hit: 0, refused: 0, "not found": 0, wrong: 0, steps: 0 };
+  let browser;
   try {
+    browser = (await warmUp(server.client, `${site.url}/blank`)).browser;
     const call = async (tool, args = {}) => {
       const res = await server.client.callTool({ name: tool, arguments: args }, undefined, { timeout: 90_000 });
       return { text: textOf(res), error: Boolean(res.isError) };
@@ -151,9 +157,12 @@ async function measure(name, bin, site) {
   } finally {
     await server.stop();
   }
-  return { name, tally, byVariant, repeated, rtally };
+  return { name, browser, tally, byVariant, repeated, rtally };
 }
 
+const info = runInfo({
+  bins: { ...(values.before ? { before: resolve(values.before) } : {}), "this build": DEFAULT_BIN },
+});
 const site = await startSite();
 const results = [];
 try {
@@ -163,7 +172,17 @@ try {
   await site.close();
 }
 
-if (values.json) console.log(JSON.stringify({ kind: "turno-browser-cache", rounds: ROUNDS, results }, null, 2));
+const report = {
+  version: 1,
+  kind: "turno-browser-cache",
+  ...info,
+  finishedAt: new Date().toISOString(),
+  headless: true,
+  rounds: ROUNDS,
+  results,
+};
+if (values.out) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
+if (values.json) console.log(JSON.stringify(report, null, 2));
 else {
   const pct = (a, b) => (b ? `${Math.round((100 * a) / b)}%` : "-");
   const line = (label, t) => {
