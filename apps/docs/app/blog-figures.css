@@ -1054,20 +1054,23 @@
  * (margin-right: -100%): the note then floats up level with it, and whatever comes next clears
  * the paragraph. The note's own negative margin takes it out to the rail, so the text never wraps
  * around it, and a wide or full figure that follows clears it so they do not overlap.
+ *
+ * A float's margins do not fold into its neighbors', and the block that clears it loses its own
+ * top margin to the clearance. So the floated paragraph keeps the top margin of the flow, the
+ * note starts at the same height, and the paragraph carries the gap to what follows.
  */
 @media (min-width: 1240px) {
   .b-prose > .b-aside {
     float: right;
     clear: right;
     width: var(--b-rail, 12.5rem);
-    margin: 0.35rem calc(-1 * (var(--b-gap, 3.5rem) + var(--b-rail, 12.5rem))) 1rem 0;
+    margin: calc(var(--b-flow, 1.5rem) + 0.4rem) calc(-1 * (var(--b-gap, 3.5rem) + var(--b-rail, 12.5rem))) 1rem 0;
   }
-  /* Floated, its top margin no longer folds into the one above it, so it goes. */
   .b-prose > :not(.b-aside, [data-width="wide"], [data-width="full"]):has(+ .b-aside) {
     float: left;
     width: 100%;
-    margin-top: 0;
     margin-right: -100%;
+    margin-bottom: var(--b-flow, 1.5rem);
   }
   .b-prose > .b-aside + :not(.b-aside) {
     clear: left;

@@ -45,7 +45,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
  *   />
  *
  * `better` is "lower" or "higher": the best row (or the one marked `tone: "best"`) is blue, the
- * baseline (`tone: "base"`) is ink. With a baseline, or with exactly two rows, each other value
+ * baseline (`tone: "base"`) is ink. `better="none"` is for rows that are parts of one thing and
+ * not rivals (what each step of a task costs): no row is the best, unless one is marked. With a baseline, or with exactly two rows, each other value
  * shows how many times it is of the baseline. `scale="log"` is for values that span decades.
  * A row's `min` and `max` draw its spread. With `unit` "ms" or "s" and no value over 10 seconds,
  * the reader can replay the measurement in real time: each bar grows for exactly its value.
@@ -70,7 +71,7 @@ export function Bench({
 }: {
   title: string;
   unit: string;
-  better: "lower" | "higher";
+  better: "lower" | "higher" | "none";
   rows: BenchRow[];
   scale?: BenchScaleKind;
   method: string;
@@ -95,7 +96,7 @@ export function Bench({
   // The best row: marked by hand, or the lowest or highest value.
   const marked = rows.some((row) => row.tone === "best");
   const target = better === "lower" ? Math.min(...values) : Math.max(...values);
-  const isBest = rows.map((row) => (marked ? row.tone === "best" : row.value === target && row.tone !== "base"));
+  const isBest = rows.map((row) => (marked ? row.tone === "best" : better !== "none" && row.value === target && row.tone !== "base"));
   // The baseline: marked by hand or, with two rows, the one that is not the best.
   let base = rows.findIndex((row) => row.tone === "base");
   if (base === -1 && rows.length === 2 && isBest.filter(Boolean).length === 1) base = isBest.indexOf(false);
@@ -120,7 +121,8 @@ export function Bench({
           <p className="b-bench-title">{title}</p>
           <p className="b-bench-sub">
             {unitName}
-            {scale.kind === "log" ? " · log scale" : ""} · {better} is better
+            {scale.kind === "log" ? " · log scale" : ""}
+            {better === "none" ? "" : ` · ${better} is better`}
           </p>
         </div>
 
@@ -171,7 +173,8 @@ export function Bench({
         <div className="b-bench-data">
           <table className="b-bench-table">
             <caption>
-              {title}, in {unitName}, {better} is better
+              {title}, in {unitName}
+              {better === "none" ? "" : `, ${better} is better`}
             </caption>
             <thead>
               <tr>
@@ -269,7 +272,7 @@ function checkBench(props: {
   };
   if (typeof title !== "string" || !title.trim()) fail("title is required");
   if (typeof unit !== "string" || !unit.trim()) fail('unit is required, like "ms", "s" or "tokens"');
-  if (better !== "lower" && better !== "higher") fail(`better must be "lower" or "higher", got ${JSON.stringify(better)}`);
+  if (better !== "lower" && better !== "higher" && better !== "none") fail(`better must be "lower", "higher" or "none", got ${JSON.stringify(better)}`);
   if (scale !== "linear" && scale !== "log") fail(`scale must be "linear" or "log", got ${JSON.stringify(scale)}`);
   if (typeof method !== "string" || !method.trim()) fail("method is required: one sentence on how the numbers were taken");
   if (typeof measured !== "string" || !DAY.test(measured)) fail(`measured must be the day of the numbers, YYYY-MM-DD, got ${JSON.stringify(measured)}`);
