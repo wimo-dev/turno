@@ -223,10 +223,19 @@ function fieldState(el: Element): {
   return { text: false, focused, empty: true, hints, frame };
 }
 
-function isFocused(el: Element): boolean {
-  const active = document.activeElement;
-  return active === el || (active !== null && el.contains(active));
+type FieldState = ReturnType<typeof fieldState>;
+
+/** A text field with the focus, and its state. */
+interface FocusedField {
+  locator: Locator;
+  state: FieldState;
 }
+
+/** The page's focused text field, open shadow roots included (Playwright's CSS engine pierces them). */
+const FOCUSED_FIELD = 'input:focus, textarea:focus, [contenteditable=""]:focus, [contenteditable="true" i]:focus';
+
+/** How long reading a field after the click may wait: the element is there, or it was replaced. */
+const QUICK_FIELD_MS = 250;
 
 export class HumanInput {
   readonly persona: Persona;
@@ -418,19 +427,51 @@ export class HumanInput {
     }
   }
 
-  /** Clicks into a field unless it has the focus; false when it still does not have it. */
-  private async focus(page: Page, locator: Locator, level: "light" | "full", focused: boolean): Promise<boolean> {
-    if (focused) return true;
+  /**
+   * The text field that holds the focus after a click into `locator`: the element itself while it
+   * has the focus, else the focused field of the page. Some sites (Wikipedia's search, many
+   * typeaheads) swap the field the snapshot showed for a widget of their own on the first click,
+   * and move the focus there; the old element is gone, but the keys a person types go on to the
+   * new one. Read in the isolated world, like `fieldState`.
+   */
+  private async focusedField(page: Page, locator: Locator): Promise<FocusedField | undefined> {
+    const own = await locator.evaluate(fieldState, undefined, { timeout: QUICK_FIELD_MS }).catch(() => undefined);
+    if (own?.focused) return { locator, state: own };
+    try {
+      const other = page.locator(FOCUSED_FIELD).first();
+      const state = await other.evaluate(fieldState, undefined, { timeout: QUICK_FIELD_MS });
+      return state.text && state.focused ? { locator: other, state } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Clicks into a field unless it has the focus, and returns the field that holds the focus then
+   * (`focusedField`). A field the page put in place of the clicked one counts only when both are
+   * plain search boxes (`isSearchField`): text never goes to a field of another kind, such as a
+   * password field that took the focus. Undefined when no such field holds the focus.
+   */
+  private async clickInto(
+    page: Page,
+    locator: Locator,
+    level: "light" | "full",
+    before: FieldState,
+  ): Promise<FocusedField | undefined> {
+    if (before.focused) return { locator, state: before };
     const at = await this.aim(page, locator, level);
-    if (!at) return false;
+    if (!at) return undefined;
     const timing = clickTiming(level, this.rng);
     await this.sleep(timing.beforePress);
     try {
       await locator.click({ position: HumanInput.position(at), delay: timing.press, timeout: PREPARE_TIMEOUT_MS });
-      return await locator.evaluate(isFocused, undefined, { timeout: PREPARE_TIMEOUT_MS });
     } catch {
-      return false;
+      // The press may have landed before the page replaced the element: look at the focus anyway.
     }
+    const now = await this.focusedField(page, locator);
+    if (!now) return undefined;
+    if (now.locator !== locator && !(isSearchField(before.hints) && isSearchField(now.state.hints))) return undefined;
+    return now;
   }
 
   /**
@@ -496,25 +537,27 @@ export class HumanInput {
         const state = await original
           .evaluate(fieldState, undefined, { timeout: PREPARE_TIMEOUT_MS })
           .catch(() => undefined);
-        if (!state?.text || !(await this.focus(page, original, l, state.focused)))
-          return await original.fill(value, options);
-        // The typing budget: in a plain search box, clicked into, longer text is inserted at once.
-        const quick = this.budgeted(page, state);
-        if (quick && [...value].length > QUICK_TYPED) return await original.fill(value, options);
-        if (!state.empty) {
+        if (!state?.text) return await original.fill(value, options);
+        const field = await this.clickInto(page, original, l, state);
+        if (!field) return await original.fill(value, options);
+        // The typing budget, decided on the field that has the focus now.
+        const quick = this.budgeted(page, field.state);
+        if (!field.state.empty) {
           // Typing over a selection replaces it, as fill does.
           await page.keyboard.press("ControlOrMeta+a", { delay: keyHold(l, this.rng) });
           if (value === "") return await page.keyboard.press("Backspace", { delay: keyHold(l, this.rng) });
         }
+        // In a plain search box, longer text is inserted at once, at the focus like a key would be.
+        if (quick && [...value].length > QUICK_TYPED) return await page.keyboard.insertText(value);
         await this.typeText(page, value, l, quick ? QUICK_PACE : 1);
       },
       pressSequentially: async (text: string, options?: Options) => {
         const l = level();
         if (l === "off" || [...text].length > MAX_TYPED) return await original.pressSequentially(text, options);
-        const focused = await original
-          .evaluate(isFocused, undefined, { timeout: PREPARE_TIMEOUT_MS })
+        const state = await original
+          .evaluate(fieldState, undefined, { timeout: PREPARE_TIMEOUT_MS })
           .catch(() => undefined);
-        if (focused === undefined || !(await this.focus(page, original, l, focused)))
+        if (!state || !(await this.clickInto(page, original, l, state)))
           return await original.pressSequentially(text, options);
         await this.typeText(page, text, l);
       },

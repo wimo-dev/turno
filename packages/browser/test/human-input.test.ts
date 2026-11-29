@@ -38,6 +38,16 @@ class FakePage {
     insertText: async (text: string) => void this.log.push(["insertText", text]),
     type: async (text: string) => void this.log.push(["type", text]),
   };
+  /** The field that holds the focus when the clicked one is gone (`page.locator(":focus")`). */
+  focused?: FakeLocator;
+  locator(_selector: string) {
+    return {
+      first: () => {
+        if (!this.focused) throw new Error("no focused field");
+        return this.focused;
+      },
+    };
+  }
   url() {
     return this.href;
   }
@@ -62,6 +72,9 @@ class FakeLocator {
   box: { x: number; y: number; width: number; height: number } | null = { x: 400, y: 300, width: 120, height: 40 };
   field: FieldState = { text: true, focused: false, empty: true };
   failBox = false;
+  /** The page swaps this field for `replacement` when it is clicked, and moves the focus there. */
+  replacement?: FakeLocator;
+  private gone = false;
   constructor(private readonly page: FakePage) {}
   async boundingBox() {
     if (this.failBox) throw new Error("Timeout 1000ms exceeded");
@@ -69,13 +82,18 @@ class FakeLocator {
   }
   async scrollIntoViewIfNeeded() {}
   async evaluate(fn: (el: unknown) => unknown) {
+    if (this.gone) throw new Error("Timeout 250ms exceeded");
     if (fn.name === "fieldState") return this.field;
-    if (fn.name === "isFocused") return true;
     throw new Error(`unexpected evaluate ${fn.name}`);
   }
   async click(o?: unknown) {
     this.calls.push(["click", o]);
     this.page.log.push(["locator.click"]);
+    if (this.replacement) {
+      this.gone = true;
+      this.replacement.field = { ...this.replacement.field, focused: true };
+      this.page.focused = this.replacement;
+    } else this.field = { ...this.field, focused: true };
   }
   async dblclick(o?: unknown) {
     this.calls.push(["dblclick", o]);
@@ -432,8 +450,8 @@ describe("the typing budget of auto", () => {
   it("in a plain search box on a public site, clicks in and inserts longer text at once, and types short text quicker", async () => {
     const long = search("auto");
     await long.wrapped.fill("browser automation");
-    expect(long.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
-    expect(long.locator.calls[1]).toEqual(["fill", "browser automation", undefined]);
+    expect(long.locator.calls.map((c) => c[0])).toEqual(["click"]);
+    expect(long.page.log.at(-1)).toEqual(["insertText", "browser automation"]);
     expect(long.page.moves().length).toBeGreaterThan(5);
     expect(keys(long.page)).toEqual([]);
 
@@ -445,6 +463,31 @@ describe("the typing budget of auto", () => {
     expect(keys(quick.page)).toEqual(["t", "u", "r", "i", "n", "g"]);
     expect(keys(light.page)).toEqual(keys(quick.page));
     expect(quick.elapsed()).toBeLessThan(light.elapsed());
+  });
+
+  it("types into the search box a page swaps in on the click, and never into a field of another kind", async () => {
+    for (const [text, inserted] of [
+      ["browser automation", true],
+      ["turing", false],
+    ] as const) {
+      const s = search("auto");
+      const next = new FakeLocator(s.page);
+      next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+      s.locator.replacement = next;
+      await s.wrapped.fill(text);
+      expect(s.locator.calls.map((c) => c[0])).toEqual(["click"]);
+      if (inserted) expect(s.page.log.at(-1)).toEqual(["insertText", text]);
+      else expect(keys(s.page)).toEqual([...text]);
+    }
+    // The focus went to a field that is not a search box: nothing is typed there, and the call
+    // fails on the element it was given, as Playwright's own would.
+    const s = search("auto");
+    const other = new FakeLocator(s.page);
+    other.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, type: "password", landmark: false } };
+    s.locator.replacement = other;
+    await s.wrapped.fill("browser automation");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
   });
 
   it("types as before with an explicit level, on a watched site or one that showed a challenge, and in any other field", async () => {

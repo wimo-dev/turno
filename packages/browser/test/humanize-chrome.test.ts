@@ -112,6 +112,36 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
 
 const gaps = (xs: number[]) => xs.slice(1).map((x, i) => x - xs[i]!);
 
+/**
+ * A search box that the page swaps for a new one when it takes the focus, as Wikipedia's search
+ * and many typeaheads do: the element the snapshot showed is gone after the click.
+ */
+const SWAP_PAGE = `<title>swap</title><form role="search" action="/results"><input id="q" type="search" name="search" aria-label="Search"></form>
+<script>
+  const log = { keys: 0, inputTypes: [], value: "", swapped: false };
+  const save = () => { log.value = document.querySelector("input").value; document.documentElement.dataset.log = JSON.stringify(log); };
+  addEventListener("keydown", () => { log.keys++; save(); }, true);
+  addEventListener("input", (e) => { log.inputTypes.push(e.inputType); save(); }, true);
+  document.getElementById("q").addEventListener("focus", () => {
+    const next = document.createElement("input");
+    Object.assign(next, { id: "q2", type: "search", name: "search" });
+    next.setAttribute("aria-label", "Search");
+    document.getElementById("q").replaceWith(next);
+    log.swapped = true;
+    setTimeout(() => { next.focus(); save(); }, 0);
+  });
+  save();
+</script>`;
+
+async function swapLog(
+  client: Client,
+): Promise<{ keys: number; inputTypes: string[]; value: string; swapped: boolean }> {
+  const text = await call(client, "browser_evaluate", { function: "() => document.documentElement.dataset.log" });
+  const m = /### Result\n("(?:[^"\\]|\\.)*")/.exec(text);
+  if (!m) throw new Error(`no result in ${text}`);
+  return JSON.parse(JSON.parse(m[1]!) as string);
+}
+
 describe.skipIf(reason !== undefined)(
   reason ? `human-like input on real Chrome (skipped: ${reason})` : "human-like input on real Chrome",
   () => {
@@ -172,6 +202,30 @@ describe.skipIf(reason !== undefined)(
       expect(log.moves).toBeGreaterThan(10);
       expect(log.movesBeforeDown.at(-1)).toBeGreaterThan(10);
       expect(before).toBeGreaterThan(0);
+    }, 90_000);
+
+    it("under auto, types into the search box a page swaps in on the click: inserted at once when long, key by key when short", async () => {
+      // A public host name (auto picks light there) served by a route, so no network is needed.
+      const client = await start("plain");
+      await call(client, "browser_route", {
+        pattern: "https://search.example/**",
+        body: SWAP_PAGE,
+        contentType: "text/html",
+      });
+      await call(client, "browser_navigate", { url: "https://search.example/" });
+      await call(client, "browser_type", { target: "#q", element: "Search", text: "browser automation" });
+      let log = await swapLog(client);
+      expect(log.swapped).toBe(true);
+      expect(log.value).toBe("browser automation");
+      expect(log.keys).toBe(0);
+      expect(log.inputTypes).toEqual(["insertText"]);
+
+      await call(client, "browser_navigate", { url: "https://search.example/" });
+      await call(client, "browser_type", { target: "#q", element: "Search", text: "turing" });
+      log = await swapLog(client);
+      expect(log.swapped).toBe(true);
+      expect(log.value).toBe("turing");
+      expect(log.keys).toBe(6);
     }, 90_000);
 
     it("turns on with the server's --humanize flag, which wins over identity.json", async () => {
