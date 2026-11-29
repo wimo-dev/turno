@@ -178,9 +178,11 @@ What it guards against:
 - **Being recorded.** `browser_login` refuses to run while the server saves traces, sessions
   or video (Playwright's own `--save-*` options), or has the devtools capability. An identity's
   own recordings stop around it (see below).
-- **Being submitted without a visible step.** By default the tool only fills; the model clicks
-  the sign-in button as a separate tool call. `turno browser vault submit <identity> auto`
-  lets the tool submit too.
+- **Being submitted without a visible step, when you want one.** By default the tool fills
+  and then submits the form (Enter in the last filled field), and its result says it did.
+  `turno browser vault submit <identity> confirm` makes it only fill, so the model clicks the
+  sign-in button as a separate tool call; an identity policy with `"autoSubmit": false` does
+  the same, wins over the vault's setting and refuses `vault submit <identity> auto`.
 
 What it does not guard against:
 

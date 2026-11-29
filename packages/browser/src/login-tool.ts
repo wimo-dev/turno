@@ -23,8 +23,9 @@ import { names as commandNames } from "./names.js";
  * - Before anything is filled, the values join the host's redactor, so no result or error of
  *   this server shows them from then on, and the page is held by the vault guard, which refuses
  *   the script tools on it until it navigates.
- * - It does not submit unless the identity chose `turno browser vault submit <id> auto`: the
- *   model clicks the sign-in button itself, as a separate, visible step.
+ * - It then submits the form (Enter in the last filled field), unless the identity chose
+ *   `turno browser vault submit <id> confirm` or its policy says `autoSubmit: false`: then the
+ *   model clicks the sign-in button itself, as a separate, visible step. The result says which.
  */
 
 /** What the host gives `browser_login`. */
@@ -106,7 +107,7 @@ function schema(): ToolSchema {
       "Fill the sign-in form of the current page with the username, password and current one-time code stored for a site in this browser identity's vault.",
       "You name the site; the values are never shown to you, and they are hidden from every later result of this server.",
       "The current page must be on the site's own sign-in page (the origins it was stored with).",
-      "Fields found on the page are filled (a two-step sign-in needs one call per step). It does not submit the form unless the identity allows it: click the sign-in button yourself afterwards.",
+      "Fields found on the page are filled (a two-step sign-in needs one call per step), then submitted unless the identity turned that off: click the sign-in button yourself only if the result says nothing was submitted.",
       `The person adds credentials with \`${commandNames().browser} vault add <identity> <site>\`.`,
     ].join(" "),
     inputSchema: z.object({
