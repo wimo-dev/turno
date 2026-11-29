@@ -160,6 +160,14 @@ async function site(): Promise<{
     // A page that says when Chrome's back/forward cache restored it.
     "/cached": `<title>cached</title><h1>Cached</h1><a href="/mixed">Away</a>
       <script>addEventListener("pageshow", (e) => { if (e.persisted) document.title = "restored"; });</script>`,
+    // Pages that open a dialog: as they load, and a moment after (while the call still waits).
+    // Never cached, so going back loads them again.
+    "/alert-load": `<title>alerting</title><h1>Alerting</h1><script>alert("on load")</script>`,
+    "/alert-late": `<title>late alert</title><h1>Late alert</h1>
+      <script>addEventListener("load", () => {
+        const busy = setInterval(() => { document.body.dataset.tick = String(Date.now()); }, 10);
+        setTimeout(() => { clearInterval(busy); alert("after load"); }, 150);
+      });</script>`,
     "/still": `<title>quiet</title><button id="noop">Noop</button>
       <button id="load" onclick="fetch('/api/slow').then((r) => r.text()).then((t) => { document.title = t; })">Load</button>
       <a id="file" href="/api/file">Export</a>
@@ -226,6 +234,7 @@ async function site(): Promise<{
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
+    if (req.url?.startsWith("/alert-")) res.setHeader("cache-control", "no-store");
     res.end(pages[new URL(req.url ?? "/", "http://x").pathname] ?? "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -467,6 +476,27 @@ describe.skipIf(reason !== undefined)(
       expect(performance.now() - t0).toBeLessThan(3_000);
       expect(back).toContain("- Page Title: restored");
       expect(back).toMatch(/```yaml\n[\s\S]*heading "Cached"/);
+    }, 90_000);
+
+    it("answers a navigation at once when the page opens a dialog as it loads or while the call waits", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("dialogs");
+      // The page runs no script while a dialog is open: a wait that reads it would never end, and
+      // the agent could not answer the dialog while its call is still running.
+      const prompt = async (name: string, args: Record<string, unknown> = {}) => {
+        const t0 = performance.now();
+        const text = await call(client, name, args);
+        expect(performance.now() - t0, `${name} ${JSON.stringify(args)}`).toBeLessThan(5_000);
+        expect(text).toMatch(/### Modal state\n[^\n]*alert/);
+        await call(client, "browser_handle_dialog", { accept: true });
+      };
+      await prompt("browser_navigate", { url: `${web.url}/alert-load` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      await prompt("browser_navigate_back");
+      await prompt("browser_navigate", { url: `${web.url}/alert-late` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      await prompt("browser_navigate_back");
     }, 90_000);
 
     it("waits after an action only until the page is done with it, and for the request it started", async () => {

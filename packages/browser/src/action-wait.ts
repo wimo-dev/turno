@@ -107,32 +107,46 @@ async function settleNavigation<T>(
     throw error;
   }
   const tab = context.currentTab();
-  if (!tab || tab.page.isClosed() || signal?.aborted) {
+  if (!tab) {
     watch?.dispose();
     return result;
   }
-  // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's goto);
-  // going back or forward waits here, unless no document was fetched: a page restored from
-  // Chrome's back/forward cache fires no DOMContentLoaded, and its document is complete already.
-  const loading = tab === before && watch!.fetchedDocument && !(adaptive && (await parsed(tab.page)));
+  // While a dialog is open the page runs no script: nothing below could end, and the agent
+  // answers the dialog only once this call returns (upstream's result names it).
+  const stopped = () => tab.modalStates().length > 0 || !!signal?.aborted;
+  if (tab.page.isClosed() || stopped()) {
+    watch?.dispose();
+    return result;
+  }
   // The first page of a session, or a new tab: its requests so far are not known.
   if (tab !== before) {
     watch?.dispose();
     watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
   }
+  const watched = watch!;
   const aborted = abortion(signal);
+  // Each wait ends when a dialog opens or the call is aborted, as upstream's own waits do.
+  const bounded = (wait: () => Promise<unknown>) => Promise.race([tab._raceAgainstModalStates(wait), aborted.promise]);
   try {
-    if (loading)
-      await Promise.race([
-        tab._raceAgainstModalStates(() =>
-          tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
-        ),
-        aborted.promise,
-      ]);
-    if (adaptive && !signal?.aborted) await watch!.done(() => tab.modalStates().length > 0 || !!signal?.aborted);
+    // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's
+    // goto); going back or forward waits here, unless no document was fetched or it is parsed
+    // already: a page restored from Chrome's back/forward cache fires no DOMContentLoaded.
+    let loading = tab === before && watched.fetchedDocument;
+    if (loading && adaptive) {
+      let ready = false;
+      await bounded(async () => {
+        ready = await parsed(tab.page);
+      });
+      loading = !ready;
+    }
+    if (loading && !stopped())
+      await bounded(() =>
+        tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
+      );
+    if (adaptive && !stopped()) await bounded(() => watched.done(stopped));
   } finally {
     aborted.dispose();
-    watch!.dispose();
+    watched.dispose();
   }
   return result;
 }
