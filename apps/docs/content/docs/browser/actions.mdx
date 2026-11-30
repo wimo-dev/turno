@@ -314,6 +314,16 @@ hold, and otherwise the field is typed as `light` or `full` types it:
   password field and no sign-out link, form or button (a page that shows one is signed in). A
   field in a frame is judged by its frame's URL as well as the page's.
 
+Some pages swap the field for one of their own when it is clicked (Wikipedia's search box does,
+and so do many typeaheads), so the element the snapshot showed is gone after the click. The text
+then goes to the field that holds the focus, as a person's keys would, but only when the old and
+the new field are both plain search boxes; text is never typed into a field of another kind.
+Keys go to whatever holds the focus only after the click went through and turno-browser read
+the field (or the search box swapped in for it) as focused; when the click fails on a field the
+page took away, the call fails on that field as Playwright's own would. When the click fails, or the page is too busy to read the field in time,
+each key is sent through the field itself, which focuses it first, so a password never lands in
+the username field that still had the focus.
+
 turno-browser reads the field in its own isolated view of the page and decides in its own
 process; nothing runs in the page's own JavaScript world. Measured with Chrome 158 headless on
 macOS, the median of 5 runs per `browser_type`, each on a freshly loaded page:

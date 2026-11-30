@@ -38,6 +38,39 @@ class FakePage {
     insertText: async (text: string) => void this.log.push(["insertText", text]),
     type: async (text: string) => void this.log.push(["type", text]),
   };
+  /** The field that holds the focus in the main frame (`frame.locator(":focus")`). */
+  focused?: FakeLocator;
+  /** Other frames, by URL, with the field that holds the focus in each. */
+  subframes: { href: string; focused?: FakeLocator }[] = [];
+  private static frame(href: () => string, focused: () => FakeLocator | undefined) {
+    return {
+      url: href,
+      locator: (_selector: string) => ({
+        first: () => {
+          const f = focused();
+          if (!f) throw new Error("no focused field");
+          return f;
+        },
+      }),
+    };
+  }
+  mainFrame() {
+    return FakePage.frame(
+      () => this.href,
+      () => this.focused,
+    );
+  }
+  frames() {
+    return [
+      this.mainFrame(),
+      ...this.subframes.map((f) =>
+        FakePage.frame(
+          () => f.href,
+          () => f.focused,
+        ),
+      ),
+    ];
+  }
   url() {
     return this.href;
   }
@@ -62,20 +95,49 @@ class FakeLocator {
   box: { x: number; y: number; width: number; height: number } | null = { x: 400, y: 300, width: 120, height: 40 };
   field: FieldState = { text: true, focused: false, empty: true };
   failBox = false;
+  /** The page swaps this field for `replacement` when it is clicked, and moves the focus there. */
+  replacement?: FakeLocator;
+  /** The frame the replacement takes the focus in; the main frame without it. */
+  replaceIn?: { focused?: FakeLocator };
+  /** A focus handler that keeps the page busy: the element stays, but reading it times out after the click. */
+  slowAfterClick = false;
+  /** The page is busy before the click lands: the click times out without a press, and so does reading the field. */
+  clickTimesOut = false;
+  /** The press lands and the page swaps the field, but the click call still throws (the element went away under it). */
+  clickThrowsAfterSwap = false;
+  private gone = false;
+  private busy = false;
   constructor(private readonly page: FakePage) {}
   async boundingBox() {
     if (this.failBox) throw new Error("Timeout 1000ms exceeded");
     return this.box;
   }
   async scrollIntoViewIfNeeded() {}
+  async count() {
+    return this.gone ? 0 : 1;
+  }
   async evaluate(fn: (el: unknown) => unknown) {
+    if (this.gone || this.busy) throw new Error("Timeout 3000ms exceeded");
     if (fn.name === "fieldState") return this.field;
-    if (fn.name === "isFocused") return true;
     throw new Error(`unexpected evaluate ${fn.name}`);
   }
   async click(o?: unknown) {
     this.calls.push(["click", o]);
     this.page.log.push(["locator.click"]);
+    if (this.clickTimesOut) {
+      this.busy = true;
+      throw new Error("Timeout 3000ms exceeded");
+    }
+    if (this.replacement) {
+      this.gone = true;
+      this.replacement.field = { ...this.replacement.field, focused: true };
+      if (this.replaceIn) this.replaceIn.focused = this.replacement;
+      else this.page.focused = this.replacement;
+      if (this.clickThrowsAfterSwap) throw new Error("Element is not attached to the DOM");
+    } else {
+      this.field = { ...this.field, focused: true };
+      this.busy = this.slowAfterClick;
+    }
   }
   async dblclick(o?: unknown) {
     this.calls.push(["dblclick", o]);
@@ -432,8 +494,8 @@ describe("the typing budget of auto", () => {
   it("in a plain search box on a public site, clicks in and inserts longer text at once, and types short text quicker", async () => {
     const long = search("auto");
     await long.wrapped.fill("browser automation");
-    expect(long.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
-    expect(long.locator.calls[1]).toEqual(["fill", "browser automation", undefined]);
+    expect(long.locator.calls.map((c) => c[0])).toEqual(["click"]);
+    expect(long.page.log.at(-1)).toEqual(["insertText", "browser automation"]);
     expect(long.page.moves().length).toBeGreaterThan(5);
     expect(keys(long.page)).toEqual([]);
 
@@ -445,6 +507,99 @@ describe("the typing budget of auto", () => {
     expect(keys(quick.page)).toEqual(["t", "u", "r", "i", "n", "g"]);
     expect(keys(light.page)).toEqual(keys(quick.page));
     expect(quick.elapsed()).toBeLessThan(light.elapsed());
+  });
+
+  it("types into the search box a page swaps in on the click, and never into a field of another kind", async () => {
+    for (const [text, inserted] of [
+      ["browser automation", true],
+      ["turing", false],
+    ] as const) {
+      const s = search("auto");
+      const next = new FakeLocator(s.page);
+      next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+      s.locator.replacement = next;
+      await s.wrapped.fill(text);
+      expect(s.locator.calls.map((c) => c[0])).toEqual(["click"]);
+      if (inserted) expect(s.page.log.at(-1)).toEqual(["insertText", text]);
+      else expect(keys(s.page)).toEqual([...text]);
+    }
+    // The focus went to a field that is not a search box: nothing is typed there, and the call
+    // fails on the element it was given, as Playwright's own would.
+    const s = search("auto");
+    const other = new FakeLocator(s.page);
+    other.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, type: "password", landmark: false } };
+    s.locator.replacement = other;
+    await s.wrapped.fill("browser automation");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+  });
+
+  it("types through the clicked field, never at the focus, when a busy focus handler makes reading it time out", async () => {
+    // A sign-in field under full: the click went through, but the page is busy after it and the
+    // field cannot be read. The focus is not trusted: each key goes through the element.
+    const s = setup("full");
+    const password: FieldHints = { ...SEARCH, type: "password", name: "password", landmark: false, formPersonal: true };
+    s.locator.field = { text: true, focused: false, empty: true, hints: password };
+    s.locator.slowAfterClick = true;
+    await s.wrapped.fill("hunter22");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", ...Array(8).fill("press")]);
+    expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+  });
+
+  it("sends nothing to the username field when the password click and read time out", async () => {
+    // browser_login under full, the page busy after the username fill: the password click times
+    // out before any press and the field cannot be read, while the focus is still on the username
+    // field, which has text. Nothing may reach it; the password goes through its own element.
+    const s = setup("full");
+    const password: FieldHints = { ...SEARCH, type: "password", name: "password", landmark: false, formPersonal: true };
+    s.locator.field = { text: true, focused: false, empty: true, hints: password };
+    s.locator.clickTimesOut = true;
+    const username = new FakeLocator(s.page);
+    username.field = {
+      text: true,
+      focused: true,
+      empty: false,
+      hints: { ...password, type: "text", name: "username" },
+    };
+    s.page.focused = username;
+    await s.wrapped.fill("hunter22");
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+    expect(username.calls).toEqual([]);
+    expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
+  });
+
+  it("trusts a swapped-in search box only when the click went through", async () => {
+    // The page swapped in a focused search box, but the click itself threw: the focus is not
+    // trusted, and the call runs Playwright's own fill on the element it was given.
+    const s = search("auto");
+    const next = new FakeLocator(s.page);
+    next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+    s.locator.replacement = next;
+    s.locator.clickThrowsAfterSwap = true;
+    await s.wrapped.fill("browser automation");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(next.calls).toEqual([]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
+  });
+
+  it("looks for the swapped-in field in the clicked field's own frame", async () => {
+    // The search box was in a frame that moved the focus to a password field; the main frame's
+    // search box must not get the text.
+    const s = search("auto");
+    s.locator.field = { ...s.locator.field, frame: "https://widgets.example.net/search" };
+    const inFrame = new FakeLocator(s.page);
+    inFrame.field = { text: true, focused: true, empty: true, hints: { ...SEARCH, type: "password" } };
+    const main = new FakeLocator(s.page);
+    main.field = { text: true, focused: true, empty: true, hints: SEARCH };
+    s.page.focused = main;
+    const frame: { href: string; focused?: FakeLocator } = { href: "https://widgets.example.net/search" };
+    s.page.subframes = [frame];
+    s.locator.replacement = inFrame;
+    s.locator.replaceIn = frame;
+    await s.wrapped.fill("browser automation");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click", "fill"]);
+    expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
   });
 
   it("types as before with an explicit level, on a watched site or one that showed a challenge, and in any other field", async () => {
