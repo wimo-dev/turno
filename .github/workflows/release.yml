@@ -42,7 +42,7 @@ jobs:
       # request (api.github.com), pnpm and the lockfile refresh (registry.npmjs.org), from the
       # Harden-Runner audit of release runs. The rest are where pnpm/action-setup and
       # setup-node download a tool that is not in the runner's cache.
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -83,7 +83,7 @@ jobs:
       # Block mode: checkout (github.com), pnpm, the install and release-plan's
       # `npm view` (registry.npmjs.org), and tool downloads as in the version job. Tests use only
       # 127.0.0.1; a real Chrome's own calls to Google are blocked, which the tests do not need.
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -133,7 +133,7 @@ jobs:
       # Block mode: only the hosts this job uses (from the Harden-Runner log of the 0.1.1
       # release). Harden-Runner itself allows the Actions service hosts
       # (*.actions.githubusercontent.com, the artifact blob storage).
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -181,7 +181,7 @@ jobs:
     outputs:
       browser-version: ${{ steps.tag.outputs.browser-version }}
     steps:
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
