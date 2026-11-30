@@ -115,7 +115,7 @@ export interface Presented {
 
 /**
  * The mismatches between the exit address and what the identity presents: a time zone whose
- * offset differs now (zones of the same offset, `America/Monterrey` and `America/Mexico_City`,
+ * offset differs now (zones of the same offset, `Europe/Berlin` and `Europe/Paris`,
  * agree), and a locale whose region is another country. Empty when they agree.
  */
 export function geoProblems(

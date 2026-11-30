@@ -30,35 +30,12 @@ function commitOf(dir) {
   return { sha, ...(changedIn && changedIn !== sha ? { lastChangedIn: changedIn } : {}), dirty: Boolean(dirty) };
 }
 
-/** A time as the wall clock of a named time zone shows it, with its offset. */
-function zonedTime(date, timeZone) {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-      timeZoneName: "longOffset",
-    })
-      .formatToParts(date)
-      .map((p) => [p.type, p.value]),
-  );
-  const offset = parts.timeZoneName === "GMT" ? "+00:00" : parts.timeZoneName.replace("GMT", "");
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}${offset}`;
-}
-
 /**
  * The header of a result file, taken when the run starts. `bins` names the builds measured
  * (`{ before: path, after: path }`); each gets its versions and the commit of its checkout.
- * `TURNO_BENCH_TZ` sets the time zone of the local time shown next to UTC (the system's by default).
  */
 export function runInfo({ bins = {} } = {}) {
   const started = new Date();
-  const timeZone = process.env.TURNO_BENCH_TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const os =
     process.platform === "darwin"
       ? `macOS ${run("sw_vers", ["-productVersion"]) ?? "?"}`
@@ -72,8 +49,6 @@ export function runInfo({ bins = {} } = {}) {
   return {
     command: ["node", relative(ROOT, process.argv[1] ?? ""), ...process.argv.slice(2)].join(" "),
     startedAt: started.toISOString(),
-    startedAtLocal: zonedTime(started, timeZone),
-    timeZone,
     machine: {
       platform: process.platform,
       arch: process.arch,

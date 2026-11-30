@@ -359,7 +359,7 @@ const firstBrowser = results.find((r) => r.browser)?.browser;
 const report = {
   version: 1,
   kind: "turno-browser-eval",
-  // The command, commits, OS, load and local time of the run.
+  // The command, commits, OS, load and start time (UTC) of the run.
   run,
   startedAt: startedAt.toISOString(),
   finishedAt: new Date().toISOString(),

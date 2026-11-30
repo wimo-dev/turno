@@ -178,7 +178,7 @@ describe("the resolver", () => {
     effectiveSettings("fresh", { env: sb.env });
     expect(() => statSync(identitySettingsPath("fresh", sb.env))).toThrow();
 
-    writeIdentitySettings("work", { timezone: "America/Monterrey" }, sb.env);
+    writeIdentitySettings("work", { timezone: "Europe/Madrid" }, sb.env);
     writeDetectedHealth("work", sb.env, { url: "https://example.com/account", selector: "a[href*=logout]" });
     const before = readFileSync(path, "utf8");
     const mtime = statSync(path).mtimeMs;

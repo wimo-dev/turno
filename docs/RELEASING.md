@@ -85,7 +85,8 @@ The page shows the date, the package with its GitHub release and changelog, the 
 
 `pnpm version-packages` drafts the page of each product whose version it moves
 (`scripts/release-pages.mjs`), so the "version packages" pull request carries it. The draft has
-the frontmatter, with `date` set to the day the draft was made in Monterrey and `with` listing
+the frontmatter, with `date` set to the day the draft was made (UTC, or the time zone in
+`TURNO_RELEASE_TZ`, never later than the UTC day) and `with` listing
 every other package the release moves; a first paragraph; `## Upgrade` when the turno-cli page
 goes with a turno-browser version or an entry says "Behavior change" or names a migration; and
 the CHANGELOG entries as `## Changes` (minor and major) and `## Fixes` (patch), without "Updated
