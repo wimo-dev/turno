@@ -1391,15 +1391,18 @@
     min-width: 100%;
     font-size: 14px;
   }
-  .b-table td {
+  /* Headers too: a long header would make its column wider than the room beside the sticky one. */
+  .b-table :is(th, td) {
     max-width: 16em;
   }
+  /* The sticky column takes at most 37vw (never under 9em), so one whole column of the rest fits beside it at 360px. */
   .b-table :is(th, td):first-child {
     position: sticky;
     left: calc(-1 * var(--b-gutter));
     z-index: 1;
     padding-left: var(--b-gutter);
     margin-left: calc(-1 * var(--b-gutter));
+    max-width: max(9em, min(16em, 37vw));
     background: var(--b-paper);
   }
   .b-table[data-more-start] :is(th, td):first-child {
