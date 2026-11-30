@@ -1,7 +1,7 @@
 {
   "version": 1,
   "kind": "turno-browser-wait-ceiling",
-  "note": "\"before\" is a clean checkout of 612479e (Playwright's fixed settle wait), the parent of e2e3b8c; \"this build\" is 260d750 (turno-browser 0.13.0) as committed: \"dirty\": true means this branch's uncommitted edits (bench files, docs, a comment-only edit to packages/browser/src/action-wait.ts made after the build). Each value is one whole browser_click call. Times are UTC.",
+  "note": "\"before\" is a clean checkout of 612479e (Playwright's fixed settle wait), the parent of e2e3b8c. \"this build\" ran at 9816e94 (turno-browser 0.13.0) with no uncommitted changes to tracked files (\"dirty\": false); bench/browser/wait-ceiling.mjs was still untracked, which that check does not count. Its dist was built at 260d750, whose package code differs from 9816e94 only by comments in packages/browser/src/action-wait.ts. Each value is one whole browser_click call. Times are UTC.",
   "command": "node bench/browser/wait-ceiling.mjs --before ../turno-612479e/packages/browser/dist/bin/mcp.js --runs 3 --out bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json",
   "startedAt": "2026-11-30T08:39:25.384Z",
   "machine": {
