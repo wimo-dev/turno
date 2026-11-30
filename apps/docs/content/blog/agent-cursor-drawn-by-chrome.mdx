@@ -53,19 +53,19 @@ That kept the cursor away from the model. It did not keep it out of the page. Th
         }
 ```
 
-Both are painted by the browser above the page, like the boxes of Chrome's DevTools. The cursor inserts nothing, so it leaves the page's DOM and layout as they would be without it. That is true of the cursor only: on a sign-in page, while the agent acts on it, turno-browser wraps `navigator.credentials`. The box is taken down while the model's screenshot is taken and drawn again after it. When Chrome refuses the protocol calls, the session is `false` and the cursor in the page is drawn instead.
+Both are painted by the browser above the page, like the boxes of Chrome's DevTools. The cursor inserts nothing, so it leaves the page's DOM and layout as they would be without it. That is true of the cursor only; other features still act in the page, such as the passkey watch, which wraps `navigator.credentials` on a sign-in page while the agent acts on it. The box is taken down while the model's screenshot is taken and drawn again after it. When Chrome refuses the protocol calls, the session is `false` and the cursor in the page is drawn instead.
 
 In 0.11.0 the box was always turno's blue. [turno-browser 0.12.0](/releases/browser/0-12-0) gave it the color of the action: blue for a click, violet while the agent types, red for a moment when the call fails, and amber while the browser waits for the person.
 
 | `cursor` | What is drawn | What the cursor adds to the page |
 | --- | --- | --- |
-| `auto` (default) | Chrome's highlight and click ripple, when the browser can be seen | nothing |
+| `auto` (default) | Chrome's highlight and click ripple, when the browser can be seen | nothing (the `on` element when Chrome refuses the protocol calls) |
 | `on` | the named arrow, the ring, the ripple, the typing bubble, the frame and the badge | one element, `turno-agent-cursor`, with a closed shadow root |
 | `off` | nothing | nothing |
 
 ## A rectangle, not a node
 
-Chrome's overlay can highlight a DOM node (`Overlay.highlightNode`) or a rectangle given by its coordinates (`Overlay.highlightRect`). turno-browser draws a rectangle. The comment at the top of the file, from commit c2a8cbc (2026-11-25), records why, with no method for its measurement:
+Chrome's overlay can highlight a DOM node (`Overlay.highlightNode`) or a rectangle given by its coordinates (`Overlay.highlightRect`). turno-browser draws a rectangle. The comment at the top of the file, from commit c2a8cbc (2026-11-25), records why; it does not say how this was measured:
 
 ```ts title="packages/browser/src/agent-cursor-cdp.ts"
  * Measured on Chrome 158: `Overlay.highlightNode` is not painted into screencast frames, so the
@@ -78,9 +78,9 @@ The second was fixed in 0.12.1. 0.11.0 and 0.12.0 sent the CSS box as it was, so
 
 ## What the default does not show
 
-The default draws less than the cursor in the page. There is no arrow with the agent's name, no badge and no typing bubble, and, as the code's comment notes, Chrome draws one highlight at a time, so each replaces the last. With [several agents in one browser](/docs/browser/sharing), a box in the default mode does not say whose it is. Those parts are still there with `cursor: "on"`, at the price of the element in the page.
+The default draws less than the cursor in the page. There is no arrow with the agent's name, no frame around the page while calls run, no badge and no typing bubble, and, as a comment added in 0.12.0 (a41a13e) notes, Chrome draws one highlight at a time, so each replaces the last. With [several agents in one browser](/docs/browser/sharing), a box in the default mode does not say whose it is. Those parts are still there with `cursor: "on"`, at the price of the element in the page.
 
-The comment from c2a8cbc also records, as measured on Chrome 158, that the ripple lasts under 150 ms and is painted into screencast frames and screenshots alike; turno-browser does not hide it.
+The comment from c2a8cbc records, for Chrome 158, that the ripple is painted into screencast frames and screenshots alike; turno-browser does not hide it.
 
 The ripple needs Chrome 158 or later; an older Chrome gets the highlight without it. Nothing is drawn in [read mode](/docs/browser/engines#read-mode-lightpanda), where Lightpanda lays out no page.
 

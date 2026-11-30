@@ -51,7 +51,7 @@ Each value comes back with its origin, such as the file, a flag, a fixed default
 
 ## What turned on
 
-The changelog entry of f717317 lists 11 changes for an identity nobody touched. Four other entries of 0.11.0 also turn something on: the last-click rule, system notifications, the `storage` tools and natural language actions. The 11 changes of f717317, and how to keep each one from applying:
+The changelog entry of f717317 lists 11 changes for an identity nobody touched. Three other entries of 0.11.0 also turn something on: the last-click rule and system notifications, the `storage` tools, and natural language actions. The 11 changes of f717317, and how to keep each one from applying:
 
 | Feature | Default since 0.11.0 | To pin it |
 | --- | --- | --- |
@@ -67,11 +67,11 @@ The changelog entry of f717317 lists 11 changes for an identity nobody touched. 
 | Locale | the system's, when `identity.json` names none | `--locale off` |
 | Health check | the one `login` finds | `--health off` |
 
-`vault submit` is a command of its own and `--caps` a flag of the server; the other flags go to `turno-browser set <id>`. The [upgrade notes of 0.11.0](/releases/browser/0-11-0#upgrade) list every change of the release. Other changes in the same release, and the side panel of 0.12.0, go through the same resolver, and the [Defaults](/docs/browser/identities#defaults) section of the docs keeps the current list.
+`vault submit` is a command of its own and `--caps` a flag of the server; the other flags go to `turno-browser set <id>`. The [upgrade notes of 0.11.0](/releases/browser/0-11-0#upgrade) list what changes for an existing identity. Other changes in the same release, and the side panel of 0.12.0, go through the same resolver, and the [Defaults](/docs/browser/identities#defaults) section of the docs keeps the current list.
 
 ## Saying where a value came from
 
-A setting that is not in the file has to be visible somewhere else. `show` prints the defaults under their own heading, as in the docs:
+A setting that is not in the file has to be visible somewhere else. `show` prints the defaults under their own heading; the docs page shows a shortened example:
 
 ```text title="apps/docs/content/docs/browser/identities.mdx"
 defaults (not in identity.json; decided at every launch):
@@ -82,7 +82,7 @@ defaults (not in identity.json; decided at every launch):
   ...
 ```
 
-`status <id>` gives the same values on its `defaults` row. `show`, `status` and `doctor` never pass the memory pressure to the resolver, even while a server runs (`doctor` reads it only for its own memory check), and only the host passes it, at launch. So for an identity with no `resources` key, `show` prints the `resources: auto (...)` line above. `doctor`, when `identity.json` has no problems, adds an info line with only the values the context decides, starting with "decided at launch". Once a launch has read the memory pressure, the key reads as a decision: the resolver's test expects `resources: low (auto: memory pressure)` for a launch under pressure.
+`status <id>` gives the same values on its `defaults` row. `show`, `status` and `doctor` never pass the memory pressure to the resolver, even while a server runs (`doctor` reads it only for its own memory check). So for an identity with no `resources` key, `show` prints the `resources: auto (...)` line above. `doctor`, when `identity.json` has no problems, adds an info line with only the values the context decides, starting with "decided at launch". At launch the host passes it and the resolver decides; the test expects `resources: low (auto: memory pressure)` under pressure, though nothing prints that line.
 
 ## Off, said out loud
 

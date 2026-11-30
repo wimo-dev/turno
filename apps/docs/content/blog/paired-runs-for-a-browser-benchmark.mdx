@@ -1,6 +1,6 @@
 ---
 title: Measuring a 500 ms wait with paired runs
-description: Lowering the wait after each browser action from Playwright's 500 ms to 100 ms cut the wall time of nine scripted tasks by 36%, with the same calls. Running the two settings in alternating pairs is what made that readable on a busy laptop, and what showed the two tasks where the change could not be told apart from noise.
+description: Lowering the wait after each browser action from Playwright's 500 ms to 100 ms cut the median paired wall time of nine scripted tasks by 36%, with the same calls. Running the two settings in alternating pairs is what made that readable on a busy laptop, and what showed the two tasks where the change could not be told apart from noise.
 date: 2026-11-30
 tags: [benchmarks, research]
 product: browser
@@ -10,7 +10,7 @@ method: /docs/benchmarks#evaluation-suite
 environment: Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0
 stat:
   value: -36%
-  label: wall time of nine tasks with a 100 ms settle
+  label: median paired wall time, nine tasks, 100 ms settle
 ---
 
 turno-browser [0.3.0](/releases/browser/0-3-0) added a `settle` key to identity.json: the wait after each action, which is Playwright's 500 ms by default. To see what lowering it does, the repository's evaluation suite ran nine browser tasks five times with the default and five times with `"settle": "100ms"`, on 2026-11-18.
@@ -65,11 +65,11 @@ A warm disk cache, a slow first start or a laptop that heats up then weighs on b
 | `find` | 182 ms | 208 ms | +17% | -135 to +135 ms | 1 of 5 |
 | all nine | 27,305 ms | 19,057 ms | -36% | -11.8 to -4.4 s | 5 of 5 |
 
-The times are medians of five runs. The difference is the median of the paired differences, relative to the default's median.
+The times are medians of five runs. The difference is the median of the paired differences, relative to the default's median. For all nine, the medians alone differ by 30%.
 
 The saving is largest where a task is mostly actions: `shadow`, `frames` and `dialog` lost two thirds of their time or more.
 
-Peak memory was about 1,000 MiB per run in both configurations (1,633 and 1,729 MiB in `tabs`, with ten tabs open). In `form`, `dialog` and `find` it was higher with `settle-100` in all five pairs, by a median of 23 to 64 MiB; for the other six tasks the interval crosses zero.
+Peak memory was 935 to 1,123 MiB at the median outside `tabs` in both configurations, and 1,633 and 1,729 MiB in `tabs`, with ten tabs open. In `form`, `dialog` and `find` it was higher with `settle-100` in all five pairs, by a median of 23 to 64 MiB; for the other six tasks the interval crosses zero.
 
 <Bench
   title="The form task, five runs each"
@@ -80,7 +80,7 @@ Peak memory was about 1,000 MiB per run in both configurations (1,633 and 1,729 
     { label: "default", note: "Playwright's 500 ms", value: 1354, min: 1241, max: 1454, tone: "base" },
   ]}
   method="Five runs per configuration in pairs that alternate which goes first, with the median wall time as the bar and the fastest and slowest run as the whisker."
-  env="Apple M3, 16 GB, macOS, Chrome 157 headless, turno-browser 0.3.0"
+  env="Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0"
   runs="median of 5"
   measured="2026-11-18"
   reproduce="/docs/benchmarks#evaluation-suite"
@@ -91,7 +91,7 @@ Peak memory was about 1,000 MiB per run in both configurations (1,633 and 1,729 
 
 ## Where the suite could not tell
 
-`slow` waits for a slow page and its late data. Four of five pairs were faster with the shorter wait, by 483 to 940 ms. The fifth was slower by 3,013 ms: in that `settle-100` run the first `browser_wait_for` took 4,805 ms, against 1,488 to 1,936 ms in the other nine runs. One slow run is enough to put the interval across zero, and the suite reports that it cannot tell.
+`slow` waits for a slow page and its late data. Four of five pairs were faster with the shorter wait, by 483 to 940 ms. The fifth was slower by 3,013 ms: in that `settle-100` run the first `browser_wait_for` took 4,805 ms, against 1,488 to 1,936 ms in the other nine runs. One slow run is enough to put the interval across zero, which is how the suite says it cannot tell.
 
 <Bench
   title="The slow task, five runs each"
@@ -102,7 +102,7 @@ Peak memory was about 1,000 MiB per run in both configurations (1,633 and 1,729 
     { label: "default", note: "Playwright's 500 ms", value: 3789, min: 3609, max: 3886 },
   ]}
   method="Five runs per configuration in pairs that alternate which goes first, with the median wall time as the bar and the fastest and slowest run as the whisker."
-  env="Apple M3, 16 GB, macOS, Chrome 157 headless, turno-browser 0.3.0"
+  env="Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0"
   runs="median of 5"
   measured="2026-11-18"
   reproduce="/docs/benchmarks#evaluation-suite"
@@ -138,7 +138,7 @@ The median of five values is always one of them, so with five pairs both ends of
 For every task here, the interval runs from the smallest measured difference to the largest. It says which way a change goes, not much about how far.
 </Aside>
 
-That is enough for the question the suite asks: does a change break a task, add calls, or cost time, tokens or memory. Seven tasks answered the time question clearly, two did not, and the table says which.
+That is enough for the question the suite asks: does a change break a task, add calls, or cost time, tokens or memory.
 
 ## A finding on the side
 
