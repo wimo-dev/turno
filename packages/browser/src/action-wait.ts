@@ -15,7 +15,10 @@ import type { UpstreamTab } from "./upstream.js";
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames.
  *
- * Upstream's own wait stays the ceiling: it never waits longer than `waitForCompletion` would.
+ * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
+ * this page: `settle`, the request cap and `settle` again whenever the action started requests.
+ * After a navigation that is one `settle` longer than upstream, which returns at `load`. A page
+ * whose DOM changes on every frame never looks still, so its wait runs to the ceiling.
  * A request counts as the action's when it starts within `settle` of it, as upstream counts
  * them, so a page that polls in the background does not hold the wait open.
  *
@@ -198,7 +201,7 @@ class ActionWatch {
       if (stop()) return;
       // Still for two frames, with nothing started or finished since the check began.
       if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) return;
-      // The page is busy past the ceiling (an endless animation): upstream would stop here too.
+      // The page was busy until the ceiling (an endless animation).
       if (quiet === "busy") return;
       if (quiet === "gone") await this.next(16);
     }

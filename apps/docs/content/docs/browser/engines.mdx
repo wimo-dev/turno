@@ -67,7 +67,7 @@ browser:
 | Runs | Refused, and why |
 |---|---|
 | `browser_navigate`, `browser_navigate_back`, `browser_snapshot` (without what is inside an iframe), `browser_find` | `browser_take_screenshot`: no layout, so a screenshot shows only the text |
-| `browser_click` (a link with `target="_blank"` opens nothing) | `browser_resize`, `browser_emulate_media`, `browser_drag`, `browser_drop`: no layout |
+| `browser_click` (a link with `target="_blank"` or a `window.open` opens nothing) | `browser_resize`, `browser_emulate_media`, `browser_drag`, `browser_drop`: no layout |
 | `browser_hover`, `browser_type`, `browser_press_key`, `browser_select_option`, `browser_fill_form` | `browser_handle_dialog`: Lightpanda closes dialogs by itself |
 | `browser_evaluate`, `browser_wait_for`, `browser_tabs`, `browser_close`, `browser_batch` | `browser_file_upload`, `browser_run_code_unsafe` |
 | `browser_network_requests`, `browser_network_request`, `browser_console_messages` | `browser_login`: read mode keeps no vault sign-ins |
@@ -77,30 +77,41 @@ Checked with Lightpanda 1.1.0 (nightly) through Patchright. Lightpanda's CDP ans
 differently from Chrome's, so turno passes its traffic through a small relay that turns those
 answers into ones Patchright handles.
 
-Measured with `pnpm bench:engines` on 2026-11-29 (an Apple M3 with 16 GB, macOS 27.2.1, Chrome
-158, Lightpanda 1.1.0-nightly.12629, turno-browser 0.13.0;
-[2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json)):
+Measured with `pnpm bench:engines` on 2026-11-30 (an Apple M3 with 16 GB, macOS 27.2.1, Chrome
+158, Lightpanda 1.1.0-nightly.12629, turno-browser 0.13.0, load average about 8 on 8 cores at the
+start and no other benchmark running;
+[2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-engines.json)):
 three local pages from a fixture server (an article, a list of 2,000 links, a page that builds
 500 rows with a script), each opened and snapshotted five times through the MCP server on a
 throwaway identity, headless Chrome against Lightpanda, median of five runs (the first open of
-each page in a run is left out of its time):
+each page in a run is left out of its time). The Chrome identity has `record.screenshots` off, so
+neither engine saves a screenshot after each action:
 
 | | Chrome (headless) | Lightpanda |
 |---|---|---|
-| Memory after the three pages (browser processes, RSS) | 1,126 MB | 81 MB |
-| The same, as macOS counts it (footprint) | 847 MB | 48 MB |
-| Peak memory (RSS) | 1,137 MB | 87 MB |
-| First call, browser start included | 767 ms | 117 ms |
-| Article: open and snapshot | 64 ms | 25 ms |
-| 2,000 links: open and snapshot | 257 ms | 205 ms |
-| 500 script-built rows: open and snapshot | 127 ms | 97 ms |
+| Memory after the three pages (browser processes, RSS) | 1,160 MB | 80 MB |
+| The same, as macOS counts it (footprint) | 838 MB | 50 MB |
+| Peak memory (RSS) | 1,159 MB | 92 MB |
+| First call, browser start included | 737 ms | 145 ms |
+| Article: open and snapshot | 32 ms | 28 ms |
+| 2,000 links: open and snapshot | 236 ms | 222 ms |
+| 500 script-built rows: open and snapshot | 102 ms | 99 ms |
 
-An earlier, undated run (macOS 26.5, Chrome 157, Lightpanda 1.1.0 nightly, a busy machine)
-measured 913 against 64 MB after the pages, 958 against 93 MB at the peak, and 1,329 against
-307 ms for the first call. Memory held steady from run to run in both. Times move with how busy
-the machine is: this run started with a load average of about 10 on 8 cores and no other
-benchmark running, and most of its timings stayed within 25% from run to run, while the earlier one varied by a factor of two or more, so read them as a rough ratio,
-not a promise. Your numbers will differ.
+With the screenshots off, opening and reading a page takes about as long in both: read mode saves
+memory and start time, not time per page. The 2026-11-29 run
+([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json))
+kept Chrome's default, a screenshot after each `browser_navigate`, and measured 64, 257 and 127 ms
+for Chrome against 25, 205 and 97 ms; memory was about the same (1,126 against 81 MB). An earlier,
+undated run (macOS 26.5, Chrome 157, Lightpanda 1.1.0 nightly, a busy machine) measured 913
+against 64 MB after the pages. Times move with how busy the machine is, so read them as a rough
+ratio, not a promise. Your numbers will differ.
+
+On the evaluation suite (`pnpm bench:browser --a lightpanda`, the nine scripted tasks, five rounds,
+2026-11-30;
+[2026-11-30-m3-16gb-browser-eval-lightpanda.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json)),
+read mode finished six tasks in every round and three in none: the popup and the reports opened
+in new tabs (`window.open` and `target="_blank"` open no tab) and the form inside an iframe (the
+snapshot leaves out what is inside an iframe).
 
 Use read mode for public pages you only need to read. It is not a way to visit sites that block
 automation: Lightpanda sends `Lightpanda/1.0` as its user agent, and `browser_login` is

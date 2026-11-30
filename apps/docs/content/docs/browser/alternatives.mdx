@@ -61,7 +61,7 @@ Every claim about another project comes from its own docs or repository, checked
 
 | | |
 |---|---|
-| **turno-browser** | Chrome closes after 15 minutes without a tool call and opens again on the next one. A tab governor caps open pages (8 by default) and parks and closes unused ones. Read mode on Lightpanda measured 64 MB against 913 MB for headless Chrome on the same pages ([measurement](/docs/browser/engines#read-mode-lightpanda)). |
+| **turno-browser** | Chrome closes after 15 minutes without a tool call and opens again on the next one. A tab governor caps open pages (8 by default) and parks and closes unused ones. Read mode on Lightpanda measured 80 MB against 1,160 MB for headless Chrome on the same pages (resident memory after three local pages, 2026-11-30: [measurement](/docs/browser/engines#read-mode-lightpanda), [result file](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-engines.json)). |
 | Playwright MCP | `--idle-timeout` closes the browser after an hour without a call when headless; a headed browser stays open unless you set it. |
 | chrome-devtools-mcp | It starts the browser only when a tool needs one. |
 | agent-browser | The daemon closes a headless browser after an hour without commands (headed browsers are exempt), and it can run on Lightpanda. |

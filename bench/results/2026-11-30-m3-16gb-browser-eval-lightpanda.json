@@ -1,0 +1,5005 @@
+{
+  "version": 1,
+  "kind": "turno-browser-eval",
+  "note": "Read mode on Lightpanda 1.1.0-nightly.12629+6f939f385 (TURNO_LIGHTPANDA_PATH), the same tasks and rounds as the 2026-11-30 wait A/B. \"browser\" reads unknown because the run header parses a Chrome or Firefox user agent and Lightpanda sends Lightpanda/1.0. popup, tabs and frames fail in every round, as the read mode docs say: window.open and target=_blank links open no tab, and a snapshot leaves out what is inside an iframe. The command exited 1 because of those failed runs. \"dirty\": true means this branch's uncommitted edits (bench files, docs, a comment-only edit to packages/browser/src/action-wait.ts made after the build). Times are UTC.",
+  "run": {
+    "command": "node bench/browser/eval.mjs --a lightpanda --rounds 5 --tasks form,popup,overlay,slow,tabs,shadow,frames,find,clicks --out bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json",
+    "startedAt": "2026-11-30T08:28:52.637Z",
+    "machine": {
+      "platform": "darwin",
+      "arch": "arm64",
+      "os": "macOS 27.2.1",
+      "cpu": "Apple M3",
+      "cores": 8,
+      "memoryGiB": 16,
+      "loadAverageAtStart": [
+        5.22,
+        8.43,
+        8.88
+      ]
+    },
+    "node": "v26.13.0",
+    "repository": {
+      "sha": "260d750b03ca4cc2a2936058440951719788df88",
+      "dirty": true
+    },
+    "builds": {
+      "lightpanda": {
+        "bin": "packages/browser/dist/bin/mcp.js",
+        "turnoBrowser": "0.13.0",
+        "patchrightCore": "1.64.3",
+        "commit": {
+          "sha": "260d750b03ca4cc2a2936058440951719788df88",
+          "lastChangedIn": "b4b76b94d0ee1ef831faad7ebc2566fcc605562f",
+          "dirty": true
+        }
+      }
+    }
+  },
+  "startedAt": "2026-11-30T08:28:52.637Z",
+  "finishedAt": "2026-11-30T08:31:46.670Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "browser": "unknown",
+  "headed": false,
+  "rounds": 5,
+  "driver": "scripted",
+  "tasks": [
+    {
+      "id": "form",
+      "title": "Fill a sign-up form (text, email, select, radio, checkbox) and submit it"
+    },
+    {
+      "id": "popup",
+      "title": "Approve an authorization popup and come back to the page that opened it"
+    },
+    {
+      "id": "overlay",
+      "title": "Click a button that a cookie banner covers: read the error, dismiss the banner, retry"
+    },
+    {
+      "id": "slow",
+      "title": "Wait for a slow page and its late data, then confirm the order"
+    },
+    {
+      "id": "tabs",
+      "title": "Open 10 reports in new tabs, read a value from each, submit the sum"
+    },
+    {
+      "id": "shadow",
+      "title": "Type a promo code into a field two shadow roots deep and apply it"
+    },
+    {
+      "id": "frames",
+      "title": "Fill a form in a same-origin iframe and press a button in a cross-origin iframe"
+    },
+    {
+      "id": "find",
+      "title": "Read one price from a 400-row catalog without reading the whole page"
+    },
+    {
+      "id": "clicks",
+      "title": "Press 8 buttons that change the page and 4 that also send a request"
+    }
+  ],
+  "configs": [
+    {
+      "name": "lightpanda",
+      "description": "read mode: Lightpanda as the engine (opt-in, needs lightpanda installed)",
+      "identity": {
+        "engine": "lightpanda"
+      },
+      "needs": "read mode (identity.json engine) and lightpanda on PATH or TURNO_LIGHTPANDA_PATH",
+      "versions": {
+        "turnoBrowser": "0.13.0",
+        "patchrightCore": "1.64.3"
+      }
+    }
+  ],
+  "unsupported": {},
+  "results": [
+    {
+      "task": "form",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 1161,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1770,
+      "tokens": 443,
+      "observationTokens": 117,
+      "snapshots": 1,
+      "peakMiB": 256,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_fill_form": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 18,
+          "inputMs": 0.1,
+          "afterMs": 1010,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 24,
+          "start": 1796027333684,
+          "end": 1796027333708,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027333709,
+          "end": 1796027333714,
+          "bytes": 574,
+          "snapshotBytes": 467,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 94,
+          "start": 1796027333714,
+          "end": 1796027333808,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1028,
+          "start": 1796027333808,
+          "end": 1796027334836,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 8,
+          "start": 1796027334836,
+          "end": 1796027334844,
+          "bytes": 310,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "popup",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "failed",
+      "detail": "no tab titled \"Authorize access\" (open: Integrations)",
+      "wallMs": 579,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 853,
+      "tokens": 214,
+      "observationTokens": 48,
+      "snapshots": 1,
+      "peakMiB": 249,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 41,
+          "inputMs": 0.2,
+          "afterMs": 508,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 23,
+          "start": 1796027336066,
+          "end": 1796027336089,
+          "bytes": 236,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027336088,
+          "end": 1796027336093,
+          "bytes": 290,
+          "snapshotBytes": 189,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 549,
+          "start": 1796027336093,
+          "end": 1796027336642,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Connect calendar"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027336642,
+          "end": 1796027336645,
+          "bytes": 70,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 6674,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1962,
+      "tokens": 491,
+      "observationTokens": 88,
+      "snapshots": 1,
+      "peakMiB": 253,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 27,
+          "inputMs": 0.3,
+          "afterMs": 516,
+          "requests": false
+        },
+        {
+          "beforeMs": 31,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 25,
+          "start": 1796027337984,
+          "end": 1796027338009,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027338009,
+          "end": 1796027338014,
+          "bytes": 456,
+          "snapshotBytes": 349,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5043,
+          "start": 1796027338014,
+          "end": 1796027343057,
+          "bytes": 431,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 543,
+          "start": 1796027343058,
+          "end": 1796027343601,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Accept all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1044,
+          "start": 1796027343601,
+          "end": 1796027344645,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 12,
+          "start": 1796027344645,
+          "end": 1796027344657,
+          "bytes": 312,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 3698,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1318,
+      "tokens": 330,
+      "observationTokens": 39,
+      "snapshots": 1,
+      "peakMiB": 240,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_wait_for": 2,
+        "browser_snapshot": 1,
+        "browser_click": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 39,
+          "inputMs": 0.2,
+          "afterMs": 1011,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 826,
+          "start": 1796027346367,
+          "end": 1796027347193,
+          "bytes": 230,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 1805,
+          "start": 1796027347193,
+          "end": 1796027348998,
+          "bytes": 291,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 8,
+          "start": 1796027348998,
+          "end": 1796027349006,
+          "bytes": 249,
+          "snapshotBytes": 153,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1051,
+          "start": 1796027349005,
+          "end": 1796027350056,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Confirm order"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027350056,
+          "end": 1796027350065,
+          "bytes": 299,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "tabs",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "failed",
+      "detail": "no tab titled \"Report 1\" (open: Monthly reports)",
+      "wallMs": 651,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 1934,
+      "tokens": 484,
+      "observationTokens": 312,
+      "snapshots": 2,
+      "peakMiB": 231,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 62,
+          "inputMs": 0.3,
+          "afterMs": 512,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 60,
+          "start": 1796027351532,
+          "end": 1796027351592,
+          "bytes": 237,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 10,
+          "start": 1796027351592,
+          "end": 1796027351602,
+          "bytes": 853,
+          "snapshotBytes": 750,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 575,
+          "start": 1796027351602,
+          "end": 1796027352177,
+          "bytes": 772,
+          "snapshotBytes": 498,
+          "error": false,
+          "intents": [
+            {
+              "role": "link",
+              "name": "Report 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 5,
+          "start": 1796027352177,
+          "end": 1796027352182,
+          "bytes": 72,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 1100,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1213,
+      "tokens": 304,
+      "observationTokens": 57,
+      "snapshots": 1,
+      "peakMiB": 251,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_type": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 19,
+          "inputMs": 0.1,
+          "afterMs": 1009,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027353552,
+          "end": 1796027353574,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027353574,
+          "end": 1796027353579,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_type",
+          "ms": 38,
+          "start": 1796027353579,
+          "end": 1796027353617,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1028,
+          "start": 1796027353617,
+          "end": 1796027354645,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 7,
+          "start": 1796027354645,
+          "end": 1796027354652,
+          "bytes": 296,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "frames",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "failed",
+      "detail": "the snapshot shows no textbox \"Name on card\"",
+      "wallMs": 28,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 437,
+      "tokens": 110,
+      "observationTokens": 27,
+      "snapshots": 1,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027355918,
+          "end": 1796027355940,
+          "bytes": 233,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027355940,
+          "end": 1796027355946,
+          "bytes": 204,
+          "snapshotBytes": 107,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 127,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 78,
+          "start": 1796027357323,
+          "end": 1796027357401,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 49,
+          "start": 1796027357401,
+          "end": 1796027357450,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "clicks",
+      "config": "lightpanda",
+      "round": 0,
+      "status": "ok",
+      "wallMs": 8470,
+      "calls": 14,
+      "errors": 0,
+      "bytes": 3779,
+      "tokens": 945,
+      "observationTokens": 126,
+      "snapshots": 1,
+      "peakMiB": 268,
+      "browser": "unknown",
+      "actions": 12,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 12
+      },
+      "clicks": [
+        {
+          "beforeMs": 44,
+          "inputMs": 0.2,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 22,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 507,
+          "requests": false
+        },
+        {
+          "beforeMs": 23,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0,
+          "afterMs": 511,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        },
+        {
+          "beforeMs": 30,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027358727,
+          "end": 1796027358749,
+          "bytes": 234,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027358749,
+          "end": 1796027358754,
+          "bytes": 601,
+          "snapshotBytes": 503,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 552,
+          "start": 1796027358755,
+          "end": 1796027359307,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 530,
+          "start": 1796027359306,
+          "end": 1796027359836,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 531,
+          "start": 1796027359836,
+          "end": 1796027360367,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 532,
+          "start": 1796027360367,
+          "end": 1796027360899,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 4"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 533,
+          "start": 1796027360899,
+          "end": 1796027361432,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 5"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027361432,
+          "end": 1796027361966,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 6"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 536,
+          "start": 1796027361966,
+          "end": 1796027362502,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 7"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027362502,
+          "end": 1796027363036,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 8"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1038,
+          "start": 1796027363036,
+          "end": 1796027364074,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1040,
+          "start": 1796027364074,
+          "end": 1796027365114,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1042,
+          "start": 1796027365114,
+          "end": 1796027366156,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1041,
+          "start": 1796027366156,
+          "end": 1796027367197,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "form",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 1166,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1770,
+      "tokens": 443,
+      "observationTokens": 117,
+      "snapshots": 1,
+      "peakMiB": 256,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_fill_form": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 18,
+          "inputMs": 0.1,
+          "afterMs": 1010,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 23,
+          "start": 1796027368440,
+          "end": 1796027368463,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027368463,
+          "end": 1796027368469,
+          "bytes": 574,
+          "snapshotBytes": 467,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 100,
+          "start": 1796027368469,
+          "end": 1796027368569,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1028,
+          "start": 1796027368569,
+          "end": 1796027369597,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 8,
+          "start": 1796027369597,
+          "end": 1796027369605,
+          "bytes": 310,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "popup",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "failed",
+      "detail": "no tab titled \"Authorize access\" (open: Integrations)",
+      "wallMs": 578,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 853,
+      "tokens": 214,
+      "observationTokens": 48,
+      "snapshots": 1,
+      "peakMiB": 251,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 39,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027370787,
+          "end": 1796027370808,
+          "bytes": 236,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027370807,
+          "end": 1796027370812,
+          "bytes": 290,
+          "snapshotBytes": 189,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 549,
+          "start": 1796027370813,
+          "end": 1796027371362,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Connect calendar"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027371362,
+          "end": 1796027371365,
+          "bytes": 70,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 6644,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1962,
+      "tokens": 491,
+      "observationTokens": 88,
+      "snapshots": 1,
+      "peakMiB": 262,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 28,
+          "inputMs": 0.2,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1010,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 20,
+          "start": 1796027372660,
+          "end": 1796027372680,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027372680,
+          "end": 1796027372685,
+          "bytes": 456,
+          "snapshotBytes": 349,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5034,
+          "start": 1796027372685,
+          "end": 1796027377719,
+          "bytes": 431,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 538,
+          "start": 1796027377718,
+          "end": 1796027378256,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Accept all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1038,
+          "start": 1796027378256,
+          "end": 1796027379294,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027379295,
+          "end": 1796027379304,
+          "bytes": 312,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 3697,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1318,
+      "tokens": 330,
+      "observationTokens": 39,
+      "snapshots": 1,
+      "peakMiB": 252,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_wait_for": 2,
+        "browser_snapshot": 1,
+        "browser_click": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 39,
+          "inputMs": 0.2,
+          "afterMs": 1016,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 824,
+          "start": 1796027380462,
+          "end": 1796027381286,
+          "bytes": 230,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 1801,
+          "start": 1796027381286,
+          "end": 1796027383087,
+          "bytes": 291,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027383087,
+          "end": 1796027383093,
+          "bytes": 249,
+          "snapshotBytes": 153,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1056,
+          "start": 1796027383093,
+          "end": 1796027384149,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Confirm order"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 10,
+          "start": 1796027384149,
+          "end": 1796027384159,
+          "bytes": 299,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "tabs",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "failed",
+      "detail": "no tab titled \"Report 1\" (open: Monthly reports)",
+      "wallMs": 576,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 1934,
+      "tokens": 484,
+      "observationTokens": 312,
+      "snapshots": 2,
+      "peakMiB": 251,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 35,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 23,
+          "start": 1796027385486,
+          "end": 1796027385509,
+          "bytes": 237,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027385509,
+          "end": 1796027385515,
+          "bytes": 853,
+          "snapshotBytes": 750,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 544,
+          "start": 1796027385515,
+          "end": 1796027386059,
+          "bytes": 772,
+          "snapshotBytes": 498,
+          "error": false,
+          "intents": [
+            {
+              "role": "link",
+              "name": "Report 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027386060,
+          "end": 1796027386063,
+          "bytes": 72,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 1106,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1213,
+      "tokens": 304,
+      "observationTokens": 57,
+      "snapshots": 1,
+      "peakMiB": 251,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_type": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 20,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027387385,
+          "end": 1796027387407,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027387407,
+          "end": 1796027387412,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_type",
+          "ms": 37,
+          "start": 1796027387412,
+          "end": 1796027387449,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1033,
+          "start": 1796027387449,
+          "end": 1796027388482,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027388481,
+          "end": 1796027388490,
+          "bytes": 296,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "frames",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "failed",
+      "detail": "the snapshot shows no textbox \"Name on card\"",
+      "wallMs": 31,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 437,
+      "tokens": 110,
+      "observationTokens": 27,
+      "snapshots": 1,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 25,
+          "start": 1796027389791,
+          "end": 1796027389816,
+          "bytes": 233,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027389816,
+          "end": 1796027389822,
+          "bytes": 204,
+          "snapshotBytes": 107,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 130,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 243,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 78,
+          "start": 1796027391225,
+          "end": 1796027391303,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 52,
+          "start": 1796027391303,
+          "end": 1796027391355,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "clicks",
+      "config": "lightpanda",
+      "round": 1,
+      "status": "ok",
+      "wallMs": 8485,
+      "calls": 14,
+      "errors": 0,
+      "bytes": 3779,
+      "tokens": 945,
+      "observationTokens": 126,
+      "snapshots": 1,
+      "peakMiB": 261,
+      "browser": "unknown",
+      "actions": 12,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 12
+      },
+      "clicks": [
+        {
+          "beforeMs": 37,
+          "inputMs": 0.2,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 21,
+          "inputMs": 0.1,
+          "afterMs": 507,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 507,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0.1,
+          "afterMs": 511,
+          "requests": false
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0.1,
+          "afterMs": 1020,
+          "requests": true
+        },
+        {
+          "beforeMs": 35,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 24,
+          "start": 1796027392639,
+          "end": 1796027392663,
+          "bytes": 234,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027392663,
+          "end": 1796027392669,
+          "bytes": 601,
+          "snapshotBytes": 503,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 545,
+          "start": 1796027392669,
+          "end": 1796027393214,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 529,
+          "start": 1796027393214,
+          "end": 1796027393743,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 533,
+          "start": 1796027393744,
+          "end": 1796027394277,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 531,
+          "start": 1796027394277,
+          "end": 1796027394808,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 4"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027394809,
+          "end": 1796027395343,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 5"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 537,
+          "start": 1796027395342,
+          "end": 1796027395879,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 6"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 535,
+          "start": 1796027395879,
+          "end": 1796027396414,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 7"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027396415,
+          "end": 1796027396949,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 8"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1046,
+          "start": 1796027396949,
+          "end": 1796027397995,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1047,
+          "start": 1796027397995,
+          "end": 1796027399042,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1041,
+          "start": 1796027399042,
+          "end": 1796027400083,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1041,
+          "start": 1796027400083,
+          "end": 1796027401124,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "form",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 1169,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1770,
+      "tokens": 443,
+      "observationTokens": 117,
+      "snapshots": 1,
+      "peakMiB": 255,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_fill_form": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 19,
+          "inputMs": 0.1,
+          "afterMs": 1010,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027402548,
+          "end": 1796027402570,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027402571,
+          "end": 1796027402576,
+          "bytes": 574,
+          "snapshotBytes": 467,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 105,
+          "start": 1796027402576,
+          "end": 1796027402681,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1029,
+          "start": 1796027402681,
+          "end": 1796027403710,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 8,
+          "start": 1796027403710,
+          "end": 1796027403718,
+          "bytes": 310,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "popup",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "failed",
+      "detail": "no tab titled \"Authorize access\" (open: Integrations)",
+      "wallMs": 576,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 853,
+      "tokens": 214,
+      "observationTokens": 48,
+      "snapshots": 1,
+      "peakMiB": 249,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 40,
+          "inputMs": 0.2,
+          "afterMs": 508,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 20,
+          "start": 1796027404908,
+          "end": 1796027404928,
+          "bytes": 236,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027404928,
+          "end": 1796027404933,
+          "bytes": 290,
+          "snapshotBytes": 189,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 548,
+          "start": 1796027404933,
+          "end": 1796027405481,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Connect calendar"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027405481,
+          "end": 1796027405484,
+          "bytes": 70,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 6648,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1962,
+      "tokens": 491,
+      "observationTokens": 88,
+      "snapshots": 1,
+      "peakMiB": 265,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 26,
+          "inputMs": 0.2,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027406791,
+          "end": 1796027406812,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027406812,
+          "end": 1796027406817,
+          "bytes": 456,
+          "snapshotBytes": 349,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5036,
+          "start": 1796027406816,
+          "end": 1796027411852,
+          "bytes": 431,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 537,
+          "start": 1796027411852,
+          "end": 1796027412389,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Accept all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1040,
+          "start": 1796027412389,
+          "end": 1796027413429,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 10,
+          "start": 1796027413428,
+          "end": 1796027413438,
+          "bytes": 312,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 3699,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1318,
+      "tokens": 330,
+      "observationTokens": 39,
+      "snapshots": 1,
+      "peakMiB": 252,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_wait_for": 2,
+        "browser_snapshot": 1,
+        "browser_click": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 48,
+          "inputMs": 0.2,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 825,
+          "start": 1796027414613,
+          "end": 1796027415438,
+          "bytes": 230,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 1797,
+          "start": 1796027415437,
+          "end": 1796027417234,
+          "bytes": 291,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 7,
+          "start": 1796027417235,
+          "end": 1796027417242,
+          "bytes": 249,
+          "snapshotBytes": 153,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1061,
+          "start": 1796027417242,
+          "end": 1796027418303,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Confirm order"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027418303,
+          "end": 1796027418312,
+          "bytes": 299,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "tabs",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "failed",
+      "detail": "no tab titled \"Report 1\" (open: Monthly reports)",
+      "wallMs": 578,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 1934,
+      "tokens": 484,
+      "observationTokens": 312,
+      "snapshots": 2,
+      "peakMiB": 253,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 41,
+          "inputMs": 0.2,
+          "afterMs": 508,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027419593,
+          "end": 1796027419614,
+          "bytes": 237,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027419614,
+          "end": 1796027419619,
+          "bytes": 853,
+          "snapshotBytes": 750,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 549,
+          "start": 1796027419619,
+          "end": 1796027420168,
+          "bytes": 772,
+          "snapshotBytes": 498,
+          "error": false,
+          "intents": [
+            {
+              "role": "link",
+              "name": "Report 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027420169,
+          "end": 1796027420172,
+          "bytes": 72,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 1096,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1213,
+      "tokens": 304,
+      "observationTokens": 57,
+      "snapshots": 1,
+      "peakMiB": 250,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_type": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 18,
+          "inputMs": 0.1,
+          "afterMs": 1007,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027421480,
+          "end": 1796027421501,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027421500,
+          "end": 1796027421505,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_type",
+          "ms": 37,
+          "start": 1796027421506,
+          "end": 1796027421543,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1026,
+          "start": 1796027421542,
+          "end": 1796027422568,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 7,
+          "start": 1796027422569,
+          "end": 1796027422576,
+          "bytes": 296,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "frames",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "failed",
+      "detail": "the snapshot shows no textbox \"Name on card\"",
+      "wallMs": 27,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 437,
+      "tokens": 110,
+      "observationTokens": 27,
+      "snapshots": 1,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027423848,
+          "end": 1796027423869,
+          "bytes": 233,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027423869,
+          "end": 1796027423875,
+          "bytes": 204,
+          "snapshotBytes": 107,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 136,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 81,
+          "start": 1796027425263,
+          "end": 1796027425344,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 54,
+          "start": 1796027425344,
+          "end": 1796027425398,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "clicks",
+      "config": "lightpanda",
+      "round": 2,
+      "status": "ok",
+      "wallMs": 8461,
+      "calls": 14,
+      "errors": 0,
+      "bytes": 3779,
+      "tokens": 945,
+      "observationTokens": 126,
+      "snapshots": 1,
+      "peakMiB": 268,
+      "browser": "unknown",
+      "actions": 12,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 12
+      },
+      "clicks": [
+        {
+          "beforeMs": 39,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 21,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 23,
+          "inputMs": 0.1,
+          "afterMs": 507,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1010,
+          "requests": true
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0,
+          "afterMs": 1012,
+          "requests": true
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        },
+        {
+          "beforeMs": 29,
+          "inputMs": 0.1,
+          "afterMs": 1014,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027426679,
+          "end": 1796027426700,
+          "bytes": 234,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027426701,
+          "end": 1796027426706,
+          "bytes": 601,
+          "snapshotBytes": 503,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 548,
+          "start": 1796027426706,
+          "end": 1796027427254,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 529,
+          "start": 1796027427253,
+          "end": 1796027427782,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 530,
+          "start": 1796027427782,
+          "end": 1796027428312,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 532,
+          "start": 1796027428312,
+          "end": 1796027428844,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 4"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 533,
+          "start": 1796027428845,
+          "end": 1796027429378,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 5"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027429378,
+          "end": 1796027429912,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 6"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 535,
+          "start": 1796027429912,
+          "end": 1796027430447,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 7"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 535,
+          "start": 1796027430447,
+          "end": 1796027430982,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 8"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1037,
+          "start": 1796027430981,
+          "end": 1796027432018,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1038,
+          "start": 1796027432019,
+          "end": 1796027433057,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1041,
+          "start": 1796027433057,
+          "end": 1796027434098,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1043,
+          "start": 1796027434097,
+          "end": 1796027435140,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "form",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 1157,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1770,
+      "tokens": 443,
+      "observationTokens": 117,
+      "snapshots": 1,
+      "peakMiB": 256,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_fill_form": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 17,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027436515,
+          "end": 1796027436537,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027436536,
+          "end": 1796027436541,
+          "bytes": 574,
+          "snapshotBytes": 467,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 91,
+          "start": 1796027436542,
+          "end": 1796027436633,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1029,
+          "start": 1796027436633,
+          "end": 1796027437662,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 10,
+          "start": 1796027437662,
+          "end": 1796027437672,
+          "bytes": 310,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "popup",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "failed",
+      "detail": "no tab titled \"Authorize access\" (open: Integrations)",
+      "wallMs": 580,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 853,
+      "tokens": 214,
+      "observationTokens": 48,
+      "snapshots": 1,
+      "peakMiB": 249,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 43,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 20,
+          "start": 1796027438893,
+          "end": 1796027438913,
+          "bytes": 236,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027438913,
+          "end": 1796027438918,
+          "bytes": 290,
+          "snapshotBytes": 189,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 552,
+          "start": 1796027438918,
+          "end": 1796027439470,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Connect calendar"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027439470,
+          "end": 1796027439473,
+          "bytes": 70,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 6647,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1962,
+      "tokens": 491,
+      "observationTokens": 88,
+      "snapshots": 1,
+      "peakMiB": 261,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 27,
+          "inputMs": 0.2,
+          "afterMs": 511,
+          "requests": false
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 20,
+          "start": 1796027440774,
+          "end": 1796027440794,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027440794,
+          "end": 1796027440799,
+          "bytes": 456,
+          "snapshotBytes": 349,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5034,
+          "start": 1796027440798,
+          "end": 1796027445832,
+          "bytes": 431,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 538,
+          "start": 1796027445833,
+          "end": 1796027446371,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Accept all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1040,
+          "start": 1796027446371,
+          "end": 1796027447411,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027447411,
+          "end": 1796027447420,
+          "bytes": 312,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 3693,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1318,
+      "tokens": 330,
+      "observationTokens": 39,
+      "snapshots": 1,
+      "peakMiB": 252,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_wait_for": 2,
+        "browser_snapshot": 1,
+        "browser_click": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 47,
+          "inputMs": 0.2,
+          "afterMs": 1011,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 823,
+          "start": 1796027448598,
+          "end": 1796027449421,
+          "bytes": 230,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 1797,
+          "start": 1796027449421,
+          "end": 1796027451218,
+          "bytes": 291,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027451218,
+          "end": 1796027451224,
+          "bytes": 249,
+          "snapshotBytes": 153,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1058,
+          "start": 1796027451225,
+          "end": 1796027452283,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Confirm order"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 8,
+          "start": 1796027452283,
+          "end": 1796027452291,
+          "bytes": 299,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "tabs",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "failed",
+      "detail": "no tab titled \"Report 1\" (open: Monthly reports)",
+      "wallMs": 580,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 1934,
+      "tokens": 484,
+      "observationTokens": 312,
+      "snapshots": 2,
+      "peakMiB": 253,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 41,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027453585,
+          "end": 1796027453607,
+          "bytes": 237,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027453607,
+          "end": 1796027453612,
+          "bytes": 853,
+          "snapshotBytes": 750,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 550,
+          "start": 1796027453612,
+          "end": 1796027454162,
+          "bytes": 772,
+          "snapshotBytes": 498,
+          "error": false,
+          "intents": [
+            {
+              "role": "link",
+              "name": "Report 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027454162,
+          "end": 1796027454165,
+          "bytes": 72,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 1101,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1213,
+      "tokens": 304,
+      "observationTokens": 57,
+      "snapshots": 1,
+      "peakMiB": 252,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_type": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 19,
+          "inputMs": 0.1,
+          "afterMs": 1008,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 21,
+          "start": 1796027455456,
+          "end": 1796027455477,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027455476,
+          "end": 1796027455481,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_type",
+          "ms": 41,
+          "start": 1796027455481,
+          "end": 1796027455522,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1027,
+          "start": 1796027455522,
+          "end": 1796027456549,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 7,
+          "start": 1796027456550,
+          "end": 1796027456557,
+          "bytes": 296,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "frames",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "failed",
+      "detail": "the snapshot shows no textbox \"Name on card\"",
+      "wallMs": 28,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 437,
+      "tokens": 110,
+      "observationTokens": 27,
+      "snapshots": 1,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027457805,
+          "end": 1796027457827,
+          "bytes": 233,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "start": 1796027457827,
+          "end": 1796027457833,
+          "bytes": 204,
+          "snapshotBytes": 107,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 142,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 90,
+          "start": 1796027459217,
+          "end": 1796027459307,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 51,
+          "start": 1796027459307,
+          "end": 1796027459358,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "clicks",
+      "config": "lightpanda",
+      "round": 3,
+      "status": "ok",
+      "wallMs": 8493,
+      "calls": 14,
+      "errors": 0,
+      "bytes": 3779,
+      "tokens": 945,
+      "observationTokens": 126,
+      "snapshots": 1,
+      "peakMiB": 249,
+      "browser": "unknown",
+      "actions": 12,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 12
+      },
+      "clicks": [
+        {
+          "beforeMs": 43,
+          "inputMs": 0.2,
+          "afterMs": 512,
+          "requests": false
+        },
+        {
+          "beforeMs": 37,
+          "inputMs": 0.2,
+          "afterMs": 507,
+          "requests": false
+        },
+        {
+          "beforeMs": 20,
+          "inputMs": 0.1,
+          "afterMs": 518,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 25,
+          "inputMs": 0.1,
+          "afterMs": 512,
+          "requests": false
+        },
+        {
+          "beforeMs": 23,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 23,
+          "inputMs": 0,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0,
+          "afterMs": 511,
+          "requests": false
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1011,
+          "requests": true
+        },
+        {
+          "beforeMs": 28,
+          "inputMs": 0.1,
+          "afterMs": 1011,
+          "requests": true
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 23,
+          "start": 1796027460641,
+          "end": 1796027460664,
+          "bytes": 234,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027460664,
+          "end": 1796027460669,
+          "bytes": 601,
+          "snapshotBytes": 503,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 555,
+          "start": 1796027460669,
+          "end": 1796027461224,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 544,
+          "start": 1796027461224,
+          "end": 1796027461768,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 538,
+          "start": 1796027461768,
+          "end": 1796027462306,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027462306,
+          "end": 1796027462840,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 4"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 537,
+          "start": 1796027462840,
+          "end": 1796027463377,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 5"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 532,
+          "start": 1796027463377,
+          "end": 1796027463909,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 6"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 532,
+          "start": 1796027463910,
+          "end": 1796027464442,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 7"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 535,
+          "start": 1796027464442,
+          "end": 1796027464977,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 8"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1038,
+          "start": 1796027464977,
+          "end": 1796027466015,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1039,
+          "start": 1796027466016,
+          "end": 1796027467055,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1039,
+          "start": 1796027467055,
+          "end": 1796027468094,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1039,
+          "start": 1796027468094,
+          "end": 1796027469133,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 4"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "form",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 1667,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1770,
+      "tokens": 443,
+      "observationTokens": 117,
+      "snapshots": 1,
+      "peakMiB": 242,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_fill_form": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 61,
+          "inputMs": 0.2,
+          "afterMs": 1046,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 99,
+          "start": 1796027470704,
+          "end": 1796027470803,
+          "bytes": 241,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 42,
+          "start": 1796027470802,
+          "end": 1796027470844,
+          "bytes": 574,
+          "snapshotBytes": 467,
+          "error": false
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 399,
+          "start": 1796027470844,
+          "end": 1796027471243,
+          "bytes": 384,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Full name"
+            },
+            {
+              "role": "textbox",
+              "name": "Email"
+            },
+            {
+              "role": "combobox",
+              "name": "Plan"
+            },
+            {
+              "role": "radio",
+              "name": "Phone"
+            },
+            {
+              "role": "checkbox",
+              "name": "I accept the terms"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1107,
+          "start": 1796027471244,
+          "end": 1796027472351,
+          "bytes": 261,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Create account"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 20,
+          "start": 1796027472351,
+          "end": 1796027472371,
+          "bytes": 310,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "popup",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "failed",
+      "detail": "no tab titled \"Authorize access\" (open: Integrations)",
+      "wallMs": 730,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 853,
+      "tokens": 214,
+      "observationTokens": 48,
+      "snapshots": 1,
+      "peakMiB": 243,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 131,
+          "inputMs": 0.2,
+          "afterMs": 527,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 46,
+          "start": 1796027473827,
+          "end": 1796027473873,
+          "bytes": 236,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 12,
+          "start": 1796027473873,
+          "end": 1796027473885,
+          "bytes": 290,
+          "snapshotBytes": 189,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 659,
+          "start": 1796027473885,
+          "end": 1796027474544,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Connect calendar"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 13,
+          "start": 1796027474544,
+          "end": 1796027474557,
+          "bytes": 70,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "overlay",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 6783,
+      "calls": 6,
+      "errors": 1,
+      "bytes": 1962,
+      "tokens": 491,
+      "observationTokens": 88,
+      "snapshots": 1,
+      "peakMiB": 251,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 25,
+          "inputMs": 0.2,
+          "afterMs": 511,
+          "requests": false
+        },
+        {
+          "beforeMs": 31,
+          "inputMs": 0.1,
+          "afterMs": 1011,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 115,
+          "start": 1796027476361,
+          "end": 1796027476476,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 15,
+          "start": 1796027476476,
+          "end": 1796027476491,
+          "bytes": 456,
+          "snapshotBytes": 349,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5065,
+          "start": 1796027476492,
+          "end": 1796027481557,
+          "bytes": 431,
+          "snapshotBytes": 0,
+          "error": true,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 537,
+          "start": 1796027481557,
+          "end": 1796027482094,
+          "bytes": 257,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Accept all"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1042,
+          "start": 1796027482094,
+          "end": 1796027483136,
+          "bytes": 262,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Download report"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 8,
+          "start": 1796027483135,
+          "end": 1796027483143,
+          "bytes": 312,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 3717,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1318,
+      "tokens": 330,
+      "observationTokens": 39,
+      "snapshots": 1,
+      "peakMiB": 233,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_wait_for": 2,
+        "browser_snapshot": 1,
+        "browser_click": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 50,
+          "inputMs": 0.2,
+          "afterMs": 1016,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 828,
+          "start": 1796027484520,
+          "end": 1796027485348,
+          "bytes": 230,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 1807,
+          "start": 1796027485348,
+          "end": 1796027487155,
+          "bytes": 291,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027487155,
+          "end": 1796027487160,
+          "bytes": 249,
+          "snapshotBytes": 153,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1066,
+          "start": 1796027487160,
+          "end": 1796027488226,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Confirm order"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 10,
+          "start": 1796027488226,
+          "end": 1796027488236,
+          "bytes": 299,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "tabs",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "failed",
+      "detail": "no tab titled \"Report 1\" (open: Monthly reports)",
+      "wallMs": 581,
+      "calls": 4,
+      "errors": 0,
+      "bytes": 1934,
+      "tokens": 484,
+      "observationTokens": 312,
+      "snapshots": 2,
+      "peakMiB": 229,
+      "browser": "unknown",
+      "actions": 1,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_tabs": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 37,
+          "inputMs": 0.2,
+          "afterMs": 509,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 24,
+          "start": 1796027490090,
+          "end": 1796027490114,
+          "bytes": 237,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 7,
+          "start": 1796027490114,
+          "end": 1796027490121,
+          "bytes": 853,
+          "snapshotBytes": 750,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 547,
+          "start": 1796027490120,
+          "end": 1796027490667,
+          "bytes": 772,
+          "snapshotBytes": 498,
+          "error": false,
+          "intents": [
+            {
+              "role": "link",
+              "name": "Report 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_tabs",
+          "ms": 3,
+          "start": 1796027490668,
+          "end": 1796027490671,
+          "bytes": 72,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "shadow",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 1122,
+      "calls": 5,
+      "errors": 0,
+      "bytes": 1213,
+      "tokens": 304,
+      "observationTokens": 57,
+      "snapshots": 1,
+      "peakMiB": 231,
+      "browser": "unknown",
+      "actions": 2,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_type": 1,
+        "browser_click": 1,
+        "browser_wait_for": 1
+      },
+      "clicks": [
+        {
+          "beforeMs": 23,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 26,
+          "start": 1796027492082,
+          "end": 1796027492108,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 11,
+          "start": 1796027492108,
+          "end": 1796027492119,
+          "bytes": 326,
+          "snapshotBytes": 227,
+          "error": false
+        },
+        {
+          "tool": "browser_type",
+          "ms": 40,
+          "start": 1796027492119,
+          "end": 1796027492159,
+          "bytes": 107,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "textbox",
+              "name": "Promo code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1036,
+          "start": 1796027492158,
+          "end": 1796027493194,
+          "bytes": 249,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Apply code"
+            }
+          ]
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 9,
+          "start": 1796027493195,
+          "end": 1796027493204,
+          "bytes": 296,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "frames",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "failed",
+      "detail": "the snapshot shows no textbox \"Name on card\"",
+      "wallMs": 34,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 437,
+      "tokens": 110,
+      "observationTokens": 27,
+      "snapshots": 1,
+      "peakMiB": 219,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 27,
+          "start": 1796027494708,
+          "end": 1796027494735,
+          "bytes": 233,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 7,
+          "start": 1796027494735,
+          "end": 1796027494742,
+          "bytes": 204,
+          "snapshotBytes": 107,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "find",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 203,
+      "calls": 2,
+      "errors": 0,
+      "bytes": 660,
+      "tokens": 165,
+      "observationTokens": 0,
+      "snapshots": 0,
+      "peakMiB": 209,
+      "browser": "unknown",
+      "actions": 0,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 1
+      },
+      "clicks": [],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 126,
+          "start": 1796027496272,
+          "end": 1796027496398,
+          "bytes": 235,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_find",
+          "ms": 77,
+          "start": 1796027496398,
+          "end": 1796027496475,
+          "bytes": 425,
+          "snapshotBytes": 0,
+          "error": false
+        }
+      ]
+    },
+    {
+      "task": "clicks",
+      "config": "lightpanda",
+      "round": 4,
+      "status": "ok",
+      "wallMs": 8558,
+      "calls": 14,
+      "errors": 0,
+      "bytes": 3779,
+      "tokens": 945,
+      "observationTokens": 126,
+      "snapshots": 1,
+      "peakMiB": 267,
+      "browser": "unknown",
+      "actions": 12,
+      "wrongElement": 0,
+      "noEffect": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 12
+      },
+      "clicks": [
+        {
+          "beforeMs": 42,
+          "inputMs": 0.3,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 20,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 22,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 508,
+          "requests": false
+        },
+        {
+          "beforeMs": 24,
+          "inputMs": 0.1,
+          "afterMs": 559,
+          "requests": false
+        },
+        {
+          "beforeMs": 57,
+          "inputMs": 0.1,
+          "afterMs": 509,
+          "requests": false
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 510,
+          "requests": false
+        },
+        {
+          "beforeMs": 26,
+          "inputMs": 0.1,
+          "afterMs": 1011,
+          "requests": true
+        },
+        {
+          "beforeMs": 27,
+          "inputMs": 0.1,
+          "afterMs": 1015,
+          "requests": true
+        },
+        {
+          "beforeMs": 32,
+          "inputMs": 0.1,
+          "afterMs": 1013,
+          "requests": true
+        },
+        {
+          "beforeMs": 29,
+          "inputMs": 0.1,
+          "afterMs": 1012,
+          "requests": true
+        }
+      ],
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 22,
+          "start": 1796027497762,
+          "end": 1796027497784,
+          "bytes": 234,
+          "snapshotBytes": 0,
+          "error": false
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "start": 1796027497784,
+          "end": 1796027497789,
+          "bytes": 601,
+          "snapshotBytes": 503,
+          "error": false
+        },
+        {
+          "tool": "browser_click",
+          "ms": 551,
+          "start": 1796027497789,
+          "end": 1796027498340,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 528,
+          "start": 1796027498340,
+          "end": 1796027498868,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 531,
+          "start": 1796027498868,
+          "end": 1796027499399,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 534,
+          "start": 1796027499400,
+          "end": 1796027499934,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 4"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 535,
+          "start": 1796027499933,
+          "end": 1796027500468,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 5"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 583,
+          "start": 1796027500469,
+          "end": 1796027501052,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 6"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 567,
+          "start": 1796027501051,
+          "end": 1796027501618,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 7"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 537,
+          "start": 1796027501618,
+          "end": 1796027502155,
+          "bytes": 246,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Toggle 8"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1037,
+          "start": 1796027502155,
+          "end": 1796027503192,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 1"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1042,
+          "start": 1796027503192,
+          "end": 1796027504234,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 2"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1045,
+          "start": 1796027504234,
+          "end": 1796027505279,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 3"
+            }
+          ]
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1041,
+          "start": 1796027505279,
+          "end": 1796027506320,
+          "bytes": 244,
+          "snapshotBytes": 0,
+          "error": false,
+          "intents": [
+            {
+              "role": "button",
+              "name": "Save 4"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "cells": {
+      "form": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 1166,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 443,
+          "observationTokens": 117,
+          "peakMiB": 256,
+          "actions": 10,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "popup": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 0,
+          "successRate": 0,
+          "wallMs": 579,
+          "calls": 4,
+          "errors": 0,
+          "tokens": 214,
+          "observationTokens": 48,
+          "peakMiB": 249,
+          "actions": 5,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "overlay": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 6648,
+          "calls": 6,
+          "errors": 1,
+          "tokens": 491,
+          "observationTokens": 88,
+          "peakMiB": 261,
+          "actions": 10,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "slow": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 3698,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 330,
+          "observationTokens": 39,
+          "peakMiB": 252,
+          "actions": 5,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "tabs": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 0,
+          "successRate": 0,
+          "wallMs": 580,
+          "calls": 4,
+          "errors": 0,
+          "tokens": 484,
+          "observationTokens": 312,
+          "peakMiB": 251,
+          "actions": 5,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "shadow": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 1101,
+          "calls": 5,
+          "errors": 0,
+          "tokens": 304,
+          "observationTokens": 57,
+          "peakMiB": 251,
+          "actions": 10,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "frames": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 0,
+          "successRate": 0,
+          "wallMs": 28,
+          "calls": 2,
+          "errors": 0,
+          "tokens": 110,
+          "observationTokens": 27,
+          "peakMiB": 242,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "find": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 136,
+          "calls": 2,
+          "errors": 0,
+          "tokens": 165,
+          "observationTokens": 0,
+          "peakMiB": 242,
+          "actions": 0,
+          "wrongPer1000": null,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      },
+      "clicks": {
+        "lightpanda": {
+          "runs": 5,
+          "ok": 5,
+          "successRate": 1,
+          "wallMs": 8485,
+          "calls": 14,
+          "errors": 0,
+          "tokens": 945,
+          "observationTokens": 126,
+          "peakMiB": 267,
+          "actions": 60,
+          "wrongPer1000": 0,
+          "wrongElement": 0,
+          "noEffect": 0
+        }
+      }
+    },
+    "configs": {
+      "lightpanda": {
+        "runs": 45,
+        "successRate": 0.6666666666666666,
+        "actions": 105,
+        "wrongPer1000": 0,
+        "noEffect": 0,
+        "perTool": {
+          "browser_navigate": {
+            "calls": 45,
+            "medianMs": 23
+          },
+          "browser_snapshot": {
+            "calls": 40,
+            "medianMs": 5
+          },
+          "browser_fill_form": {
+            "calls": 5,
+            "medianMs": 100
+          },
+          "browser_click": {
+            "calls": 100,
+            "medianMs": 553.5
+          },
+          "browser_wait_for": {
+            "calls": 25,
+            "medianMs": 9
+          },
+          "browser_tabs": {
+            "calls": 10,
+            "medianMs": 3
+          },
+          "browser_type": {
+            "calls": 5,
+            "medianMs": 38
+          },
+          "browser_find": {
+            "calls": 5,
+            "medianMs": 52
+          }
+        },
+        "clicks": {
+          "all": {
+            "n": 95,
+            "beforeMs": 27,
+            "inputMs": 0.1,
+            "afterMs": 511,
+            "totalMs": 550.3
+          },
+          "withoutRequests": {
+            "n": 45,
+            "beforeMs": 25,
+            "inputMs": 0.1,
+            "afterMs": 509,
+            "totalMs": 534.1
+          },
+          "withRequests": {
+            "n": 50,
+            "beforeMs": 28,
+            "inputMs": 0.1,
+            "afterMs": 1012,
+            "totalMs": 1038.6
+          }
+        }
+      }
+    }
+  }
+}

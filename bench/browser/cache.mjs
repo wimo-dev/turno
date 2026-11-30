@@ -3,7 +3,7 @@
 //
 //   pnpm build && pnpm bench:cache                       # this build
 //   pnpm bench:cache --before ../main/packages/browser/dist/bin/mcp.js   # and another build
-//   pnpm bench:cache --json --out results.json           # the report, with the run's header
+//   pnpm bench:cache --json --out results.json           # the report, with the run's header, and each round's counts
 //
 // For each build it starts turno-browser-mcp on a throwaway identity in a throwaway HOME
 // (headless), records a flow on a local form by refs, as an agent does (type an email, type a
@@ -92,6 +92,8 @@ async function measure(name, bin, site) {
   const byVariant = {};
   const repeated = {};
   const rtally = { hit: 0, refused: 0, "not found": 0, wrong: 0, steps: 0 };
+  /** Each round of each variant on its own, so a before and after can be charted round by round. */
+  const perRound = [];
   let browser;
   try {
     browser = (await warmUp(server.client, `${site.url}/blank`)).browser;
@@ -116,6 +118,13 @@ async function measure(name, bin, site) {
       for (let r = 0; r < ROUNDS; r++) {
         site.state.v = v;
         site.state.events = [];
+        const round = {
+          variant: v,
+          round: r + 1,
+          replay: { hit: 0, refused: 0, "not found": 0, wrong: 0 },
+          repeated: { hit: 0, refused: 0, "not found": 0, wrong: 0 },
+        };
+        perRound.push(round);
         const out = await call("browser_replay", { flow: "profile", wait: 1 });
         await sleep(300); // the page's last event request
         for (const [n, want] of Object.entries(INTENDED)) {
@@ -126,6 +135,7 @@ async function measure(name, bin, site) {
             kind = /is not the one this action was recorded on/.test(out.text) ? "refused" : "not found";
           else continue; // an earlier step stopped the replay
           row[kind]++;
+          round.replay[kind]++;
           tally[kind]++;
           tally.steps++;
         }
@@ -149,6 +159,7 @@ async function measure(name, bin, site) {
               : "wrong";
           repeated[v] ??= { hit: 0, refused: 0, "not found": 0, wrong: 0 };
           repeated[v][kind]++;
+          round.repeated[kind]++;
           rtally[kind]++;
           rtally.steps++;
         }
@@ -157,7 +168,7 @@ async function measure(name, bin, site) {
   } finally {
     await server.stop();
   }
-  return { name, browser, tally, byVariant, repeated, rtally };
+  return { name, browser, tally, byVariant, repeated, rtally, perRound };
 }
 
 const info = runInfo({
