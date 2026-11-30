@@ -278,7 +278,10 @@ function Row({ command, index, chosen, labels, onChoose }: { command: ChapterCom
   );
 }
 
-/** A command that wraps only between its words, never inside a flag like `--fork`. */
+/**
+ * A command that wraps only between its words, never inside a flag like `--fork`. A word wider
+ * than its row, such as the TOML header `[server.issues.variant.work]`, breaks after a dot.
+ */
 function Tokens({ text }: { text: string }) {
   return (
     <>
@@ -287,7 +290,18 @@ function Tokens({ text }: { text: string }) {
         // where the line may break.
         <Fragment key={index}>
           {index > 0 ? " " : null}
-          <span className={s.token}>{token}</span>
+          <span className={s.token}>
+            {token.split(".").map((part, dot, parts) => (
+              <Fragment key={dot}>
+                {part}
+                {dot < parts.length - 1 ? (
+                  <>
+                    .<wbr />
+                  </>
+                ) : null}
+              </Fragment>
+            ))}
+          </span>
         </Fragment>
       ))}
     </>
