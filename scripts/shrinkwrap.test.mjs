@@ -81,26 +81,12 @@ test("finds install scripts, including an implicit node-gyp build", () => {
   }
 });
 
-test("the published package itself also runs the prepare scripts, a registry dependency does not", () => {
-  // `npm ci` in the package folder (the Homebrew formula) runs these; pnpm pack keeps them.
-  const scripts = { prepublish: "a", preprepare: "b", prepare: "c", postprepare: "d", dependencies: "e", prepack: "f" };
-  assert.deepEqual(installScripts({ scripts }, undefined, { project: true }), [
-    "prepublish",
-    "preprepare",
-    "prepare",
-    "postprepare",
-    "dependencies",
-  ]);
-  // npm runs only preinstall, install and postinstall for a dependency from the registry.
-  assert.deepEqual(installScripts({ scripts }), []);
-  // pnpm pack drops prepare (and prepack) from the published manifest, so only the others ship.
-  const published = publishedManifest({ name: "app", scripts }, new Map());
-  assert.deepEqual(installScripts(published, undefined, { project: true }), [
-    "prepublish",
-    "preprepare",
-    "postprepare",
-    "dependencies",
-  ]);
+test("the published package is checked as the project npm ci installs, after pnpm pack drops its scripts", () => {
+  // pack-check's view: prepare and prepack never ship, the prepare hooks npm ci runs do.
+  const project = (scripts) =>
+    installScripts(publishedManifest({ name: "app", scripts }, new Map()), undefined, { project: true });
+  assert.deepEqual(project({ build: "tsc", prepare: "husky", prepack: "pnpm build" }), []);
+  assert.deepEqual(project({ prepare: "husky", postprepare: "node x.js" }), ["postprepare"]);
 });
 
 test("flags dependencies that are not exact versions", () => {

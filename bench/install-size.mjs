@@ -9,12 +9,13 @@
 // measurement should not run third-party code. A version without an npm-shrinkwrap.json (before
 // 0.2.0) resolves its dependency ranges to what the registry has today.
 // Size is the sum of the file sizes under lib/node_modules (MiB, and MB in parentheses) and the
-// disk usage `du -sk` reports for it; packages are the folders with a package.json under it,
+// disk usage `du -sk` reports for it (which varies by a few MiB between runs of the same tree on
+// APFS; the file sizes do not); packages are the folders with a package.json under it,
 // turno-cli included.
 
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { cpus, platform, release, tmpdir, totalmem } from "node:os";
+import { cpus, loadavg, platform, release, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -27,6 +28,7 @@ const { values } = parseArgs({
 
 const MIB = 1024 * 1024;
 const startedAt = new Date();
+const loadAtStart = loadavg().map((n) => Math.round(n * 100) / 100);
 const npmVersion = execFileSync("npm", ["--version"], { encoding: "utf8" }).trim();
 
 function osName() {
@@ -137,6 +139,7 @@ const result = {
     memoryGiB: Math.round(totalmem() / 1024 ** 3),
     os: osName(),
   },
+  loadAverageAtStart: loadAtStart,
   node: process.version,
   npm: npmVersion,
   rows,

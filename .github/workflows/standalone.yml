@@ -66,9 +66,10 @@ jobs:
     steps:
       # Audit mode only: on GitHub's macOS runners Harden-Runner can log connections but not
       # block them (block mode is Linux only). The job holds no write credential: contents: read,
-      # no id-token, no secrets. Its downloads are checked instead: the Node.js archives
-      # (nodejs.org) against the SHA-256 in standalone-node.json, the packages (registry.npmjs.org)
-      # against the integrity in pnpm-lock.yaml or npm-shrinkwrap.json.
+      # no id-token, no secrets. The Node.js archives it embeds are checked against the SHA-256
+      # in standalone-node.json and the packages against pnpm-lock.yaml or npm-shrinkwrap.json;
+      # the Node.js and pnpm it runs with (setup-node, action-setup) are pinned by action SHA
+      # but not checksummed.
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
           egress-policy: audit

@@ -237,9 +237,11 @@ credential lives. The release jobs on Linux (the version pull request, tests and
 publishing, tagging, the upload of the standalone archives) can reach only the hosts on their
 allow list (Harden-Runner in block mode). The job that builds the standalone turno-browser
 executables runs on macOS, where Harden-Runner can only log connections, not block them: it
-holds no write credential and checks what it downloads (Node.js against a pinned SHA-256,
-packages against their lockfile integrity), and a separate Linux job with an allow list attests
-and uploads its archives. `turno-cli` and `turno-browser` ship an `npm-shrinkwrap.json`, so
+holds no write credential, checks the Node.js archives it embeds against a pinned SHA-256 and
+installs packages against their lockfile integrity, and a separate Linux job with an allow list
+attests and uploads its archives. The Node.js and pnpm that job runs with come from
+actions/setup-node and pnpm/action-setup, pinned by commit SHA but not checked against a
+checksum. `turno-cli` and `turno-browser` ship an `npm-shrinkwrap.json`, so
 `npm install --global` from the registry and the Homebrew formula (`npm ci` in the package
 folder) install the exact dependency tree that CI tested, and nothing in it runs an install
 script. Installing a downloaded tarball (`npm install --global ./turno-cli-<version>.tgz`) does
