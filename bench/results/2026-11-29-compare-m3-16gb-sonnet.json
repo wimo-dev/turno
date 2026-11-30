@@ -3321,7 +3321,7 @@
           }
         }
       ],
-      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out",
+      "note": "wrong-element count corrected by hand after the run under the current audit rules: the run recorded 1 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 wrong of 1",
       "actionCalls": 4
     },
     {
@@ -3555,7 +3555,7 @@
           }
         }
       ],
-      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out",
+      "note": "wrong-element count corrected by hand after the run under the current audit rules: the run recorded 2 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 of 0",
       "actionCalls": 4
     },
     {

@@ -83,7 +83,6 @@ function exposed(tool, policy) {
   return { ...tool, inputSchema: { ...schema, properties, ...(schema.required ? { required } : {}) } };
 }
 
-/** Why the bridge refuses a call, or undefined: a tool it does not show, a dropped argument, or a batch step that is either. */
 /** Whether any string in a call's arguments opens a local file (`file:` or `view-source:file:`). */
 function opensFile(value) {
   if (typeof value === "string") return /^\s*(view-source:\s*)?file:/i.test(value);
@@ -91,6 +90,7 @@ function opensFile(value) {
   return false;
 }
 
+/** Why the bridge refuses a call, or undefined: a tool it does not show, a dropped argument, a local file, or a batch step that is either. */
 function refusal(name, args, policy = TURNO_POLICY) {
   if (!policy.tools.has(name)) return `Unknown tool: ${name}`;
   if (opensFile(args)) return `${name}: local files are not available in this run`;

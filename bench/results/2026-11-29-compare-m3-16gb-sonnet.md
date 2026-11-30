@@ -51,6 +51,11 @@ Successes, then medians (range over the rounds): wall time, tool calls, model tu
 
 - `wikipedia` on chrome-devtools-mcp, round 1: answered I've found the Python article and read its infobox. It lists "First appeared" as 20 February 1991. 1991, expected 1991. The model's answer: "I've found the Python article and read its infobox. It lists "First appeared" as 20 February 1991. 1991"
 
+## Corrected after the run
+
+- `tabs` on public-browser, round 1: wrong-element count corrected by hand after the run under the current audit rules: the run recorded 1 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 wrong of 1.
+- `tabs` on playwright-mcp, round 1: wrong-element count corrected by hand after the run under the current audit rules: the run recorded 2 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 of 0.
+
 ## Excluded tools
 
 - turno-browser: the eval bridge's list: browser_run_code_unsafe (code in the server); file upload and drop, storage state, PDF, video, tracing, recording and flows (files); cookie, local and session storage writes, routes and network state (change the profile or the network); browser_login (the vault); browser_request_human and browser_resume (wait for a person); highlight and annotate (for a person watching); browser_act/extract/observe (need the client's model); `filename` removed; run_code and login also off in the identity's policy

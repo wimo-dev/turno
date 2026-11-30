@@ -562,6 +562,11 @@ function markdown(rep) {
       return `- \`${r.task}\` on ${r.subject}, round ${r.round + 1}: ${line(r.detail, 160)}.${call}${said}`;
     });
   lines.push("", "## Failed runs", "", ...(failed.length ? failed : ["None."]), "");
+  // Runs whose numbers were changed by hand after the run, and why (the record's `note`).
+  const noted = rep.results
+    .filter((r) => r.note)
+    .map((r) => `- \`${r.task}\` on ${r.subject}, round ${r.round + 1}: ${r.note}.`);
+  if (noted.length) lines.push("## Corrected after the run", "", ...noted, "");
   lines.push("## Excluded tools", "");
   for (const x of rep.subjects) lines.push(`- ${x.id}: ${x.excluded}`);
   lines.push("");
