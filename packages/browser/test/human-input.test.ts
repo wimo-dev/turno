@@ -102,6 +102,8 @@ class FakeLocator {
   box: { x: number; y: number; width: number; height: number } | null = { x: 400, y: 300, width: 120, height: 40 };
   field: FieldState = { text: true, focused: false, empty: true };
   failBox = false;
+  /** Not on the page (yet): `count()` is 0. */
+  absent = false;
   /** The page swaps this field for `replacement` when it is clicked, and moves the focus there. */
   replacement?: FakeLocator;
   /** The page swaps the field while it is read after the click, so that read times out. */
@@ -126,7 +128,7 @@ class FakeLocator {
   }
   async scrollIntoViewIfNeeded() {}
   async count() {
-    return this.gone ? 0 : 1;
+    return this.gone || this.absent ? 0 : 1;
   }
   async evaluate(fn: (el: unknown) => unknown) {
     if (this.swapDuringRead && this.clicked && this.replacement && !this.gone) {
@@ -309,6 +311,13 @@ describe("a humanized click", () => {
     await wrapped.click({ timeout: 5000 });
     expect(locator.calls).toEqual([["click", { timeout: 5000 }]]);
     expect(page.moves()).toEqual([]);
+  });
+
+  it("at level off, leaves the click of an element not on the page yet to Playwright, which waits for it", async () => {
+    const { locator, wrapped } = setup("off");
+    locator.absent = true;
+    await wrapped.click({ timeout: 1 });
+    expect(locator.calls).toEqual([["click", { timeout: 1 }]]);
   });
 
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {

@@ -70,9 +70,6 @@ export const HUMANIZED_TOOLS: ReadonlySet<string> = new Set([
  */
 const PREPARE_TIMEOUT_MS = 3000;
 
-/** How long `offCenter` waits for the element's box: past it, the click runs as Playwright's own. */
-const QUICK_BOX_MS = 100;
-
 /** Below this many pixels a side, the center is the only point to aim at. */
 const MIN_AIM_PX = 6;
 
@@ -550,16 +547,21 @@ export class HumanInput {
   /**
    * A click's options with humanize off: the same click, at a point of the element a person could
    * have aimed at (`pickPoint`, in its inner 60 percent) instead of its exact center, which no
-   * person hits time after time. Only the element's size is read, with no wait and no pointer
-   * path, so the click costs what Playwright's own does; an element not on the page yet, or too
-   * small to aim inside, gets Playwright's center.
+   * person hits time after time. Only the element's size is read, with no pointer path, so the
+   * click costs what Playwright's own does plus one round trip. An element not on the page yet
+   * gets Playwright's own click, which waits for it; one that is there has its box read until the
+   * browser answers (bounded by the call's timeout, at most `PREPARE_TIMEOUT_MS`), so a busy
+   * machine does not turn the click back into a center click. Too small to aim inside, or with no
+   * box (hidden), it gets Playwright's center.
    */
   private async offCenter(
     locator: Locator,
     options?: Record<string, unknown>,
   ): Promise<Record<string, unknown> | undefined> {
     if (options?.position !== undefined) return options;
-    const box = await locator.boundingBox({ timeout: QUICK_BOX_MS }).catch(() => null);
+    if ((await locator.count().catch(() => 0)) === 0) return options;
+    const asked = typeof options?.timeout === "number" && options.timeout > 0 ? options.timeout : PREPARE_TIMEOUT_MS;
+    const box = await locator.boundingBox({ timeout: Math.min(asked, PREPARE_TIMEOUT_MS) }).catch(() => null);
     if (!box || box.width < MIN_AIM_PX || box.height < MIN_AIM_PX) return options;
     const point = pickPoint({ x: 0, y: 0, width: box.width, height: box.height }, this.rng);
     return { ...options, position: point };
