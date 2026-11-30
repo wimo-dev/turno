@@ -1,6 +1,6 @@
 ---
 title: "Eight agent sessions, six MCP servers: measuring what a shared gateway saves"
-description: Each agent session starts its own copy of every local (stdio) MCP server in its config, so memory grows with sessions before any tool is called. Behind one gateway, eight sessions went from 3,163 MiB in 56 processes to 847 MiB with every server running and 103 MiB while idle.
+description: An agent session that uses a local (stdio) MCP server starts its own copy of it, so memory grows with sessions before any tool is called. Behind one gateway, eight sessions went from 3,163 MiB in 56 processes to 847 MiB with every server running and 103 MiB while idle.
 date: 2026-11-30
 tags: [benchmarks, performance]
 product: cli
@@ -13,7 +13,7 @@ stat:
   label: memory for 8 sessions, with every server running
 ---
 
-Each agent session starts its own copy of every local (stdio) MCP server in its config: in the [stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), the client launches the server as a subprocess. A session that lists six servers starts six servers, and the next session starts as many again. Counting the whole process tree under each server, each session in this benchmark added seven processes: 28 with four sessions, 56 with eight. The benchmark has each session run `initialize` and `tools/list` on every server.
+An agent session that uses a local (stdio) server starts its own copy of it: in the [stdio transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio), the client launches the server as a subprocess. A session that lists six servers starts six servers, and the next session starts as many again. Counting the whole process tree under each server, each session in this benchmark added seven processes: 28 with four sessions, 56 with eight. The benchmark has each session run `initialize` and `tools/list` on every server.
 
 It measures what that costs with six public servers and eight sessions, once with each session starting its own servers and once with all of them behind turno's gateway, `mcpd`.
 
@@ -58,9 +58,9 @@ A session's memory is the whole process tree under each command it starts, so a 
 | 4 | 1,410 MiB | 28 | 692 MiB | 8 | 101 MiB | 1 |
 | 8 | 3,163 MiB | 56 | 847 MiB | 8 | 103 MiB | 1 |
 
-Direct memory more than doubles from four sessions to eight, and the process count doubles exactly. Behind the gateway the count is 8 with four sessions and with eight. Its memory rose from 692 to 847 MiB; `mcpd` alone, in the idle row, rose by 2 MiB, so most of that growth is not `mcpd`'s, and this benchmark does not show where it is.
+Direct memory more than doubles from four sessions to eight, and the process count doubles exactly. Behind the gateway the count is 8 with four sessions and with eight. Its memory rose from 692 to 847 MiB. In the idle setup, where only `mcpd` runs, four more sessions added 2 MiB. The running total is not split by process, so this run does not show which of the eight processes the other 153 MiB went to, and two four-session runs of the same setup differed by 52 MiB: 692 MiB here and 640 MiB in the run with `--npx`, which changes only how the direct setup starts its servers.
 
-The idle row is `mcpd` alone. The gateway answers `initialize`, `tools/list`, `prompts/list` and `resources/templates/list` from its cache, so a session that never calls a tool never starts the server behind it.
+In the idle setup the gateway answers `initialize`, `tools/list`, `prompts/list` and `resources/templates/list` from its cache, so a session that never calls a tool never starts the server behind it.
 
 <Aside label="Through npx">
 Most server READMEs suggest `npx -y`. Started that way, four sessions took 3,123 MiB in 52 processes, about what eight sessions took with installed binaries, because the tree under each command now holds npx as well as the server.
@@ -74,11 +74,11 @@ The benchmark only starts the servers and lists their tools. That is what every 
 
 Sharing one process is safe for a stateless server. A browser that one agent drives at a time should run as a `shared` server with `exclusive = true`, one Chrome per identity; other servers that keep state per conversation can use `scope = "session"` ([Scopes](/docs/concepts/scopes)). Both give back part of the saving on purpose.
 
-Each figure is one run. The npx run also measured the gateway with four sessions and got 640 MiB with every server running, against 692 MiB in the other four-session run the same day. A difference of that size between two runs should not be read as a change.
+Each figure is one run, and a difference like the one between the two four-session gateway runs above should not be read as a change.
 
 ## What came after
 
-The benchmark showed where the memory goes. [turno-cli 0.2.0](/releases/cli/0-2-0) made it visible on your own machine: `turno mcp top` shows each running server's memory with its child processes, and `turno mcp savings` compares `mcpd` and its servers with an estimate of the same sessions without the gateway. The estimate is sessions times per-server memory: each server's memory now if it runs, or what it used the last time it ran under `mcpd`.
+The benchmark measured what the sessions cost. [turno-cli 0.2.0](/releases/cli/0-2-0) made it visible on your own machine: `turno mcp top` shows each running server's memory with its child processes, and `turno mcp savings` compares `mcpd` and its servers with an estimate of the same sessions without the gateway. The estimate is sessions times per-server memory: each server's memory now if it runs, or what it used the last time it ran under `mcpd`.
 
 The same release stops idle servers sooner when the machine is short of memory. A shared server normally stops after 30 minutes without a call. Under memory pressure the limit drops to `idle_under_pressure`, 5 minutes by default, and to a quarter of that when the pressure is critical:
 
@@ -96,14 +96,15 @@ The limit only ever gets shorter: it is the smaller of the server's own limit an
 
 ## Run it yourself
 
-These numbers come from one machine and one set of servers. The script's `SERVERS` list is short and easy to edit, and `turno mcp list` shows what you run:
+These numbers come from one machine and one set of servers, with the gateway and the script of commit 08ee890. The script needs that commit: it opens its sessions with the master token from `mcpd.token`, and since [turno-cli 0.2.0](/releases/cli/0-2-0) the gateway refuses that token for MCP sessions. The script's `SERVERS` list is short and easy to edit, and `turno mcp list` shows what you run:
 
 ```sh
 git clone https://github.com/wimo-dev/turno
 cd turno
+git checkout 08ee890
 pnpm install && pnpm build
 node bench/mcp-ram.mjs --sessions 8 --out bench/results/mine.json
 node bench/mcp-ram.mjs --sessions 4 --npx
 ```
 
-Measured on an Apple M3 with 16 GB, macOS and Node 26.13, on 2026-11-16. The method and the caveats are in [Benchmarks](/docs/benchmarks), the raw output is in `bench/results/`, and the script came with [commit 08ee890](https://github.com/wimo-dev/turno/commit/08ee890).
+Measured on an Apple M3 with 16 GB, macOS and Node 26.13, on 2026-11-16. The method and the caveats are in [Benchmarks](/docs/benchmarks), and the raw output is in `bench/results/`.

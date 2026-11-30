@@ -1,5 +1,5 @@
 ---
-title: A folder name that broke every gateway server
+title: A folder name that cut Claude Code off from the gateway
 description: The gateway learned each session's folder from an HTTP header, and a path with an accent in NFD form, CJK characters or an emoji is a value Claude Code cannot put in a header, so it refused to connect to any server. The launchers now send the folder as base64url.
 date: 2026-11-30
 tags: [debugging]
@@ -13,13 +13,13 @@ The servers were fine. Claude Code never reached them, because it refused to con
 
 ## One header in every entry
 
-mcpd needs to know which folder a session runs in. [Folder rules](/docs/concepts/folder-rules) give a folder its own set of servers, and project and session servers start in it. The folder travels as a header on every request. In 0.1.1, the entry that `turno mcp sync` wrote for Claude Code carried `"X-Turno-Cwd": "${PWD:-}"`, and the Codex entry mapped the same header to `PWD`.
+mcpd needs to know which folder a session runs in: project and session servers start in it, and since 0.2.0 [folder rules](/docs/concepts/folder-rules) can also give a folder its own set of servers. The folder travels as a header on every request. In 0.1.1, the entry that `turno mcp sync` wrote for Claude Code carried `"X-Turno-Cwd": "${PWD:-}"`, and the Codex entry mapped the same header to `PWD`.
 
 Every Claude Code gateway entry has that header, so a value Claude Code cannot send breaks every entry at once. That is why it looked like the gateway was down.
 
 ## What a header can carry
 
-An HTTP header value is a string of bytes. As a [comment in turno's code](https://github.com/wimo-dev/turno/blob/turno-cli%400.2.0/packages/turno/src/agents/claude.ts#L73-L79) puts it, a raw path outside Latin-1, where each character is at or below U+00FF, is an invalid header value, and Claude Code would refuse to connect. A path is Unicode text, and most of it fits. The parts that do not fit are the ones in the folder names that failed.
+An HTTP header value is a string of bytes. As a [comment in turno's code](https://github.com/wimo-dev/turno/blob/turno-cli%400.2.0/packages/turno/src/agents/claude.ts#L73-L79) puts it, a raw path outside Latin-1 (code points up to U+00FF) is an invalid header value, and Claude Code would refuse to connect. The same limit holds for any client that passes a header value through the Fetch `Headers` interface. The [Fetch standard](https://fetch.spec.whatwg.org/#headers-class) types that value as a `ByteString`, and converting a string to a `ByteString` follows a rule in [Web IDL](https://webidl.spec.whatwg.org/#js-ByteString): "If the value of any element of x is greater than 255, then throw a TypeError." A path is Unicode text, and most of it fits. The parts that do not fit are the ones in the folder names that failed.
 
 | Part of a name | Code points | UTF-8 bytes | Inside Latin-1 |
 | --- | --- | --- | --- |
@@ -96,13 +96,13 @@ A decoded path is kept only if it is absolute and decodes cleanly, with no repla
 
 The second half handles a client that sent the old header as raw UTF-8 bytes. Those bytes arrive at mcpd as Latin-1 text, so `Café` reads as `CafÃ©`. Reading those characters back as bytes and decoding them as UTF-8 gives the original path. A path that really was Latin-1 text does not decode as UTF-8, and is returned as it came.
 
-When neither header gives a usable folder, mcpd looks up the folder of the client process instead, through `/proc` on Linux and `lsof` elsewhere. It writes a line to its log only when a header names a folder that does not exist. That is also how a plain `claude`, started without a launcher, gets its folder.
+When neither header gives a usable folder, mcpd looks up the folder of the client process instead, through `/proc` on Linux and `lsof` elsewhere. That is also how a plain `claude`, started without a launcher, gets its folder. mcpd writes a line to its log only when a header names a folder that does not exist.
 
 Picking up the fix takes two commands, because both the entries and the launchers are files turno wrote: `turno mcp sync` rewrites the entries and `turno profile repair` rewrites the launchers.
 
 ## Each agent in its own syntax
 
-The header is the same for every agent, and the way to fill it is not. The Claude Code entry uses `${TURNO_SESSION_CWD_B64:-}`, the `${VAR:-default}` form that [Claude Code's MCP documentation](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json) describes for a server's headers. The Codex entry maps the header to the variable with `env_http_headers`, which [Codex's MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) describes as a map of header names to environment variable names. In 0.2.0 only those two sent the folder. [turno 0.3.0](/releases/cli/0-3-0) gave the Copilot CLI and Cursor CLI entries the same header, in `${TURNO_SESSION_CWD_B64}` and `${env:TURNO_SESSION_CWD_B64}`, so folder server sets apply to them without the process lookup. Cursor documents the `${env:NAME}` form under [config interpolation](https://cursor.com/docs/mcp#config-interpolation), and its CLI [uses the same configuration](https://cursor.com/docs/cli/mcp) as the editor.
+The header is the same for every agent, and the way to fill it is not. The Claude Code entry uses `${TURNO_SESSION_CWD_B64:-}`. Claude Code's MCP documentation describes that `${VAR:-default}` form in a server's `headers`, in [its section on environment variable expansion in `.mcp.json`](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json). The Codex entry maps the header to the variable with `env_http_headers`, which [Codex's MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) describes as a map of header names to environment variable names. In 0.2.0 only those two sent the folder. [turno 0.3.0](/releases/cli/0-3-0) gave the Copilot CLI and Cursor CLI entries the same header, in `${TURNO_SESSION_CWD_B64}` and `${env:TURNO_SESSION_CWD_B64}`, so folder server sets apply to them without the process lookup. Cursor documents the `${env:NAME}` form under [config interpolation](https://cursor.com/docs/mcp#config-interpolation), and its CLI [uses the same configuration](https://cursor.com/docs/cli/mcp) as the editor.
 
 ## The tests that came with it
 
