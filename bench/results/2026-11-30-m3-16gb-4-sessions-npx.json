@@ -1,6 +1,5 @@
 {
   "date": "2026-11-30T06:29:05.178Z",
-  "startedLocal": "2026-11-30 00:29 America/Monterrey",
   "command": "node bench/mcp-ram.mjs --sessions 4 --npx --out bench/results/2026-11-30-m3-16gb-4-sessions-npx.json",
   "machine": "Apple M3, 16 GB, macOS 27.2.1",
   "loadAverage": [

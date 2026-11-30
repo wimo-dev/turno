@@ -317,12 +317,9 @@ const sh = (cmd, args) => execFileSync(cmd, args, { encoding: "utf8" }).trim();
 
 function runInfo() {
   const now = new Date();
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const local = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }).format(now);
   const os = process.platform === "darwin" ? `macOS ${sh("sw_vers", ["-productVersion"])}` : process.platform;
   return {
     date: now.toISOString(),
-    startedLocal: `${local} ${timeZone}`,
     command: `node bench/mcp-ram.mjs ${process.argv.slice(2).join(" ")}`.trim(),
     machine: `${sh("sysctl", ["-n", "machdep.cpu.brand_string"])}, ${Math.round(Number(sh("sysctl", ["-n", "hw.memsize"])) / 2 ** 30)} GB, ${os}`,
     loadAverage: loadavg().map((x) => Math.round(x * 100) / 100),
