@@ -13,7 +13,7 @@ with: ["turno-cli@0.6.2"]
 
 <Upgrade>
 
-**Features are on by default, without touching identity.json.** turno-browser works out each default at every launch and never writes it into identity.json. `show`, `status` and `doctor` list each value with where it came from, for example `resources: low (auto: memory pressure)`. For an identity you do not touch, this changes:
+**Features are on by default, without touching identity.json.** turno-browser works out each default at every launch and never writes it into identity.json. `show`, `status` and `doctor` list each value with where it came from, for example `sharing: tabs (default)`, or `resources: auto (auto: the low-resource preset while memory is short)` for a default that memory pressure decides, since the pressure is read only when the server launches Chrome. For an identity you do not touch, this changes:
 
 - **The live view is on.** It opens only with `turno-browser live`. `--live false` turns it off.
 - **Flows and screenshots are recorded**, under the 200MB cap and never of a page with a vault value. Traces stay off: while tracing, Chrome loads no image or frame of another site. `--record-flows false` and `--record-screenshots false` turn them off.

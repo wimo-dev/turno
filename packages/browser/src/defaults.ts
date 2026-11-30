@@ -380,8 +380,8 @@ export function resolveDefaults(
     sharing: sharing(settings, ctx, flags),
     userAgent: userAgent(settings, ctx),
     locale: locale(settings, ctx),
-    // New identities get "system" when `add` writes it (`newIdentityKeychain`); an existing one
-    // keeps what its cookies were encrypted with.
+    // `add` writes "system" for a new Chrome identity made at a terminal on macOS; an existing
+    // one keeps what its cookies were encrypted with.
     keychain: settings?.keychain ? file(settings.keychain) : byDefault("mock"),
     health: health(settings, ctx),
     record: record(settings, ctx),
