@@ -96,6 +96,12 @@ function setup(max = 2) {
       await governor.afterCall();
       governor.endCall();
     },
+    async pause(during: () => void | Promise<void>) {
+      governor.beginPause();
+      await during();
+      await governor.settled();
+      governor.endPause();
+    },
   };
 }
 
@@ -111,12 +117,15 @@ describe("tab governor in attach mode", () => {
   it("counts only the agent's tabs for the cap and closes the oldest of those", async () => {
     const s = setup(2);
     const opened: FakePage[] = [];
+    // One tab the agent's call created, one popup of its own tab.
     await s.call(() => {
-      opened.push(s.context.open(new FakePage("https://a.example/")));
+      const page = s.context.open(new FakePage("https://a.example/"));
+      s.governor.ownCreated(page as unknown as Page);
+      opened.push(page);
     });
     s.advance(1000);
     await s.call(() => {
-      opened.push(s.context.open(new FakePage("https://b.example/")));
+      opened.push(s.context.open(new FakePage("https://b.example/", s.agentTab)));
     });
     await s.governor.settled();
     // Three agent tabs (the first plus two), cap 2: the least recently used agent tab closes.
@@ -145,5 +154,68 @@ describe("tab governor in attach mode", () => {
     await s.governor.sweep();
     expect(s.userTabs[0]!.closed).toBe(false);
     expect(s.userTabs[0]!.url()).toBe("https://mail.example/");
+  });
+
+  it("leaves a tab the user opens just after a call alone", async () => {
+    const s = setup();
+    await s.call();
+    s.advance(500);
+    const tab = s.context.open(new FakePage("https://news.example/"));
+    const fromUser = s.context.open(new FakePage("https://docs.example/", s.userTabs[0]!));
+    await s.governor.settled();
+    expect(s.governor.governs(tab as unknown as Page)).toBe(false);
+    expect(s.governor.governs(fromUser as unknown as Page)).toBe(false);
+    expect(s.owned).toEqual([s.agentTab]);
+  });
+
+  it("leaves a tab the user opens during a pause alone, even from the agent's tab", async () => {
+    const s = setup();
+    let tab: FakePage | undefined;
+    let popup: FakePage | undefined;
+    await s.pause(() => {
+      tab = s.context.open(new FakePage("https://news.example/"));
+      popup = s.context.open(new FakePage("https://login.example/", s.agentTab));
+    });
+    // Right after the pause ends, a tab the user opens is still theirs.
+    const after = s.context.open(new FakePage("https://after.example/", s.agentTab));
+    // A call still in flight when the pause began does not make them the agent's either.
+    s.governor.beginCall();
+    s.governor.beginPause();
+    const during = s.context.open(new FakePage("https://shop.example/", s.agentTab));
+    await s.governor.settled();
+    s.governor.endPause();
+    s.governor.endCall();
+    for (const page of [tab, popup, after, during]) expect(s.governor.governs(page as unknown as Page)).toBe(false);
+    expect(s.owned).toEqual([s.agentTab]);
+  });
+
+  it("counts a popup an agent action opens from its own tab as the agent's, during the call or just after", async () => {
+    const s = setup(5);
+    let during: FakePage | undefined;
+    await s.call(() => {
+      during = s.context.open(new FakePage("https://popup.example/", s.agentTab));
+    });
+    s.advance(500);
+    const late = s.context.open(new FakePage("https://late-popup.example/", s.agentTab));
+    await s.governor.settled();
+    expect(s.governor.governs(during as unknown as Page)).toBe(true);
+    expect(s.governor.governs(late as unknown as Page)).toBe(true);
+    expect(s.owned).toEqual([s.agentTab, during, late]);
+  });
+
+  it("does not count a tab without an opener that opens during a call, unless the agent created it", async () => {
+    const s = setup(5);
+    let user: FakePage | undefined;
+    let fromUserTab: FakePage | undefined;
+    let created: FakePage | undefined;
+    await s.call(() => {
+      user = s.context.open(new FakePage("https://news.example/"));
+      fromUserTab = s.context.open(new FakePage("https://docs.example/", s.userTabs[1]!));
+      created = s.context.open(new FakePage("about:blank"));
+      s.governor.ownCreated(created as unknown as Page);
+    });
+    expect(s.governor.governs(user as unknown as Page)).toBe(false);
+    expect(s.governor.governs(fromUserTab as unknown as Page)).toBe(false);
+    expect(s.governor.governs(created as unknown as Page)).toBe(true);
   });
 });

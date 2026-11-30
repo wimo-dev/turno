@@ -1,10 +1,12 @@
 import type { ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Browser } from "patchright-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { playwright } from "../src/upstream.js";
 import {
@@ -24,7 +26,8 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
  * there (the file `--attach <dir>` reads, as `auto` reads the default profile's). Nothing here
  * touches a real profile or a running Chrome of the user's.
  *
- * Checks that turno opens a tab of its own, never changes or closes the "user's" tab, and leaves
+ * Checks that turno opens a tab of its own, never changes or closes the "user's" tabs (refusing
+ * `browser_tabs` close on them, and leaving tabs the user opens right after a call), and leaves
  * Chrome running after `browser_close`, the idle limit and the server's exit.
  */
 
@@ -140,6 +143,106 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(urls(user)).toHaveLength(2);
     await running.pop()!.close();
     expect(await waitFor(() => urls(user).length === 1, 15_000)).toBe(true);
+    expect(alive(chrome!.pid!)).toBe(true);
+  }, 90_000);
+
+  it("refuses closing the person's tabs, and says when a selected tab is theirs", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const client = await start(["--attach", dir]);
+    expect(await call(client, "browser_tabs", { action: "list" })).toMatch(/- 0: .*User tab/);
+
+    const byIndex = await client.callTool({ name: "browser_tabs", arguments: { action: "close", index: 0 } });
+    expect(byIndex.isError).toBe(true);
+    expect(textOf(byIndex)).toMatch(/Tab 0 .* is one of the person's own tabs.*Ask the person to close it/s);
+
+    const selected = await call(client, "browser_tabs", { action: "select", index: 0 });
+    expect(selected).toMatch(/Tab 0 is one of the person's own tabs, not one the agent opened/);
+    // Selected, it is the current tab: closing it without an index is refused too, and in a batch.
+    const current = await client.callTool({ name: "browser_tabs", arguments: { action: "close" } });
+    expect(current.isError).toBe(true);
+    expect(textOf(current)).toMatch(/The current tab .* is one of the person's own tabs/);
+    const batch = await client.callTool({
+      name: "browser_batch",
+      arguments: { actions: [{ tool: "browser_tabs", arguments: { action: "close", index: 0 } }] },
+    });
+    expect(batch.isError).toBe(true);
+    expect(textOf(batch)).toMatch(/one of the person's own tabs/);
+    expect(urls(user)).toContain(USER_PAGE);
+
+    // A tab the agent opened closes as before.
+    await call(client, "browser_tabs", { action: "new" });
+    const before = urls(user).length;
+    const list = await call(client, "browser_tabs", { action: "list" });
+    const last = Math.max(...[...list.matchAll(/^- (\d+):/gm)].map((m) => Number(m[1])));
+    await call(client, "browser_tabs", { action: "close", index: last });
+    expect(await waitFor(() => urls(user).length === before - 1, 10_000)).toBe(true);
+    expect(urls(user)).toContain(USER_PAGE);
+  }, 90_000);
+
+  it("does not work in the person's tab that became current when its own tab closed, until it selects it", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_tabs", { action: "close" });
+    const res = await client.callTool({
+      name: "browser_navigate",
+      arguments: { url: "data:text/html,<title>Agent</title>a" },
+    });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/current tab .* is one of the person's own tabs.*browser_tabs new/s);
+    // turno's own tools that act on the current page wait for a select too.
+    const login = await client.callTool({ name: "browser_login", arguments: { site: "example" } });
+    expect(login.isError).toBe(true);
+    expect(textOf(login)).toMatch(/browser_login is refused: the current tab .* is one of the person's own tabs/);
+    expect(urls(user)).toEqual([USER_PAGE]);
+
+    await call(client, "browser_tabs", { action: "new" });
+    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title>b" });
+    expect(urls(user)).toContain(USER_PAGE);
+    await call(client, "browser_tabs", { action: "select", index: 0 });
+    expect(await call(client, "browser_snapshot")).toContain("the user's own page");
+  }, 90_000);
+
+  it("closes the agent's tabs and popups, and leaves tabs the person opens right after a call", async () => {
+    const server = createServer((req, res) => {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      if (req.url === "/agent")
+        res.end(
+          `<title>Agent</title><button onclick="window.open('/popup')" style="position:fixed;inset:0">Open</button>`,
+        );
+      else if (req.url === "/popup") res.end("<title>Popup</title>agent popup");
+      else res.end("<title>Person</title>the person's page");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", { url: `${base}/agent` });
+    const ref = /button "Open" \[ref=([^\]]+)\]/.exec(await call(client, "browser_snapshot"))![1]!;
+    await call(client, "browser_click", { element: "Open", target: ref });
+    expect(await waitFor(() => urls(user).includes(`${base}/popup`), 10_000)).toBe(true);
+    await call(client, "browser_tabs", { action: "new", url: `${base}/agent?new` });
+
+    // Within the 2 s after that call: a tab with no opener, and one opened from the person's tab.
+    const context = user.contexts()[0]!;
+    const own = await context.newPage();
+    await own.goto(`${base}/person-new`);
+    const userPage = context.pages().find((p) => p.url() === USER_PAGE)!;
+    await userPage.evaluate((url) => void window.open(url), `${base}/person-popup`);
+    expect(await waitFor(() => urls(user).includes(`${base}/person-popup`), 10_000)).toBe(true);
+
+    await call(client, "browser_close");
+    expect(await waitFor(() => !urls(user).some((u) => u.includes("/agent") || u.includes("/popup")), 10_000)).toBe(
+      true,
+    );
+    expect(urls(user).sort()).toEqual([USER_PAGE, `${base}/person-new`, `${base}/person-popup`].sort());
     expect(alive(chrome!.pid!)).toBe(true);
   }, 90_000);
 

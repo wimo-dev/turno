@@ -165,9 +165,23 @@ another machine.
 turno never closes your browser or a tab it did not open:
 
 - it opens a tab of its own when it connects and works there, so its first navigation never
-  replaces one of your pages; the agent can still list and select your tabs;
-- a tab that opens during one of its tool calls is the agent's; tabs that were open before, or
-  that you open between calls, are yours;
+  replaces one of your pages;
+- a tab is the agent's only on evidence: one its call created (the tab at connect,
+  `browser_tabs` new), or a popup that one of the agent's own tabs opened during a tool call or
+  in the 2 seconds after it. Every other tab is yours: the ones open before, a tab that opens
+  with no opener (a new tab you open, even right after a call) or from one of your tabs, and
+  every tab that opens while you have the browser (the agent is paused, or waiting for you on a
+  step);
+- `browser_tabs` close on one of your tabs is refused, by index, as the current tab, or as a
+  step of `browser_batch`, and the agent is told to ask you to close it;
+- the agent can list your tabs, and it can navigate or act in one only after selecting it with
+  `browser_tabs` select, whose result says that the tab is yours; it stays yours, so turno
+  never closes it. One limit: in a tab it selected, the agent can still run a page script with
+  `browser_evaluate`, and a script that calls `window.close()` closes the tab where Chrome allows
+  that (for example a tab a script opened, or one with a single page in its history); turno does
+  not stop it. When the agent's own tab closes and Chrome moves to one of yours, its next call
+  there, with a browser tool or one of turno's own such as `browser_login`, is refused until it
+  opens a tab with `browser_tabs` new or selects yours;
 - `browser_close`, the end of the session and the idle limit close the agent's tabs and
   disconnect; Chrome keeps running (after the idle limit, the next call connects again, and Chrome
   may ask again);

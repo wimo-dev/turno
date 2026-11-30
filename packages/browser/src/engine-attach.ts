@@ -28,8 +28,9 @@ import { playwright, upstream } from "./upstream.js";
  *
  * - at connect it opens one tab of its own and makes it the agent's current tab, so a first
  *   `browser_navigate` never replaces a page of the user's;
- * - tabs that open during a tool call count as the agent's (`own`); tabs that were open before,
- *   or that the user opens between calls, are the user's;
+ * - a tab is the agent's (`own`) on evidence: one its call created, or a popup one of its tabs
+ *   opened during a call or just after (the tab governor decides); every other tab is the
+ *   user's, and `browser_tabs` close on one of those is refused (`host.ts`);
  * - closing (`browser_close`, the session ending, the idle limit) closes the agent's tabs that
  *   are still open and disconnects: Playwright's `Browser.close` on a CDP connection only drops
  *   the connection, it does not close Chrome (checked with Chrome 157);

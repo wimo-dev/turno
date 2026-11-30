@@ -1,0 +1,5 @@
+---
+"turno-browser": patch
+---
+
+Attach mode (the agent working in your own Chrome) no longer closes tabs of yours. Until now a tab you opened in the 2 seconds after one of the agent's calls, or while you had paused the agent, counted as the agent's and closed with its tabs at `browser_close`, the end of the session or the idle limit. A tab is now the agent's only when its call created it (`browser_tabs` new) or when one of the agent's own tabs opened it as a popup during a call or just after; a new tab you open, a tab opened from one of yours, and anything that opens while you have the browser stay yours. `browser_tabs` close on one of your tabs is refused, by index, as the current tab or as a `browser_batch` step, with a message telling the agent to ask you to close it. The agent can still select one of your tabs and work in it, and the result of that select now says the tab is yours; it no longer works in one of your tabs it did not select, as when its own tab closed and Chrome moved to yours.

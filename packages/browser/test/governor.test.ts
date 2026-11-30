@@ -109,6 +109,21 @@ describe("tab governor: cap", () => {
     expect(a!.isClosed()).toBe(true);
   });
 
+  it("closes nothing while the person has the browser: a popup they open during a pause waits for the next call", async () => {
+    const g = setup({ max: 2 }, ["https://a.example/", "https://b.example/"]);
+    const [a, b] = g.context.all;
+    g.select(b!);
+    g.governor.beginPause();
+    const popup = g.context.open(new FakePage("https://sign-in.example/", b));
+    await g.governor.settled();
+    expect(a!.isClosed()).toBe(false);
+    g.governor.endPause();
+    expect(g.context.pages()).toHaveLength(3);
+    await g.call(b);
+    expect(a!.isClosed()).toBe(true);
+    expect(popup.isClosed()).toBe(false);
+  });
+
   it("closes the least recently used pages past the cap, never the current tab or the new page", async () => {
     const g = setup({ max: 3 });
     const [a] = g.context.all;
