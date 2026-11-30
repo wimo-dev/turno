@@ -160,6 +160,32 @@ const DRAWN = `() => {
 }`;
 const drawn = (client: Client, as?: As) => evaluate<Drawn | null>(client, DRAWN, as);
 
+/**
+ * Watches the overlay's typing bubbles come and go, in the page: when each was put up (its own
+ * data-since) and when it was taken down. A busy machine can spend longer than the bubble's
+ * moment between two tool calls, so the test waits on these events instead of sampling.
+ */
+const WATCH_TYPING = `() => {
+  const p = window.__turnoAgentCursor;
+  if (!p) return false;
+  let taken;
+  const log = { shown: [], gone: [], down: new Promise((r) => { taken = r; }) };
+  window.__typingLog = log;
+  new MutationObserver((records) => {
+    for (const r of records) {
+      for (const n of r.addedNodes) if (n.classList?.contains("typing")) log.shown.push(Number(n.dataset.since));
+      for (const n of r.removedNodes) if (n.classList?.contains("typing")) { log.gone.push(Date.now()); taken(); }
+    }
+  }).observe(p.layer, { childList: true });
+  return true;
+}`;
+/** Resolves once a typing bubble has been taken down (or after 10 s, to fail), with what the watcher saw. */
+const TYPING_DOWN = `async () => {
+  const log = window.__typingLog;
+  await Promise.race([log.down, new Promise((r) => setTimeout(r, 10000))]);
+  return { shown: log.shown, gone: log.gone };
+}`;
+
 describe.skipIf(reason !== undefined)(
   reason ? `the agent cursor on real Chrome (skipped: ${reason})` : "the agent cursor on real Chrome",
   () => {
@@ -244,9 +270,13 @@ describe.skipIf(reason !== undefined)(
       const client = await start("bubble", ["--cursor", "on"]);
       await call(client, "browser_navigate", { url: web.url });
       const snapshot = await call(client, "browser_snapshot");
+      expect(await evaluate<boolean>(client, WATCH_TYPING)).toBe(true);
       await call(client, "browser_type", { element: "Your name", target: refOf(snapshot, "Your name"), text: "Ada" });
-      expect((await drawn(client))?.typing).toHaveLength(1);
-      await new Promise((r) => setTimeout(r, 1500));
+      const seen = await evaluate<{ shown: number[]; gone: number[] }>(client, TYPING_DOWN);
+      // One bubble, up for the overlay's moment (900 ms) even though the fill ends within a frame.
+      expect(seen.shown).toHaveLength(1);
+      expect(seen.gone).toHaveLength(1);
+      expect(seen.gone[0]! - seen.shown[0]!).toBeGreaterThanOrEqual(900);
       expect((await drawn(client))?.typing).toEqual([]);
     });
 

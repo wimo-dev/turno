@@ -102,6 +102,11 @@ class FakeLocator {
   box: { x: number; y: number; width: number; height: number } | null = { x: 400, y: 300, width: 120, height: 40 };
   field: FieldState = { text: true, focused: false, empty: true };
   failBox = false;
+  /** Not on the page (yet): `count()` is 0. */
+  absent = false;
+  /** How long reading the box takes on the test's clock (`tick`); past the read's timeout it fails. */
+  boxTakes = 0;
+  tick: (ms: number) => void = () => {};
   /** The page swaps this field for `replacement` when it is clicked, and moves the focus there. */
   replacement?: FakeLocator;
   /** The page swaps the field while it is read after the click, so that read times out. */
@@ -120,13 +125,18 @@ class FakeLocator {
   private gone = false;
   private busy = false;
   constructor(private readonly page: FakePage) {}
-  async boundingBox() {
+  async boundingBox(o?: { timeout?: number }) {
     if (this.failBox) throw new Error("Timeout 1000ms exceeded");
+    if (o?.timeout !== undefined && this.boxTakes > o.timeout) {
+      this.tick(o.timeout);
+      throw new Error(`Timeout ${o.timeout}ms exceeded`);
+    }
+    this.tick(this.boxTakes);
     return this.box;
   }
   async scrollIntoViewIfNeeded() {}
   async count() {
-    return this.gone ? 0 : 1;
+    return this.gone || this.absent ? 0 : 1;
   }
   async evaluate(fn: (el: unknown) => unknown) {
     if (this.swapDuringRead && this.clicked && this.replacement && !this.gone) {
@@ -216,6 +226,9 @@ function setup(level: HumanizeLevel, seed = 1, options: HumanInputOptions = {}) 
   const sleeps: number[] = [];
   const page = new FakePage();
   const locator = new FakeLocator(page);
+  locator.tick = (ms) => {
+    t += ms;
+  };
   const input = new HumanInput(
     { level, seed },
     {
@@ -262,7 +275,9 @@ describe("humanizeTools", () => {
     expect(tab.completions).toBe(1);
     expect(page.moves().length).toBeGreaterThan(5);
     const [, options] = locator.calls[0] as [string, { timeout: number; position: object; delay: number }];
-    expect(options.timeout).toBe(5000);
+    // The pointer path and the pause before the press come out of the call's own 5 s.
+    expect(options.timeout).toBeLessThan(5000);
+    expect(options.timeout).toBeGreaterThan(4000);
     expect(options.position).toBeDefined();
     expect(options.delay).toBeGreaterThanOrEqual(40);
   });
@@ -309,6 +324,27 @@ describe("a humanized click", () => {
     await wrapped.click({ timeout: 5000 });
     expect(locator.calls).toEqual([["click", { timeout: 5000 }]]);
     expect(page.moves()).toEqual([]);
+  });
+
+  it("waits for a slow box and still clicks off center, within the call's timeout", async () => {
+    const s = setup("off");
+    s.locator.boxTakes = 300; // slower than a busy browser's answer once was allowed to be
+    await s.wrapped.click({ timeout: 1000 });
+    const [name, o] = s.locator.calls[0] as [string, { position?: unknown; timeout: number }];
+    expect(name).toBe("click");
+    expect(o.position).toBeDefined();
+    expect(o.timeout).toBe(700); // one deadline: the box read took 300 of the 1000 ms
+    // At full, bringing the target into view reads its box too, within the same deadline.
+    const full = setup("full");
+    full.locator.boxTakes = 1500;
+    await full.wrapped.click({ timeout: 1000 });
+    expect(full.elapsed()).toBeLessThanOrEqual(1000);
+    expect(full.locator.calls.at(-1)).toEqual(["click", { timeout: 1 }]);
+    // An element not on the page yet goes to Playwright's own click, which waits for it.
+    const absent = setup("off");
+    absent.locator.absent = true;
+    await absent.wrapped.click({ timeout: 1000 });
+    expect(absent.locator.calls).toEqual([["click", { timeout: 1000 }]]);
   });
 
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {
