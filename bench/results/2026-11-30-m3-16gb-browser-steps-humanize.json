@@ -1,0 +1,254 @@
+{
+  "version": 1,
+  "kind": "turno-browser-steps",
+  "command": "node bench/browser/steps.mjs --levels off,light,full --rounds 8 --out bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json",
+  "startedAt": "2026-11-30T11:38:11.218Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "macOS 27.2.1",
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 16,
+    "loadAverageAtStart": [
+      4.15,
+      2.39,
+      2.19
+    ]
+  },
+  "node": "v26.13.0",
+  "repository": {
+    "sha": "92434b0fe1dbcc04acc8b3fe4ff684567bb8f686",
+    "dirty": false
+  },
+  "builds": {
+    "this build": {
+      "bin": "packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.13.0",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "92434b0fe1dbcc04acc8b3fe4ff684567bb8f686",
+        "dirty": false
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T11:42:37.674Z",
+  "browser": "Chrome 158.0.8127.37",
+  "headless": true,
+  "public": false,
+  "rounds": 8,
+  "tools": {
+    "ms": 5,
+    "count": 76,
+    "bytes": 58093,
+    "tokens": 14524
+  },
+  "pages": [
+    {
+      "page": "form",
+      "url": "http://127.0.0.1:53291/form",
+      "navigateMs": 81,
+      "snapshotMs": 4,
+      "snapshotTokens": 135,
+      "tableOfContents": false,
+      "originalMs": 5,
+      "originalTokens": 230,
+      "screenshotMs": 47.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 28524
+      }
+    },
+    {
+      "page": "catalog",
+      "url": "http://127.0.0.1:53291/catalog",
+      "navigateMs": 121,
+      "snapshotMs": 45,
+      "snapshotTokens": 10294,
+      "tableOfContents": false,
+      "originalMs": 39,
+      "originalTokens": 18301,
+      "screenshotMs": 55,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 133740
+      }
+    },
+    {
+      "page": "clicks",
+      "url": "http://127.0.0.1:53291/clicks",
+      "navigateMs": 56,
+      "snapshotMs": 3,
+      "snapshotTokens": 151,
+      "tableOfContents": false,
+      "originalMs": 3,
+      "originalTokens": 159,
+      "screenshotMs": 42.5,
+      "screenshot": {
+        "width": 1200,
+        "height": 765,
+        "base64Bytes": 23600
+      }
+    }
+  ],
+  "input": [
+    {
+      "level": "off",
+      "clickMs": 199.5,
+      "clickPx": 494,
+      "clickTokens": 62,
+      "belowViewMs": 283,
+      "belowViewPx": 1503,
+      "type14Ms": 33.5,
+      "type60Ms": 33,
+      "samples": {
+        "click": [
+          249,
+          200,
+          200,
+          180,
+          186,
+          184,
+          199,
+          200
+        ],
+        "belowView": [
+          279,
+          281,
+          283,
+          286,
+          282,
+          283,
+          285,
+          284
+        ],
+        "type14": [
+          95,
+          50,
+          49,
+          33,
+          33,
+          34,
+          33,
+          33
+        ],
+        "type60": [
+          35,
+          32,
+          33,
+          33,
+          34,
+          33,
+          33,
+          33
+        ]
+      }
+    },
+    {
+      "level": "light",
+      "clickMs": 531,
+      "clickPx": 494,
+      "clickTokens": 62,
+      "belowViewMs": 567.5,
+      "belowViewPx": 1503,
+      "type14Ms": 1803,
+      "type60Ms": 7074.5,
+      "samples": {
+        "click": [
+          583,
+          583,
+          556,
+          529,
+          481,
+          533,
+          515,
+          519
+        ],
+        "belowView": [
+          571,
+          549,
+          549,
+          567,
+          568,
+          568,
+          567,
+          568
+        ],
+        "type14": [
+          2013,
+          1717,
+          1808,
+          1798,
+          1648,
+          1752,
+          1838,
+          1892
+        ],
+        "type60": [
+          7177,
+          7068,
+          7282,
+          6949,
+          7073,
+          7259,
+          7076,
+          6810
+        ]
+      }
+    },
+    {
+      "level": "full",
+      "clickMs": 1384.5,
+      "clickPx": 494,
+      "clickTokens": 62,
+      "belowViewMs": 3608.5,
+      "belowViewPx": 1503,
+      "type14Ms": 2714.5,
+      "type60Ms": 10173,
+      "samples": {
+        "click": [
+          2336,
+          1281,
+          1469,
+          1549,
+          1363,
+          1373,
+          1396,
+          1299
+        ],
+        "belowView": [
+          3516,
+          3338,
+          3580,
+          3637,
+          3671,
+          3921,
+          3852,
+          3240
+        ],
+        "type14": [
+          4635,
+          2715,
+          3803,
+          2389,
+          2315,
+          3179,
+          2206,
+          2714
+        ],
+        "type60": [
+          12332,
+          10540,
+          9635,
+          9876,
+          11117,
+          10032,
+          10314,
+          9866
+        ]
+      }
+    }
+  ]
+}
