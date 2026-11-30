@@ -8,10 +8,16 @@ import type { Page } from "patchright-core";
  *
  * The detection is conservative on purpose: a false positive stops a harmless click and asks the
  * person for nothing, so a button counts only when its accessible name says the act outright
- * ("Place order", "Pay $95.50", "Send", "Publish", "Delete account") and, for the names that are
- * also used for harmless steps ("Buy now", "Send", "Post", "Delete"), the page agrees: a checkout
- * with an amount, a message being written, a dialog that warns the act cannot be undone. Steps on
- * the way there ("Add to cart", "Proceed to checkout", "Send code", "Remove") never count.
+ * ("Place order", "Pay $95.50", "Send", "Publish", "Delete account") and the page agrees. A
+ * name that says a purchase outright is let through only on positive evidence that no money
+ * changes hands: the whole page could be read (no cross-origin frame, closed shadow root, canvas
+ * or image that could hold a price) and it shows no amount (zero included), card fields,
+ * payment provider, checkout or payment URL or a checkout's words ("Payment method", "Order
+ * summary", "Ship to"). A plain demo form that only says "Submit order" passes; when in doubt,
+ * it stops. The names also used for harmless steps ("Buy now", "Send", "Post", "Delete")
+ * need more: a checkout with an amount, a message being written, a dialog that warns the act
+ * cannot be undone. Steps on the way there ("Add to cart", "Proceed to checkout", "Send code",
+ * "Remove") never count.
  * `test/last-click.test.ts` measures it on fixtures of both kinds.
  *
  * What it does not see: a click through a script tool, a key press that submits a form, and a
@@ -39,6 +45,13 @@ export interface ClickTarget {
   compose: boolean;
   /** The values of the recipient fields in its form or dialog (To, Recipient, Para...). */
   recipients: string[];
+  /** The page asks for a card (number, expiry or security code fields) or embeds a payment provider's frame. */
+  payment: boolean;
+  /**
+   * Part of the page could not be read, so a price may be there: a cross-origin frame or parent,
+   * a closed shadow root, a canvas, an image, a plugin, or text past the clip.
+   */
+  unread: boolean;
 }
 
 /** A click the person makes, with what it does in a few words. */
@@ -54,10 +67,10 @@ const CLICKABLE = new Set(["button", "link", "menuitem", "menuitemradio", "optio
 const PURCHASE = [
   /^(place|submit|confirm|complete|finish)( (my|your|the|this))? (order|purchase|payment|booking|reservation)\b/,
   /^(confirm|complete|authorize|review) and (pay|place( (my|your|the))? order|buy)\b/,
-  /^pay( now| securely)? \S*\d[\d.,]*\S*$/,
+  /^pay( now| securely)? \S*\d[\d.,\s]*\S*$/,
   /^(buy|purchase|order|pay) (now )?for \S*\d/,
   /^(realizar|confirmar|completar|finalizar|hacer)( (el|mi|tu|la))? (pedido|compra|pago|reserva|orden)\b/,
-  /^pagar( ahora)? \S*\d[\d.,]*\S*$/,
+  /^pagar( ahora)? \S*\d[\d.,\s]*\S*$/,
   /^confirmar y pagar\b/,
 ];
 /** Also the name of a step on the way: only on a checkout page with an amount. */
@@ -100,16 +113,34 @@ const NEVER =
 
 const IRREVERSIBLE =
   /(can ?not be undone|can't be undone|cannot be recovered|permanently|irreversible|will be lost|no se puede deshacer|permanentemente|definitivamente|no se podrá recuperar)/;
-const CHECKOUT_PATH = /(checkout|payment|billing|cart|basket|order|pago|carrito|pedido|compra)/;
+const CHECKOUT_PATH = /(checkout|payment|billing|cart|basket|order|buy|purchase|pago|carrito|pedido|compra)/;
 const CHECKOUT_TEXT =
   /(payment method|card number|billing address|order summary|shipping address|método de pago|forma de pago|resumen del pedido|dirección de envío|tarjeta)/;
-const MONEY =
-  /(?:US\$|MX\$|R\$|[$€£¥₹])\s?\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,2})?|\b\d{1,3}(?:[,.\s]\d{3})*(?:[.,]\d{1,2})?\s?(?:USD|MXN|EUR|GBP|€)\b/;
-/** "Total", not "Subtotal": the last one on a checkout is the amount charged. */
-const TOTAL = new RegExp(
-  `(?<![a-z])(order total|total due|total to pay|grand total|amount due|total|importe total|total a pagar|monto|importe|amount)\\b[^\\d$€£¥₹]{0,30}(${MONEY.source})`,
-  "gi",
-);
+/** A checkout's own words, enough next to a name that says the purchase outright. */
+const CHECKOUT_WORD =
+  /\b(checkout|check out|payment|billing|ship to|shipping to|deliver to|pago|facturación|envío a|enviar a|entrega en)\b|\b(visa|mastercard|amex|american express)\b|\b(ending|ending in|terminada en|termina en) \d{4}\b/;
+/** A price without a currency: "Total due today: 0", "then 9.99/month". */
+const PRICE_WORD =
+  /\b(total|subtotal|amount due|due today|price|precio|importe|monto)\b[^\d\n]{0,24}\d|\d\s?\/\s?(mo|month|yr|year|mes|año)\b|\b(per (month|year)|free trial|al mes|al año|prueba gratis)\b/;
+
+// An amount: a currency symbol or ISO code before or after the number, either decimal
+// convention, any space (no-break included) between them. Codes are matched in capitals only,
+// so words like "pen" or "try" do not read as money.
+const NUM = String.raw`\d{1,3}(?:[.,'’\s]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
+const CODE =
+  "(?<![A-Za-z])(?:USD|MXN|EUR|GBP|CAD|AUD|NZD|CHF|JPY|CNY|INR|BRL|ARS|CLP|COP|PEN|UYU|BOB|PYG|VES|GTQ|CRC|DOP|SEK|NOK|DKK|PLN|CZK|HUF|RON|TRY|ZAR|KRW|SGD|HKD|TWD|THB|IDR|MYR|VND|ILS|AED|SAR|EGP|NGN|KES|RUB|UAH)(?![A-Za-z])";
+const SYMBOL_BEFORE = String.raw`(?:US|MX|R|C|A|NZ|HK|S|RD)\$|S\/\.?|(?<![A-Za-z])(?:Bs\.?S?|Rs\.?|Rp|RM|Fr\.)|[$€£¥₹₩₽₺₪₫₱₦₴฿₲₡]`;
+const SYMBOL_AFTER = String.raw`[€£¥₹₩₽₺₪₫₱₦₴฿₲₡$]|(?:zł|Kč|kr|Ft|lei|Bs\.?)(?![\p{L}])`;
+const MONEY_SOURCE = String.raw`(?:${SYMBOL_BEFORE}|${CODE})\s*(?:${NUM})|(?<![\d.,])(?:${NUM})\s*(?:${SYMBOL_AFTER}|${CODE})`;
+const MONEY = new RegExp(MONEY_SOURCE, "u");
+/**
+ * "Total", not "Subtotal": the last one on a checkout is the amount charged. The label is matched
+ * in any case and the amount after it with MONEY's own case, in two steps: an inline modifier
+ * group (case-insensitive for the label only) would do it in one, but Node 22 does not parse it.
+ */
+const TOTAL_LABEL =
+  /(?<![a-z])(order total|total due|total to pay|grand total|amount due|total|importe total|total a pagar|monto|importe|amount)\b/giu;
+const AFTER_LABEL = new RegExp(String.raw`^[^\d]{0,30}?(${MONEY_SOURCE})`, "u");
 
 function normal(name: string): string {
   return (
@@ -131,8 +162,10 @@ function amount(target: ClickTarget): string | undefined {
   const own = MONEY.exec(target.name)?.[0];
   if (own) return own.trim();
   for (const text of [target.scopeText, target.pageText]) {
-    const totals = [...text.replace(/\s+/g, " ").matchAll(TOTAL)];
-    const last = totals.at(-1)?.[2];
+    const flat = text.replace(/\s+/g, " ");
+    let last: string | undefined;
+    for (const label of flat.matchAll(TOTAL_LABEL))
+      last = AFTER_LABEL.exec(flat.slice(label.index + label[0].length))?.[1] ?? last;
     if (last) return last.trim();
   }
   return undefined;
@@ -155,15 +188,27 @@ export function classifyClick(target: ClickTarget): LastClick | undefined {
   if (!name || name.length > 60 || NEVER.test(name)) return undefined;
   const scope = target.scopeText.toLowerCase();
   const page = target.pageText.toLowerCase();
+  const said = `${target.scopeText}\n${target.pageText}`;
   const money = amount(target);
   const checkout =
     !!money && (CHECKOUT_PATH.test(target.path.toLowerCase()) || CHECKOUT_TEXT.test(page) || CHECKOUT_TEXT.test(scope));
+  // A name that says the purchase outright passes only when the page shows no money could
+  // change hands; what could not be read counts as money.
+  const paid =
+    target.unread ||
+    target.payment ||
+    !!money ||
+    MONEY.test(said) ||
+    PRICE_WORD.test(`${scope}\n${page}`) ||
+    CHECKOUT_PATH.test(target.path.toLowerCase()) ||
+    CHECKOUT_TEXT.test(`${scope} ${page}`) ||
+    CHECKOUT_WORD.test(`${scope} ${page}`);
   const withAmount = (kind: LastClickKind, label: string): LastClick => ({
     kind,
     consequence: money ? [`${label}: ${money}`] : [],
   });
 
-  if (any(PURCHASE, name) || (any(PURCHASE_WEAK, name) && checkout)) return withAmount("purchase", "Total");
+  if ((any(PURCHASE, name) && paid) || (any(PURCHASE_WEAK, name) && checkout)) return withAmount("purchase", "Total");
   if (
     any(TRANSFER, name) &&
     money &&
@@ -220,8 +265,115 @@ function readClickTarget(el: Element): ClickTarget {
   const dialog = el.closest('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]');
   const scope = dialog ?? el.closest("form");
   const scopeText = scope ? clip(shown(scope), 2_000) : "";
-  const body = el.ownerDocument.body;
-  const pageText = body ? clip(shown(body), 6_000) : "";
+  // The page the person sees: from the topmost document this one can reach, down through open
+  // shadow roots and same-origin frames. Whatever cannot be read (a cross-origin frame or parent,
+  // a closed shadow root, pixels) may show a price, so it is reported as unread.
+  let unread = false;
+  let top: Document = el.ownerDocument;
+  try {
+    for (let w: Window | null = top.defaultView; w && w.parent !== w; w = w.parent) top = w.parent.document;
+  } catch {
+    unread = true;
+  }
+  const CARD =
+    /(cc-?(number|num|exp|csc)|card.?number|cardnumber|\bcvc\b|\bcvv\b|\bcsc\b|security code|expir|número de tarjeta|vencimiento)/i;
+  // Payment providers whose frames hold card fields, matched on the host's registrable domain.
+  const PROVIDERS = [
+    "stripe.com",
+    "stripe.network",
+    "paypal.com",
+    "paypalobjects.com",
+    "braintreegateway.com",
+    "braintree-api.com",
+    "adyen.com",
+    "adyenpayments.com",
+    "checkout.com",
+    "squareup.com",
+    "squarecdn.com",
+    "klarna.com",
+    "klarnaservices.com",
+    "shopifyinc.com",
+    "authorize.net",
+    "recurly.com",
+    "razorpay.com",
+    "mollie.com",
+    "conekta.io",
+    "conekta.com",
+    "openpay.mx",
+    "openpay.co",
+    "openpay.pe",
+    "paddle.com",
+    "mercadopago.com",
+    "mercadopago.com.mx",
+    "mercadopago.com.ar",
+    "mercadopago.com.br",
+    "mercadopago.com.co",
+    "mercadopago.com.pe",
+    "mercadopago.com.uy",
+    "mercadopago.com.ve",
+    "mercadopago.cl",
+    "pay.google.com",
+  ];
+  const provider = (src: string) => {
+    let host = "";
+    try {
+      host = new URL(src).hostname.toLowerCase();
+    } catch {
+      return false;
+    }
+    return PROVIDERS.some((d) => host === d || host.endsWith(`.${d}`));
+  };
+  let payment = false;
+  const texts: string[] = [];
+  const roots: (Document | ShadowRoot)[] = [top];
+  for (let i = 0; i < roots.length; i++) {
+    if (i >= 100) {
+      unread = true;
+      break;
+    }
+    const at = roots[i] as Document | ShadowRoot;
+    // nodeType, not instanceof: a frame's nodes come from that frame's own constructors.
+    if (at.nodeType === Node.DOCUMENT_NODE) {
+      const body = (at as Document).body;
+      texts.push(body ? shown(body) : "");
+    } else for (const child of at.children) texts.push(shown(child));
+    for (const n of at.querySelectorAll("*")) {
+      const tag = n.localName;
+      if (n.shadowRoot) roots.push(n.shadowRoot);
+      else if (tag.includes("-") && !n.firstElementChild && !n.textContent?.trim()) {
+        // An empty custom element that takes up room: likely a closed shadow root.
+        const box = n.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0) unread = true;
+      }
+      if (tag === "iframe" || tag === "frame") {
+        const frame = n as HTMLIFrameElement;
+        if (provider(frame.src) || /^__privateStripeFrame/.test(frame.name)) payment = true;
+        let inner: Document | null = null;
+        try {
+          inner = frame.contentDocument;
+        } catch {
+          inner = null;
+        }
+        if (inner) roots.push(inner);
+        else unread = true;
+      } else if (["canvas", "img", "picture", "object", "embed", "image"].includes(tag)) unread = true;
+      else if (tag === "input") {
+        const input = n as HTMLInputElement;
+        const named = [
+          input.getAttribute("autocomplete"),
+          input.getAttribute("name"),
+          input.id,
+          input.getAttribute("aria-label"),
+          input.getAttribute("placeholder"),
+        ].join(" ");
+        if (CARD.test(named)) payment = true;
+      }
+    }
+  }
+  const all = texts.join("\n");
+  // Text past the clip is not read either.
+  if (all.length > 6_000) unread = true;
+  const pageText = clip(all, 6_000);
   const root: ParentNode = scope ?? el.ownerDocument;
   const compose = [
     ...root.querySelectorAll('textarea,[contenteditable=""],[contenteditable="true"],[role="textbox"]'),
@@ -248,6 +400,8 @@ function readClickTarget(el: Element): ClickTarget {
     path: el.ownerDocument.location?.pathname ?? "",
     compose,
     recipients,
+    payment,
+    unread,
   };
 }
 
