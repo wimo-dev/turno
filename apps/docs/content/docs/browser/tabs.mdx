@@ -92,33 +92,43 @@ too, on every machine.
 
 ### What it saves
 
-Measured with Chrome 157 on a 16 GB Mac: one identity's Chrome, with five local pages a session
-might open (a news page with images and a cross-site ad frame, a dashboard with a large table,
-a mail page with three cross-site frames, a canvas animation, a docs page). Memory is the
-footprint of Chrome's whole process group (what macOS counts against the machine, compressed
-memory included), the middle of two or three runs:
+Measured with `pnpm bench:memory` on 2026-11-29 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158
+headless, turno-browser 0.13.0;
+[2026-11-29-m3-16gb-browser-memory.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-memory.json)):
+one identity's Chrome, with five local pages a session might open (a news page with images and
+a cross-site ad frame, a dashboard with a large table, a mail page with three cross-site frames,
+a canvas animation, a docs page), read 10 seconds after the last one opened. Memory is the total
+footprint of Chrome's processes as macOS `footprint` reports it (dirty and compressed memory,
+shared memory counted once: what the machine is charged), the median of five runs:
 
 | Session | Chrome's memory |
 |---|---|
-| Defaults, 5 tabs open | about 1,040 MB |
-| Defaults, 5 tabs, 3 of them parked | about 1,000 MB: the back/forward cache keeps parked pages alive |
-| Defaults, 5 tabs, 3 parked, back/forward cache off | about 800 MB |
-| Low, while the agent works (2 tabs) | about 445 MB |
+| Defaults, 5 tabs open | about 875 MB |
+| Defaults, 5 tabs, the 4 in the background parked | about 765 MB: the back/forward cache keeps parked pages alive |
+| Defaults, 5 tabs, 4 parked, back/forward cache off | about 485 MB |
+| Low, while the agent works (2 tabs) | about 385 MB |
 | Low, 2 minutes later (the other tab parked) | about 315 MB |
 | Low, 5 minutes without a call | Chrome closed: 0 MB until the next call |
 
-What was measured and left out, because it saved little or broke something:
+An earlier run (Chrome 157, the middle of two or three runs) measured about 1,040, 1,000 (3 tabs
+parked), 800, 445 and 315 MB for the same rows.
 
-- Background throttling (`backgroundThrottling`) saved about 120 MB with 2 tabs, but a
-  minimized or covered window then stops rendering the agent's own tab: its scripts stop and
-  the live view gets no frames. It is on by default only in a headless Chrome without the live
-  view.
-- `--enable-low-end-device-mode` and turning off Chrome's spare renderer each saved 10 to 20 MB
-  on top of the preset, inside the run-to-run spread.
-- `--renderer-process-limit=2` saved under 5 % and `--process-per-site` about 8 % with 5 tabs
-  (it runs every tab of a site in one process, so one busy tab slows the others); with 2 tabs
-  there is little left to share. Disabling the optimization guide, component updates and
-  similar services saved nothing: Playwright's launch already turns Chrome's background
-  networking off.
-- `--disable-gpu` used about 300 MB more; turning site isolation off saved about 110 MB but
-  weakens the isolation between sites, so it is not an option.
+What was measured and left out, because it saved little or broke something (the same run and
+pages, five runs each):
+
+- Background throttling (`backgroundThrottling`) saved about 95 MB with 2 tabs (385 to 290 MB),
+  but a minimized or covered window then stops rendering the agent's own tab: its scripts stop
+  and the live view gets no frames. It is on by default only in a headless Chrome without the
+  live view.
+- `--enable-low-end-device-mode` and turning off Chrome's spare renderer saved 17 and 14 MB on
+  top of the preset, inside the run-to-run spread (the preset alone read 378 to 398 MB).
+- `--renderer-process-limit=2` saved about 1% with 5 tabs, and `--process-per-site` about 13%
+  (875 to 760 MB): it runs every tab of a site in one process, so one busy tab slows the others,
+  and with 2 tabs there is little left to share. Disabling the optimization guide, component
+  updates and similar services saved nothing in the earlier run: Playwright's launch already
+  turns Chrome's background networking off.
+- `--disable-gpu` saved about 10 MB in headless Chrome 158, inside the run-to-run spread (the
+  defaults read 872 to 901 MB; the earlier run, with Chrome 157, measured about 300 MB more with
+  it); turning site isolation off
+  (`--disable-site-isolation-trials`) saved about 75 MB but weakens the isolation between sites,
+  so it is not an option.

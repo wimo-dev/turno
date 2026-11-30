@@ -58,6 +58,7 @@ import { parseArgs } from "node:util";
 import { auditActions, clickTimings } from "./lib/audit.mjs";
 import { isHeaded, knownConfigs, readConfigsFile, resolveConfig } from "./lib/configs.mjs";
 import { startSite } from "./lib/fixtures.mjs";
+import { runInfo } from "./lib/run-info.mjs";
 import { DEFAULT_BIN, UnsupportedConfig, buildVersions, memorySampler, startServer, warmUp } from "./lib/server.mjs";
 import { median, paired, schedule } from "./lib/stats.mjs";
 import { TASKS, pickTasks } from "./lib/tasks.mjs";
@@ -232,6 +233,7 @@ async function runOne({ task, config, round }) {
 }
 
 const startedAt = new Date();
+const run = runInfo({ bins: Object.fromEntries(configs.map((c) => [c.name, c.bin ?? DEFAULT_BIN])) });
 const plan = schedule(tasks, configs, rounds);
 const unsupported = new Map();
 const results = [];
@@ -357,6 +359,8 @@ const firstBrowser = results.find((r) => r.browser)?.browser;
 const report = {
   version: 1,
   kind: "turno-browser-eval",
+  // The command, commits, OS, load and local time of the run.
+  run,
   startedAt: startedAt.toISOString(),
   finishedAt: new Date().toISOString(),
   machine: {
