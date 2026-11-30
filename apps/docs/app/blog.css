@@ -1053,26 +1053,69 @@
   font-size: 12px;
   line-height: 16px;
 }
+/*
+ * Short of room, the language label gives way before the file name (its shrink factor is far
+ * larger), and the name is cut only when it is wider than the row without the label.
+ */
 .b-code-title {
+  position: relative;
   flex: 1;
+  flex-basis: min-content;
   min-width: 0;
   overflow: hidden;
   align-self: center;
   padding: 0 16px 0 23px;
   color: var(--b-ink);
   white-space: nowrap;
-  text-overflow: ellipsis;
-  /* A long path keeps its file name: the start gives way first. */
-  direction: rtl;
-  text-align: left;
 }
+/*
+ * A long path keeps its file name and loses whole folders from the start
+ * (components/blog/code-frame.tsx): the parts run right to left from the file name, and the
+ * ones that do not fit wrap onto a second line that is cut off.
+ */
+.b-code-path {
+  --b-more: 2ch;
+  display: flex;
+  flex-flow: row-reverse wrap;
+  justify-content: flex-end;
+  align-content: flex-start;
+  height: 16px;
+  overflow: hidden;
+}
+/* Positioned, so they paint in source order and each folder lies over the part on its right. */
+.b-code-part {
+  position: relative;
+  background: var(--b-card);
+}
+/* A folder covers the "…/" of the part on its right. */
+.b-code-part:not(:first-child) {
+  margin-right: calc(-1 * var(--b-more));
+}
+.b-code-more {
+  display: inline-block;
+  width: var(--b-more);
+}
+/* The label wraps onto a cut-off second line, whole, when the file name needs its room. */
 .b-code-lang {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 1000;
+  min-width: 0;
+  height: 16px;
+  overflow: hidden;
   align-self: center;
-  padding: 0 14px;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--b-dim);
+}
+/* An empty first item a line tall, so the first line keeps its height when the label wraps. */
+.b-code-lang::before {
+  content: "";
+  height: 16px;
+}
+.b-code-lang > span {
+  padding: 0 14px;
 }
 .b-code-btn {
   padding: 0 12px;

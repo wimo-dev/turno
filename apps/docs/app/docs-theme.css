@@ -863,6 +863,24 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
     display: none;
   }
 }
+/* Fumadocs folds the links into the menu below 640px, but with the tool switch beside the logo
+   they need about 770px in Spanish: up to 800px they go in the menu, laid out as on a phone. */
+@media (min-width: 640px) and (max-width: 799px) {
+  #nd-nav nav > ul.max-sm\:hidden {
+    display: none;
+  }
+  #nd-nav .sm\:hidden {
+    display: inline-flex;
+  }
+  #nd-nav .sm\:flex-row {
+    flex-direction: column;
+    align-items: normal;
+    justify-content: normal;
+  }
+  #nd-nav .max-sm\:mt-2 {
+    margin-top: 0.5rem;
+  }
+}
 
 /* ------------------------------------------------------------------------------------------ */
 /* Release pages (components/releases/)                                                        */

@@ -31,8 +31,14 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
   return (
     <figure className="b-code not-fumadocs-codeblock" data-edges="" data-wrap={wrap ? "" : undefined}>
       <div className="b-code-head">
-        <span className="b-code-title">{title}</span>
-        {language ? <span className="b-code-lang">{language}</span> : null}
+        <span className="b-code-title" title={title}>
+          {title ? <FilePath path={title} /> : null}
+        </span>
+        {language ? (
+          <span className="b-code-lang">
+            <span>{language}</span>
+          </span>
+        ) : null}
         <button type="button" className="b-code-btn b-code-wrap" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           Wrap
         </button>
@@ -46,5 +52,33 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
         </div>
       </div>
     </figure>
+  );
+}
+
+/**
+ * A file name with its folders, where the folders nearest the root give way first, a whole
+ * folder at a time: "packages/browser/src/host.ts", then "…/src/host.ts", then "…/host.ts".
+ * The parts are flex items in reverse order that wrap onto a hidden second line, so no script
+ * measures them. Each part but the first starts with "…/", covered by the part on its left
+ * while that one shows. Screen readers get the path once, as written.
+ */
+function FilePath({ path }: { path: string }) {
+  const folders = path.split("/");
+  const file = folders.pop();
+  const parts = [...folders.map((folder) => `${folder}/`), file];
+  return (
+    <>
+      <span className="b-sr">{path}</span>
+      <span className="b-code-path" aria-hidden="true">
+        {parts
+          .map((part, i) => (
+            <span key={`${i}:${part}`} className="b-code-part">
+              {i > 0 ? <span className="b-code-more">…/</span> : null}
+              {part}
+            </span>
+          ))
+          .reverse()}
+      </span>
+    </>
   );
 }
