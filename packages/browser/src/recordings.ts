@@ -454,6 +454,11 @@ export class Recording {
     this.write();
   }
 
+  /** Whether turno's trace records now (it keeps recording between calls until it is saved). */
+  get tracing(): boolean {
+    return this.trace === "on";
+  }
+
   /** Before a tool call: waits for a save in progress and starts the trace again when it may. */
   async beforeCall(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);

@@ -570,9 +570,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * The open dialog of a page that opened while no call of the agent ran, and from when a touch
    * of the page makes it the person's (`personDialog`).
    */
-  private readonly idleDialogs = new WeakMap<Page, PersonDialog & { after: number }>();
+  private readonly idleDialogs = new WeakMap<Page, PersonDialog & { after: number; blind: boolean }>();
   /** When someone last touched each page, as the poll between the agent's calls saw it (epoch ms). */
   private readonly touched = new WeakMap<Page, number>();
+  /** Whether a trace records between calls, so the touch poll is off (it would land in the trace). */
+  private touchBlind = false;
+  /** The arguments of a `browser_handle_dialog` call that dismisses the person's dialog, while it runs. */
+  private readonly dismissing = new WeakSet<Record<string, unknown>>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -832,7 +836,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1);
           if (this.watch.inFlight > 0) return;
           const after = this.agentDoneAt + ACTIVITY_GRACE_MS;
-          this.idleDialogs.set(page, { at: Date.now(), after, type: dialog.type(), message: dialog.message() });
+          const blind = this.touchBlind;
+          this.idleDialogs.set(page, { at: Date.now(), after, blind, type: dialog.type(), message: dialog.message() });
         });
         page.on("dialogclosed", () => {
           const open = Math.max(0, (this.dialogs.get(page) ?? 1) - 1);
@@ -1402,7 +1407,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // behind the step it is about.
     if (step && (this.steps.running || (args.continue !== undefined && args.continue !== false)))
       return await this.callAny(name, args, signal, session, sample, progress);
-    if (name === "browser_handle_dialog") {
+    const dismissing = this.dismissing.has(args);
+    if (name === "browser_handle_dialog" && !dismissing) {
       const theirs = await this.personDialogOf(key);
       if (theirs) {
         const now = Date.now();
@@ -1410,18 +1416,22 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // not stuck behind a dialog nobody answers.
         if (now - theirs.dialog.at < watch.waitMs || args.accept !== false)
           return errorResult(personDialogError(theirs.dialog, watch.waitMs, now), json);
-        this.idleDialogs.delete(theirs.page);
         const held = watch.gate.paused;
         if (held?.by === dialogBy(theirs.dialog) && held.idleMs !== undefined) watch.resume();
-        const result = await this.callGated(name, args, signal, session, sample, progress, trace);
+        // Still theirs until the dismiss went through: a call that did not run leaves accept refused.
+        this.dismissing.add(args);
+        const result = await this.callGated(name, args, signal, session, sample, progress, trace).finally(() =>
+          this.dismissing.delete(args),
+        );
         if (result.isError) return result;
+        this.idleDialogs.delete(theirs.page);
         const note = `### Dismissed the person's dialog\nThe ${describeDialog(theirs.dialog)} was open for ${formatPause(now - theirs.dialog.at)} without an answer from the person, so it was dismissed, not accepted.`;
         return withNote(result, note, json);
       }
     }
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
-    if (!step) await this.collision(key);
+    if (!step && !dismissing) await this.collision(key);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
     if (outcome.kind === "timeout") {
       // Held for the person's dialog: what to tell them, and the one way out the agent has.
@@ -1521,12 +1531,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * after someone touched the page since that call ended (past its grace). The page cannot be
    * read behind it, so that rests on the polls before it opened; one still on its way when it
    * opened counts once it lands. With nobody touching the page (a confirm the agent's click opens
-   * a moment later, a page's timer), the dialog is the agent's.
+   * a moment later, a page's timer), the dialog is the agent's. While a trace records between
+   * calls there is no poll, and such a dialog counts as the person's.
    */
   private personDialog(page: Page): PersonDialog | undefined {
     const open = this.idleDialogs.get(page);
     const touched = this.touched.get(page) ?? 0;
-    return open && touched > open.after && touched <= open.at ? open : undefined;
+    // While a trace recorded nobody watched for touches: theirs, as the safer side.
+    return open && (open.blind || (touched > open.after && touched <= open.at)) ? open : undefined;
   }
 
   /** The dialog the person opened on the session's tab, in a window they use (`personDialog`). */
@@ -1572,6 +1584,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async noteTouch(key: string): Promise<void> {
     const running = await this.current?.catch(() => undefined);
     if (!running?.activity || !running.launched.isOpen()) return;
+    // Each read would land in a trace recording between calls (turno's or the agent's own).
+    this.touchBlind = !!running.recording?.tracing || running.devtools.has("a trace");
+    if (this.touchBlind) return;
     const page = await this.currentPageOf(key);
     if (!page) return;
     const activity = running.activity;
