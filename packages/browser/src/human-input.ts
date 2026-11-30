@@ -373,10 +373,10 @@ export class HumanInput {
   }
 
   /** Scrolls the element into view in wheel notches, with the pointer over the page (`full`). */
-  private async wheelIntoView(page: Page, locator: Locator): Promise<void> {
+  private async wheelIntoView(page: Page, locator: Locator, by: Deadline): Promise<void> {
     const vp = await this.viewport(page);
     for (let round = 0; round < 3; round++) {
-      const box = await locator.boundingBox({ timeout: PREPARE_TIMEOUT_MS });
+      const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box) return;
       const center = box.y + box.height / 2;
       if (center >= vp.height * 0.1 && center <= vp.height * 0.9) return;
@@ -392,7 +392,7 @@ export class HumanInput {
       }
       // Chrome animates a wheel scroll for about 150 ms.
       await this.sleep(200);
-      const after = await locator.boundingBox({ timeout: PREPARE_TIMEOUT_MS });
+      const after = await locator.boundingBox({ timeout: by.wait() });
       if (!after || Math.abs(after.y - box.y) < 1) return; // the wheel does not scroll it: Playwright will
     }
   }
@@ -407,7 +407,7 @@ export class HumanInput {
     const start = this.now();
     const left = () => Math.max(1, (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start));
     return {
-      wait: () => Math.min(PREPARE_TIMEOUT_MS, left()),
+      wait: () => (total === undefined ? PREPARE_TIMEOUT_MS : Math.min(PREPARE_TIMEOUT_MS, left())),
       rest: (o) => (total === undefined ? o : ({ ...o, timeout: left() } as typeof o)),
     };
   }
@@ -423,7 +423,7 @@ export class HumanInput {
     by: Deadline = this.deadline(),
   ): Promise<{ point: Point; box: Box } | undefined> {
     try {
-      if (level === "full") await this.wheelIntoView(page, locator);
+      if (level === "full") await this.wheelIntoView(page, locator, by);
       await locator.scrollIntoViewIfNeeded({ timeout: by.wait() });
       const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box || box.width < 1 || box.height < 1) return undefined;

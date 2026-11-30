@@ -326,7 +326,7 @@ describe("a humanized click", () => {
     expect(page.moves()).toEqual([]);
   });
 
-  it("at level off, waits for a slow box and still clicks off center, within the call's timeout", async () => {
+  it("waits for a slow box and still clicks off center, within the call's timeout", async () => {
     const s = setup("off");
     s.locator.boxTakes = 300; // slower than a busy browser's answer once was allowed to be
     await s.wrapped.click({ timeout: 1000 });
@@ -334,6 +334,12 @@ describe("a humanized click", () => {
     expect(name).toBe("click");
     expect(o.position).toBeDefined();
     expect(o.timeout).toBe(700); // one deadline: the box read took 300 of the 1000 ms
+    // At full, bringing the target into view reads its box too, within the same deadline.
+    const full = setup("full");
+    full.locator.boxTakes = 1500;
+    await full.wrapped.click({ timeout: 1000 });
+    expect(full.elapsed()).toBeLessThanOrEqual(1000);
+    expect(full.locator.calls.at(-1)).toEqual(["click", { timeout: 1 }]);
     // An element not on the page yet goes to Playwright's own click, which waits for it.
     const absent = setup("off");
     absent.locator.absent = true;
