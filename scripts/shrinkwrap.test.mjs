@@ -81,6 +81,14 @@ test("finds install scripts, including an implicit node-gyp build", () => {
   }
 });
 
+test("the published package is checked as the project npm ci installs, after pnpm pack drops its scripts", () => {
+  // pack-check's view: prepare and prepack never ship, the prepare hooks npm ci runs do.
+  const project = (scripts) =>
+    installScripts(publishedManifest({ name: "app", scripts }, new Map()), undefined, { project: true });
+  assert.deepEqual(project({ build: "tsc", prepare: "husky", prepack: "pnpm build" }), []);
+  assert.deepEqual(project({ prepare: "husky", postprepare: "node x.js" }), ["postprepare"]);
+});
+
 test("flags dependencies that are not exact versions", () => {
   assert.deepEqual(
     inexactDependencies({

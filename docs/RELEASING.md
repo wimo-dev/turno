@@ -125,6 +125,18 @@ After a `turno-browser` release, publish its MCP Registry entry by hand from a c
 organization roles, and the namespace `io.github.wimo-dev` needs an organization owner), then
 `mcp-publisher publish packages/browser/server.json` and `mcp-publisher logout`.
 
+After every `turno-cli` release, bump the Homebrew formula by hand; nothing does it
+automatically, and `brew install turno` stays on the old version until it is done. In a clone
+of `wimo-dev/homebrew-turno`, on a branch `turno-<version>`:
+
+1. Download the tarball into an empty temporary folder:
+   `curl -sSfLO "$(npm view turno-cli@<version> dist.tarball)"`. Check that its sha512 (base64)
+   matches `npm view turno-cli@<version> dist.integrity`.
+2. In `Formula/turno.rb`, set `url` to that tarball URL and `sha256` to
+   `shasum -a 256 turno-cli-<version>.tgz`.
+3. Open a pull request titled `turno <version>` and merge it once its `formula` workflow
+   (audit, install and test on macOS and Linux) passes.
+
 `pnpm pack:check` runs the tarball check locally. Prereleases: `pnpm changeset pre enter next`,
 then releases go to the `next` dist-tag (`turno upgrade --channel next` follows them);
 `pnpm changeset pre exit` ends it.
@@ -163,11 +175,17 @@ Releases after that need nothing by hand. The same steps apply to any other new 
 
 - Workflows: `permissions: {}` at the top and the minimum per job, every action pinned to a
   full commit SHA (Dependabot keeps them current), `persist-credentials: false`, no
-  `pull_request_target`, no cache in the release workflow. Harden-Runner blocks every host
-  outside each release job's allow list and audits the other workflows. When a
-  release job fails with a blocked connection, see "Egress allow lists" below.
-  `zizmor.yml` lints the workflows on every change to `.github/`; `scorecard.yml` runs the
-  OpenSSF Scorecard weekly.
+  `pull_request_target`, no cache in the release workflow. `zizmor.yml` lints the workflows on
+  every change to `.github/`; `scorecard.yml` runs the OpenSSF Scorecard weekly. Harden-Runner,
+  by job:
+  - Block mode, with an allow list each: the four jobs of `release.yml`, and the Linux smoke
+    job and the upload job of `standalone.yml`. When one fails with a blocked connection, see
+    "Egress allow lists" below.
+  - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
+    macOS and Windows runners support only audit mode), and the Linux jobs of `ci.yml`,
+    `install.yml`, `bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
+  - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, and the Windows job of
+    `ci.yml`.
 - Dependencies: pnpm waits three days before installing a newly published version
   (`minimumReleaseAge`), refuses a version that lost its provenance (`trustPolicy:
   no-downgrade`) and refuses an unsupported Node (`engineStrict`). Dependabot opens one grouped
@@ -180,9 +198,9 @@ Releases after that need nothing by hand. The same steps apply to any other new 
 
 ## Egress allow lists
 
-Each job of `release.yml` lists the hosts it may reach under `allowed-endpoints`. A host
-outside the list is blocked, and the step that needed it fails (a timeout or `ECONNREFUSED`,
-often a pnpm `ERR_PNPM_META_FETCH_FAIL`). To check a run, open the "View security insights"
+Each job of `release.yml` and each Linux job of `standalone.yml` lists the hosts it may reach
+under `allowed-endpoints`. A host outside the list is blocked, and the step that needed it
+fails (a timeout or `ECONNREFUSED`, often a pnpm `ERR_PNPM_META_FETCH_FAIL`). To check a run, open the "View security insights"
 link that Harden-Runner prints in the job log: its Network events tab lists every connection,
 blocked ones marked. To add a host, append `host:443` to that job's list in a pull request.
 To go back to observing only, change that job's `egress-policy: block` to `audit`; the list can

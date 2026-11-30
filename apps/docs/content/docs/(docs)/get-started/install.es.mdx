@@ -26,7 +26,7 @@ turno version
 `turno upgrade` actualiza turno después con la misma herramienta que lo instaló. CI instala la versión empaquetada con cada una de estas en macOS y Linux y la ejecuta.
 
 - El paquete no ejecuta scripts de instalación, así que pnpm y bun, que bloquean los scripts de las dependencias por defecto, no piden aprobación.
-- npm y Homebrew instalan exactamente las versiones de dependencias que se probaron, desde el `npm-shrinkwrap.json` del paquete. pnpm, bun y yarn no leen ese archivo: instalan las mismas dependencias directas (fijadas a versiones exactas) y resuelven por su cuenta las dependencias de esas.
+- npm y Homebrew instalan exactamente las versiones de dependencias que se probaron, desde el `npm-shrinkwrap.json` del paquete (npm cuando instala desde el registro; la fórmula de Homebrew corre `npm ci` sobre el paquete). npm ignora ese archivo si instalas un `.tgz` descargado. pnpm, bun y yarn no leen ese archivo: instalan las mismas dependencias directas (fijadas a versiones exactas) y resuelven por su cuenta las dependencias de esas.
 - pnpm 11 y posteriores esperan un día antes de instalar una versión nueva (`minimumReleaseAge`), así que una versión llega a pnpm un día después que a npm.
 - yarn quiere decir yarn 1 (classic). yarn 2 y posteriores no instalan global: ahí usa npm, pnpm o bun.
 

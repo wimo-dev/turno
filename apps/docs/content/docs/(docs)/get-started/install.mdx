@@ -26,7 +26,7 @@ turno version
 `turno upgrade` later updates turno with the same tool that installed it. CI installs the packed release with each of these on macOS and Linux and runs it.
 
 - The package runs no install scripts, so pnpm and bun, which block dependencies' scripts by default, need no approval.
-- npm and Homebrew install exactly the dependency versions that were tested, from the package's `npm-shrinkwrap.json`. pnpm, bun and yarn do not read that file: they install the same direct dependencies (pinned to exact versions) and resolve the dependencies of those themselves.
+- npm and Homebrew install exactly the dependency versions that were tested, from the package's `npm-shrinkwrap.json` (npm when it installs from the registry; the Homebrew formula runs `npm ci` on the package). npm ignores that file when you install a downloaded `.tgz` instead. pnpm, bun and yarn do not read that file: they install the same direct dependencies (pinned to exact versions) and resolve the dependencies of those themselves.
 - pnpm 11 and later wait a day before they install a new release (`minimumReleaseAge`), so a release reaches pnpm a day after npm.
 - yarn means yarn 1 (classic). yarn 2 and later have no global installs: use npm, pnpm or bun there.
 

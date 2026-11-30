@@ -233,10 +233,20 @@ laptop, with npm trusted publishing: there is no long-lived npm token. One job r
 and packs the tarballs; a separate job, in a protected environment that a maintainer approves,
 attests and publishes those same tarballs without checking out the repository, installing
 anything or using a cache, so no project or dependency code runs where the publishing
-credential lives. Every release job can reach only the hosts on its allow list. `turno-cli`
-and `turno-browser` ship an `npm-shrinkwrap.json`, so `npm install --global` installs the
-exact dependency tree that CI tested, and nothing in it runs an install script. Each GitHub
-release carries a CycloneDX SBOM. Details: [docs/RELEASING.md](docs/RELEASING.md).
+credential lives. The release jobs on Linux (the version pull request, tests and packing,
+publishing, tagging, the upload of the standalone archives) can reach only the hosts on their
+allow list (Harden-Runner in block mode). The job that builds the standalone turno-browser
+executables runs on macOS, where Harden-Runner can only log connections, not block them: it
+holds no write credential, checks the Node.js archives it embeds against a pinned SHA-256 and
+installs packages against their lockfile integrity, and a separate Linux job with an allow list
+attests and uploads its archives. The Node.js and pnpm that job runs with come from
+actions/setup-node and pnpm/action-setup, pinned by commit SHA but not checked against a
+checksum. `turno-cli` and `turno-browser` ship an `npm-shrinkwrap.json`, so
+`npm install --global` from the registry and the Homebrew formula (`npm ci` in the package
+folder) install the exact dependency tree that CI tested, and nothing in it runs an install
+script. Installing a downloaded tarball (`npm install --global ./turno-cli-<version>.tgz`) does
+not: npm then ignores the shrinkwrap and resolves the dependencies again. Each GitHub release
+carries a CycloneDX SBOM. Details: [docs/RELEASING.md](docs/RELEASING.md).
 
 To verify what you installed:
 
