@@ -477,13 +477,29 @@ function wrap(client, pid, home, stop, subject) {
     pid,
     home,
     call,
-    agent: () => new Agent(client, subject.adapter),
+    agent: () => new Agent(client, { ...subject.adapter, batch: subject.policy.batch }),
     async stop() {
       if (stopped) return;
       stopped = true;
       await stop();
     },
   };
+}
+
+/**
+ * How many action calls a run's recorded steps hold, the action steps inside a batch call one
+ * each: what the wrong-element audit covers when it checks every one of them.
+ */
+export function actionCallsOf(subject, steps) {
+  const batch = subject.policy.batch;
+  let n = 0;
+  for (const s of steps ?? []) {
+    if (batch && s.tool === batch.tool) {
+      for (const step of Array.isArray(s.args?.[batch.list]) ? s.args[batch.list] : [])
+        if (subject.adapter.action(step?.[batch.name], step?.[batch.args] ?? {})) n++;
+    } else if (subject.adapter.action(s.tool, s.args ?? {})) n++;
+  }
+  return n;
 }
 
 /** Runs `fn` (an arrow function's source) in the subject's current page and returns the result text. */

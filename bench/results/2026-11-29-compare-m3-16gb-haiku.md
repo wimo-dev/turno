@@ -1,6 +1,6 @@
 # Browser MCP servers, same model and tasks (2026-11-29)
 
-Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-5`, 3 round(s) per task and server, 2026-11-29T21:16:44.255Z to 2026-11-29T22:25:08.253Z, turno-browser built from 4aa8379. Spent $0.55 at list prices.
+Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-5`, 3 round(s) per task and server, 2026-11-29T21:16:44.255Z to 2026-11-29T22:25:08.253Z, 2.1.332 (Claude Code), recorded after the run, turno-browser built from 4aa8379 (recorded after the run). Spent $0.55 at list prices.
 
 | Server | Version | Browser | Viewport |
 |---|---|---|---|
@@ -12,15 +12,15 @@ Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-
 
 ## Totals
 
-Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 actions on the fixture pages.
+Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 checked actions on the fixture pages, then how many actions were checked of all the action calls (each action step of a batch counted): an action that names its element by selector or text, or a batch holding one, is not checked, and neither is a refused one.
 
-| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k |
-|---|---|---|---|---|---|---|---|---|---|
-| turno-browser | 36/42 | 12/14 | 176.3 s | 112 | 126 | 901,953 | 8,926 | $0.032 | 0 |
-| playwright-mcp | 42/42 | 14/14 | 143.8 s | 113 | 127 | 852,509 | 8,860 | $0.031 | 0 |
-| chrome-devtools-mcp | 42/42 | 14/14 | 185.4 s | 119 | 134 | 1,447,433 | 11,690 | $0.044 | 25 |
-| agent-browser | 42/42 | 14/14 | 178.7 s | 144 | 158 | 1,129,332 | 11,415 | $0.036 | 0 |
-| public-browser | 42/42 | 14/14 | 206.9 s | 105 | 119 | 1,119,361 | 10,592 | $0.037 | 0 |
+| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k | Checked |
+|---|---|---|---|---|---|---|---|---|---|---|
+| turno-browser | 36/42 | 12/14 | 176.3 s | 112 | 126 | 901,953 | 8,926 | $0.032 | 0 | 71 of 86 |
+| playwright-mcp | 42/42 | 14/14 | 143.8 s | 113 | 127 | 852,509 | 8,860 | $0.031 | 0 | 83 of 83 |
+| chrome-devtools-mcp | 42/42 | 14/14 | 185.4 s | 119 | 134 | 1,447,433 | 11,690 | $0.044 | 25 | 80 of 83 |
+| agent-browser | 42/42 | 14/14 | 178.7 s | 144 | 158 | 1,129,332 | 11,415 | $0.036 | 0 | 99 of 102 |
+| public-browser | 42/42 | 14/14 | 206.9 s | 105 | 119 | 1,119,361 | 10,592 | $0.037 | 0 | 45 of 84 |
 
 ## Tool definitions
 

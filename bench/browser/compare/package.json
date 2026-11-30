@@ -1,7 +1,7 @@
 {
   "name": "turno-bench-compare-subjects",
   "private": true,
-  "description": "The browser MCP servers bench:compare measures, pinned. Installed into bench/browser/.cache/compare by pnpm bench:compare --install, never into the workspace.",
+  "description": "The browser MCP servers bench:compare measures, pinned. Installed by pnpm bench:compare --install into <system temp>/turno-bench-compare-subjects (or --subjects-dir), never into the workspace.",
   "license": "Apache-2.0",
   "dependencies": {
     "@playwright/mcp": "0.0.86",

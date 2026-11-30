@@ -119,6 +119,23 @@ export class Agent {
 
   /** The action a call is, and the elements it names, by the role and name its snapshot showed. */
   intents(tool, args) {
+    const batch = this.adapter.batch;
+    if (batch && tool === batch.tool) {
+      // A batch is checked as one call: its events must land on the elements its action steps
+      // name. A step that names none (a selector, or a ref no snapshot showed) leaves the whole
+      // batch unchecked, since its events could not be told apart from the others'.
+      const parts = (Array.isArray(args?.[batch.list]) ? args[batch.list] : [])
+        .map((step) => this.intents(step?.[batch.name], step?.[batch.args] ?? {}))
+        .filter(Boolean);
+      if (!parts.length) return undefined;
+      const named = parts.every((p) => p.intents.some((x) => x.name));
+      return {
+        kind: "batch",
+        kinds: [...new Set(parts.map((p) => p.kind))],
+        count: parts.length,
+        intents: named ? parts.flatMap((p) => p.intents) : [],
+      };
+    }
     const a = this.adapter.action(tool, args ?? {});
     if (!a) return undefined;
     return {
@@ -154,7 +171,13 @@ export class Agent {
       error: Boolean(res.isError),
       ...(res.isError ? { errorText: text.slice(0, 300) } : {}),
       args: shortArgs(args),
-      ...(action ? { intents: action.intents, ...(action.kind !== tool ? { kind: action.kind } : {}) } : {}),
+      ...(action
+        ? {
+            intents: action.intents,
+            ...(action.kind !== tool ? { kind: action.kind } : {}),
+            ...(action.kinds ? { kinds: action.kinds, count: action.count } : {}),
+          }
+        : {}),
     };
     this.steps.push(step);
     return { text, error: step.error, content: res.content ?? [] };

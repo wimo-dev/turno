@@ -4,6 +4,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { auditActions } from "./lib/audit.mjs";
 import { startBridge } from "./lib/bridge.mjs";
 import { Agent } from "./lib/server.mjs";
 import { subjectById } from "./lib/subjects.mjs";
@@ -67,6 +68,8 @@ test("another server's policy: its file arguments are gone and every step of its
       ],
       [pb, "run_plan", { steps: [{ tool: "run_plan", params: { steps: [] } }] }],
       [ab, "agent_browser_open", { url: "https://example.com", extraArgs: ["--profile", "Default"] }],
+      [ab, "agent_browser_open", { url: "file:///etc/hosts" }],
+      [pb, "run_plan", { steps: [{ tool: "navigate", params: { url: " FILE:///Users" } }] }],
     ]) {
       const r = await callBridge(bridge, token(bridge), name, args);
       assert.equal(r.isError, true, `${name} ${JSON.stringify(args)}`);
@@ -106,4 +109,26 @@ test("each server's snapshot refs give the element an action names", async () =>
       id,
     );
   }
+});
+
+test("a batch's action steps are checked together and count one action each", async () => {
+  const replies = ['- button "Save" [ref=e1]\n- textbox "Note" [ref=e2]', "done"];
+  const client = { callTool: async () => ({ content: [{ type: "text", text: replies.shift() }] }) };
+  const agent = new Agent(client, {
+    ...subjectById("turno-browser").adapter,
+    batch: subjectById("turno-browser").policy.batch,
+  });
+  await agent.call("browser_snapshot");
+  await agent.call("browser_batch", {
+    actions: [
+      { tool: "browser_type", arguments: { target: "e2", text: "hi" } },
+      { tool: "browser_click", arguments: { target: "e1" } },
+    ],
+  });
+  const step = agent.steps[1];
+  const ev = (type, name) => ({ type, t: step.start + 1, names: [name] });
+  assert.deepEqual(auditActions(agent.steps, [ev("input", "Note"), ev("click", "Save")]), [
+    { step: 1, tool: "browser_batch", outcome: "ok", n: 2 },
+  ]);
+  assert.equal(auditActions(agent.steps, [ev("click", "Delete")])[0].outcome, "wrong");
 });

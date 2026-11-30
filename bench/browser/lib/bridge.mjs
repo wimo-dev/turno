@@ -84,8 +84,16 @@ function exposed(tool, policy) {
 }
 
 /** Why the bridge refuses a call, or undefined: a tool it does not show, a dropped argument, or a batch step that is either. */
+/** Whether any string in a call's arguments opens a local file (`file:` or `view-source:file:`). */
+function opensFile(value) {
+  if (typeof value === "string") return /^\s*(view-source:\s*)?file:/i.test(value);
+  if (value && typeof value === "object") return Object.values(value).some(opensFile);
+  return false;
+}
+
 function refusal(name, args, policy = TURNO_POLICY) {
   if (!policy.tools.has(name)) return `Unknown tool: ${name}`;
+  if (opensFile(args)) return `${name}: local files are not available in this run`;
   for (const k of policy.dropArgs) if (args?.[k] !== undefined) return `${name}: ${k} is not available in this run`;
   const batch = policy.batch;
   if (batch && name === batch.tool) {

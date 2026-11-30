@@ -47,6 +47,7 @@ import { memorySampler } from "./lib/server.mjs";
 import { median } from "./lib/stats.mjs";
 import {
   ALL_SUBJECTS,
+  actionCallsOf,
   DEFAULT_SUBJECTS_DIR,
   SUBJECTS,
   evaluateIn,
@@ -101,6 +102,20 @@ if (values.list) {
 if (values.render) {
   const rep = JSON.parse(readFileSync(values.render, "utf8"));
   for (const x of rep.subjects) x.excluded = subjectById(x.id).excluded;
+  // Reports written before every action call was counted get the count from their recorded steps.
+  const fixture = new Set(rep.tasks.filter((t) => !t.start).map((t) => t.id));
+  for (const r of rep.results)
+    if (r.actionCalls === undefined && fixture.has(r.task))
+      r.actionCalls = actionCallsOf(subjectById(r.subject), r.steps);
+  for (const x of rep.subjects) {
+    let calls = 0;
+    for (const t of rep.tasks) {
+      const runs = rep.results.filter((r) => r.task === t.id && r.subject === x.id && r.status !== "error");
+      rep.cells[t.id][x.id].actionCalls = runs.reduce((n, r) => n + (r.actionCalls ?? 0), 0);
+      calls += rep.cells[t.id][x.id].actionCalls;
+    }
+    rep.totals[x.id].actionCalls = calls;
+  }
   writeFileSync(values.render, `${JSON.stringify(rep, null, 2)}\n`);
   writeFileSync(values.render.replace(/\.json$/, ".md"), markdown(rep));
   log(`compare: rewrote ${values.render} and its .md`);
@@ -276,6 +291,7 @@ async function runOne({ subject, task, round }) {
     const summary = agent.summary();
     const audit = task.public ? [] : auditActions(agent.steps, site.actions);
     const count = (o) => audit.filter((a) => a.outcome === o).length;
+    const actionsOf = (...o) => audit.filter((a) => o.includes(a.outcome)).reduce((n, a) => n + a.n, 0);
     const toolsCalled = {};
     for (const s of agent.steps) toolsCalled[s.tool] = (toolsCalled[s.tool] ?? 0) + 1;
     return {
@@ -291,17 +307,20 @@ async function runOne({ subject, task, round }) {
       peakMiB,
       viewport: warm.viewport,
       browser: warm.browser,
-      actions: audit.length - count("refused") - count("unnamed"),
+      // Checked actions (a batch counts its action steps), and every action call the run made.
+      actions: actionsOf("ok", "wrong", "none"),
+      ...(task.public ? {} : { actionCalls: actionsOf("ok", "wrong", "none", "refused", "unnamed") }),
       wrongElement: count("wrong"),
       ...(count("wrong") ? { wrong: audit.filter((a) => a.outcome === "wrong") } : {}),
       toolsCalled,
       model: usage,
-      steps: agent.steps.map(({ tool, kind, ms, bytes, error, args }) => ({
+      steps: agent.steps.map(({ tool, kind, ms, bytes, error, errorText, args }) => ({
         tool,
         ...(kind ? { kind } : {}),
         ms,
         bytes,
         error,
+        ...(errorText ? { errorText } : {}),
         args,
       })),
     };
@@ -312,6 +331,8 @@ async function runOne({ subject, task, round }) {
 }
 
 const startedAt = new Date();
+const commit = gitCommit();
+const cliVersion = driverVersion(driver.name);
 log(
   `compare: ${subjects.length} subject(s) x ${tasks.length} task(s) x ${rounds} round(s), ${driver.name} on ${model}, headless`,
 );
@@ -368,6 +389,7 @@ function cell(task, subject) {
     resultTokens: spread(measured.map((r) => r.resultTokens)),
     peakMiB: spread(measured.map((r) => r.peakMiB)),
     actions: measured.reduce((n, r) => n + (r.actions ?? 0), 0),
+    actionCalls: measured.reduce((n, r) => n + (r.actionCalls ?? 0), 0),
     wrongElement: measured.reduce((n, r) => n + (r.wrongElement ?? 0), 0),
     failures: runs.filter((r) => r.status !== "ok").map((r) => `round ${r.round + 1}: ${r.detail}`),
   };
@@ -396,6 +418,7 @@ function totals(subject) {
     costUsd: sum("costUsd"),
     spentUsd: runs.reduce((n, r) => n + (r.model?.costUsd ?? 0), 0),
     actions,
+    actionCalls: cs.reduce((n, c) => n + c.actionCalls, 0),
     wrongPer1000: actions ? Math.round((wrong / actions) * 10000) / 10 : Number.NaN,
   };
 }
@@ -409,8 +432,10 @@ const firstOf = (id, k) => results.find((r) => r.subject === id && r[k])?.[k];
 const report = {
   version: 1,
   kind: "turno-browser-compare",
-  // The commit turno-browser was built from (a build with local changes says so).
-  commit: gitCommit(),
+  // The commit turno-browser and this harness ran from, read when the run starts (uncommitted
+  // changes to either say so).
+  commit,
+  cliVersion,
   startedAt: startedAt.toISOString(),
   finishedAt: finishedAt.toISOString(),
   machine: {
@@ -447,10 +472,20 @@ writeFileSync(join(values["out-dir"], `${file}.md`), markdown(report));
 log(`compare: wrote ${join(values["out-dir"], `${file}.json`)} and .md; spent $${spentUsd.toFixed(2)}`);
 console.log(markdown(report));
 
+/** The driver CLI's version, from `claude --version` or `codex --version`. */
+function driverVersion(name) {
+  try {
+    const bin = name === "codex" ? "codex" : "claude";
+    return execFileSync(bin, ["--version"], { encoding: "utf8", timeout: 15_000 }).trim().split("\n")[0];
+  } catch {
+    return undefined;
+  }
+}
+
 function gitCommit() {
   try {
     const git = (...args) => execFileSync("git", args, { cwd: import.meta.dirname, encoding: "utf8" }).trim();
-    return `${git("rev-parse", "--short", "HEAD")}${git("status", "--porcelain", "--", "../../packages/browser") ? " with local changes" : ""}`;
+    return `${git("rev-parse", "--short", "HEAD")}${git("status", "--porcelain", "--", "../../packages/browser", ".") ? " with local changes" : ""}`;
   } catch {
     return undefined;
   }
@@ -465,7 +500,7 @@ function markdown(rep) {
   const lines = [];
   lines.push(`# Browser MCP servers, same model and tasks (${rep.startedAt.slice(0, 10)})`, "");
   lines.push(
-    `${rep.machine.cpu}, ${rep.machine.memoryGiB} GB, ${rep.machine.platform}, Node ${rep.node.replace(/^v/, "")}, headless, ${rep.driver} on \`${rep.model}\`, ${rep.rounds} round(s) per task and server, ${rep.startedAt} to ${rep.finishedAt}${rep.commit ? `, turno-browser built from ${rep.commit}` : ""}. Spent $${rep.spentUsd.toFixed(2)} at list prices.`,
+    `${rep.machine.cpu}, ${rep.machine.memoryGiB} GB, ${rep.machine.platform}, Node ${rep.node.replace(/^v/, "")}, headless, ${rep.driver} on \`${rep.model}\`, ${rep.rounds} round(s) per task and server, ${rep.startedAt} to ${rep.finishedAt}${rep.cliVersion ? `, ${rep.cliVersion}` : ""}${rep.commit ? `, turno-browser built from ${rep.commit}` : ""}. Spent $${rep.spentUsd.toFixed(2)} at list prices.`,
     "",
   );
   lines.push("| Server | Version | Browser | Viewport |", "|---|---|---|---|");
@@ -473,17 +508,17 @@ function markdown(rep) {
     lines.push(`| ${x.id} | ${x.version ?? "?"} | ${x.browser ?? "?"} | ${x.viewport ?? "?"} |`);
   lines.push("", "## Totals", "");
   lines.push(
-    "Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 actions on the fixture pages.",
+    "Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 checked actions on the fixture pages, then how many actions were checked of all the action calls (each action step of a batch counted): an action that names its element by selector or text, or a batch holding one, is not checked, and neither is a refused one.",
     "",
   );
   lines.push(
-    "| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k |",
+    "| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k | Checked |",
   );
-  lines.push("|---|---|---|---|---|---|---|---|---|---|");
+  lines.push("|---|---|---|---|---|---|---|---|---|---|---|");
   for (const id of ids) {
     const t = rep.totals[id];
     lines.push(
-      `| ${id} | ${t.ok}/${t.runs} | ${t.tasksAllOk}/${rep.tasks.length} | ${s(t.wallMs)} | ${n(t.calls)} | ${n(t.turns)} | ${n(t.inputTokens)} | ${n(t.outputTokens)} | $${n(t.costUsd, 3)} | ${Number.isFinite(t.wrongPer1000) ? t.wrongPer1000 : "-"} |`,
+      `| ${id} | ${t.ok}/${t.runs} | ${t.tasksAllOk}/${rep.tasks.length} | ${s(t.wallMs)} | ${n(t.calls)} | ${n(t.turns)} | ${n(t.inputTokens)} | ${n(t.outputTokens)} | $${n(t.costUsd, 3)} | ${Number.isFinite(t.wrongPer1000) ? t.wrongPer1000 : "-"} | ${n(t.actions)} of ${n(t.actionCalls)} |`,
     );
   }
   if (rep.context) {

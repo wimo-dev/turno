@@ -1,6 +1,6 @@
 # Browser MCP servers, same model and tasks (2026-11-29)
 
-Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-5`, 3 round(s) per task and server, 2026-11-29T22:26:48.335Z to 2026-11-29T22:28:59.937Z, turno-browser built from 4aa8379. Spent $0.01 at list prices.
+Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-5`, 3 round(s) per task and server, 2026-11-29T22:26:48.335Z to 2026-11-29T22:28:59.937Z, 2.1.332 (Claude Code), recorded after the run, turno-browser built from 4aa8379 with uncommitted harness changes (recorded after the run). Spent $0.01 at list prices.
 
 | Server | Version | Browser | Viewport |
 |---|---|---|---|
@@ -8,11 +8,11 @@ Apple M3, 16 GB, darwin, Node 26.13.0, headless, claude-code on `claude-haiku-5-
 
 ## Totals
 
-Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 actions on the fixture pages.
+Successes over every run; then, over the tasks, the sum of each task's median: wall time (the CLI included), tool calls, model turns, tokens in (cache included) and out, dollars. Wrong-element actions per 1,000 checked actions on the fixture pages, then how many actions were checked of all the action calls (each action step of a batch counted): an action that names its element by selector or text, or a batch holding one, is not checked, and neither is a refused one.
 
-| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k |
-|---|---|---|---|---|---|---|---|---|---|
-| turno-browser-last-click-off | 6/6 | 2/2 | 32.5 s | 14 | 16 | 128,497 | 1,280 | $0.004 | 0 |
+| Server | Success | Tasks always passed | Wall | Calls | Turns | Tokens in | Tokens out | Dollars | Wrong/1k | Checked |
+|---|---|---|---|---|---|---|---|---|---|---|
+| turno-browser-last-click-off | 6/6 | 2/2 | 32.5 s | 14 | 16 | 128,497 | 1,280 | $0.004 | 0 | 3 of 3 |
 
 ## Tool definitions
 

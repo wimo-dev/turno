@@ -214,7 +214,8 @@
       "costUsd": 0.1772194,
       "spentUsd": 0.1772194,
       "actions": 8,
-      "wrongPer1000": 0
+      "wrongPer1000": 0,
+      "actionCalls": 15
     },
     "playwright-mcp": {
       "runs": 6,
@@ -228,7 +229,8 @@
       "costUsd": 0.1636573,
       "spentUsd": 0.1636573,
       "actions": 8,
-      "wrongPer1000": 0
+      "wrongPer1000": 0,
+      "actionCalls": 12
     },
     "chrome-devtools-mcp": {
       "runs": 6,
@@ -242,7 +244,8 @@
       "costUsd": 0.27752220000000005,
       "spentUsd": 0.27752220000000005,
       "actions": 11,
-      "wrongPer1000": 90.9
+      "wrongPer1000": 90.9,
+      "actionCalls": 11
     },
     "agent-browser": {
       "runs": 6,
@@ -256,7 +259,8 @@
       "costUsd": 0.253606,
       "spentUsd": 0.253606,
       "actions": 14,
-      "wrongPer1000": 0
+      "wrongPer1000": 0,
+      "actionCalls": 15
     },
     "public-browser": {
       "runs": 6,
@@ -270,7 +274,8 @@
       "costUsd": 0.1616591,
       "spentUsd": 0.1616591,
       "actions": 9,
-      "wrongPer1000": 0
+      "wrongPer1000": 0,
+      "actionCalls": 12
     }
   },
   "cells": {
@@ -330,7 +335,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 6
       },
       "playwright-mcp": {
         "runs": 1,
@@ -387,7 +393,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -444,7 +451,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "agent-browser": {
         "runs": 1,
@@ -501,7 +509,8 @@
         },
         "actions": 6,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 6
       },
       "public-browser": {
         "runs": 1,
@@ -558,7 +567,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       }
     },
     "overlay": {
@@ -617,7 +627,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "playwright-mcp": {
         "runs": 1,
@@ -674,7 +685,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -731,7 +743,8 @@
         },
         "actions": 3,
         "wrongElement": 1,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "agent-browser": {
         "runs": 1,
@@ -788,7 +801,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "public-browser": {
         "runs": 1,
@@ -845,7 +859,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       }
     },
     "tabs": {
@@ -904,7 +919,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "playwright-mcp": {
         "runs": 1,
@@ -961,7 +977,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 4
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -1018,7 +1035,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "agent-browser": {
         "runs": 1,
@@ -1075,7 +1093,8 @@
         },
         "actions": 2,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 2
       },
       "public-browser": {
         "runs": 1,
@@ -1132,7 +1151,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 4
       }
     },
     "frames": {
@@ -1191,7 +1211,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "playwright-mcp": {
         "runs": 1,
@@ -1248,7 +1269,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -1305,7 +1327,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "agent-browser": {
         "runs": 1,
@@ -1362,7 +1385,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       },
       "public-browser": {
         "runs": 1,
@@ -1419,7 +1443,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       }
     },
     "dialog": {
@@ -1478,7 +1503,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 1
       },
       "playwright-mcp": {
         "runs": 1,
@@ -1535,7 +1561,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 1
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -1592,7 +1619,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 1
       },
       "agent-browser": {
         "runs": 1,
@@ -1649,7 +1677,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 1
       },
       "public-browser": {
         "runs": 1,
@@ -1706,7 +1735,8 @@
         },
         "actions": 1,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 1
       }
     },
     "wikipedia": {
@@ -1765,7 +1795,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 0
       },
       "playwright-mcp": {
         "runs": 1,
@@ -1822,7 +1853,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 0
       },
       "chrome-devtools-mcp": {
         "runs": 1,
@@ -1881,7 +1913,8 @@
         "wrongElement": 0,
         "failures": [
           "round 1: answered I've found the Python article and read its infobox. It lists \"First appeared\" as 20 February 1991.\n\n1991, expected 1991"
-        ]
+        ],
+        "actionCalls": 0
       },
       "agent-browser": {
         "runs": 1,
@@ -1938,7 +1971,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 0
       },
       "public-browser": {
         "runs": 1,
@@ -1995,7 +2029,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 0
       }
     }
   },
@@ -2099,7 +2134,8 @@
             "snapshot": true
           }
         }
-      ]
+      ],
+      "actionCalls": 6
     },
     {
       "task": "form",
@@ -2205,7 +2241,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "form",
@@ -2302,7 +2339,8 @@
             "includeSnapshot": true
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "form",
@@ -2428,7 +2466,8 @@
             "interactive": false
           }
         }
-      ]
+      ],
+      "actionCalls": 6
     },
     {
       "task": "form",
@@ -2520,7 +2559,8 @@
             "wait_for_diff": true
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "overlay",
@@ -2587,7 +2627,8 @@
             "target": "f1e4"
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "overlay",
@@ -2696,7 +2737,8 @@
             "includeSnapshot": true
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "overlay",
@@ -2775,7 +2817,8 @@
             "selector": "@e2"
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "overlay",
@@ -2852,7 +2895,8 @@
             "wait_for_diff": true
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "overlay",
@@ -2928,7 +2972,8 @@
             "target": "f1e4"
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "tabs",
@@ -3034,7 +3079,8 @@
             "includeSnapshot": true
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "tabs",
@@ -3145,7 +3191,8 @@
             "selector": "@e2"
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "tabs",
@@ -3274,7 +3321,8 @@
           }
         }
       ],
-      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out"
+      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out",
+      "actionCalls": 4
     },
     {
       "task": "tabs",
@@ -3371,7 +3419,8 @@
             "target": "f1e28"
           }
         }
-      ]
+      ],
+      "actionCalls": 2
     },
     {
       "task": "tabs",
@@ -3506,7 +3555,8 @@
           }
         }
       ],
-      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out"
+      "note": "corrected after the run from the recorded steps: actions named by CSS selector were counted as wrong-element actions; the harness now leaves them out",
+      "actionCalls": 4
     },
     {
       "task": "frames",
@@ -3655,7 +3705,8 @@
             "interactive": false
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "frames",
@@ -3747,7 +3798,8 @@
             "filter": "all"
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "frames",
@@ -3832,7 +3884,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "frames",
@@ -3917,7 +3970,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "frames",
@@ -4015,7 +4069,8 @@
             "includeSnapshot": true
           }
         }
-      ]
+      ],
+      "actionCalls": 3
     },
     {
       "task": "dialog",
@@ -4085,7 +4140,8 @@
             "wait_for_diff": true
           }
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "dialog",
@@ -4153,7 +4209,8 @@
             "accept": true
           }
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "dialog",
@@ -4221,7 +4278,8 @@
             "accept": true
           }
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "dialog",
@@ -4314,7 +4372,8 @@
             "pageId": 1
           }
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "dialog",
@@ -4389,7 +4448,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "wikipedia",
@@ -4806,5 +4866,6 @@
       ]
     }
   ],
-  "commit": "4aa8379"
+  "commit": "4aa8379 with uncommitted harness changes (recorded after the run)",
+  "cliVersion": "2.1.332 (Claude Code), recorded after the run"
 }

@@ -102,7 +102,8 @@
       "costUsd": 0.00423131,
       "spentUsd": 0.01219368,
       "actions": 3,
-      "wrongPer1000": 0
+      "wrongPer1000": 0,
+      "actionCalls": 3
     }
   },
   "cells": {
@@ -162,7 +163,8 @@
         },
         "actions": 3,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 3
       }
     },
     "httpbin": {
@@ -221,7 +223,8 @@
         },
         "actions": 0,
         "wrongElement": 0,
-        "failures": []
+        "failures": [],
+        "actionCalls": 0
       }
     }
   },
@@ -324,7 +327,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "httpbin",
@@ -556,7 +560,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "httpbin",
@@ -772,7 +777,8 @@
           "error": false,
           "args": {}
         }
-      ]
+      ],
+      "actionCalls": 1
     },
     {
       "task": "httpbin",
@@ -900,5 +906,6 @@
       ]
     }
   ],
-  "commit": "4aa8379"
+  "commit": "4aa8379 with uncommitted harness changes (recorded after the run)",
+  "cliVersion": "2.1.332 (Claude Code), recorded after the run"
 }
