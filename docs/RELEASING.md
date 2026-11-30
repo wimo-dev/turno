@@ -164,8 +164,11 @@ Releases after that need nothing by hand. The same steps apply to any other new 
 - Workflows: `permissions: {}` at the top and the minimum per job, every action pinned to a
   full commit SHA (Dependabot keeps them current), `persist-credentials: false`, no
   `pull_request_target`, no cache in the release workflow. Harden-Runner blocks every host
-  outside each release job's allow list and audits the other workflows. When a
-  release job fails with a blocked connection, see "Egress allow lists" below.
+  outside the allow list of each release job on Linux (the four jobs of `release.yml`, the
+  Linux smoke test and the upload of `standalone.yml`) and audits everything else: the other
+  workflows, and the macOS and Windows jobs of `standalone.yml`, because GitHub's macOS and
+  Windows runners support only its audit mode. When a release job fails with a blocked
+  connection, see "Egress allow lists" below.
   `zizmor.yml` lints the workflows on every change to `.github/`; `scorecard.yml` runs the
   OpenSSF Scorecard weekly.
 - Dependencies: pnpm waits three days before installing a newly published version
@@ -180,9 +183,9 @@ Releases after that need nothing by hand. The same steps apply to any other new 
 
 ## Egress allow lists
 
-Each job of `release.yml` lists the hosts it may reach under `allowed-endpoints`. A host
-outside the list is blocked, and the step that needed it fails (a timeout or `ECONNREFUSED`,
-often a pnpm `ERR_PNPM_META_FETCH_FAIL`). To check a run, open the "View security insights"
+Each job of `release.yml` and each Linux job of `standalone.yml` lists the hosts it may reach
+under `allowed-endpoints`. A host outside the list is blocked, and the step that needed it
+fails (a timeout or `ECONNREFUSED`, often a pnpm `ERR_PNPM_META_FETCH_FAIL`). To check a run, open the "View security insights"
 link that Harden-Runner prints in the job log: its Network events tab lists every connection,
 blocked ones marked. To add a host, append `host:443` to that job's list in a pull request.
 To go back to observing only, change that job's `egress-policy: block` to `audit`; the list can

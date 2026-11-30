@@ -88,7 +88,8 @@ function checkTree(cwd, source, packed) {
   // What pnpm publishes: workspace:* dependencies (turno-core) become exact versions.
   const pkg = publishedManifest(source, workspaceVersions(cwd));
   for (const d of inexactDependencies(pkg)) fail(pkg.name, `${d} is not an exact version`);
-  for (const s of installScripts(pkg, cwd)) fail(pkg.name, `runs an install script (${s})`);
+  // As a project: the Homebrew formula runs `npm ci` in the package folder.
+  for (const s of installScripts(pkg, cwd, { project: true })) fail(pkg.name, `runs an install script (${s})`);
   const hasDeps = Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }).length > 0;
   if (!hasDeps) return;
   if (!packed.has(FILE)) return fail(pkg.name, `${FILE} is not in the tarball (add it to "files")`);

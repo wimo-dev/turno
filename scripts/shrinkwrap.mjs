@@ -14,7 +14,18 @@ import { fileURLToPath } from "node:url";
 
 const REGISTRY = "https://registry.npmjs.org";
 export const FILE = "npm-shrinkwrap.json";
-const INSTALL_SCRIPTS = ["preinstall", "install", "postinstall"];
+// The lifecycle scripts npm runs for a package depend on how it arrives (npm docs, "Life Cycle
+// Operation Order" and `npm install-scripts`; checked with npm 11.20):
+//   a dependency from the registry or a tarball   preinstall, install, postinstall
+//   a dependency from git or a folder             also prepare (never in a published tree: every
+//                                                 entry resolves to a registry tarball)
+//   the project itself, by `npm ci` or a bare     also prepublish, preprepare, prepare,
+//   `npm install` in its folder (Homebrew)        postprepare and dependencies
+// prepack and postpack run only for `npm pack` and `npm publish`.
+const DEPENDENCY_SCRIPTS = ["preinstall", "install", "postinstall"];
+const PROJECT_SCRIPTS = [...DEPENDENCY_SCRIPTS, "prepublish", "preprepare", "prepare", "postprepare", "dependencies"];
+// pnpm pack leaves these out of the published package.json (checked with pnpm 12.2).
+const PACK_ONLY_SCRIPTS = ["prepare", "prepack", "postpack", "prepublishOnly", "publish", "postpublish"];
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 const keyOf = (name, version) => `${name}@${version}`;
@@ -28,9 +39,12 @@ export function lockIntegrity(text) {
   return out;
 }
 
-/** Lifecycle scripts npm would run when installing this package (binding.gyp implies one). */
-export function installScripts(manifest, dir) {
-  const found = INSTALL_SCRIPTS.filter((s) => manifest.scripts?.[s]);
+/**
+ * Lifecycle scripts npm would run when installing this package (binding.gyp implies one): as a
+ * registry dependency, or with `project` as the project installed in its own folder.
+ */
+export function installScripts(manifest, dir, { project = false } = {}) {
+  const found = (project ? PROJECT_SCRIPTS : DEPENDENCY_SCRIPTS).filter((s) => manifest.scripts?.[s]);
   if (!found.length && dir && existsSync(join(dir, "binding.gyp"))) found.push("install (binding.gyp)");
   return found;
 }
@@ -58,10 +72,13 @@ const DEP_FIELDS = ["dependencies", "optionalDependencies", "peerDependencies"];
 
 /**
  * The manifest as pnpm publishes it: `workspace:*` becomes the sibling's exact version,
- * `workspace:^` and `workspace:~` a range on it, `workspace:<spec>` the spec itself.
+ * `workspace:^` and `workspace:~` a range on it, `workspace:<spec>` the spec itself, and the
+ * scripts that run only to pack or publish are gone.
  */
 export function publishedManifest(manifest, versions) {
   const out = { ...manifest };
+  if (manifest.scripts)
+    out.scripts = Object.fromEntries(Object.entries(manifest.scripts).filter(([s]) => !PACK_ONLY_SCRIPTS.includes(s)));
   for (const f of DEP_FIELDS) {
     if (!manifest[f]) continue;
     out[f] = Object.fromEntries(

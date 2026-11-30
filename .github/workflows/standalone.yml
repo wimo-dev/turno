@@ -4,11 +4,14 @@ name: standalone
 # npm (scripts/standalone-build.mjs). Three jobs, so the one that can write never runs project code:
 #   build    on macOS (the macOS executables are signed ad hoc there), every target from the
 #            same packed package and the pinned Node.js; uploads the archives and SHA256SUMS
-#            as an artifact. No id-token, no secrets.
+#            as an artifact. No id-token, no secrets. Harden-Runner only audits it: GitHub's
+#            macOS runners do not support block mode.
 #   smoke    on each platform: the executable answers --version and an MCP initialize
-#            (scripts/standalone-smoke.mjs). Windows is experimental and may fail.
+#            (scripts/standalone-smoke.mjs). Windows is experimental and may fail. Harden-Runner
+#            blocks on Linux and audits on macOS and Windows.
 #   release  attests the archives and uploads them with SHA256SUMS to the GitHub release
-#            turno-browser@<version>. Skipped in a dry run, which keeps them in the run's artifact.
+#            turno-browser@<version>, with Harden-Runner blocking every host outside its allow
+#            list. Skipped in a dry run, which keeps them in the run's artifact.
 # Signing: the macOS executables are signed ad hoc and the Windows one is not signed, so
 # Gatekeeper and SmartScreen warn on a browser download (the docs say what to do). Developer ID
 # signing and notarization, or Authenticode, would sign each executable in the build job before
@@ -61,6 +64,14 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      # Audit mode only: on GitHub's macOS runners Harden-Runner can log connections but not
+      # block them (block mode is Linux only). The job holds no write credential: contents: read,
+      # no id-token, no secrets. Its downloads are checked instead: the Node.js archives
+      # (nodejs.org) against the SHA-256 in standalone-node.json, the packages (registry.npmjs.org)
+      # against the integrity in pnpm-lock.yaml or npm-shrinkwrap.json.
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -121,10 +132,10 @@ jobs:
     permissions:
       contents: read # check out the smoke script
     steps:
+      # Block mode on Linux; on GitHub's macOS and Windows runners Harden-Runner can only audit.
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
-        if: runner.os == 'Linux'
         with:
-          egress-policy: block
+          egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
           allowed-endpoints: >
             github.com:443
             api.github.com:443

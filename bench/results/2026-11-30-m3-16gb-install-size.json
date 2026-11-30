@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "kind": "turno-cli-install-size",
+  "startedAt": "2026-11-30T06:20:14.535Z",
+  "startedAtMonterrey": "2026-11-30 00:20:14",
+  "finishedAt": "2026-11-30T06:20:40.327Z",
+  "command": "node bench/install-size.mjs --versions 0.1.1,0.2.0,0.6.3",
+  "install": "npm install --global --prefix <empty dir> --ignore-scripts --no-audit --no-fund turno-cli@<version>",
+  "machine": {
+    "cpu": "Apple M3",
+    "memoryGiB": 16,
+    "os": "macOS 27.2.1"
+  },
+  "node": "v26.13.0",
+  "npm": "11.20.0",
+  "rows": [
+    {
+      "version": "0.1.1",
+      "shrinkwrap": false,
+      "packages": 100,
+      "npmAdded": 100,
+      "bytes": 43109463,
+      "mib": 41.1,
+      "mb": 43.1,
+      "diskMiB": 51.4,
+      "seconds": 7.8
+    },
+    {
+      "version": "0.2.0",
+      "shrinkwrap": true,
+      "packages": 97,
+      "npmAdded": 97,
+      "bytes": 18541668,
+      "mib": 17.7,
+      "mb": 18.5,
+      "diskMiB": 27.7,
+      "seconds": 9.6
+    },
+    {
+      "version": "0.6.3",
+      "shrinkwrap": true,
+      "packages": 98,
+      "npmAdded": 98,
+      "bytes": 18851108,
+      "mib": 18,
+      "mb": 18.9,
+      "diskMiB": 28.2,
+      "seconds": 5
+    }
+  ]
+}

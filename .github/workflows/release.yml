@@ -7,7 +7,8 @@ name: release
 #            (prepack writes its npm-shrinkwrap.json; pack:check verifies it and that nothing
 #            in the published tree has an install script), writes an SBOM per package,
 #            uploads them as an artifact. No id-token, no secrets.
-#   Every job runs Harden-Runner in block mode with its own allow list.
+#   version, build, publish and tag run on Linux with Harden-Runner in block mode, each with
+#   its own allow list.
 #   publish  downloads the tarballs, attests them and publishes with npm trusted publishing.
 #            No checkout, no install, no cache, runs in the protected "npm" environment,
 #            with Harden-Runner blocking every host outside its allow list (as in tag).
@@ -16,6 +17,7 @@ name: release
 #   standalone  after a turno-browser release, the standalone executables (standalone.yml),
 #            built from the tarball that was published and uploaded to its GitHub release. It
 #            runs after npm has the version, so a failure here never holds back the npm release.
+#            Its build job runs on macOS, where Harden-Runner can only audit (see standalone.yml).
 on:
   push:
     branches: [main]
