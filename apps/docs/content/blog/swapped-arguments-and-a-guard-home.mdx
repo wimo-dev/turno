@@ -33,7 +33,7 @@ The cast erased the parameter types, so any arguments compiled. The optional cal
 
 With the config in the place of the environment, `paths()` found no `HOME`, `TURNO_HUB` or XDG variable on it and fell back to `os.homedir()`. On macOS and Linux that is the `HOME` of the process, as the [Node.js docs](https://nodejs.org/api/os.html#oshomedir) say. In a normal run that is the right folder, by accident. In a test that passes a sandbox env with its own `HOME`, it is the real home.
 
-With the environment in the place of the config, `config.system` was undefined. A session of the `claude` CLI with no launcher run record belongs to the system profile, the one plain `claude` is signed in to. With no system profile in sight, such a session got no profile, so the profile that owns `~/.claude.json` was never in the busy set. Sessions started by a launcher still counted, through their run records.
+With the environment in the place of the config, `config.system` was undefined. A session of the `claude` CLI with no launcher run record belongs to the system profile, the one plain `claude` is signed in to. With no system profile in sight, such a session got no profile, so a plain `claude` session never put the profile that owns `~/.claude.json` in the busy set. Sessions started by a launcher still counted, through their run records.
 
 `liveSessions` also ends by calling `pruneRunRecords`, which deletes the run records of processes that have ended. In 0.1.1, `packages/turno/test/agents.test.ts` ran `turno mcp sync cx` with a sandbox env. Through the swapped call, that cleanup ran on the run folder under the real home of whoever ran the tests.
 
@@ -73,7 +73,7 @@ A later change, [commit 55a2de1](https://github.com/wimo-dev/turno/commit/55a2de
 
 ## A HOME that fails the run
 
-Each test already had its own throwaway HOME from `sandbox()`. That does not help when the code under test ignores the env it is given. [Commit fb2fa3d](https://github.com/wimo-dev/turno/commit/fb2fa3d), released in 0.2.0, added a Vitest global setup for the whole run, wired in `packages/turno/vitest.config.ts`. This is the setup as it reads today on main. Two parts came later: the `COPILOT_` prefix in `LIVE` (commit `a471bba`) and the `TURNO_BROWSER_NOTIFY` switch (commit `3a1482a`); the rest of what is shown came with fb2fa3d, apart from formatting.
+Each test already had its own throwaway HOME from `sandbox()`. That does not help when the code under test ignores the env it is given. [Commit fb2fa3d](https://github.com/wimo-dev/turno/commit/fb2fa3d), released in 0.2.0, added a Vitest global setup for the whole run, wired in `packages/turno/vitest.config.ts`. This is the setup as it reads in turno-cli 0.6.3. The `TURNO_BROWSER_NOTIFY` switch came later (commit `3a1482a`, first released in turno-cli 0.6.2); the rest of what is shown came with fb2fa3d, apart from formatting.
 
 ```ts title="packages/turno/test/helpers/global-setup.ts"
 export default function setup(): () => void {
@@ -91,7 +91,7 @@ export default function setup(): () => void {
   process.env.TURNO_NO_UPDATE_CHECK = "1";
 ```
 
-`LIVE` matches the variables of a live session (`TURNO_`, `CLAUDE`, `CODEX_`, `COPILOT_`, `CURSOR_`, `ANTHROPIC_`, `XDG_`), and `KEEP` spares the switches that select tests. Code that falls back to `process.env` or `os.homedir()` now lands in that folder, which should stay empty. When the run ends, it is checked:
+`LIVE` matches the variables of a live session (`TURNO_`, `CLAUDE`, `CODEX_`, `COPILOT_`, `CURSOR_`, `ANTHROPIC_`, `XDG_`; `COPILOT_` came later, with commit `a471bba`), and `KEEP` spares the switches that select tests. Code that falls back to `process.env` or `os.homedir()` now lands in that folder, which should stay empty. When the run ends, it is checked:
 
 ```ts title="packages/turno/test/helpers/global-setup.ts"
   // ...
@@ -117,7 +117,7 @@ The same pull request fixed one such write. The message of commit fb2fa3d says `
 
 ## What the guard does not catch
 
-It catches writes, not reads. A call that reads the wrong HOME finds an empty folder under the guard and leaves nothing behind, so the run passes. The swapped call in `mcp sync` would have read nothing and pruned nothing there. Only the decoy test covers reads, and only for that one command.
+It catches writes, not reads. A call that reads the wrong HOME finds an empty folder under the guard and leaves nothing behind, so the run passes. The swapped call in `mcp sync` would have read nothing and pruned nothing there. In this package, only the decoy test covers reads, and only for that one command.
 
 It looks only inside the guard HOME. A write to a path that does not come from `HOME` or the XDG variables is not seen.
 
