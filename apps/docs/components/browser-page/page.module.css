@@ -67,6 +67,13 @@
   text-underline-offset: 5px;
   white-space: nowrap;
 }
+/* Under 1024px the columns are narrow: a long label wraps inside its column instead of pushing the page wider than the screen. */
+@media (max-width: 1023.98px) {
+  .link {
+    white-space: normal;
+    text-wrap: balance;
+  }
+}
 .link:hover,
 .link:focus-visible {
   text-decoration-color: var(--tone-keep);
@@ -267,9 +274,17 @@
 }
 .itemHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
+}
+/*
+ * The title takes what the tag leaves and wraps its own text. Only when its longest word and the
+ * tag no longer fit on one line (a very narrow screen) does the tag drop under it.
+ */
+.itemHead > h3 {
+  flex: 1 1 0;
 }
 
 /* On from the start: six things in a quiet grid that shares its hairlines. */

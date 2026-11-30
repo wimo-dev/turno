@@ -1116,6 +1116,13 @@
     margin-right: -100%;
     margin-bottom: var(--b-flow, 1.5rem);
   }
+  /* A heading after the note loses its top margin the same way, so the paragraph carries it (app/blog.css). */
+  .b-prose > :not(.b-aside, [data-width="wide"], [data-width="full"]):has(+ .b-aside + h2) {
+    margin-bottom: var(--b-h2-above);
+  }
+  .b-prose > :not(.b-aside, [data-width="wide"], [data-width="full"]):has(+ .b-aside + h3) {
+    margin-bottom: var(--b-h3-above);
+  }
   .b-prose > .b-aside + :not(.b-aside) {
     clear: left;
   }
