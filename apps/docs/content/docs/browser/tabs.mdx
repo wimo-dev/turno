@@ -92,7 +92,7 @@ too, on every machine.
 
 ### What it saves
 
-Measured with `pnpm bench:memory` on 2026-11-29 (Apple M3, 16 GB, macOS 27.2, Chrome 158
+Measured with `pnpm bench:memory` on 2026-11-29 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158
 headless, turno-browser 0.13.0;
 [2026-11-29-m3-16gb-browser-memory.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-memory.json)):
 one identity's Chrome, with five local pages a session might open (a news page with images and
@@ -120,14 +120,15 @@ pages, five runs each):
   but a minimized or covered window then stops rendering the agent's own tab: its scripts stop
   and the live view gets no frames. It is on by default only in a headless Chrome without the
   live view.
-- `--enable-low-end-device-mode` and turning off Chrome's spare renderer each saved 15 to 20 MB
-  on top of the preset.
+- `--enable-low-end-device-mode` and turning off Chrome's spare renderer saved 17 and 14 MB on
+  top of the preset, inside the run-to-run spread (the preset alone read 378 to 398 MB).
 - `--renderer-process-limit=2` saved about 1% with 5 tabs, and `--process-per-site` about 13%
   (875 to 760 MB): it runs every tab of a site in one process, so one busy tab slows the others,
   and with 2 tabs there is little left to share. Disabling the optimization guide, component
   updates and similar services saved nothing in the earlier run: Playwright's launch already
   turns Chrome's background networking off.
-- `--disable-gpu` saved about 10 MB in headless Chrome 158 (the earlier run, with Chrome 157,
-  measured about 300 MB more with it); turning site isolation off
+- `--disable-gpu` saved about 10 MB in headless Chrome 158, inside the run-to-run spread (the
+  defaults read 872 to 901 MB; the earlier run, with Chrome 157, measured about 300 MB more with
+  it); turning site isolation off
   (`--disable-site-isolation-trials`) saved about 75 MB but weakens the isolation between sites,
   so it is not an option.

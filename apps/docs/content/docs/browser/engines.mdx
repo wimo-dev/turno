@@ -77,7 +77,7 @@ Checked with Lightpanda 1.1.0 (nightly) through Patchright. Lightpanda's CDP ans
 differently from Chrome's, so turno passes its traffic through a small relay that turns those
 answers into ones Patchright handles.
 
-Measured with `pnpm bench:engines` on 2026-11-29 (an Apple M3 with 16 GB, macOS 27.2, Chrome
+Measured with `pnpm bench:engines` on 2026-11-29 (an Apple M3 with 16 GB, macOS 27.2.1, Chrome
 158, Lightpanda 1.1.0-nightly.12629, turno-browser 0.13.0;
 [2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json)):
 three local pages from a fixture server (an article, a list of 2,000 links, a page that builds
@@ -98,8 +98,8 @@ each page in a run is left out of its time):
 An earlier, undated run (macOS 26.5, Chrome 157, Lightpanda 1.1.0 nightly, a busy machine)
 measured 913 against 64 MB after the pages, 958 against 93 MB at the peak, and 1,329 against
 307 ms for the first call. Memory held steady from run to run in both. Times move with how busy
-the machine is: this run had the machine to itself and most of its timings stayed within 25% from run
-to run, while the earlier one varied by a factor of two or more, so read them as a rough ratio,
+the machine is: this run started with a load average of about 10 on 8 cores and no other
+benchmark running, and most of its timings stayed within 25% from run to run, while the earlier one varied by a factor of two or more, so read them as a rough ratio,
 not a promise. Your numbers will differ.
 
 Use read mode for public pages you only need to read. It is not a way to visit sites that block

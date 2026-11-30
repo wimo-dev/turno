@@ -38,7 +38,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { runInfo } from "./lib/run-info.mjs";
-import { DEFAULT_BIN, runProcesses, startServer, warmUp } from "./lib/server.mjs";
+import { DEFAULT_BIN, onInterrupt, runProcesses, startServer, warmUp } from "./lib/server.mjs";
 import { median } from "./lib/stats.mjs";
 
 const { values } = parseArgs({
@@ -375,6 +375,7 @@ async function runOnce(setting, site, scratch) {
 
 const info = runInfo({ bins: { "this build": DEFAULT_BIN } });
 const scratch = mkdtempSync(join(tmpdir(), "turno-memory-"));
+onInterrupt(() => rmSync(scratch, { recursive: true, force: true }));
 const site = await startSite();
 const runs = Object.fromEntries(picked.map((s) => [s.name, []]));
 try {

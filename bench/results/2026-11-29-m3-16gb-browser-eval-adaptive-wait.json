@@ -1,8 +1,9 @@
 {
   "version": 1,
   "kind": "turno-browser-eval",
+  "note": "Ran at a8a27c5 (pre-rebase; rebased to fab5554), with bench/browser/eval.mjs changed and not yet committed (committed with this file as 1ac8771, rebased to 7d84dae). \"dirty\": true for the repository and for adaptive-wait means those uncommitted bench files: this run predates the check that looks only at a build's own package. Package code (packages/) at that commit is identical to 88e8b51, main when the branch started (turno-browser 0.13.0); the branch was later rebased onto a newer main, and the measured build does not include the package changes main gained after 88e8b51. The command originally named a configuration file in a temporary folder; it is committed next to this file as 2026-11-29-m3-16gb-browser-eval-adaptive-wait.configs.json, with the same two configurations (fixed-wait's bin now points at a sibling checkout ../turno-612479e; this run used a checkout of 612479e at ../dated-results-base, as builds.fixed-wait.bin shows).",
   "run": {
-    "command": "node bench/browser/eval.mjs --config-file /private/tmp/claude-501/tb/wait-configs.json --a fixed-wait --b adaptive-wait --rounds 5 --tasks form,popup,overlay,slow,tabs,shadow,frames,find,clicks --out bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json",
+    "command": "node bench/browser/eval.mjs --config-file bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.configs.json --a fixed-wait --b adaptive-wait --rounds 5 --tasks form,popup,overlay,slow,tabs,shadow,frames,find,clicks --out bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json",
     "startedAt": "2026-11-29T23:21:55.098Z",
     "startedAtLocal": "2026-11-29T17:21:55-06:00",
     "timeZone": "America/Monterrey",

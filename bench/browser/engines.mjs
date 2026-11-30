@@ -28,7 +28,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { runInfo } from "./lib/run-info.mjs";
-import { DEFAULT_BIN, runProcesses, startServer } from "./lib/server.mjs";
+import { DEFAULT_BIN, onInterrupt, runProcesses, startServer } from "./lib/server.mjs";
 import { median } from "./lib/stats.mjs";
 
 const { values } = parseArgs({
@@ -185,6 +185,7 @@ const engines = ["chrome", ...(found ? ["lightpanda"] : [])];
 
 const info = runInfo({ bins: { "this build": DEFAULT_BIN } });
 const scratch = mkdtempSync(join(tmpdir(), "turno-engines-"));
+onInterrupt(() => rmSync(scratch, { recursive: true, force: true }));
 const site = await startSite();
 const runs = Object.fromEntries(engines.map((e) => [e, []]));
 try {

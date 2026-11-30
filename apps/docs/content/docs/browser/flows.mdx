@@ -39,7 +39,7 @@ mark, and a locator that names an element by one is not kept, in the cache or in
 Measured with `pnpm bench:cache`: a flow recorded by refs (type an email, type a name, click
 Save), then replayed 3 times against each of five variants of the page, and its three actions
 repeated by CSS selector (`#email`, `#name`, `#save`) on each. The "With the check" column was
-measured again on 2026-11-29 (Apple M3, 16 GB, macOS 27.2, Chrome 158 headless, turno-browser
+measured again on 2026-11-29 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser
 0.13.0) with the same counts
 ([2026-11-29-m3-16gb-browser-cache.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-cache.json));
 "Before the check" is the build without it, measured when the check was added (2026-11-26, ahead

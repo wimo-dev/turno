@@ -21,11 +21,33 @@ const IDENTITY = "eval";
 
 /** Servers still running, stopped on Ctrl-C or SIGTERM so no Chrome outlives the script. */
 const live = new Set();
+/** Cleanups (temporary folders, a HOME still starting) run after the servers stop on Ctrl-C or SIGTERM. */
+const cleanups = new Set();
 for (const sig of ["SIGINT", "SIGTERM"]) {
   process.once(sig, async () => {
+    // Stopping a server fails the call the script was waiting on; that error must not end the
+    // process before the servers and the cleanups below are done.
+    process.on("uncaughtException", () => {});
+    process.on("unhandledRejection", () => {});
     await Promise.allSettled([...live].map((s) => s.stop()));
+    for (const fn of cleanups) {
+      try {
+        await fn();
+      } catch {
+        /* best effort */
+      }
+    }
     process.exit(130);
   });
+}
+
+/**
+ * Registers `fn` to run if the script is stopped by Ctrl-C or SIGTERM, which exits before the
+ * script's own `finally` blocks run. Returns a function that removes it again.
+ */
+export function onInterrupt(fn) {
+  cleanups.add(fn);
+  return () => cleanups.delete(fn);
 }
 
 /** Thrown when the server under test does not accept a configuration's key or flag. */
@@ -240,6 +262,19 @@ export async function startServer(config, { headed = false } = {}) {
     ...config.env,
   };
   const cleanupHome = () => rmSync(home, { recursive: true, force: true });
+  // Until the handle below exists, Ctrl-C still removes this HOME and anything running in it.
+  let starting;
+  const forget = onInterrupt(async () => {
+    if (starting?.pid) {
+      try {
+        process.kill(starting.pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+    await killHomeProcesses(home);
+    cleanupHome();
+  });
   if (config.identity && Object.keys(config.identity).length) {
     const settings = await import(pathToFileURL(join(dirname(bin), "..", "settings.js")).href);
     try {
@@ -288,6 +323,7 @@ export async function startServer(config, { headed = false } = {}) {
   transport.stderr?.on("data", (d) => {
     stderr = (stderr + d.toString()).slice(-4000);
   });
+  starting = transport;
   const client = new Client({ name: "turno-browser-eval", version: "0.0.0" });
   try {
     await client.connect(transport);
@@ -310,14 +346,28 @@ export async function startServer(config, { headed = false } = {}) {
       if (stopped) return;
       stopped = true;
       await client.close().catch(() => undefined);
-      // The server closes Chrome on its way out; give it a moment, then make sure.
+      // The server closes Chrome on its way out; give it a moment, then make sure. The server
+      // itself writes to the HOME as it exits, so the HOME goes only once it is gone too.
+      const alive = (pid) => {
+        try {
+          process.kill(pid, 0);
+          return true;
+        } catch {
+          return false;
+        }
+      };
       const deadline = Date.now() + 3000;
-      while (Date.now() < deadline && runProcesses(await ps(), -1, home).length) {
+      while (
+        Date.now() < deadline &&
+        ((transport.pid && alive(transport.pid)) || runProcesses(await ps(), -1, home).length)
+      ) {
         await new Promise((r) => setTimeout(r, 100));
       }
+      if (transport.pid && alive(transport.pid)) process.kill(transport.pid, "SIGKILL");
       await killHomeProcesses(home);
       cleanupHome();
       live.delete(handle);
+      forget();
     },
   };
   live.add(handle);
