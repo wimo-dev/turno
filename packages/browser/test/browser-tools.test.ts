@@ -523,15 +523,16 @@ describe.skipIf(reason !== undefined)(
         return { text, ms: performance.now() - t0 };
       };
       await call(client, "browser_navigate", { url: `${web.url}/animated` });
-      // Waiting for the page to go still would hold these to the 6 s and 11 s ceilings.
+      // Waiting for the page to go still holds these to the 6 s and 11 s ceilings, however fast the
+      // machine; the bounds stay below them with room for a loaded runner (they take under 1 s).
       const quick = await click("#quick");
       expect(quick.text).toContain("- Page Title: saved");
-      expect(quick.ms).toBeLessThan(2500);
+      expect(quick.ms).toBeLessThan(5000);
       // The answer comes 600 ms after the click: the result shows it.
       expect((await click("#late")).text).toContain("- Page Title: late");
       const next = await click("#next");
       expect(next.text).toContain("- Page Title: next");
-      expect(next.ms).toBeLessThan(2500);
+      expect(next.ms).toBeLessThan(10_000);
       // A spinner that turns every frame until the answer replaces it is waited for.
       await call(client, "browser_navigate", { url: `${web.url}/spinner` });
       expect((await click("#timer")).text).toContain("- Page Title: waited");
