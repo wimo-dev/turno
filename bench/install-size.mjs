@@ -130,7 +130,6 @@ const result = {
   version: 1,
   kind: "turno-cli-install-size",
   startedAt: startedAt.toISOString(),
-  startedAtMonterrey: startedAt.toLocaleString("sv-SE", { timeZone: "America/Monterrey" }),
   finishedAt: new Date().toISOString(),
   command: `node bench/install-size.mjs --versions ${values.versions}`,
   install: "npm install --global --prefix <empty dir> --ignore-scripts --no-audit --no-fund turno-cli@<version>",
