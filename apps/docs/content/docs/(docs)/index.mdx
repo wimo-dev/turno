@@ -27,7 +27,7 @@ How turno knows which account to use: each project folder has its own. `turno pr
 
 ## One gateway, less memory
 
-Every agent session starts its own copy of every MCP server. Eight sessions with six common servers is 3,163 MiB in 56 processes. turno starts each server once, only when a tool is called, behind one local gateway that every session of every agent shares: 847 MiB while all six run, 103 MiB while they sit idle. The [benchmark](/docs/benchmarks) has the method and the caveats.
+Every agent session starts its own copy of every MCP server. In the 2026-11-16 benchmark, eight sessions with six common servers took 3,163 MiB in 56 processes. turno starts each server once, only when a tool is called, behind one local gateway that every session of every agent shares: 847 MiB while all six run, 103 MiB while they sit idle. The [benchmark](/docs/benchmarks) has the method and the caveats.
 
 ## Works with your agents
 

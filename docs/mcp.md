@@ -270,7 +270,8 @@ about:blank (15 minutes: closed); `tabs` in the identity's identity.json or the 
 `--max-tabs`, `--popups`, `--park-after` and `--close-after` flags change that.
 
 Page snapshots are compact: every element an agent can act on keeps its ref, and wrappers, link
-destinations and repeated rows are left out (40 to 70% fewer tokens on the pages measured). A
+destinations and repeated rows are left out (48 to 69% fewer tokens on three public pages, measured on 2026-11-25 in
+[#175](https://github.com/wimo-dev/turno/pull/175)). A
 page still long once compact comes back as a table of contents, and `browser_read` reads a part by
 ref, or the whole page with `full: true`; `TURNO_BROWSER_SNAPSHOT=full` turns this off. After an
 action that stays on the page, the result carries what changed since the last snapshot, by ref,

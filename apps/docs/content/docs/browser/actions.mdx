@@ -36,15 +36,20 @@ Playwright MCP had an incremental snapshot mode and removed it (microsoft/playwr
 it marked the changed nodes inside the whole tree, which saved little. Here the changes replace
 the page, and only on the result of an action that had no inline snapshot before.
 
+Measured informally for [#176](https://github.com/wimo-dev/turno/pull/176) (merged 2026-11-26),
+with no result file in the repository:
+
 | Action (`pnpm bench:browser` tasks, then GitHub) | Changes | `browser_snapshot` after it |
 |---|---|---|
 | Open the "Code" menu on a GitHub repository page | 262 tokens | 7,683 tokens |
 | A click on the bench's small fixture pages (6 of 38 actions) | 82 tokens (median) | 109 tokens |
 | The other 32 actions: another page or tab, a change over half the page, or no snapshot | none | |
 
-Measured with `pnpm bench:snapshot --public` on 2026-11-25 (tokens are bytes / 4; every page kept
-every interactive ref, and the same questions got the same answers from the full snapshot and
-from what the agent gets):
+Measured with `pnpm bench:snapshot --public` on 2026-11-25, for
+[#175](https://github.com/wimo-dev/turno/pull/175), with no result file in the repository: public
+pages change, so these hold for that day (tokens are bytes / 4; every page kept every interactive
+ref, and the same questions got the same answers from the full snapshot and from what the agent
+gets):
 
 | Page | Full | Compact | What the agent gets |
 |---|---|---|---|
@@ -281,14 +286,19 @@ visible, enabled and not covered. Longer text is pasted as before, and a field t
 "seed": 42 }`) makes every path and delay repeat, for debugging; without it each session draws
 its own, while the pace (speed, typing rhythm) stays the same for the identity.
 
-It costs time on every action. Measured with Chrome 157 headless on macOS, the median of 8 runs
-per tool call:
+It costs time on every action. Measured with `pnpm bench:steps --levels off,light,full --rounds 8`
+on 2026-11-30 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after
+turno-browser 0.13.0 at commit 241de6f, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6
+at the start), on the bench's local pages, the median of 8 calls per row; the times
+include the wait after the action, so `off` is not zero
+([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
 
 | Tool call | `off` | `light` | `full` |
 |---|---|---|---|
-| `browser_click`, 670 px away | 50 ms | 0.5 s | 1.1 s |
-| `browser_type`, 11 characters | 10 ms | 2.0 s | 3.5 s |
-| `browser_click` on an element 1,500 px below the view | 50 ms | 0.4 s | 2.6 s |
+| `browser_click`, about 490 px from the last click | 0.2 s | 0.5 s | 1.4 s |
+| `browser_click` on a button 1,500 px below the view | 0.3 s | 0.6 s | 3.6 s |
+| `browser_type`, 14 characters | 41 ms | 1.8 s | 2.7 s |
+| `browser_type`, 60 characters | 35 ms | 7.1 s | 10.2 s |
 
 What it does not do: it does not solve captchas (that is a separate opt-in, [Captcha
 solving](/docs/browser/natural-language-and-captchas#captcha-solving)), change what the browser reports about itself or hide that a page is
@@ -298,7 +308,8 @@ accounts, not as a guarantee. The [acceptable use](/docs/browser/natural-languag
 
 ### Typing budget
 
-Typing key by key is the slowest step `light` takes (about 2 s for 14 characters, 7 s for 60), and
+Typing key by key is the slowest step `light` takes (about 1.8 s for 14 characters and 7 s for 60
+in the run above), and
 in a search box it buys little: text often arrives there whole (pasted, autofilled, picked from a
 suggestion), and many browser agents already put it there in one step. So under `auto`, a
 `browser_type` into a plain search box types less:
@@ -347,8 +358,10 @@ each key is sent through the field itself, which focuses it first, so a password
 the username field that still had the focus.
 
 turno-browser reads the field in its own isolated view of the page and decides in its own
-process; nothing runs in the page's own JavaScript world. Measured with Chrome 158 headless on
-macOS, the median of 5 runs per `browser_type`, each on a freshly loaded page:
+process; nothing runs in the page's own JavaScript world. Measured informally for
+[#197](https://github.com/wimo-dev/turno/pull/197) (merged 2026-11-29), with no result file in the
+repository: Chrome 158 headless on macOS, a load average of 8 to 16, the median of 5 runs per
+`browser_type`, each on a freshly loaded page:
 
 | `browser_type` under `auto` | Without the budget | With it |
 |---|---|---|
