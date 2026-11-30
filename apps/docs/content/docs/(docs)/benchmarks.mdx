@@ -192,7 +192,7 @@ First baseline: Apple M3, 16 GB, macOS, Node 26.13, Chrome 158 headless, turno-b
 
 No wrong-element actions in either. Claude Code read 27,000 to 87,000 input tokens per task, 73 to 93% of them from its cache, and wrote 220 to 890; Codex read 77,000 to 116,000 (59 to 91% cached) and wrote 160 to 430. Codex grouped actions in `browser_batch` twice. One round is a smoke test of the harness, not a comparison: use more rounds before reading a difference.
 
-Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 2026-11-18, `default` against `settle-100`, five rounds (raw output in [bench/results](https://github.com/wimo-dev/turno/tree/main/bench/results)). Medians, then the median of the paired differences with its 95% interval:
+Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0, 2026-11-19, `default` against `settle-100`, five rounds (raw output in [2026-11-18-m3-16gb-browser-eval-settle.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-18-m3-16gb-browser-eval-settle.json), whose name carries an earlier local date; its `startedAt` is in UTC). Medians, then the median of the paired differences with its 95% interval:
 
 | Task | Calls | Tokens | Wall time, default | Wall time, `settle-100` | Difference |
 |---|---|---|---|---|---|

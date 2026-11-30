@@ -78,8 +78,9 @@ differently from Chrome's, so turno passes its traffic through a small relay tha
 answers into ones Patchright handles.
 
 Measured with `pnpm bench:engines` on 2026-11-30 (an Apple M3 with 16 GB, macOS 27.2.1, Chrome
-158, Lightpanda 1.1.0-nightly.12629, turno-browser 0.13.0, load average about 8 on 8 cores at the
-start and no other benchmark running;
+158, Lightpanda 1.1.0-nightly.12629, a build of main after turno-browser 0.13.0 (commit 260d750,
+with unreleased browser changes), load average about 8 on 8 cores at the start and no other
+benchmark running;
 [2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-engines.json)):
 three local pages from a fixture server (an article, a list of 2,000 links, a page that builds
 500 rows with a script), each opened and snapshotted five times through the MCP server on a
@@ -98,8 +99,9 @@ neither engine saves a screenshot after each action:
 | 500 script-built rows: open and snapshot | 102 ms | 99 ms |
 
 With the screenshots off, opening and reading a page takes about as long in both: read mode saves
-memory and start time, not time per page. The 2026-11-29 run
-([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json))
+memory and start time, not time per page. An earlier run the same day
+([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json),
+whose name carries an earlier local date; its `startedAt` is in UTC)
 kept Chrome's default, a screenshot after each `browser_navigate`, and measured 64, 257 and 127 ms
 for Chrome against 25, 205 and 97 ms; memory was about the same (1,126 against 81 MB). An earlier,
 undated run (macOS 26.5, Chrome 157, Lightpanda 1.1.0 nightly, a busy machine) measured 913
