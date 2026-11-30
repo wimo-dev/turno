@@ -287,8 +287,9 @@ visible, enabled and not covered. Longer text is pasted as before, and a field t
 its own, while the pace (speed, typing rhythm) stays the same for the identity.
 
 It costs time on every action. Measured with `pnpm bench:steps --levels off,light,full --rounds 8`
-on 2026-11-30 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0, load
-average 2.6 at the start), on the bench's local pages, the median of 8 calls per row; the times
+on 2026-11-30 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after
+turno-browser 0.13.0 at commit 241de6f, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6
+at the start), on the bench's local pages, the median of 8 calls per row; the times
 include the wait after the action, so `off` is not zero
 ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
 

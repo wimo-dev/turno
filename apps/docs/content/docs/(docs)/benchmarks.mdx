@@ -248,7 +248,7 @@ Screenshots were 1200x765 PNGs. That run's result file predates the command, com
 | `full` | 1,567 | 3,098 | 10,082 |
 | `auto` (on `127.0.0.1`) | 275 | 100 | 77 |
 
-Input again on 2026-11-30, with the click below the view: `node bench/browser/steps.mjs --levels off,light,full --rounds 8`, Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0, load average 2.6 at the start, medians of 8 calls, in ms ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
+Input again on 2026-11-30, with the click below the view: `node bench/browser/steps.mjs --levels off,light,full --rounds 8`, Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after turno-browser 0.13.0 (commit 241de6f, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216)), load average 2.6 at the start, medians of 8 calls, in ms ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
 
 | Humanize | Click, about 490 px | Click 1,500 px below the view | Type 14 characters | Type 60 characters |
 |---|---|---|---|---|
@@ -270,7 +270,7 @@ Typing "browser automation" into Wikipedia's search box under `auto` took 265 ms
 
 The reference is the same installed Chrome started directly on the probe page, with no automation at all and a throwaway profile; `matches-plain-chrome` lists the fields that differ. Each check is `pass`, `info` (a fact, not a problem), `warn` (something a detector can see) or `fail` (a contradiction or a plain automation marker).
 
-In a run on 2026-11-18 ([#93](https://github.com/wimo-dev/turno/pull/93), no result file in the repository), on Chrome 157 with the default configuration of that day, headed, every navigator, automation and protocol check passes and the fields match plain Chrome. The input checks warn, as expected for the stock tools: the cursor makes one move to the exact center of the target, the button is pressed and released within 2 ms, `slowly` types a key every 1 to 5 ms, plain typing arrives as one input event, and a click below the fold scrolls in one jump. Those are what human-like input changes; the `humanize-light` and `humanize-full` configurations state in `expect` which input checks they must turn into a pass, and the bench fails when they do not.
+In the run made for [#93](https://github.com/wimo-dev/turno/pull/93) (merged 2026-11-19, no result file in the repository), with the default configuration of that day, headed, every navigator, automation and protocol check passes and the fields match plain Chrome. The input checks warn, as expected for the stock tools: the cursor makes one move to the exact center of the target, the button is pressed and released within 2 ms, `slowly` types a key every 1 to 5 ms, plain typing arrives as one input event, and a click below the fold scrolls in one jump. Those are what human-like input changes; the `humanize-light` and `humanize-full` configurations state in `expect` which input checks they must turn into a pass, and the bench fails when they do not.
 
 To catch a regression after a Patchright or Chrome update, keep a report and compare the next run with it; the exit code is 1 when a check got worse:
 
