@@ -237,6 +237,13 @@ const FOCUSED_FIELD = 'input:focus, textarea:focus, [contenteditable=""]:focus, 
 /** How long reading the field that took the focus may wait, once the clicked element is gone or unfocused. */
 const QUICK_FIELD_MS = 250;
 
+/**
+ * The second look, when no field holds the focus yet after that wait: some pages swap the field
+ * a little later, once a script of their own has loaded (Wikipedia's search, on a slow machine).
+ * Bounded, so a field that never comes back still fails fast.
+ */
+const LATE_FIELD_MS = 1000;
+
 export class HumanInput {
   readonly persona: Persona;
   private readonly rng: Rng;
@@ -431,19 +438,26 @@ export class HumanInput {
    * The focused text field of a frame, the one a page put in place of the clicked field: some
    * sites (Wikipedia's search, many typeaheads) swap the field the snapshot showed for a widget of
    * their own on the first click and move the focus there, and the keys a person types go on to
-   * the new one. Looked for only in the clicked field's own frame, with a short wait, and read in
-   * the isolated world, like `fieldState`.
+   * the new one. Looked for only in the clicked field's own frame, with a short wait and, when no
+   * field holds the focus yet, one longer look (`LATE_FIELD_MS`), and read in the isolated world,
+   * like `fieldState`.
    */
   private async swappedField(page: Page, before: FieldState): Promise<FocusedField | undefined> {
     const frame = HumanInput.frameOf(page, before.frame);
     if (!frame) return undefined;
-    try {
-      const other = frame.locator(FOCUSED_FIELD).first();
-      const state = await other.evaluate(fieldState, undefined, { timeout: QUICK_FIELD_MS });
+    // A field that holds the focus is read at once; only when none does yet is the second look taken.
+    for (const timeout of [QUICK_FIELD_MS, LATE_FIELD_MS]) {
+      let other: Locator;
+      let state: FieldState;
+      try {
+        other = frame.locator(FOCUSED_FIELD).first();
+        state = await other.evaluate(fieldState, undefined, { timeout });
+      } catch {
+        continue;
+      }
       return state.text && state.focused ? { locator: other, state } : undefined;
-    } catch {
-      return undefined;
     }
+    return undefined;
   }
 
   /**
@@ -489,11 +503,13 @@ export class HumanInput {
     } catch {
       clicked = false;
     }
-    const attached = (await locator.count().catch(() => 0)) > 0;
+    let attached = (await locator.count().catch(() => 0)) > 0;
     if (attached) {
       const own = await locator.evaluate(fieldState, undefined, { timeout: PREPARE_TIMEOUT_MS }).catch(() => undefined);
-      if (!own || !clicked) return "element";
-      if (own.focused) return { locator, state: own };
+      // A read that timed out because the page took the element away meanwhile: it is gone.
+      if (!own) attached = (await locator.count().catch(() => 0)) > 0;
+      if (attached && (!own || !clicked)) return "element";
+      if (own?.focused) return { locator, state: own };
     }
     if (!clicked) return attached ? "element" : undefined;
     const swapped = isSearchField(before.hints) ? await this.swappedField(page, before) : undefined;

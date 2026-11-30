@@ -40,6 +40,8 @@ class FakePage {
   };
   /** The field that holds the focus in the main frame (`frame.locator(":focus")`). */
   focused?: FakeLocator;
+  /** A field that takes the main frame's focus only after the first look for it has timed out. */
+  focusLater?: FakeLocator;
   /** Other frames, by URL, with the field that holds the focus in each. */
   subframes: { href: string; focused?: FakeLocator }[] = [];
   private static frame(href: () => string, focused: () => FakeLocator | undefined) {
@@ -57,7 +59,12 @@ class FakePage {
   mainFrame() {
     return FakePage.frame(
       () => this.href,
-      () => this.focused,
+      () => {
+        if (this.focused || !this.focusLater) return this.focused;
+        // The first look times out; the field takes the focus just after it.
+        [this.focused, this.focusLater] = [this.focusLater, undefined];
+        return undefined;
+      },
     );
   }
   frames() {
@@ -97,6 +104,11 @@ class FakeLocator {
   failBox = false;
   /** The page swaps this field for `replacement` when it is clicked, and moves the focus there. */
   replacement?: FakeLocator;
+  /** The page swaps the field while it is read after the click, so that read times out. */
+  swapDuringRead = false;
+  private clicked = false;
+  /** The replacement takes the focus only after the first look for it, as a page that swaps late. */
+  focusLate = false;
   /** The frame the replacement takes the focus in; the main frame without it. */
   replaceIn?: { focused?: FakeLocator };
   /** A focus handler that keeps the page busy: the element stays, but reading it times out after the click. */
@@ -117,6 +129,10 @@ class FakeLocator {
     return this.gone ? 0 : 1;
   }
   async evaluate(fn: (el: unknown) => unknown) {
+    if (this.swapDuringRead && this.clicked && this.replacement && !this.gone) {
+      this.swap();
+      throw new Error("Timeout 3000ms exceeded");
+    }
     if (this.gone || this.busy) throw new Error("Timeout 3000ms exceeded");
     if (fn.name === "fieldState") return this.field;
     throw new Error(`unexpected evaluate ${fn.name}`);
@@ -128,16 +144,23 @@ class FakeLocator {
       this.busy = true;
       throw new Error("Timeout 3000ms exceeded");
     }
+    this.clicked = true;
     if (this.replacement) {
-      this.gone = true;
-      this.replacement.field = { ...this.replacement.field, focused: true };
-      if (this.replaceIn) this.replaceIn.focused = this.replacement;
-      else this.page.focused = this.replacement;
+      if (this.swapDuringRead) return;
+      this.swap();
       if (this.clickThrowsAfterSwap) throw new Error("Element is not attached to the DOM");
     } else {
       this.field = { ...this.field, focused: true };
       this.busy = this.slowAfterClick;
     }
+  }
+  private swap() {
+    const next = this.replacement!;
+    this.gone = true;
+    next.field = { ...next.field, focused: true };
+    if (this.replaceIn) this.replaceIn.focused = next;
+    else if (this.focusLate) this.page.focusLater = next;
+    else this.page.focused = next;
   }
   async dblclick(o?: unknown) {
     this.calls.push(["dblclick", o]);
@@ -567,6 +590,30 @@ describe("the typing budget of auto", () => {
     expect(s.page.log.filter((c) => c[0] === "press" || c[0] === "insertText")).toEqual([]);
     expect(username.calls).toEqual([]);
     expect(s.locator.calls.slice(1).map((c) => c[1])).toEqual([..."hunter22"]);
+  });
+
+  it("takes a second look for a search box the page swaps in a little later", async () => {
+    // The clicked box is gone and nothing holds the focus at the first look; the new box takes it
+    // just after. The text goes there instead of failing on the old element.
+    const s = search("auto");
+    const next = new FakeLocator(s.page);
+    next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+    s.locator.replacement = next;
+    s.locator.focusLate = true;
+    await s.wrapped.fill("browser automation framework");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click"]);
+    expect(s.page.log.at(-1)).toEqual(["insertText", "browser automation framework"]);
+  });
+
+  it("looks for the swapped-in search box when the page takes the clicked one away while it is read", async () => {
+    const s = search("auto");
+    const next = new FakeLocator(s.page);
+    next.field = { text: true, focused: false, empty: true, hints: { ...SEARCH, name: "search" } };
+    s.locator.replacement = next;
+    s.locator.swapDuringRead = true;
+    await s.wrapped.fill("browser automation framework");
+    expect(s.locator.calls.map((c) => c[0])).toEqual(["click"]);
+    expect(s.page.log.at(-1)).toEqual(["insertText", "browser automation framework"]);
   });
 
   it("trusts a swapped-in search box only when the click went through", async () => {
