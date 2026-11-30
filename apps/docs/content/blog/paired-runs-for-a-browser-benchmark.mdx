@@ -5,7 +5,7 @@ date: 2026-11-30
 tags: [benchmarks, research]
 product: browser
 releases: ["turno-browser@0.3.0", "turno-browser@0.4.0"]
-measured: 2026-11-18
+measured: 2026-11-19
 method: /docs/benchmarks#evaluation-suite
 environment: Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0
 stat:
@@ -13,7 +13,7 @@ stat:
   label: median paired wall time, nine tasks, 100 ms settle
 ---
 
-turno-browser [0.3.0](/releases/browser/0-3-0) added a `settle` key to identity.json: the wait after each action, which is Playwright's 500 ms by default. To see what lowering it does, the repository's evaluation suite ran nine browser tasks five times with the default and five times with `"settle": "100ms"`, on 2026-11-18.
+turno-browser [0.3.0](/releases/browser/0-3-0) added a `settle` key to identity.json: the wait after each action, which is Playwright's 500 ms by default. To see what lowering it does, the repository's evaluation suite ran nine browser tasks five times with the default and five times with `"settle": "100ms"`, on 2026-11-19 (UTC).
 
 Across the nine tasks, the median paired difference was -9.9 s (-36%), with a 95% interval of -11.8 to -4.4 s. Every run of both configurations succeeded, with the same tool calls. For two tasks, `slow` and `find`, the suite could not tell the change apart from noise.
 
@@ -33,7 +33,7 @@ With `--b`, every task runs in both configurations, back to back:
 pnpm bench:browser --b settle-100 --rounds 5
 ```
 
-On main this runs the current build and ten tasks; the numbers here come from the suite at commit 6c56e3f with turno-browser 0.3.0.
+Today the command runs the build of the checkout and ten tasks; the numbers here come from the suite at commit 6c56e3f with turno-browser 0.3.0.
 
 The configuration that goes first changes from one round to the next:
 
@@ -82,7 +82,7 @@ Peak memory was 935 to 1,123 MiB at the median outside `tabs` in both configurat
   method="Five runs per configuration in pairs that alternate which goes first, with the median wall time as the bar and the fastest and slowest run as the whisker."
   env="Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0"
   runs="median of 5"
-  measured="2026-11-18"
+  measured="2026-11-19"
   reproduce="/docs/benchmarks#evaluation-suite"
   caption="Filling and submitting a sign-up form. The slowest run with the shorter wait is still faster than the fastest with the default."
 />
@@ -104,7 +104,7 @@ Peak memory was 935 to 1,123 MiB at the median outside `tabs` in both configurat
   method="Five runs per configuration in pairs that alternate which goes first, with the median wall time as the bar and the fastest and slowest run as the whisker."
   env="Apple M3, 16 GB, macOS, Node 26.13, Chrome 157 headless, turno-browser 0.3.0"
   runs="median of 5"
-  measured="2026-11-18"
+  measured="2026-11-19"
   reproduce="/docs/benchmarks#evaluation-suite"
   caption="The median moved, but one run with the shorter wait took 6,790 ms, 4,805 ms of it in one browser_wait_for."
 />
@@ -148,6 +148,6 @@ In `overlay`, the first click hits a button a cookie banner covers. In all ten r
 
 The tasks are scripted, so the suite measures the server's part of a task, not how a model decides. It ran once, on one machine. The tokens matched in every run but one: a `tabs` run of `settle-100` returned 6,820 tokens against 6,727 in the other nine, and the report does not say why.
 
-Since [0.11.0](/releases/browser/0-11-0) the wait after a click, key press or typed text ends as soon as the page is done with it, and `settle` is only its limit. Camoufox and read mode keep the fixed wait. The numbers above describe 0.3.0, where the wait was fixed.
+Since [0.11.0](/releases/browser/0-11-0) the wait after a click, key press or typed text ends as soon as the page is done with it. Its limit is [the longest Playwright's wait can be](/docs/browser/actions#actions): `settle` without requests, `settle`, up to 5 s and `settle` with them, and after a navigation up to 10 s between two `settle` waits, one `settle` longer than Playwright. Camoufox and read mode keep the fixed wait. The numbers above describe 0.3.0, where the wait was fixed.
 
-Measured on an Apple M3 with 16 GB, macOS, Node 26.13 and headless Chrome 157, with turno-browser 0.3.0, on 2026-11-18. The [raw runs](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-18-m3-16gb-browser-eval-settle.json) keep every call of every run and the paired summary, and the suite came with [pull request 93](https://github.com/wimo-dev/turno/pull/93).
+Measured on an Apple M3 with 16 GB, macOS, Node 26.13 and headless Chrome 157, with turno-browser 0.3.0, from 04:25 to 04:34 UTC on 2026-11-19. The [raw runs](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-18-m3-16gb-browser-eval-settle.json), in a file named 2026-11-18, keep every call of every run and the paired summary, and the suite came with [pull request 93](https://github.com/wimo-dev/turno/pull/93).
