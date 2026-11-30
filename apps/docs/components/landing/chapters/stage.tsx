@@ -93,16 +93,18 @@ export interface StageProps {
   drawn: boolean;
   armed: boolean;
   reduced: boolean;
+  /** The bar carries a row wider than a phone's: stack the lanes below 600px, not 520px. */
+  stackEarly?: boolean;
   layerRef?: Ref<HTMLDivElement>;
   barRef?: Ref<HTMLDivElement>;
   /** What sits on the lanes. Optional: an empty stage (a picture still being built) is valid. */
   children?: ReactNode;
 }
 
-export function Stage({ active, sub, bar, cut, drawn, armed, reduced, layerRef, barRef, children }: StageProps) {
+export function Stage({ active, sub, bar, cut, drawn, armed, reduced, stackEarly, layerRef, barRef, children }: StageProps) {
   const drawing = useDrawing(drawn, reduced);
   return (
-    <div className={s.wrap}>
+    <div className={s.wrap} data-stack={stackEarly ? "early" : undefined}>
       <div className={s.stage} data-cut={cut || undefined} data-wait={(armed && !drawn) || undefined} data-drawing={drawing || undefined}>
         {LANES.map((tone, lane) => (
           <div key={tone} className={s.head} data-lane={lane}>

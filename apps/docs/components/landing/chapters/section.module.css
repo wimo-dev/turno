@@ -176,8 +176,13 @@
   cursor: pointer;
   transition: none;
 }
+/* A word moves to the next line whole. Only one wider than the row itself breaks, after a dot. */
 .token {
-  white-space: nowrap;
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  /* So the prompt beside the command lines up with its first line, as it does for a wrapped one. */
+  vertical-align: top;
 }
 .prompt {
   flex: none;

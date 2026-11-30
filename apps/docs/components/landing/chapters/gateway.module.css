@@ -19,7 +19,7 @@
   overflow: hidden;
   translate: calc(var(--lane, 0) * var(--dx)) calc(var(--lane, 0) * var(--dy));
 }
-@container (max-width: 519px) {
+@container (max-width: 599px) {
   .lane {
     --sink: var(--slot);
   }
@@ -120,7 +120,7 @@
  * A phone stacks the lanes and has no room for six in a row: two rows of three stand on the bar,
  * so the bar itself stays in sight.
  */
-@container (max-width: 519px) {
+@container (max-width: 599px) {
   .shelf {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));

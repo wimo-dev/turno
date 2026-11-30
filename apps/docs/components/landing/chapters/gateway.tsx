@@ -39,6 +39,9 @@ const PER_LANE = 4;
 /** The page's conversation is the first session of the personal lane: its line lands on the called server. */
 const OURS = 0;
 
+/** The picture width below which the lanes stack: the 599px of gateway.module.css and stage.module.css, plus one. */
+const STACKS_BELOW = 600;
+
 const mib = (n: number) => n.toLocaleString("en-US");
 
 export const GATEWAY_TEXT = {
@@ -231,6 +234,7 @@ export default function GatewayPicture({ lang, chosen, run, drawn, armed, reduce
       drawn={drawn}
       armed={armed}
       reduced={reduced}
+      stackEarly
       layerRef={layer}
       barRef={bar}
     >
@@ -272,7 +276,7 @@ function Reading({ mib: value, processes, less, without = false }: { mib: number
 function measureRoute(layer: HTMLElement | null, card: HTMLElement | null, bar: HTMLElement | null, mark: HTMLElement | null) {
   if (!layer || !card || !bar || !mark) return null;
   // Stacked lanes (a phone): the way down would cross the work lane, so the call does not travel.
-  if ((layer.parentElement?.clientWidth ?? 0) < 520) return null;
+  if ((layer.parentElement?.clientWidth ?? 0) < STACKS_BELOW) return null;
   const origin = layer.getBoundingClientRect();
   const c = card.getBoundingClientRect();
   const b = bar.getBoundingClientRect();
