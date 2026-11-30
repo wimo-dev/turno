@@ -4,14 +4,14 @@ import { type SnapNode, YAML_BLOCK, lineOf, parseSnapshot, refOf } from "./snaps
  * What changed on a page between two compact snapshots, by ref. After an action that stays on
  * the page, the model already holds the snapshot it acted on; sending the elements that changed
  * costs a fraction of the whole page. Playwright had an incremental snapshot mode (the changed
- * element marked `<changed>`, each unchanged subtree as `- ref=eN [unchanged]`) and removed it in
- * microsoft/playwright#39777; a maintainer later called it "inefficient ... a lot of complexity
- * for little benefit" (microsoft/playwright-mcp#1654). Since then Playwright answers an action
- * with a link to the snapshot file only: the model that wants to see the result calls
- * browser_snapshot. Here the changes ride on the action's result, and only when
- * it is safe and smaller (`SnapshotDeltas`): an action that stays on the page (same session, same
- * URL), a base the model was given whole, and changes under half the compact page. Otherwise the
- * result stays as upstream writes it. browser_snapshot always returns the whole page. Applying
+ * element marked `<changed>`, each unchanged subtree inside it with a ref as one
+ * `- ref=eN [unchanged]` line) and removed it in microsoft/playwright#39777; a maintainer later
+ * called it "inefficient ... a lot of complexity for little benefit" (microsoft/playwright-mcp#1654).
+ * Since then Playwright answers an action with a link to the snapshot file only: the model that
+ * wants to see the result calls browser_snapshot. Here the changes ride on the action's result,
+ * and only when it is safe and smaller (`SnapshotDeltas`): an action that stays on the page
+ * (same session, same URL), a base the model was given whole, and changes at most half the
+ * compact page. Otherwise the result stays as upstream writes it. browser_snapshot always returns the whole page. Applying
  * the changes to the base gives the compact snapshot exactly (the tests check it).
  *
  * Each element with a ref has a signature: its own line and what is inside it down to the next
@@ -178,7 +178,7 @@ export class SnapshotDeltas {
 
   /**
    * An action's result text with the page's changes since the model's copy, when the action
-   * stayed on the page and the changes are under half the compact page. `compactNow` is the
+   * stayed on the page and the changes are at most half the compact page. `compactNow` is the
    * compact snapshot after the action (the snapshot file the result links to, compacted).
    */
   afterAction(session: string, tool: string, text: string, compactNow: (path: string) => string | undefined): string {
