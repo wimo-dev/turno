@@ -26,11 +26,13 @@ export async function GET(_req: Request, { params }: RouteContext<"/og/blog/[slu
   return blogCard({
     headline: title,
     stat,
-    foot: (
-      <>
-        <span>{releaseDate(date).toUpperCase()}</span>
-        <span style={{ color: INK }}>{AUTHOR.name.toUpperCase()}</span>
-      </>
-    ),
+    // The renderer treats a fragment as one child, so the two parts are passed as a list to keep
+    // the gap of the foot between them.
+    foot: [
+      <span key="date">{releaseDate(date).toUpperCase()}</span>,
+      <span key="author" style={{ color: INK }}>
+        {AUTHOR.name.toUpperCase()}
+      </span>,
+    ],
   });
 }

@@ -60,7 +60,7 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
     <article className="b-post b-grid">
       {/* A row of its own above the header and the rail, so both still start level under it. */}
       {fallback ? <p className="b-fallback">{fallback}</p> : null}
-      {/* The header comes first in reading and tab order; the grid puts the rail beside it. */}
+      {/* After the note, the header comes first in reading and tab order; the grid puts the rail beside it. */}
       <PostHeader page={page} lang={lang} contentLang={contentLang} sourceUrl={githubSource} />
       <aside className="b-rail">
         <Thread items={threadItems(page.data.toc)} back={{ href: localePath(lang, "/blog"), label: "Blog" }} />
