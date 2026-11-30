@@ -8,6 +8,7 @@ import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
 import { ReleaseList } from "@/components/releases/release-list";
+import { type PageLinks, withLinks } from "@/components/routes/metadata";
 import { placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
@@ -30,9 +31,12 @@ const FALLBACK: Record<string, string> = {
  * objects. None on a translated page. The blog's views say it too (components/routes/blog.tsx).
  */
 export function fallbackNote(page: SourcePage, lang: string, slugs: string[]): string | undefined {
-  if (lang === i18n.defaultLanguage) return undefined;
-  if (source.getPage(slugs, i18n.defaultLanguage)?.data !== page.data) return undefined;
-  return FALLBACK[lang];
+  return isFallback(page, lang, slugs) ? FALLBACK[lang] : undefined;
+}
+
+/** Whether the page of another language is the English page standing in for a missing translation. */
+function isFallback(page: SourcePage, lang: string, slugs: string[]): boolean {
+  return lang !== i18n.defaultLanguage && source.getPage(slugs, i18n.defaultLanguage)?.data === page.data;
 }
 
 /** The page's file on GitHub: `page.path` names the English file even for a translation. */
@@ -121,18 +125,54 @@ export function pageParams(lang: string, section: string) {
     .map((p) => ({ slug: p.slug.slice(1) }));
 }
 
+/**
+ * The canonical and language links of a page of the content folder. A page with its own text in
+ * its language is canonical at its own address. A fallback page (the English text under /es) is
+ * the same content as the English page, so it points there and is left out of the language links.
+ * Only the languages that have their own version of the page are linked to each other, with
+ * English as the default.
+ */
+function pageLinks(lang: string, slugs: string[]): PageLinks {
+  const page = source.getPage(slugs, lang);
+  if (!page) notFound();
+  const english = source.getPage(slugs, i18n.defaultLanguage);
+  if (english && isFallback(page, lang, slugs)) return { canonical: english.url };
+  const versions = i18n.languages.flatMap((code) => {
+    const version = source.getPage(slugs, code);
+    // A language without its own file gets the English page as the same object: not a version.
+    return version && (code === i18n.defaultLanguage || version.data !== english?.data) ? [version] : [];
+  });
+  if (versions.length < 2) return { canonical: page.url };
+  const languages: Record<string, string> = Object.fromEntries(versions.map((version) => [version.locale ?? i18n.defaultLanguage, version.url]));
+  if (english) languages["x-default"] = english.url;
+  return { canonical: page.url, languages };
+}
+
+/**
+ * A content page's metadata with its canonical link, language links and og:url set last. The blog's
+ * routes wrap the blog's metadata in it too, so the social fields of a post cannot point a fallback
+ * page anywhere but its canonical address.
+ */
+export function withPageLinks(metadata: Metadata, lang: string, slugs: string[]): Metadata {
+  return withLinks(metadata, lang, pageLinks(lang, slugs));
+}
+
 export function pageMetadata(lang: string, slugs: string[]): Metadata {
   const page = source.getPage(slugs, lang);
   if (!page) notFound();
   const feed = feedOf(page.url, lang);
-  return {
-    title: page.data.title,
-    description: page.data.description,
-    alternates: {
-      types: {
-        "text/markdown": `${page.url}.md`,
-        ...(feed ? { "application/atom+xml": [{ url: feed.href, title: feed.title }] } : {}),
+  return withPageLinks(
+    {
+      title: page.data.title,
+      description: page.data.description,
+      alternates: {
+        types: {
+          "text/markdown": `${page.url}.md`,
+          ...(feed ? { "application/atom+xml": [{ url: feed.href, title: feed.title }] } : {}),
+        },
       },
     },
-  };
+    lang,
+    slugs,
+  );
 }

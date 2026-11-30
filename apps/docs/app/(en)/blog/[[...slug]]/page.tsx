@@ -1,5 +1,5 @@
 import { BlogPageView, blogMetadata } from "@/components/routes/blog";
-import { pageParams } from "@/components/routes/docs-page";
+import { pageParams, withPageLinks } from "@/components/routes/docs-page";
 
 export const dynamicParams = false;
 
@@ -15,5 +15,8 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps<"/blog/[[...slug]]">) {
   const { slug = [] } = await params;
-  return blogMetadata("en", ["blog", ...slug]);
+  const slugs = ["blog", ...slug];
+  // The links go on last, over the post's own card: a Spanish address that shows the English post
+  // gives the English address as its canonical and its og:url.
+  return withPageLinks(blogMetadata("en", slugs), "en", slugs);
 }

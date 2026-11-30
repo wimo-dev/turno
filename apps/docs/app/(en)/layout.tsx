@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { RootLayout, rootMetadata } from "@/components/routes/root";
+import { rootMetadata } from "@/components/routes/metadata";
+import { RootLayout } from "@/components/routes/root";
 
 export const metadata = rootMetadata("en");
 
