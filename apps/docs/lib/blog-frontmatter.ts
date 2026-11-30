@@ -23,7 +23,7 @@ export type Tag = keyof typeof TAGS;
 
 /** A change to a post after it was published: the day, and one sentence that says what changed. */
 export interface PostChange {
-  /** YYYY-MM-DD; not before the post's `date`. */
+  /** YYYY-MM-DD; not before the post's `date` nor after the day of the build (UTC), or the build fails. */
   date: string;
   note: string;
 }
@@ -117,7 +117,7 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   const today = new Date().toISOString().slice(0, 10);
   if (published && published > today) fail("date", `is ${published}, after the day of this build (${today}, UTC): a post is published on its date, not before`);
   if (value.updated !== undefined) fail("updated", 'is not a field: list what changed and when in "changes" (docs/BLOG.md)');
-  const changeList = postChanges(changes, published, fail);
+  const changeList = postChanges(changes, published, today, fail);
   const tagNames = Object.keys(TAGS);
   if (!Array.isArray(tags) || tags.length === 0) fail("tags", `must list at least one of ${tagNames.join(", ")}`);
   else {
@@ -163,8 +163,13 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   };
 }
 
-/** The changes of a post, checked: each a day not before `date`, oldest first, with one sentence. */
-function postChanges(value: unknown, published: string | undefined, fail: (field: string, message: string) => void): PostChange[] | undefined {
+/** The changes of a post, checked: each a day not before `date` nor after today (UTC), oldest first, with one sentence. */
+function postChanges(
+  value: unknown,
+  published: string | undefined,
+  today: string,
+  fail: (field: string, message: string) => void,
+): PostChange[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length === 0) {
     fail("changes", 'must be a list of { date, note }, like [{ date: 2026-12-02, note: "The table now has the 3x screen." }], or left out');
@@ -181,6 +186,7 @@ function postChanges(value: unknown, published: string | undefined, fail: (field
     const day = dayOf(date);
     for (const key of Object.keys(rest)) fail("changes", `${where} has "${key}", which is not a field: only date and note`);
     if (typeof day !== "string" || !isDay(day)) fail("changes", `${where}.date must be a day written YYYY-MM-DD, like 2026-12-02`);
+    else if (day > today) fail("changes", `${where}.date is ${day}, after the day of this build (${today}, UTC): a change is dated the day it was made, not before`);
     else if (published && day < published) fail("changes", `${where}.date is ${day}, before the post was published (${published})`);
     else if (list.length && day < list.at(-1)!.date) fail("changes", `${where}.date is ${day}, before the change above it: list the changes oldest first`);
     // One sentence: one line that ends with a period. A period inside is allowed, since "vs." or

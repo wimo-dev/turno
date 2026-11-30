@@ -21,7 +21,7 @@ Images go in `apps/docs/public/blog/<slug>/` and are linked from the post as
 ```yaml
 ---
 title: The highlight that drew at twice its place
-description: One sentence that says what the post finds.
+description: One or two sentences that say what the post finds.
 date: 2026-11-30
 tags: [debugging]
 product: browser
@@ -39,13 +39,14 @@ changes:
 ```
 
 - `title`: required.
-- `description`: required, one sentence. It is the summary in the list, the feed and search results.
+- `description`: required, one or two sentences. It is the summary in the list, the feed and search results.
 - `date`: required, `YYYY-MM-DD`, the day the post was published. A date after the day of the
   build (in UTC) fails the build.
 - `changes`: optional, what changed in substance after the post was published, oldest first:
-  each item has a `date` (`YYYY-MM-DD`, not before `date`) and a `note` of one sentence. The
-  last one is the day the post counts as updated (in the feed, the structured data, `llms.txt`
-  and the line under the title). A typo fix is not a change. There is no `updated` field.
+  each item has a `date` (`YYYY-MM-DD`, not before `date` and not after the day of the build in
+  UTC, or the build fails) and a `note` of one sentence. The last one is the day the post
+  counts as updated (in the feed, the structured data, `llms.txt` and the line under the title).
+  A typo fix is not a change. There is no `updated` field.
 - `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`. The
   list lives in `TAGS` in `apps/docs/lib/blog-frontmatter.ts`; a new tag is one line there.
 - `product`: optional, `cli` or `browser`. Leave it out when the post is about both tools or

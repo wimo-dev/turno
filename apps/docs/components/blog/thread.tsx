@@ -3,6 +3,15 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+/** The keys that scroll the page: only these hand a pick back to the reading position. */
+const SCROLL_KEYS = new Set([" ", "PageUp", "PageDown", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]);
+/** Where a key does its own work instead of scrolling the page: fields, sliders, a details toggle. */
+const KEY_OWNERS = "input, textarea, select, summary";
+/** How long the page must stay still before a jump counts as settled, in milliseconds. */
+const SETTLE_MS = 150;
+/** How far, in pixels, a heading may sit from where an anchor jump leaves it and still count. */
+const ANCHOR_SLACK = 4;
+
 export interface ThreadItem {
   id: string;
   title: ReactNode;
@@ -16,9 +25,14 @@ export interface ThreadItem {
  * line fills with blue to the reading position, the knots it passed fill, and every section on
  * screen reads in ink. Exactly one item is current, in bold: the last heading at or above the
  * reading position, or none before the first heading reaches it. After a click on an item, that
- * item stays current once the scroll settles, until the reader scrolls on. Under 900px the same
- * list folds into a bar under the site header, with a progress hairline and the current section,
- * which opens the list.
+ * item stays current once the scroll settles, until the reader scrolls on. When the page opens or
+ * moves to a `#heading`, that item is picked the same way, but it stays only if the heading
+ * settles where an anchor jump leaves it (at its scroll margin from the top of the window, or
+ * with the page at its bottom): a reload, Back to the post, or back and forward between two
+ * headings restore a scroll position instead, and then position decides. A click with Cmd, Ctrl,
+ * Shift or Alt, or with a button other than the primary, opens or saves the link instead of
+ * jumping here, so it picks nothing. Under 900px the same list folds into a bar under the site
+ * header, with a progress hairline and the current section, which opens the list.
  *
  * The reading position is a line 30% down the window; near the end of the page it slides to
  * the bottom, so the thread is full when the reader reaches the end. Styles: app/blog.css.
@@ -27,13 +41,16 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
   const railRef = useRef<HTMLOListElement>(null);
   const barRef = useRef<HTMLDetailsElement>(null);
   const [current, setCurrent] = useState(-1);
-  // The item the reader clicked: current while the jump scrolls and after it settles, until the
-  // reader scrolls on their own. A heading near the end of the page cannot reach the reading
-  // line, and a short section lets the next heading pass it too, so position alone would pick
-  // another item.
-  const picked = useRef<{ index: number; settled: boolean } | undefined>(undefined);
+  // The item the reader clicked, or the heading the URL names: current while the jump scrolls and
+  // after it settles, until the reader scrolls on their own. A heading near the end of the page
+  // cannot reach the reading line, and a short section lets the next heading pass it too, so
+  // position alone would pick another item.
+  const picked = useRef<{ index: number; settled: boolean; fromHash: boolean } | undefined>(undefined);
   const settleTimer = useRef<number | undefined>(undefined);
-  const repaint = useRef<() => void>(() => undefined);
+  const pickRef = useRef<(index: number, fromHash?: boolean) => void>(() => undefined);
+  // The last `location.hash` handled, so a rerun of the effect (new items after router.refresh()
+  // or Fast Refresh) does not pick the same heading again after the reader scrolled away.
+  const handledHash = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const rail = railRef.current;
@@ -102,31 +119,89 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    repaint.current = schedule;
-    // A scroll after the jump settled is the reader's own: position decides again.
-    const onScroll = () => {
-      const pick = picked.current;
-      if (pick?.settled) picked.current = undefined;
-      else if (pick) {
-        window.clearTimeout(settleTimer.current);
-        settleTimer.current = window.setTimeout(() => {
-          pick.settled = true;
-        }, 150);
-      }
-      schedule();
-    };
-    // The wheel, a touch or a key also hand it back at once, even while the jump still scrolls.
+    // The wheel, a touch or a key that scrolls hand the pick back at once, even while the jump
+    // still scrolls.
     const release = () => {
       if (!picked.current) return;
       picked.current = undefined;
       schedule();
     };
+    // Where an anchor jump leaves a heading: its top at its scroll margin from the top of the
+    // window, or the page at its bottom when the heading is too near the end to get there.
+    const atAnchor = (index: number) => {
+      const heading = document.getElementById(items[index]!.id);
+      if (!heading) return false;
+      const margin = Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+      if (Math.abs(heading.getBoundingClientRect().top - margin) <= ANCHOR_SLACK) return true;
+      return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - ANCHOR_SLACK;
+    };
+    // A pick settles once the page has been still for a moment. A pick from the hash stays only if
+    // the heading is where the jump would leave it: a reload or a step through history restores a
+    // scroll position instead, and then position decides.
+    const arm = (pick: NonNullable<typeof picked.current>) => {
+      window.clearTimeout(settleTimer.current);
+      settleTimer.current = window.setTimeout(() => {
+        if (picked.current !== pick) return;
+        if (pick.fromHash && !atAnchor(pick.index)) release();
+        else pick.settled = true;
+      }, SETTLE_MS);
+    };
+    // A scroll after the jump settled is the reader's own: position decides again. A scroll
+    // before that is the jump itself, so the wait starts over.
+    const onScroll = () => {
+      const pick = picked.current;
+      if (pick?.settled) picked.current = undefined;
+      else if (pick) arm(pick);
+      schedule();
+    };
+    // Keys that do not scroll leave the pick alone; when Tab scrolls to the focused element, the
+    // scroll handler sees that scroll like any other. A key that a field, a slider or a details
+    // toggle handles, or that a handler already took, does not scroll the page either.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !SCROLL_KEYS.has(event.key)) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest(KEY_OWNERS))) return;
+      release();
+    };
+    // The item a jump goes to is current while it scrolls and after it settles; a jump that does
+    // not scroll (the heading is already in place) settles after the same short wait.
+    pickRef.current = (index, fromHash = false) => {
+      const pick = { index, settled: false, fromHash };
+      picked.current = pick;
+      arm(pick);
+      setCurrent(index);
+      schedule();
+    };
+    // A `#heading` in the URL, on load or when it changes (a link, back and forward), is a pick
+    // too. A hash that names something else scrolls the page elsewhere, so position decides. On a
+    // rerun of this effect, a hash already handled is left alone.
+    const fromHash = (event?: HashChangeEvent) => {
+      const hash = window.location.hash;
+      if (!event && hash === handledHash.current) return;
+      handledHash.current = hash;
+      let id = hash.slice(1);
+      try {
+        id = decodeURIComponent(id);
+      } catch {
+        // A malformed escape stays as written.
+      }
+      const index = id ? items.findIndex((item) => item.id === id) : -1;
+      if (index < 0) return release();
+      // A click on an item sets the hash too: that pick stays a click's.
+      const pick = picked.current;
+      if (pick && !pick.fromHash && pick.index === index) return;
+      pickRef.current(index, true);
+    };
 
     update();
+    // A rerun of this effect cleared the timer of a pick that had not settled yet.
+    if (picked.current && !picked.current.settled) arm(picked.current);
+    fromHash();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("wheel", release, { passive: true });
     window.addEventListener("touchstart", release, { passive: true });
-    window.addEventListener("keydown", release);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("hashchange", fromHash);
     window.addEventListener("resize", schedule);
     // Images and fonts that load late move the headings.
     const resize = new ResizeObserver(schedule);
@@ -142,23 +217,13 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("wheel", release);
       window.removeEventListener("touchstart", release);
-      window.removeEventListener("keydown", release);
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("hashchange", fromHash);
       window.removeEventListener("resize", schedule);
       document.removeEventListener("pointerdown", outside);
       resize.disconnect();
     };
   }, [items]);
-
-  // A jump that does not scroll (the heading is already in place) settles at once.
-  const pick = (index: number) => {
-    picked.current = { index, settled: false };
-    window.clearTimeout(settleTimer.current);
-    settleTimer.current = window.setTimeout(() => {
-      if (picked.current?.index === index) picked.current.settled = true;
-    }, 150);
-    setCurrent(index);
-    repaint.current();
-  };
 
   const entries = (onPick?: () => void) =>
     items.map((item, i) => (
@@ -166,8 +231,10 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
         <a
           href={`#${item.id}`}
           aria-current={i === current ? "location" : undefined}
-          onClick={() => {
-            pick(i);
+          onClick={(event) => {
+            // A click that opens or saves the link does not scroll this page, so nothing is picked.
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            pickRef.current(i);
             onPick?.();
           }}
         >
