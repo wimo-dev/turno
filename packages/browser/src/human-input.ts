@@ -241,6 +241,19 @@ const QUICK_FIELD_MS = 250;
  */
 const LATE_FIELD_MS = 1000;
 
+/**
+ * One call's deadline. When the call gives a `timeout`, turno-browser's own waits (reading the
+ * element's box, bringing it into view) and Playwright's action after them share it, so the call
+ * takes no longer than it asked for. Without one, each wait is capped at `PREPARE_TIMEOUT_MS` and
+ * the action keeps Playwright's default.
+ */
+interface Deadline {
+  /** How long one of the call's own waits may take: what is left, at most `PREPARE_TIMEOUT_MS`. */
+  wait(): number;
+  /** The options for Playwright's action, with `timeout` cut to what is left. */
+  rest<T extends Record<string, unknown> | undefined>(options: T): T;
+}
+
 export class HumanInput {
   readonly persona: Persona;
   private readonly rng: Rng;
@@ -388,6 +401,17 @@ export class HumanInput {
     return { x: vp.width * this.rng.range(0.35, 0.65), y: vp.height * this.rng.range(0.35, 0.65) };
   }
 
+  /** The deadline of a call with these options (`Deadline`). */
+  private deadline(options?: Record<string, unknown>): Deadline {
+    const total = typeof options?.timeout === "number" && options.timeout > 0 ? options.timeout : undefined;
+    const start = this.now();
+    const left = () => Math.max(1, (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start));
+    return {
+      wait: () => Math.min(PREPARE_TIMEOUT_MS, left()),
+      rest: (o) => (total === undefined ? o : ({ ...o, timeout: left() } as typeof o)),
+    };
+  }
+
   /**
    * Brings the element into view and the pointer onto a point inside it. Undefined when that
    * cannot be done now (not there, hidden, zero size): the caller then runs Playwright's own call.
@@ -396,11 +420,12 @@ export class HumanInput {
     page: Page,
     locator: Locator,
     level: "light" | "full",
+    by: Deadline = this.deadline(),
   ): Promise<{ point: Point; box: Box } | undefined> {
     try {
       if (level === "full") await this.wheelIntoView(page, locator);
-      await locator.scrollIntoViewIfNeeded({ timeout: PREPARE_TIMEOUT_MS });
-      const box = await locator.boundingBox({ timeout: PREPARE_TIMEOUT_MS });
+      await locator.scrollIntoViewIfNeeded({ timeout: by.wait() });
+      const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box || box.width < 1 || box.height < 1) return undefined;
       const point = pickPoint(box, this.rng);
       await this.travel(page, point, Math.min(box.width, box.height), level);
@@ -550,21 +575,21 @@ export class HumanInput {
    * person hits time after time. Only the element's size is read, with no pointer path, so the
    * click costs what Playwright's own does plus one round trip. An element not on the page yet
    * gets Playwright's own click, which waits for it; one that is there has its box read until the
-   * browser answers (bounded by the call's timeout, at most `PREPARE_TIMEOUT_MS`), so a busy
-   * machine does not turn the click back into a center click. Too small to aim inside, or with no
-   * box (hidden), it gets Playwright's center.
+   * browser answers, within the call's deadline (`Deadline`), so a busy machine does not turn the
+   * click back into a center click. Too small to aim inside, or with no box (hidden), it gets
+   * Playwright's center.
    */
   private async offCenter(
     locator: Locator,
     options?: Record<string, unknown>,
   ): Promise<Record<string, unknown> | undefined> {
     if (options?.position !== undefined) return options;
-    if ((await locator.count().catch(() => 0)) === 0) return options;
-    const asked = typeof options?.timeout === "number" && options.timeout > 0 ? options.timeout : PREPARE_TIMEOUT_MS;
-    const box = await locator.boundingBox({ timeout: Math.min(asked, PREPARE_TIMEOUT_MS) }).catch(() => null);
-    if (!box || box.width < MIN_AIM_PX || box.height < MIN_AIM_PX) return options;
+    const by = this.deadline(options);
+    if ((await locator.count().catch(() => 0)) === 0) return by.rest(options);
+    const box = await locator.boundingBox({ timeout: by.wait() }).catch(() => null);
+    if (!box || box.width < MIN_AIM_PX || box.height < MIN_AIM_PX) return by.rest(options);
     const point = pickPoint({ x: 0, y: 0, width: box.width, height: box.height }, this.rng);
-    return { ...options, position: point };
+    return by.rest({ ...options, position: point });
   }
 
   /** A humanized view of one of the page's locators. */
@@ -576,35 +601,40 @@ export class HumanInput {
       click: async (options?: Options) => {
         const l = level();
         if (l === "off") return await original.click(await this.offCenter(original, options));
-        const at = await this.aim(page, original, l);
-        if (!at) return await original.click(options);
+        const by = this.deadline(options);
+        const at = await this.aim(page, original, l, by);
+        if (!at) return await original.click(by.rest(options));
         const timing = clickTiming(l, this.rng);
         await this.sleep(timing.beforePress);
-        await original.click({ ...options, position: HumanInput.position(at), delay: timing.press });
+        await original.click(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       dblclick: async (options?: Options) => {
         const l = level();
         if (l === "off") return await original.dblclick(await this.offCenter(original, options));
-        const at = await this.aim(page, original, l);
-        if (!at) return await original.dblclick(options);
+        const by = this.deadline(options);
+        const at = await this.aim(page, original, l, by);
+        if (!at) return await original.dblclick(by.rest(options));
         const timing = clickTiming(l, this.rng);
         await this.sleep(timing.beforePress);
-        await original.dblclick({ ...options, position: HumanInput.position(at), delay: timing.press });
+        await original.dblclick(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       hover: async (options?: Options) => {
         const l = this.levelFor(page, true);
-        const at = l === "off" ? undefined : await this.aim(page, original, l);
-        await original.hover(at ? { ...options, position: HumanInput.position(at) } : options);
+        const by = this.deadline(options);
+        const at = l === "off" ? undefined : await this.aim(page, original, l, by);
+        await original.hover(by.rest(at ? { ...options, position: HumanInput.position(at) } : options));
       },
       setChecked: async (checked: boolean, options?: Options) => {
         const l = level();
-        const at = l === "off" ? undefined : await this.aim(page, original, l);
-        await original.setChecked(checked, at ? { ...options, position: HumanInput.position(at) } : options);
+        const by = this.deadline(options);
+        const at = l === "off" ? undefined : await this.aim(page, original, l, by);
+        await original.setChecked(checked, by.rest(at ? { ...options, position: HumanInput.position(at) } : options));
       },
       selectOption: async (values: never, options?: Options) => {
         const l = level();
-        if (l !== "off") await this.aim(page, original, l);
-        return await original.selectOption(values, options);
+        const by = this.deadline(options);
+        if (l !== "off") await this.aim(page, original, l, by);
+        return await original.selectOption(values, by.rest(options));
       },
       fill: async (value: string, options?: Options) => {
         const l = level();
