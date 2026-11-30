@@ -31,14 +31,10 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
   return (
     <figure className="b-code not-fumadocs-codeblock" data-edges="" data-wrap={wrap ? "" : undefined}>
       <div className="b-code-head">
-        <span className="b-code-title" title={title}>
+        <span className="b-code-title">
           {title ? <FilePath path={title} /> : null}
+          {language ? <span className="b-code-lang">{language}</span> : null}
         </span>
-        {language ? (
-          <span className="b-code-lang">
-            <span>{language}</span>
-          </span>
-        ) : null}
         <button type="button" className="b-code-btn b-code-wrap" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           Wrap
         </button>
@@ -60,7 +56,8 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
  * folder at a time: "packages/browser/src/host.ts", then "…/src/host.ts", then "…/host.ts".
  * The parts are flex items in reverse order that wrap onto a hidden second line, so no script
  * measures them. Each part but the first starts with "…/", covered by the part on its left
- * while that one shows. Screen readers get the path once, as written.
+ * while that one shows. A file name wider than the whole row keeps its end. Screen readers get
+ * the path once, as written; the parts are hidden from them and carry the path on hover.
  */
 function FilePath({ path }: { path: string }) {
   const folders = path.split("/");
@@ -69,14 +66,25 @@ function FilePath({ path }: { path: string }) {
   return (
     <>
       <span className="b-sr">{path}</span>
-      <span className="b-code-path" aria-hidden="true">
+      <span className="b-code-path" aria-hidden="true" title={path}>
         {parts
-          .map((part, i) => (
-            <span key={`${i}:${part}`} className="b-code-part">
-              {i > 0 ? <span className="b-code-more">…/</span> : null}
-              {part}
-            </span>
-          ))
+          .map((part, i) => {
+            const more = i > 0 ? <span className="b-code-more">…/</span> : null;
+            return i === parts.length - 1 ? (
+              // Laid out right to left so an ellipsis takes the start, the text itself kept left to right.
+              <span key={`${i}:${part}`} className="b-code-part b-code-file">
+                <span dir="ltr">
+                  {more}
+                  {part}
+                </span>
+              </span>
+            ) : (
+              <span key={`${i}:${part}`} className="b-code-part">
+                {more}
+                {part}
+              </span>
+            );
+          })
           .reverse()}
       </span>
     </>

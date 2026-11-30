@@ -703,6 +703,9 @@
 
 .b-prose {
   --b-flow: 24px;
+  /* The room above a section and a part; app/blog-figures.css reads them too. */
+  --b-h2-above: 64px;
+  --b-h3-above: 44px;
   counter-reset: b-fig;
   min-width: 0;
   margin-top: 56px;
@@ -794,13 +797,13 @@
   scroll-margin-top: calc(var(--b-nav) + 28px);
 }
 .b-prose > h2 {
-  margin-top: 64px;
+  margin-top: var(--b-h2-above);
   font-size: 26px;
   line-height: 32px;
   letter-spacing: -0.02em;
 }
 .b-prose > h3 {
-  margin-top: 44px;
+  margin-top: var(--b-h3-above);
   font-size: 19px;
   line-height: 28px;
   letter-spacing: -0.01em;
@@ -991,6 +994,8 @@
 @media (max-width: 899px) {
   .b-prose {
     --b-flow: 20px;
+    --b-h2-above: 48px;
+    --b-h3-above: 36px;
     margin-top: 32px;
     font-size: 18px;
     line-height: 29px;
@@ -1000,12 +1005,10 @@
     line-height: 31px;
   }
   .b-prose > h2 {
-    margin-top: 48px;
     font-size: 23px;
     line-height: 29px;
   }
   .b-prose > h3 {
-    margin-top: 36px;
     font-size: 18px;
     line-height: 26px;
   }
@@ -1054,33 +1057,45 @@
   line-height: 16px;
 }
 /*
- * Short of room, the language label gives way before the file name (its shrink factor is far
- * larger), and the name is cut only when it is wider than the row without the label.
+ * The row of the file name and the language label, one line tall. The label comes second and
+ * moves onto a second line, cut off, when it does not fit beside the file name, so the name
+ * keeps its room and the path takes the label's place as well. The label stays readable to
+ * screen readers.
  */
 .b-code-title {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
   flex: 1;
-  flex-basis: min-content;
   min-width: 0;
+  height: 16px;
   overflow: hidden;
   align-self: center;
-  padding: 0 16px 0 23px;
+  padding-left: 23px;
   color: var(--b-ink);
   white-space: nowrap;
 }
 /*
  * A long path keeps its file name and loses whole folders from the start
  * (components/blog/code-frame.tsx): the parts run right to left from the file name, and the
- * ones that do not fit wrap onto a second line that is cut off.
+ * ones that do not fit wrap onto a second line that is cut off. It starts as wide as its widest
+ * part, so that is what the label makes room for, and grows into the rest of the row.
  */
 .b-code-path {
   --b-more: 2ch;
   display: flex;
+  /* Where min-content is not a basis, it takes what the label leaves, as before. */
+  flex: 1;
+  flex: 1 1 min-content;
   flex-flow: row-reverse wrap;
   justify-content: flex-end;
   align-content: flex-start;
   height: 16px;
+  padding-right: 16px;
   overflow: hidden;
+  /* A selection copies the path as written (the hidden text before it), not these parts. */
+  user-select: none;
 }
 /* Positioned, so they paint in source order and each folder lies over the part on its right. */
 .b-code-part {
@@ -1095,27 +1110,20 @@
   display: inline-block;
   width: var(--b-more);
 }
-/* The label wraps onto a cut-off second line, whole, when the file name needs its room. */
-.b-code-lang {
-  display: flex;
-  flex-wrap: wrap;
-  flex-shrink: 1000;
+/* A file name wider than the row narrows and keeps its end, with an ellipsis at its start. */
+.b-code-file {
   min-width: 0;
-  height: 16px;
   overflow: hidden;
-  align-self: center;
+  direction: rtl;
+  text-overflow: ellipsis;
+}
+.b-code-lang {
+  margin-left: auto;
+  padding: 0 14px;
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--b-dim);
-}
-/* An empty first item a line tall, so the first line keeps its height when the label wraps. */
-.b-code-lang::before {
-  content: "";
-  height: 16px;
-}
-.b-code-lang > span {
-  padding: 0 14px;
 }
 .b-code-btn {
   padding: 0 12px;
