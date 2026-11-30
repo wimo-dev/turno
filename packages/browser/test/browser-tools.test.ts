@@ -120,6 +120,16 @@ const STATIC: Record<string, { body: string; type: string; headers: Record<strin
   "/promo/ad.js": { body: "window.ad = 1;", type: "text/javascript", headers: { "cache-control": "max-age=3600" } },
 };
 
+/** A counter and a progress bar that a script moves on every animation frame. */
+const TICKER = `<p id="count">0</p><div id="bar" style="height:4px;background:#333;width:0"></div><script>
+  let n = 0;
+  (function frame() {
+    document.getElementById("count").textContent = String(++n);
+    document.getElementById("bar").style.width = (n % 100) + "%";
+    requestAnimationFrame(frame);
+  })();
+</script>`;
+
 /**
  * Pages for the tests, on 127.0.0.1. `requested` maps each path and query to when it was last
  * asked for, and `count` to how many times.
@@ -162,6 +172,36 @@ async function site(): Promise<{
       <a id="file" href="/api/file">Export</a>
       <button id="ask" onclick="if (confirm('Delete it?')) document.title = 'confirmed'">Delete</button>
       <script>new MutationObserver(() => { document.title = "mutated"; }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });</script>`,
+    // Pages a script changes on every animation frame (a counter and a progress bar), as a
+    // ticker, a clock or a carousel does: the DOM never goes still.
+    "/animated": `<title>animated</title>${TICKER}
+      <button id="quick" onclick="fetch('/api/save').then(() => { document.title = 'saved'; })">Save</button>
+      <button id="late" onclick="fetch('/api/late').then((r) => r.text()).then((t) => { document.title = t; })">Load</button>
+      <a id="next" href="/animated-next">Next</a>`,
+    "/animated-next": `<title>next</title>${TICKER}`,
+    // A text spinner a script turns on every frame until the answer replaces it: 300 ms after a
+    // click that sends no request, or 200 ms after a request has answered.
+    "/spinner": `<title>spinner</title><p id="status">Ready</p>
+      <button id="timer" onclick="spin(); setTimeout(() => done('waited'), 300)">Wait</button>
+      <button id="fetch" onclick="spin(); fetch('/api/save').then(() => setTimeout(() => done('fetched'), 200))">Fetch</button>
+      <script>
+        let turning = false;
+        let turns = 0;
+        function spin() {
+          turning = true;
+          (function frame() {
+            if (!turning) return;
+            const status = document.getElementById("status");
+            status.textContent = "|/-\\\\"[turns++ % 4];
+            requestAnimationFrame(frame);
+          })();
+        }
+        function done(title) {
+          turning = false;
+          document.getElementById("status").textContent = "Done";
+          document.title = title;
+        }
+      </script>`,
     // A page whose actions change it in place: a field, a section shown, an item removed.
     "/changes": `<title>changes</title><main><h1>Changes</h1>
       <label>Name <input id="name"></label>
@@ -214,6 +254,10 @@ async function site(): Promise<{
     if (req.url === "/api/slow") {
       // Answers a while after the click that asked for it, as a busy API does.
       setTimeout(() => res.end("loaded"), 1200);
+      return;
+    }
+    if (req.url === "/api/late") {
+      setTimeout(() => res.end("late"), 600);
       return;
     }
     const file = STATIC[req.url ?? ""];
@@ -467,6 +511,31 @@ describe.skipIf(reason !== undefined)(
       expect(await call(client, "browser_click", { target: "#load" })).toContain("- Page Title: loaded");
       // A link that downloads a file navigates nowhere: its request never finishes as a page.
       expect((await elapsed("#file")).ms).toBeLessThan(2500);
+    }, 90_000);
+
+    it("on a page that changes every frame, waits no longer than Playwright and still for the action's result", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("animated");
+      const click = async (target: string) => {
+        const t0 = performance.now();
+        const text = await call(client, "browser_click", { target });
+        return { text, ms: performance.now() - t0 };
+      };
+      await call(client, "browser_navigate", { url: `${web.url}/animated` });
+      // Waiting for the page to go still would hold these to the 6 s and 11 s ceilings.
+      const quick = await click("#quick");
+      expect(quick.text).toContain("- Page Title: saved");
+      expect(quick.ms).toBeLessThan(2500);
+      // The answer comes 600 ms after the click: the result shows it.
+      expect((await click("#late")).text).toContain("- Page Title: late");
+      const next = await click("#next");
+      expect(next.text).toContain("- Page Title: next");
+      expect(next.ms).toBeLessThan(2500);
+      // A spinner that turns every frame until the answer replaces it is waited for.
+      await call(client, "browser_navigate", { url: `${web.url}/spinner` });
+      expect((await click("#timer")).text).toContain("- Page Title: waited");
+      expect((await click("#fetch")).text).toContain("- Page Title: fetched");
     }, 90_000);
 
     it("answers a dialog a click opened while the agent cursor draws and steps are recorded", async () => {

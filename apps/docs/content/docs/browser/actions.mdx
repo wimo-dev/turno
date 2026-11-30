@@ -100,18 +100,29 @@ second action timeout.
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
 `DOMContentLoaded`, and nothing on the page changed for two animation frames. On a page that
-reacts at once that takes a few frames, not Playwright's fixed 500 ms. The most it can take is
-the longest Playwright's wait can ever be, not what Playwright would have waited on that page:
-`settle` (500 ms by default) when the action started no request; with requests, `settle`, up to
-5 s for them and `settle` again; after a navigation, `settle`, up to 10 s and `settle` again, one
-`settle` longer than Playwright, which returns once the page reaches `load`. A page that changes
-its DOM on every animation frame never looks done, so the wait runs to that limit. On a local
-page whose text changes every frame (2026-11-30, Chrome 158 headless, load average about 4, three clicks each, against
-612479e, the commit before this wait), a click that sent one quick request took about 6.1 s
-against Playwright's 1.1 s, and a click on a link to such a page about 11.2 s against 0.6 s; on
-calm pages the same clicks took about 0.24 s against 1.1 and 0.6 s
+reacts at once that takes a few frames, not Playwright's fixed 500 ms. A page that keeps
+changing (a counter, a clock, a spinner or a carousel moved by a script) is waited for as long as
+Playwright's own wait would at that point and no longer: once the requests are done, until
+`settle` (500 ms by default) after the last one, or after a navigation until `load` or `settle`
+after the action, whichever is later. A spinner the answer replaces in that time is waited for.
+Before the requests are done, the most it can take is the longest Playwright's wait can ever be,
+not what Playwright would have waited on that page: with requests, `settle`, up to 5 s for them
+and `settle` again; after a navigation, `settle`, up to 10 s and `settle` again, one `settle`
+longer than Playwright, which returns once the page reaches `load`.
+
+From 0.11.0 to 0.13.0, a page that changed its DOM on every animation frame never looked done,
+so the wait ran to that limit. On a local page whose text changes every frame (2026-11-30,
+Chrome 158 headless, load average about 4, three clicks each, against 612479e, the commit before
+this wait), a click that sent one quick request took about 6.1 s against Playwright's 1.1 s, and
+a click on a link to such a page about 11.2 s against 0.6 s; on calm pages the same clicks took
+about 0.24 s against 1.1 and 0.6 s
 ([2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json),
-`bench/browser/wait-ceiling.mjs`). On nine of the evaluation suite's ten tasks (all but the
+`bench/browser/wait-ceiling.mjs`). With the wait above, on the same pages (2026-11-30, load
+average about 4, five clicks each), the click with one quick request took 0.65 s and the click
+on the link 0.62 s, against 1.10 and 0.62 s with Playwright's fixed wait; a spinner replaced 300
+ms after a click, or 200 ms after its request, was in the result every time
+([2026-11-30-m3-16gb-browser-wait-settle-cap.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-wait-settle-cap.json)).
+On nine of the evaluation suite's ten tasks (all but the
 dialog task), five rounds, the commit that brought this wait against its parent (e2e3b8c against
 612479e, one commit with nothing between them; 2026-11-30, Chrome 158 headless, load average
 about 13 at the start) took a click from 842 to 419 ms at the median and from 1,424 to 618 ms at
