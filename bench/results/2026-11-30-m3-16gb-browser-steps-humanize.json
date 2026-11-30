@@ -2,7 +2,7 @@
   "version": 1,
   "kind": "turno-browser-steps",
   "command": "node bench/browser/steps.mjs --levels off,light,full --rounds 8 --out bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json",
-  "startedAt": "2026-11-30T11:38:11.218Z",
+  "startedAt": "2026-11-30T12:03:29.433Z",
   "machine": {
     "platform": "darwin",
     "arch": "arm64",
@@ -11,14 +11,14 @@
     "cores": 8,
     "memoryGiB": 16,
     "loadAverageAtStart": [
-      4.15,
-      2.39,
-      2.19
+      2.6,
+      2.18,
+      2.05
     ]
   },
   "node": "v26.13.0",
   "repository": {
-    "sha": "92434b0fe1dbcc04acc8b3fe4ff684567bb8f686",
+    "sha": "241de6f5788049ca71c07bcc752e0fe57e0e7c5e",
     "dirty": false
   },
   "builds": {
@@ -27,12 +27,13 @@
       "turnoBrowser": "0.13.0",
       "patchrightCore": "1.64.3",
       "commit": {
-        "sha": "92434b0fe1dbcc04acc8b3fe4ff684567bb8f686",
+        "sha": "241de6f5788049ca71c07bcc752e0fe57e0e7c5e",
+        "lastChangedIn": "931de48e7545f0b1560ecce30e68387639d5acff",
         "dirty": false
       }
     }
   },
-  "finishedAt": "2026-11-30T11:42:37.674Z",
+  "finishedAt": "2026-11-30T12:07:55.481Z",
   "browser": "Chrome 158.0.8127.37",
   "headless": true,
   "public": false,
@@ -46,14 +47,14 @@
   "pages": [
     {
       "page": "form",
-      "url": "http://127.0.0.1:53291/form",
-      "navigateMs": 81,
+      "url": "http://127.0.0.1:54116/form",
+      "navigateMs": 80,
       "snapshotMs": 4,
       "snapshotTokens": 135,
       "tableOfContents": false,
-      "originalMs": 5,
+      "originalMs": 4,
       "originalTokens": 230,
-      "screenshotMs": 47.5,
+      "screenshotMs": 39,
       "screenshot": {
         "width": 1200,
         "height": 765,
@@ -62,14 +63,14 @@
     },
     {
       "page": "catalog",
-      "url": "http://127.0.0.1:53291/catalog",
-      "navigateMs": 121,
+      "url": "http://127.0.0.1:54116/catalog",
+      "navigateMs": 105,
       "snapshotMs": 45,
       "snapshotTokens": 10294,
       "tableOfContents": false,
-      "originalMs": 39,
+      "originalMs": 40,
       "originalTokens": 18301,
-      "screenshotMs": 55,
+      "screenshotMs": 56,
       "screenshot": {
         "width": 1200,
         "height": 765,
@@ -78,14 +79,14 @@
     },
     {
       "page": "clicks",
-      "url": "http://127.0.0.1:53291/clicks",
-      "navigateMs": 56,
+      "url": "http://127.0.0.1:54116/clicks",
+      "navigateMs": 59,
       "snapshotMs": 3,
       "snapshotTokens": 151,
       "tableOfContents": false,
       "originalMs": 3,
       "originalTokens": 159,
-      "screenshotMs": 42.5,
+      "screenshotMs": 41,
       "screenshot": {
         "width": 1200,
         "height": 765,
@@ -96,157 +97,157 @@
   "input": [
     {
       "level": "off",
-      "clickMs": 199.5,
+      "clickMs": 183.5,
       "clickPx": 494,
       "clickTokens": 62,
-      "belowViewMs": 283,
+      "belowViewMs": 299.5,
       "belowViewPx": 1503,
-      "type14Ms": 33.5,
-      "type60Ms": 33,
+      "type14Ms": 41,
+      "type60Ms": 34.5,
       "samples": {
         "click": [
-          249,
-          200,
-          200,
-          180,
-          186,
+          244,
+          190,
+          183,
+          167,
           184,
-          199,
-          200
+          165,
+          166,
+          195
         ],
         "belowView": [
-          279,
-          281,
-          283,
-          286,
-          282,
-          283,
-          285,
-          284
+          300,
+          297,
+          302,
+          287,
+          299,
+          289,
+          302,
+          300
         ],
         "type14": [
-          95,
+          82,
+          47,
           50,
-          49,
+          35,
+          47,
           33,
-          33,
-          34,
           33,
           33
         ],
         "type60": [
           35,
           32,
-          33,
-          33,
           34,
-          33,
-          33,
-          33
+          50,
+          32,
+          37,
+          47,
+          34
         ]
       }
     },
     {
       "level": "light",
-      "clickMs": 531,
+      "clickMs": 544.5,
       "clickPx": 494,
       "clickTokens": 62,
-      "belowViewMs": 567.5,
+      "belowViewMs": 559,
       "belowViewPx": 1503,
-      "type14Ms": 1803,
-      "type60Ms": 7074.5,
+      "type14Ms": 1816.5,
+      "type60Ms": 7062,
       "samples": {
         "click": [
-          583,
-          583,
-          556,
+          622,
+          580,
+          550,
+          505,
+          482,
+          552,
           529,
-          481,
-          533,
-          515,
-          519
+          539
         ],
         "belowView": [
-          571,
+          552,
           549,
           549,
-          567,
-          568,
-          568,
-          567,
-          568
+          566,
+          584,
+          545,
+          582,
+          566
         ],
         "type14": [
-          2013,
-          1717,
-          1808,
-          1798,
-          1648,
-          1752,
-          1838,
-          1892
+          2021,
+          1721,
+          1820,
+          1813,
+          1649,
+          1761,
+          1854,
+          1910
         ],
         "type60": [
-          7177,
-          7068,
-          7282,
-          6949,
-          7073,
-          7259,
-          7076,
-          6810
+          7172,
+          7028,
+          7261,
+          6930,
+          7070,
+          7250,
+          7054,
+          6811
         ]
       }
     },
     {
       "level": "full",
-      "clickMs": 1384.5,
+      "clickMs": 1366.5,
       "clickPx": 494,
       "clickTokens": 62,
-      "belowViewMs": 3608.5,
+      "belowViewMs": 3595.5,
       "belowViewPx": 1503,
-      "type14Ms": 2714.5,
-      "type60Ms": 10173,
+      "type14Ms": 2715.5,
+      "type60Ms": 10155.5,
       "samples": {
         "click": [
-          2336,
-          1281,
-          1469,
-          1549,
-          1363,
-          1373,
-          1396,
-          1299
+          2319,
+          1280,
+          1468,
+          1564,
+          1333,
+          1369,
+          1364,
+          1301
         ],
         "belowView": [
-          3516,
-          3338,
-          3580,
-          3637,
-          3671,
-          3921,
-          3852,
-          3240
+          3505,
+          3332,
+          3569,
+          3622,
+          3668,
+          3900,
+          3833,
+          3234
         ],
         "type14": [
-          4635,
-          2715,
-          3803,
-          2389,
-          2315,
+          4621,
+          2710,
+          3771,
+          2407,
+          2314,
           3179,
-          2206,
-          2714
+          2174,
+          2721
         ],
         "type60": [
-          12332,
-          10540,
-          9635,
-          9876,
-          11117,
-          10032,
-          10314,
-          9866
+          12366,
+          10510,
+          9521,
+          9892,
+          11135,
+          10009,
+          10302,
+          9836
         ]
       }
     }

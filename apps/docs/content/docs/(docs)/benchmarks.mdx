@@ -248,13 +248,13 @@ Screenshots were 1200x765 PNGs. That run's result file predates the command, com
 | `full` | 1,567 | 3,098 | 10,082 |
 | `auto` (on `127.0.0.1`) | 275 | 100 | 77 |
 
-Input again on 2026-11-30, with the click below the view: `node bench/browser/steps.mjs --levels off,light,full --rounds 8`, Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0, load average 4.2 at the start, medians of 8 calls, in ms ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
+Input again on 2026-11-30, with the click below the view: `node bench/browser/steps.mjs --levels off,light,full --rounds 8`, Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0, load average 2.6 at the start, medians of 8 calls, in ms ([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
 
 | Humanize | Click, about 490 px | Click 1,500 px below the view | Type 14 characters | Type 60 characters |
 |---|---|---|---|---|
-| `off` | 200 | 283 | 34 | 33 |
-| `light` | 531 | 568 | 1,803 | 7,075 |
-| `full` | 1,385 | 3,609 | 2,715 | 10,173 |
+| `off` | 184 | 300 | 41 | 35 |
+| `light` | 545 | 559 | 1,817 | 7,062 |
+| `full` | 1,367 | 3,596 | 2,716 | 10,156 |
 
 Typing "browser automation" into Wikipedia's search box under `auto` took 265 ms (median of 3), with the [typing budget](/docs/browser/actions#typing-budget). Most calls take tens or hundreds of milliseconds; navigation and human-like typing take seconds. Other benchmark runs shared the machine, so treat single numbers as rough.
 
