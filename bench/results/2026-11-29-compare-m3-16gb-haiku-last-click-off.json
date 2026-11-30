@@ -1,0 +1,911 @@
+{
+  "version": 1,
+  "kind": "turno-browser-compare",
+  "startedAt": "2026-11-29T22:26:48.335Z",
+  "finishedAt": "2026-11-29T22:28:59.937Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "headed": false,
+  "rounds": 3,
+  "driver": "claude-code",
+  "model": "claude-haiku-5-5",
+  "prompt": "lib/cli-driver.mjs promptFor, with the tools named as \"the tools of the browser MCP server\"",
+  "subjects": [
+    {
+      "id": "turno-browser-last-click-off",
+      "package": "turno-browser",
+      "version": "0.12.1",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x720",
+      "excluded": "as turno-browser"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "slow",
+      "title": "Wait for a slow page and its late data, then confirm the order"
+    },
+    {
+      "id": "httpbin",
+      "title": "Fill and submit the httpbin pizza form (text, tel, email, radio, checkboxes, time, textarea)",
+      "start": "https://httpbin.org/forms/post"
+    }
+  ],
+  "context": {
+    "turno-browser-last-click-off": {
+      "tools": 36,
+      "excludedTools": [
+        "browser_cookie_set",
+        "browser_cookie_delete",
+        "browser_cookie_clear",
+        "browser_resume",
+        "browser_highlight",
+        "browser_hide_highlight",
+        "browser_annotate",
+        "browser_file_upload",
+        "browser_drop",
+        "browser_network_state_set",
+        "browser_pdf_save",
+        "browser_start_recording",
+        "browser_stop_recording",
+        "browser_route",
+        "browser_route_list",
+        "browser_unroute",
+        "browser_storage_state",
+        "browser_set_storage_state",
+        "browser_start_tracing",
+        "browser_stop_tracing",
+        "browser_start_video",
+        "browser_stop_video",
+        "browser_video_chapter",
+        "browser_video_show_actions",
+        "browser_video_hide_actions",
+        "browser_localstorage_set",
+        "browser_localstorage_delete",
+        "browser_localstorage_clear",
+        "browser_sessionstorage_set",
+        "browser_sessionstorage_delete",
+        "browser_sessionstorage_clear",
+        "browser_record",
+        "browser_replay",
+        "browser_flows",
+        "browser_request_human",
+        "browser_act",
+        "browser_extract",
+        "browser_observe"
+      ],
+      "bytes": 27353,
+      "allTools": 74,
+      "allBytes": 55611,
+      "estimatedTokens": 6839,
+      "allEstimatedTokens": 13903,
+      "measuredTokens": 9113,
+      "costUsd": 0.0013610100000000002
+    }
+  },
+  "spentUsd": 0.013554690000000001,
+  "totals": {
+    "turno-browser-last-click-off": {
+      "runs": 6,
+      "ok": 6,
+      "tasksAllOk": 2,
+      "wallMs": 32464,
+      "calls": 14,
+      "turns": 16,
+      "inputTokens": 128497,
+      "outputTokens": 1280,
+      "costUsd": 0.00423131,
+      "spentUsd": 0.01219368,
+      "actions": 3,
+      "wrongPer1000": 0,
+      "actionCalls": 3
+    }
+  },
+  "cells": {
+    "slow": {
+      "turno-browser-last-click-off": {
+        "runs": 3,
+        "ok": 3,
+        "wallMs": {
+          "median": 14348,
+          "min": 11081,
+          "max": 14835
+        },
+        "calls": {
+          "median": 8,
+          "min": 6,
+          "max": 8
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 9,
+          "min": 7,
+          "max": 9
+        },
+        "inputTokens": {
+          "median": 70052,
+          "min": 54884,
+          "max": 70124
+        },
+        "cachedInputTokens": {
+          "median": 64631,
+          "min": 50071,
+          "max": 64673
+        },
+        "outputTokens": {
+          "median": 619,
+          "min": 416,
+          "max": 651
+        },
+        "costUsd": {
+          "median": 0.00203901,
+          "min": 0.00167051,
+          "max": 0.0020614300000000004
+        },
+        "resultTokens": {
+          "median": 508,
+          "min": 378,
+          "max": 508
+        },
+        "peakMiB": {
+          "median": 974,
+          "min": 910,
+          "max": 1081
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      }
+    },
+    "httpbin": {
+      "turno-browser-last-click-off": {
+        "runs": 3,
+        "ok": 3,
+        "wallMs": {
+          "median": 18116,
+          "min": 16958,
+          "max": 19466
+        },
+        "calls": {
+          "median": 6,
+          "min": 5,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 6,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 58445,
+          "min": 57196,
+          "max": 58447
+        },
+        "cachedInputTokens": {
+          "median": 51720,
+          "min": 51073,
+          "max": 51720
+        },
+        "outputTokens": {
+          "median": 661,
+          "min": 607,
+          "max": 662
+        },
+        "costUsd": {
+          "median": 0.0021923000000000003,
+          "min": 0.00203803,
+          "max": 0.0021923999999999997
+        },
+        "resultTokens": {
+          "median": 1117,
+          "min": 894,
+          "max": 1117
+        },
+        "peakMiB": {
+          "median": 1063,
+          "min": 1045,
+          "max": 1106
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 0
+      }
+    }
+  },
+  "results": [
+    {
+      "task": "slow",
+      "subject": "turno-browser-last-click-off",
+      "round": 0,
+      "status": "ok",
+      "answer": "Order confirmed for $1,234.56.",
+      "wallMs": 14348,
+      "calls": 8,
+      "errors": 0,
+      "resultTokens": 508,
+      "peakMiB": 974,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 4,
+        "browser_wait_for": 2,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 14344,
+        "turns": 9,
+        "inputTokens": 70124,
+        "cachedInputTokens": 64673,
+        "outputTokens": 651,
+        "costUsd": 0.0020614300000000004
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 931,
+          "bytes": 230,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:58836/slow"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 14,
+          "bytes": 257,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 20,
+          "bytes": 257,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 340,
+          "bytes": 279,
+          "error": false,
+          "args": {
+            "text": "Total",
+            "time": 20
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 20,
+          "bytes": 249,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 5065,
+          "bytes": 263,
+          "error": false,
+          "args": {
+            "time": 5
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 437,
+          "bytes": 249,
+          "error": false,
+          "args": {
+            "target": "f1e4",
+            "element": "Confirm order button"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 5,
+          "bytes": 247,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "httpbin",
+      "subject": "turno-browser-last-click-off",
+      "round": 0,
+      "status": "ok",
+      "answer": "Order submitted: large pizza with bacon and mushroom for Alice Example, delivery 19:30, \"Ring twice\" (httpbin.org returned the POST with those values).",
+      "wallMs": 16958,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 1117,
+      "peakMiB": 1106,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 3,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 16956,
+        "turns": 7,
+        "inputTokens": 58445,
+        "cachedInputTokens": 51720,
+        "outputTokens": 662,
+        "costUsd": 0.0021923999999999997
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 941,
+          "bytes": 213,
+          "error": false,
+          "args": {
+            "url": "https://httpbin.org/forms/post"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 31,
+          "bytes": 932,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 9090,
+          "bytes": 634,
+          "error": false,
+          "args": {
+            "fields": [
+              {
+                "target": "f1e5",
+                "name": "Customer name",
+                "type": "textbox",
+                "value": "Alice Example"
+              },
+              {
+                "target": "f1e8",
+                "name": "Telephone",
+                "type": "textbox",
+                "value": "555-0100"
+              },
+              {
+                "target": "f1e11",
+                "name": "E-mail address",
+                "type": "textbox",
+                "value": "alice@example.com"
+              },
+              {
+                "target": "f1e22",
+                "name": "Large",
+                "type": "radio",
+                "value": "true"
+              },
+              {
+                "target": "f1e27",
+                "name": "Bacon",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e36",
+                "name": "Mushroom",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e39",
+                "name": "Preferred delivery time",
+                "type": "textbox",
+                "value": "19:30"
+              },
+              {
+                "target": "f1e42",
+                "name": "Delivery instructions",
+                "type": "textbox",
+                "value": "Ring twice"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 9,
+          "bytes": 944,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 662,
+          "bytes": 222,
+          "error": false,
+          "args": {
+            "target": "f1e44",
+            "element": "Submit order"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 8,
+          "bytes": 1522,
+          "error": false,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "subject": "turno-browser-last-click-off",
+      "round": 1,
+      "status": "ok",
+      "answer": "Order confirmed for $1,234.56.",
+      "wallMs": 14835,
+      "calls": 8,
+      "errors": 0,
+      "resultTokens": 508,
+      "peakMiB": 1081,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 4,
+        "browser_wait_for": 2,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 14832,
+        "turns": 9,
+        "inputTokens": 70052,
+        "cachedInputTokens": 64631,
+        "outputTokens": 619,
+        "costUsd": 0.00203901
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 918,
+          "bytes": 230,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:58955/slow"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 50,
+          "bytes": 257,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 23,
+          "bytes": 257,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 168,
+          "bytes": 279,
+          "error": false,
+          "args": {
+            "text": "Total",
+            "time": 20
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 17,
+          "bytes": 249,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 5058,
+          "bytes": 263,
+          "error": false,
+          "args": {
+            "time": 5
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 563,
+          "bytes": 249,
+          "error": false,
+          "args": {
+            "target": "f1e4",
+            "element": "Confirm order button"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 93,
+          "bytes": 247,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "httpbin",
+      "subject": "turno-browser-last-click-off",
+      "round": 1,
+      "status": "ok",
+      "answer": "Order submitted: large pizza with bacon and mushroom for Alice Example, delivery 19:30, \"Ring twice\" (httpbin echoed the form data back).",
+      "wallMs": 18116,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 1117,
+      "peakMiB": 1063,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 3,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 18111,
+        "turns": 7,
+        "inputTokens": 58447,
+        "cachedInputTokens": 51720,
+        "outputTokens": 661,
+        "costUsd": 0.0021923000000000003
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 886,
+          "bytes": 213,
+          "error": false,
+          "args": {
+            "url": "https://httpbin.org/forms/post"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 16,
+          "bytes": 932,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 8807,
+          "bytes": 634,
+          "error": false,
+          "args": {
+            "fields": [
+              {
+                "target": "f1e5",
+                "name": "Customer name",
+                "type": "textbox",
+                "value": "Alice Example"
+              },
+              {
+                "target": "f1e8",
+                "name": "Telephone",
+                "type": "textbox",
+                "value": "555-0100"
+              },
+              {
+                "target": "f1e11",
+                "name": "E-mail address",
+                "type": "textbox",
+                "value": "alice@example.com"
+              },
+              {
+                "target": "f1e22",
+                "name": "Large",
+                "type": "radio",
+                "value": "true"
+              },
+              {
+                "target": "f1e27",
+                "name": "Bacon",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e36",
+                "name": "Mushroom",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e39",
+                "name": "Preferred delivery time",
+                "type": "textbox",
+                "value": "19:30"
+              },
+              {
+                "target": "f1e42",
+                "name": "Delivery instructions",
+                "type": "textbox",
+                "value": "Ring twice"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 24,
+          "bytes": 944,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 819,
+          "bytes": 222,
+          "error": false,
+          "args": {
+            "target": "f1e44",
+            "element": "Submit order button"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 12,
+          "bytes": 1522,
+          "error": false,
+          "args": {}
+        }
+      ]
+    },
+    {
+      "task": "slow",
+      "subject": "turno-browser-last-click-off",
+      "round": 2,
+      "status": "ok",
+      "answer": "Order confirmed for a total of $1,234.56.",
+      "wallMs": 11081,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 378,
+      "peakMiB": 910,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 3,
+        "browser_wait_for": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 11078,
+        "turns": 7,
+        "inputTokens": 54884,
+        "cachedInputTokens": 50071,
+        "outputTokens": 416,
+        "costUsd": 0.00167051
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 1010,
+          "bytes": 230,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:59140/slow"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 47,
+          "bytes": 257,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_wait_for",
+          "ms": 34,
+          "bytes": 279,
+          "error": false,
+          "args": {
+            "text": "Total",
+            "time": 10
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 10,
+          "bytes": 249,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 343,
+          "bytes": 249,
+          "error": false,
+          "args": {
+            "target": "f1e4",
+            "element": "Confirm order button"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 46,
+          "bytes": 247,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "httpbin",
+      "subject": "turno-browser-last-click-off",
+      "round": 2,
+      "status": "ok",
+      "answer": "Order submitted: large pizza with bacon and mushroom for Alice Example, 19:30, \"Ring twice\" (httpbin confirmed the POST).",
+      "wallMs": 19466,
+      "calls": 5,
+      "errors": 0,
+      "resultTokens": 894,
+      "peakMiB": 1045,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-haiku-5-5",
+        "cliMs": 19460,
+        "turns": 6,
+        "inputTokens": 57196,
+        "cachedInputTokens": 51073,
+        "outputTokens": 607,
+        "costUsd": 0.00203803
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 821,
+          "bytes": 213,
+          "error": false,
+          "args": {
+            "url": "https://httpbin.org/forms/post"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 21,
+          "bytes": 810,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 10476,
+          "bytes": 808,
+          "error": false,
+          "args": {
+            "fields": [
+              {
+                "target": "f1e5",
+                "name": "Customer name",
+                "type": "textbox",
+                "value": "Alice Example"
+              },
+              {
+                "target": "f1e8",
+                "name": "Telephone",
+                "type": "textbox",
+                "value": "555-0100"
+              },
+              {
+                "target": "f1e11",
+                "name": "E-mail address",
+                "type": "textbox",
+                "value": "alice@example.com"
+              },
+              {
+                "target": "f1e22",
+                "name": "Large",
+                "type": "radio",
+                "value": "true"
+              },
+              {
+                "target": "f1e27",
+                "name": "Bacon",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e36",
+                "name": "Mushroom",
+                "type": "checkbox",
+                "value": "true"
+              },
+              {
+                "target": "f1e39",
+                "name": "Preferred delivery time",
+                "type": "textbox",
+                "value": "19:30"
+              },
+              {
+                "target": "f1e42",
+                "name": "Delivery instructions",
+                "type": "textbox",
+                "value": "Ring twice"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 801,
+          "bytes": 222,
+          "error": false,
+          "args": {
+            "target": "f1e44",
+            "element": "Submit order button"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 19,
+          "bytes": 1522,
+          "error": false,
+          "args": {}
+        }
+      ]
+    }
+  ],
+  "commit": "4aa8379 with uncommitted harness changes (recorded after the run)",
+  "cliVersion": "2.1.332 (Claude Code), recorded after the run"
+}

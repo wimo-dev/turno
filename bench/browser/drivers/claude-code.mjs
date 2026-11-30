@@ -68,18 +68,23 @@ export default {
     return loggedIn ? { ok: true } : { ok: false, reason: "claude is not logged in (claude auth login)" };
   },
 
-  async run({ goal, startUrl, agent, tools, model, report }) {
+  /**
+   * One task. bench:compare also passes the server's bridge `policy`, its `instructions`, the
+   * name the CLI knows it by (`server`) and the words that name its tools (`toolWords`), and
+   * measures what the tool definitions weigh with a fixed `prompt` instead of a task.
+   */
+  async run({ goal, startUrl, agent, tools, model, report, policy, instructions, server = SERVER, toolWords, prompt }) {
     const dir = mkdtempSync(join(tmpdir(), "turno-eval-claude-"));
     // The MCP config holds the bridge's token: gone even when the suite is stopped with Ctrl-C.
     const cleanup = () => rmSync(dir, { recursive: true, force: true });
     process.once("exit", cleanup);
-    const bridge = await startBridge({ agent, tools });
+    const bridge = await startBridge({ agent, tools, policy, instructions, serverName: server });
     try {
       const config = join(dir, "mcp.json");
-      writeFileSync(config, JSON.stringify({ mcpServers: { [SERVER]: bridge.mcpServer() } }), { mode: 0o600 });
+      writeFileSync(config, JSON.stringify({ mcpServers: { [server]: bridge.mcpServer() } }), { mode: 0o600 });
       const args = [
         "-p",
-        promptFor(goal, startUrl),
+        prompt ?? promptFor(goal, startUrl, toolWords),
         "--model",
         model ?? this.defaultModel,
         "--output-format",
@@ -91,7 +96,7 @@ export default {
         "--tools",
         "",
         "--allowedTools",
-        `mcp__${SERVER}`,
+        `mcp__${server}`,
         "--permission-mode",
         "dontAsk",
         "--setting-sources",

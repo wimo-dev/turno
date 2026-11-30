@@ -7,6 +7,14 @@
 //   wrong    an event landed on an element the call did not name (the wrong-element rate)
 //   none     the call succeeded and no input event reached the page
 //   refused  the call returned an error (Playwright refused it, for example a covered button)
+//   unnamed  the call named its element by selector or text that no snapshot showed: not checked
+//
+// A batch call (turno-browser's browser_batch, Public Browser's run_plan) is one step of kind
+// `batch`: `kinds` are its action steps' kinds and `n` their number, so it counts as that many
+// actions, and as one wrong action when any of its events strays.
+//
+// A step's `kind` names the action in turno-browser's words when the server under test calls
+// it something else (bench:compare: Chrome DevTools MCP's `click` is a `browser_click`).
 
 /** The input events each action tool causes on its target. */
 const LANDING = {
@@ -36,17 +44,26 @@ function eventsOf(steps, i, events) {
 export function auditActions(steps, events) {
   const out = [];
   for (const [i, s] of steps.entries()) {
-    if (!s.intents || !LANDING[s.tool]) continue;
+    const kind = s.kind ?? s.tool;
+    const landing = kind === "batch" ? [...new Set((s.kinds ?? []).flatMap((k) => LANDING[k] ?? []))] : LANDING[kind];
+    if (!s.intents || !landing?.length) continue;
+    const n = s.count ?? 1;
     if (s.error) {
-      out.push({ step: i, tool: s.tool, outcome: "refused" });
-      continue;
-    }
-    const landed = eventsOf(steps, i, events).filter((e) => LANDING[s.tool].includes(e.type));
-    if (!landed.length) {
-      out.push({ step: i, tool: s.tool, outcome: "none" });
+      out.push({ step: i, tool: s.tool, outcome: "refused", n });
       continue;
     }
     const wanted = new Set(s.intents.map((x) => norm(x.name)).filter(Boolean));
+    // A call that names its element by selector or text, not by a ref of a snapshot, gives no
+    // name to check the events against: it is not counted either way.
+    if (!wanted.size) {
+      out.push({ step: i, tool: s.tool, outcome: "unnamed", n });
+      continue;
+    }
+    const landed = eventsOf(steps, i, events).filter((e) => landing.includes(e.type));
+    if (!landed.length) {
+      out.push({ step: i, tool: s.tool, outcome: "none", n });
+      continue;
+    }
     const stray = landed.filter((e) => !(e.names ?? []).some((n) => wanted.has(norm(n))));
     out.push(
       stray.length
@@ -54,10 +71,11 @@ export function auditActions(steps, events) {
             step: i,
             tool: s.tool,
             outcome: "wrong",
+            n,
             wanted: s.intents.map((x) => x.name),
             landed: [...new Set(stray.map((e) => e.names?.[0] ?? e.tag))],
           }
-        : { step: i, tool: s.tool, outcome: "ok" },
+        : { step: i, tool: s.tool, outcome: "ok", n },
     );
   }
   return out;
@@ -73,7 +91,7 @@ export function auditActions(steps, events) {
 export function clickTimings(steps, events, requests = []) {
   const out = [];
   for (const [i, s] of steps.entries()) {
-    if (s.tool !== "browser_click" || s.error) continue;
+    if ((s.kind ?? s.tool) !== "browser_click" || s.error) continue;
     const own = eventsOf(steps, i, events);
     const down = own.find((e) => e.type === "pointerdown");
     const click = down && own.find((e) => e.type === "click" && e.t >= down.t);

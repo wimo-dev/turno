@@ -84,19 +84,64 @@ function refsOf(text) {
 /** Tools that act on an element, and the elements a call names (with the name the snapshot showed). */
 const ACTION_TOOLS = new Set(["browser_click", "browser_type", "browser_fill_form", "browser_select_option"]);
 
+/**
+ * How the Agent reads a server's tools: the refs its results show, and for each action tool the
+ * action it is in turno-browser's words (`kind`) and the element refs a call names. turno-browser
+ * and Playwright MCP share this one; bench:compare gives other servers their own
+ * (lib/subjects.mjs).
+ */
+export const PLAYWRIGHT_ADAPTER = {
+  refsOf,
+  /** `{ kind, refs: [{ ref, role?, name? }] }` for an action call, undefined for any other. */
+  action(tool, args) {
+    if (!ACTION_TOOLS.has(tool)) return undefined;
+    const targets = tool === "browser_fill_form" ? (args.fields ?? []) : [args];
+    return { kind: tool, refs: targets.map((f) => ({ ref: f.target, role: f.type, name: f.name ?? f.element })) };
+  },
+};
+
+/** A call's arguments for the report, long strings cut (a run's typed text is fixture data). */
+function shortArgs(args) {
+  const cut = JSON.stringify(args ?? {}, (_, v) =>
+    typeof v === "string" && v.length > 200 ? `${v.slice(0, 200)}...` : v,
+  );
+  return JSON.parse(cut);
+}
+
 /** Every tool call of one run: what the model would have sent and read. */
 export class Agent {
-  constructor(client) {
+  constructor(client, adapter = PLAYWRIGHT_ADAPTER) {
     this.client = client;
+    this.adapter = adapter;
     this.steps = [];
     this.refs = new Map();
   }
 
-  /** The elements an action call names, by the role and name its snapshot showed. */
+  /** The action a call is, and the elements it names, by the role and name its snapshot showed. */
   intents(tool, args) {
-    if (!ACTION_TOOLS.has(tool)) return undefined;
-    const targets = tool === "browser_fill_form" ? (args.fields ?? []) : [args];
-    return targets.map((f) => this.refs.get(f.target) ?? { role: f.type ?? "", name: f.name ?? f.element ?? "" });
+    const batch = this.adapter.batch;
+    if (batch && tool === batch.tool) {
+      // A batch is checked as one call: its events must land on the elements its action steps
+      // name. A step that names none (a selector, or a ref no snapshot showed) leaves the whole
+      // batch unchecked, since its events could not be told apart from the others'.
+      const parts = (Array.isArray(args?.[batch.list]) ? args[batch.list] : [])
+        .map((step) => this.intents(step?.[batch.name], step?.[batch.args] ?? {}))
+        .filter(Boolean);
+      if (!parts.length) return undefined;
+      const named = parts.every((p) => p.intents.some((x) => x.name));
+      return {
+        kind: "batch",
+        kinds: [...new Set(parts.map((p) => p.kind))],
+        count: parts.length,
+        intents: named ? parts.flatMap((p) => p.intents) : [],
+      };
+    }
+    const a = this.adapter.action(tool, args ?? {});
+    if (!a) return undefined;
+    return {
+      kind: a.kind,
+      intents: a.refs.map((r) => this.refs.get(r.ref) ?? { role: r.role ?? "", name: r.name ?? "" }),
+    };
   }
 
   /**
@@ -104,7 +149,7 @@ export class Agent {
    * result's content parts come back too, for a driver that hands them to a model.
    */
   async call(tool, args = {}) {
-    const intents = this.intents(tool, args);
+    const action = this.intents(tool, args);
     const start = Date.now();
     const t0 = performance.now();
     let res;
@@ -115,7 +160,7 @@ export class Agent {
     }
     const ms = Math.round(performance.now() - t0);
     const text = textOf(res);
-    for (const [ref, info] of refsOf(text)) this.refs.set(ref, info);
+    for (const [ref, info] of this.adapter.refsOf(text)) this.refs.set(ref, info);
     const step = {
       tool,
       ms,
@@ -124,7 +169,15 @@ export class Agent {
       bytes: resultBytes(res),
       snapshotBytes: snapshotBytes(text),
       error: Boolean(res.isError),
-      ...(intents ? { intents } : {}),
+      ...(res.isError ? { errorText: text.slice(0, 300) } : {}),
+      args: shortArgs(args),
+      ...(action
+        ? {
+            intents: action.intents,
+            ...(action.kind !== tool ? { kind: action.kind } : {}),
+            ...(action.kinds ? { kinds: action.kinds, count: action.count } : {}),
+          }
+        : {}),
     };
     this.steps.push(step);
     return { text, error: step.error, content: res.content ?? [] };
@@ -151,7 +204,7 @@ export class Agent {
   }
 }
 
-function ps() {
+export function ps() {
   return new Promise((resolveOut) => {
     execFile("ps", ["-A", "-ww", "-o", "pid=,ppid=,rss=,command="], { maxBuffer: 64 * 1024 * 1024 }, (err, out) =>
       resolveOut(err ? "" : out),
@@ -208,7 +261,7 @@ export function memorySampler(rootPid, home, intervalMs = 200) {
   };
 }
 
-async function killHomeProcesses(home) {
+export async function killHomeProcesses(home) {
   for (const p of runProcesses(await ps(), -1, home)) {
     for (const sig of ["SIGCONT", "SIGKILL"]) {
       try {
@@ -304,7 +357,7 @@ export async function startServer(config, { headed = false } = {}) {
     home,
     bin,
     pid: transport.pid,
-    agent: () => new Agent(client),
+    agent: (adapter) => new Agent(client, adapter),
     stderrTail: () => stderr,
     async stop() {
       if (stopped) return;

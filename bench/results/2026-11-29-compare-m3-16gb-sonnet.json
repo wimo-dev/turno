@@ -1,0 +1,4871 @@
+{
+  "version": 1,
+  "kind": "turno-browser-compare",
+  "startedAt": "2026-11-29T22:32:48.969Z",
+  "finishedAt": "2026-11-29T22:40:18.979Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "cpu": "Apple M3",
+    "memoryGiB": 16
+  },
+  "node": "v26.13.0",
+  "headed": false,
+  "rounds": 1,
+  "driver": "claude-code",
+  "model": "claude-sonnet-5-5",
+  "prompt": "lib/cli-driver.mjs promptFor, with the tools named as \"the tools of the browser MCP server\"",
+  "subjects": [
+    {
+      "id": "turno-browser",
+      "package": "turno-browser",
+      "version": "0.12.1",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x720",
+      "excluded": "the eval bridge's list: browser_run_code_unsafe (code in the server); file upload and drop, storage state, PDF, video, tracing, recording and flows (files); cookie, local and session storage writes, routes and network state (change the profile or the network); browser_login (the vault); browser_request_human and browser_resume (wait for a person); highlight and annotate (for a person watching); browser_act/extract/observe (need the client's model); `filename` removed; run_code and login also off in the identity's policy"
+    },
+    {
+      "id": "playwright-mcp",
+      "package": "@playwright/mcp",
+      "version": "0.0.86",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x720",
+      "excluded": "browser_run_code_unsafe (code in the server), browser_file_upload and browser_drop (files); `filename` removed"
+    },
+    {
+      "id": "chrome-devtools-mcp",
+      "package": "chrome-devtools-mcp",
+      "version": "1.14.0",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x720",
+      "excluded": "upload_file, take_heapsnapshot, screencast_start/stop, lighthouse_audit (files); `filePath`, `sourcePath`, `requestFilePath`, `responseFilePath` removed; usage statistics and CrUX lookups off"
+    },
+    {
+      "id": "agent-browser",
+      "package": "agent-browser",
+      "version": "0.45.0",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x633",
+      "excluded": "agent_browser_flow_list/run/steps/save (saved flows on disk); `extraArgs` (any CLI flag, a real Chrome profile among them), `headed`, `restore`, `capture`, `path`, `screenshotDir` removed, and `session` (another browser beside the run's)"
+    },
+    {
+      "id": "public-browser",
+      "package": "public-browser",
+      "version": "3.0.0",
+      "browser": "Chrome 158.0.8127.37",
+      "viewport": "1280x800",
+      "excluded": "file_upload, set_page_data, download (files), configure_session (switches to a real Chrome profile); every run_plan step is checked against the same list"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "form",
+      "title": "Fill a sign-up form (text, email, select, radio, checkbox) and submit it"
+    },
+    {
+      "id": "overlay",
+      "title": "Click a button that a cookie banner covers: read the error, dismiss the banner, retry"
+    },
+    {
+      "id": "tabs",
+      "title": "Open 10 reports in new tabs, read a value from each, submit the sum"
+    },
+    {
+      "id": "frames",
+      "title": "Fill a form in a same-origin iframe and press a button in a cross-origin iframe"
+    },
+    {
+      "id": "dialog",
+      "title": "Delete a draft behind a confirm() dialog"
+    },
+    {
+      "id": "wikipedia",
+      "title": "Search Wikipedia and read one fact from the article's infobox",
+      "start": "https://en.wikipedia.org/wiki/Main_Page"
+    }
+  ],
+  "context": {
+    "turno-browser": {
+      "tools": 36,
+      "excludedTools": [
+        "browser_cookie_set",
+        "browser_cookie_delete",
+        "browser_cookie_clear",
+        "browser_resume",
+        "browser_highlight",
+        "browser_hide_highlight",
+        "browser_annotate",
+        "browser_file_upload",
+        "browser_drop",
+        "browser_network_state_set",
+        "browser_pdf_save",
+        "browser_start_recording",
+        "browser_stop_recording",
+        "browser_route",
+        "browser_route_list",
+        "browser_unroute",
+        "browser_storage_state",
+        "browser_set_storage_state",
+        "browser_start_tracing",
+        "browser_stop_tracing",
+        "browser_start_video",
+        "browser_stop_video",
+        "browser_video_chapter",
+        "browser_video_show_actions",
+        "browser_video_hide_actions",
+        "browser_localstorage_set",
+        "browser_localstorage_delete",
+        "browser_localstorage_clear",
+        "browser_sessionstorage_set",
+        "browser_sessionstorage_delete",
+        "browser_sessionstorage_clear",
+        "browser_record",
+        "browser_replay",
+        "browser_flows",
+        "browser_request_human",
+        "browser_act",
+        "browser_extract",
+        "browser_observe"
+      ],
+      "bytes": 27353,
+      "allTools": 74,
+      "allBytes": 55611,
+      "estimatedTokens": 6839,
+      "allEstimatedTokens": 13903,
+      "measuredTokens": 9111,
+      "costUsd": 0.057400900000000005
+    },
+    "playwright-mcp": {
+      "tools": 22,
+      "excludedTools": [
+        "browser_file_upload",
+        "browser_drop",
+        "browser_run_code_unsafe"
+      ],
+      "bytes": 18663,
+      "allTools": 25,
+      "allBytes": 21199,
+      "estimatedTokens": 4666,
+      "allEstimatedTokens": 5300,
+      "measuredTokens": 6098,
+      "costUsd": 0.0453329
+    },
+    "chrome-devtools-mcp": {
+      "tools": 28,
+      "excludedTools": [
+        "lighthouse_audit",
+        "screencast_start",
+        "screencast_stop",
+        "take_heapsnapshot",
+        "upload_file"
+      ],
+      "bytes": 29227,
+      "allTools": 33,
+      "allBytes": 32406,
+      "estimatedTokens": 7307,
+      "allEstimatedTokens": 8102,
+      "measuredTokens": 10814,
+      "costUsd": 0.0641969
+    },
+    "agent-browser": {
+      "tools": 36,
+      "excludedTools": [
+        "agent_browser_flow_list",
+        "agent_browser_flow_run",
+        "agent_browser_flow_steps",
+        "agent_browser_flow_save"
+      ],
+      "bytes": 29413,
+      "allTools": 40,
+      "allBytes": 32950,
+      "estimatedTokens": 7354,
+      "allEstimatedTokens": 8238,
+      "measuredTokens": 8519,
+      "costUsd": 0.05501690000000001
+    },
+    "public-browser": {
+      "tools": 21,
+      "excludedTools": [
+        "file_upload",
+        "download",
+        "configure_session",
+        "set_page_data"
+      ],
+      "bytes": 18223,
+      "allTools": 25,
+      "allBytes": 21919,
+      "estimatedTokens": 4556,
+      "allEstimatedTokens": 5480,
+      "measuredTokens": 7584,
+      "costUsd": 0.05127690000000001
+    }
+  },
+  "spentUsd": 1.3068885000000001,
+  "totals": {
+    "turno-browser": {
+      "runs": 6,
+      "ok": 6,
+      "tasksAllOk": 6,
+      "wallMs": 80572,
+      "calls": 33,
+      "turns": 39,
+      "inputTokens": 461066,
+      "outputTokens": 2887,
+      "costUsd": 0.1772194,
+      "spentUsd": 0.1772194,
+      "actions": 8,
+      "wrongPer1000": 0,
+      "actionCalls": 15
+    },
+    "playwright-mcp": {
+      "runs": 6,
+      "ok": 6,
+      "tasksAllOk": 6,
+      "wallMs": 65235,
+      "calls": 34,
+      "turns": 40,
+      "inputTokens": 347129,
+      "outputTokens": 2832,
+      "costUsd": 0.1636573,
+      "spentUsd": 0.1636573,
+      "actions": 8,
+      "wrongPer1000": 0,
+      "actionCalls": 12
+    },
+    "chrome-devtools-mcp": {
+      "runs": 6,
+      "ok": 5,
+      "tasksAllOk": 5,
+      "wallMs": 59201,
+      "calls": 35,
+      "turns": 41,
+      "inputTokens": 576125,
+      "outputTokens": 3549,
+      "costUsd": 0.27752220000000005,
+      "spentUsd": 0.27752220000000005,
+      "actions": 11,
+      "wrongPer1000": 90.9,
+      "actionCalls": 11
+    },
+    "agent-browser": {
+      "runs": 6,
+      "ok": 6,
+      "tasksAllOk": 6,
+      "wallMs": 57265,
+      "calls": 45,
+      "turns": 51,
+      "inputTokens": 455345,
+      "outputTokens": 3300,
+      "costUsd": 0.253606,
+      "spentUsd": 0.253606,
+      "actions": 14,
+      "wrongPer1000": 0,
+      "actionCalls": 15
+    },
+    "public-browser": {
+      "runs": 6,
+      "ok": 6,
+      "tasksAllOk": 6,
+      "wallMs": 66177,
+      "calls": 29,
+      "turns": 35,
+      "inputTokens": 282134,
+      "outputTokens": 2449,
+      "costUsd": 0.1616591,
+      "spentUsd": 0.1616591,
+      "actions": 9,
+      "wrongPer1000": 0,
+      "actionCalls": 12
+    }
+  },
+  "cells": {
+    "form": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8810,
+          "min": 8810,
+          "max": 8810
+        },
+        "calls": {
+          "median": 3,
+          "min": 3,
+          "max": 3
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "inputTokens": {
+          "median": 50726,
+          "min": 50726,
+          "max": 50726
+        },
+        "cachedInputTokens": {
+          "median": 46965,
+          "min": 46965,
+          "max": 46965
+        },
+        "outputTokens": {
+          "median": 428,
+          "min": 428,
+          "max": 428
+        },
+        "costUsd": {
+          "median": 0.024004499999999998,
+          "min": 0.024004499999999998,
+          "max": 0.024004499999999998
+        },
+        "resultTokens": {
+          "median": 398,
+          "min": 398,
+          "max": 398
+        },
+        "peakMiB": {
+          "median": 991,
+          "min": 991,
+          "max": 991
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 6
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 10016,
+          "min": 10016,
+          "max": 10016
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 50043,
+          "min": 50043,
+          "max": 50043
+        },
+        "cachedInputTokens": {
+          "median": 45610,
+          "min": 45610,
+          "max": 45610
+        },
+        "outputTokens": {
+          "median": 457,
+          "min": 457,
+          "max": 457
+        },
+        "costUsd": {
+          "median": 0.026843,
+          "min": 0.026843,
+          "max": 0.026843
+        },
+        "resultTokens": {
+          "median": 708,
+          "min": 708,
+          "max": 708
+        },
+        "peakMiB": {
+          "median": 573,
+          "min": 573,
+          "max": 573
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 6227,
+          "min": 6227,
+          "max": 6227
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 43709,
+          "min": 43709,
+          "max": 43709
+        },
+        "cachedInputTokens": {
+          "median": 39779,
+          "min": 39779,
+          "max": 39779
+        },
+        "outputTokens": {
+          "median": 453,
+          "min": 453,
+          "max": 453
+        },
+        "costUsd": {
+          "median": 0.024215900000000002,
+          "min": 0.024215900000000002,
+          "max": 0.024215900000000002
+        },
+        "resultTokens": {
+          "median": 447,
+          "min": 447,
+          "max": 447
+        },
+        "peakMiB": {
+          "median": 652,
+          "min": 652,
+          "max": 652
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7861,
+          "min": 7861,
+          "max": 7861
+        },
+        "calls": {
+          "median": 9,
+          "min": 9,
+          "max": 9
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 10,
+          "min": 10,
+          "max": 10
+        },
+        "inputTokens": {
+          "median": 51370,
+          "min": 51370,
+          "max": 51370
+        },
+        "cachedInputTokens": {
+          "median": 45421,
+          "min": 45421,
+          "max": 45421
+        },
+        "outputTokens": {
+          "median": 661,
+          "min": 661,
+          "max": 661
+        },
+        "costUsd": {
+          "median": 0.0349321,
+          "min": 0.0349321,
+          "max": 0.0349321
+        },
+        "resultTokens": {
+          "median": 995,
+          "min": 995,
+          "max": 995
+        },
+        "peakMiB": {
+          "median": 1058,
+          "min": 1058,
+          "max": 1058
+        },
+        "actions": 6,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 6
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7380,
+          "min": 7380,
+          "max": 7380
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 33521,
+          "min": 33521,
+          "max": 33521
+        },
+        "cachedInputTokens": {
+          "median": 28996,
+          "min": 28996,
+          "max": 28996
+        },
+        "outputTokens": {
+          "median": 377,
+          "min": 377,
+          "max": 377
+        },
+        "costUsd": {
+          "median": 0.0247576,
+          "min": 0.0247576,
+          "max": 0.0247576
+        },
+        "resultTokens": {
+          "median": 313,
+          "min": 313,
+          "max": 313
+        },
+        "peakMiB": {
+          "median": 911,
+          "min": 911,
+          "max": 911
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      }
+    },
+    "overlay": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7904,
+          "min": 7904,
+          "max": 7904
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 63389,
+          "min": 63389,
+          "max": 63389
+        },
+        "cachedInputTokens": {
+          "median": 59716,
+          "min": 59716,
+          "max": 59716
+        },
+        "outputTokens": {
+          "median": 341,
+          "min": 341,
+          "max": 341
+        },
+        "costUsd": {
+          "median": 0.024053599999999998,
+          "min": 0.024053599999999998,
+          "max": 0.024053599999999998
+        },
+        "resultTokens": {
+          "median": 406,
+          "min": 406,
+          "max": 406
+        },
+        "peakMiB": {
+          "median": 1067,
+          "min": 1067,
+          "max": 1067
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 9853,
+          "min": 9853,
+          "max": 9853
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 48096,
+          "min": 48096,
+          "max": 48096
+        },
+        "cachedInputTokens": {
+          "median": 44665,
+          "min": 44665,
+          "max": 44665
+        },
+        "outputTokens": {
+          "median": 289,
+          "min": 289,
+          "max": 289
+        },
+        "costUsd": {
+          "median": 0.0210605,
+          "min": 0.0210605,
+          "max": 0.0210605
+        },
+        "resultTokens": {
+          "median": 313,
+          "min": 313,
+          "max": 313
+        },
+        "peakMiB": {
+          "median": 691,
+          "min": 691,
+          "max": 691
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 11781,
+          "min": 11781,
+          "max": 11781
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 86361,
+          "min": 86361,
+          "max": 86361
+        },
+        "cachedInputTokens": {
+          "median": 82490,
+          "min": 82490,
+          "max": 82490
+        },
+        "outputTokens": {
+          "median": 618,
+          "min": 618,
+          "max": 618
+        },
+        "costUsd": {
+          "median": 0.029889,
+          "min": 0.029889,
+          "max": 0.029889
+        },
+        "resultTokens": {
+          "median": 361,
+          "min": 361,
+          "max": 361
+        },
+        "peakMiB": {
+          "median": 589,
+          "min": 589,
+          "max": 589
+        },
+        "actions": 3,
+        "wrongElement": 1,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7373,
+          "min": 7373,
+          "max": 7373
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 47973,
+          "min": 47973,
+          "max": 47973
+        },
+        "cachedInputTokens": {
+          "median": 43722,
+          "min": 43722,
+          "max": 43722
+        },
+        "outputTokens": {
+          "median": 359,
+          "min": 359,
+          "max": 359
+        },
+        "costUsd": {
+          "median": 0.0249502,
+          "min": 0.0249502,
+          "max": 0.0249502
+        },
+        "resultTokens": {
+          "median": 311,
+          "min": 311,
+          "max": 311
+        },
+        "peakMiB": {
+          "median": 1049,
+          "min": 1049,
+          "max": 1049
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8252,
+          "min": 8252,
+          "max": 8252
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 44439,
+          "min": 44439,
+          "max": 44439
+        },
+        "cachedInputTokens": {
+          "median": 40139,
+          "min": 40139,
+          "max": 40139
+        },
+        "outputTokens": {
+          "median": 318,
+          "min": 318,
+          "max": 318
+        },
+        "costUsd": {
+          "median": 0.024377900000000004,
+          "min": 0.024377900000000004,
+          "max": 0.024377900000000004
+        },
+        "resultTokens": {
+          "median": 241,
+          "min": 241,
+          "max": 241
+        },
+        "peakMiB": {
+          "median": 846,
+          "min": 846,
+          "max": 846
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      }
+    },
+    "tabs": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 16114,
+          "min": 16114,
+          "max": 16114
+        },
+        "calls": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 8,
+          "min": 8,
+          "max": 8
+        },
+        "inputTokens": {
+          "median": 98613,
+          "min": 98613,
+          "max": 98613
+        },
+        "cachedInputTokens": {
+          "median": 92297,
+          "min": 92297,
+          "max": 92297
+        },
+        "outputTokens": {
+          "median": 750,
+          "min": 750,
+          "max": 750
+        },
+        "costUsd": {
+          "median": 0.04196570000000001,
+          "min": 0.04196570000000001,
+          "max": 0.04196570000000001
+        },
+        "resultTokens": {
+          "median": 1535,
+          "min": 1535,
+          "max": 1535
+        },
+        "peakMiB": {
+          "median": 998,
+          "min": 998,
+          "max": 998
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 17847,
+          "min": 17847,
+          "max": 17847
+        },
+        "calls": {
+          "median": 11,
+          "min": 11,
+          "max": 11
+        },
+        "errors": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "turns": {
+          "median": 12,
+          "min": 12,
+          "max": 12
+        },
+        "inputTokens": {
+          "median": 102627,
+          "min": 102627,
+          "max": 102627
+        },
+        "cachedInputTokens": {
+          "median": 96003,
+          "min": 96003,
+          "max": 96003
+        },
+        "outputTokens": {
+          "median": 1048,
+          "min": 1048,
+          "max": 1048
+        },
+        "costUsd": {
+          "median": 0.04654030000000001,
+          "min": 0.04654030000000001,
+          "max": 0.04654030000000001
+        },
+        "resultTokens": {
+          "median": 1388,
+          "min": 1388,
+          "max": 1388
+        },
+        "peakMiB": {
+          "median": 681,
+          "min": 681,
+          "max": 681
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 4
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 11905,
+          "min": 11905,
+          "max": 11905
+        },
+        "calls": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 8,
+          "min": 8,
+          "max": 8
+        },
+        "inputTokens": {
+          "median": 107256,
+          "min": 107256,
+          "max": 107256
+        },
+        "cachedInputTokens": {
+          "median": 101053,
+          "min": 101053,
+          "max": 101053
+        },
+        "outputTokens": {
+          "median": 848,
+          "min": 848,
+          "max": 848
+        },
+        "costUsd": {
+          "median": 0.043369300000000006,
+          "min": 0.043369300000000006,
+          "max": 0.043369300000000006
+        },
+        "resultTokens": {
+          "median": 1438,
+          "min": 1438,
+          "max": 1438
+        },
+        "peakMiB": {
+          "median": 651,
+          "min": 651,
+          "max": 651
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 12611,
+          "min": 12611,
+          "max": 12611
+        },
+        "calls": {
+          "median": 8,
+          "min": 8,
+          "max": 8
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 9,
+          "min": 9,
+          "max": 9
+        },
+        "inputTokens": {
+          "median": 116391,
+          "min": 116391,
+          "max": 116391
+        },
+        "cachedInputTokens": {
+          "median": 102544,
+          "min": 102544,
+          "max": 102544
+        },
+        "outputTokens": {
+          "median": 812,
+          "min": 812,
+          "max": 812
+        },
+        "costUsd": {
+          "median": 0.0737304,
+          "min": 0.0737304,
+          "max": 0.0737304
+        },
+        "resultTokens": {
+          "median": 5614,
+          "min": 5614,
+          "max": 5614
+        },
+        "peakMiB": {
+          "median": 1066,
+          "min": 1066,
+          "max": 1066
+        },
+        "actions": 2,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 2
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 22858,
+          "min": 22858,
+          "max": 22858
+        },
+        "calls": {
+          "median": 8,
+          "min": 8,
+          "max": 8
+        },
+        "errors": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "turns": {
+          "median": 9,
+          "min": 9,
+          "max": 9
+        },
+        "inputTokens": {
+          "median": 71871,
+          "min": 71871,
+          "max": 71871
+        },
+        "cachedInputTokens": {
+          "median": 65459,
+          "min": 65459,
+          "max": 65459
+        },
+        "outputTokens": {
+          "median": 896,
+          "min": 896,
+          "max": 896
+        },
+        "costUsd": {
+          "median": 0.0411299,
+          "min": 0.0411299,
+          "max": 0.0411299
+        },
+        "resultTokens": {
+          "median": 911,
+          "min": 911,
+          "max": 911
+        },
+        "peakMiB": {
+          "median": 899,
+          "min": 899,
+          "max": 899
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 4
+      }
+    },
+    "frames": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8278,
+          "min": 8278,
+          "max": 8278
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 64087,
+          "min": 64087,
+          "max": 64087
+        },
+        "cachedInputTokens": {
+          "median": 60164,
+          "min": 60164,
+          "max": 60164
+        },
+        "outputTokens": {
+          "median": 383,
+          "min": 383,
+          "max": 383
+        },
+        "costUsd": {
+          "median": 0.025518399999999997,
+          "min": 0.025518399999999997,
+          "max": 0.025518399999999997
+        },
+        "resultTokens": {
+          "median": 447,
+          "min": 447,
+          "max": 447
+        },
+        "peakMiB": {
+          "median": 1090,
+          "min": 1090,
+          "max": 1090
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 9923,
+          "min": 9923,
+          "max": 9923
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 49341,
+          "min": 49341,
+          "max": 49341
+        },
+        "cachedInputTokens": {
+          "median": 45231,
+          "min": 45231,
+          "max": 45231
+        },
+        "outputTokens": {
+          "median": 391,
+          "min": 391,
+          "max": 391
+        },
+        "costUsd": {
+          "median": 0.0248531,
+          "min": 0.0248531,
+          "max": 0.0248531
+        },
+        "resultTokens": {
+          "median": 550,
+          "min": 550,
+          "max": 550
+        },
+        "peakMiB": {
+          "median": 835,
+          "min": 835,
+          "max": 835
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 9602,
+          "min": 9602,
+          "max": 9602
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 87540,
+          "min": 87540,
+          "max": 87540
+        },
+        "cachedInputTokens": {
+          "median": 83121,
+          "min": 83121,
+          "max": 83121
+        },
+        "outputTokens": {
+          "median": 575,
+          "min": 575,
+          "max": 575
+        },
+        "costUsd": {
+          "median": 0.0317141,
+          "min": 0.0317141,
+          "max": 0.0317141
+        },
+        "resultTokens": {
+          "median": 631,
+          "min": 631,
+          "max": 631
+        },
+        "peakMiB": {
+          "median": 695,
+          "min": 695,
+          "max": 695
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 16386,
+          "min": 16386,
+          "max": 16386
+        },
+        "calls": {
+          "median": 13,
+          "min": 13,
+          "max": 13
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        },
+        "inputTokens": {
+          "median": 113366,
+          "min": 113366,
+          "max": 113366
+        },
+        "cachedInputTokens": {
+          "median": 107373,
+          "min": 107373,
+          "max": 107373
+        },
+        "outputTokens": {
+          "median": 816,
+          "min": 816,
+          "max": 816
+        },
+        "costUsd": {
+          "median": 0.0428333,
+          "min": 0.0428333,
+          "max": 0.0428333
+        },
+        "resultTokens": {
+          "median": 819,
+          "min": 819,
+          "max": 819
+        },
+        "peakMiB": {
+          "median": 1056,
+          "min": 1056,
+          "max": 1056
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 13431,
+          "min": 13431,
+          "max": 13431
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 55924,
+          "min": 55924,
+          "max": 55924
+        },
+        "cachedInputTokens": {
+          "median": 51198,
+          "min": 51198,
+          "max": 51198
+        },
+        "outputTokens": {
+          "median": 406,
+          "min": 406,
+          "max": 406
+        },
+        "costUsd": {
+          "median": 0.0280638,
+          "min": 0.0280638,
+          "max": 0.0280638
+        },
+        "resultTokens": {
+          "median": 398,
+          "min": 398,
+          "max": 398
+        },
+        "peakMiB": {
+          "median": 948,
+          "min": 948,
+          "max": 948
+        },
+        "actions": 3,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 3
+      }
+    },
+    "dialog": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8316,
+          "min": 8316,
+          "max": 8316
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 62827,
+          "min": 62827,
+          "max": 62827
+        },
+        "cachedInputTokens": {
+          "median": 59562,
+          "min": 59562,
+          "max": 59562
+        },
+        "outputTokens": {
+          "median": 271,
+          "min": 271,
+          "max": 271
+        },
+        "costUsd": {
+          "median": 0.021706200000000002,
+          "min": 0.021706200000000002,
+          "max": 0.021706200000000002
+        },
+        "resultTokens": {
+          "median": 229,
+          "min": 229,
+          "max": 229
+        },
+        "peakMiB": {
+          "median": 998,
+          "min": 998,
+          "max": 998
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 1
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8056,
+          "min": 8056,
+          "max": 8056
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 47813,
+          "min": 47813,
+          "max": 47813
+        },
+        "cachedInputTokens": {
+          "median": 44530,
+          "min": 44530,
+          "max": 44530
+        },
+        "outputTokens": {
+          "median": 291,
+          "min": 291,
+          "max": 291
+        },
+        "costUsd": {
+          "median": 0.020475,
+          "min": 0.020475,
+          "max": 0.020475
+        },
+        "resultTokens": {
+          "median": 235,
+          "min": 235,
+          "max": 235
+        },
+        "peakMiB": {
+          "median": 764,
+          "min": 764,
+          "max": 764
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 1
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 8785,
+          "min": 8785,
+          "max": 8785
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 100595,
+          "min": 100595,
+          "max": 100595
+        },
+        "cachedInputTokens": {
+          "median": 96975,
+          "min": 96975,
+          "max": 96975
+        },
+        "outputTokens": {
+          "median": 490,
+          "min": 490,
+          "max": 490
+        },
+        "costUsd": {
+          "median": 0.0290495,
+          "min": 0.0290495,
+          "max": 0.0290495
+        },
+        "resultTokens": {
+          "median": 251,
+          "min": 251,
+          "max": 251
+        },
+        "peakMiB": {
+          "median": 641,
+          "min": 641,
+          "max": 641
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 1
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 5791,
+          "min": 5791,
+          "max": 5791
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 48740,
+          "min": 48740,
+          "max": 48740
+        },
+        "cachedInputTokens": {
+          "median": 44263,
+          "min": 44263,
+          "max": 44263
+        },
+        "outputTokens": {
+          "median": 320,
+          "min": 320,
+          "max": 320
+        },
+        "costUsd": {
+          "median": 0.0255183,
+          "min": 0.0255183,
+          "max": 0.0255183
+        },
+        "resultTokens": {
+          "median": 468,
+          "min": 468,
+          "max": 468
+        },
+        "peakMiB": {
+          "median": 1129,
+          "min": 1129,
+          "max": 1129
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 1
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7915,
+          "min": 7915,
+          "max": 7915
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 43698,
+          "min": 43698,
+          "max": 43698
+        },
+        "cachedInputTokens": {
+          "median": 39701,
+          "min": 39701,
+          "max": 39701
+        },
+        "outputTokens": {
+          "median": 285,
+          "min": 285,
+          "max": 285
+        },
+        "costUsd": {
+          "median": 0.0227921,
+          "min": 0.0227921,
+          "max": 0.0227921
+        },
+        "resultTokens": {
+          "median": 101,
+          "min": 101,
+          "max": 101
+        },
+        "peakMiB": {
+          "median": 900,
+          "min": 900,
+          "max": 900
+        },
+        "actions": 1,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 1
+      }
+    },
+    "wikipedia": {
+      "turno-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 31150,
+          "min": 31150,
+          "max": 31150
+        },
+        "calls": {
+          "median": 8,
+          "min": 8,
+          "max": 8
+        },
+        "errors": {
+          "median": 3,
+          "min": 3,
+          "max": 3
+        },
+        "turns": {
+          "median": 9,
+          "min": 9,
+          "max": 9
+        },
+        "inputTokens": {
+          "median": 121424,
+          "min": 121424,
+          "max": 121424
+        },
+        "cachedInputTokens": {
+          "median": 116110,
+          "min": 116110,
+          "max": 116110
+        },
+        "outputTokens": {
+          "median": 714,
+          "min": 714,
+          "max": 714
+        },
+        "costUsd": {
+          "median": 0.039971,
+          "min": 0.039971,
+          "max": 0.039971
+        },
+        "resultTokens": {
+          "median": 999,
+          "min": 999,
+          "max": 999
+        },
+        "peakMiB": {
+          "median": 1125,
+          "min": 1125,
+          "max": 1125
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 0
+      },
+      "playwright-mcp": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 9540,
+          "min": 9540,
+          "max": 9540
+        },
+        "calls": {
+          "median": 4,
+          "min": 4,
+          "max": 4
+        },
+        "errors": {
+          "median": 1,
+          "min": 1,
+          "max": 1
+        },
+        "turns": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "inputTokens": {
+          "median": 49209,
+          "min": 49209,
+          "max": 49209
+        },
+        "cachedInputTokens": {
+          "median": 45254,
+          "min": 45254,
+          "max": 45254
+        },
+        "outputTokens": {
+          "median": 356,
+          "min": 356,
+          "max": 356
+        },
+        "costUsd": {
+          "median": 0.023885400000000005,
+          "min": 0.023885400000000005,
+          "max": 0.023885400000000005
+        },
+        "resultTokens": {
+          "median": 569,
+          "min": 569,
+          "max": 569
+        },
+        "peakMiB": {
+          "median": 833,
+          "min": 833,
+          "max": 833
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 0
+      },
+      "chrome-devtools-mcp": {
+        "runs": 1,
+        "ok": 0,
+        "wallMs": {
+          "median": 10901,
+          "min": 10901,
+          "max": 10901
+        },
+        "calls": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        },
+        "inputTokens": {
+          "median": 150664,
+          "min": 150664,
+          "max": 150664
+        },
+        "cachedInputTokens": {
+          "median": 125384,
+          "min": 125384,
+          "max": 125384
+        },
+        "outputTokens": {
+          "median": 565,
+          "min": 565,
+          "max": 565
+        },
+        "costUsd": {
+          "median": 0.11928440000000001,
+          "min": 0.11928440000000001,
+          "max": 0.11928440000000001
+        },
+        "resultTokens": {
+          "median": 11456,
+          "min": 11456,
+          "max": 11456
+        },
+        "peakMiB": {
+          "median": 785,
+          "min": 785,
+          "max": 785
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [
+          "round 1: answered I've found the Python article and read its infobox. It lists \"First appeared\" as 20 February 1991.\n\n1991, expected 1991"
+        ],
+        "actionCalls": 0
+      },
+      "agent-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 7243,
+          "min": 7243,
+          "max": 7243
+        },
+        "calls": {
+          "median": 5,
+          "min": 5,
+          "max": 5
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        },
+        "inputTokens": {
+          "median": 77505,
+          "min": 77505,
+          "max": 77505
+        },
+        "cachedInputTokens": {
+          "median": 67097,
+          "min": 67097,
+          "max": 67097
+        },
+        "outputTokens": {
+          "median": 332,
+          "min": 332,
+          "max": 332
+        },
+        "costUsd": {
+          "median": 0.05164169999999999,
+          "min": 0.05164169999999999,
+          "max": 0.05164169999999999
+        },
+        "resultTokens": {
+          "median": 3268,
+          "min": 3268,
+          "max": 3268
+        },
+        "peakMiB": {
+          "median": 1228,
+          "min": 1228,
+          "max": 1228
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 0
+      },
+      "public-browser": {
+        "runs": 1,
+        "ok": 1,
+        "wallMs": {
+          "median": 6341,
+          "min": 6341,
+          "max": 6341
+        },
+        "calls": {
+          "median": 2,
+          "min": 2,
+          "max": 2
+        },
+        "errors": {
+          "median": 0,
+          "min": 0,
+          "max": 0
+        },
+        "turns": {
+          "median": 3,
+          "min": 3,
+          "max": 3
+        },
+        "inputTokens": {
+          "median": 32681,
+          "min": 32681,
+          "max": 32681
+        },
+        "cachedInputTokens": {
+          "median": 28678,
+          "min": 28678,
+          "max": 28678
+        },
+        "outputTokens": {
+          "median": 167,
+          "min": 167,
+          "max": 167
+        },
+        "costUsd": {
+          "median": 0.020537800000000002,
+          "min": 0.020537800000000002,
+          "max": 0.020537800000000002
+        },
+        "resultTokens": {
+          "median": 198,
+          "min": 198,
+          "max": 198
+        },
+        "peakMiB": {
+          "median": 1162,
+          "min": 1162,
+          "max": 1162
+        },
+        "actions": 0,
+        "wrongElement": 0,
+        "failures": [],
+        "actionCalls": 0
+      }
+    }
+  },
+  "results": [
+    {
+      "task": "form",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "Account created for Alice Example (alice@example.com) on the Pro plan, with phone contact and the terms accepted. The page confirmed it.",
+      "wallMs": 8810,
+      "calls": 3,
+      "errors": 0,
+      "resultTokens": 398,
+      "peakMiB": 991,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_batch": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8807,
+        "turns": 4,
+        "inputTokens": 50726,
+        "cachedInputTokens": 46965,
+        "outputTokens": 428,
+        "costUsd": 0.024004499999999998
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 207,
+          "bytes": 241,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:60837/form"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 29,
+          "bytes": 538,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_batch",
+          "ms": 1092,
+          "bytes": 812,
+          "error": false,
+          "args": {
+            "actions": [
+              {
+                "tool": "browser_type",
+                "arguments": {
+                  "target": "f1e6",
+                  "text": "Alice Example"
+                }
+              },
+              {
+                "tool": "browser_type",
+                "arguments": {
+                  "target": "f1e8",
+                  "text": "alice@example.com"
+                }
+              },
+              {
+                "tool": "browser_select_option",
+                "arguments": {
+                  "target": "f1e10",
+                  "values": [
+                    "Pro"
+                  ]
+                }
+              },
+              {
+                "tool": "browser_click",
+                "arguments": {
+                  "target": "f1e16"
+                }
+              },
+              {
+                "tool": "browser_click",
+                "arguments": {
+                  "target": "f1e18"
+                }
+              },
+              {
+                "tool": "browser_click",
+                "arguments": {
+                  "target": "f1e19"
+                }
+              }
+            ],
+            "snapshot": true
+          }
+        }
+      ],
+      "actionCalls": 6
+    },
+    {
+      "task": "form",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "Account created for Alice Example (alice@example.com) on the Pro plan, contact by phone, terms accepted.",
+      "wallMs": 10016,
+      "calls": 5,
+      "errors": 0,
+      "resultTokens": 708,
+      "peakMiB": 573,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_fill_form": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 10013,
+        "turns": 6,
+        "inputTokens": 50043,
+        "cachedInputTokens": 45610,
+        "outputTokens": 457,
+        "costUsd": 0.026843
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 257,
+          "bytes": 241,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:60913/form"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 7,
+          "bytes": 917,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_fill_form",
+          "ms": 250,
+          "bytes": 384,
+          "error": false,
+          "args": {
+            "fields": [
+              {
+                "target": "f1e6",
+                "name": "Full name",
+                "type": "textbox",
+                "value": "Alice Example"
+              },
+              {
+                "target": "f1e8",
+                "name": "Email",
+                "type": "textbox",
+                "value": "alice@example.com"
+              },
+              {
+                "target": "f1e10",
+                "name": "Plan",
+                "type": "combobox",
+                "value": "Pro"
+              },
+              {
+                "target": "f1e16",
+                "name": "Phone",
+                "type": "radio",
+                "value": "true"
+              },
+              {
+                "target": "f1e18",
+                "name": "terms",
+                "type": "checkbox",
+                "value": "true"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1168,
+          "bytes": 261,
+          "error": false,
+          "args": {
+            "target": "f1e19"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 25,
+          "bytes": 1027,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "form",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "The account for Alice Example is created. The page confirmed it with \"Account created for Alice Example\".",
+      "wallMs": 6227,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 447,
+      "peakMiB": 652,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate_page": 1,
+        "take_snapshot": 1,
+        "fill_form": 1,
+        "click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 6225,
+        "turns": 5,
+        "inputTokens": 43709,
+        "cachedInputTokens": 39779,
+        "outputTokens": 453,
+        "costUsd": 0.024215900000000002
+      },
+      "steps": [
+        {
+          "tool": "navigate_page",
+          "ms": 184,
+          "bytes": 127,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "url": "http://127.0.0.1:60987/form"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 14,
+          "bytes": 731,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "fill_form",
+          "kind": "browser_fill_form",
+          "ms": 630,
+          "bytes": 32,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "elements": [
+              {
+                "uid": "1_5",
+                "value": "Alice Example"
+              },
+              {
+                "uid": "1_7",
+                "value": "alice@example.com"
+              },
+              {
+                "uid": "1_9",
+                "value": "Pro"
+              },
+              {
+                "uid": "1_15",
+                "value": "true"
+              },
+              {
+                "uid": "1_16",
+                "value": "true"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 259,
+          "bytes": 898,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_17",
+            "includeSnapshot": true
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "form",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "The account for Alice Example (alice@example.com) was created on the Pro plan, with phone contact and the terms accepted. The page confirmed it with \"Account created for Alice Example\".",
+      "wallMs": 7861,
+      "calls": 9,
+      "errors": 0,
+      "resultTokens": 995,
+      "peakMiB": 1058,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 6,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_open": 1,
+        "agent_browser_snapshot": 2,
+        "agent_browser_fill": 2,
+        "agent_browser_select": 1,
+        "agent_browser_click": 2,
+        "agent_browser_check": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7857,
+        "turns": 10,
+        "inputTokens": 51370,
+        "cachedInputTokens": 45421,
+        "outputTokens": 661,
+        "costUsd": 0.0349321
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_open",
+          "ms": 213,
+          "bytes": 19,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61054/form"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 49,
+          "bytes": 419,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_fill",
+          "kind": "browser_type",
+          "ms": 47,
+          "bytes": 435,
+          "error": false,
+          "args": {
+            "selector": "@e4",
+            "text": "Alice Example"
+          }
+        },
+        {
+          "tool": "agent_browser_fill",
+          "kind": "browser_type",
+          "ms": 25,
+          "bytes": 435,
+          "error": false,
+          "args": {
+            "selector": "@e5",
+            "text": "alice@example.com"
+          }
+        },
+        {
+          "tool": "agent_browser_select",
+          "kind": "browser_select_option",
+          "ms": 22,
+          "bytes": 451,
+          "error": false,
+          "args": {
+            "selector": "@e6",
+            "values": [
+              "Pro"
+            ]
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 25,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e8"
+          }
+        },
+        {
+          "tool": "agent_browser_check",
+          "kind": "browser_click",
+          "ms": 22,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e2"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 22,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e3"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 29,
+          "bytes": 911,
+          "error": false,
+          "args": {
+            "interactive": false
+          }
+        }
+      ],
+      "actionCalls": 6
+    },
+    {
+      "task": "form",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "The account for Alice Example (alice@example.com) is created on the Pro plan, with phone as the contact method and the terms accepted. The page confirmed it with \"Account created for Alice Example\".",
+      "wallMs": 7380,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 313,
+      "peakMiB": 911,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 1,
+        "view_page": 1,
+        "fill_form": 1,
+        "click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7378,
+        "turns": 5,
+        "inputTokens": 33521,
+        "cachedInputTokens": 28996,
+        "outputTokens": 377,
+        "costUsd": 0.0247576
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 1066,
+          "bytes": 133,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61112/form"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 22,
+          "bytes": 629,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "fill_form",
+          "kind": "browser_fill_form",
+          "ms": 420,
+          "bytes": 346,
+          "error": false,
+          "args": {
+            "fields": [
+              {
+                "ref": "e46",
+                "value": "Alice Example"
+              },
+              {
+                "ref": "e48",
+                "value": "alice@example.com"
+              },
+              {
+                "ref": "e50",
+                "value": "Pro"
+              },
+              {
+                "ref": "e53",
+                "value": true
+              },
+              {
+                "ref": "e43",
+                "value": true
+              }
+            ]
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 395,
+          "bytes": 141,
+          "error": false,
+          "args": {
+            "ref": "e44",
+            "wait_for_diff": true
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "overlay",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I clicked \"Download report\" after rejecting the cookie dialog. The click ran without errors, but I didn't check that a file was actually downloaded.",
+      "wallMs": 9853,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 313,
+      "peakMiB": 691,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 9846,
+        "turns": 5,
+        "inputTokens": 48096,
+        "cachedInputTokens": 44665,
+        "outputTokens": 289,
+        "costUsd": 0.0210605
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 69,
+          "bytes": 244,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61215/overlay"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 10,
+          "bytes": 488,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 604,
+          "bytes": 257,
+          "error": false,
+          "args": {
+            "target": "f1e8"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1208,
+          "bytes": 262,
+          "error": false,
+          "args": {
+            "target": "f1e4"
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "overlay",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "The quarterly report download started. The first click on \"Download report\" did nothing because a cookie banner was in the way. I clicked \"Reject all\" to dismiss it and clicked the button again. The p",
+      "wallMs": 11781,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 361,
+      "peakMiB": 589,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 1,
+      "wrong": [
+        {
+          "step": 3,
+          "tool": "click",
+          "outcome": "wrong",
+          "wanted": [
+            "Download report"
+          ],
+          "landed": [
+            "div"
+          ]
+        }
+      ],
+      "toolsCalled": {
+        "list_pages": 1,
+        "navigate_page": 1,
+        "take_snapshot": 1,
+        "click": 3
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 11778,
+        "turns": 7,
+        "inputTokens": 86361,
+        "cachedInputTokens": 82490,
+        "outputTokens": 618,
+        "costUsd": 0.029889
+      },
+      "steps": [
+        {
+          "tool": "list_pages",
+          "ms": 10,
+          "bytes": 59,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "navigate_page",
+          "ms": 154,
+          "bytes": 130,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "type": "url",
+            "url": "http://127.0.0.1:61300/overlay"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 36,
+          "bytes": 405,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 256,
+          "bytes": 441,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_3",
+            "includeSnapshot": true
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 305,
+          "bytes": 35,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_6"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 259,
+          "bytes": 373,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_3",
+            "includeSnapshot": true
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "overlay",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I clicked \"Reject all\" on the consent overlay and then clicked \"Download report\". Both clicks succeeded, but I didn't check that the file actually downloaded.",
+      "wallMs": 7373,
+      "calls": 5,
+      "errors": 1,
+      "resultTokens": 311,
+      "peakMiB": 1049,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_open": 1,
+        "agent_browser_snapshot": 1,
+        "agent_browser_click": 3
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7370,
+        "turns": 6,
+        "inputTokens": 47973,
+        "cachedInputTokens": 43722,
+        "outputTokens": 359,
+        "costUsd": 0.0249502
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_open",
+          "ms": 103,
+          "bytes": 16,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61390/overlay"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 24,
+          "bytes": 144,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 48,
+          "bytes": 212,
+          "error": true,
+          "args": {
+            "selector": "@e2"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 56,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e3"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 26,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e2"
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "overlay",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "The quarterly report download started. I rejected the cookie overlay, clicked \"Download report\", and the page showed \"Download started\".",
+      "wallMs": 8252,
+      "calls": 5,
+      "errors": 0,
+      "resultTokens": 241,
+      "peakMiB": 846,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 1,
+        "view_page": 2,
+        "click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8250,
+        "turns": 6,
+        "inputTokens": 44439,
+        "cachedInputTokens": 40139,
+        "outputTokens": 318,
+        "costUsd": 0.024377900000000004
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 1084,
+          "bytes": 64,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61478/overlay"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 18,
+          "bytes": 418,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 32,
+          "bytes": 213,
+          "error": false,
+          "args": {
+            "ref": "e31"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 13,
+          "bytes": 139,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 376,
+          "bytes": 128,
+          "error": false,
+          "args": {
+            "ref": "e23",
+            "wait_for_diff": true
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "overlay",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I rejected the cookie dialog, which was covering the page, and clicked \"Download report\". I didn't check that the file actually downloaded.",
+      "wallMs": 7904,
+      "calls": 5,
+      "errors": 1,
+      "resultTokens": 406,
+      "peakMiB": 1067,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 3
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7902,
+        "turns": 6,
+        "inputTokens": 63389,
+        "cachedInputTokens": 59716,
+        "outputTokens": 341,
+        "costUsd": 0.024053599999999998
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 104,
+          "bytes": 244,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61568/overlay"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 9,
+          "bytes": 455,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 358,
+          "bytes": 406,
+          "error": true,
+          "args": {
+            "target": "f1e4"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 216,
+          "bytes": 257,
+          "error": false,
+          "args": {
+            "target": "f1e8"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 252,
+          "bytes": 262,
+          "error": false,
+          "args": {
+            "target": "f1e4"
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "tabs",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I added up the values of all 10 monthly reports and submitted the total, 85. The page confirmed with \"Total received\".",
+      "wallMs": 11905,
+      "calls": 7,
+      "errors": 0,
+      "resultTokens": 1438,
+      "peakMiB": 651,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "list_pages": 1,
+        "navigate_page": 1,
+        "take_snapshot": 1,
+        "evaluate_script": 2,
+        "fill": 1,
+        "click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 11904,
+        "turns": 8,
+        "inputTokens": 107256,
+        "cachedInputTokens": 101053,
+        "outputTokens": 848,
+        "costUsd": 0.043369300000000006
+      },
+      "steps": [
+        {
+          "tool": "list_pages",
+          "ms": 6,
+          "bytes": 59,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "navigate_page",
+          "ms": 132,
+          "bytes": 123,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "url": "http://127.0.0.1:61624/tabs"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 27,
+          "bytes": 1062,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "evaluate_script",
+          "ms": 213,
+          "bytes": 3076,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "function": "async()=>{const r=[];for(let i=1;i<=10;i++){const t=await (await fetch('/tabs/report/'+i)).text();r.push(t.replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').slice(0,300));}return r}"
+          }
+        },
+        {
+          "tool": "evaluate_script",
+          "ms": 213,
+          "bytes": 241,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "function": "async()=>{const r=[];for(let i=1;i<=10;i++){const t=await (await fetch('/tabs/report/'+i)).text();const d=new DOMParser().parseFromString(t,'text/html');d.querySelectorAll('script,style').forEach(e=>e..."
+          }
+        },
+        {
+          "tool": "fill",
+          "kind": "browser_type",
+          "ms": 255,
+          "bytes": 35,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_25",
+            "value": "85"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 245,
+          "bytes": 1156,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_26",
+            "includeSnapshot": true
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "tabs",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I added up the ten monthly reports and submitted a total of 85. I didn't check the page for a confirmation message after clicking submit.\n\nThe values were 10, 6, 13, 9, 5, 12, 8, 4, 11 and 7. I read t",
+      "wallMs": 12611,
+      "calls": 8,
+      "errors": 0,
+      "resultTokens": 5614,
+      "peakMiB": 1066,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_snapshot": 2,
+        "agent_browser_eval": 2,
+        "agent_browser_tab_list": 1,
+        "agent_browser_open": 1,
+        "agent_browser_fill": 1,
+        "agent_browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 12609,
+        "turns": 9,
+        "inputTokens": 116391,
+        "cachedInputTokens": 102544,
+        "outputTokens": 812,
+        "costUsd": 0.0737304
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 28,
+          "bytes": 34,
+          "error": false,
+          "args": {
+            "includeUrls": true,
+            "interactive": false
+          }
+        },
+        {
+          "tool": "agent_browser_eval",
+          "ms": 24,
+          "bytes": 14,
+          "error": false,
+          "args": {
+            "script": "document.body.innerHTML"
+          }
+        },
+        {
+          "tool": "agent_browser_tab_list",
+          "ms": 23,
+          "bytes": 718,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_open",
+          "ms": 68,
+          "bytes": 15,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61742/tabs"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 25,
+          "bytes": 1452,
+          "error": false,
+          "args": {
+            "includeUrls": true,
+            "interactive": false
+          }
+        },
+        {
+          "tool": "agent_browser_eval",
+          "ms": 25,
+          "bytes": 19349,
+          "error": false,
+          "args": {
+            "script": "(async()=>{let o=[];for(let i=1;i<=10;i++){let t=await (await fetch('/tabs/report/'+i)).text();o.push(i+': '+t.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' '))}return o})()"
+          }
+        },
+        {
+          "tool": "agent_browser_fill",
+          "kind": "browser_type",
+          "ms": 26,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e13",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 26,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e2"
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "tabs",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "85",
+      "wallMs": 22858,
+      "calls": 8,
+      "errors": 2,
+      "resultTokens": 911,
+      "peakMiB": 899,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 2,
+        "view_page": 1,
+        "batch_evaluate": 1,
+        "type": 2,
+        "click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 22856,
+        "turns": 9,
+        "inputTokens": 71871,
+        "cachedInputTokens": 65459,
+        "outputTokens": 896,
+        "costUsd": 0.0411299
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 1115,
+          "bytes": 129,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61829/tabs"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 14,
+          "bytes": 1467,
+          "error": false,
+          "args": {
+            "filter": "all"
+          }
+        },
+        {
+          "tool": "batch_evaluate",
+          "ms": 10278,
+          "bytes": 1045,
+          "error": false,
+          "args": {
+            "urls": [
+              "http://127.0.0.1:61829/tabs/report/1",
+              "http://127.0.0.1:61829/tabs/report/2",
+              "http://127.0.0.1:61829/tabs/report/3",
+              "http://127.0.0.1:61829/tabs/report/4",
+              "http://127.0.0.1:61829/tabs/report/5",
+              "http://127.0.0.1:61829/tabs/report/6",
+              "http://127.0.0.1:61829/tabs/report/7",
+              "http://127.0.0.1:61829/tabs/report/8",
+              "http://127.0.0.1:61829/tabs/report/9",
+              "http://127.0.0.1:61829/tabs/report/10"
+            ],
+            "evaluate_per_page": "document.body.innerText",
+            "settle_ms": 500
+          }
+        },
+        {
+          "tool": "type",
+          "kind": "browser_type",
+          "ms": 13,
+          "bytes": 51,
+          "error": true,
+          "args": {
+            "selector": "input",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 31,
+          "bytes": 97,
+          "error": true,
+          "args": {
+            "text": "Submit total",
+            "wait_for_diff": true
+          }
+        },
+        {
+          "tool": "navigate",
+          "ms": 1047,
+          "bytes": 129,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:61829/tabs"
+          }
+        },
+        {
+          "tool": "type",
+          "kind": "browser_type",
+          "ms": 39,
+          "bytes": 604,
+          "error": false,
+          "args": {
+            "selector": "input",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 387,
+          "bytes": 121,
+          "error": false,
+          "args": {
+            "text": "Submit total",
+            "wait_for_diff": true
+          }
+        }
+      ],
+      "note": "wrong-element count corrected by hand after the run under the current audit rules: the run recorded 1 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 wrong of 1",
+      "actionCalls": 4
+    },
+    {
+      "task": "tabs",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I added up the values from all 10 monthly reports and submitted a total of 85. I read the reports by fetching each report page's HTML instead of opening them as browser tabs. I didn't check whether th",
+      "wallMs": 16114,
+      "calls": 7,
+      "errors": 0,
+      "resultTokens": 1535,
+      "peakMiB": 998,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 2,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_evaluate": 3,
+        "browser_type": 1,
+        "browser_click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 16109,
+        "turns": 8,
+        "inputTokens": 98613,
+        "cachedInputTokens": 92297,
+        "outputTokens": 750,
+        "costUsd": 0.04196570000000001
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 210,
+          "bytes": 237,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62011/tabs"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 28,
+          "bytes": 853,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 370,
+          "bytes": 2730,
+          "error": false,
+          "args": {
+            "function": "async()=>{const a=[...document.querySelectorAll('a')].map(x=>x.href);const r=[];for(const u of a){const t=await (await fetch(u)).text();r.push(u+' '+t.replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').slice..."
+          }
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 160,
+          "bytes": 1675,
+          "error": false,
+          "args": {
+            "function": "async()=>{return (await (await fetch('/tabs/report/1')).text()).slice(-1500)}"
+          }
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 161,
+          "bytes": 292,
+          "error": false,
+          "args": {
+            "function": "async()=>{const r=[];for(let i=1;i<=10;i++){const t=await (await fetch('/tabs/report/'+i)).text();r.push(t.match(/Value: ([^<]*)/)[1])}return r}"
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 142,
+          "bytes": 96,
+          "error": false,
+          "args": {
+            "target": "f1e27",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 351,
+          "bytes": 255,
+          "error": false,
+          "args": {
+            "target": "f1e28"
+          }
+        }
+      ],
+      "actionCalls": 2
+    },
+    {
+      "task": "tabs",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I added up the 10 monthly reports and submitted the total, 85. The values were 10, 6, 13, 9, 5, 12, 8, 4, 11 and 7. I didn't check the page for a confirmation message after clicking submit.",
+      "wallMs": 17847,
+      "calls": 11,
+      "errors": 2,
+      "resultTokens": 1388,
+      "peakMiB": 681,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 3,
+        "browser_snapshot": 1,
+        "browser_evaluate": 3,
+        "browser_type": 2,
+        "browser_click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 17844,
+        "turns": 12,
+        "inputTokens": 102627,
+        "cachedInputTokens": 96003,
+        "outputTokens": 1048,
+        "costUsd": 0.04654030000000001
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 95,
+          "bytes": 237,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62114/tabs"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 20,
+          "bytes": 1561,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 1016,
+          "bytes": 2354,
+          "error": false,
+          "args": {
+            "function": "async()=>{const r=[];for(let i=1;i<=10;i++){const t=await (await fetch('/tabs/report/'+i)).text();r.push(i+': '+t.replace(/<[^>]*>/g,' ').replace(/\\s+/g,' ').slice(0,200));}return r}"
+          }
+        },
+        {
+          "tool": "browser_navigate",
+          "ms": 45,
+          "bytes": 248,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62114/tabs/report/1"
+          }
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 508,
+          "bytes": 120,
+          "error": false,
+          "args": {
+            "function": "()=>document.body.innerText"
+          }
+        },
+        {
+          "tool": "browser_evaluate",
+          "ms": 1033,
+          "bytes": 307,
+          "error": false,
+          "args": {
+            "function": "async()=>{const r=[];for(let i=1;i<=10;i++){const t=await (await fetch('/tabs/report/'+i)).text();r.push((t.match(/Value:\\s*(-?[\\d.,]+)/)||[])[1]);}return r}"
+          }
+        },
+        {
+          "tool": "browser_navigate",
+          "ms": 97,
+          "bytes": 237,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62114/tabs"
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 8,
+          "bytes": 94,
+          "error": true,
+          "args": {
+            "target": "f1e27",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 5,
+          "bytes": 94,
+          "error": true,
+          "args": {
+            "target": "f1e28"
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 132,
+          "bytes": 73,
+          "error": false,
+          "args": {
+            "target": "input",
+            "text": "85"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1145,
+          "bytes": 227,
+          "error": false,
+          "args": {
+            "target": "button"
+          }
+        }
+      ],
+      "note": "wrong-element count corrected by hand after the run under the current audit rules: the run recorded 2 wrong of 2 checked, but those actions named their element by CSS selector or text, which the audit now leaves out; corrected to 0 of 0",
+      "actionCalls": 4
+    },
+    {
+      "task": "frames",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "49.00",
+      "wallMs": 16386,
+      "calls": 13,
+      "errors": 0,
+      "resultTokens": 819,
+      "peakMiB": 1056,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_snapshot": 5,
+        "agent_browser_eval": 1,
+        "agent_browser_wait_ms": 1,
+        "agent_browser_tab_list": 1,
+        "agent_browser_get_url": 1,
+        "agent_browser_open": 1,
+        "agent_browser_fill": 1,
+        "agent_browser_click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 16383,
+        "turns": 14,
+        "inputTokens": 113366,
+        "cachedInputTokens": 107373,
+        "outputTokens": 816,
+        "costUsd": 0.0428333
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 27,
+          "bytes": 25,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 27,
+          "bytes": 34,
+          "error": false,
+          "args": {
+            "interactive": false
+          }
+        },
+        {
+          "tool": "agent_browser_eval",
+          "ms": 24,
+          "bytes": 14,
+          "error": false,
+          "args": {
+            "script": "document.body.innerHTML"
+          }
+        },
+        {
+          "tool": "agent_browser_wait_ms",
+          "ms": 1531,
+          "bytes": 455,
+          "error": false,
+          "args": {
+            "ms": 1500
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 1523,
+          "bytes": 25,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_tab_list",
+          "ms": 24,
+          "bytes": 718,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_get_url",
+          "ms": 25,
+          "bytes": 28,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_open",
+          "ms": 466,
+          "bytes": 7,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62238/frames"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 50,
+          "bytes": 204,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_fill",
+          "kind": "browser_type",
+          "ms": 47,
+          "bytes": 435,
+          "error": false,
+          "args": {
+            "selector": "@e5",
+            "text": "Alice Example"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 45,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e4"
+          }
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 25,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e6"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 26,
+          "bytes": 458,
+          "error": false,
+          "args": {
+            "interactive": false
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "frames",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I saved \"Alice Example\" as the name on the card and clicked \"Pay now\". The page showed \"Name saved\" and then \"Payment sent\".",
+      "wallMs": 13431,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 398,
+      "peakMiB": 948,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 1,
+        "view_page": 2,
+        "type": 1,
+        "click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 13430,
+        "turns": 7,
+        "inputTokens": 55924,
+        "cachedInputTokens": 51198,
+        "outputTokens": 406,
+        "costUsd": 0.0280638
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 1035,
+          "bytes": 54,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62362/frames"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 50,
+          "bytes": 580,
+          "error": false,
+          "args": {
+            "filter": "all"
+          }
+        },
+        {
+          "tool": "type",
+          "kind": "browser_type",
+          "ms": 1416,
+          "bytes": 49,
+          "error": false,
+          "args": {
+            "ref": "e26",
+            "text": "Alice Example"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 33,
+          "bytes": 212,
+          "error": false,
+          "args": {
+            "ref": "e24"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 44,
+          "bytes": 36,
+          "error": false,
+          "args": {
+            "ref": "e16"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 11,
+          "bytes": 660,
+          "error": false,
+          "args": {
+            "filter": "all"
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "frames",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I saved \"Alice Example\" as the name on the card and clicked Pay now. The page showed \"Name saved\" and \"Payment sent\".",
+      "wallMs": 8278,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 447,
+      "peakMiB": 1090,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_type": 1,
+        "browser_click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8276,
+        "turns": 7,
+        "inputTokens": 64087,
+        "cachedInputTokens": 60164,
+        "outputTokens": 383,
+        "costUsd": 0.025518399999999997
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 282,
+          "bytes": 233,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62513/frames"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 73,
+          "bytes": 380,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_type",
+          "ms": 125,
+          "bytes": 168,
+          "error": false,
+          "args": {
+            "target": "f2e4",
+            "text": "Alice Example"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 247,
+          "bytes": 300,
+          "error": false,
+          "args": {
+            "target": "f2e5"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 208,
+          "bytes": 303,
+          "error": false,
+          "args": {
+            "target": "f3e3"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 21,
+          "bytes": 401,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "frames",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "49.00",
+      "wallMs": 9923,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 550,
+      "peakMiB": 835,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 2,
+        "browser_type": 1,
+        "browser_click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 9919,
+        "turns": 7,
+        "inputTokens": 49341,
+        "cachedInputTokens": 45231,
+        "outputTokens": 391,
+        "costUsd": 0.0248531
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 198,
+          "bytes": 233,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62590/frames"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 67,
+          "bytes": 561,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_type",
+          "ms": 39,
+          "bytes": 168,
+          "error": false,
+          "args": {
+            "target": "f2e4",
+            "text": "Alice Example"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1087,
+          "bytes": 300,
+          "error": false,
+          "args": {
+            "target": "f2e5"
+          }
+        },
+        {
+          "tool": "browser_click",
+          "ms": 1061,
+          "bytes": 303,
+          "error": false,
+          "args": {
+            "target": "f3e3"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 8,
+          "bytes": 633,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "frames",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I saved \"Alice Example\" as the name on the card, and the page confirmed it with \"Name saved\". I then clicked \"Pay now\", and the page showed \"Payment sent\".",
+      "wallMs": 9602,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 631,
+      "peakMiB": 695,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 3,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "list_pages": 1,
+        "navigate_page": 1,
+        "take_snapshot": 1,
+        "fill": 1,
+        "click": 2
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 9600,
+        "turns": 7,
+        "inputTokens": 87540,
+        "cachedInputTokens": 83121,
+        "outputTokens": 575,
+        "costUsd": 0.0317141
+      },
+      "steps": [
+        {
+          "tool": "list_pages",
+          "ms": 14,
+          "bytes": 59,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "navigate_page",
+          "ms": 196,
+          "bytes": 119,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "type": "url",
+            "url": "http://127.0.0.1:62701/frames"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 24,
+          "bytes": 690,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "fill",
+          "kind": "browser_type",
+          "ms": 268,
+          "bytes": 35,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_6",
+            "value": "Alice Example"
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 254,
+          "bytes": 795,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_7",
+            "includeSnapshot": true
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 246,
+          "bytes": 826,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_12",
+            "includeSnapshot": true
+          }
+        }
+      ],
+      "actionCalls": 3
+    },
+    {
+      "task": "dialog",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "The draft is deleted. I clicked \"Delete draft\", accepted the confirmation prompt, and the page now shows \"Draft deleted\".",
+      "wallMs": 7915,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 101,
+      "peakMiB": 900,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 1,
+        "handle_dialog": 1,
+        "view_page": 1,
+        "click": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7912,
+        "turns": 5,
+        "inputTokens": 43698,
+        "cachedInputTokens": 39701,
+        "outputTokens": 285,
+        "costUsd": 0.0227921
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 1045,
+          "bytes": 53,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62782/dialog"
+          }
+        },
+        {
+          "tool": "handle_dialog",
+          "ms": 6,
+          "bytes": 55,
+          "error": false,
+          "args": {
+            "action": "accept"
+          }
+        },
+        {
+          "tool": "view_page",
+          "ms": 44,
+          "bytes": 114,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 766,
+          "bytes": 182,
+          "error": false,
+          "args": {
+            "ref": "e15",
+            "wait_for_diff": true
+          }
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "dialog",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I deleted the draft \"Launch announcement\" and accepted the confirmation dialog. I didn't re-check the page afterward.",
+      "wallMs": 8316,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 229,
+      "peakMiB": 998,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_handle_dialog": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8313,
+        "turns": 5,
+        "inputTokens": 62827,
+        "cachedInputTokens": 59562,
+        "outputTokens": 271,
+        "costUsd": 0.021706200000000002
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 180,
+          "bytes": 232,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62861/dialog"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 24,
+          "bytes": 250,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 959,
+          "bytes": 362,
+          "error": false,
+          "args": {
+            "target": "f1e4"
+          }
+        },
+        {
+          "tool": "browser_handle_dialog",
+          "ms": 159,
+          "bytes": 71,
+          "error": false,
+          "args": {
+            "accept": true
+          }
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "dialog",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I deleted the draft \"Launch announcement\" and accepted the confirmation dialog. I didn't take a snapshot afterward, so I haven't confirmed the draft is gone from the page.",
+      "wallMs": 8056,
+      "calls": 4,
+      "errors": 0,
+      "resultTokens": 235,
+      "peakMiB": 764,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_snapshot": 1,
+        "browser_click": 1,
+        "browser_handle_dialog": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8055,
+        "turns": 5,
+        "inputTokens": 47813,
+        "cachedInputTokens": 44530,
+        "outputTokens": 291,
+        "costUsd": 0.020475
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 50,
+          "bytes": 232,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:62936/dialog"
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 6,
+          "bytes": 272,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "browser_click",
+          "ms": 25,
+          "bytes": 362,
+          "error": false,
+          "args": {
+            "target": "f1e4"
+          }
+        },
+        {
+          "tool": "browser_handle_dialog",
+          "ms": 1015,
+          "bytes": 71,
+          "error": false,
+          "args": {
+            "accept": true
+          }
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "dialog",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "I deleted the draft. I accepted the confirmation dialog, and the page now shows \"Draft deleted\".",
+      "wallMs": 8785,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 251,
+      "peakMiB": 641,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "list_pages": 1,
+        "navigate_page": 1,
+        "take_snapshot": 2,
+        "click": 1,
+        "handle_dialog": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 8784,
+        "turns": 7,
+        "inputTokens": 100595,
+        "cachedInputTokens": 96975,
+        "outputTokens": 490,
+        "costUsd": 0.0290495
+      },
+      "steps": [
+        {
+          "tool": "list_pages",
+          "ms": 2,
+          "bytes": 59,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "navigate_page",
+          "ms": 149,
+          "bytes": 118,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "type": "url",
+            "url": "http://127.0.0.1:63044/dialog"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 8,
+          "bytes": 261,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "click",
+          "kind": "browser_click",
+          "ms": 84,
+          "bytes": 164,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_3",
+            "includeSnapshot": true
+          }
+        },
+        {
+          "tool": "handle_dialog",
+          "ms": 33,
+          "bytes": 94,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "action": "accept"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 18,
+          "bytes": 307,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "dialog",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "I clicked \"Delete draft\" and accepted the confirmation dialog (\"Delete this draft? This cannot be undone.\"). I didn't re-check the page afterward, so the deletion itself isn't verified.",
+      "wallMs": 5791,
+      "calls": 5,
+      "errors": 0,
+      "resultTokens": 468,
+      "peakMiB": 1129,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 1,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_open": 1,
+        "agent_browser_snapshot": 1,
+        "agent_browser_click": 1,
+        "agent_browser_dialog_status": 1,
+        "agent_browser_dialog_accept": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 5790,
+        "turns": 6,
+        "inputTokens": 48740,
+        "cachedInputTokens": 44263,
+        "outputTokens": 320,
+        "costUsd": 0.0255183
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_open",
+          "ms": 51,
+          "bytes": 6,
+          "error": false,
+          "args": {
+            "url": "http://127.0.0.1:63161/dialog"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 27,
+          "bytes": 69,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_click",
+          "kind": "browser_click",
+          "ms": 28,
+          "bytes": 794,
+          "error": false,
+          "args": {
+            "selector": "@e2"
+          }
+        },
+        {
+          "tool": "agent_browser_dialog_status",
+          "ms": 25,
+          "bytes": 545,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_dialog_accept",
+          "ms": 26,
+          "bytes": 457,
+          "error": false,
+          "args": {}
+        }
+      ],
+      "actionCalls": 1
+    },
+    {
+      "task": "wikipedia",
+      "subject": "turno-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "1991",
+      "wallMs": 31150,
+      "calls": 8,
+      "errors": 3,
+      "resultTokens": 999,
+      "peakMiB": 1125,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_find": 2,
+        "browser_type": 3,
+        "browser_snapshot": 1,
+        "browser_press_key": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 31148,
+        "turns": 9,
+        "inputTokens": 121424,
+        "cachedInputTokens": 116110,
+        "outputTokens": 714,
+        "costUsd": 0.039971
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 1663,
+          "bytes": 278,
+          "error": false,
+          "args": {
+            "url": "https://en.wikipedia.org/wiki/Main_Page"
+          }
+        },
+        {
+          "tool": "browser_find",
+          "ms": 183,
+          "bytes": 617,
+          "error": false,
+          "args": {
+            "text": "search",
+            "maxResults": 3
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 7405,
+          "bytes": 229,
+          "error": true,
+          "args": {
+            "target": "f1e23",
+            "text": "Python (programming language)",
+            "submit": true
+          }
+        },
+        {
+          "tool": "browser_snapshot",
+          "ms": 219,
+          "bytes": 522,
+          "error": false,
+          "args": {
+            "depth": 4
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 8218,
+          "bytes": 59,
+          "error": true,
+          "args": {
+            "target": "f1e17 input",
+            "text": "Python (programming language)",
+            "submit": true
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 337,
+          "bytes": 1117,
+          "error": true,
+          "args": {
+            "target": "input[name=search]",
+            "text": "Python (programming language)",
+            "submit": true
+          }
+        },
+        {
+          "tool": "browser_press_key",
+          "ms": 2080,
+          "bytes": 298,
+          "error": false,
+          "args": {
+            "key": "Enter"
+          }
+        },
+        {
+          "tool": "browser_find",
+          "ms": 308,
+          "bytes": 876,
+          "error": false,
+          "args": {
+            "text": "First appeared"
+          }
+        }
+      ]
+    },
+    {
+      "task": "wikipedia",
+      "subject": "playwright-mcp",
+      "round": 0,
+      "status": "ok",
+      "answer": "1991",
+      "wallMs": 9540,
+      "calls": 4,
+      "errors": 1,
+      "resultTokens": 569,
+      "peakMiB": 833,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "browser_navigate": 1,
+        "browser_type": 2,
+        "browser_find": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 9538,
+        "turns": 5,
+        "inputTokens": 49209,
+        "cachedInputTokens": 45254,
+        "outputTokens": 356,
+        "costUsd": 0.023885400000000005
+      },
+      "steps": [
+        {
+          "tool": "browser_navigate",
+          "ms": 1015,
+          "bytes": 278,
+          "error": false,
+          "args": {
+            "url": "https://en.wikipedia.org/wiki/Main_Page"
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 56,
+          "bytes": 749,
+          "error": true,
+          "args": {
+            "target": "input[name=search]",
+            "text": "Python (programming language)",
+            "submit": true
+          }
+        },
+        {
+          "tool": "browser_type",
+          "ms": 1154,
+          "bytes": 372,
+          "error": false,
+          "args": {
+            "target": "#searchInput",
+            "text": "Python (programming language)",
+            "submit": true
+          }
+        },
+        {
+          "tool": "browser_find",
+          "ms": 174,
+          "bytes": 876,
+          "error": false,
+          "args": {
+            "text": "First appeared"
+          }
+        }
+      ]
+    },
+    {
+      "task": "wikipedia",
+      "subject": "chrome-devtools-mcp",
+      "round": 0,
+      "status": "failed",
+      "detail": "answered I've found the Python article and read its infobox. It lists \"First appeared\" as 20 February 1991.\n\n1991, expected 1991",
+      "answer": "I've found the Python article and read its infobox. It lists \"First appeared\" as 20 February 1991.\n\n1991",
+      "wallMs": 10901,
+      "calls": 6,
+      "errors": 0,
+      "resultTokens": 11456,
+      "peakMiB": 785,
+      "viewport": "1280x720",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "list_pages": 1,
+        "navigate_page": 1,
+        "take_snapshot": 1,
+        "fill": 1,
+        "press_key": 1,
+        "evaluate_script": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 10900,
+        "turns": 7,
+        "inputTokens": 150664,
+        "cachedInputTokens": 125384,
+        "outputTokens": 565,
+        "costUsd": 0.11928440000000001
+      },
+      "steps": [
+        {
+          "tool": "list_pages",
+          "ms": 6,
+          "bytes": 59,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "navigate_page",
+          "ms": 1181,
+          "bytes": 164,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "type": "url",
+            "url": "https://en.wikipedia.org/wiki/Main_Page"
+          }
+        },
+        {
+          "tool": "take_snapshot",
+          "ms": 73,
+          "bytes": 44776,
+          "error": false,
+          "args": {
+            "pageId": 1
+          }
+        },
+        {
+          "tool": "fill",
+          "kind": "browser_type",
+          "ms": 671,
+          "bytes": 35,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "uid": "1_12",
+            "value": "Python (programming language)"
+          }
+        },
+        {
+          "tool": "press_key",
+          "ms": 992,
+          "bytes": 110,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "key": "Enter"
+          }
+        },
+        {
+          "tool": "evaluate_script",
+          "ms": 110,
+          "bytes": 679,
+          "error": false,
+          "args": {
+            "pageId": 1,
+            "function": "() => document.querySelector('.infobox')?.innerText.slice(0,600)",
+            "waitForStableDom": false
+          }
+        }
+      ]
+    },
+    {
+      "task": "wikipedia",
+      "subject": "agent-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "1991",
+      "wallMs": 7243,
+      "calls": 5,
+      "errors": 0,
+      "resultTokens": 3268,
+      "peakMiB": 1228,
+      "viewport": "1280x633",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "agent_browser_open": 1,
+        "agent_browser_snapshot": 1,
+        "agent_browser_fill": 1,
+        "agent_browser_press": 1,
+        "agent_browser_get_text": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 7241,
+        "turns": 6,
+        "inputTokens": 77505,
+        "cachedInputTokens": 67097,
+        "outputTokens": 332,
+        "costUsd": 0.05164169999999999
+      },
+      "steps": [
+        {
+          "tool": "agent_browser_open",
+          "ms": 1719,
+          "bytes": 32,
+          "error": false,
+          "args": {
+            "url": "https://en.wikipedia.org/wiki/Main_Page"
+          }
+        },
+        {
+          "tool": "agent_browser_snapshot",
+          "ms": 68,
+          "bytes": 10970,
+          "error": false,
+          "args": {}
+        },
+        {
+          "tool": "agent_browser_fill",
+          "kind": "browser_type",
+          "ms": 34,
+          "bytes": 436,
+          "error": false,
+          "args": {
+            "selector": "@e29",
+            "text": "Python (programming language)"
+          }
+        },
+        {
+          "tool": "agent_browser_press",
+          "ms": 27,
+          "bytes": 438,
+          "error": false,
+          "args": {
+            "key": "Enter"
+          }
+        },
+        {
+          "tool": "agent_browser_get_text",
+          "ms": 94,
+          "bytes": 1194,
+          "error": false,
+          "args": {
+            "selector": ".infobox"
+          }
+        }
+      ]
+    },
+    {
+      "task": "wikipedia",
+      "subject": "public-browser",
+      "round": 0,
+      "status": "ok",
+      "answer": "1991",
+      "wallMs": 6341,
+      "calls": 2,
+      "errors": 0,
+      "resultTokens": 198,
+      "peakMiB": 1162,
+      "viewport": "1280x800",
+      "browser": "Chrome 158.0.8127.37",
+      "actions": 0,
+      "wrongElement": 0,
+      "toolsCalled": {
+        "navigate": 1,
+        "evaluate": 1
+      },
+      "model": {
+        "cli": "claude-code",
+        "model": "claude-sonnet-5-5",
+        "cliMs": 6340,
+        "turns": 3,
+        "inputTokens": 32681,
+        "cachedInputTokens": 28678,
+        "outputTokens": 167,
+        "costUsd": 0.020537800000000002
+      },
+      "steps": [
+        {
+          "tool": "navigate",
+          "ms": 2732,
+          "bytes": 185,
+          "error": false,
+          "args": {
+            "url": "https://en.wikipedia.org/w/index.php?search=Python+programming+language&go=Go"
+          }
+        },
+        {
+          "tool": "evaluate",
+          "ms": 7,
+          "bytes": 605,
+          "error": false,
+          "args": {
+            "expression": "document.querySelector('.infobox').innerText.slice(0,600)"
+          }
+        }
+      ]
+    }
+  ],
+  "commit": "4aa8379 with uncommitted harness changes (recorded after the run)",
+  "cliVersion": "2.1.332 (Claude Code), recorded after the run"
+}
