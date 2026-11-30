@@ -99,13 +99,23 @@ following them is up to you.
   another process holds that port, mcpd fails and names it instead of moving.
 - Requires a bearer token on every request. Each profile has its own token, and the token
   decides the profile, so which servers (`profiles`) and tools (`tools` allow and deny) a
-  session reaches. The master token opens only mcpd's own endpoints (`/status`, `/refresh`)
-  and is refused for MCP sessions. `turno mcp token rotate` replaces it and so invalidates
-  every profile token. mcpd does not pass any token it receives on to the MCP servers behind
-  it (each server gets its own secrets from the secret store).
-- Rejects any request that carries an `Origin` header, so a web page in your browser cannot
-  reach it (DNS rebinding and cross-site requests), and request bodies over
-  `mcpd.max_request_body` (32 MiB by default).
+  session reaches. The master token opens only mcpd's own endpoints (`/status`, `/refresh`,
+  `POST /logout/<server>`) and is refused for MCP sessions. `turno mcp token rotate` replaces
+  it and so invalidates every profile token. mcpd does not pass any token it receives on to
+  the MCP servers behind it (each server gets its own secrets from the secret store).
+- Rejects any request that carries an `Origin` header or a `Host` other than `127.0.0.1` or
+  `localhost`, so it refuses requests from web pages (cross-site requests and DNS rebinding),
+  and request bodies over `mcpd.max_request_body` (32 MiB by default).
+- Before turno sends mcpd a token (`turno doctor`, `turno status`, `turno mcp daemon status`,
+  `refresh`, `logout`, `call`), it checks that the process on the port runs as your user and
+  answers a challenge (`GET /hello` with a random nonce, answered with an HMAC under the master
+  token) that only your mcpd can answer; otherwise it sends nothing and says which process
+  holds the port. mcpd refuses connections from processes of other users when the system can
+  tell who the client is: on Linux from `/proc/net/tcp`, on macOS from `netstat` and `ps`.
+  When it cannot tell (other systems, or a macOS that hides the socket list from mcpd), it
+  relies on the tokens alone.
+- A session id is bound to the profile and server that opened it: after a restart, only the
+  same profile can resume a session under its old id.
 - Runs MCP servers as your user, with the commands you put in `mcp.toml`. A server you add is
   code you trust; the gateway does not sandbox it.
 - Is the OAuth client of `auth = "oauth"` remote servers: it logs in once per account with

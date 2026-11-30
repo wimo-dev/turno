@@ -101,10 +101,9 @@ function tokenCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
 }
 
 async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
-  const { answersAsMcpd, daemonFiles, loadConfigSafe, mcpdPort, readLock, readStartError, readToken } = await import(
-    "./state.js"
-  );
-  const { describeOwner, portOwner } = await import("./peerpid.js");
+  const { daemonFiles, loadConfigSafe, mcpdPort, readLock, readStartError, readToken } = await import("./state.js");
+  const { connectMcpd } = await import("./hello.js");
+  const { describeOwner } = await import("./peerpid.js");
   const out: McpdCheck[] = [];
   const port = mcpdPort(env);
   const token = readToken(env, () => {});
@@ -116,29 +115,19 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
     });
     return out;
   }
-  const ours = await answersAsMcpd(port, token);
-  const owner = await portOwner(port, { env, ...(ours?.pid !== undefined ? { pid: ours.pid } : {}) });
-  const uid = process.getuid?.();
-  if (ours) {
-    if (owner?.uid !== undefined && uid !== undefined && owner.uid !== uid) {
-      out.push({
-        level: "fail",
-        text: `mcpd: port ${port} answers with your token but belongs to uid ${owner.uid}`,
-        hint: "turno mcp token rotate",
-      });
-    } else if (owner?.pid !== undefined && ours.pid !== undefined && owner.pid !== ours.pid) {
+  const v = await connectMcpd(port, token, { env });
+  if (v.state === "ours") {
+    const { link } = v;
+    if (link.owner.pid !== undefined && link.pid !== undefined && link.owner.pid !== link.pid) {
       out.push({
         level: "warn",
-        text: `mcpd: port ${port} is held by pid ${owner.pid}, but mcpd reports pid ${ours.pid}`,
+        text: `mcpd: port ${port} is held by pid ${link.owner.pid}, but mcpd reports pid ${link.pid}`,
         hint: "turno mcp daemon restart",
       });
-    } else out.push({ level: "ok", text: `mcpd: reachable on port ${port}${ours.pid ? ` (pid ${ours.pid})` : ""}` });
+    } else out.push({ level: "ok", text: `mcpd: reachable on port ${port}${link.pid ? ` (pid ${link.pid})` : ""}` });
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/status`, {
-        headers: { authorization: `Bearer ${token}` },
-        signal: AbortSignal.timeout(2000),
-      });
-      const s = (await res.json()) as {
+      const res = await link.request("GET", "/status");
+      const s = res.body as {
         manifest?: { source: string; error: string | null };
         config?: { error: string | null };
       };
@@ -157,14 +146,30 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
         });
     } catch {
       /* answered a moment ago; nothing more to add */
+    } finally {
+      link.close();
     }
     return out;
   }
+  if (v.state === "outdated") {
+    out.push({
+      level: "warn",
+      text: `mcpd: the mcpd on port ${port} (${describeOwner(v.owner)}) cannot prove it holds your gateway token: it is older than this turno or started before the token changed, so turno sends it nothing`,
+      hint: "turno mcp daemon restart",
+    });
+    return out;
+  }
   const configured = loadConfigSafe(env).config.mcpd.port;
-  if (owner) {
+  if (v.state === "foreign" && v.otherUser) {
     out.push({
       level: "fail",
-      text: `mcpd: port ${port} is in use by ${describeOwner(owner)}, so mcpd cannot listen there`,
+      text: `mcpd: port ${port} is held by ${describeOwner(v.owner)}, which is not your mcpd (it runs as another user, or the system cannot say who), so turno sends it nothing`,
+      manual: `move mcpd (turno config set mcpd.port <port>, then turno mcp sync) or wait until that process lets the port go; if it held the port while an older turno ran, rotate the gateway token: turno mcp token rotate && turno mcp sync`,
+    });
+  } else if (v.state === "foreign") {
+    out.push({
+      level: "fail",
+      text: `mcpd: port ${port} is in use by ${describeOwner(v.owner)}, which does not answer as mcpd, so mcpd cannot listen there`,
       manual: "stop that process, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync",
     });
   } else out.push({ level: "info", text: `mcpd: not reachable on port ${port}`, hint: "turno mcp daemon start" });

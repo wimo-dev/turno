@@ -37,7 +37,8 @@ launcher fills from `~/.local/state/turno/mcpd-tokens/<profile>.token` (mode 600
 `turno mcp sync`).
 
 The master token never goes into an agent config. It opens only mcpd's own endpoints
-(`/status`, `/refresh`, `/logout`), which `turno` uses; mcpd refuses it for MCP sessions. Configs synced by
+(`/status`, `/refresh`, `/logout`), which `turno` uses only after mcpd answered its credential-free
+`/hello` challenge; mcpd refuses the master token for MCP sessions. Configs synced by
 a turno older than per-profile tokens still send it: mcpd answers 403 with "run: turno mcp sync",
 and `turno doctor` and `turno upgrade --finish` say the same (`--finish` offers to run the sync,
 and `--yes` runs it). Removing a profile does not revoke its token; `turno mcp token rotate` does

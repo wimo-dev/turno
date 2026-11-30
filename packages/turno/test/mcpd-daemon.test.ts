@@ -24,7 +24,7 @@ import {
   startDaemon,
 } from "../src/mcpd/daemon.js";
 import { plist, plistProgram, plistPath } from "../src/mcpd/launchd.js";
-import { peerPid, portOwner } from "../src/mcpd/peerpid.js";
+import { parseNetstat, peerPid, peerUid, portOwner } from "../src/mcpd/peerpid.js";
 import {
   ServiceError,
   chooseProgram,
@@ -146,9 +146,9 @@ describe("single instance and port policy", () => {
     expect(await portOwner(port, { env: { PATH: "" } })).toBeUndefined();
   });
 
-  it("still reports a busy port when lsof cannot name its owner", async () => {
+  it("still reports a busy port when the system cannot name its owner", async () => {
     const { port } = await listen();
-    expect(await portOwner(port, { platform: "darwin", env: { PATH: "" } })).toEqual({});
+    expect(await portOwner(port, { platform: "freebsd", env: { PATH: "" } })).toEqual({});
   });
 
   it("recognizes an mcpd without a lock (an older version) on the port as already running", async () => {
@@ -308,6 +308,28 @@ describe("peer and port owner on Linux", () => {
       uid: 1000,
       command: "node",
     });
+  });
+
+  it("finds the uid of a connection's client, only for a connection to mcpd's port", async () => {
+    const procRoot = fakeProc();
+    expect(await peerUid(0xc350, 0xbaad, { platform: "linux", procRoot })).toBe(1000);
+    expect(await peerUid(0xc350, 0xbaae, { platform: "linux", procRoot })).toBeUndefined();
+  });
+});
+
+describe("macOS netstat", () => {
+  it("reads the pid of every socket, in the current and the older column layout", () => {
+    const current =
+      "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options           gencnt    flags   flags1 usecnt rtncnt fltrs\n" +
+      "tcp4       0      0  127.0.0.1.47821        *.*                    LISTEN                 0            0  131072  131072  Some App He:1315   00100 00000106 000000000001efb5 00000001 00000800      1      0 000000\n" +
+      "tcp4       0      0  127.0.0.1.50000        127.0.0.1.47821        ESTABLISHED       140700       167650  363520  146988          node:4242  00102 00000008 0000000000287e20 00000081 04000900      2      0 000000\n";
+    expect(parseNetstat(current)).toEqual([
+      { local: "127.0.0.1.47821", foreign: "*.*", state: "LISTEN", pid: 1315 },
+      { local: "127.0.0.1.50000", foreign: "127.0.0.1.47821", state: "ESTABLISHED", pid: 4242 },
+    ]);
+    const older =
+      "tcp4       0      0  127.0.0.1.47821        *.*                    LISTEN      131072 131072  77      0 0x0100 0x00000106\n";
+    expect(parseNetstat(older)).toEqual([{ local: "127.0.0.1.47821", foreign: "*.*", state: "LISTEN", pid: 77 }]);
   });
 });
 

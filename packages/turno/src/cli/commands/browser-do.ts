@@ -21,7 +21,7 @@ import {
   withLock,
   writeSaved,
 } from "./browser-do-session.js";
-import { callerProfile, gatewayMessage } from "./mcp-call.js";
+import { assertMcpd, callerProfile, gatewayMessage } from "./mcp-call.js";
 
 /**
  * How `turno browser do` reaches an identity's browser: through mcpd, as one gateway session of
@@ -170,13 +170,15 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
   const { profileToken } = await import("../../mcpd/tokens.js");
   const master = readToken(io.env);
   if (!master) throw down();
+  const port = mcpdPort(io.env);
+  await assertMcpd(port, master, io.env, down);
   const owner = deps.owner(io.env);
   const name = sessionName(str(p, "session"), io.env);
   return {
     identity: id,
     server: def.name,
     profile,
-    port: mcpdPort(io.env),
+    port,
     token: profileToken(master, profile),
     owner,
     name,

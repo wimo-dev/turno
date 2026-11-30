@@ -24,13 +24,13 @@ import { type BuiltinFactory, DefaultConnector } from "./connectors.js";
 import { Gateway, type GatewayOptions } from "./gateway.js";
 import { ClientNames } from "./client-names.js";
 import { InstanceManager, descriptionFingerprint } from "./instances.js";
-import { describeOwner, peerPid, portOwner } from "./peerpid.js";
+import { connectMcpd, holderProblem } from "./hello.js";
+import { describeOwner, peerPid, peerUid } from "./peerpid.js";
 import { memoryPressureProbe } from "./pressure.js";
 import { RssSampler } from "./rss.js";
 import { pidAlive } from "../core/fsutil.js";
 import {
   type StartError,
-  answersAsMcpd,
   daemonFiles,
   ensureToken,
   isMcpdProcess,
@@ -410,6 +410,7 @@ export async function startDaemon(
       manifest: () => state.manifest,
       token,
       peerPid: (rp) => peerPid(rp),
+      peerUid: (rp, lp) => peerUid(rp, lp, { env }),
       log,
       folderRules: () => folderRules,
       home: p.home,
@@ -436,14 +437,26 @@ export async function startDaemon(
     } catch (err) {
       await gateway.close().catch(() => {});
       if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
-      const ours = await answersAsMcpd(wanted, token);
-      if (ours)
+      // Who holds the port, found without sending it the token (hello.ts).
+      const v = await connectMcpd(wanted, token, { env });
+      if (v.state === "ours") {
+        v.link.close();
         throw new AlreadyRunningError(
-          `mcpd is already running on port ${wanted}${ours.pid ? ` (pid ${ours.pid})` : ""}`,
+          `mcpd is already running on port ${wanted}${v.link.pid ? ` (pid ${v.link.pid})` : ""}`,
         );
-      const owner = await portOwner(wanted, { env });
+      }
+      if (v.state === "outdated") {
+        const p = holderProblem(wanted, v);
+        throw new AlreadyRunningError(`${p.text}; run: ${p.hint}`);
+      }
+      const move =
+        "mcpd does not move to another port, because every synced profile points at this one: free the port, or pick another with `turno config set mcpd.port <port>` and run `turno mcp sync`";
+      if (v.state === "foreign" && v.otherUser) {
+        const p = holderProblem(wanted, v);
+        throw new PortBusyError(`${p.text}: ${p.hint}. ${move}`, wanted);
+      }
       throw new PortBusyError(
-        `port ${wanted} is in use by ${describeOwner(owner)}. mcpd does not move to another port, because every synced profile points at this one: free the port, or pick another with \`turno config set mcpd.port <port>\` and run \`turno mcp sync\``,
+        `port ${wanted} is in use by ${v.state === "foreign" ? describeOwner(v.owner) : "another process"}. ${move}`,
         wanted,
       );
     }

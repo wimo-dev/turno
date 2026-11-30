@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pinPackage } from "../src/cli/commands/mcp.js";
 import { fakeIo } from "./helpers/cli.js";
-import { freePort } from "./helpers/net.js";
+import { freePort, withHello } from "./helpers/net.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -260,12 +260,14 @@ describe("turno mcp install", () => {
 describe("turno mcp refresh", () => {
   async function daemon(status: number): Promise<string[]> {
     const seen: string[] = [];
-    const s = createServer((req, res) => {
-      seen.push(
-        `${req.method} ${req.url} ${req.headers.authorization === `Bearer ${"t".padEnd(40, "0")}` ? "auth" : "noauth"}`,
-      );
-      res.writeHead(status, { "content-type": "application/json" }).end("{}");
-    });
+    const s = createServer(
+      withHello("t".padEnd(40, "0"), (req, res) => {
+        seen.push(
+          `${req.method} ${req.url} ${req.headers.authorization === `Bearer ${"t".padEnd(40, "0")}` ? "auth" : "noauth"}`,
+        );
+        res.writeHead(status, { "content-type": "application/json" }).end("{}");
+      }),
+    );
     servers.push(s);
     await new Promise<void>((r) => s.listen(0, "127.0.0.1", r));
     sb.write(".local/state/turno/mcpd.port", String((s.address() as AddressInfo).port));
