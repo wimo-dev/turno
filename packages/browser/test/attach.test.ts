@@ -165,23 +165,41 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
       url: "data:text/html,<title>Agent</title><button id=del onclick=\"confirm('Delete this?')\">Delete</button>",
     });
     await new Promise((r) => setTimeout(r, 1_000));
-    // The person clicks in the agent's tab, from their own connection to the browser.
+    // The person moves to the button in the agent's tab and clicks it, from their own
+    // connection to the browser.
     const page = user
       .contexts()[0]!
       .pages()
       .find((p) => p.url().includes("Agent"))!;
+    await page.mouse.move(5, 5);
+    await new Promise((r) => setTimeout(r, 1_500));
     const opened = new Promise<Dialog>((resolve) => page.on("dialog", resolve));
     void page.click("#del").catch(() => {});
     const dialog = await opened;
+    // The person's connection hears of the dialog first; the agent's a moment later.
+    await new Promise((r) => setTimeout(r, 300));
     const refused = await client.callTool({ name: "browser_handle_dialog", arguments: { accept: true } });
     expect(refused.isError).toBe(true);
-    expect(textOf(refused)).toContain("leaves it to them");
+    expect(textOf(refused)).toContain('"confirm" dialog ("Delete this?")');
     // Every other call waits while their dialog is open.
     await expect(
       client.callTool({ name: "browser_snapshot", arguments: {} }, undefined, { timeout: 3_000 }),
     ).rejects.toThrow(/timed out/i);
     await dialog.dismiss();
     expect(await call(client, "browser_snapshot")).toContain("Delete");
+  }, 90_000);
+
+  it("answers a confirm its own click opens a second later, with nobody at the window", async () => {
+    const dir = await startUserChrome();
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", {
+      url: "data:text/html,<title>Agent</title><button id=go onclick=\"setTimeout(() => confirm('Sure?'), 1000)\">Go</button>",
+    });
+    await call(client, "browser_click", { target: "#go" });
+    await new Promise((r) => setTimeout(r, 1_500));
+    // Upstream names the dialog to the next call; the agent answers it.
+    expect(textOf(await client.callTool({ name: "browser_snapshot", arguments: {} }))).toMatch(/"confirm" dialog/);
+    await call(client, "browser_handle_dialog", { accept: true });
   }, 90_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {

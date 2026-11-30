@@ -170,9 +170,15 @@ works, or in the agent's Chrome window itself, the agent's next call waits for y
   never lands in the middle of the agent's own.
 - In the Chrome window, the agent's next call sees your clicks, keys and scrolls since its last
   call ended, and waits. Moving the mouse alone does not count.
-- A dialog (an alert, a confirm) that opens there while no call of the agent runs is yours too:
-  the agent waits until you answer it, and `browser_handle_dialog` does not answer it for you. A
-  dialog a page opens by itself between the agent's calls counts the same way.
+- A dialog (an alert, a confirm) that opens there after your own input, while no call of the
+  agent runs, is yours too: the agent waits until you answer it and is told which dialog it waits
+  for, and `browser_handle_dialog` does not answer it for you. Your input here includes moving
+  the mouse over the page: between the agent's calls turno notes when someone last touched it,
+  since nothing on the page can be read once the dialog is open. A dialog that comes up with
+  nobody at the window (a confirm the agent's click opens a moment later, a page's timer) is the
+  agent's to answer.
+- If your dialog is still open once the agent's wait for you has run out (`--live-wait`, 2 minutes
+  by default), the agent may dismiss it, as Cancel does, and is told so. It never accepts it.
 - The browser goes back to the agent 5 seconds after your last input, or at once when you press
   Hand back. The waiting call is told that you used the browser and what changed, as after a pause;
   your input counts as a change, so a call that does more than read gets a fresh snapshot instead.

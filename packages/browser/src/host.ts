@@ -489,9 +489,34 @@ interface Running {
 
 /** Input the agent's own action can still cause after its call ends (a focus moving, a scroll easing out). */
 const ACTIVITY_GRACE_MS = 400;
+/** How often the host notes, between the agent's calls, when someone last touched the page. */
+const TOUCH_POLL_MS = 300;
+
+/** A dialog the person opened: when, and what it says. */
+interface PersonDialog {
+  at: number;
+  type: string;
+  message: string;
+}
+
+/** A person's dialog as the agent is told about it: `"confirm" dialog ("Delete this?")`. */
+function describeDialog(d: PersonDialog): string {
+  const text = d.message.replace(/\s+/g, " ").trim();
+  return `"${d.type}" dialog ("${text.length > 80 ? `${text.slice(0, 79)}…` : text}")`;
+}
+
+/** Who an automatic pause held for a person's dialog is for. */
+function dialogBy(d: PersonDialog): string {
+  return `the person's ${describeDialog(d)} in the browser window, open until they answer it`;
+}
+
 /** The error of `browser_handle_dialog` on a dialog the person opened. */
-const PERSON_DIALOG =
-  "The open dialog appeared while no call of yours ran, from the person's own use of the window, so browser_handle_dialog leaves it to them. Wait, then call again: the browser goes back to you once they answer it and stop.";
+function personDialogError(d: PersonDialog, waitMs: number, now: number): string {
+  const which = `The open ${describeDialog(d)} came up after the person's own input in the browser window, while no call of yours ran, so it is theirs`;
+  if (now - d.at < waitMs)
+    return `${which}: browser_handle_dialog leaves it to them. Ask the person to answer it. If it is still open ${formatPause(waitMs)} after it came up, browser_handle_dialog can dismiss it (accept: false), never accept it.`;
+  return `${which}, and it has been open for ${formatPause(now - d.at)}: browser_handle_dialog can only dismiss it (accept: false), never accept it for them.`;
+}
 
 /** How a call went through the pause gate, for the live view's timeline. */
 interface GateTrace {
@@ -542,10 +567,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** Open dialogs (alert, confirm, prompt) per page: a page runs no script while one is open. */
   private readonly dialogs = new WeakMap<Page, number>();
   /**
-   * The open dialog of a page that opened while no call of the agent ran (after the grace that
-   * follows a call): the person's, from their own click in the window, and when it opened.
+   * The open dialog of a page that opened while no call of the agent ran, and from when a touch
+   * of the page makes it the person's (`personDialog`).
    */
-  private readonly personDialogs = new WeakMap<Page, number>();
+  private readonly idleDialogs = new WeakMap<Page, PersonDialog & { after: number }>();
+  /** When someone last touched each page, as the poll between the agent's calls saw it (epoch ms). */
+  private readonly touched = new WeakMap<Page, number>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -801,16 +828,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         masked.add(page);
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
-        page.on("dialog", () => {
+        page.on("dialog", (dialog) => {
           this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1);
-          const now = Date.now();
-          if (this.watch.inFlight === 0 && now > this.agentDoneAt + ACTIVITY_GRACE_MS)
-            this.personDialogs.set(page, now);
+          if (this.watch.inFlight > 0) return;
+          const after = this.agentDoneAt + ACTIVITY_GRACE_MS;
+          this.idleDialogs.set(page, { at: Date.now(), after, type: dialog.type(), message: dialog.message() });
         });
         page.on("dialogclosed", () => {
           const open = Math.max(0, (this.dialogs.get(page) ?? 1) - 1);
           this.dialogs.set(page, open);
-          if (!open) this.personDialogs.delete(page);
+          if (!open) this.idleDialogs.delete(page);
         });
       };
       for (const page of launched.context.pages()) mask(page);
@@ -1375,18 +1402,39 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // behind the step it is about.
     if (step && (this.steps.running || (args.continue !== undefined && args.continue !== false)))
       return await this.callAny(name, args, signal, session, sample, progress);
+    if (name === "browser_handle_dialog") {
+      const theirs = await this.personDialogOf(key);
+      if (theirs) {
+        const now = Date.now();
+        // Left unanswered for the whole live wait: dismissed (never accepted), so the agent is
+        // not stuck behind a dialog nobody answers.
+        if (now - theirs.dialog.at < watch.waitMs || args.accept !== false)
+          return errorResult(personDialogError(theirs.dialog, watch.waitMs, now), json);
+        this.idleDialogs.delete(theirs.page);
+        const held = watch.gate.paused;
+        if (held?.by === dialogBy(theirs.dialog) && held.idleMs !== undefined) watch.resume();
+        const result = await this.callGated(name, args, signal, session, sample, progress, trace);
+        if (result.isError) return result;
+        const note = `### Dismissed the person's dialog\nThe ${describeDialog(theirs.dialog)} was open for ${formatPause(now - theirs.dialog.at)} without an answer from the person, so it was dismissed, not accepted.`;
+        return withNote(result, note, json);
+      }
+    }
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
     if (!step) await this.collision(key);
-    if (name === "browser_handle_dialog" && (await this.personDialogOpen(key))) return errorResult(PERSON_DIALOG, json);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
-    if (outcome.kind === "timeout")
+    if (outcome.kind === "timeout") {
+      // Held for the person's dialog: what to tell them, and the one way out the agent has.
+      const theirs = outcome.auto ? await this.personDialogOf(key) : undefined;
       return errorResult(
-        outcome.auto
-          ? stillUsingMessage(name, outcome.pausedMs, outcome.by)
-          : timeoutMessage(this.host.identity?.id ?? "", name, outcome.pausedMs, outcome.by, watch.waitMs),
+        theirs
+          ? `${name} was not run: the person's ${describeDialog(theirs.dialog)} is still open in the browser window, and every call waits while it is. Ask the person to answer it, or dismiss it with browser_handle_dialog (accept: false), which never accepts it for them.`
+          : outcome.auto
+            ? stillUsingMessage(name, outcome.pausedMs, outcome.by)
+            : timeoutMessage(this.host.identity?.id ?? "", name, outcome.pausedMs, outcome.by, watch.waitMs),
         json,
       );
+    }
     if (outcome.kind === "aborted") return errorResult(`${name} was cancelled while the user had the browser`, json);
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const begun = step
@@ -1468,12 +1516,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** When the agent last had the browser: the end of its latest call (epoch ms). */
   private agentDoneAt = 0;
 
-  /** Whether the session's tab shows a dialog the person opened, in a window they use (`personDialogs`). */
-  private async personDialogOpen(key: string): Promise<boolean> {
+  /**
+   * The open dialog of `page` when it is the person's: it opened while no call of the agent ran,
+   * after someone touched the page since that call ended (past its grace). The page cannot be
+   * read behind it, so that rests on the polls before it opened; one still on its way when it
+   * opened counts once it lands. With nobody touching the page (a confirm the agent's click opens
+   * a moment later, a page's timer), the dialog is the agent's.
+   */
+  private personDialog(page: Page): PersonDialog | undefined {
+    const open = this.idleDialogs.get(page);
+    const touched = this.touched.get(page) ?? 0;
+    return open && touched > open.after && touched <= open.at ? open : undefined;
+  }
+
+  /** The dialog the person opened on the session's tab, in a window they use (`personDialog`). */
+  private async personDialogOf(key: string): Promise<{ page: Page; dialog: PersonDialog } | undefined> {
     const running = await this.current?.catch(() => undefined);
-    if (!running?.activity) return false;
+    if (!running?.activity) return undefined;
     const page = await this.currentPageOf(key);
-    return !!page && this.personDialogs.has(page);
+    const dialog = page && this.personDialog(page);
+    return page && dialog ? { page, dialog } : undefined;
   }
 
   /** Counts the person's input on the session's tab from now (`page-activity.ts`). */
@@ -1483,6 +1545,38 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const page = await this.currentPageOf(key);
     const activity = running.activity;
     if (page) await this.unlessDialog(page, () => activity.arm(page).catch(() => {}));
+    this.pollTouches(key);
+  }
+
+  private touchPoll: ReturnType<typeof setInterval> | undefined;
+  private touchKey = DIRECT_SESSION;
+
+  /**
+   * Between the agent's calls, notes when someone last touched the session's tab: a dialog
+   * blocks every read of the page, so whose it is rests on what was seen before it opened.
+   */
+  private pollTouches(key: string): void {
+    this.touchKey = key;
+    if (this.touchPoll || this.disposed) return;
+    let reading = false;
+    this.touchPoll = setInterval(() => {
+      if (reading || this.watch.inFlight > 0) return;
+      reading = true;
+      void this.noteTouch(this.touchKey).finally(() => {
+        reading = false;
+      });
+    }, TOUCH_POLL_MS);
+    this.touchPoll.unref();
+  }
+
+  private async noteTouch(key: string): Promise<void> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running?.activity || !running.launched.isOpen()) return;
+    const page = await this.currentPageOf(key);
+    if (!page) return;
+    const activity = running.activity;
+    const at = await this.unlessDialog(page, () => activity.latest(page).catch(() => undefined));
+    if (at) this.touched.set(page, Math.max(this.touched.get(page) ?? 0, at));
   }
 
   /**
@@ -1500,22 +1594,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!page) return;
     const after = Math.max(this.agentDoneAt, watch.gate.endedAt ?? 0) + ACTIVITY_GRACE_MS;
     // A dialog the person opened is their input too (the page cannot be read behind it).
-    const opened = this.personDialogs.get(page);
+    const opened = this.personDialog(page);
     const seen =
-      opened !== undefined && opened > after
-        ? { at: opened, count: 1 }
+      opened !== undefined && opened.at > after
+        ? { at: opened.at, count: 1 }
         : await this.unlessDialog(page, () => activity.since(page, after).catch(() => undefined));
     if (!seen || watch.paused || watch.inFlight > 0) return;
-    if (!(await watch.pause(PAGE_INPUT_BY, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
+    const by = opened ? dialogBy(opened) : PAGE_INPUT_BY;
+    if (!(await watch.pause(by, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
     const since = watch.gate.paused?.since;
     if (since === undefined) return;
     watch.gate.notePageInput(seen.count, seen.at);
     // While their dialog is open the person is still at it: the browser goes back to the agent
     // once they answer it and then stop.
     void handBackWhenIdle(watch, since, async () =>
-      this.personDialogs.has(page)
-        ? void watch.gate.touch()
-        : await this.unlessDialog(page, () => activity.since(page, 0)),
+      this.personDialog(page) ? void watch.gate.touch() : await this.unlessDialog(page, () => activity.since(page, 0)),
     );
   }
 
@@ -2174,6 +2267,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    clearInterval(this.touchPoll);
     this.runs.dispose();
     const current = this.current;
     this.current = undefined;

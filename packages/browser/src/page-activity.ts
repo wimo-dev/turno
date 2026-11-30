@@ -17,10 +17,14 @@ import type { Page } from "patchright-core";
  * added again on a new document after the next call.
  */
 
-/** What one document reports: the latest trusted input (epoch ms, 0 when none) and how many. */
+/**
+ * What one document reports: the latest trusted input (epoch ms, 0 when none) and how many, and
+ * the latest trusted pointer move, which is no input of its own but shows someone at the mouse.
+ */
 export interface ActivityReport {
   last: number;
   count: number;
+  moved?: number;
 }
 
 /** Adds the listeners once per document and reports. Runs in the page; it must stay self-contained. */
@@ -28,8 +32,8 @@ function pageActivity(): ActivityReport {
   const KEY = "__turnoActivity";
   const w = window as unknown as Record<string, ActivityReport | undefined>;
   const existing = w[KEY];
-  if (existing) return { last: existing.last, count: existing.count };
-  const state: ActivityReport = { last: 0, count: 0 };
+  if (existing) return { last: existing.last, count: existing.count, moved: existing.moved ?? 0 };
+  const state: ActivityReport = { last: 0, count: 0, moved: 0 };
   w[KEY] = state;
   const note = (e: Event) => {
     if (!e.isTrusted) return;
@@ -38,6 +42,13 @@ function pageActivity(): ActivityReport {
   };
   const options = { capture: true, passive: true } as const;
   for (const type of ["pointerdown", "keydown", "wheel"]) window.addEventListener(type, note, options);
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.isTrusted) state.moved = Date.now();
+    },
+    options,
+  );
   // A click into a cross-site frame reaches only that frame; the top window sees its focus go there.
   window.addEventListener(
     "blur",
@@ -49,7 +60,7 @@ function pageActivity(): ActivityReport {
     },
     options,
   );
-  return { last: 0, count: 0 };
+  return { last: 0, count: 0, moved: 0 };
 }
 
 /** Reads the person's input on a page, adding the listeners where a new document has none. */
@@ -69,6 +80,16 @@ export class PageActivity {
   private async report(page: Page | undefined): Promise<ActivityReport | undefined> {
     if (!page || page.isClosed()) return undefined;
     return await page.evaluate(pageActivity).catch(() => undefined);
+  }
+
+  /**
+   * When someone last touched `page` (trusted input or a pointer move, epoch ms; 0 when never),
+   * without handing out any input: what tells a dialog the person opened from one the page or
+   * the agent's own action opened.
+   */
+  async latest(page: Page | undefined): Promise<number | undefined> {
+    const r = await this.report(page);
+    return r && Math.max(r.last, r.moved ?? 0);
   }
 
   /**
