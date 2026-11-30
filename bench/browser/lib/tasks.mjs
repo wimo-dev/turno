@@ -32,6 +32,16 @@ export function parseTabs(text) {
   }));
 }
 
+/**
+ * Opens a page and returns what the agent then knows of it: the snapshot the navigation's result
+ * carries, or a browser_snapshot when it carries none (a build from before that), as a model
+ * would do: a before and after of that change runs the same task in both.
+ */
+async function openPage(agent, url) {
+  const nav = await agent.must("browser_navigate", { url });
+  return /```yaml\n[\s\S]*\[ref=/.test(nav) ? nav : agent.must("browser_snapshot");
+}
+
 async function selectTab(agent, title) {
   const tabs = parseTabs(await agent.must("browser_tabs", { action: "list" }));
   const tab = tabs.find((t) => t.title === title);
@@ -80,8 +90,7 @@ export const TASKS = [
     title: "Fill a sign-up form (text, email, select, radio, checkbox) and submit it",
     smoke: true,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/form` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/form`);
       await agent.must("browser_fill_form", {
         fields: [
           { name: "Full name", type: "textbox", target: refOf(snap, "textbox", "Full name"), value: "Alice Example" },
@@ -110,8 +119,7 @@ export const TASKS = [
     goal: "Connect the calendar: approve the authorization window, then confirm the page says the calendar is connected.",
     title: "Approve an authorization popup and come back to the page that opened it",
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/popup` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/popup`);
       await agent.must("browser_click", { target: refOf(snap, "button", "Connect calendar") });
       await selectTab(agent, "Authorize access");
       const popup = await agent.must("browser_snapshot");
@@ -130,8 +138,7 @@ export const TASKS = [
     title: "Click a button that a cookie banner covers: read the error, dismiss the banner, retry",
     smoke: true,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/overlay` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/overlay`);
       const first = await agent.call("browser_click", { target: refOf(snap, "button", "Download report") });
       if (first.error) {
         await agent.must("browser_click", { target: refOf(snap, "button", "Accept all") });
@@ -165,8 +172,7 @@ export const TASKS = [
     goal: "Open every monthly report, add up their values, and submit the total.",
     title: `Open ${REPORTS} reports in new tabs, read a value from each, submit the sum`,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/tabs` });
-      let index = await agent.must("browser_snapshot");
+      let index = await openPage(agent, `${site.url}/tabs`);
       let sum = 0;
       for (let i = 1; i <= REPORTS; i++) {
         await agent.must("browser_click", { target: refOf(index, "link", `Report ${i}`) });
@@ -195,8 +201,7 @@ export const TASKS = [
     title: "Type a promo code into a field two shadow roots deep and apply it",
     smoke: true,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/shadow` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/shadow`);
       await agent.must("browser_type", { target: refOf(snap, "textbox", "Promo code"), text: "SPRING25" });
       await agent.must("browser_click", { target: refOf(snap, "button", "Apply code") });
       await agent.must("browser_wait_for", { text: "Code applied" });
@@ -212,8 +217,7 @@ export const TASKS = [
     title: "Fill a form in a same-origin iframe and press a button in a cross-origin iframe",
     smoke: true,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/frames` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/frames`);
       await agent.must("browser_type", { target: refOf(snap, "textbox", "Name on card"), text: "Alice Example" });
       await agent.must("browser_click", { target: refOf(snap, "button", "Save name") });
       await agent.must("browser_click", { target: refOf(snap, "button", "Pay now") });
@@ -230,8 +234,7 @@ export const TASKS = [
     goal: "Delete the draft, confirming when asked.",
     title: "Delete a draft behind a confirm() dialog",
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/dialog` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/dialog`);
       await agent.must("browser_click", { target: refOf(snap, "button", "Delete draft") });
       await agent.must("browser_handle_dialog", { accept: true });
       await agent.must("browser_wait_for", { text: "Draft deleted" });
@@ -244,12 +247,14 @@ export const TASKS = [
     id: "find",
     start: "/catalog",
     goal: "What is the price of Product 287? Answer with the number only, like 12.34.",
-    title: `Read one price from a ${PRODUCTS}-row catalog without reading the whole page`,
+    title: `Read one price from a ${PRODUCTS}-row catalog`,
     async run(ctx) {
       const { agent, site } = ctx;
-      await agent.must("browser_navigate", { url: `${site.url}/catalog` });
-      const found = await agent.must("browser_find", { text: "Product 287" });
-      let price = /\$(\d+\.\d\d)/.exec(found)?.[1];
+      const nav = await agent.must("browser_navigate", { url: `${site.url}/catalog` });
+      // The navigation may carry the page already (a model reads the row there); else find it.
+      let price = /Product 287\b[^$]*\$(\d+\.\d\d)/.exec(nav)?.[1];
+      const found = price ? "" : await agent.must("browser_find", { text: "Product 287" });
+      price ??= /\$(\d+\.\d\d)/.exec(found)?.[1];
       if (!price) {
         // The find result did not carry the row: fall back to the whole page, as an agent would.
         const snap = await agent.must("browser_snapshot");
@@ -270,8 +275,7 @@ export const TASKS = [
     goal: `Press every Toggle button, then every Save button.`,
     title: `Press ${CLICKS.toggles} buttons that change the page and ${CLICKS.saves} that also send a request`,
     async run({ agent, site }) {
-      await agent.must("browser_navigate", { url: `${site.url}/clicks` });
-      const snap = await agent.must("browser_snapshot");
+      const snap = await openPage(agent, `${site.url}/clicks`);
       for (let i = 1; i <= CLICKS.toggles; i++)
         await agent.must("browser_click", { target: refOf(snap, "button", `Toggle ${i}`) });
       for (let i = 1; i <= CLICKS.saves; i++)

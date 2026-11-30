@@ -12,7 +12,7 @@ import type { SecretStore } from "turno-core/secrets";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
-import { installAdaptiveWait } from "./action-wait.js";
+import { installAdaptiveWait, settleNavigations } from "./action-wait.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
 import { coveredBeforeCall, explainFailure } from "./diagnose.js";
@@ -133,7 +133,15 @@ import {
   parseArguments,
 } from "./tools.js";
 import { DEFAULT_STEP_WAIT_MS, type OpenStep, StepTable } from "./step-wait.js";
-import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } from "./snapshot-compact.js";
+import {
+  LOADS_PAGE,
+  type SnapshotForm,
+  compactResultText,
+  compactSnapshot,
+  inlineSnapshotFile,
+  loadsPageDescription,
+  snapshotForm,
+} from "./snapshot-compact.js";
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
@@ -146,6 +154,7 @@ import {
   type ServerBackend,
   type ServerBackendFactory,
   type ToolResult,
+  type ToolSchema,
   type ToolSchemaJson,
   type UpstreamTool,
   type ZodObject,
@@ -480,6 +489,34 @@ interface Running {
 
 /** Input the agent's own action can still cause after its call ends (a focus moving, a scroll easing out). */
 const ACTIVITY_GRACE_MS = 400;
+/** How often the host notes, between the agent's calls, when someone last touched the page. */
+const TOUCH_POLL_MS = 300;
+
+/** A dialog the person opened: when, and what it says. */
+interface PersonDialog {
+  at: number;
+  type: string;
+  message: string;
+}
+
+/** A person's dialog as the agent is told about it: `"confirm" dialog ("Delete this?")`. */
+function describeDialog(d: PersonDialog): string {
+  const text = d.message.replace(/\s+/g, " ").trim();
+  return `"${d.type}" dialog ("${text.length > 80 ? `${text.slice(0, 79)}…` : text}")`;
+}
+
+/** Who an automatic pause held for a person's dialog is for. */
+function dialogBy(d: PersonDialog): string {
+  return `the person's ${describeDialog(d)} in the browser window, open until they answer it`;
+}
+
+/** The error of `browser_handle_dialog` on a dialog the person opened. */
+function personDialogError(d: PersonDialog, waitMs: number, now: number): string {
+  const which = `The open ${describeDialog(d)} came up after the person's own input in the browser window, while no call of yours ran, so it is theirs`;
+  if (now - d.at < waitMs)
+    return `${which}: browser_handle_dialog leaves it to them. Ask the person to answer it. If it is still open ${formatPause(waitMs)} after it came up, browser_handle_dialog can dismiss it (accept: false), never accept it.`;
+  return `${which}, and it has been open for ${formatPause(now - d.at)}: browser_handle_dialog can only dismiss it (accept: false), never accept it for them.`;
+}
 
 /** How a call went through the pause gate, for the live view's timeline. */
 interface GateTrace {
@@ -529,6 +566,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly fieldsRead = new WeakMap<Page, number>();
   /** Open dialogs (alert, confirm, prompt) per page: a page runs no script while one is open. */
   private readonly dialogs = new WeakMap<Page, number>();
+  /**
+   * The open dialog of a page that opened while no call of the agent ran, and from when a touch
+   * of the page makes it the person's (`personDialog`).
+   */
+  private readonly idleDialogs = new WeakMap<Page, PersonDialog & { after: number; blind: boolean }>();
+  /** When someone last touched each page, as the poll between the agent's calls saw it (epoch ms). */
+  private readonly touched = new WeakMap<Page, number>();
+  /** Whether a trace records between calls, so the touch poll is off (it would land in the trace). */
+  private touchBlind = false;
+  /** The arguments of a `browser_handle_dialog` call that dismisses the person's dialog, while it runs. */
+  private readonly dismissing = new WeakSet<Record<string, unknown>>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -763,7 +811,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // at no cost (`HumanInput.offCenter`); read mode lays out no page to aim in.
       const aim =
         input ?? (launched.engine === "lightpanda" ? undefined : new HumanInput({ ...tuning.humanize, level: "off" }));
-      const humanized = aim ? humanizeTools(stock, aim) : stock;
+      // A navigation's result carries its page, read once the page has drawn (`action-wait.ts`).
+      const settled =
+        this.host.snapshotForm === "full" ? stock : settleNavigations(stock, adaptiveWait(launched.engine));
+      const humanized = aim ? humanizeTools(settled, aim) : settled;
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
       const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, input !== undefined)) : humanized;
       const backend = new BrowserBackend(sessionConfig, launched.context, tools, {
@@ -781,8 +832,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         masked.add(page);
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
-        page.on("dialog", () => this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1));
-        page.on("dialogclosed", () => this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1)));
+        page.on("dialog", (dialog) => {
+          this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1);
+          if (this.watch.inFlight > 0) return;
+          const after = this.agentDoneAt + ACTIVITY_GRACE_MS;
+          const blind = this.touchBlind;
+          this.idleDialogs.set(page, { at: Date.now(), after, blind, type: dialog.type(), message: dialog.message() });
+        });
+        page.on("dialogclosed", () => {
+          const open = Math.max(0, (this.dialogs.get(page) ?? 1) - 1);
+          this.dialogs.set(page, open);
+          if (!open) this.idleDialogs.delete(page);
+        });
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
@@ -1006,6 +1067,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
+    // A call that loaded a page answers with it, so the model needs no browser_snapshot next.
+    if (this.host.snapshotForm !== "full" && LOADS_PAGE.has(name) && !result.isError)
+      result = mapText(result, (text) => inlineSnapshotFile(text, (path) => this.snapshotFile(path)));
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -1020,6 +1084,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
       result = await this.afterCall(name, args, result, session, started);
       result = await this.afterPolicy(result, session, started, json);
+      // The policy took the page back: the model was not given the one the deltas hold.
+      if (result.isError) this.deltas.forget(session ?? DIRECT_SESSION);
       // After the policy: a call it turns into an error (the passkey page went to a host it does
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
@@ -1141,9 +1207,30 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   private async readFields(page: Page): Promise<void> {
-    // Behind an open dialog the read would wait until someone answers it; the next call reads them.
-    if (page.isClosed() || this.dialogs.get(page)) return;
-    this.noteFields(page, await sensitiveFields(page).catch(() => []));
+    // Behind a dialog the next call reads them.
+    if (page.isClosed()) return;
+    const fields = await this.unlessDialog(page, () => sensitiveFields(page).catch(() => []));
+    if (fields) this.noteFields(page, fields);
+  }
+
+  /**
+   * Runs a read of `page`, or not while a dialog is open, and gives up on it when one opens
+   * meanwhile: behind a dialog the page runs no script, so the read would wait until someone
+   * answers it, and the agent answers it only once its call has returned.
+   */
+  private async unlessDialog<T>(page: Page, read: () => Promise<T>): Promise<T | undefined> {
+    if (this.dialogs.get(page)) return undefined;
+    let off = () => {};
+    const opened = new Promise<undefined>((resolve) => {
+      const on = () => resolve(undefined);
+      page.once("dialog", on);
+      off = () => page.off("dialog", on);
+    });
+    try {
+      return await Promise.race([read(), opened]);
+    } finally {
+      off();
+    }
   }
 
   /**
@@ -1205,9 +1292,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const storage = this.host.storage;
     storage.patchRestore(browserContext);
     const page = () => context.currentTab()?.page;
-    // The adaptive wait after an action (`action-wait.ts`) needs patchright's utility world:
-    // Camoufox runs on stock Playwright and Lightpanda has no rendering, so they keep upstream's.
-    const adaptive = engine !== "camoufox" && engine !== "lightpanda";
+    const adaptive = adaptiveWait(engine);
     const call = backend.callTool.bind(backend);
     backend.callTool = async (name, args, signal) => {
       if (adaptive) for (const tab of context.tabs()) installAdaptiveWait(tab);
@@ -1322,17 +1407,44 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // behind the step it is about.
     if (step && (this.steps.running || (args.continue !== undefined && args.continue !== false)))
       return await this.callAny(name, args, signal, session, sample, progress);
+    const dismissing = this.dismissing.has(args);
+    if (name === "browser_handle_dialog" && !dismissing) {
+      const theirs = await this.personDialogOf(key);
+      if (theirs) {
+        const now = Date.now();
+        // Left unanswered for the whole live wait: dismissed (never accepted), so the agent is
+        // not stuck behind a dialog nobody answers.
+        if (now - theirs.dialog.at < watch.waitMs || args.accept !== false)
+          return errorResult(personDialogError(theirs.dialog, watch.waitMs, now), json);
+        const held = watch.gate.paused;
+        if (held?.by === dialogBy(theirs.dialog) && held.idleMs !== undefined) watch.resume();
+        // Still theirs until the dismiss went through: a call that did not run leaves accept refused.
+        this.dismissing.add(args);
+        const result = await this.callGated(name, args, signal, session, sample, progress, trace).finally(() =>
+          this.dismissing.delete(args),
+        );
+        if (result.isError) return result;
+        this.idleDialogs.delete(theirs.page);
+        const note = `### Dismissed the person's dialog\nThe ${describeDialog(theirs.dialog)} was open for ${formatPause(now - theirs.dialog.at)} without an answer from the person, so it was dismissed, not accepted.`;
+        return withNote(result, note, json);
+      }
+    }
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
-    if (!step) await this.collision(key);
+    if (!step && !dismissing) await this.collision(key);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
-    if (outcome.kind === "timeout")
+    if (outcome.kind === "timeout") {
+      // Held for the person's dialog: what to tell them, and the one way out the agent has.
+      const theirs = outcome.auto ? await this.personDialogOf(key) : undefined;
       return errorResult(
-        outcome.auto
-          ? stillUsingMessage(name, outcome.pausedMs, outcome.by)
-          : timeoutMessage(this.host.identity?.id ?? "", name, outcome.pausedMs, outcome.by, watch.waitMs),
+        theirs
+          ? `${name} was not run: the person's ${describeDialog(theirs.dialog)} is still open in the browser window, and every call waits while it is. Ask the person to answer it, or dismiss it with browser_handle_dialog (accept: false), which never accepts it for them.`
+          : outcome.auto
+            ? stillUsingMessage(name, outcome.pausedMs, outcome.by)
+            : timeoutMessage(this.host.identity?.id ?? "", name, outcome.pausedMs, outcome.by, watch.waitMs),
         json,
       );
+    }
     if (outcome.kind === "aborted") return errorResult(`${name} was cancelled while the user had the browser`, json);
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const begun = step
@@ -1414,11 +1526,72 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** When the agent last had the browser: the end of its latest call (epoch ms). */
   private agentDoneAt = 0;
 
+  /**
+   * The open dialog of `page` when it is the person's: it opened while no call of the agent ran,
+   * after someone touched the page since that call ended (past its grace). The page cannot be
+   * read behind it, so that rests on the polls before it opened; one still on its way when it
+   * opened counts once it lands. With nobody touching the page (a confirm the agent's click opens
+   * a moment later, a page's timer), the dialog is the agent's. While a trace records between
+   * calls there is no poll, and such a dialog counts as the person's.
+   */
+  private personDialog(page: Page): PersonDialog | undefined {
+    const open = this.idleDialogs.get(page);
+    const touched = this.touched.get(page) ?? 0;
+    // While a trace recorded nobody watched for touches: theirs, as the safer side.
+    return open && (open.blind || (touched > open.after && touched <= open.at)) ? open : undefined;
+  }
+
+  /** The dialog the person opened on the session's tab, in a window they use (`personDialog`). */
+  private async personDialogOf(key: string): Promise<{ page: Page; dialog: PersonDialog } | undefined> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running?.activity) return undefined;
+    const page = await this.currentPageOf(key);
+    const dialog = page && this.personDialog(page);
+    return page && dialog ? { page, dialog } : undefined;
+  }
+
   /** Counts the person's input on the session's tab from now (`page-activity.ts`). */
   private async armActivity(key: string): Promise<void> {
     const running = await this.current?.catch(() => undefined);
     if (!running?.activity || !running.launched.isOpen()) return;
-    await running.activity.arm(await this.currentPageOf(key)).catch(() => {});
+    const page = await this.currentPageOf(key);
+    const activity = running.activity;
+    if (page) await this.unlessDialog(page, () => activity.arm(page).catch(() => {}));
+    this.pollTouches(key);
+  }
+
+  private touchPoll: ReturnType<typeof setInterval> | undefined;
+  private touchKey = DIRECT_SESSION;
+
+  /**
+   * Between the agent's calls, notes when someone last touched the session's tab: a dialog
+   * blocks every read of the page, so whose it is rests on what was seen before it opened.
+   */
+  private pollTouches(key: string): void {
+    this.touchKey = key;
+    if (this.touchPoll || this.disposed) return;
+    let reading = false;
+    this.touchPoll = setInterval(() => {
+      if (reading || this.watch.inFlight > 0) return;
+      reading = true;
+      void this.noteTouch(this.touchKey).finally(() => {
+        reading = false;
+      });
+    }, TOUCH_POLL_MS);
+    this.touchPoll.unref();
+  }
+
+  private async noteTouch(key: string): Promise<void> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running?.activity || !running.launched.isOpen()) return;
+    // Each read would land in a trace recording between calls (turno's or the agent's own).
+    this.touchBlind = !!running.recording?.tracing || running.devtools.has("a trace");
+    if (this.touchBlind) return;
+    const page = await this.currentPageOf(key);
+    if (!page) return;
+    const activity = running.activity;
+    const at = await this.unlessDialog(page, () => activity.latest(page).catch(() => undefined));
+    if (at) this.touched.set(page, Math.max(this.touched.get(page) ?? 0, at));
   }
 
   /**
@@ -1433,14 +1606,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const activity = running?.activity;
     if (!activity || !running.launched.isOpen()) return;
     const page = await this.currentPageOf(key);
+    if (!page) return;
     const after = Math.max(this.agentDoneAt, watch.gate.endedAt ?? 0) + ACTIVITY_GRACE_MS;
-    const seen = await activity.since(page, after).catch(() => undefined);
+    // A dialog the person opened is their input too (the page cannot be read behind it).
+    const opened = this.personDialog(page);
+    const seen =
+      opened !== undefined && opened.at > after
+        ? { at: opened.at, count: 1 }
+        : await this.unlessDialog(page, () => activity.since(page, after).catch(() => undefined));
     if (!seen || watch.paused || watch.inFlight > 0) return;
-    if (!(await watch.pause(PAGE_INPUT_BY, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
+    const by = opened ? dialogBy(opened) : PAGE_INPUT_BY;
+    if (!(await watch.pause(by, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
     const since = watch.gate.paused?.since;
     if (since === undefined) return;
     watch.gate.notePageInput(seen.count, seen.at);
-    void handBackWhenIdle(watch, since, () => activity.since(page, 0));
+    // While their dialog is open the person is still at it: the browser goes back to the agent
+    // once they answer it and then stop.
+    void handBackWhenIdle(watch, since, async () =>
+      this.personDialog(page) ? void watch.gate.touch() : await this.unlessDialog(page, () => activity.since(page, 0)),
+    );
   }
 
   /**
@@ -1456,7 +1640,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const page = await this.currentPageOf(key);
     // Behind an open dialog the page runs no script: wrapping would wait until it is answered.
     if (!page || this.dialogs.get(page)) return undefined;
-    return await running.passkeyProbe.arm(page).catch(() => undefined);
+    const arming = running.passkeyProbe.arm(page).catch(() => undefined);
+    const end = await this.unlessDialog(page, () => arming);
+    // Given up behind a dialog: the wrapping comes off once it is done.
+    if (!end) void arming.then((late) => late?.());
+    return end;
   }
 
   /** True for a call that changes nothing on the page (a snapshot, the tab list, `browser_extract`). */
@@ -2058,12 +2246,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (i < 0) return result;
     const text = (result.content[i] as { text: string }).text;
     const changed = this.deltas.afterAction(key, name, text, (path) => {
-      try {
-        const yaml = readFileSync(isAbsolute(path) ? path : resolve(this.info().cwd, path), "utf8");
-        return this.host.redactor.text(compactSnapshot(yaml));
-      } catch {
-        return undefined;
-      }
+      const yaml = this.snapshotFile(path);
+      return yaml === undefined ? undefined : this.host.redactor.text(compactSnapshot(yaml));
     });
     const whole = name !== "browser_read" || (!args.target && args.full !== true);
     this.deltas.saw(key, name, changed, whole);
@@ -2071,6 +2255,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const content = [...result.content];
     content[i] = { ...content[i], text: changed } as ToolResult["content"][number];
     return { ...result, content };
+  }
+
+  /** The snapshot file upstream wrote for a result's `[Snapshot](path)` link, or undefined. */
+  private snapshotFile(path: string): string | undefined {
+    try {
+      return readFileSync(isAbsolute(path) ? path : resolve(this.info().cwd, path), "utf8");
+    } catch {
+      return undefined;
+    }
   }
 
   /** mcpd said a client session ended: with `"sharing": "tabs"` its tabs are free at once. */
@@ -2089,6 +2282,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    clearInterval(this.touchPoll);
     this.runs.dispose();
     const current = this.current;
     this.current = undefined;
@@ -2314,7 +2508,10 @@ export function createHost(options: HostOptions): Host {
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
   const engine = options.engine ?? createEngine(config, options.engineFlags);
   const engineFlags = options.engineFlags ?? engine.flags ?? {};
-  const schemas = [...stock.map((t) => t.schema), ...turnoTools.map((t) => t.schema)];
+  const form = options.snapshot ?? snapshotForm();
+  const listed = (t: ToolSchema) =>
+    form === "full" ? t : { ...t, description: loadsPageDescription(t.name, t.description) };
+  const schemas = [...stock.map((t) => listed(t.schema)), ...turnoTools.map((t) => t.schema)];
   // A client without sampling sees them only when the environment or identity.json has a model.
   const withoutSampling = actOn(false) ? schemas : schemas.filter((t) => !ACT_TOOL_NAMES.includes(t.name));
   const sessionsByName = new Map<string, number>();
@@ -2341,7 +2538,7 @@ export function createHost(options: HostOptions): Host {
     tabLocks: options.tabLocks ?? {},
     engineFlags,
     pressure: options.memory ?? memoryPressureProbe(),
-    snapshotForm: options.snapshot ?? snapshotForm(),
+    snapshotForm: form,
     ...(given ? { caps: given } : {}),
     ...(live ? { live } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -2748,16 +2945,29 @@ export function unseenReason(live: { viewerCount: number } | undefined, id: stri
   return `Chrome runs without a window here (--headless) and the live view is off, so the person cannot see the page. Ask the person to run the browser with a window (start turno-browser-mcp without --headless), or to turn the live view on (${start}), then call ${HUMAN_STEP_TOOL} again.`;
 }
 
-/** A result with the page snapshot of each of its text parts compacted (`snapshot-compact.ts`). */
-function compactResult(result: ToolResult): ToolResult {
+/** A result with `map` applied to each of its text parts. */
+function mapText(result: ToolResult, map: (text: string) => string): ToolResult {
   let changed = false;
   const content = result.content.map((part) => {
     if (part.type !== "text") return part;
     const text = (part as { text: string }).text;
-    const compact = compactResultText(text);
-    if (compact === text) return part;
+    const mapped = map(text);
+    if (mapped === text) return part;
     changed = true;
-    return { ...part, text: compact };
+    return { ...part, text: mapped };
   });
   return changed ? { ...result, content } : result;
+}
+
+/** A result with the page snapshot of each of its text parts compacted (`snapshot-compact.ts`). */
+function compactResult(result: ToolResult): ToolResult {
+  return mapText(result, (text) => compactResultText(text));
+}
+
+/**
+ * The adaptive wait (`action-wait.ts`) needs patchright's utility world: Camoufox runs on stock
+ * Playwright and Lightpanda has no rendering, so they keep upstream's.
+ */
+function adaptiveWait(engine: string): boolean {
+  return engine !== "camoufox" && engine !== "lightpanda";
 }

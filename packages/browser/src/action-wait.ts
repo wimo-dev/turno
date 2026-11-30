@@ -1,5 +1,6 @@
 import type { Frame, Page, Request } from "patchright-core";
-import type { UpstreamTab } from "./upstream.js";
+import { LOADS_PAGE } from "./snapshot-compact.js";
+import type { UpstreamTab, UpstreamTool } from "./upstream.js";
 
 /**
  * The wait after an action, per tab. Playwright's MCP tools wait the same way after every click,
@@ -35,6 +36,13 @@ const QUIET_FRAMES = 2;
 const MAX_FRAMES = 8;
 /** The longest the wait sleeps without looking at the tab again. */
 const POLL_MS = 50;
+/**
+ * How long past its own limit the wait gives a check in the page: the page answers by its own
+ * timer, which does not run while the page runs no script (a dialog, a frozen document).
+ */
+const BACKSTOP_MS = 250;
+/** The line a navigation's result gets when its wait ran to the deadline. */
+const STILL_LOADING = "The page was still loading when the wait for it ended: its snapshot may be partial.";
 /** The resource types upstream waits to finish (body read), not only to answer. */
 const FINISHED_TYPES = new Set(["document", "stylesheet", "script", "xhr", "fetch"]);
 
@@ -53,6 +61,159 @@ export function installAdaptiveWait(tab: UpstreamTab): void {
     await tab._initializedPromise;
     await tab._raceAgainstModalStates(() => settleAfter(tab, callback));
   };
+}
+
+type Handle = (context: object, params: unknown, response: unknown, signal?: AbortSignal) => Promise<unknown>;
+
+/** What a navigation tool's handler sees of upstream's `Context`. */
+interface NavigationContext {
+  currentTab(): UpstreamTab | undefined;
+}
+
+/**
+ * The stock tools that load a page (`LOADS_PAGE`), with a wait after their navigation: their
+ * result carries the page's snapshot, which upstream reads as soon as the handler returns.
+ * `browser_navigate` returns at `load` (at most 5 s after `DOMContentLoaded`), going back or
+ * forward at the commit, before the document is parsed; a page that fetches its content after
+ * `load` draws it a moment later. The model used to call browser_snapshot a turn later, when the
+ * page had long drawn; now the snapshot comes with the call, so the call waits for the document
+ * and, with `adaptive` (patchright's utility world, as for `installAdaptiveWait`), at most
+ * `settle` more for the requests the page still runs and for its DOM to be still, as after an
+ * action. `browser_tabs` waits only when it opens a tab at a URL. The call's abort signal ends
+ * the wait.
+ *
+ * Going back, forward or reloading also ends when the page opens a dialog: upstream runs those
+ * without racing dialogs (its `goto` races them), and a page that alerts as the back/forward
+ * cache restores it held the call, which the agent could not answer, until the dialog closed.
+ */
+export function settleNavigations<T extends UpstreamTool>(tools: readonly T[], adaptive: boolean): T[] {
+  return tools.map((tool) => {
+    if (!LOADS_PAGE.has(tool.schema.name)) return tool;
+    const handled = tool as unknown as T & { handle: Handle };
+    const handle: Handle = (context, params, response, signal) => {
+      const run = () => handled.handle(context, params, response, signal);
+      const p = params as { action?: string; url?: string } | undefined;
+      if (tool.schema.name === "browser_tabs" && !(p?.action === "new" && p.url)) return run();
+      const noted = response as { addTextResult?: (text: string) => void };
+      return settleNavigation(
+        context as NavigationContext,
+        run,
+        adaptive,
+        signal,
+        IN_PLACE.has(tool.schema.name),
+        (text) => noted.addTextResult?.(text),
+      );
+    };
+    return { ...tool, handle };
+  });
+}
+
+/** The stock tools that navigate the current tab without racing its dialogs. */
+const IN_PLACE = new Set(["browser_navigate_back", "browser_navigate_forward", "browser_reload"]);
+
+async function settleNavigation<T>(
+  context: NavigationContext,
+  navigate: () => Promise<T>,
+  adaptive: boolean,
+  signal: AbortSignal | undefined,
+  raceDialogs: boolean,
+  note: (text: string) => void,
+): Promise<T> {
+  const settleOf = (tab: UpstreamTab) => Math.max(0, tab.context.config.timeouts?.settle ?? 500);
+  const before = context.currentTab();
+  // Watched from the start, so a request the page made while it loaded counts as the call's.
+  let watch = before ? new ActionWatch(before.page, settleOf(before), settleOf(before)) : undefined;
+  const aborted = abortion(signal);
+  let deadline: ReturnType<typeof later> | undefined;
+  let result: T | undefined;
+  try {
+    if (raceDialogs && before) {
+      // A dialog answers the call with upstream's modal state; the navigation goes on behind it
+      // and ends when the agent answers the dialog.
+      const running = navigate();
+      running.catch(() => {});
+      await Promise.race([
+        before._raceAgainstModalStates(async () => {
+          result = await running;
+        }),
+        aborted.promise,
+      ]);
+    } else result = await navigate();
+    const tab = context.currentTab();
+    // While a dialog is open the page runs no script: nothing below could end, and the agent
+    // answers the dialog only once this call returns (upstream's result names it).
+    const stopped = () => !!tab && (tab.modalStates().length > 0 || !!signal?.aborted);
+    if (!tab || tab.page.isClosed() || stopped()) return result as T;
+    // The first page of a session, or a new tab: its requests so far are not known.
+    if (tab !== before) {
+      watch?.dispose();
+      watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
+    }
+    const watched = watch!;
+    // Each wait ends when a dialog opens or the call is aborted, as upstream's own waits do, and
+    // all of them by the longest the document and the settle can take.
+    deadline = later(NAVIGATION_CAP_MS + settleOf(tab) + BACKSTOP_MS);
+    let cut = false;
+    const due = deadline.promise.then(() => {
+      cut = true;
+    });
+    const bounded = (wait: () => Promise<unknown>) =>
+      Promise.race([tab._raceAgainstModalStates(wait), aborted.promise, due]);
+    // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's
+    // goto); going back or forward waits here, unless no document was fetched or it is parsed
+    // already: a page restored from Chrome's back/forward cache fires no DOMContentLoaded.
+    let loading = tab === before && watched.fetchedDocument;
+    if (loading && adaptive) {
+      let ready = false;
+      await bounded(async () => {
+        ready = await parsed(tab.page);
+      });
+      loading = !ready;
+    }
+    if (loading && !stopped())
+      await bounded(() =>
+        tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
+      );
+    if (adaptive && !stopped()) await bounded(() => watched.done(stopped));
+    if (cut && !stopped()) note(STILL_LOADING);
+    return result as T;
+  } finally {
+    aborted.dispose();
+    deadline?.dispose();
+    watch?.dispose();
+  }
+}
+
+/** Whether the top document of a page is parsed (`interactive` or `complete`), read in the utility world. */
+async function parsed(page: Page): Promise<boolean> {
+  try {
+    // The fourth argument is patchright's: true runs it in the utility world.
+    const state = await page.mainFrame().evaluate(() => document.readyState, undefined, undefined, true);
+    return state !== "loading";
+  } catch {
+    return false;
+  }
+}
+
+/** A promise that resolves after `ms`, and the timer's removal. */
+function later(ms: number): { promise: Promise<void>; dispose: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  return { promise, dispose: () => clearTimeout(timer) };
+}
+
+/** A promise that resolves when `signal` aborts, and the listener's removal. */
+function abortion(signal: AbortSignal | undefined): { promise: Promise<void>; dispose: () => void } {
+  if (!signal) return { promise: new Promise(() => {}), dispose: () => {} };
+  let listener: () => void = () => {};
+  const promise = new Promise<void>((resolve) => {
+    listener = () => resolve();
+    if (signal.aborted) resolve();
+    else signal.addEventListener("abort", listener, { once: true });
+  });
+  return { promise, dispose: () => signal.removeEventListener("abort", listener) };
 }
 
 /** Runs `callback` (the action) and waits for the page to be done with it. */
@@ -83,6 +244,10 @@ class ActionWatch {
   /** Bumped on every request that starts or ends and every commit: a DOM check older than it is stale. */
   private activity = 0;
   private navigated = false;
+  /** Whether a document request of the top frame started since the watch began (none for a page the back/forward cache restores). */
+  get fetchedDocument(): boolean {
+    return this.navigated;
+  }
   private committed = false;
   private wake: (() => void) | undefined;
   private readonly onRequest = (request: Request) => this.request(request);
@@ -93,9 +258,15 @@ class ActionWatch {
   };
   private readonly onClose = () => this.bump();
 
+  /**
+   * `cap`, when given, is the whole wait after the action, whatever it started: a navigation
+   * already waited for its document, and what is left (a request its scripts made, a first
+   * render) gets at most `settle` more.
+   */
   constructor(
     private readonly page: Page,
     private readonly settle: number,
+    private readonly cap?: number,
   ) {
     page.on("request", this.onRequest);
     page.on("framenavigated", this.onNavigated);
@@ -141,6 +312,7 @@ class ActionWatch {
 
   /** The time upstream's wait would end by at the latest, from what the action started so far. */
   private ceiling(): number {
+    if (this.cap !== undefined) return this.actionEnd + this.cap;
     if (!this.tracked) return this.actionEnd + this.settle;
     return this.actionEnd + this.settle + (this.navigated ? NAVIGATION_CAP_MS : REQUEST_CAP_MS) + this.settle;
   }
@@ -194,7 +366,9 @@ class ActionWatch {
         this.committed = false;
         this.bump();
       }
-      const quiet = await dom;
+      const backstop = later(Math.max(0, this.ceiling() - performance.now()) + BACKSTOP_MS);
+      const quiet = await Promise.race([dom, backstop.promise.then(() => "busy" as const)]);
+      backstop.dispose();
       if (stop()) return;
       // Still for two frames, with nothing started or finished since the check began.
       if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) return;

@@ -156,6 +156,25 @@ async function site(): Promise<{
         <button id="submit">Save</button>
       </form><p id="out"></p>`,
     "/api/save": "{}",
+    // A page that says when Chrome's back/forward cache restored it.
+    "/cached": `<title>cached</title><h1>Cached</h1><a href="/mixed">Away</a>
+      <script>addEventListener("pageshow", (e) => { if (e.persisted) document.title = "restored"; });</script>`,
+    // Pages that open a dialog: as they load, and a moment after (while the call still waits).
+    // Going back may load them again or restore them from the back/forward cache (Chrome keeps
+    // even no-store pages there), so they open it on both: on parse or restore, and on pageshow.
+    "/alert-load": `<title>alerting</title><h1>Alerting</h1><script>alert("on load");
+      addEventListener("pageshow", (e) => { if (e.persisted) alert("restored"); });</script>`,
+    // Changes its body on every frame, so the wait never finds it still, and alerts ten frames in.
+    "/alert-late": `<title>late alert</title><h1>Late alert</h1>
+      <script>addEventListener("pageshow", () => {
+        let frames = 0;
+        const tick = () => {
+          document.body.dataset.tick = String(++frames);
+          if (frames < 10) requestAnimationFrame(tick);
+          else alert("after load");
+        };
+        requestAnimationFrame(tick);
+      });</script>`,
     // The page notes any change to its body in the title: the wait after an action must not make one.
     "/still": `<title>quiet</title><button id="noop">Noop</button>
       <button id="load" onclick="fetch('/api/slow').then((r) => r.text()).then((t) => { document.title = t; })">Load</button>
@@ -415,8 +434,8 @@ describe.skipIf(reason !== undefined)(
       const cancel = /button "Cancel" \[ref=(\w+)\]/.exec(compact)?.[1];
       await call(client, "browser_click", { target: cancel! });
 
-      await call(client, "browser_navigate", { url: `${web.url}/long` });
-      const toc = await call(client, "browser_snapshot");
+      // A long page's navigation answers with its table of contents, as browser_snapshot does.
+      const toc = await call(client, "browser_navigate", { url: `${web.url}/long` });
       expect(toc).toContain("table of contents");
       expect(toc).not.toContain("Chapter 7 line 30");
       const chapter = /heading "Chapter 7" \[level=2\] \[ref=(\w+)\]/.exec(toc)?.[1];
@@ -425,13 +444,15 @@ describe.skipIf(reason !== undefined)(
       expect(part).not.toContain("Chapter 8 line 1 ");
     }, 90_000);
 
-    it("answers an action that stays on the page with its changes, which rebuild the page exactly", async () => {
+    it("answers a navigation with its page and an action that stays on it with its changes, which rebuild the page exactly", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       const client = await start("delta");
       const yaml = (text: string) => /```yaml\n([\s\S]*?)\n?```/.exec(text)?.[1] ?? "";
-      await call(client, "browser_navigate", { url: `${web.url}/changes` });
-      const page = yaml(await call(client, "browser_snapshot"));
+      // The navigation's result is the page browser_snapshot returns, and the changes after it
+      // are against that page: no browser_snapshot in between.
+      const page = yaml(await call(client, "browser_navigate", { url: `${web.url}/changes` }));
+      expect(page).toContain('button "Show details"');
       const ref = (role: string, name: string) =>
         new RegExp(`${role} "${name}"[^\\n]*\\[ref=(\\w+)\\]`).exec(page)![1]!;
       // Typing answers as upstream does, with no page: its change comes with the next action's.
@@ -441,10 +462,55 @@ describe.skipIf(reason !== undefined)(
       expect(changes).toMatch(/^# Changes since the last snapshot of this page/);
       expect(changes.length).toBeLessThan(now.length / 2);
       expect(applyDelta(page, changes)).toBe(now);
-      // A change inside the long list is most of the page, and a navigation is another page: both
-      // answer as upstream does.
+      // A change inside the long list is most of the page: it answers as upstream does.
       expect(yaml(await call(client, "browser_click", { target: ref("button", "Remove item 3") }))).toBe("");
-      expect(yaml(await call(client, "browser_navigate", { url: `${web.url}/mixed` }))).toBe("");
+      const mixed = yaml(await call(client, "browser_navigate", { url: `${web.url}/mixed` }));
+      expect(mixed).toBe(yaml(await call(client, "browser_snapshot")));
+      expect(yaml(await call(client, "browser_navigate_back"))).toBe(yaml(await call(client, "browser_read")));
+    }, 90_000);
+
+    it("answers going back to a page the back/forward cache restores at once, with that page", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      // The low-resource preset (on by itself on a machine short of memory) turns the cache off.
+      writeIdentitySettings("bfcache", { resources: "normal" }, sb.env);
+      const client = await start("bfcache");
+      await call(client, "browser_navigate", { url: `${web.url}/cached` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      const t0 = performance.now();
+      const back = await call(client, "browser_navigate_back");
+      // A restored page fires no DOMContentLoaded: waiting for one would take the 10 s cap.
+      expect(performance.now() - t0).toBeLessThan(3_000);
+      expect(back).toContain("- Page Title: restored");
+      expect(back).toMatch(/```yaml\n[\s\S]*heading "Cached"/);
+    }, 90_000);
+
+    it("answers a navigation at once when the page opens a dialog as it loads or while the call waits", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      // The back/forward cache on (the low-resource preset, on by itself on a machine short of
+      // memory, turns it off), and a settle wait long enough that the late dialog, ten frames
+      // after pageshow while the page keeps changing, always opens inside it.
+      writeIdentitySettings("dialogs", { resources: "normal", settle: "3s" }, sb.env);
+      const client = await start("dialogs");
+      // The page runs no script while a dialog is open: a wait that reads it would never end, and
+      // the agent could not answer the dialog while its call is still running. A wait the dialog
+      // did not end would run to its deadline (the 10 s document cap plus the settle).
+      const prompt = async (name: string, args: Record<string, unknown> = {}) => {
+        const t0 = performance.now();
+        const text = await call(client, name, args);
+        expect(performance.now() - t0, `${name} ${JSON.stringify(args)}`).toBeLessThan(10_000);
+        expect(text).toMatch(/### Modal state\n[^\n]*alert/);
+        await call(client, "browser_handle_dialog", { accept: true });
+      };
+      // Chrome starts on the first call: not part of what is timed.
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      await prompt("browser_navigate", { url: `${web.url}/alert-load` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      await prompt("browser_navigate_back");
+      await prompt("browser_navigate", { url: `${web.url}/alert-late` });
+      await call(client, "browser_navigate", { url: `${web.url}/mixed` });
+      await prompt("browser_navigate_back");
     }, 90_000);
 
     it("waits after an action only until the page is done with it, and for the request it started", async () => {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { Browser } from "patchright-core";
+import type { Browser, Dialog } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { playwright } from "../src/upstream.js";
@@ -141,6 +141,65 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     await running.pop()!.close();
     expect(await waitFor(() => urls(user).length === 1, 15_000)).toBe(true);
     expect(alive(chrome!.pid!)).toBe(true);
+  }, 90_000);
+
+  it("answers at once when its page opens a dialog, while it watches for the person's input", async () => {
+    const dir = await startUserChrome();
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title>a" });
+    // Behind the dialog the page runs no script: the read that notes the person's input after
+    // each call would wait for an answer the agent can only give once the call has returned.
+    const t0 = performance.now();
+    const text = await call(client, "browser_navigate", { url: 'data:text/html,<script>alert("on load")</script>' });
+    expect(performance.now() - t0).toBeLessThan(10_000);
+    expect(text).toMatch(/### Modal state\n[^\n]*alert/);
+    await call(client, "browser_handle_dialog", { accept: true });
+    expect(await call(client, "browser_navigate", { url: "data:text/html,<title>After</title>b" })).toContain("After");
+  }, 90_000);
+
+  it("leaves a dialog the person opened between calls to them, and waits while it is open", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", {
+      url: "data:text/html,<title>Agent</title><button id=del onclick=\"confirm('Delete this?')\">Delete</button>",
+    });
+    await new Promise((r) => setTimeout(r, 1_000));
+    // The person moves to the button in the agent's tab and clicks it, from their own
+    // connection to the browser.
+    const page = user
+      .contexts()[0]!
+      .pages()
+      .find((p) => p.url().includes("Agent"))!;
+    await page.mouse.move(5, 5);
+    await new Promise((r) => setTimeout(r, 1_500));
+    const opened = new Promise<Dialog>((resolve) => page.on("dialog", resolve));
+    void page.click("#del").catch(() => {});
+    const dialog = await opened;
+    // The person's connection hears of the dialog first; the agent's a moment later.
+    await new Promise((r) => setTimeout(r, 300));
+    const refused = await client.callTool({ name: "browser_handle_dialog", arguments: { accept: true } });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('"confirm" dialog ("Delete this?")');
+    // Every other call waits while their dialog is open.
+    await expect(
+      client.callTool({ name: "browser_snapshot", arguments: {} }, undefined, { timeout: 3_000 }),
+    ).rejects.toThrow(/timed out/i);
+    await dialog.dismiss();
+    expect(await call(client, "browser_snapshot")).toContain("Delete");
+  }, 90_000);
+
+  it("answers a confirm its own click opens a second later, with nobody at the window", async () => {
+    const dir = await startUserChrome();
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", {
+      url: "data:text/html,<title>Agent</title><button id=go onclick=\"setTimeout(() => confirm('Sure?'), 1000)\">Go</button>",
+    });
+    await call(client, "browser_click", { target: "#go" });
+    await new Promise((r) => setTimeout(r, 1_500));
+    // Upstream names the dialog to the next call; the agent answers it.
+    expect(textOf(await client.callTool({ name: "browser_snapshot", arguments: {} }))).toMatch(/"confirm" dialog/);
+    await call(client, "browser_handle_dialog", { accept: true });
   }, 90_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {
