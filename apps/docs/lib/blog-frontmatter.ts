@@ -112,7 +112,7 @@ export function postFields(value: Record<string, unknown>, file: string): Result
   };
 
   if (value.author !== undefined) fail("author", `is not a field: every post is by ${AUTHOR.name}`);
-  if (typeof description !== "string" || !description.trim()) fail("description", "is required: one sentence that says what the post finds");
+  if (typeof description !== "string" || !description.trim()) fail("description", "is required: one or two sentences that say what the post finds");
   const published = day("date", date);
   const today = new Date().toISOString().slice(0, 10);
   if (published && published > today) fail("date", `is ${published}, after the day of this build (${today}, UTC): a post is published on its date, not before`);
@@ -172,7 +172,7 @@ function postChanges(
 ): PostChange[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length === 0) {
-    fail("changes", 'must be a list of { date, note }, like [{ date: 2026-12-02, note: "The table now has the 3x screen." }], or left out');
+    fail("changes", 'must be a list of { date, note }, each the day the change was made (YYYY-MM-DD) and one sentence, like [{ date: <day of the change>, note: "The table now has the 3x screen." }], or left out');
     return undefined;
   }
   const list: PostChange[] = [];
@@ -185,7 +185,7 @@ function postChanges(
     const { date, note, ...rest } = entry as Record<string, unknown>;
     const day = dayOf(date);
     for (const key of Object.keys(rest)) fail("changes", `${where} has "${key}", which is not a field: only date and note`);
-    if (typeof day !== "string" || !isDay(day)) fail("changes", `${where}.date must be a day written YYYY-MM-DD, like 2026-12-02`);
+    if (typeof day !== "string" || !isDay(day)) fail("changes", `${where}.date must be the day the change was made, written YYYY-MM-DD`);
     else if (day > today) fail("changes", `${where}.date is ${day}, after the day of this build (${today}, UTC): a change is dated the day it was made, not before`);
     else if (published && day < published) fail("changes", `${where}.date is ${day}, before the post was published (${published})`);
     else if (list.length && day < list.at(-1)!.date) fail("changes", `${where}.date is ${day}, before the change above it: list the changes oldest first`);

@@ -9,7 +9,7 @@ releases: ["turno-browser@0.9.0", "turno-browser@0.10.1"]
 
 turno-browser 0.9.0 added an [identity policy](/docs/browser/policy) that keeps an identity's tabs on a list of allowed domains. A navigation to any other host fails the tool call with an error that names the host and the list. In 0.9.0 and 0.10.0 that error could take a minute to arrive, or not arrive at all.
 
-In the words of the 0.10.1 changelog, a `browser_navigate` whose redirect left the allowed domains could wait the full 60 s navigation timeout. That is also the default limit the MCP TypeScript SDK puts on a request, so the call failed with "Request timed out" instead of the policy's error. A click on a refused link took about 15 seconds.
+A `browser_navigate` whose redirect left the allowed domains could wait the full 60 s navigation timeout. That is also the default limit the MCP TypeScript SDK puts on a request, so the call failed with "Request timed out" instead of the policy's error.
 
 ## Two ways a navigation is stopped
 
@@ -85,9 +85,9 @@ The test navigates to the redirect and then clicks a refused link on the same ta
 
 ## Before and after
 
-Before the fix, in the words of the 0.10.1 changelog, a `browser_navigate` whose redirect left the allowed domains "could wait the full 60 s navigation timeout", and "a click on a refused link took about 15 s". The 60 s is not a measured time: it is the default navigation timeout, the longest such a call could wait, and also the MCP client's limit.
+Before the fix, in the words of the 0.10.1 changelog, a `browser_navigate` whose redirect left the allowed domains "could wait the full 60 s navigation timeout", and "a click on a refused link took about 15 s". The changelog does not say how the 15 s was taken. The 60 s is not a measured time: it is the default navigation timeout, the longest such a call could wait, and also the MCP client's limit.
 
-After the fix, the figures come from the message of [commit 2c8541c](https://github.com/wimo-dev/turno/commit/2c8541c), the fix, dated 2026-11-23: "Over 240 CI runs the slowest navigate took 1.8 s and the slowest click 1.2 s." The message says nothing more about how they were taken, so they are the slowest calls across those runs, not a benchmark. No dated run of the same page on both versions has been published, so this post has no chart.
+The figures after the fix come from the message of [commit 2c8541c](https://github.com/wimo-dev/turno/commit/2c8541c), the fix, dated 2026-11-23: "Over 240 CI runs the slowest navigate took 1.8 s and the slowest click 1.2 s." The message says nothing more about how they were taken, so they are the slowest calls across those runs, not a benchmark. No dated run of the same page on both versions has been published, so this post has no chart.
 
 ## What is still not solved
 

@@ -28,11 +28,12 @@ export interface ThreadItem {
  * item stays current once the scroll settles, until the reader scrolls on. When the page opens or
  * moves to a `#heading`, that item is picked the same way, but it stays only if the heading
  * settles where an anchor jump leaves it (at its scroll margin from the top of the window, or
- * with the page at its bottom): a reload, Back to the post, or back and forward between two
- * headings restore a scroll position instead, and then position decides. A click with Cmd, Ctrl,
- * Shift or Alt, or with a button other than the primary, opens or saves the link instead of
- * jumping here, so it picks nothing. Under 900px the same list folds into a bar under the site
- * header, with a progress hairline and the current section, which opens the list.
+ * below that line with the page at its bottom): a reload, Back to the post, or back and forward
+ * between two headings restore a scroll position instead, and then position decides. A click
+ * with Cmd, Ctrl, Shift or Alt, or with a button other than the primary, opens or saves the link
+ * instead of jumping here, so it picks nothing. Under 900px the same list folds into a bar under
+ * the site header, with a progress hairline and the current section, which opens the list; a tap
+ * on the bar keeps the pick.
  *
  * The reading position is a line 30% down the window; near the end of the page it slides to
  * the bottom, so the thread is full when the reader reaches the end. Styles: app/blog.css.
@@ -53,6 +54,8 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
   const handledHash = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    // A pick kept from the items before this run may point past the end of the new ones.
+    if (picked.current && picked.current.index >= items.length) picked.current = undefined;
     const rail = railRef.current;
     const bar = barRef.current;
     const article = rail?.closest("article");
@@ -126,14 +129,22 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
       picked.current = undefined;
       schedule();
     };
+    // A tap on the phone bar opens its list, which should show the pick, not hand it back.
+    const onTouch = (event: TouchEvent) => {
+      if (event.target instanceof Node && bar.contains(event.target)) return;
+      release();
+    };
     // Where an anchor jump leaves a heading: its top at its scroll margin from the top of the
-    // window, or the page at its bottom when the heading is too near the end to get there.
+    // window, or, for a heading too near the end to get there, still below that line with the page
+    // at its bottom.
     const atAnchor = (index: number) => {
       const heading = document.getElementById(items[index]!.id);
       if (!heading) return false;
       const margin = Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
-      if (Math.abs(heading.getBoundingClientRect().top - margin) <= ANCHOR_SLACK) return true;
-      return window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - ANCHOR_SLACK;
+      const top = heading.getBoundingClientRect().top;
+      if (Math.abs(top - margin) <= ANCHOR_SLACK) return true;
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - ANCHOR_SLACK;
+      return top > margin - ANCHOR_SLACK && atBottom;
     };
     // A pick settles once the page has been still for a moment. A pick from the hash stays only if
     // the heading is where the jump would leave it: a reload or a step through history restores a
@@ -156,11 +167,15 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
     };
     // Keys that do not scroll leave the pick alone; when Tab scrolls to the focused element, the
     // scroll handler sees that scroll like any other. A key that a field, a slider or a details
-    // toggle handles, or that a handler already took, does not scroll the page either.
+    // toggle handles, Space on a button (which presses it), or a key a handler already took does
+    // not scroll the page either.
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || !SCROLL_KEYS.has(event.key)) return;
       const target = event.target;
-      if (target instanceof HTMLElement && (target.isContentEditable || target.closest(KEY_OWNERS))) return;
+      if (target instanceof HTMLElement) {
+        if (target.isContentEditable || target.closest(KEY_OWNERS)) return;
+        if (event.key === " " && target.closest("button")) return;
+      }
       release();
     };
     // The item a jump goes to is current while it scrolls and after it settles; a jump that does
@@ -199,7 +214,7 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
     fromHash();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("wheel", release, { passive: true });
-    window.addEventListener("touchstart", release, { passive: true });
+    window.addEventListener("touchstart", onTouch, { passive: true });
     window.addEventListener("keydown", onKey);
     window.addEventListener("hashchange", fromHash);
     window.addEventListener("resize", schedule);
@@ -216,7 +231,7 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
       window.clearTimeout(settleTimer.current);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("wheel", release);
-      window.removeEventListener("touchstart", release);
+      window.removeEventListener("touchstart", onTouch);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("hashchange", fromHash);
       window.removeEventListener("resize", schedule);
@@ -247,6 +262,8 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
   const close = () => {
     if (barRef.current) barRef.current.open = false;
   };
+  // `current` can name an index from before the items changed until the effect runs again.
+  const currentItem = current >= 0 ? items[current] : undefined;
 
   return (
     <>
@@ -269,11 +286,11 @@ export function Thread({ items, back }: { items: ThreadItem[]; back: { href: str
       >
         <summary className="b-bar-head">
           <span className="b-bar-step" aria-hidden>
-            {current >= 0 ? `${current + 1}/${items.length}` : `${items.length}`}
+            {currentItem ? `${current + 1}/${items.length}` : `${items.length}`}
           </span>
           <span className="b-bar-name">
             <span className="b-sr">Contents: </span>
-            {current >= 0 ? items[current]!.title : "Contents"}
+            {currentItem ? currentItem.title : "Contents"}
           </span>
           <span aria-hidden className="b-bar-chevron" />
           <span aria-hidden className="b-bar-progress" />

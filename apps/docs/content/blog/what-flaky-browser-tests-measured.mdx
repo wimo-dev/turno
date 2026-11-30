@@ -7,7 +7,7 @@ product: browser
 releases: ["turno-browser@0.4.0", "turno-browser@0.5.0"]
 ---
 
-Most of turno-browser's test files start a real Chrome and call the tools the way an agent does. CI runs them on macOS, Ubuntu and Windows runners. On 2026-11-19, the day [turno-browser 0.4.0](/releases/browser/0-4-0) and [0.5.0](/releases/browser/0-5-0) came out, five commits fixed browser tests that failed now and then on CI. Two of the commit messages place those failures on macOS runners.
+Most of turno-browser's test files start a real Chrome and call the tools the way an agent does. CI ran them on macOS and Ubuntu runners (a Windows job was added on 2026-11-22). On 2026-11-19, the day [turno-browser 0.4.0](/releases/browser/0-4-0) and [0.5.0](/releases/browser/0-5-0) came out, five commits fixed browser tests that failed now and then on CI. Two of the commit messages place those failures on macOS runners.
 
 ## Pointer moves folded into one event
 
@@ -27,7 +27,7 @@ The fix is [pull request 105](https://github.com/wimo-dev/turno/pull/105), commi
 
 The test for background tabs at full speed loads a page that runs a timer every 4 ms and keeps how many times it ran in each second. It opens a second tab, waits 4 seconds and goes back. The check was that two of the background seconds each had more than 3 ticks.
 
-In the words of [commit fda4abb](https://github.com/wimo-dev/turno/commit/fda4abb) (pull request 103), "A tick threshold could not tell a loaded macOS runner from a throttled tab". A busy CPU starves the timer chain too, and the test's comment puts a throttled tab at 1 to 10 ticks a second. Chrome throttles timers only once the page is hidden, so the test now checks that condition: the page records whether it ever saw itself hidden, and it never should, because focus emulation keeps it visible.
+In the words of [commit fda4abb](https://github.com/wimo-dev/turno/commit/fda4abb) (pull request 103), "A tick threshold could not tell a loaded macOS runner from a throttled tab". A busy CPU starves the timer chain too, and the test's comment puts a throttled tab at 1 to 10 ticks a second. Chrome throttles timers only once the page is hidden, and the page already recorded whether it ever saw itself hidden, which it never should, because focus emulation keeps it visible. The test now relies on that condition alone.
 
 ```ts title="packages/browser/test/browser-tools.test.ts"
       expect(state).not.toContain("hidden");
@@ -102,10 +102,10 @@ The same commits loosened two bounds (4 to 15 seconds for a click, 5 to 9 second
 
 Another change reached users. In 0.5.0 the steps before a human-like action, reading the field and aiming at the element, wait up to 3 seconds instead of 1. On a busy machine the shorter wait ran out, and the action fell back to a plain fill or click.
 
-| Test | What it assumed | What happens | The check now |
+| Test | What was assumed | What happens | The fix |
 | --- | --- | --- | --- |
 | Humanize at `full` | one event per pointer move | Chrome folds moves between frames into one event | counts the folded moves |
-| Background tab at full speed | 3 ticks a second or fewer means throttled | a busy CPU starves timers too | the page never saw itself hidden |
+| Background tab at full speed | 3 ticks a second or fewer means throttled | a busy CPU starves timers too | relies only on the page never seeing itself hidden |
 | Popup and parking | the tabs are settled when a call starts | the governor may be closing one | the call waits for the governor; parking polls |
 | Sealed session | ciphertext never contains `sid` | base64 can hold it by chance | looks for `"sid"` with quotes |
 | Tab sharing | both navigations finish within 10 seconds | a slow runner can take longer | `/slow` answers only once `/b` is requested |

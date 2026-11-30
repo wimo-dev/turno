@@ -851,8 +851,9 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 /* Just above the width where the bar folds into a menu (1024px), its links leave less room: the
    search gives way first, so the header never runs past the window and the toggle keeps its size.
-   It can then be narrower than its label and the keyboard hint, so the hint goes first. The
-   button clips whatever is still too wide, and nothing shows past its border. */
+   It can then be narrower than its label and the keyboard hint, so the hint is hidden at every
+   width in this range. The button clips whatever is still too wide, and nothing shows past its
+   border. */
 @media (max-width: 1100px) {
   #nd-nav button[data-search-full] {
     min-width: 0;

@@ -89,7 +89,7 @@ The difference is the headed case: turno-browser applies the same limit to a Chr
 
 ## The same message, another cause
 
-The same error had a second cause: a call that started while the tab governor of 0.3.0 was still closing a popup or a parked tab. Since [0.4.0](/releases/browser/0-4-0) a call waits for the governor before it runs, as told in [what the flaky browser tests measured](/blog/what-flaky-browser-tests-measured#a-tab-still-closing-when-the-next-call-started).
+The same "Target page, context or browser has been closed" error had a second cause: a call that started while the tab governor of 0.3.0 was still closing a popup or a parked tab. Since [0.4.0](/releases/browser/0-4-0) a call waits for the governor before it runs, as told in [what the flaky browser tests measured](/blog/what-flaky-browser-tests-measured#a-tab-still-closing-when-the-next-call-started).
 
 ## A Chrome nobody closed
 
