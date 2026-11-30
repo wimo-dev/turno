@@ -283,8 +283,9 @@ action or check that fails stops the batch, its error starts with a stable code 
 which element covers it, or whether it is hidden or disabled, and what to do next, after a stable
 code such as `ELEMENT_COVERED`. After each action the server waits only until the page is done
 with it (its requests answered, nothing changed for two animation frames), at most the longest
-Playwright's own wait can be (not what it would have waited on that page; a page that changes its
-DOM every frame waits that long); `settle` in identity.json (like `"100ms"`) lowers that limit.
+Playwright's own wait can be, not what it would have waited on that page (after a navigation one
+`settle` longer, since Playwright returns at `load`; a page that changes its DOM every frame waits
+that long); `settle` in identity.json (like `"100ms"`) lowers that limit.
 Blocking ads, trackers or heavy resource types (`block`) and an on-disk cache of static files
 (`cache`) are opt-in per identity in identity.json.
 With `--identity`, `browser_login <site>` fills a sign-in form from the identity's credential

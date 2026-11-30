@@ -6,7 +6,7 @@
   },
   {
     "name": "adaptive-wait",
-    "description": "turno-browser at e2e3b8c, the commit that introduced the adaptive wait (no other change between the two builds). Build it the same way: git worktree add ../turno-e2e3b8c e2e3b8c",
+    "description": "turno-browser at e2e3b8c, the commit that introduced the adaptive wait (one commit after 612479e; it also added stable error codes, self-closing popup handling and dialog skips). Build it the same way: git worktree add ../turno-e2e3b8c e2e3b8c",
     "bin": "../../../turno-e2e3b8c/packages/browser/dist/bin/mcp.js"
   }
 ]
