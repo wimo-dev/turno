@@ -1102,9 +1102,14 @@
   position: relative;
   background: var(--b-card);
 }
-/* A folder covers the "…/" of the part on its right. */
+/*
+ * A folder covers the "…/" of the part on its right. It may break anywhere when measured, so
+ * the file name alone sets the room the label leaves; on the visible line it never breaks.
+ */
 .b-code-part:not(:first-child) {
   margin-right: calc(-1 * var(--b-more));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .b-code-more {
   display: inline-block;
@@ -1124,6 +1129,8 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--b-dim);
+  /* A selection of the header copies the path alone. */
+  user-select: none;
 }
 .b-code-btn {
   padding: 0 12px;

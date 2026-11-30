@@ -60,8 +60,10 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
  * the path once, as written; the parts are hidden from them and carry the path on hover.
  */
 function FilePath({ path }: { path: string }) {
-  const folders = path.split("/");
-  const file = folders.pop();
+  // A folder path ("bench/results/") ends with its last folder, slash kept, as if it were the file.
+  const trimmed = path.replace(/\/+$/, "");
+  const folders = trimmed.split("/");
+  const file = `${folders.pop() ?? ""}${path.slice(trimmed.length)}`;
   const parts = [...folders.map((folder) => `${folder}/`), file];
   return (
     <>
