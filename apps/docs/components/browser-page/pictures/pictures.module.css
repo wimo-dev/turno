@@ -335,6 +335,8 @@
 
 .vault {
   display: grid;
+  /* One track that can shrink below its content, so a narrow screen never widens the picture. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 22px 14px;
   padding-top: 8px;
 }
