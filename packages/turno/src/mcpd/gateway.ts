@@ -612,6 +612,8 @@ export class Gateway {
       return;
     }
     if (!(await this.peerAllowed(req.socket))) {
+      // The verdict is kept for this connection: closing it lets the client's next one be checked afresh.
+      res.setHeader("connection", "close");
       json(res, 403, { error: "this mcpd belongs to another user" });
       return;
     }

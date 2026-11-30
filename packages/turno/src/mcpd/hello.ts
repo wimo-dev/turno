@@ -33,6 +33,11 @@ export const HELLO_PATH = "/hello";
 const NONCE = /^[0-9a-f]{64}$/;
 /** The whole hello answer, head and body; mcpd's is about 150 bytes. */
 const HELLO_MAX_BYTES = 4096;
+/**
+ * How long a hello may take, for every caller: on a loaded machine mcpd may take a while to tell
+ * which user the connection comes from before it answers. One timer covers the whole hello.
+ */
+const HELLO_TIMEOUT_MS = 10_000;
 /** An admin answer (/status lists every session and instance). */
 const ADMIN_MAX_BYTES = 8 << 20;
 
@@ -71,6 +76,7 @@ export type McpdVerdict =
   | { state: "foreign"; owner: PortOwner; otherUser: boolean };
 
 export interface ConnectOptions extends PeerOptions {
+  /** Replaces both the hello's deadline (HELLO_TIMEOUT_MS) and the admin requests' default (2 s); tests set it. */
   timeoutMs?: number;
   /** This user's uid; tests set it. Undefined on systems without uids, where only the proof counts. */
   uid?: number | undefined;
@@ -265,7 +271,6 @@ async function runsMcpd(pid: number, opts: ConnectOptions): Promise<boolean> {
 export async function connectMcpd(port: number, token: string, opts: ConnectOptions = {}): Promise<McpdVerdict> {
   const env = opts.env ?? process.env;
   const uid = "uid" in opts ? opts.uid : process.getuid?.();
-  const timeoutMs = opts.timeoutMs ?? 2000;
   const owner = await portOwner(port, {
     env,
     ...(opts.platform ? { platform: opts.platform } : {}),
@@ -274,8 +279,8 @@ export async function connectMcpd(port: number, token: string, opts: ConnectOpti
   if (!owner) return { state: "down" };
   if (uid !== undefined && owner.uid !== uid) return { state: "foreign", owner, otherUser: true };
   try {
-    const { socket, pid } = await helloSocket(port, token, timeoutMs);
-    const link = pinnedLink(port, socket, token, timeoutMs);
+    const { socket, pid } = await helloSocket(port, token, opts.timeoutMs ?? HELLO_TIMEOUT_MS);
+    const link = pinnedLink(port, socket, token, opts.timeoutMs ?? 2000);
     return { state: "ours", link: { ...(pid !== undefined ? { pid } : {}), owner, ...link } };
   } catch (err) {
     if (err instanceof HelloError && err.refused) return { state: "down" }; // freed since portOwner looked
@@ -293,9 +298,11 @@ type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
  * process that proved it is this user's mcpd on that connection. Bodies stream both ways.
  * Requests to any other address are refused.
  */
-// A session request has no deadline of its own, so its hello gets a generous one: on a loaded
-// machine mcpd may take a while to tell which user the connection comes from.
-export function verifiedFetch(port: number, master: string, timeoutMs = 10_000): { fetch: FetchLike; close(): void } {
+export function verifiedFetch(
+  port: number,
+  master: string,
+  timeoutMs = HELLO_TIMEOUT_MS,
+): { fetch: FetchLike; close(): void } {
   const agent = new Agent({ keepAlive: true });
   agent.createConnection = ((_opts: unknown, done: (err: Error | null, socket?: Socket) => void) => {
     helloSocket(port, master, timeoutMs).then(

@@ -254,8 +254,14 @@ export class PeerCheck {
         verdict: row.uid === this.opts.uid || row.uid === 0 ? "allow" : "refuse",
         mode: this.allMode,
       };
-    // /proc lists every socket with its uid: a connection it lacks is not one to let in.
-    if (all && this.allMode === "proc") return { verdict: "refuse", mode: "proc" };
+    if (all && this.allMode === "proc") {
+      // /proc lists every socket with its uid, but it is read in pieces and a busy host can
+      // move a row past the reader: read it once more before refusing a connection it lacks.
+      const again = (await this.all?.get(performance.now()))?.find((s) => match(s) && s.uid !== undefined);
+      if (again?.uid !== undefined)
+        return { verdict: again.uid === this.opts.uid || again.uid === 0 ? "allow" : "refuse", mode: "proc" };
+      return { verdict: "refuse", mode: "proc" };
+    }
     const own = await this.own?.get(since);
     if (!own) return { verdict: "unknown", mode: "off" };
     return { verdict: own.some(match) ? "allow" : "refuse", mode: "lsof" };

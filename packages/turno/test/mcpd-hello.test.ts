@@ -1,4 +1,4 @@
-import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
+import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, get } from "node:http";
 import { type ChildProcess, spawn } from "node:child_process";
 import type { Socket } from "node:net";
 import { join } from "node:path";
@@ -175,6 +175,24 @@ describe("mcpd", () => {
     expect((await fetch(`http://127.0.0.1:${other}${hello}`)).status).toBe(403);
     const own = await gateway({ peerAllowed: async () => true });
     expect((await fetch(`http://127.0.0.1:${own}${hello}`)).status).toBe(200);
+  });
+
+  it("closes a refused connection, so the client's next one is checked afresh", async () => {
+    const verdicts = [false, true];
+    let asked = 0;
+    const port = await gateway({ peerAllowed: async () => verdicts[asked++] ?? true });
+    const agent = new Agent({ keepAlive: true, maxSockets: 1 });
+    const hello = () =>
+      new Promise<{ status: number; connection: string | undefined }>((resolve, reject) => {
+        get({ host: "127.0.0.1", port, path: `/hello?nonce=${"a".repeat(64)}`, agent }, (res) => {
+          res.resume();
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, connection: res.headers.connection }));
+        }).on("error", reject);
+      });
+    expect(await hello()).toEqual({ status: 403, connection: "close" });
+    expect((await hello()).status).toBe(200);
+    expect(asked).toBe(2);
+    agent.destroy();
   });
 
   it("lets only the profile that created a session rebuild it after a restart", async () => {
@@ -385,6 +403,31 @@ describe("telling which user a connection comes from", () => {
     expect(await other.check(at(5))).toBe("refuse");
     const blind = new PeerCheck({ uid: 7, gapMs: 0, sources: { all: async () => undefined } });
     expect(await blind.check(at(5))).toBe("unknown");
+  });
+
+  it("reads /proc once more before refusing a connection it does not list", async () => {
+    let reads = 0;
+    const late = new PeerCheck({
+      uid: 7,
+      gapMs: 0,
+      sources: { allMode: "proc", all: async () => (++reads === 1 ? [] : [{ ...at(5), uid: 7 }]) },
+    });
+    expect(await late.check(at(5))).toBe("allow");
+    expect(reads).toBe(2);
+    let none = 0;
+    const missing = new PeerCheck({
+      uid: 7,
+      gapMs: 0,
+      sources: {
+        allMode: "proc",
+        all: async () => {
+          none++;
+          return [];
+        },
+      },
+    });
+    expect(await missing.check(at(5))).toBe("refuse");
+    expect(none).toBe(2);
   });
 
   it("turns itself off when its own test connection cannot be told apart", async () => {
