@@ -26,15 +26,20 @@ what changed since the last snapshot the agent was given, by ref: the elements c
 each with what is inside it, and the refs removed. Playwright writes the snapshot after an action
 to a file and links it; without the changes, an agent that wants to see what its click did calls
 `browser_snapshot` and reads the whole page again. The changes come only when they are safe and
-smaller: the same session and the same URL as the last whole snapshot, and less than half the
+smaller: the same session and the same URL as the last whole snapshot, and at most half the
 compact page. A navigation, another tab, a long page's table of contents, or a change that is
 most of the page leave the result as Playwright writes it, and `browser_snapshot` always returns
 the whole page. The changes applied to the last snapshot give the compact page exactly.
 `TURNO_BROWSER_SNAPSHOT=compact` turns them off.
 
-Playwright MCP had an incremental snapshot mode and removed it (microsoft/playwright#39777):
-it marked the changed nodes inside the whole tree, which saved little. Here the changes replace
-the page, and only on the result of an action that had no inline snapshot before.
+Playwright MCP had an incremental snapshot mode, its default until
+[microsoft/playwright#39777](https://github.com/microsoft/playwright/pull/39777) removed it. Its
+tests show what it returned after a click: the changed element marked `<changed>` with what is
+inside it, and each unchanged subtree inside it as a single ref line such as
+`- ref=e4 [unchanged]`. A Playwright maintainer later wrote that it "proved inefficient and added
+a lot of complexity for little benefit" ([microsoft/playwright-mcp#1654](https://github.com/microsoft/playwright-mcp/issues/1654#issuecomment-4734260266)).
+Here the changes come only on the result of an action, which in Playwright now links the snapshot
+file instead of carrying it, and only when they are at most half of the compact page.
 
 Measured informally for [#176](https://github.com/wimo-dev/turno/pull/176) (merged 2026-11-26),
 with no result file in the repository:
