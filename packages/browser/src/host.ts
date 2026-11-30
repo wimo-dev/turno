@@ -1524,6 +1524,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let devtools: (() => string | undefined) | undefined;
     if (tool.browser !== false) {
       const running = await this.browser();
+      // Attach mode: a turno tool acts on the current page (browser_login fills it, a captcha is
+      // solved in it), so it too waits until the agent selects a person's tab it works in.
+      const unchosen = running.launched.userBrowser
+        ? refuseUnchosenUserTab(name, running.backend, running.governor, this.chosenUserTabs)
+        : undefined;
+      if (unchosen) return errorResult(unchosen, json);
       devtools = () => [...running.devtools][0];
       engine = running.launched.engine;
       input = running.input;

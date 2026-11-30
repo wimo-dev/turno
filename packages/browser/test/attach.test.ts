@@ -193,6 +193,10 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/current tab .* is one of the person's own tabs.*browser_tabs new/s);
+    // turno's own tools that act on the current page wait for a select too.
+    const login = await client.callTool({ name: "browser_login", arguments: { site: "example" } });
+    expect(login.isError).toBe(true);
+    expect(textOf(login)).toMatch(/browser_login is refused: the current tab .* is one of the person's own tabs/);
     expect(urls(user)).toEqual([USER_PAGE]);
 
     await call(client, "browser_tabs", { action: "new" });

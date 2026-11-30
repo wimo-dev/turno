@@ -208,7 +208,7 @@ export class TabGovernor {
   ownCreated(page: Page): void {
     if (page.isClosed() || this.pages.has(page)) return;
     this.own(page);
-    if (this.calls > 0) this.opened.add(page);
+    if (this.holding()) this.opened.add(page);
   }
 
   /** What the governor did since the last call, one line each, for the next tool result of `owner`. */
@@ -270,7 +270,7 @@ export class TabGovernor {
     const { parkMs, closeMs } = this.policy;
     const kept = this.protectedPages();
     for (const [page, state] of [...this.pages]) {
-      if (this.calls > 0 || this.pauses > 0) return;
+      if (this.holding()) return;
       if (kept.includes(page) || page.isClosed() || state.moving) continue;
       const unused = this.now() - state.lastUsed;
       if (closeMs > 0 && unused >= closeMs && this.openPages().length > 1) {
@@ -321,7 +321,7 @@ export class TabGovernor {
       // A tab without an opener is the agent's only when its call created it (`ownCreated`).
       if (!opener || !this.pages.has(opener) || page.isClosed() || this.pages.has(page)) return;
       this.own(page);
-      if (this.calls > 0) this.opened.add(page);
+      if (this.holding()) this.opened.add(page);
       else await this.enforceCap(page);
       return;
     }
@@ -336,8 +336,14 @@ export class TabGovernor {
         return;
       }
     }
-    if (this.calls > 0) this.opened.add(page);
+    // While a call runs or the person has the browser, the cap waits for the next call's end.
+    if (this.holding()) this.opened.add(page);
     else await this.enforceCap(page);
+  }
+
+  /** A call runs or a pause is held: no page is closed under it. */
+  private holding(): boolean {
+    return this.calls > 0 || this.pauses > 0;
   }
 
   private async enforceCap(added: Page): Promise<void> {
