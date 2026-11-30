@@ -21,6 +21,8 @@ export interface PortOwnerOptions extends PeerOptions {
 
 /** One row of /proc/net/tcp or tcp6. */
 interface TcpRow {
+  /** Local address in the file's hex form, such as 0100007F for 127.0.0.1. */
+  localAddr: string;
   localPort: number;
   remotePort: number;
   /** Hex state: 01 established, 0A listen. */
@@ -35,7 +37,7 @@ function hexPort(addr: string | undefined): number {
 }
 
 /** Parse the rows of /proc/net/tcp and /proc/net/tcp6 (empty when they do not exist). */
-function procTcpRows(procRoot = "/proc"): TcpRow[] {
+export function procTcpRows(procRoot = "/proc"): TcpRow[] {
   const rows: TcpRow[] = [];
   for (const name of ["tcp", "tcp6"]) {
     let text: string;
@@ -48,6 +50,7 @@ function procTcpRows(procRoot = "/proc"): TcpRow[] {
       const f = line.trim().split(/\s+/);
       if (f.length < 10) continue;
       rows.push({
+        localAddr: (f[1] ?? "").split(":")[0]?.toUpperCase() ?? "",
         localPort: hexPort(f[1]),
         remotePort: hexPort(f[2]),
         state: f[3] ?? "",
@@ -190,7 +193,7 @@ export function parseNetstat(stdout: string): NetstatRow[] {
 }
 
 /** Split `127.0.0.1.47821` (netstat's form) into address and port. */
-function netstatAddr(a: string): { host: string; port: number } {
+export function netstatAddr(a: string): { host: string; port: number } {
   const i = a.lastIndexOf(".");
   return { host: a.slice(0, i), port: Number(a.slice(i + 1)) };
 }
@@ -202,10 +205,10 @@ function netstatAddr(a: string): { host: string; port: number } {
  * filters the list); lsof still names this user's own processes.
  */
 const MACOS_NETSTAT = "/usr/sbin/netstat";
-const MACOS_LSOF = "/usr/sbin/lsof";
+export const MACOS_LSOF = "/usr/sbin/lsof";
 export const MACOS_PS = "/bin/ps";
 
-async function netstatRows(env: NodeJS.ProcessEnv): Promise<NetstatRow[] | undefined> {
+export async function netstatRows(env: NodeJS.ProcessEnv): Promise<NetstatRow[] | undefined> {
   try {
     const { stdout } = await run(MACOS_NETSTAT, ["-anv", "-p", "tcp"], { timeout: 3000, env, maxBuffer: 16 << 20 });
     return parseNetstat(stdout);
@@ -231,6 +234,14 @@ async function processOwner(pid: number, env: NodeJS.ProcessEnv): Promise<PortOw
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "*", "::ffff:127.0.0.1"]);
 
+/** /proc/net/tcp(6) local addresses that receive connections to 127.0.0.1. */
+const PROC_LOOPBACK = new Set([
+  "0100007F", // 127.0.0.1
+  "00000000", // 0.0.0.0
+  "00000000000000000000000000000000", // ::
+  "0000000000000000FFFF00000100007F", // ::ffff:127.0.0.1
+]);
+
 /**
  * Which process listens on 127.0.0.1:`port`, as far as this user can tell. Undefined when the
  * port is free; an empty object when something listens but the system cannot say what. A
@@ -245,7 +256,9 @@ export async function portOwner(port: number, opts: PortOwnerOptions = {}): Prom
   const env = opts.env ?? process.env;
   if (platform === "linux") {
     const procRoot = opts.procRoot ?? "/proc";
-    const row = procTcpRows(procRoot).find((r) => r.localPort === port && r.state === "0A");
+    const row = procTcpRows(procRoot).find(
+      (r) => r.localPort === port && r.state === "0A" && PROC_LOOPBACK.has(r.localAddr),
+    );
     if (row) {
       const pid = pidOfInode(row.inode, procRoot);
       let command: string | undefined;
@@ -282,33 +295,6 @@ export async function portOwner(port: number, opts: PortOwnerOptions = {}): Prom
     if (own) return own;
   }
   return (await lsof([])) ?? {};
-}
-
-/**
- * The uid of the local process on the client side of a connection to mcpd: the socket whose
- * local port is `remotePort` and whose peer is `serverPort`. Undefined when the system cannot
- * tell (no /proc rows on Linux, no netstat or ps on macOS, other platforms).
- */
-export async function peerUid(
-  remotePort: number,
-  serverPort: number,
-  opts: PeerOptions = {},
-): Promise<number | undefined> {
-  const platform = opts.platform ?? process.platform;
-  if (platform === "linux") {
-    const row = procTcpRows(opts.procRoot ?? "/proc").find(
-      (r) => r.localPort === remotePort && r.remotePort === serverPort && r.state === "01",
-    );
-    return row && Number.isInteger(row.uid) ? row.uid : undefined;
-  }
-  if (platform !== "darwin") return undefined;
-  const env = opts.env ?? process.env;
-  const row = (await netstatRows(env))?.find((r) => {
-    const local = netstatAddr(r.local);
-    const foreign = netstatAddr(r.foreign);
-    return r.state === "ESTABLISHED" && local.port === remotePort && foreign.port === serverPort;
-  });
-  return row?.pid !== undefined ? (await processOwner(row.pid, env)).uid : undefined;
 }
 
 /** "node (pid 123, uid 501)" for messages. */

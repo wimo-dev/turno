@@ -48,11 +48,10 @@ export interface GatewayOptions {
   /** Finds the PID of a local TCP peer (lsof) when the session did not send one. */
   peerPid?: (remotePort: number) => Promise<number | undefined>;
   /**
-   * Finds the uid of a local TCP peer (client port, mcpd's port). When set, connections from
-   * another user are refused; root and this user are let in, and so is a peer whose uid the
-   * system cannot tell.
+   * Whether a local TCP peer (client port, mcpd's port) may talk to mcpd: false for another
+   * user's process (peer-check.ts). Asked once per connection, before any token is read.
    */
-  peerUid?: (remotePort: number, localPort: number) => Promise<number | undefined>;
+  peerAllowed?: (remotePort: number, localPort: number) => Promise<boolean>;
   /** Current folder of a process, used when a session sends no usable folder header. */
   processCwd?: (pid: number) => Promise<string | undefined>;
   log?: (line: string) => void;
@@ -95,8 +94,9 @@ function uuidShape(b: Buffer): string {
  * the server it was created for, with no state kept across the restart.
  */
 function sessionMac(master: string, random: Buffer, profile: string, server: string): Buffer {
+  // Length-prefixed, so no two (profile, server) pairs give the same input.
   return createHmac("sha256", master)
-    .update(`mcpd-session:${random.toString("hex")}:${profile}:${server}`)
+    .update(`mcpd-session:${random.toString("hex")}:${profile.length}:${profile}:${server.length}:${server}`)
     .digest()
     .subarray(0, 8);
 }
@@ -493,18 +493,17 @@ export class Gateway {
     return undefined;
   }
 
-  /** Whether the process at the other end of this connection runs as this user (or root). */
+  /** Whether the process at the other end of this connection may talk to mcpd, asked once per socket. */
   private peerAllowed(socket: Socket): Promise<boolean> {
-    const lookup = this.opts.peerUid;
-    const self = process.getuid?.();
-    if (!lookup || self === undefined || !socket.remotePort || !socket.localPort) return Promise.resolve(true);
+    const lookup = this.opts.peerAllowed;
+    if (!lookup || !socket.remotePort || !socket.localPort) return Promise.resolve(true);
     let known = this.peers.get(socket);
     if (!known) {
-      known = lookup(socket.remotePort, socket.localPort).then(
-        (uid) => {
-          if (uid === undefined || uid === self || uid === 0) return true;
-          this.opts.log?.(`refused a connection from uid ${uid}: mcpd serves only uid ${self}`);
-          return false;
+      const client = socket.remotePort;
+      known = lookup(client, socket.localPort).then(
+        (yes) => {
+          if (!yes) this.opts.log?.(`refused a connection from another user's process (client port ${client})`);
+          return yes;
         },
         () => true,
       );

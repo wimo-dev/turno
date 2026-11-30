@@ -24,7 +24,8 @@ import {
   startDaemon,
 } from "../src/mcpd/daemon.js";
 import { plist, plistProgram, plistPath } from "../src/mcpd/launchd.js";
-import { parseNetstat, peerPid, peerUid, portOwner } from "../src/mcpd/peerpid.js";
+import { PeerCheck } from "../src/mcpd/peer-check.js";
+import { parseNetstat, peerPid, portOwner } from "../src/mcpd/peerpid.js";
 import {
   ServiceError,
   chooseProgram,
@@ -281,6 +282,7 @@ describe("peer and port owner on Linux", () => {
       "proc/net/tcp",
       header +
         "   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 999 1 0000000000000000 100 0 0 10 0\n" +
+        "   2: 0A000001:1F91 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 998 1 0000000000000000 100 0 0 10 0\n" +
         "   1: 0100007F:C350 0100007F:BAAD 01 00000000:00000000 00:00000000 00000000  1000        0 12345 1 0000000000000000 20 4 30 10 -1\n",
     );
     sb.write("proc/net/tcp6", header);
@@ -308,12 +310,18 @@ describe("peer and port owner on Linux", () => {
       uid: 1000,
       command: "node",
     });
+    // A listener on another address does not receive connections to 127.0.0.1.
+    expect(await portOwner(8081, { platform: "linux", procRoot, env: { PATH: "" } })).toBeUndefined();
   });
 
-  it("finds the uid of a connection's client, only for a connection to mcpd's port", async () => {
+  it("tells a connection's user from /proc/net/tcp, only for a connection to mcpd's port", async () => {
     const procRoot = fakeProc();
-    expect(await peerUid(0xc350, 0xbaad, { platform: "linux", procRoot })).toBe(1000);
-    expect(await peerUid(0xc350, 0xbaae, { platform: "linux", procRoot })).toBeUndefined();
+    const own = new PeerCheck({ uid: 1000, platform: "linux", procRoot, gapMs: 0 });
+    expect(await own.check(0xc350, 0xbaad)).toBe("allow");
+    expect(await new PeerCheck({ uid: 1001, platform: "linux", procRoot, gapMs: 0 }).check(0xc350, 0xbaad)).toBe(
+      "refuse",
+    );
+    expect(await own.check(0xc350, 0xbaae)).toBe("unknown");
   });
 });
 

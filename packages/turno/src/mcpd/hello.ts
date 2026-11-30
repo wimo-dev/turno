@@ -3,13 +3,16 @@
  * process a token. Any local process can listen on the port while mcpd is not running, so
  * the client never sends a credential to find out who is there:
  *
- * 1. It asks the system who owns the listening socket. Another user, or an owner the system
- *    cannot name, is not mcpd, and turno does not connect to it at all.
- * 2. It sends `GET /hello?nonce=<random>` with no credentials. mcpd answers with
- *    HMAC-SHA256(master, "mcpd-hello:" + nonce + ":" + port), which only a holder of the
- *    master token can compute; the client checks it in constant time.
- * 3. Only then do admin requests carry the master token, over the same connection, so they
- *    reach the process that gave the proof and not whoever holds the port a moment later.
+ * 1. It asks the system who owns the listening socket (on macOS that starts with a TCP
+ *    connection that sends no data). Another user, or an owner the system cannot name, is
+ *    not mcpd, and turno sends it nothing.
+ * 2. On a fresh connection it sends `GET /hello?nonce=<random>` with no credentials. mcpd
+ *    answers with HMAC-SHA256(master, "mcpd-hello:" + nonce + ":" + port), which only a holder
+ *    of the master token can compute; the client checks it in constant time.
+ * 3. Only then does that connection carry a token. Admin requests stay on the one connection
+ *    the proof came on; MCP sessions (`verifiedFetch`) run the hello on every new connection
+ *    before its first request. Either way a token reaches only a process that gave the proof
+ *    on that same connection, not whoever holds the port a moment later.
  *
  * The proof is domain separated from the profile tokens (tokens.ts: "profile:" + name) and
  * bound to a fresh nonce and the port, so an answer is good for one check only.
@@ -20,6 +23,7 @@ import { readFileSync } from "node:fs";
 import { Agent, request } from "node:http";
 import { Socket, connect } from "node:net";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { MACOS_PS, type PeerOptions, type PortOwner, describeOwner, portOwner } from "./peerpid.js";
 
@@ -27,6 +31,10 @@ const run = promisify(execFile);
 
 export const HELLO_PATH = "/hello";
 const NONCE = /^[0-9a-f]{64}$/;
+/** The whole hello answer, head and body; mcpd's is about 150 bytes. */
+const HELLO_MAX_BYTES = 4096;
+/** An admin answer (/status lists every session and instance). */
+const ADMIN_MAX_BYTES = 8 << 20;
 
 /** Whether `nonce` has the shape clients send: 32 random bytes in hex. */
 export function isHelloNonce(nonce: unknown): nonce is string {
@@ -68,16 +76,110 @@ export interface ConnectOptions extends PeerOptions {
   uid?: number | undefined;
 }
 
-type Sender = (
-  method: string,
-  path: string,
-  headers: Record<string, string>,
-  timeoutMs: number,
-) => Promise<McpdResponse>;
+/** The hello failed: the process on the port did not prove it is mcpd. */
+class HelloError extends Error {
+  constructor(
+    message: string,
+    readonly refused = false,
+  ) {
+    super(message);
+    this.name = "HelloError";
+  }
+}
 
-/** HTTP over one socket: a request after that socket closed fails instead of opening a new connection. */
-function pinnedConnection(port: number): { send: Sender; close(): void } {
-  const socket = connect({ host: "127.0.0.1", port });
+/**
+ * Open a connection to `port` and run the hello on it, reading at most HELLO_MAX_BYTES. On
+ * success the socket is left open with nothing pending, ready for HTTP requests that carry a
+ * token, and the pid mcpd reported is returned with it.
+ */
+function helloSocket(port: number, token: string, timeoutMs: number): Promise<{ socket: Socket; pid?: number }> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port });
+    const nonce = randomBytes(32).toString("hex");
+    let buf = Buffer.alloc(0);
+    let settled = false;
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      reject(err);
+    };
+    const timer = setTimeout(() => fail(new HelloError(`no answer to the hello in ${timeoutMs} ms`)), timeoutMs);
+    const onData = (chunk: Buffer) => {
+      buf = Buffer.concat([buf, chunk]);
+      if (buf.length > HELLO_MAX_BYTES) return fail(new HelloError("the hello answer is too large"));
+      const end = buf.indexOf("\r\n\r\n");
+      if (end < 0) return;
+      const head = buf.subarray(0, end).toString("latin1").split("\r\n");
+      const status = /^HTTP\/1\.1 (\d{3})/.exec(head[0] ?? "")?.[1];
+      let length: number | undefined;
+      for (const line of head.slice(1)) {
+        const m = /^([^:]+):\s*(.*)$/.exec(line);
+        const name = m?.[1]?.toLowerCase();
+        if (name === "content-length") length = Number(m?.[2]);
+        if (name === "transfer-encoding" || (name === "connection" && /close/i.test(m?.[2] ?? "")))
+          return fail(new HelloError("the hello answer is not mcpd's"));
+      }
+      if (status !== "200" || length === undefined || !Number.isInteger(length))
+        return fail(new HelloError("the hello answer is not mcpd's"));
+      const body = buf.subarray(end + 4);
+      if (body.length < length) return;
+      if (body.length > length) return fail(new HelloError("the hello answer is not mcpd's"));
+      let parsed: { proof?: unknown; pid?: unknown } = {};
+      try {
+        parsed = JSON.parse(body.toString("utf8")) as typeof parsed;
+      } catch {
+        /* no proof */
+      }
+      const want = Buffer.from(helloProof(token, nonce, port));
+      const got = Buffer.from(typeof parsed.proof === "string" ? parsed.proof : "");
+      if (want.length !== got.length || !timingSafeEqual(want, got))
+        return fail(new HelloError("the process on the port did not prove it is your mcpd"));
+      settled = true;
+      clearTimeout(timer);
+      socket.off("data", onData);
+      socket.off("error", onError);
+      socket.off("close", onClose);
+      resolve({ socket, ...(typeof parsed.pid === "number" ? { pid: parsed.pid } : {}) });
+    };
+    const onError = (err: NodeJS.ErrnoException) =>
+      fail(err.code === "ECONNREFUSED" ? new HelloError(err.message, true) : err);
+    const onClose = () => fail(new HelloError("the connection closed during the hello"));
+    socket.on("data", onData);
+    socket.on("error", onError);
+    socket.on("close", onClose);
+    socket.once("connect", () =>
+      socket.write(
+        `GET ${HELLO_PATH}?nonce=${nonce} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: keep-alive\r\n\r\n`,
+      ),
+    );
+  });
+}
+
+/** Read a response body as text, failing past `max` bytes. */
+function readCapped(res: import("node:http").IncomingMessage, max: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    res.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > max) {
+        res.destroy(new Error(`the answer is larger than ${max} bytes`));
+        return;
+      }
+      chunks.push(c);
+    });
+    res.on("error", reject);
+    res.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+  });
+}
+
+/**
+ * Admin requests over the one verified socket. A request after that socket closed fails
+ * instead of opening a new connection.
+ */
+function pinnedLink(port: number, socket: Socket, token: string, defaultTimeoutMs: number) {
   socket.on("error", () => {}); // reported through the request that uses it
   let handed = false;
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
@@ -91,15 +193,12 @@ function pinnedConnection(port: number): { send: Sender; close(): void } {
     process.nextTick(() => closed.destroy(new Error("the connection to mcpd closed")));
     return closed;
   }) as Agent["createConnection"];
-  const send: Sender = (method, path, headers, timeoutMs) =>
+  const send = (method: string, path: string, timeoutMs: number): Promise<McpdResponse> =>
     new Promise((resolve, reject) => {
+      const headers = { authorization: `Bearer ${token}` };
       const req = request({ host: "127.0.0.1", port, method, path, headers, agent }, (res) => {
-        const chunks: Buffer[] = [];
-        res.on("data", (c: Buffer) => chunks.push(c));
-        res.on("error", reject);
-        res.on("end", () => {
+        readCapped(res, ADMIN_MAX_BYTES).then((text) => {
           clearTimeout(timer);
-          const text = Buffer.concat(chunks).toString("utf8");
           let body: unknown = text;
           try {
             body = JSON.parse(text);
@@ -107,17 +206,19 @@ function pinnedConnection(port: number): { send: Sender; close(): void } {
             /* not JSON */
           }
           resolve({ status: res.statusCode ?? 0, body });
-        });
+        }, fail);
       });
-      const timer = setTimeout(() => req.destroy(new Error(`mcpd did not answer in ${timeoutMs} ms`)), timeoutMs);
-      req.on("error", (err) => {
+      const fail = (err: Error) => {
         clearTimeout(timer);
+        req.destroy();
         reject(err);
-      });
+      };
+      const timer = setTimeout(() => fail(new Error(`mcpd did not answer in ${timeoutMs} ms`)), timeoutMs);
+      req.on("error", fail);
       req.end();
     });
   return {
-    send,
+    request: (method: "GET" | "POST", path: string, ms = defaultTimeoutMs) => send(method, path, ms),
     close() {
       agent.destroy();
       socket.destroy();
@@ -125,13 +226,18 @@ function pinnedConnection(port: number): { send: Sender; close(): void } {
   };
 }
 
-/** Whether `pid` runs `turno mcp daemon run` (or `mcpd run`), by its command line. */
+/** turno's own mcpd command line: `<turno or main.js> mcp daemon run` (`mcpd run` in older releases). */
+const MCPD_ARGV = /(?:^|[/\s])(?:turno|main\.js)\s+(?:mcp\s+daemon|mcpd)\s+run\s*$/;
+
+/** Whether `pid` runs turno's mcpd, by its command line. */
 async function runsMcpd(pid: number, opts: ConnectOptions): Promise<boolean> {
   const platform = opts.platform ?? process.platform;
   let cmd = "";
   try {
     if (platform === "linux")
-      cmd = readFileSync(join(opts.procRoot ?? "/proc", String(pid), "cmdline"), "utf8").replaceAll("\0", " ");
+      cmd = readFileSync(join(opts.procRoot ?? "/proc", String(pid), "cmdline"), "utf8")
+        .replace(/\0+$/, "")
+        .replaceAll("\0", " ");
     else
       cmd = (
         await run(platform === "darwin" ? MACOS_PS : "ps", ["-o", "command=", "-p", String(pid)], {
@@ -142,7 +248,7 @@ async function runsMcpd(pid: number, opts: ConnectOptions): Promise<boolean> {
   } catch {
     return false;
   }
-  return /\b(mcpd|daemon) run\b/.test(cmd);
+  return MCPD_ARGV.test(cmd.trim());
 }
 
 /**
@@ -160,39 +266,82 @@ export async function connectMcpd(port: number, token: string, opts: ConnectOpti
   });
   if (!owner) return { state: "down" };
   if (uid !== undefined && owner.uid !== uid) return { state: "foreign", owner, otherUser: true };
-
-  const conn = pinnedConnection(port);
-  const nonce = randomBytes(32).toString("hex");
   try {
-    const hello = await conn.send("GET", `${HELLO_PATH}?nonce=${nonce}`, {}, timeoutMs);
-    const body = (typeof hello.body === "object" && hello.body !== null ? hello.body : {}) as {
-      proof?: unknown;
-      pid?: unknown;
-    };
-    const want = Buffer.from(helloProof(token, nonce, port));
-    const got = Buffer.from(typeof body.proof === "string" ? body.proof : "");
-    if (hello.status === 200 && want.length === got.length && timingSafeEqual(want, got)) {
-      const pid = typeof body.pid === "number" ? body.pid : undefined;
-      return {
-        state: "ours",
-        link: {
-          ...(pid !== undefined ? { pid } : {}),
-          owner,
-          request: (method, path, ms = timeoutMs) => conn.send(method, path, { authorization: `Bearer ${token}` }, ms),
-          close: conn.close,
-        },
-      };
-    }
+    const { socket, pid } = await helloSocket(port, token, timeoutMs);
+    const link = pinnedLink(port, socket, token, timeoutMs);
+    return { state: "ours", link: { ...(pid !== undefined ? { pid } : {}), owner, ...link } };
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ECONNREFUSED") {
-      conn.close();
-      return { state: "down" }; // freed since portOwner looked
-    }
+    if (err instanceof HelloError && err.refused) return { state: "down" }; // freed since portOwner looked
   }
-  conn.close();
   if (uid !== undefined && owner.pid !== undefined && (await runsMcpd(owner.pid, opts)))
     return { state: "outdated", owner };
   return { state: "foreign", owner, otherUser: uid === undefined };
+}
+
+type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
+
+/**
+ * A fetch for MCP sessions with mcpd on `port`: every new connection runs the hello (with
+ * `master`) before its first request, so the profile token in the request goes only to a
+ * process that proved it is this user's mcpd on that connection. Bodies stream both ways.
+ * Requests to any other address are refused.
+ */
+export function verifiedFetch(port: number, master: string, timeoutMs = 2000): { fetch: FetchLike; close(): void } {
+  const agent = new Agent({ keepAlive: true });
+  agent.createConnection = ((_opts: unknown, done: (err: Error | null, socket?: Socket) => void) => {
+    helloSocket(port, master, timeoutMs).then(
+      ({ socket }) => done(null, socket),
+      (err: Error) => done(err),
+    );
+    return undefined;
+  }) as unknown as Agent["createConnection"];
+  const fetch: FetchLike = (url, init = {}) =>
+    new Promise((resolve, reject) => {
+      const u = new URL(String(url));
+      if (u.hostname !== "127.0.0.1" || Number(u.port) !== port) {
+        reject(new Error(`${u.origin} is not mcpd on 127.0.0.1:${port}`));
+        return;
+      }
+      const method = init.method ?? "GET";
+      const headers: Record<string, string> = {};
+      new Headers(init.headers).forEach((v, k) => {
+        headers[k] = v;
+      });
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port,
+          method,
+          path: `${u.pathname}${u.search}`,
+          headers,
+          agent,
+          ...(init.signal ? { signal: init.signal } : {}),
+        },
+        (res) => {
+          const h = new Headers();
+          for (let i = 0; i + 1 < res.rawHeaders.length; i += 2) h.append(res.rawHeaders[i]!, res.rawHeaders[i + 1]!);
+          const status = res.statusCode ?? 500;
+          const empty = method === "HEAD" || [204, 205, 304].includes(status);
+          if (empty) res.resume();
+          resolve(
+            new Response(empty ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), {
+              status,
+              statusText: res.statusMessage ?? "",
+              headers: h,
+            }),
+          );
+        },
+      );
+      req.on("error", reject);
+      const body = init.body;
+      if (body === undefined || body === null) req.end();
+      else if (typeof body === "string" || body instanceof Uint8Array) req.end(body);
+      else {
+        req.destroy();
+        reject(new Error("verifiedFetch sends only string or byte bodies"));
+      }
+    });
+  return { fetch, close: () => agent.destroy() };
 }
 
 /** Rotating the token is the advice whenever a process that is not mcpd held the port. */

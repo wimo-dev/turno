@@ -130,7 +130,15 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
       const s = res.body as {
         manifest?: { source: string; error: string | null };
         config?: { error: string | null };
+        peerCheck?: { mode?: string; detail?: string };
       };
+      if (s.peerCheck?.mode === "off")
+        out.push({
+          level: "warn",
+          text: `mcpd: cannot tell which user a connection comes from (${s.peerCheck.detail ?? "unknown reason"}), so it refuses no other user's process and relies on the tokens alone`,
+          manual:
+            "nothing to change on a machine only you use; on a shared machine, keep mcpd running so no other process can hold its port",
+        });
       if (s.manifest?.error) {
         out.push({
           level: "warn",

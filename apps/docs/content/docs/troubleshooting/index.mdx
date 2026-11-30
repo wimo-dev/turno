@@ -54,6 +54,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [A gateway token file is readable by others](/docs/troubleshooting/token-file-readable) | `mcpd: <file> is readable by others (mode <st>)` | warning |
 | [Another user's process holds the gateway port](/docs/troubleshooting/port-foreign-mcpd) | `mcpd: port <port> is held by <describe owner>, which is not your mcpd (it runs as another user, or the system cannot say who), so turno sends it nothing` | failure |
 | [The gateway on the port cannot prove it is yours](/docs/troubleshooting/port-mcpd-outdated) | `mcpd: the mcpd on port <port> (<describe owner>) cannot prove it holds your gateway token: it is older than this turno or started before the token changed, so turno sends it nothing` | warning |
+| [The gateway cannot tell which user a connection comes from](/docs/troubleshooting/peer-check-off) | `mcpd: cannot tell which user a connection comes from (<s>), so it refuses no other user's process and relies on the tokens alone` | warning |
 | [The process on the port is not the mcpd that answers](/docs/troubleshooting/port-pid-mismatch) | `mcpd: port <port> is held by pid <pid>, but mcpd reports pid <pid>` | warning |
 | [mcp.toml is invalid, and mcpd serves the last good copy](/docs/troubleshooting/mcp-toml-invalid) | `mcpd: mcp.toml is invalid, serving the <source>: <error>` | warning |
 | [config.toml is invalid, and mcpd uses defaults](/docs/troubleshooting/config-toml-invalid) | `mcpd: config.toml is invalid, mcpd uses defaults: <error>` | warning |

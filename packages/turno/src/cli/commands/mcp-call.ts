@@ -150,7 +150,11 @@ export async function call(args: string[], io: Io): Promise<number> {
   await assertMcpd(port, master, io.env, down);
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  // Every connection proves it reaches this user's mcpd before the profile token goes out.
+  const { verifiedFetch } = await import("../../mcpd/hello.js");
+  const verified = verifiedFetch(port, master);
   const transport = new StreamableHTTPClientTransport(new URL(gatewayUrl(server, port)), {
+    fetch: verified.fetch,
     requestInit: {
       headers: {
         Authorization: `Bearer ${profileToken(master, profile)}`,
@@ -234,5 +238,6 @@ export async function call(args: string[], io: Io): Promise<number> {
   } finally {
     await transport.terminateSession().catch(() => {});
     await client.close().catch(() => {});
+    verified.close();
   }
 }

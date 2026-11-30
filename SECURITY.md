@@ -103,17 +103,22 @@ following them is up to you.
   `POST /logout/<server>`) and is refused for MCP sessions. `turno mcp token rotate` replaces
   it and so invalidates every profile token. mcpd does not pass any token it receives on to
   the MCP servers behind it (each server gets its own secrets from the secret store).
-- Rejects any request that carries an `Origin` header or a `Host` other than `127.0.0.1` or
-  `localhost`, so it refuses requests from web pages (cross-site requests and DNS rebinding),
-  and request bodies over `mcpd.max_request_body` (32 MiB by default).
+- Rejects any request that carries an `Origin` header or a `Host` other than `127.0.0.1`,
+  `localhost` or `[::1]`, so it refuses requests from web pages (cross-site requests and DNS
+  rebinding), and request bodies over `mcpd.max_request_body` (32 MiB by default).
 - Before turno sends mcpd a token (`turno doctor`, `turno status`, `turno mcp daemon status`,
-  `refresh`, `logout`, `call`), it checks that the process on the port runs as your user and
-  answers a challenge (`GET /hello` with a random nonce, answered with an HMAC under the master
-  token) that only your mcpd can answer; otherwise it sends nothing and says which process
-  holds the port. mcpd refuses connections from processes of other users when the system can
-  tell who the client is: on Linux from `/proc/net/tcp`, on macOS from `netstat` and `ps`.
-  When it cannot tell (other systems, or a macOS that hides the socket list from mcpd), it
-  relies on the tokens alone.
+  `refresh`, `logout`, `call`, `turno browser do`), it checks that the process on the port runs
+  as your user and answers a challenge (`GET /hello` with a random nonce, answered with an HMAC
+  under the master token) that only your mcpd can answer, on the same connection that then
+  carries the token; otherwise it sends nothing and says which process holds the port. Agents
+  connect to the port on their own and send their profile token to whatever process holds it
+  while mcpd is not running.
+- Refuses connections from other users' processes, before reading any token, when the system
+  reports which user a connection comes from: `/proc/net/tcp` on Linux; `netstat` and `ps` on
+  macOS, or `lsof` for your own processes when `netstat` does not list the connection. mcpd
+  tests this with a connection to itself when it starts; when the test fails (or on systems
+  without user ids) it relies on the tokens alone, and `turno doctor` and
+  `turno mcp daemon status --json` (`peerCheck`) show which way it runs.
 - A session id is bound to the profile and server that opened it: after a restart, only the
   same profile can resume a session under its old id.
 - Runs MCP servers as your user, with the commands you put in `mcp.toml`. A server you add is

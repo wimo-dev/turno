@@ -236,6 +236,13 @@ export const DOCTOR_CHECKS = [
     why: "Before turno sends mcpd a token, mcpd must answer a challenge that only the holder of your gateway token can answer. The mcpd on the port runs as you but does not: it is older than the turno you run, or it started before the token changed. Restarting it fixes both.",
   },
   {
+    id: "peer-check-off",
+    source: HEALTH,
+    match: "cannot tell which user a connection comes from",
+    title: "The gateway cannot tell which user a connection comes from",
+    why: "mcpd refuses connections from other users' processes when the system names the user behind each connection: /proc on Linux, netstat and ps (or lsof for your own processes) on macOS. When it starts, mcpd tests this with a connection to itself. The test failed, so mcpd lets every local connection reach the token check, as it does on systems without user ids.",
+  },
+  {
     id: "port-pid-mismatch",
     source: HEALTH,
     match: "but mcpd reports pid",

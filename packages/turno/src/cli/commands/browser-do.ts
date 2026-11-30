@@ -69,6 +69,8 @@ interface Target {
   file: string;
   /** The token of another profile, to end a session that profile opened. */
   tokenFor(profile: string): string;
+  /** HTTP to mcpd that proves each new connection reaches this user's mcpd before a token goes out (mcpd/hello.ts). */
+  fetch: (url: string | URL, init?: RequestInit) => Promise<Response>;
 }
 
 type Client = import("@modelcontextprotocol/sdk/client/index.js").Client;
@@ -81,6 +83,7 @@ async function open(t: Target, saved?: SavedSession): Promise<{ client: Client; 
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const transport = new StreamableHTTPClientTransport(new URL(gatewayUrl(t.server, t.port)), {
     ...(saved ? { sessionId: saved.sessionId } : {}),
+    fetch: t.fetch,
     requestInit: {
       headers: {
         Authorization: `Bearer ${t.token}`,
@@ -172,6 +175,7 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
   if (!master) throw down();
   const port = mcpdPort(io.env);
   await assertMcpd(port, master, io.env, down);
+  const { verifiedFetch } = await import("../../mcpd/hello.js");
   const owner = deps.owner(io.env);
   const name = sessionName(str(p, "session"), io.env);
   return {
@@ -184,6 +188,7 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
     name,
     file: sessionFile(io.env, id, owner.pid, name),
     tokenFor: (other) => profileToken(master, other),
+    fetch: verifiedFetch(port, master).fetch,
   };
 }
 

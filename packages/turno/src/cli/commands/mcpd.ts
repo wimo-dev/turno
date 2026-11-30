@@ -78,6 +78,7 @@ const STATUS_JSON = jsonOutput([
   "config",
   "callLog",
   "serverRss",
+  "peerCheck",
 ]);
 
 async function status(args: string[], io: Io): Promise<number> {
