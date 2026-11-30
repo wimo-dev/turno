@@ -26,6 +26,6 @@ Nothing to change on a machine only you use; on a shared machine, keep mcpd runn
 
 No single command fixes this one, so doctor names the manual step.
 
-Then run `turno doctor` again to see the row turn into `ok`.
+The row changes only when mcpd starts again and its test succeeds: run `turno mcp daemon restart` once the system can list mcpd's connections (a readable `/proc/net/tcp` on Linux; `/usr/sbin/netstat` or `/usr/sbin/lsof` on macOS), then `turno doctor`. If it still warns, the system does not report connections to mcpd, and the tokens remain its protection.
 
 The check lives in [`packages/turno/src/mcpd/health.ts`](https://github.com/wimo-dev/turno/blob/main/packages/turno/src/mcpd/health.ts).

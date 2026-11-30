@@ -408,16 +408,17 @@ export async function startDaemon(
     });
     // Other users' processes are refused before any token is read (peer-check.ts).
     const uid = process.getuid?.();
-    const peers = uid !== undefined ? new PeerCheck({ uid, env }) : undefined;
-    let peerCheck: { mode: PeerCheckMode; detail?: string } = peers
-      ? { mode: "off", detail: "not tested yet" }
+    const peers = uid !== undefined ? new PeerCheck({ uid, env, log: (line) => log(line) }) : undefined;
+    // "pending" until the self-test below answers; doctor warns only on "off".
+    let peerCheck: { mode: PeerCheckMode | "pending"; detail?: string } = peers
+      ? { mode: "pending" }
       : { mode: "off", detail: "this system has no user ids" };
     const gwOpts: GatewayOptions = {
       manager,
       manifest: () => state.manifest,
       token,
       peerPid: (rp) => peerPid(rp),
-      ...(peers ? { peerAllowed: async (rp, lp) => (await peers.check(rp, lp)) !== "refuse" } : {}),
+      ...(peers ? { peerAllowed: async (peer) => (await peers.check(peer)) !== "refuse" } : {}),
       log,
       folderRules: () => folderRules,
       home: p.home,

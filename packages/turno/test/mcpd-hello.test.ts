@@ -242,7 +242,10 @@ describe("the connection a token goes over", () => {
     const before = sockets.length;
     for (const s of sockets) s.destroy();
     await new Promise((r) => setTimeout(r, 50));
-    await expect(v.link.request("GET", "/status")).rejects.toThrow();
+    const t0 = Date.now();
+    await expect(v.link.request("GET", "/status")).rejects.toThrow(/closed/);
+    // At once, not after the 2 s request timeout.
+    expect(Date.now() - t0).toBeLessThan(500);
     v.link.close();
     expect(sockets).toHaveLength(before);
     expect(seen).toEqual([]);
@@ -337,10 +340,18 @@ describe("the connection a token goes over", () => {
   });
 });
 
+/** A loopback connection from `clientPort` to `serverPort`. */
+const at = (clientPort: number, serverPort = 1) => ({
+  clientAddr: "127.0.0.1",
+  clientPort,
+  serverAddr: "127.0.0.1",
+  serverPort,
+});
+
 describe("telling which user a connection comes from", () => {
   it("asks the system once for a burst of connections", async () => {
     let runs = 0;
-    const list: PeerSocket[] = Array.from({ length: 500 }, (_, i) => ({ clientPort: 1000 + i, serverPort: 1, uid: 7 }));
+    const list: PeerSocket[] = Array.from({ length: 500 }, (_, i) => ({ ...at(1000 + i), uid: 7 }));
     const check = new PeerCheck({
       uid: 7,
       gapMs: 50,
@@ -352,7 +363,7 @@ describe("telling which user a connection comes from", () => {
         },
       },
     });
-    const verdicts = await Promise.all(list.map((s) => check.check(s.clientPort, 1)));
+    const verdicts = await Promise.all(list.map((s) => check.check(at(s.clientPort))));
     expect(new Set(verdicts)).toEqual(new Set(["allow"]));
     expect(runs).toBeLessThanOrEqual(2);
   });
@@ -361,18 +372,19 @@ describe("telling which user a connection comes from", () => {
     const own = new PeerCheck({
       uid: 7,
       gapMs: 0,
-      sources: { all: async () => [], own: async () => [{ clientPort: 5, serverPort: 1, uid: 7 }] },
+      sources: { all: async () => [], own: async () => [{ ...at(5), uid: 7 }] },
     });
-    expect(await own.check(5, 1)).toBe("allow");
-    expect(await own.check(6, 1)).toBe("refuse");
+    expect(await own.check(at(5))).toBe("allow");
+    expect(await own.check(at(6))).toBe("refuse");
+    expect(await own.check({ ...at(5), serverAddr: "10.0.0.1" })).toBe("refuse");
     const other = new PeerCheck({
       uid: 7,
       gapMs: 0,
-      sources: { all: async () => [{ clientPort: 5, serverPort: 1, uid: 8 }], own: async () => [] },
+      sources: { all: async () => [{ ...at(5), uid: 8 }], own: async () => [] },
     });
-    expect(await other.check(5, 1)).toBe("refuse");
+    expect(await other.check(at(5))).toBe("refuse");
     const blind = new PeerCheck({ uid: 7, gapMs: 0, sources: { all: async () => undefined } });
-    expect(await blind.check(5, 1)).toBe("unknown");
+    expect(await blind.check(at(5))).toBe("unknown");
   });
 
   it("turns itself off when its own test connection cannot be told apart", async () => {
@@ -380,7 +392,39 @@ describe("telling which user a connection comes from", () => {
     const blind = new PeerCheck({ uid: 7, gapMs: 0, sources: { all: async () => [], own: async () => [] } });
     expect((await blind.selfTest(port)).mode).toBe("off");
     // Off: every connection is let in on its token alone.
-    expect(await blind.check(9, port)).toBe("unknown");
+    expect(await blind.check(at(9, port))).toBe("unknown");
+  });
+
+  it("logs a connection it lets in because the lists failed after a passing self-test", async () => {
+    let own: PeerSocket[] | undefined;
+    const server = createServer((_req, res) => res.end());
+    server.on("connection", (c: Socket) => {
+      own = [
+        {
+          clientAddr: c.remoteAddress ?? "",
+          clientPort: c.remotePort ?? 0,
+          serverAddr: c.localAddress ?? "",
+          serverPort: c.localPort ?? 0,
+          uid: 7,
+        },
+      ];
+    });
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    const logs: string[] = [];
+    const check = new PeerCheck({
+      uid: 7,
+      gapMs: 0,
+      log: (l) => logs.push(l),
+      sources: { all: async () => [], own: async () => own },
+    });
+    expect((await check.selfTest(port)).mode).toBe("lsof");
+    own = undefined; // lsof now fails (a timeout, say)
+    expect(await check.check(at(40000, port))).toBe("unknown");
+    expect(logs).toEqual([
+      expect.stringMatching(/could not tell which user a connection came from \(last from port 40000\)/),
+    ]);
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "linux")(
@@ -393,11 +437,23 @@ describe("telling which user a connection comes from", () => {
     },
   );
 
-  it("shows in /status and doctor when mcpd cannot tell", async () => {
+  it("reports the check as pending until mcpd's self-test answers", async () => {
+    sb.write(".local/state/turno/mcpd.token", `${TOKEN}\n`, 0o600);
+    const d = await startDaemon({ env: sb.env, port: 0 });
+    daemons.push(d);
+    const mode = () => (d.gateway.status() as { peerCheck: { mode: string } }).peerCheck.mode;
+    const first = mode();
+    if (process.getuid !== undefined) expect(first).toBe("pending");
+    for (let i = 0; i < 100 && mode() === "pending"; i++) await new Promise((r) => setTimeout(r, 50));
+    if (process.platform === "darwin" || process.platform === "linux") expect(mode()).not.toMatch(/pending|off/);
+  });
+
+  it("shows in /status and doctor when mcpd cannot tell, and not while it is still testing", async () => {
+    let peerMode = "off";
     const { port } = await counted(
       withHello(TOKEN, (_req, res) => {
         res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ peerCheck: { mode: "off", detail: "the system did not list it" } }));
+        res.end(JSON.stringify({ peerCheck: { mode: peerMode, detail: "the system did not list it" } }));
       }),
     );
     sb.write(".config/turno/config.toml", `[mcpd]\nport = ${port}\n`);
@@ -407,5 +463,9 @@ describe("telling which user a connection comes from", () => {
     expect(io.lines.join("\n")).toMatch(
       /cannot tell which user a connection comes from \(the system did not list it\)/,
     );
+    peerMode = "pending";
+    const later = fakeIo(sb.env);
+    await main(["doctor"], later);
+    expect(later.lines.join("\n")).not.toMatch(/cannot tell which user/);
   });
 });

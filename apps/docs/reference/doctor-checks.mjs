@@ -5,7 +5,8 @@
 // or an entry matches nothing, so a new check cannot ship without its page.
 //
 // `fix` is only for checks whose fix the code builds at run time; every other fix line comes
-// from the code. `skip` leaves a finding without a page and says why.
+// from the code. `skip` leaves a finding without a page and says why. `after` replaces the
+// closing "run doctor again" line when the fix step alone does not turn the row into ok.
 const DOCTOR = "packages/turno/src/cli/commands/doctor.ts";
 const PROFILES = "packages/turno/src/core/profiles.ts";
 const HEALTH = "packages/turno/src/mcpd/health.ts";
@@ -241,6 +242,8 @@ export const DOCTOR_CHECKS = [
     match: "cannot tell which user a connection comes from",
     title: "The gateway cannot tell which user a connection comes from",
     why: "mcpd refuses connections from other users' processes when the system names the user behind each connection: /proc on Linux, netstat and ps (or lsof for your own processes) on macOS. When it starts, mcpd tests this with a connection to itself. The test failed, so mcpd lets every local connection reach the token check, as it does on systems without user ids.",
+    after:
+      "The row changes only when mcpd starts again and its test succeeds: run `turno mcp daemon restart` once the system can list mcpd's connections (a readable `/proc/net/tcp` on Linux; `/usr/sbin/netstat` or `/usr/sbin/lsof` on macOS), then `turno doctor`. If it still warns, the system does not report connections to mcpd, and the tokens remain its protection.",
   },
   {
     id: "port-pid-mismatch",

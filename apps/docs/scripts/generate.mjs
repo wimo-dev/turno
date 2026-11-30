@@ -588,7 +588,9 @@ meta("reference/meta.json", {
         "",
         ...fixLines,
         "",
-        `Then run \`${command}\` again to see the row turn into \`ok\`.`,
+        p.after
+          ? esc(p.after).replace(/`([^`]*)`/g, (_, c) => `\`${c.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#123;/g, "{").replace(/&#125;/g, "}").replace(/&amp;/g, "&")}\``)
+          : `Then run \`${command}\` again to see the row turn into \`ok\`.`,
         "",
         `The check lives in [\`${f.file}\`](${REPO}/blob/main/${f.file}).`,
       ];

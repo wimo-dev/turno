@@ -71,6 +71,8 @@ interface Target {
   tokenFor(profile: string): string;
   /** HTTP to mcpd that proves each new connection reaches this user's mcpd before a token goes out (mcpd/hello.ts). */
   fetch: (url: string | URL, init?: RequestInit) => Promise<Response>;
+  /** Close the connections `fetch` keeps open. */
+  closeFetch(): void;
 }
 
 type Client = import("@modelcontextprotocol/sdk/client/index.js").Client;
@@ -176,6 +178,7 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
   const port = mcpdPort(io.env);
   await assertMcpd(port, master, io.env, down);
   const { verifiedFetch } = await import("../../mcpd/hello.js");
+  const verified = verifiedFetch(port, master);
   const owner = deps.owner(io.env);
   const name = sessionName(str(p, "session"), io.env);
   return {
@@ -188,7 +191,8 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
     name,
     file: sessionFile(io.env, id, owner.pid, name),
     tokenFor: (other) => profileToken(master, other),
-    fetch: verifiedFetch(port, master).fetch,
+    fetch: verified.fetch,
+    closeFetch: verified.close,
   };
 }
 
@@ -286,12 +290,22 @@ export function mcpdTransport(deps: DoDeps = defaultDoDeps): DoTransport {
           };
         },
         async end() {
-          const saved = readSaved(t.file);
-          if (saved) await endSaved(t, saved);
-          dropSaved(t.file);
-          return saved !== undefined;
+          try {
+            const saved = readSaved(t.file);
+            if (saved) await endSaved(t, saved);
+            dropSaved(t.file);
+            return saved !== undefined;
+          } finally {
+            t.closeFetch();
+          }
         },
-        session: (fn) => inSession(t, io, fn),
+        async session(fn) {
+          try {
+            return await inSession(t, io, fn);
+          } finally {
+            t.closeFetch();
+          }
+        },
       };
     },
   };

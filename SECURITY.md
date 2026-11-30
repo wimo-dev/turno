@@ -114,8 +114,9 @@ following them is up to you.
   connect to the port on their own and send their profile token to whatever process holds it
   while mcpd is not running.
 - Refuses connections from other users' processes, before reading any token, when the system
-  reports which user a connection comes from: `/proc/net/tcp` on Linux; `netstat` and `ps` on
-  macOS, or `lsof` for your own processes when `netstat` does not list the connection. mcpd
+  reports which user a connection comes from: `/proc/net/tcp` on Linux (a connection it does not
+  list is refused); `netstat` and `ps` on macOS, or `lsof` for your own processes when `netstat`
+  does not list the connection. A connection whose user cannot be told is let in and logged. mcpd
   tests this with a connection to itself when it starts; when the test fails (or on systems
   without user ids) it relies on the tokens alone, and `turno doctor` and
   `turno mcp daemon status --json` (`peerCheck`) show which way it runs.

@@ -23,6 +23,8 @@ export interface PortOwnerOptions extends PeerOptions {
 interface TcpRow {
   /** Local address in the file's hex form, such as 0100007F for 127.0.0.1. */
   localAddr: string;
+  /** Remote address in the same form. */
+  remoteAddr: string;
   localPort: number;
   remotePort: number;
   /** Hex state: 01 established, 0A listen. */
@@ -37,12 +39,19 @@ function hexPort(addr: string | undefined): number {
 }
 
 /** Parse the rows of /proc/net/tcp and /proc/net/tcp6 (empty when they do not exist). */
-export function procTcpRows(procRoot = "/proc"): TcpRow[] {
+function procTcpRows(procRoot = "/proc"): TcpRow[] {
+  return procTcpTable(procRoot) ?? [];
+}
+
+/** The rows of /proc/net/tcp and tcp6, or undefined when neither can be read. */
+export function procTcpTable(procRoot = "/proc"): TcpRow[] | undefined {
   const rows: TcpRow[] = [];
+  let read = false;
   for (const name of ["tcp", "tcp6"]) {
     let text: string;
     try {
       text = readFileSync(join(procRoot, "net", name), "utf8");
+      read = true;
     } catch {
       continue;
     }
@@ -51,6 +60,7 @@ export function procTcpRows(procRoot = "/proc"): TcpRow[] {
       if (f.length < 10) continue;
       rows.push({
         localAddr: (f[1] ?? "").split(":")[0]?.toUpperCase() ?? "",
+        remoteAddr: (f[2] ?? "").split(":")[0]?.toUpperCase() ?? "",
         localPort: hexPort(f[1]),
         remotePort: hexPort(f[2]),
         state: f[3] ?? "",
@@ -59,7 +69,7 @@ export function procTcpRows(procRoot = "/proc"): TcpRow[] {
       });
     }
   }
-  return rows;
+  return read ? rows : undefined;
 }
 
 /** PID of the process holding socket `inode`, scanning the fds we are allowed to read. */

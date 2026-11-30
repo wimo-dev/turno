@@ -13,6 +13,7 @@ import { type CallEvent, cleanAgentName } from "./calllog.js";
 import type { ClientNames } from "./client-names.js";
 import { folderRoots } from "./folder-sets.js";
 import { HELLO_PATH, helloProof, isHelloNonce } from "./hello.js";
+import type { PeerAddress } from "./peer-check.js";
 import {
   type ClientContext,
   type ClientHandle,
@@ -48,10 +49,10 @@ export interface GatewayOptions {
   /** Finds the PID of a local TCP peer (lsof) when the session did not send one. */
   peerPid?: (remotePort: number) => Promise<number | undefined>;
   /**
-   * Whether a local TCP peer (client port, mcpd's port) may talk to mcpd: false for another
-   * user's process (peer-check.ts). Asked once per connection, before any token is read.
+   * Whether a local TCP peer may talk to mcpd: false for another user's process
+   * (peer-check.ts). Asked once per connection, before any token is read.
    */
-  peerAllowed?: (remotePort: number, localPort: number) => Promise<boolean>;
+  peerAllowed?: (peer: PeerAddress) => Promise<boolean>;
   /** Current folder of a process, used when a session sends no usable folder header. */
   processCwd?: (pid: number) => Promise<string | undefined>;
   log?: (line: string) => void;
@@ -500,7 +501,12 @@ export class Gateway {
     let known = this.peers.get(socket);
     if (!known) {
       const client = socket.remotePort;
-      known = lookup(client, socket.localPort).then(
+      known = lookup({
+        clientAddr: socket.remoteAddress ?? "",
+        clientPort: client,
+        serverAddr: socket.localAddress ?? "",
+        serverPort: socket.localPort,
+      }).then(
         (yes) => {
           if (!yes) this.opts.log?.(`refused a connection from another user's process (client port ${client})`);
           return yes;

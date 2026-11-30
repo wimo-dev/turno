@@ -314,14 +314,29 @@ describe("peer and port owner on Linux", () => {
     expect(await portOwner(8081, { platform: "linux", procRoot, env: { PATH: "" } })).toBeUndefined();
   });
 
-  it("tells a connection's user from /proc/net/tcp, only for a connection to mcpd's port", async () => {
+  it("tells a connection's user from /proc/net/tcp, matching both addresses and ports", async () => {
     const procRoot = fakeProc();
+    const peer = { clientAddr: "127.0.0.1", clientPort: 0xc350, serverAddr: "127.0.0.1", serverPort: 0xbaad };
     const own = new PeerCheck({ uid: 1000, platform: "linux", procRoot, gapMs: 0 });
-    expect(await own.check(0xc350, 0xbaad)).toBe("allow");
-    expect(await new PeerCheck({ uid: 1001, platform: "linux", procRoot, gapMs: 0 }).check(0xc350, 0xbaad)).toBe(
-      "refuse",
-    );
-    expect(await own.check(0xc350, 0xbaae)).toBe("unknown");
+    expect(await own.check(peer)).toBe("allow");
+    expect(await own.check({ ...peer, clientAddr: "::ffff:127.0.0.1" })).toBe("allow");
+    expect(await new PeerCheck({ uid: 1001, platform: "linux", procRoot, gapMs: 0 }).check(peer)).toBe("refuse");
+    // /proc lists every socket: one it lacks (another port or address) is refused.
+    expect(await own.check({ ...peer, serverPort: 0xbaae })).toBe("refuse");
+    expect(await own.check({ ...peer, clientAddr: "10.0.0.1" })).toBe("refuse");
+    // No /proc to read: the user cannot be told, and the connection is let in.
+    const logs: string[] = [];
+    const blind = new PeerCheck({
+      uid: 1000,
+      platform: "linux",
+      procRoot: join(sb.home, "none"),
+      gapMs: 0,
+      log: (l) => logs.push(l),
+    });
+    expect(await blind.check(peer)).toBe("unknown");
+    expect(await blind.check(peer)).toBe("unknown");
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatch(/could not tell which user a connection came from/);
   });
 });
 

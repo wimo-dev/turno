@@ -175,23 +175,30 @@ function readCapped(res: import("node:http").IncomingMessage, max: number): Prom
   });
 }
 
+/** Whether a verified socket can still carry a request (not closed or half closed by mcpd). */
+function usable(socket: Socket): boolean {
+  return !socket.destroyed && socket.readyState === "open";
+}
+
+/** A socket that never connects and fails at once, so a request on it writes nothing anywhere. */
+function failedSocket(): Socket {
+  const closed = new Socket();
+  process.nextTick(() => closed.destroy(new Error("the connection to mcpd closed")));
+  return closed;
+}
+
 /**
- * Admin requests over the one verified socket. A request after that socket closed fails
- * instead of opening a new connection.
+ * Admin requests over the one verified socket. A request after that socket closed fails at
+ * once instead of opening a new connection.
  */
 function pinnedLink(port: number, socket: Socket, token: string, defaultTimeoutMs: number) {
   socket.on("error", () => {}); // reported through the request that uses it
   let handed = false;
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   agent.createConnection = (() => {
-    if (!handed) {
-      handed = true;
-      return socket;
-    }
-    // Never connected, so nothing is written anywhere.
-    const closed = new Socket();
-    process.nextTick(() => closed.destroy(new Error("the connection to mcpd closed")));
-    return closed;
+    if (handed || !usable(socket)) return failedSocket();
+    handed = true;
+    return socket;
   }) as Agent["createConnection"];
   const send = (method: string, path: string, timeoutMs: number): Promise<McpdResponse> =>
     new Promise((resolve, reject) => {
@@ -286,11 +293,19 @@ type FetchLike = (url: string | URL, init?: RequestInit) => Promise<Response>;
  * process that proved it is this user's mcpd on that connection. Bodies stream both ways.
  * Requests to any other address are refused.
  */
-export function verifiedFetch(port: number, master: string, timeoutMs = 2000): { fetch: FetchLike; close(): void } {
+// A session request has no deadline of its own, so its hello gets a generous one: on a loaded
+// machine mcpd may take a while to tell which user the connection comes from.
+export function verifiedFetch(port: number, master: string, timeoutMs = 10_000): { fetch: FetchLike; close(): void } {
   const agent = new Agent({ keepAlive: true });
   agent.createConnection = ((_opts: unknown, done: (err: Error | null, socket?: Socket) => void) => {
     helloSocket(port, master, timeoutMs).then(
-      ({ socket }) => done(null, socket),
+      ({ socket }) => {
+        if (usable(socket)) done(null, socket);
+        else {
+          socket.destroy();
+          done(new Error("the connection to mcpd closed"));
+        }
+      },
       (err: Error) => done(err),
     );
     return undefined;
