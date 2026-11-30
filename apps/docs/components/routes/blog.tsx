@@ -10,11 +10,11 @@ import { blogMDXComponents } from "@/components/blog/prose";
 import { Thread, type ThreadItem } from "@/components/blog/thread";
 import { fallbackNote, pageMetadata, sourceUrl } from "@/components/routes/docs-page";
 import { HomeLayoutView } from "@/components/routes/layouts";
-import { isPostPage, type PostPage, postCard, postJsonLd } from "@/lib/blog";
+import { INDEX_CARD, isPostPage, type PostPage, postCard, postJsonLd } from "@/lib/blog";
 import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
 import { i18n } from "@/lib/i18n";
 import { localePath } from "@/lib/layout.shared";
-import { source } from "@/lib/source";
+import { type SourcePage, source } from "@/lib/source";
 
 /*
  * The blog's own pages: the site's header over a reading layout of three zones (the thread's
@@ -58,8 +58,10 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
   const githubSource = sourceUrl(page);
   return (
     <article className="b-post b-grid">
-      {/* The header comes first in reading and tab order; the grid puts the rail beside it. */}
-      <PostHeader page={page} lang={lang} fallback={fallback} contentLang={contentLang} sourceUrl={githubSource} />
+      {/* A row of its own above the header and the rail, so both still start level under it. */}
+      {fallback ? <p className="b-fallback">{fallback}</p> : null}
+      {/* After the note, the header comes first in reading and tab order; the grid puts the rail beside it. */}
+      <PostHeader page={page} lang={lang} contentLang={contentLang} sourceUrl={githubSource} />
       <aside className="b-rail">
         <Thread items={threadItems(page.data.toc)} back={{ href: localePath(lang, "/blog"), label: "Blog" }} />
       </aside>
@@ -87,7 +89,19 @@ function threadItems(toc: TOCItemType[]): ThreadItem[] {
 export function blogMetadata(lang: string, slugs: string[]): Metadata {
   const page = source.getPage(slugs, lang);
   if (!page) notFound();
-  return { ...pageMetadata(lang, slugs), ...(isPostPage(page) ? postSocial(page) : {}) };
+  return { ...pageMetadata(lang, slugs), ...(isPostPage(page) ? postSocial(page) : indexSocial(page)) };
+}
+
+/**
+ * The list of posts' own social card, description and address in place of the home page's.
+ * The title is left out so it keeps the page title ("Blog · turno") that Next gives it.
+ */
+function indexSocial(page: SourcePage): Metadata {
+  const images = [{ url: INDEX_CARD, width: 1200, height: 630, alt: page.data.description ?? page.data.title }];
+  return {
+    openGraph: { siteName: "turno", type: "website", description: page.data.description, url: page.url, images },
+    twitter: { card: "summary_large_image", description: page.data.description, images },
+  };
 }
 
 /** A post's own social card and article fields; Next replaces openGraph and twitter as a whole, so the site's are repeated. */

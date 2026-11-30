@@ -34,6 +34,9 @@ export function postCard(page: PostPage): string {
   return `/og/blog/${page.slugs[1]}/card.png`;
 }
 
+/** The social card of the list of posts (app/og/blog/card.png), shared by its translations. */
+export const INDEX_CARD = "/og/blog/card.png";
+
 /** The schema.org BlogPosting of a post, for search engines and other readers of the page. */
 export function postJsonLd(page: PostPage) {
   return {

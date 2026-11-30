@@ -62,7 +62,7 @@ function MethodLink({ method }: { method: string }) {
   );
 }
 
-export async function PostHeader({ page, lang, fallback, contentLang, sourceUrl }: { page: PostPage; lang: string; fallback?: string; contentLang?: string; sourceUrl: string }) {
+export async function PostHeader({ page, lang, contentLang, sourceUrl }: { page: PostPage; lang: string; contentLang?: string; sourceUrl: string }) {
   const { title, description, date, tags, product, measured, method, environment } = page.data;
   const updated = lastChange(page.data);
   const minutes = await readingMinutes(page);
@@ -70,7 +70,6 @@ export async function PostHeader({ page, lang, fallback, contentLang, sourceUrl 
 
   return (
     <header className="b-head">
-      {fallback ? <p className="b-fallback">{fallback}</p> : null}
       <p className="b-eyebrow">
         <Link href={localePath(lang, "/blog")}>Blog</Link>
         {tags.map((tag) => (

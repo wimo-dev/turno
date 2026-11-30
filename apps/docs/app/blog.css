@@ -86,23 +86,31 @@
   padding: 64px var(--b-gutter) 0;
 }
 
+/*
+ * Row 1 holds the note of an untranslated page, above both the rail and the header so they
+ * start level under it. Without the note the row is empty and takes no height.
+ */
+.b-post > .b-fallback {
+  grid-column: text-start / margin-end;
+  grid-row: 1;
+}
 .b-post > .b-rail {
   grid-column: rail;
-  grid-row: 1 / span 3;
+  grid-row: 2 / span 3;
 }
 .b-post > .b-head,
 .b-post > .b-end {
   grid-column: text-start / margin-end;
 }
 .b-post > .b-head {
-  grid-row: 1;
+  grid-row: 2;
 }
 .b-post > .b-prose {
   grid-column: text;
-  grid-row: 2;
+  grid-row: 3;
 }
 .b-post > .b-end {
-  grid-row: 3;
+  grid-row: 4;
 }
 
 /* Rail and text: the margin goes, and what was wide keeps to the text. */
@@ -125,15 +133,18 @@
     grid-template-columns: [rail-start rail-end text-start] minmax(0, var(--b-text)) [text-end margin-start margin-end];
     padding-top: 36px;
   }
+  .b-post > .b-fallback {
+    grid-column: text;
+  }
   .b-post > .b-rail {
     grid-column: text;
-    grid-row: 2;
-  }
-  .b-post > .b-prose {
     grid-row: 3;
   }
-  .b-post > .b-end {
+  .b-post > .b-prose {
     grid-row: 4;
+  }
+  .b-post > .b-end {
+    grid-row: 5;
   }
 }
 
