@@ -122,13 +122,17 @@ const SWAP_PAGE = `<title>swap</title><form role="search" action="/results"><inp
   const save = () => { log.value = document.querySelector("input").value; document.documentElement.dataset.log = JSON.stringify(log); };
   addEventListener("keydown", () => { log.keys++; save(); }, true);
   addEventListener("input", (e) => { log.inputTypes.push(e.inputType); save(); }, true);
+  // ?late=<ms>: the box goes away on focus and its replacement comes, focused, that much later.
+  const late = Number(new URLSearchParams(location.search).get("late") ?? 0);
   document.getElementById("q").addEventListener("focus", () => {
     const next = document.createElement("input");
     Object.assign(next, { id: "q2", type: "search", name: "search" });
     next.setAttribute("aria-label", "Search");
-    document.getElementById("q").replaceWith(next);
+    const old = document.getElementById("q");
+    const hold = document.createElement("span");
+    old.replaceWith(hold);
     log.swapped = true;
-    setTimeout(() => { next.focus(); save(); }, 0);
+    setTimeout(() => { hold.replaceWith(next); next.focus(); save(); }, late);
   });
   save();
 </script>`;
@@ -204,7 +208,7 @@ describe.skipIf(reason !== undefined)(
       expect(before).toBeGreaterThan(0);
     }, 90_000);
 
-    it("under auto, types into the search box a page swaps in on the click: inserted at once when long, key by key when short", async () => {
+    it("under auto, types into the search box a page swaps in on the click, even a little later: inserted at once when long, key by key when short", async () => {
       // A public host name (auto picks light there) served by a route, so no network is needed.
       const client = await start("plain");
       await call(client, "browser_route", {
@@ -226,6 +230,15 @@ describe.skipIf(reason !== undefined)(
       expect(log.swapped).toBe(true);
       expect(log.value).toBe("turing");
       expect(log.keys).toBe(6);
+
+      // A page that brings the new box 300 to 600 ms after the old one went away.
+      for (const late of [300, 600]) {
+        await call(client, "browser_navigate", { url: `https://search.example/?late=${late}` });
+        await call(client, "browser_type", { target: "#q", element: "Search", text: "browser automation framework" });
+        log = await swapLog(client);
+        expect(log.value).toBe("browser automation framework");
+        expect(log.inputTypes).toEqual(["insertText"]);
+      }
     }, 90_000);
 
     it("turns on with the server's --humanize flag, which wins over identity.json", async () => {
