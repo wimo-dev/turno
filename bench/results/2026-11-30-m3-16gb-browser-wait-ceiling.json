@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "kind": "turno-browser-wait-ceiling",
+  "note": "\"before\" is a clean checkout of 612479e (Playwright's fixed settle wait), the parent of e2e3b8c. \"this build\" ran at 9816e94 (turno-browser 0.13.0) with no uncommitted changes to tracked files (\"dirty\": false); bench/browser/wait-ceiling.mjs was still untracked, which that check does not count. Its dist was built at 260d750, whose package code differs from 9816e94 only by comments in packages/browser/src/action-wait.ts. Each value is one whole browser_click call. Times are UTC.",
+  "command": "node bench/browser/wait-ceiling.mjs --before ../turno-612479e/packages/browser/dist/bin/mcp.js --runs 3 --out bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json",
+  "startedAt": "2026-11-30T08:39:25.384Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "macOS 27.2.1",
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 16,
+    "loadAverageAtStart": [
+      4.24,
+      5.43,
+      7
+    ]
+  },
+  "node": "v26.13.0",
+  "repository": {
+    "sha": "9816e94a5bd5c899258070a62305efe63e9d2b76",
+    "dirty": false
+  },
+  "builds": {
+    "before": {
+      "bin": "../turno-612479e/packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.10.1",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "612479e82697b4863833b44f6336858bce858ffd",
+        "dirty": false
+      }
+    },
+    "this build": {
+      "bin": "packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.13.0",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "9816e94a5bd5c899258070a62305efe63e9d2b76",
+        "dirty": false
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T08:40:39.163Z",
+  "headless": true,
+  "runs": 3,
+  "results": [
+    {
+      "name": "before",
+      "browser": "Chrome 158.0.8127.37",
+      "cases": {
+        "busy-noreq": {
+          "medianMs": 609,
+          "runsMs": [
+            882,
+            604,
+            609
+          ]
+        },
+        "busy-req": {
+          "medianMs": 1103,
+          "runsMs": [
+            1111,
+            1098,
+            1103
+          ]
+        },
+        "calm-req": {
+          "medianMs": 1111,
+          "runsMs": [
+            1111,
+            1085,
+            1114
+          ]
+        },
+        "busy-nav": {
+          "medianMs": 634,
+          "runsMs": [
+            790,
+            634,
+            622
+          ]
+        },
+        "calm-nav": {
+          "medianMs": 617,
+          "runsMs": [
+            617,
+            619,
+            615
+          ]
+        }
+      }
+    },
+    {
+      "name": "this build",
+      "browser": "Chrome 158.0.8127.37",
+      "cases": {
+        "busy-noreq": {
+          "medianMs": 625,
+          "runsMs": [
+            633,
+            625,
+            622
+          ]
+        },
+        "busy-req": {
+          "medianMs": 6108,
+          "runsMs": [
+            6107,
+            6108,
+            6110
+          ]
+        },
+        "calm-req": {
+          "medianMs": 242,
+          "runsMs": [
+            250,
+            242,
+            224
+          ]
+        },
+        "busy-nav": {
+          "medianMs": 11171,
+          "runsMs": [
+            11171,
+            11206,
+            11170
+          ]
+        },
+        "calm-nav": {
+          "medianMs": 234,
+          "runsMs": [
+            250,
+            234,
+            233
+          ]
+        }
+      }
+    }
+  ]
+}

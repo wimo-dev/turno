@@ -1,0 +1,557 @@
+{
+  "version": 1,
+  "kind": "turno-browser-engines",
+  "note": "Chrome ran with identity.json record.screenshots false (chromeIdentity), so it saves no screenshot after each action, as read mode does not; the 2026-11-29 run kept the default and saved one after each browser_navigate. \"dirty\": true means this branch's uncommitted edits: bench files, docs, and a comment-only edit to packages/browser/src/action-wait.ts made after the build, so the measured dist is 260d750 as committed. Times are UTC.",
+  "command": "node bench/browser/engines.mjs --runs 5 --out bench/results/2026-11-30-m3-16gb-browser-engines.json",
+  "startedAt": "2026-11-30T08:27:56.390Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "macOS 27.2.1",
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 16,
+    "loadAverageAtStart": [
+      8.35,
+      9.45,
+      9.24
+    ]
+  },
+  "node": "v26.13.0",
+  "repository": {
+    "sha": "260d750b03ca4cc2a2936058440951719788df88",
+    "dirty": true
+  },
+  "builds": {
+    "this build": {
+      "bin": "packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.13.0",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "260d750b03ca4cc2a2936058440951719788df88",
+        "lastChangedIn": "b4b76b94d0ee1ef831faad7ebc2566fcc605562f",
+        "dirty": true
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T08:28:31.559Z",
+  "headless": true,
+  "runs": 5,
+  "repeat": 5,
+  "chromeIdentity": {
+    "record": {
+      "screenshots": false
+    }
+  },
+  "lightpanda": {
+    "version": "1.1.0-nightly.12629+6f939f385"
+  },
+  "summary": {
+    "chrome": {
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+      "firstMs": {
+        "median": 737,
+        "min": 667,
+        "max": 1580
+      },
+      "pages": {
+        "article": {
+          "median": 32,
+          "min": 29,
+          "max": 71
+        },
+        "links": {
+          "median": 236,
+          "min": 228,
+          "max": 353
+        },
+        "rows": {
+          "median": 102,
+          "min": 97,
+          "max": 172
+        }
+      },
+      "rssMB": {
+        "median": 1160,
+        "min": 1115,
+        "max": 1229
+      },
+      "peakRssMB": {
+        "median": 1159,
+        "min": 1119,
+        "max": 1229
+      },
+      "footprintMB": {
+        "median": 838,
+        "min": 806,
+        "max": 854
+      }
+    },
+    "lightpanda": {
+      "userAgent": "Lightpanda/1.0",
+      "firstMs": {
+        "median": 145,
+        "min": 110,
+        "max": 193
+      },
+      "pages": {
+        "article": {
+          "median": 28,
+          "min": 23,
+          "max": 34
+        },
+        "links": {
+          "median": 222,
+          "min": 192,
+          "max": 229
+        },
+        "rows": {
+          "median": 99,
+          "min": 94,
+          "max": 106
+        }
+      },
+      "rssMB": {
+        "median": 80,
+        "min": 76,
+        "max": 82
+      },
+      "peakRssMB": {
+        "median": 92,
+        "min": 89,
+        "max": 94
+      },
+      "footprintMB": {
+        "median": 50,
+        "min": 48,
+        "max": 50
+      }
+    }
+  },
+  "raw": {
+    "chrome": [
+      {
+        "firstMs": 1580,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "pages": {
+          "article": {
+            "medianMs": 71,
+            "runsMs": [
+              144,
+              117,
+              72,
+              70,
+              55
+            ]
+          },
+          "links": {
+            "medianMs": 353,
+            "runsMs": [
+              330,
+              428,
+              338,
+              312,
+              367
+            ]
+          },
+          "rows": {
+            "medianMs": 172,
+            "runsMs": [
+              186,
+              156,
+              205,
+              181,
+              163
+            ]
+          }
+        },
+        "memory": {
+          "processes": 10,
+          "rssMB": 1160,
+          "footprintMB": 806,
+          "peakRssMB": 1159
+        }
+      },
+      {
+        "firstMs": 784,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "pages": {
+          "article": {
+            "medianMs": 32,
+            "runsMs": [
+              42,
+              30,
+              32,
+              32,
+              35
+            ]
+          },
+          "links": {
+            "medianMs": 249,
+            "runsMs": [
+              245,
+              244,
+              255,
+              243,
+              255
+            ]
+          },
+          "rows": {
+            "medianMs": 104,
+            "runsMs": [
+              111,
+              105,
+              117,
+              103,
+              100
+            ]
+          }
+        },
+        "memory": {
+          "processes": 10,
+          "rssMB": 1115,
+          "footprintMB": 838,
+          "peakRssMB": 1119
+        }
+      },
+      {
+        "firstMs": 737,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "pages": {
+          "article": {
+            "medianMs": 35,
+            "runsMs": [
+              41,
+              30,
+              36,
+              33,
+              37
+            ]
+          },
+          "links": {
+            "medianMs": 236,
+            "runsMs": [
+              237,
+              236,
+              243,
+              237,
+              235
+            ]
+          },
+          "rows": {
+            "medianMs": 102,
+            "runsMs": [
+              111,
+              99,
+              106,
+              104,
+              100
+            ]
+          }
+        },
+        "memory": {
+          "processes": 10,
+          "rssMB": 1126,
+          "footprintMB": 840,
+          "peakRssMB": 1125
+        }
+      },
+      {
+        "firstMs": 667,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "pages": {
+          "article": {
+            "medianMs": 29,
+            "runsMs": [
+              38,
+              30,
+              28,
+              30,
+              27
+            ]
+          },
+          "links": {
+            "medianMs": 230,
+            "runsMs": [
+              223,
+              227,
+              235,
+              226,
+              233
+            ]
+          },
+          "rows": {
+            "medianMs": 97,
+            "runsMs": [
+              101,
+              94,
+              102,
+              92,
+              100
+            ]
+          }
+        },
+        "memory": {
+          "processes": 10,
+          "rssMB": 1229,
+          "footprintMB": 854,
+          "peakRssMB": 1229
+        }
+      },
+      {
+        "firstMs": 667,
+        "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+        "pages": {
+          "article": {
+            "medianMs": 29,
+            "runsMs": [
+              46,
+              26,
+              29,
+              31,
+              28
+            ]
+          },
+          "links": {
+            "medianMs": 228,
+            "runsMs": [
+              222,
+              230,
+              233,
+              225,
+              226
+            ]
+          },
+          "rows": {
+            "medianMs": 101,
+            "runsMs": [
+              103,
+              94,
+              111,
+              105,
+              97
+            ]
+          }
+        },
+        "memory": {
+          "processes": 10,
+          "rssMB": 1229,
+          "footprintMB": 837,
+          "peakRssMB": 1228
+        }
+      }
+    ],
+    "lightpanda": [
+      {
+        "firstMs": 193,
+        "userAgent": "Lightpanda/1.0",
+        "pages": {
+          "article": {
+            "medianMs": 27,
+            "runsMs": [
+              61,
+              30,
+              25,
+              28,
+              26
+            ]
+          },
+          "links": {
+            "medianMs": 224,
+            "runsMs": [
+              233,
+              229,
+              228,
+              205,
+              220
+            ]
+          },
+          "rows": {
+            "medianMs": 104,
+            "runsMs": [
+              134,
+              106,
+              104,
+              99,
+              104
+            ]
+          }
+        },
+        "memory": {
+          "processes": 1,
+          "rssMB": 82,
+          "footprintMB": 50,
+          "peakRssMB": 94
+        }
+      },
+      {
+        "firstMs": 151,
+        "userAgent": "Lightpanda/1.0",
+        "pages": {
+          "article": {
+            "medianMs": 28,
+            "runsMs": [
+              31,
+              29,
+              31,
+              27,
+              25
+            ]
+          },
+          "links": {
+            "medianMs": 208,
+            "runsMs": [
+              220,
+              224,
+              211,
+              205,
+              202
+            ]
+          },
+          "rows": {
+            "medianMs": 99,
+            "runsMs": [
+              103,
+              100,
+              99,
+              105,
+              98
+            ]
+          }
+        },
+        "memory": {
+          "processes": 1,
+          "rssMB": 80,
+          "footprintMB": 49,
+          "peakRssMB": 92
+        }
+      },
+      {
+        "firstMs": 129,
+        "userAgent": "Lightpanda/1.0",
+        "pages": {
+          "article": {
+            "medianMs": 30,
+            "runsMs": [
+              35,
+              29,
+              47,
+              31,
+              27
+            ]
+          },
+          "links": {
+            "medianMs": 222,
+            "runsMs": [
+              235,
+              226,
+              238,
+              219,
+              211
+            ]
+          },
+          "rows": {
+            "medianMs": 106,
+            "runsMs": [
+              116,
+              104,
+              107,
+              116,
+              104
+            ]
+          }
+        },
+        "memory": {
+          "processes": 1,
+          "rssMB": 76,
+          "footprintMB": 50,
+          "peakRssMB": 93
+        }
+      },
+      {
+        "firstMs": 145,
+        "userAgent": "Lightpanda/1.0",
+        "pages": {
+          "article": {
+            "medianMs": 34,
+            "runsMs": [
+              34,
+              33,
+              31,
+              36,
+              40
+            ]
+          },
+          "links": {
+            "medianMs": 229,
+            "runsMs": [
+              327,
+              262,
+              269,
+              197,
+              190
+            ]
+          },
+          "rows": {
+            "medianMs": 95,
+            "runsMs": [
+              96,
+              94,
+              94,
+              97,
+              96
+            ]
+          }
+        },
+        "memory": {
+          "processes": 1,
+          "rssMB": 78,
+          "footprintMB": 50,
+          "peakRssMB": 89
+        }
+      },
+      {
+        "firstMs": 110,
+        "userAgent": "Lightpanda/1.0",
+        "pages": {
+          "article": {
+            "medianMs": 23,
+            "runsMs": [
+              25,
+              29,
+              23,
+              22,
+              24
+            ]
+          },
+          "links": {
+            "medianMs": 192,
+            "runsMs": [
+              214,
+              203,
+              192,
+              192,
+              191
+            ]
+          },
+          "rows": {
+            "medianMs": 94,
+            "runsMs": [
+              93,
+              94,
+              94,
+              90,
+              95
+            ]
+          }
+        },
+        "memory": {
+          "processes": 1,
+          "rssMB": 80,
+          "footprintMB": 48,
+          "peakRssMB": 90
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,699 @@
+{
+  "version": 1,
+  "kind": "turno-browser-cache",
+  "note": "\"before\" is cbed7d4, the parent of 465c6d0 (the commit that added the element fingerprint check), built in a clean checkout next to this one. Each result has perRound: the counts of every round of every variant, for a chart. \"dirty\": true for this build means this branch's uncommitted edits (bench/browser/cache.mjs gained perRound, docs, a comment-only edit to packages/browser/src/action-wait.ts made after the build). Times are UTC.",
+  "command": "node bench/browser/cache.mjs --before ../turno-cbed7d4/packages/browser/dist/bin/mcp.js --out bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json",
+  "startedAt": "2026-11-30T08:32:07.801Z",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "macOS 27.2.1",
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 16,
+    "loadAverageAtStart": [
+      5.52,
+      6.79,
+      8.05
+    ]
+  },
+  "node": "v26.13.0",
+  "repository": {
+    "sha": "260d750b03ca4cc2a2936058440951719788df88",
+    "dirty": true
+  },
+  "builds": {
+    "before": {
+      "bin": "../turno-cbed7d4/packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.10.1",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "cbed7d450126f6e44b49a6b8c29f01150c57cd4f",
+        "dirty": false
+      }
+    },
+    "this build": {
+      "bin": "packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.13.0",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "260d750b03ca4cc2a2936058440951719788df88",
+        "lastChangedIn": "b4b76b94d0ee1ef831faad7ebc2566fcc605562f",
+        "dirty": true
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T08:33:32.676Z",
+  "headless": true,
+  "rounds": 3,
+  "results": [
+    {
+      "name": "before",
+      "browser": "Chrome 158.0.8127.37",
+      "tally": {
+        "hit": 42,
+        "refused": 0,
+        "not found": 0,
+        "wrong": 3,
+        "steps": 45
+      },
+      "byVariant": {
+        "normal": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "moved": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "shuffled": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "relabeled": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "swapped": {
+          "hit": 6,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 3
+        }
+      },
+      "repeated": {
+        "normal": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "moved": {
+          "hit": 6,
+          "refused": 0,
+          "not found": 3,
+          "wrong": 0
+        },
+        "shuffled": {
+          "hit": 3,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 6
+        },
+        "relabeled": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "swapped": {
+          "hit": 6,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 3
+        }
+      },
+      "rtally": {
+        "hit": 33,
+        "refused": 0,
+        "not found": 3,
+        "wrong": 9,
+        "steps": 45
+      },
+      "perRound": [
+        {
+          "variant": "normal",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "normal",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "normal",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 2
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 2
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 2
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 1,
+          "replay": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 2,
+          "replay": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 3,
+          "replay": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "this build",
+      "browser": "Chrome 158.0.8127.37",
+      "tally": {
+        "hit": 33,
+        "refused": 6,
+        "not found": 0,
+        "wrong": 0,
+        "steps": 39
+      },
+      "byVariant": {
+        "normal": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "moved": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "shuffled": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "relabeled": {
+          "hit": 0,
+          "refused": 3,
+          "not found": 0,
+          "wrong": 0
+        },
+        "swapped": {
+          "hit": 6,
+          "refused": 3,
+          "not found": 0,
+          "wrong": 0
+        }
+      },
+      "repeated": {
+        "normal": {
+          "hit": 9,
+          "refused": 0,
+          "not found": 0,
+          "wrong": 0
+        },
+        "moved": {
+          "hit": 6,
+          "refused": 0,
+          "not found": 3,
+          "wrong": 0
+        },
+        "shuffled": {
+          "hit": 3,
+          "refused": 6,
+          "not found": 0,
+          "wrong": 0
+        },
+        "relabeled": {
+          "hit": 6,
+          "refused": 3,
+          "not found": 0,
+          "wrong": 0
+        },
+        "swapped": {
+          "hit": 6,
+          "refused": 3,
+          "not found": 0,
+          "wrong": 0
+        }
+      },
+      "rtally": {
+        "hit": 30,
+        "refused": 12,
+        "not found": 3,
+        "wrong": 0,
+        "steps": 45
+      },
+      "perRound": [
+        {
+          "variant": "normal",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "normal",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "normal",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "moved",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 0,
+            "not found": 1,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 1,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 2,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 2,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 2,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "shuffled",
+          "round": 3,
+          "replay": {
+            "hit": 3,
+            "refused": 0,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 1,
+            "refused": 2,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 1,
+          "replay": {
+            "hit": 0,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 2,
+          "replay": {
+            "hit": 0,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "relabeled",
+          "round": 3,
+          "replay": {
+            "hit": 0,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 1,
+          "replay": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 2,
+          "replay": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        },
+        {
+          "variant": "swapped",
+          "round": 3,
+          "replay": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          },
+          "repeated": {
+            "hit": 2,
+            "refused": 1,
+            "not found": 0,
+            "wrong": 0
+          }
+        }
+      ]
+    }
+  ]
+}

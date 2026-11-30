@@ -5,9 +5,11 @@
 //   TURNO_LIGHTPANDA_PATH=/abs/path/lightpanda pnpm bench:engines --runs 5 --json --out results.json
 //
 // Each run starts the built turno-browser-mcp on a throwaway identity in a throwaway HOME:
-// headless Chrome, or read mode on Lightpanda (`--engine lightpanda`). Runs alternate between the engines. A run opens three local pages from a fixture
-// server, each --repeat times (5 by default), with browser_navigate then browser_snapshot, and
-// records:
+// headless Chrome, or read mode on Lightpanda (`--engine lightpanda`). Runs alternate between
+// the engines. Chrome's identity has `record.screenshots` off: by default it saves a screenshot
+// after each action, browser_navigate included, and read mode takes none, so the times compare
+// like for like. A run opens three local pages from a fixture server, each --repeat times (5 by
+// default), with browser_navigate then browser_snapshot, and records:
 //
 //   first      the first browser_navigate, browser start included
 //   per page   open and snapshot (navigate plus snapshot), the median of the repeats after the
@@ -46,6 +48,8 @@ if (!Number.isInteger(RUNS) || RUNS < 1 || !Number.isInteger(REPEAT) || REPEAT <
   process.exit(2);
 }
 const log = (msg) => process.stderr.write(`${msg}\n`);
+/** identity.json keys of the Chrome runs: no screenshot after each action, as in read mode. */
+const CHROME_IDENTITY = { record: { screenshots: false } };
 
 const html = (title, body) =>
   `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title><body>${body}</body></html>`;
@@ -118,7 +122,11 @@ function footprintMB(procs, scratch) {
 const textOf = (res) => (res?.content ?? []).map((c) => c.text ?? "").join("\n");
 
 async function runOnce(engine, site, scratch) {
-  const server = await startServer({ name: engine, args: engine === "lightpanda" ? ["--engine", "lightpanda"] : [] });
+  const server = await startServer(
+    engine === "lightpanda"
+      ? { name: engine, args: ["--engine", "lightpanda"] }
+      : { name: engine, identity: CHROME_IDENTITY },
+  );
   let peakKiB = 0;
   let sampling = true;
   const sampler = (async () => {
@@ -228,6 +236,7 @@ const report = {
   headless: true,
   runs: RUNS,
   repeat: REPEAT,
+  chromeIdentity: CHROME_IDENTITY,
   lightpanda: found ? { version: lightpandaVersion } : null,
   summary,
   raw: runs,

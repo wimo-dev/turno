@@ -1,0 +1,12 @@
+[
+  {
+    "name": "fixed-wait",
+    "description": "turno-browser at 612479e, the parent of e2e3b8c: Playwright's fixed settle wait. Build it in a checkout next to this one: git worktree add ../turno-612479e 612479e, then pnpm install and pnpm build there",
+    "bin": "../../../turno-612479e/packages/browser/dist/bin/mcp.js"
+  },
+  {
+    "name": "adaptive-wait",
+    "description": "turno-browser at e2e3b8c, the commit that introduced the adaptive wait (one commit after 612479e; it also added stable error codes, self-closing popup handling and dialog skips). Build it the same way: git worktree add ../turno-e2e3b8c e2e3b8c",
+    "bin": "../../../turno-e2e3b8c/packages/browser/dist/bin/mcp.js"
+  }
+]

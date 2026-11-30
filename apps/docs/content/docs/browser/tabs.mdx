@@ -104,7 +104,7 @@ shared memory counted once: what the machine is charged), the median of five run
 | Session | Chrome's memory |
 |---|---|
 | Defaults, 5 tabs open | about 875 MB |
-| Defaults, 5 tabs, the 4 in the background parked | about 765 MB: the back/forward cache keeps parked pages alive |
+| Defaults, 5 tabs, the 4 in the background parked | about 765 MB: parking saved about 120 MB (885 to 763), and the back/forward cache keeps the parked pages alive |
 | Defaults, 5 tabs, 4 parked, back/forward cache off | about 485 MB |
 | Low, while the agent works (2 tabs) | about 385 MB |
 | Low, 2 minutes later (the other tab parked) | about 315 MB |
@@ -120,8 +120,10 @@ pages, five runs each):
   but a minimized or covered window then stops rendering the agent's own tab: its scripts stop
   and the live view gets no frames. It is on by default only in a headless Chrome without the
   live view.
-- `--enable-low-end-device-mode` and turning off Chrome's spare renderer saved 17 and 14 MB on
-  top of the preset, inside the run-to-run spread (the preset alone read 378 to 398 MB).
+- `--enable-low-end-device-mode` saved about 17 MB on top of the preset (medians 366 and 383 MB).
+  Its five runs (360 to 373 MB) all read below the preset's (378 to 398 MB), so the saving looks
+  real, but it is smaller than the preset's own 20 MB spread from run to run. Turning off Chrome's
+  spare renderer saved about 14 MB, with runs (366 to 402 MB) that overlap the preset's.
 - `--renderer-process-limit=2` saved about 1% with 5 tabs, and `--process-per-site` about 13%
   (875 to 760 MB): it runs every tab of a site in one process, so one busy tab slows the others,
   and with 2 tabs there is little left to share. Disabling the optimization guide, component
@@ -132,3 +134,6 @@ pages, five runs each):
   it); turning site isolation off
   (`--disable-site-isolation-trials`) saved about 75 MB but weakens the isolation between sites,
   so it is not an option.
+- The five pages all came from one site (127.0.0.1, their frames from `*.localhost` names), so
+  `--process-per-site` could put every tab in one process: the best case for it and for site
+  isolation off. A session spread over several sites would likely save less with either flag.

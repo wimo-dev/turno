@@ -100,9 +100,28 @@ second action timeout.
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
 `DOMContentLoaded`, and nothing on the page changed for two animation frames. On a page that
-reacts at once that takes a few frames, not Playwright's fixed 500 ms. Playwright's own wait is
-the most it can take: `settle` (500 ms by default), plus up to 5 s for the requests (10 s after a
-navigation) and `settle` again when there were any. `"settle": "100ms"` in `identity.json`
+reacts at once that takes a few frames, not Playwright's fixed 500 ms. The most it can take is
+the longest Playwright's wait can ever be, not what Playwright would have waited on that page:
+`settle` (500 ms by default) when the action started no request; with requests, `settle`, up to
+5 s for them and `settle` again; after a navigation, `settle`, up to 10 s and `settle` again, one
+`settle` longer than Playwright, which returns once the page reaches `load`. A page that changes
+its DOM on every animation frame never looks done, so the wait runs to that limit. On a local
+page whose text changes every frame (2026-11-30, Chrome 158 headless, load average about 4, three clicks each, against
+612479e, the commit before this wait), a click that sent one quick request took about 6.1 s
+against Playwright's 1.1 s, and a click on a link to such a page about 11.2 s against 0.6 s; on
+calm pages the same clicks took about 0.24 s against 1.1 and 0.6 s
+([2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json),
+`bench/browser/wait-ceiling.mjs`). On nine of the evaluation suite's ten tasks (all but the
+dialog task), five rounds, the commit that brought this wait against its parent (e2e3b8c against
+612479e, one commit with nothing between them; 2026-11-30, Chrome 158 headless, load average
+about 13 at the start) took a click from 842 to 419 ms at the median and from 1,424 to 618 ms at
+the 95th percentile
+([2026-11-30-m3-16gb-browser-eval-wait-isolated.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-eval-wait-isolated.json)).
+That commit also changed three other things: the stable error codes (they run on the overlay
+task's one expected error, five tokens longer), popups that close themselves (the popup task's
+popup does), and skipping the field read, agent cursor, recording screenshot and passkey probe
+while a dialog is open (the dialog task was left out, so that one never runs).
+`"settle": "100ms"` in `identity.json`
 (`turno-browser set school --settle 100ms`) lowers that limit (Playwright's own
 `--timeout-settle` wins over it). A change a page makes later on a timer, with no request, may
 not be in the result yet: wait for it with `browser_wait_for`. Camoufox and read mode keep
