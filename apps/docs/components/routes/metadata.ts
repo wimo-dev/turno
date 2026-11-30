@@ -40,14 +40,15 @@ export type PageLinks = { canonical: string; languages?: Record<string, string> 
 /**
  * A page's metadata with its canonical link, its language alternates and og:url, which is always
  * the canonical address. Next replaces alternates and openGraph whole when a page sets them, so
- * the page's own fields (its Markdown and feed links, a post's card) are kept, and a page that has
- * no card of its own gets the site's, as it would by inheriting it from the root layout.
+ * the page's own fields (its Markdown and feed links, a post's card) are kept. The Open Graph
+ * fields start from the site's card and the page's own win, so a page that sets only a title and
+ * a description still has the site's name, type and image (which Next also copies to Twitter).
  */
 export function withLinks(metadata: Metadata, lang: string, links: PageLinks): Metadata {
   return {
     ...metadata,
     alternates: { ...(metadata.alternates ?? {}), canonical: links.canonical, ...(links.languages ? { languages: links.languages } : {}) },
-    openGraph: { ...(metadata.openGraph ?? siteOpenGraph(lang)), url: links.canonical },
+    openGraph: { ...siteOpenGraph(lang), ...(metadata.openGraph ?? {}), url: links.canonical },
   };
 }
 
