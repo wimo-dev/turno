@@ -1,0 +1,459 @@
+{
+  "version": 1,
+  "kind": "turno-browser-wait-ceiling",
+  "note": "Two runs of bench/browser/wait-ceiling.mjs, one after the other, each against this build. \"before\" in the first is a clean export (git archive) of 612479e, the parent of e2e3b8c (Playwright's fixed settle wait); in the second, of 260d750 (turno-browser 0.13.0, the adaptive wait before this change, main when this change started; the later commits on main change attach mode only). Both were built with pnpm install and pnpm build; their paths are written as checkouts next to the repository. Each value is one whole browser_click call. Times are UTC.",
+  "runs": [
+    {
+      "version": 1,
+      "kind": "turno-browser-wait-ceiling",
+      "command": "node bench/browser/wait-ceiling.mjs --before ../turno-612479e/packages/browser/dist/bin/mcp.js --runs 5",
+      "startedAt": "2026-11-30T09:56:19.078Z",
+      "machine": {
+        "platform": "darwin",
+        "arch": "arm64",
+        "os": "macOS 27.2.1",
+        "cpu": "Apple M3",
+        "cores": 8,
+        "memoryGiB": 16,
+        "loadAverageAtStart": [
+          3.88,
+          4.79,
+          4.52
+        ]
+      },
+      "node": "v26.13.0",
+      "repository": {
+        "sha": "76f4324b94e64cd9f00b536ff515ee66b23b543c",
+        "dirty": false
+      },
+      "builds": {
+        "before": {
+          "bin": "../turno-612479e/packages/browser/dist/bin/mcp.js",
+          "turnoBrowser": "0.10.1",
+          "patchrightCore": "1.64.3",
+          "label": "fixed wait (612479e)"
+        },
+        "this build": {
+          "bin": "packages/browser/dist/bin/mcp.js",
+          "turnoBrowser": "0.13.0",
+          "patchrightCore": "1.64.3",
+          "commit": {
+            "sha": "76f4324b94e64cd9f00b536ff515ee66b23b543c",
+            "lastChangedIn": "7f57a4fd9dd59750ae69feab0ebbad82d041a8ff",
+            "dirty": false
+          }
+        }
+      },
+      "finishedAt": "2026-11-30T09:57:25.080Z",
+      "headless": true,
+      "runs": 5,
+      "results": [
+        {
+          "name": "before",
+          "browser": "Chrome 158.0.8127.37",
+          "cases": {
+            "busy-noreq": {
+              "medianMs": 615,
+              "runsMs": [
+                854,
+                615,
+                605,
+                602,
+                620
+              ]
+            },
+            "busy-req": {
+              "medianMs": 1104,
+              "runsMs": [
+                1104,
+                1103,
+                1104,
+                1112,
+                1104
+              ]
+            },
+            "busy-late": {
+              "medianMs": 1256,
+              "runsMs": [
+                1254,
+                1258,
+                1256,
+                1254,
+                1266
+              ],
+              "answered": 5
+            },
+            "spin-timer": {
+              "medianMs": 588,
+              "runsMs": [
+                588,
+                607,
+                604,
+                584,
+                584
+              ],
+              "answered": 5
+            },
+            "spin-fetch": {
+              "medianMs": 1094,
+              "runsMs": [
+                1100,
+                1108,
+                1085,
+                1094,
+                1087
+              ],
+              "answered": 5
+            },
+            "calm-req": {
+              "medianMs": 1106,
+              "runsMs": [
+                1108,
+                1082,
+                1105,
+                1112,
+                1106
+              ]
+            },
+            "busy-nav": {
+              "medianMs": 620,
+              "runsMs": [
+                779,
+                622,
+                599,
+                618,
+                620
+              ]
+            },
+            "calm-nav": {
+              "medianMs": 618,
+              "runsMs": [
+                618,
+                597,
+                614,
+                621,
+                622
+              ]
+            }
+          },
+          "label": "fixed wait (612479e)"
+        },
+        {
+          "name": "this build",
+          "browser": "Chrome 158.0.8127.37",
+          "cases": {
+            "busy-noreq": {
+              "medianMs": 584,
+              "runsMs": [
+                584,
+                588,
+                585,
+                580,
+                584
+              ]
+            },
+            "busy-req": {
+              "medianMs": 650,
+              "runsMs": [
+                650,
+                655,
+                654,
+                650,
+                647
+              ]
+            },
+            "busy-late": {
+              "medianMs": 1256,
+              "runsMs": [
+                1252,
+                1253,
+                1270,
+                1271,
+                1256
+              ],
+              "answered": 5
+            },
+            "spin-timer": {
+              "medianMs": 436,
+              "runsMs": [
+                431,
+                453,
+                434,
+                436,
+                436
+              ],
+              "answered": 5
+            },
+            "spin-fetch": {
+              "medianMs": 387,
+              "runsMs": [
+                402,
+                387,
+                403,
+                387,
+                386
+              ],
+              "answered": 5
+            },
+            "calm-req": {
+              "medianMs": 222,
+              "runsMs": [
+                231,
+                218,
+                222,
+                220,
+                224
+              ]
+            },
+            "busy-nav": {
+              "medianMs": 620,
+              "runsMs": [
+                638,
+                624,
+                620,
+                616,
+                603
+              ]
+            },
+            "calm-nav": {
+              "medianMs": 235,
+              "runsMs": [
+                232,
+                238,
+                235,
+                238,
+                235
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "kind": "turno-browser-wait-ceiling",
+      "command": "node bench/browser/wait-ceiling.mjs --before ../turno-260d750/packages/browser/dist/bin/mcp.js --runs 5",
+      "startedAt": "2026-11-30T09:57:25.127Z",
+      "machine": {
+        "platform": "darwin",
+        "arch": "arm64",
+        "os": "macOS 27.2.1",
+        "cpu": "Apple M3",
+        "cores": 8,
+        "memoryGiB": 16,
+        "loadAverageAtStart": [
+          5.08,
+          4.82,
+          4.54
+        ]
+      },
+      "node": "v26.13.0",
+      "repository": {
+        "sha": "76f4324b94e64cd9f00b536ff515ee66b23b543c",
+        "dirty": false
+      },
+      "builds": {
+        "before": {
+          "bin": "../turno-260d750/packages/browser/dist/bin/mcp.js",
+          "turnoBrowser": "0.13.0",
+          "patchrightCore": "1.64.3",
+          "label": "adaptive wait (260d750, 0.13.0)"
+        },
+        "this build": {
+          "bin": "packages/browser/dist/bin/mcp.js",
+          "turnoBrowser": "0.13.0",
+          "patchrightCore": "1.64.3",
+          "commit": {
+            "sha": "76f4324b94e64cd9f00b536ff515ee66b23b543c",
+            "lastChangedIn": "7f57a4fd9dd59750ae69feab0ebbad82d041a8ff",
+            "dirty": false
+          }
+        }
+      },
+      "finishedAt": "2026-11-30T10:00:01.166Z",
+      "headless": true,
+      "runs": 5,
+      "results": [
+        {
+          "name": "before",
+          "browser": "Chrome 158.0.8127.37",
+          "cases": {
+            "busy-noreq": {
+              "medianMs": 605,
+              "runsMs": [
+                620,
+                600,
+                590,
+                605,
+                605
+              ]
+            },
+            "busy-req": {
+              "medianMs": 6113,
+              "runsMs": [
+                6087,
+                6113,
+                6123,
+                6121,
+                6110
+              ]
+            },
+            "busy-late": {
+              "medianMs": 6103,
+              "runsMs": [
+                6103,
+                6125,
+                6090,
+                6104,
+                6087
+              ],
+              "answered": 5
+            },
+            "spin-timer": {
+              "medianMs": 450,
+              "runsMs": [
+                450,
+                431,
+                455,
+                470,
+                435
+              ],
+              "answered": 5
+            },
+            "spin-fetch": {
+              "medianMs": 399,
+              "runsMs": [
+                403,
+                385,
+                399,
+                385,
+                405
+              ],
+              "answered": 5
+            },
+            "calm-req": {
+              "medianMs": 221,
+              "runsMs": [
+                222,
+                213,
+                235,
+                221,
+                220
+              ]
+            },
+            "busy-nav": {
+              "medianMs": 11156,
+              "runsMs": [
+                11124,
+                11147,
+                11156,
+                11165,
+                11191
+              ]
+            },
+            "calm-nav": {
+              "medianMs": 220,
+              "runsMs": [
+                217,
+                220,
+                219,
+                222,
+                224
+              ]
+            }
+          },
+          "label": "adaptive wait (260d750, 0.13.0)"
+        },
+        {
+          "name": "this build",
+          "browser": "Chrome 158.0.8127.37",
+          "cases": {
+            "busy-noreq": {
+              "medianMs": 590,
+              "runsMs": [
+                618,
+                600,
+                585,
+                590,
+                585
+              ]
+            },
+            "busy-req": {
+              "medianMs": 659,
+              "runsMs": [
+                659,
+                667,
+                670,
+                648,
+                653
+              ]
+            },
+            "busy-late": {
+              "medianMs": 1252,
+              "runsMs": [
+                1234,
+                1252,
+                1241,
+                1256,
+                1257
+              ],
+              "answered": 5
+            },
+            "spin-timer": {
+              "medianMs": 434,
+              "runsMs": [
+                434,
+                447,
+                434,
+                452,
+                431
+              ],
+              "answered": 5
+            },
+            "spin-fetch": {
+              "medianMs": 403,
+              "runsMs": [
+                406,
+                385,
+                403,
+                383,
+                403
+              ],
+              "answered": 5
+            },
+            "calm-req": {
+              "medianMs": 220,
+              "runsMs": [
+                220,
+                253,
+                228,
+                220,
+                218
+              ]
+            },
+            "busy-nav": {
+              "medianMs": 617,
+              "runsMs": [
+                641,
+                619,
+                603,
+                617,
+                608
+              ]
+            },
+            "calm-nav": {
+              "medianMs": 220,
+              "runsMs": [
+                220,
+                234,
+                218,
+                229,
+                219
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
