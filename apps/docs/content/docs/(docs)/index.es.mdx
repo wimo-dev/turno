@@ -27,7 +27,7 @@ Cómo sabe turno qué cuenta usar: cada carpeta de proyecto tiene la suya. Corre
 
 ## Un gateway, menos memoria
 
-Cada sesión de un agente de código arranca su propia copia de cada servidor MCP. Ocho sesiones con seis servidores comunes ocupan 3,163 MiB en 56 procesos. turno arranca cada servidor una sola vez, solo cuando se llama una de sus herramientas, detrás de un gateway local que comparten todas las sesiones de todos los agentes: 847 MiB con los seis servidores corriendo y 103 MiB mientras están inactivos. El [benchmark](/es/docs/benchmarks) (en inglés) explica el método y sus salvedades.
+Cada sesión de un agente de código arranca su propia copia de cada servidor MCP. En el benchmark del 2026-11-16, ocho sesiones con seis servidores comunes ocuparon 3,163 MiB en 56 procesos. turno arranca cada servidor una sola vez, solo cuando se llama una de sus herramientas, detrás de un gateway local que comparten todas las sesiones de todos los agentes: 847 MiB con los seis servidores corriendo y 103 MiB mientras están inactivos. El [benchmark](/es/docs/benchmarks) (en inglés) explica el método y sus salvedades.
 
 ## Funciona con tus agentes
 

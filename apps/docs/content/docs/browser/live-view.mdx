@@ -131,9 +131,11 @@ and neither is where the agent acts on it.
 `turno-browser live` opens it as an app window (Chrome's `--app`: no tabs, no address bar) of the
 Chromium browser you already use: your default browser when it is Chrome, Brave, Edge, Chromium or
 Vivaldi, else Google Chrome (Microsoft Edge on Windows). The window goes to the browser that runs,
-so it costs a renderer rather than a second browser: on macOS with Chrome 158 it opened in about
-0.4 s and added about 17 MB, where a separate Chrome on a profile of its own took twice as long and
-a whole browser's memory. Without a Chromium browser, or with `--tab`, the view opens in a tab of
+so it costs a renderer rather than a second browser. In an informal measurement made for
+[#170](https://github.com/wimo-dev/turno/pull/170) (merged 2026-11-26), on macOS with Chrome 158
+and scratch profiles, with no result file in the repository, it opened in about 0.4 s and added
+about 17 MB, where a separate Chrome on a profile of its own took twice as long and a whole
+browser's memory. Without a Chromium browser, or with `--tab`, the view opens in a tab of
 your default browser.
 
 ## The timeline

@@ -346,7 +346,7 @@ const en: BrowserCopy = {
       },
       {
         title: "Fewer round trips, clearer errors",
-        text: "`browser_batch` runs up to 20 actions in one call, each with an optional check of what the page must show after it. The first that fails stops the batch with a stable code (`ELEMENT_COVERED` names the element in the way) and a snapshot of the page. The wait after an action ends when the page is done with it: on the local evaluation suite a click went from 860 ms to 413 ms at the median.",
+        text: "`browser_batch` runs up to 20 actions in one call, each with an optional check of what the page must show after it. The first that fails stops the batch with a stable code (`ELEMENT_COVERED` names the element in the way) and a snapshot of the page. The wait after an action ends when the page is done with it: on the local evaluation suite a click went from 842 ms to 419 ms at the median, measured on 2026-11-30 against the commit before it.",
         run: "browser_batch",
         more: { text: "Actions", href: `${DOCS}/actions#actions` },
       },
@@ -689,7 +689,7 @@ const es: BrowserCopy = {
       },
       {
         title: "Menos idas y vueltas, errores más claros",
-        text: "`browser_batch` corre hasta 20 acciones en una llamada, cada una con una revisión opcional de lo que la página debe mostrar después. La primera que falla detiene el lote con un código estable (`ELEMENT_COVERED` nombra el elemento que estorba) y un snapshot de la página. La espera después de una acción termina cuando la página acabó con ella: en la suite de evaluación local, un clic pasó de 860 ms a 413 ms en la mediana.",
+        text: "`browser_batch` corre hasta 20 acciones en una llamada, cada una con una revisión opcional de lo que la página debe mostrar después. La primera que falla detiene el lote con un código estable (`ELEMENT_COVERED` nombra el elemento que estorba) y un snapshot de la página. La espera después de una acción termina cuando la página acabó con ella: en la suite de evaluación local, un clic pasó de 842 ms a 419 ms en la mediana, medido el 2026-11-30 contra el commit anterior.",
         run: "browser_batch",
         more: { text: "Acciones", href: `${DOCS}/actions#actions` },
       },

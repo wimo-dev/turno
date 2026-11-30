@@ -7,7 +7,7 @@ This guide moves the MCP servers you already use behind turno's gateway, so open
 
 ## Why it happens
 
-Every coding-agent session starts its own copy of every MCP server in its config. With eight sessions and six common servers that is 56 processes and 3,163 MiB before any tool is called. Behind the gateway each server starts once, only when one of its tools is called, and stops when idle.
+Every coding-agent session starts its own copy of every MCP server in its config. With eight sessions and six common servers that was 56 processes and 3,163 MiB before any tool was called, in the [benchmark](/docs/benchmarks) of 2026-11-16. Behind the gateway each server starts once, only when one of its tools is called, and stops when idle.
 
 <GatewayDiagram />
 
