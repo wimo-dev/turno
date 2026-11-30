@@ -153,3 +153,8 @@ jobs:
         with:
           fail-on-severity: moderate
           deny-licenses: GPL-2.0-only, GPL-2.0-or-later, GPL-3.0-only, GPL-3.0-or-later, AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
+          # GHSA-mrhx-c7xc-m3w5 (zod below 4.6.6): only through public-browser 3.0.0, which needs
+          # zod ^3 and has no fixed release. It is a server bench:compare measures, pinned in
+          # bench/browser/compare, installed only into a temp folder and never shipped. The
+          # workspace itself uses zod 4.6.7. Remove this line when public-browser moves off zod 3.
+          allow-ghsas: GHSA-mrhx-c7xc-m3w5
