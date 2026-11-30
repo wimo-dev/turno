@@ -1158,9 +1158,30 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   private async readFields(page: Page): Promise<void> {
-    // Behind an open dialog the read would wait until someone answers it; the next call reads them.
-    if (page.isClosed() || this.dialogs.get(page)) return;
-    this.noteFields(page, await sensitiveFields(page).catch(() => []));
+    // Behind a dialog the next call reads them.
+    if (page.isClosed()) return;
+    const fields = await this.unlessDialog(page, () => sensitiveFields(page).catch(() => []));
+    if (fields) this.noteFields(page, fields);
+  }
+
+  /**
+   * Runs a read of `page`, or not while a dialog is open, and gives up on it when one opens
+   * meanwhile: behind a dialog the page runs no script, so the read would wait until someone
+   * answers it, and the agent answers it only once its call has returned.
+   */
+  private async unlessDialog<T>(page: Page, read: () => Promise<T>): Promise<T | undefined> {
+    if (this.dialogs.get(page)) return undefined;
+    let off = () => {};
+    const opened = new Promise<undefined>((resolve) => {
+      const on = () => resolve(undefined);
+      page.once("dialog", on);
+      off = () => page.off("dialog", on);
+    });
+    try {
+      return await Promise.race([read(), opened]);
+    } finally {
+      off();
+    }
   }
 
   /**
@@ -1433,7 +1454,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async armActivity(key: string): Promise<void> {
     const running = await this.current?.catch(() => undefined);
     if (!running?.activity || !running.launched.isOpen()) return;
-    await running.activity.arm(await this.currentPageOf(key)).catch(() => {});
+    const page = await this.currentPageOf(key);
+    const activity = running.activity;
+    if (page) await this.unlessDialog(page, () => activity.arm(page).catch(() => {}));
   }
 
   /**
@@ -1449,7 +1472,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!activity || !running.launched.isOpen()) return;
     const page = await this.currentPageOf(key);
     const after = Math.max(this.agentDoneAt, watch.gate.endedAt ?? 0) + ACTIVITY_GRACE_MS;
-    const seen = await activity.since(page, after).catch(() => undefined);
+    const seen = page && (await this.unlessDialog(page, () => activity.since(page, after).catch(() => undefined)));
     if (!seen || watch.paused || watch.inFlight > 0) return;
     if (!(await watch.pause(PAGE_INPUT_BY, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
     const since = watch.gate.paused?.since;
@@ -1471,7 +1494,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const page = await this.currentPageOf(key);
     // Behind an open dialog the page runs no script: wrapping would wait until it is answered.
     if (!page || this.dialogs.get(page)) return undefined;
-    return await running.passkeyProbe.arm(page).catch(() => undefined);
+    const arming = running.passkeyProbe.arm(page).catch(() => undefined);
+    const end = await this.unlessDialog(page, () => arming);
+    // Given up behind a dialog: the wrapping comes off once it is done.
+    if (!end) void arming.then((late) => late?.());
+    return end;
   }
 
   /** True for a call that changes nothing on the page (a snapshot, the tab list, `browser_extract`). */

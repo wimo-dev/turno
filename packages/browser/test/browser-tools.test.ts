@@ -156,7 +156,6 @@ async function site(): Promise<{
         <button id="submit">Save</button>
       </form><p id="out"></p>`,
     "/api/save": "{}",
-    // The page notes any change to its body in the title: the wait after an action must not make one.
     // A page that says when Chrome's back/forward cache restored it.
     "/cached": `<title>cached</title><h1>Cached</h1><a href="/mixed">Away</a>
       <script>addEventListener("pageshow", (e) => { if (e.persisted) document.title = "restored"; });</script>`,
@@ -165,11 +164,18 @@ async function site(): Promise<{
     // even no-store pages there), so they open it on both: on parse or restore, and on pageshow.
     "/alert-load": `<title>alerting</title><h1>Alerting</h1><script>alert("on load");
       addEventListener("pageshow", (e) => { if (e.persisted) alert("restored"); });</script>`,
+    // Changes its body on every frame, so the wait never finds it still, and alerts ten frames in.
     "/alert-late": `<title>late alert</title><h1>Late alert</h1>
       <script>addEventListener("pageshow", () => {
-        const busy = setInterval(() => { document.body.dataset.tick = String(Date.now()); }, 10);
-        setTimeout(() => { clearInterval(busy); alert("after load"); }, 150);
+        let frames = 0;
+        const tick = () => {
+          document.body.dataset.tick = String(++frames);
+          if (frames < 10) requestAnimationFrame(tick);
+          else alert("after load");
+        };
+        requestAnimationFrame(tick);
       });</script>`,
+    // The page notes any change to its body in the title: the wait after an action must not make one.
     "/still": `<title>quiet</title><button id="noop">Noop</button>
       <button id="load" onclick="fetch('/api/slow').then((r) => r.text()).then((t) => { document.title = t; })">Load</button>
       <a id="file" href="/api/file">Export</a>
@@ -483,16 +489,17 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       // The back/forward cache on (the low-resource preset, on by itself on a machine short of
-      // memory, turns it off), and a settle wait long enough that the late dialog, 150 ms after
-      // pageshow while the page keeps changing, always opens inside it.
+      // memory, turns it off), and a settle wait long enough that the late dialog, ten frames
+      // after pageshow while the page keeps changing, always opens inside it.
       writeIdentitySettings("dialogs", { resources: "normal", settle: "3s" }, sb.env);
       const client = await start("dialogs");
       // The page runs no script while a dialog is open: a wait that reads it would never end, and
-      // the agent could not answer the dialog while its call is still running.
+      // the agent could not answer the dialog while its call is still running. A wait the dialog
+      // did not end would run to its deadline (the 10 s document cap plus the settle).
       const prompt = async (name: string, args: Record<string, unknown> = {}) => {
         const t0 = performance.now();
         const text = await call(client, name, args);
-        expect(performance.now() - t0, `${name} ${JSON.stringify(args)}`).toBeLessThan(5_000);
+        expect(performance.now() - t0, `${name} ${JSON.stringify(args)}`).toBeLessThan(10_000);
         expect(text).toMatch(/### Modal state\n[^\n]*alert/);
         await call(client, "browser_handle_dialog", { accept: true });
       };

@@ -143,6 +143,20 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(alive(chrome!.pid!)).toBe(true);
   }, 90_000);
 
+  it("answers at once when its page opens a dialog, while it watches for the person's input", async () => {
+    const dir = await startUserChrome();
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title>a" });
+    // Behind the dialog the page runs no script: the read that notes the person's input after
+    // each call would wait for an answer the agent can only give once the call has returned.
+    const t0 = performance.now();
+    const text = await call(client, "browser_navigate", { url: 'data:text/html,<script>alert("on load")</script>' });
+    expect(performance.now() - t0).toBeLessThan(10_000);
+    expect(text).toMatch(/### Modal state\n[^\n]*alert/);
+    await call(client, "browser_handle_dialog", { accept: true });
+    expect(await call(client, "browser_navigate", { url: "data:text/html,<title>After</title>b" })).toContain("After");
+  }, 90_000);
+
   it("refuses browser_run_code_unsafe in the user's browser", async () => {
     const dir = await startUserChrome();
     const client = await start(["--attach", dir]);

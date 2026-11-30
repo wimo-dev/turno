@@ -36,6 +36,11 @@ const QUIET_FRAMES = 2;
 const MAX_FRAMES = 8;
 /** The longest the wait sleeps without looking at the tab again. */
 const POLL_MS = 50;
+/**
+ * How long past its own limit the wait gives a check in the page: the page answers by its own
+ * timer, which does not run while the page runs no script (a dialog, a frozen document).
+ */
+const BACKSTOP_MS = 250;
 /** The resource types upstream waits to finish (body read), not only to answer. */
 const FINISHED_TYPES = new Set(["document", "stylesheet", "script", "xhr", "fetch"]);
 
@@ -107,6 +112,8 @@ async function settleNavigation<T>(
   const before = context.currentTab();
   // Watched from the start, so a request the page made while it loaded counts as the call's.
   let watch = before ? new ActionWatch(before.page, settleOf(before), settleOf(before)) : undefined;
+  const aborted = abortion(signal);
+  let deadline: ReturnType<typeof later> | undefined;
   let result: T | undefined;
   try {
     if (raceDialogs && before) {
@@ -114,36 +121,29 @@ async function settleNavigation<T>(
       // and ends when the agent answers the dialog.
       const running = navigate();
       running.catch(() => {});
-      await before._raceAgainstModalStates(async () => {
-        result = await running;
-      });
+      await Promise.race([
+        before._raceAgainstModalStates(async () => {
+          result = await running;
+        }),
+        aborted.promise,
+      ]);
     } else result = await navigate();
-  } catch (error) {
-    watch?.dispose();
-    throw error;
-  }
-  const tab = context.currentTab();
-  if (!tab) {
-    watch?.dispose();
-    return result as T;
-  }
-  // While a dialog is open the page runs no script: nothing below could end, and the agent
-  // answers the dialog only once this call returns (upstream's result names it).
-  const stopped = () => tab.modalStates().length > 0 || !!signal?.aborted;
-  if (tab.page.isClosed() || stopped()) {
-    watch?.dispose();
-    return result as T;
-  }
-  // The first page of a session, or a new tab: its requests so far are not known.
-  if (tab !== before) {
-    watch?.dispose();
-    watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
-  }
-  const watched = watch!;
-  const aborted = abortion(signal);
-  // Each wait ends when a dialog opens or the call is aborted, as upstream's own waits do.
-  const bounded = (wait: () => Promise<unknown>) => Promise.race([tab._raceAgainstModalStates(wait), aborted.promise]);
-  try {
+    const tab = context.currentTab();
+    // While a dialog is open the page runs no script: nothing below could end, and the agent
+    // answers the dialog only once this call returns (upstream's result names it).
+    const stopped = () => !!tab && (tab.modalStates().length > 0 || !!signal?.aborted);
+    if (!tab || tab.page.isClosed() || stopped()) return result as T;
+    // The first page of a session, or a new tab: its requests so far are not known.
+    if (tab !== before) {
+      watch?.dispose();
+      watch = new ActionWatch(tab.page, settleOf(tab), settleOf(tab));
+    }
+    const watched = watch!;
+    // Each wait ends when a dialog opens or the call is aborted, as upstream's own waits do, and
+    // all of them by the longest the document and the settle can take.
+    deadline = later(NAVIGATION_CAP_MS + settleOf(tab) + BACKSTOP_MS);
+    const ends = [aborted.promise, deadline.promise];
+    const bounded = (wait: () => Promise<unknown>) => Promise.race([tab._raceAgainstModalStates(wait), ...ends]);
     // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's
     // goto); going back or forward waits here, unless no document was fetched or it is parsed
     // already: a page restored from Chrome's back/forward cache fires no DOMContentLoaded.
@@ -160,11 +160,12 @@ async function settleNavigation<T>(
         tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
       );
     if (adaptive && !stopped()) await bounded(() => watched.done(stopped));
+    return result as T;
   } finally {
     aborted.dispose();
-    watched.dispose();
+    deadline?.dispose();
+    watch?.dispose();
   }
-  return result as T;
 }
 
 /** Whether the top document of a page is parsed (`interactive` or `complete`), read in the utility world. */
@@ -176,6 +177,15 @@ async function parsed(page: Page): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** A promise that resolves after `ms`, and the timer's removal. */
+function later(ms: number): { promise: Promise<void>; dispose: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, ms);
+  });
+  return { promise, dispose: () => clearTimeout(timer) };
 }
 
 /** A promise that resolves when `signal` aborts, and the listener's removal. */
@@ -340,7 +350,9 @@ class ActionWatch {
         this.committed = false;
         this.bump();
       }
-      const quiet = await dom;
+      const backstop = later(Math.max(0, this.ceiling() - performance.now()) + BACKSTOP_MS);
+      const quiet = await Promise.race([dom, backstop.promise.then(() => "busy" as const)]);
+      backstop.dispose();
       if (stop()) return;
       // Still for two frames, with nothing started or finished since the check began.
       if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) return;
