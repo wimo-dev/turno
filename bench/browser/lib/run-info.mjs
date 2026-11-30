@@ -18,16 +18,20 @@ function run(cmd, args, cwd = ROOT) {
   }
 }
 
-/** The commit a build's directory is checked out at, and whether its tree had changes. */
-export function commitOf(dir) {
+/**
+ * The commit a checkout is at, the last commit that changed `dir` itself (for a build, its
+ * package), and whether `dir` has uncommitted changes to tracked files.
+ */
+function commitOf(dir) {
   const sha = run("git", ["rev-parse", "HEAD"], dir);
   if (!sha) return undefined;
-  const dirty = run("git", ["status", "--porcelain", "--untracked-files=no"], dir);
-  return { sha, dirty: Boolean(dirty) };
+  const changedIn = run("git", ["log", "-1", "--format=%H", "--", "."], dir);
+  const dirty = run("git", ["status", "--porcelain", "--untracked-files=no", "--", "."], dir);
+  return { sha, ...(changedIn && changedIn !== sha ? { lastChangedIn: changedIn } : {}), dirty: Boolean(dirty) };
 }
 
 /** A time as the wall clock of a named time zone shows it, with its offset. */
-export function zonedTime(date, timeZone) {
+function zonedTime(date, timeZone) {
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat("en-CA", {
       timeZone,
@@ -62,7 +66,7 @@ export function runInfo({ bins = {} } = {}) {
   const builds = Object.fromEntries(
     Object.entries(bins).map(([name, bin]) => [
       name,
-      { bin: relative(ROOT, bin) || bin, ...buildVersions(bin), commit: commitOf(dirname(bin)) },
+      { bin: relative(ROOT, bin) || bin, ...buildVersions(bin), commit: commitOf(join(dirname(bin), "..", "..")) },
     ]),
   );
   return {

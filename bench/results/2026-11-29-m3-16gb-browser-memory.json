@@ -1,0 +1,1040 @@
+{
+  "version": 1,
+  "kind": "turno-browser-memory",
+  "command": "node bench/browser/memory.mjs --runs 5 --out bench/results/2026-11-29-m3-16gb-browser-memory.json",
+  "startedAt": "2026-11-30T04:21:45.129Z",
+  "startedAtLocal": "2026-11-29T22:21:45-06:00",
+  "timeZone": "America/Monterrey",
+  "machine": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "os": "macOS 27.2.1",
+    "cpu": "Apple M3",
+    "cores": 8,
+    "memoryGiB": 16,
+    "loadAverageAtStart": [
+      13.86,
+      87.99,
+      91.32
+    ]
+  },
+  "node": "v26.13.0",
+  "repository": {
+    "sha": "1ac8771cacccb9ab0b857371f3450ac8a91a2821",
+    "dirty": true
+  },
+  "builds": {
+    "this build": {
+      "bin": "packages/browser/dist/bin/mcp.js",
+      "turnoBrowser": "0.13.0",
+      "patchrightCore": "1.64.3",
+      "commit": {
+        "sha": "1ac8771cacccb9ab0b857371f3450ac8a91a2821",
+        "lastChangedIn": "88e8b51d21633836ddfdcbd066f665af24d7d2c4",
+        "dirty": false
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T05:02:48.635Z",
+  "headless": true,
+  "runs": 5,
+  "settleSeconds": 10,
+  "pages": [
+    "/news",
+    "/dashboard",
+    "/mail",
+    "/canvas",
+    "/docs"
+  ],
+  "browser": "Chrome 158.0.8127.37",
+  "executable": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "settings": [
+    {
+      "name": "defaults",
+      "description": "turno's defaults, five tabs open",
+      "args": [
+        "--resources",
+        "normal"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 877,
+          "min": 872,
+          "max": 901
+        },
+        "rssMB": {
+          "median": 1521,
+          "min": 1247,
+          "max": 2294
+        },
+        "processes": {
+          "median": 18,
+          "min": 18,
+          "max": 18
+        },
+        "renderers": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1417,
+            "footprintMB": 877
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1832,
+            "footprintMB": 877
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1247,
+            "footprintMB": 872
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 2294,
+            "footprintMB": 901
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1521,
+            "footprintMB": 899
+          }
+        }
+      ]
+    },
+    {
+      "name": "parked",
+      "description": "defaults, then the four background tabs parked (--park-after 20s)",
+      "args": [
+        "--resources",
+        "normal",
+        "--park-after",
+        "20s"
+      ],
+      "laterMs": 45000,
+      "working": {
+        "footprintMB": {
+          "median": 885,
+          "min": 882,
+          "max": 897
+        },
+        "rssMB": {
+          "median": 1334,
+          "min": 945,
+          "max": 1859
+        },
+        "processes": {
+          "median": 18,
+          "min": 18,
+          "max": 18
+        },
+        "renderers": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        }
+      },
+      "later": {
+        "footprintMB": {
+          "median": 763,
+          "min": 732,
+          "max": 769
+        },
+        "rssMB": {
+          "median": 898,
+          "min": 204,
+          "max": 1858
+        },
+        "processes": {
+          "median": 22,
+          "min": 22,
+          "max": 22
+        },
+        "renderers": {
+          "median": 18,
+          "min": 18,
+          "max": 18
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1324,
+            "footprintMB": 885
+          },
+          "later": {
+            "processes": 22,
+            "renderers": 18,
+            "rssMB": 204,
+            "footprintMB": 763
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 945,
+            "footprintMB": 882
+          },
+          "later": {
+            "processes": 22,
+            "renderers": 18,
+            "rssMB": 898,
+            "footprintMB": 751
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1334,
+            "footprintMB": 885
+          },
+          "later": {
+            "processes": 22,
+            "renderers": 18,
+            "rssMB": 421,
+            "footprintMB": 769
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1859,
+            "footprintMB": 885
+          },
+          "later": {
+            "processes": 22,
+            "renderers": 18,
+            "rssMB": 1858,
+            "footprintMB": 732
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1404,
+            "footprintMB": 897
+          },
+          "later": {
+            "processes": 22,
+            "renderers": 18,
+            "rssMB": 1387,
+            "footprintMB": 763
+          }
+        }
+      ]
+    },
+    {
+      "name": "parked-no-bfcache",
+      "description": "the same, with the back/forward cache off (the preset's feature, its tab limits off)",
+      "args": [
+        "--resources",
+        "low",
+        "--max-tabs",
+        "8",
+        "--park-after",
+        "20s"
+      ],
+      "laterMs": 45000,
+      "working": {
+        "footprintMB": {
+          "median": 886,
+          "min": 878,
+          "max": 902
+        },
+        "rssMB": {
+          "median": 1798,
+          "min": 1035,
+          "max": 1838
+        },
+        "processes": {
+          "median": 18,
+          "min": 18,
+          "max": 18
+        },
+        "renderers": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        }
+      },
+      "later": {
+        "footprintMB": {
+          "median": 487,
+          "min": 456,
+          "max": 498
+        },
+        "rssMB": {
+          "median": 734,
+          "min": 712,
+          "max": 1292
+        },
+        "processes": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        },
+        "renderers": {
+          "median": 10,
+          "min": 10,
+          "max": 10
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1035,
+            "footprintMB": 878
+          },
+          "later": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 734,
+            "footprintMB": 474
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1242,
+            "footprintMB": 886
+          },
+          "later": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 725,
+            "footprintMB": 498
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1798,
+            "footprintMB": 883
+          },
+          "later": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 712,
+            "footprintMB": 489
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1838,
+            "footprintMB": 898
+          },
+          "later": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 1054,
+            "footprintMB": 487
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1823,
+            "footprintMB": 902
+          },
+          "later": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 1292,
+            "footprintMB": 456
+          }
+        }
+      ]
+    },
+    {
+      "name": "low",
+      "description": "--resources low: two tabs while the agent works, then the other one parked 2 minutes later",
+      "args": [
+        "--resources",
+        "low"
+      ],
+      "laterMs": 150000,
+      "working": {
+        "footprintMB": {
+          "median": 383,
+          "min": 378,
+          "max": 398
+        },
+        "rssMB": {
+          "median": 801,
+          "min": 709,
+          "max": 1059
+        },
+        "processes": {
+          "median": 11,
+          "min": 11,
+          "max": 11
+        },
+        "renderers": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        }
+      },
+      "later": {
+        "footprintMB": {
+          "median": 313,
+          "min": 302,
+          "max": 316
+        },
+        "rssMB": {
+          "median": 467,
+          "min": 462,
+          "max": 487
+        },
+        "processes": {
+          "median": 11,
+          "min": 11,
+          "max": 11
+        },
+        "renderers": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 709,
+            "footprintMB": 383
+          },
+          "later": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 467,
+            "footprintMB": 313
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 781,
+            "footprintMB": 389
+          },
+          "later": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 487,
+            "footprintMB": 311
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 836,
+            "footprintMB": 381
+          },
+          "later": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 485,
+            "footprintMB": 316
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 801,
+            "footprintMB": 378
+          },
+          "later": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 467,
+            "footprintMB": 314
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 1059,
+            "footprintMB": 398
+          },
+          "later": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 462,
+            "footprintMB": 302
+          }
+        }
+      ]
+    },
+    {
+      "name": "low-throttling",
+      "description": "--resources low and --background-throttling (two tabs)",
+      "args": [
+        "--resources",
+        "low",
+        "--background-throttling"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 289,
+          "min": 287,
+          "max": 299
+        },
+        "rssMB": {
+          "median": 778,
+          "min": 765,
+          "max": 1061
+        },
+        "processes": {
+          "median": 11,
+          "min": 11,
+          "max": 11
+        },
+        "renderers": {
+          "median": 7,
+          "min": 7,
+          "max": 7
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 770,
+            "footprintMB": 298
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 765,
+            "footprintMB": 287
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 778,
+            "footprintMB": 289
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 808,
+            "footprintMB": 288
+          }
+        },
+        {
+          "working": {
+            "processes": 11,
+            "renderers": 7,
+            "rssMB": 1061,
+            "footprintMB": 299
+          }
+        }
+      ]
+    },
+    {
+      "name": "low-low-end-device",
+      "description": "--resources low and Chrome's --enable-low-end-device-mode",
+      "args": [
+        "--resources",
+        "low"
+      ],
+      "chrome": [
+        "--enable-low-end-device-mode"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 366,
+          "min": 360,
+          "max": 373
+        },
+        "rssMB": {
+          "median": 669,
+          "min": 607,
+          "max": 793
+        },
+        "processes": {
+          "median": 10,
+          "min": 10,
+          "max": 10
+        },
+        "renderers": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 669,
+            "footprintMB": 370
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 607,
+            "footprintMB": 360
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 755,
+            "footprintMB": 363
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 644,
+            "footprintMB": 373
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 793,
+            "footprintMB": 366
+          }
+        }
+      ]
+    },
+    {
+      "name": "low-no-spare-renderer",
+      "description": "--resources low and Chrome's spare renderer off (SpareRendererForSitePerProcess)",
+      "args": [
+        "--resources",
+        "low"
+      ],
+      "chrome": [
+        "--disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,PaintHolding,BlockOriginHeaderModificationOnRedirect,AvoidCorsURLLoaderRestartOnRedirect,Translate,AutoDeElevate,OptimizationHints,NetworkTimeServiceQuerying,AimEnabled,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion,BackForwardCache,SpareRendererForSitePerProcess"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 369,
+          "min": 366,
+          "max": 402
+        },
+        "rssMB": {
+          "median": 731,
+          "min": 523,
+          "max": 988
+        },
+        "processes": {
+          "median": 10,
+          "min": 10,
+          "max": 10
+        },
+        "renderers": {
+          "median": 6,
+          "min": 6,
+          "max": 6
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 548,
+            "footprintMB": 402
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 523,
+            "footprintMB": 366
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 759,
+            "footprintMB": 369
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 731,
+            "footprintMB": 366
+          }
+        },
+        {
+          "working": {
+            "processes": 10,
+            "renderers": 6,
+            "rssMB": 988,
+            "footprintMB": 388
+          }
+        }
+      ]
+    },
+    {
+      "name": "renderer-limit-2",
+      "description": "defaults and --renderer-process-limit=2 (five tabs)",
+      "args": [
+        "--resources",
+        "normal"
+      ],
+      "chrome": [
+        "--renderer-process-limit=2"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 866,
+          "min": 857,
+          "max": 882
+        },
+        "rssMB": {
+          "median": 1323,
+          "min": 1208,
+          "max": 1421
+        },
+        "processes": {
+          "median": 17,
+          "min": 17,
+          "max": 17
+        },
+        "renderers": {
+          "median": 13,
+          "min": 13,
+          "max": 13
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 17,
+            "renderers": 13,
+            "rssMB": 1208,
+            "footprintMB": 882
+          }
+        },
+        {
+          "working": {
+            "processes": 17,
+            "renderers": 13,
+            "rssMB": 1227,
+            "footprintMB": 869
+          }
+        },
+        {
+          "working": {
+            "processes": 17,
+            "renderers": 13,
+            "rssMB": 1323,
+            "footprintMB": 861
+          }
+        },
+        {
+          "working": {
+            "processes": 17,
+            "renderers": 13,
+            "rssMB": 1377,
+            "footprintMB": 857
+          }
+        },
+        {
+          "working": {
+            "processes": 17,
+            "renderers": 13,
+            "rssMB": 1421,
+            "footprintMB": 866
+          }
+        }
+      ]
+    },
+    {
+      "name": "process-per-site",
+      "description": "defaults and --process-per-site (five tabs)",
+      "args": [
+        "--resources",
+        "normal"
+      ],
+      "chrome": [
+        "--process-per-site"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 762,
+          "min": 758,
+          "max": 787
+        },
+        "rssMB": {
+          "median": 1067,
+          "min": 973,
+          "max": 1584
+        },
+        "processes": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        },
+        "renderers": {
+          "median": 10,
+          "min": 10,
+          "max": 10
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 973,
+            "footprintMB": 759
+          }
+        },
+        {
+          "working": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 1145,
+            "footprintMB": 762
+          }
+        },
+        {
+          "working": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 994,
+            "footprintMB": 758
+          }
+        },
+        {
+          "working": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 1584,
+            "footprintMB": 787
+          }
+        },
+        {
+          "working": {
+            "processes": 14,
+            "renderers": 10,
+            "rssMB": 1067,
+            "footprintMB": 787
+          }
+        }
+      ]
+    },
+    {
+      "name": "no-gpu",
+      "description": "defaults and --disable-gpu (five tabs)",
+      "args": [
+        "--resources",
+        "normal"
+      ],
+      "chrome": [
+        "--disable-gpu"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 867,
+          "min": 847,
+          "max": 881
+        },
+        "rssMB": {
+          "median": 1336,
+          "min": 1072,
+          "max": 1829
+        },
+        "processes": {
+          "median": 18,
+          "min": 18,
+          "max": 18
+        },
+        "renderers": {
+          "median": 14,
+          "min": 14,
+          "max": 14
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1281,
+            "footprintMB": 847
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1427,
+            "footprintMB": 851
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1336,
+            "footprintMB": 867
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1829,
+            "footprintMB": 875
+          }
+        },
+        {
+          "working": {
+            "processes": 18,
+            "renderers": 14,
+            "rssMB": 1072,
+            "footprintMB": 881
+          }
+        }
+      ]
+    },
+    {
+      "name": "no-site-isolation",
+      "description": "defaults and --disable-site-isolation-trials (five tabs; not an option, for scale)",
+      "args": [
+        "--resources",
+        "normal"
+      ],
+      "chrome": [
+        "--disable-site-isolation-trials"
+      ],
+      "working": {
+        "footprintMB": {
+          "median": 801,
+          "min": 791,
+          "max": 813
+        },
+        "rssMB": {
+          "median": 966,
+          "min": 915,
+          "max": 1771
+        },
+        "processes": {
+          "median": 13,
+          "min": 13,
+          "max": 13
+        },
+        "renderers": {
+          "median": 9,
+          "min": 9,
+          "max": 9
+        }
+      },
+      "switchesSeen": true,
+      "raw": [
+        {
+          "working": {
+            "processes": 13,
+            "renderers": 9,
+            "rssMB": 928,
+            "footprintMB": 808
+          }
+        },
+        {
+          "working": {
+            "processes": 13,
+            "renderers": 9,
+            "rssMB": 1425,
+            "footprintMB": 791
+          }
+        },
+        {
+          "working": {
+            "processes": 13,
+            "renderers": 9,
+            "rssMB": 915,
+            "footprintMB": 792
+          }
+        },
+        {
+          "working": {
+            "processes": 13,
+            "renderers": 9,
+            "rssMB": 1771,
+            "footprintMB": 801
+          }
+        },
+        {
+          "working": {
+            "processes": 13,
+            "renderers": 9,
+            "rssMB": 966,
+            "footprintMB": 813
+          }
+        }
+      ]
+    }
+  ]
+}

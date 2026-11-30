@@ -15,6 +15,7 @@
     "bench:browser": "node bench/browser/eval.mjs",
     "bench:cache": "node bench/browser/cache.mjs",
     "bench:fingerprint": "node bench/browser/fingerprint.mjs",
+    "bench:memory": "node bench/browser/memory.mjs",
     "bench:reputation": "node bench/browser/reputation.mjs",
     "bench:snapshot": "node bench/browser/snapshot.mjs",
     "bench:steps": "node bench/browser/steps.mjs",

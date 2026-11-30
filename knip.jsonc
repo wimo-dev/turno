@@ -32,6 +32,7 @@
   },
   // The documentation site is a Next.js app with its own build and checks (docs.yml).
   "ignoreWorkspaces": ["apps/docs"],
-  // The Codex end-to-end test runs the real binary when it is installed.
-  "ignoreBinaries": ["codex"]
+  // The Codex end-to-end test runs the real binary when it is installed; the memory benches
+  // read macOS footprint.
+  "ignoreBinaries": ["codex", "footprint"]
 }
