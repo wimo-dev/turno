@@ -19,21 +19,24 @@
 //              the snapshot as upstream Playwright writes it; and browser_take_screenshot
 //              (median of 2) with the image size
 //   input      per humanize level, on the local fixture pages: browser_click on a button that only
-//              changes the page, and browser_type of 14 and of 60 characters into a text field
-//              (medians of --rounds calls). Explicit levels apply on 127.0.0.1 too; `auto`, the
-//              default, resolves to no human-like input there
+//              changes the page (two buttons in turn, so the pointer travels between them; the
+//              distance is in the report), browser_click on a button about 1,500 px below the
+//              view, after a click at the top of a freshly loaded page, and browser_type of 14 and
+//              of 60 characters into a text field (medians of --rounds calls). Explicit levels
+//              apply on 127.0.0.1 too; `auto`, the default, resolves to no human-like input there
 //   public type  with --public: browser_type of "browser automation" into Wikipedia's search
 //              box under the default level, never submitted (median of 3)
 //
 // Tokens are bytes / 4, like the evaluation suite counts them. Public pages are third-party sites
 // that see the visit, so they run only with --public; their content changes, so their numbers are
-// a snapshot of a day.
+// a snapshot of a day. With --out the report starts with the command, the commit, the machine
+// and its load average, and the start time.
 
 import { writeFileSync } from "node:fs";
-import { cpus, totalmem } from "node:os";
 import { parseArgs } from "node:util";
 import { startSite } from "./lib/fixtures.mjs";
-import { DEFAULT_BIN, buildVersions, startServer, warmUp } from "./lib/server.mjs";
+import { runInfo } from "./lib/run-info.mjs";
+import { DEFAULT_BIN, startServer, warmUp } from "./lib/server.mjs";
 import { estimateTokens, median } from "./lib/stats.mjs";
 
 const LEVELS = ["off", "light", "full", "auto"];
@@ -91,6 +94,27 @@ function refOf(text, re) {
   for (const line of text.split("\n")) if (re.test(line)) return /\[ref=([a-z0-9]+)\]/.exec(line)?.[1];
   throw new Error(`no element matches ${re} in the snapshot`);
 }
+
+/** The refs of every snapshot line this matches, in page order. */
+function refsOf(text, re) {
+  const out = [];
+  for (const line of text.split("\n")) {
+    const ref = re.test(line) ? /\[ref=([a-z0-9]+)\]/.exec(line)?.[1] : undefined;
+    if (ref) out.push(ref);
+  }
+  return out;
+}
+
+/** Runs a function in the page with browser_evaluate and returns the JSON value it returned. */
+async function evaluate(client, fn) {
+  const { text } = await timed(client, "browser_evaluate", { function: fn });
+  const value = /### Result\n([\s\S]*?)(?:\n### |\n*$)/.exec(text)?.[1];
+  if (value === undefined) throw new Error(`no result in: ${text.slice(0, 200)}`);
+  return JSON.parse(value);
+}
+
+/** How far below the view the button of the below-the-view click is, at least. */
+const BELOW_VIEW_PX = 1500;
 
 /** Navigates, then returns the page's snapshot, for the refs of the elements to act on. */
 async function open(client, url) {
@@ -155,9 +179,31 @@ async function measureInput(level, site) {
     await warmUp(server.client, `${site.url}/blank`);
     const clicks = await open(server.client, `${site.url}/clicks`);
     const toggles = [refOf(clicks, /button "Toggle 1"/), refOf(clicks, /button "Toggle 8"/)];
+    const togglePx = await evaluate(
+      server.client,
+      "() => { const [a, b] = [...document.querySelectorAll('.toggle')].filter((_, i, all) => i === 0 || i === all.length - 1).map((e) => e.getBoundingClientRect()); return Math.round(Math.hypot(b.x + b.width / 2 - a.x - a.width / 2, b.y + b.height / 2 - a.y - a.height / 2)); }",
+    );
     const click = await repeat(rounds, (i) =>
       timed(server.client, "browser_click", { target: toggles[i % 2], element: "Toggle button" }),
     );
+    // Each run loads the catalog afresh (scrolled to the top), clicks the first row's button
+    // (untimed: it puts the pointer at the top and takes the pause a level makes before the first
+    // action on a page), then times the click on the first button at least BELOW_VIEW_PX below
+    // the view, which the click has to scroll to.
+    const below = await repeat(rounds, async () => {
+      const snap = await open(server.client, `${site.url}/catalog`);
+      const carts = refsOf(snap, /button "Add to cart"/);
+      const at = await evaluate(
+        server.client,
+        `() => { const all = [...document.querySelectorAll('tbody button')]; const i = all.findIndex((b) => b.getBoundingClientRect().top >= innerHeight + ${BELOW_VIEW_PX}); return { index: i, px: i < 0 ? 0 : Math.round(all[i].getBoundingClientRect().top - innerHeight) }; }`,
+      );
+      if (at.index < 0 || !carts[at.index]) throw new Error("the catalog has no button that far below the view");
+      await timed(server.client, "browser_click", { target: carts[0], element: "Add to cart" });
+      return {
+        ...(await timed(server.client, "browser_click", { target: carts[at.index], element: "Add to cart" })),
+        px: at.px,
+      };
+    });
     const form = await open(server.client, `${site.url}/form`);
     const field = refOf(form, /textbox "Full name"/);
     const type = (text) => () => timed(server.client, "browser_type", { target: field, text, element: "Full name" });
@@ -167,10 +213,13 @@ async function measureInput(level, site) {
     return {
       level,
       clickMs: median(ms(click)),
+      clickPx: togglePx,
       clickTokens: estimateTokens(median(click.map((r) => r.bytes))),
+      belowViewMs: median(ms(below)),
+      belowViewPx: Math.min(...below.map((r) => r.px)),
       type14Ms: median(ms(type14)),
       type60Ms: median(ms(type60)),
-      samples: { click: ms(click), type14: ms(type14), type60: ms(type60) },
+      samples: { click: ms(click), belowView: ms(below), type14: ms(type14), type60: ms(type60) },
     };
   } finally {
     await server.stop();
@@ -211,7 +260,7 @@ async function measurePublicType(site) {
   }
 }
 
-const startedAt = new Date();
+const info = runInfo({ bins: { "this build": bin } });
 const site = await startSite();
 let browser;
 let tools;
@@ -252,16 +301,8 @@ try {
 const report = {
   version: 1,
   kind: "turno-browser-steps",
-  startedAt: startedAt.toISOString(),
+  ...info,
   finishedAt: new Date().toISOString(),
-  machine: {
-    platform: process.platform,
-    arch: process.arch,
-    cpu: cpus()[0]?.model ?? "unknown",
-    memoryGiB: Math.round(totalmem() / 1024 ** 3),
-  },
-  node: process.version,
-  versions: buildVersions(bin),
   browser,
   headless: true,
   public: values.public,
@@ -289,7 +330,9 @@ if (values.json) {
         .join("\n"),
     );
   };
-  console.log(`\nturno-browser ${report.versions.turnoBrowser ?? "?"}, ${browser ?? "unknown browser"}, headless\n`);
+  console.log(
+    `\nturno-browser ${report.builds["this build"].turnoBrowser ?? "?"}, ${browser ?? "unknown browser"}, headless\n`,
+  );
   console.log(
     `Tool list: ${tools.count} tools, ${fmt(tools.bytes)} bytes, about ${fmt(tools.tokens)} tokens of definitions\n`,
   );
@@ -306,8 +349,9 @@ if (values.json) {
   print(pageTable);
   for (const p of pages.filter((x) => x.error)) console.log(`${p.page}: ${p.error}`);
   console.log(`\nInput on the local pages, medians of ${rounds} calls, ms:\n`);
-  const inputTable = [["HUMANIZE", "CLICK", "TYPE 14 chars", "TYPE 60 chars"]];
-  for (const r of input) inputTable.push([r.level, fmt(r.clickMs), fmt(r.type14Ms), fmt(r.type60Ms)]);
+  const inputTable = [["HUMANIZE", "CLICK", "CLICK BELOW VIEW", "TYPE 14 chars", "TYPE 60 chars"]];
+  for (const r of input)
+    inputTable.push([r.level, fmt(r.clickMs), fmt(r.belowViewMs), fmt(r.type14Ms), fmt(r.type60Ms)]);
   print(inputTable);
   if (publicType)
     console.log(
