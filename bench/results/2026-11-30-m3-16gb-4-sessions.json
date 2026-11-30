@@ -1,0 +1,96 @@
+{
+  "date": "2026-11-30T06:27:17.165Z",
+  "startedLocal": "2026-11-30 00:27 America/Monterrey",
+  "command": "node bench/mcp-ram.mjs --sessions 4 --out bench/results/2026-11-30-m3-16gb-4-sessions.json",
+  "machine": "Apple M3, 16 GB, macOS 27.2.1",
+  "loadAverage": [
+    91.37,
+    98.49,
+    93.59
+  ],
+  "node": "v26.13.0",
+  "turno": "0.6.3",
+  "sessions": 4,
+  "servers": [
+    "@playwright/mcp@0.0.85",
+    "chrome-devtools-mcp@1.13.0",
+    "@modelcontextprotocol/server-filesystem@2.3.0",
+    "@modelcontextprotocol/server-memory@2.1.1",
+    "@modelcontextprotocol/server-sequential-thinking@2.1.1",
+    "@upstash/context7-mcp@4.7.0"
+  ],
+  "direct": {
+    "mode": "installed binaries",
+    "mib": 1534,
+    "processes": 28,
+    "byServer": {
+      "playwright": {
+        "mib": 190,
+        "processes": 4
+      },
+      "devtools": {
+        "mib": 447,
+        "processes": 8
+      },
+      "filesystem": {
+        "mib": 218,
+        "processes": 4
+      },
+      "memory": {
+        "mib": 214,
+        "processes": 4
+      },
+      "thinking": {
+        "mib": 204,
+        "processes": 4
+      },
+      "context7": {
+        "mib": 260,
+        "processes": 4
+      }
+    }
+  },
+  "gatewayColdCache": {
+    "mib": 409,
+    "processes": 8,
+    "mcpd": {
+      "mib": 61,
+      "processes": 1
+    },
+    "servers": {
+      "playwright": {
+        "mib": 48,
+        "processes": 1
+      },
+      "devtools": {
+        "mib": 105,
+        "processes": 2
+      },
+      "filesystem": {
+        "mib": 48,
+        "processes": 1
+      },
+      "memory": {
+        "mib": 48,
+        "processes": 1
+      },
+      "thinking": {
+        "mib": 47,
+        "processes": 1
+      },
+      "context7": {
+        "mib": 52,
+        "processes": 1
+      }
+    }
+  },
+  "gatewayWarmCache": {
+    "mib": 61,
+    "processes": 1,
+    "mcpd": {
+      "mib": 61,
+      "processes": 1
+    },
+    "servers": {}
+  }
+}

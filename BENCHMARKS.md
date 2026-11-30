@@ -21,7 +21,8 @@ needed, versions pinned in the script):
 - `@upstash/context7-mcp`
 
 It then measures three setups with N simulated sessions. Each session does what an agent does
-when it starts: `initialize` and `tools/list` on every server.
+when it starts: `initialize` and `tools/list` on every server. Through the gateway, each session sends its own
+profile token, as a config written by `turno mcp sync` does.
 
 | Setup | What runs |
 |---|---|
@@ -30,7 +31,8 @@ when it starts: `initialize` and `tools/list` on every server.
 | **turno, idle** | `mcpd` restarted with the cache the first round wrote: the tool lists come from the cache and no server starts until a tool is called |
 
 Memory is the sum of the resident set size (RSS) of every process involved, read from `ps`
-three seconds after the last session connected. The script uses a throwaway `HOME` and never
+three seconds after the last session connected. Since 2026-11-30 the result also splits it by process:
+`mcpd` itself and each server with its child processes. The script uses a throwaway `HOME` and never
 reads or changes your own configuration.
 
 ```sh
@@ -49,9 +51,14 @@ Apple M3, 16 GB, macOS, Node 26.13, 2026-11-16 (raw output in [bench/results](be
 | 8 | 3,163 MiB, 56 processes | 847 MiB, 8 processes | 103 MiB, 1 process |
 | 4, servers through `npx -y` | 3,123 MiB, 52 processes | | |
 
-With 8 sessions the gateway uses 73% less memory while every server runs and 97% less while
-they are idle. Direct memory grows with every session; the gateway's stays nearly flat, because
-only `mcpd` grows (one HTTP session per client).
+With 8 sessions the gateway uses 73% less memory while every server runs and 97% less while they
+are idle. Direct memory grows with every session. The gateway's total is noisy: in this table it
+rose from 692 to 847 MiB, and two four-session runs of the same setup differed by 52 MiB. A
+rerun on 2026-11-30 that splits memory by process put `mcpd` itself at 59 to 96 MiB and the six
+servers at 346 to 594 MiB. Its four gateway runs fell into two groups, 405 and 409 MiB (one with
+four sessions, one with eight) and 659 and 665 MiB (likewise), with every server process larger
+in the second group. Most of the spread between runs comes from the servers, not from `mcpd`,
+and these runs show no growth from four to eight sessions.
 
 ### Caveats
 
