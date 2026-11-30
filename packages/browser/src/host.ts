@@ -523,6 +523,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly recorders = new Map<string, FlowRecorder>();
   /** The agent name each client session's calls came with (mcpd, a shared host), for the cursor. */
   private readonly clients = new Map<string, string>();
+  /** Attach mode: the user's tabs the agent chose with `browser_tabs` select, the only ones it may work in. */
+  private readonly chosenUserTabs = new WeakSet<Page>();
   /** The last whole snapshot each client session was given, for the deltas after its actions. */
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
@@ -853,6 +855,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       });
       governor.start();
       if (launched.userBrowser) {
+        // The evidence that a tab without an opener is the agent's: upstream creates each one
+        // (the tab at connect, `browser_tabs` new, a navigation with no tab open) through this
+        // context's `newPage`. A tab the user opens never comes through it.
+        const tabs = governor;
+        const context = launched.context;
+        const newPage = context.newPage.bind(context);
+        context.newPage = (async (...args: Parameters<typeof newPage>) => {
+          const page = await newPage(...args);
+          tabs.ownCreated(page);
+          return page;
+        }) as typeof context.newPage;
         // The user's browser: the agent starts in a tab of its own, so its first navigation
         // never replaces one of the user's pages (upstream would pick the first open tab).
         try {
@@ -878,7 +891,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           // While the user has the browser, the idle limit does not close it, the tab governor
           // parks and closes nothing (a popup the user opens stays), and no trace records it.
           onPause: async (cue) => {
-            tabs.beginCall();
+            tabs.beginPause();
             endIdle = idle?.begin();
             await cursor?.setPaused(launched.context.pages(), true, cue);
             await recording?.pauseForUser();
@@ -886,7 +899,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           onResume: () => {
             endIdle?.();
             endIdle = undefined;
-            tabs.endCall();
+            tabs.endPause();
             void cursor?.setPaused(launched.context.pages(), false);
           },
         });
@@ -1617,7 +1630,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (sharing) return await this.callShared(running, sharing, session ?? DIRECT_SESSION, name, args, signal, options);
     const endCall = idle?.begin();
     const { backend, config } = running;
-    const refused = this.refuseScript(name, backend);
+    const refused =
+      this.refuseScript(name, backend) ??
+      (launched.userBrowser
+        ? (refuseUserTabClose(name, args, backend, governor) ??
+          refuseUnchosenUserTab(name, backend, governor, this.chosenUserTabs))
+        : undefined);
     if (refused) {
       endCall?.();
       return errorResult(refused, json);
@@ -1668,6 +1686,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           backendContext(backend)?.currentTab()?.page,
         );
         await governor.afterCall();
+        if (launched.userBrowser)
+          result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
       }
     } finally {
       running.recording?.callEnded();
@@ -2096,6 +2116,66 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.launched = undefined;
     if (current) await current.then(({ backend }) => backend.dispose()).catch(() => {});
   }
+}
+
+/**
+ * Attach mode: `browser_tabs` close on a tab the agent did not open (one of the user's) is
+ * refused, so the agent never closes a page of the person's, by index or as its current tab.
+ */
+function refuseUserTabClose(
+  name: string,
+  args: Record<string, unknown>,
+  backend: BrowserBackendInstance,
+  governor: TabGovernor,
+): string | undefined {
+  if (name !== "browser_tabs" || args.action !== "close") return undefined;
+  const context = backendContext(backend);
+  const page = typeof args.index === "number" ? context?.tabs()[args.index]?.page : context?.currentTab()?.page;
+  if (!page || governor.governs(page)) return undefined;
+  const which = typeof args.index === "number" ? `Tab ${args.index}` : "The current tab";
+  return `browser_tabs close is refused: ${which} (${page.url()}) is one of the person's own tabs, not one the agent opened, and in attach mode turno never closes those. Ask the person to close it if it should go.`;
+}
+
+/**
+ * Attach mode: the agent works in one of the user's tabs only after choosing it with
+ * `browser_tabs` select. When the agent's own current tab closes, upstream moves to a neighbouring
+ * tab, which can be the user's; a call there is refused until the agent selects it or opens a tab.
+ */
+function refuseUnchosenUserTab(
+  name: string,
+  backend: BrowserBackendInstance,
+  governor: TabGovernor,
+  chosen: WeakSet<Page>,
+): string | undefined {
+  if (name === "browser_tabs" || name === "browser_close") return undefined;
+  const context = backendContext(backend);
+  const page = context?.currentTab()?.page;
+  if (!page || page.isClosed() || governor.governs(page) || chosen.has(page)) return undefined;
+  const index = context?.tabs().findIndex((t) => t.page === page) ?? -1;
+  return `${name} is refused: the current tab (${index >= 0 ? `tab ${index}, ` : ""}${page.url()}) is one of the person's own tabs, which became current when the agent's tab closed. Open a tab of your own with browser_tabs new, or, if the person wants you to work in this one, select it with browser_tabs select first.`;
+}
+
+/** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */
+function userTabSelected(
+  name: string,
+  args: Record<string, unknown>,
+  backend: BrowserBackendInstance,
+  governor: TabGovernor,
+  result: ToolResult,
+  json: boolean,
+  chosen: WeakSet<Page>,
+): ToolResult {
+  if (name !== "browser_tabs" || args.action !== "select" || result.isError) return result;
+  const page = backendContext(backend)?.currentTab()?.page;
+  if (!page || governor.governs(page)) return result;
+  chosen.add(page);
+  return withNote(
+    result,
+    `### The person's tab\nTab ${args.index} is one of the person's own tabs, not one the agent opened: navigating or acting here changes their page, and turno will not close it.`,
+    json,
+    "personTab",
+    { index: args.index, url: page.url() },
+  );
 }
 
 /**

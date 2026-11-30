@@ -24,10 +24,13 @@ import type { TabPolicy } from "./tuning.js";
  * current tab is parked or closed (`protected`), and each note goes to the session whose page it
  * is about.
  *
- * With `ownedOnly` (attach mode, the user's own Chrome) it governs only the agent's pages:
- * the ones handed to `own` and the ones that open during a tool call or in the moments after
- * one. Pages that were open before, or that open between calls, are the user's: never counted,
- * parked or closed, and no popup is closed.
+ * With `ownedOnly` (attach mode, the user's own Chrome) it governs only the agent's pages, and
+ * a page is the agent's on evidence, not timing: the pages handed to `own` and `ownCreated` (the
+ * tab opened at connect, the ones the agent's calls create), and a popup whose opener is one of
+ * the agent's pages and that opened during a tool call or in the moments after one. Every other
+ * page is the user's: open before, opened between calls, opened without an opener or from one of
+ * the user's tabs, or opened during a pause, while the user has the browser. The user's pages are
+ * never counted, parked or closed, and no popup is closed.
  */
 
 /** A popup that opens this long after a tool call ended still counts as the call's. */
@@ -80,6 +83,9 @@ export class TabGovernor {
   private readonly pages = new Map<Page, PageState>();
   private calls = 0;
   private lastCallEnd = Number.NEGATIVE_INFINITY;
+  /** Pauses held (the user has the browser): nothing is swept, and what opens is the user's. */
+  private pauses = 0;
+  private lastPauseEnd = Number.NEGATIVE_INFINITY;
   /** Notes for the next result, per owner of the page they are about (undefined: whoever calls next). */
   private notes = new Map<string | undefined, string[]>();
   private timer: NodeJS.Timeout | undefined;
@@ -143,6 +149,21 @@ export class TabGovernor {
   }
 
   /**
+   * The user paused the agent and has the browser: nothing is swept and no popup is closed until
+   * `endPause`, and with `ownedOnly` a page that opens meanwhile is the user's.
+   */
+  beginPause(): void {
+    this.pauses++;
+  }
+
+  /** The pause ended: the current tab (of `view`) was used now. */
+  endPause(view: TabView = this.options): void {
+    this.pauses = Math.max(0, this.pauses - 1);
+    this.lastPauseEnd = this.now();
+    this.touch(view);
+  }
+
+  /**
    * Resolves once nothing the governor started before the call is still in flight: a popup
    * check or a sweep may be closing a page right now, and upstream reads every tab (title,
    * console) to build a result, so a page closing under the call fails it with "Target page,
@@ -157,6 +178,10 @@ export class TabGovernor {
   endCall(view: TabView = this.options): void {
     this.calls = Math.max(0, this.calls - 1);
     this.lastCallEnd = this.now();
+    this.touch(view);
+  }
+
+  private touch(view: TabView): void {
     const current = view.current();
     if (!current || current.isClosed()) return;
     // A tab of the user's that the agent selected stays the user's.
@@ -171,8 +196,19 @@ export class TabGovernor {
 
   /** Counts a page as the agent's (attach mode: the tab the host opens at connect). */
   own(page: Page): void {
+    if (this.pages.has(page)) return;
     this.track(page);
     this.options.onOwn?.(page);
+  }
+
+  /**
+   * A page the agent's call created itself (attach mode: `browser_tabs` new, a navigation with
+   * no tab open): the agent's, and counted for the cap once the call returns.
+   */
+  ownCreated(page: Page): void {
+    if (page.isClosed() || this.pages.has(page)) return;
+    this.own(page);
+    if (this.calls > 0) this.opened.add(page);
   }
 
   /** What the governor did since the last call, one line each, for the next tool result of `owner`. */
@@ -234,7 +270,7 @@ export class TabGovernor {
     const { parkMs, closeMs } = this.policy;
     const kept = this.protectedPages();
     for (const [page, state] of [...this.pages]) {
-      if (this.calls > 0) return;
+      if (this.calls > 0 || this.pauses > 0) return;
       if (kept.includes(page) || page.isClosed() || state.moving) continue;
       const unused = this.now() - state.lastUsed;
       if (closeMs > 0 && unused >= closeMs && this.openPages().length > 1) {
@@ -276,11 +312,21 @@ export class TabGovernor {
 
   /** A page Chrome just opened. */
   private async adopt(page: Page): Promise<void> {
-    const asked = this.calls > 0 || this.now() - this.lastCallEnd < POPUP_GRACE_MS;
+    const now = this.now();
+    const inCall = this.calls > 0 || now - this.lastCallEnd < POPUP_GRACE_MS;
     if (this.options.ownedOnly) {
-      if (!asked) return;
+      // Read when the page opened: a pause that starts while the opener is looked up changes nothing.
+      if (!inCall || this.pauses > 0) return;
+      const opener = await page.opener().catch(() => null);
+      // A tab without an opener is the agent's only when its call created it (`ownCreated`).
+      if (!opener || !this.pages.has(opener) || page.isClosed() || this.pages.has(page)) return;
       this.own(page);
-    } else this.track(page);
+      if (this.calls > 0) this.opened.add(page);
+      else await this.enforceCap(page);
+      return;
+    }
+    this.track(page);
+    const asked = inCall || this.pauses > 0 || now - this.lastPauseEnd < POPUP_GRACE_MS;
     if (this.options.adopt) await this.options.adopt(page);
     if (this.policy.popups === "close" && !asked) {
       const opener = await page.opener().catch(() => null);
