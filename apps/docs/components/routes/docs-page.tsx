@@ -9,30 +9,37 @@ import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
 import { ReleaseList } from "@/components/releases/release-list";
 import { placeOf } from "@/lib/areas";
+import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
 import { REPO } from "@/lib/layout.shared";
-import { feedOf, isReleasePage } from "@/lib/releases";
+import { isReleasePage } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
 
-const TEXT: Record<string, { source: string; feed: string; fallback?: string }> = {
+const TEXT: Record<string, { source: string; feed: string }> = {
   en: { source: "View source", feed: "Feed" },
-  es: {
-    source: "Ver el código fuente",
-    feed: "Feed",
-    fallback: "Esta página todavía no está traducida, así que la ves en inglés.",
-  },
+  es: { source: "Ver el código fuente", feed: "Feed" },
+};
+
+const FALLBACK: Record<string, string> = {
+  es: "Esta página todavía no está traducida, así que la ves en inglés.",
 };
 
 /**
- * Whether a page of another language is the English page standing in for a missing translation:
- * the loader gives every language the English files it does not have, as the same objects.
+ * The note over a page of another language that is the English page standing in for a missing
+ * translation: the loader gives every language the English files it does not have, as the same
+ * objects. None on a translated page. The blog's views say it too (components/routes/blog.tsx).
  */
-function isFallback(page: SourcePage, lang: string, slugs: string[]): boolean {
-  if (lang === i18n.defaultLanguage) return false;
-  return source.getPage(slugs, i18n.defaultLanguage)?.data === page.data;
+export function fallbackNote(page: SourcePage, lang: string, slugs: string[]): string | undefined {
+  if (lang === i18n.defaultLanguage) return undefined;
+  if (source.getPage(slugs, i18n.defaultLanguage)?.data !== page.data) return undefined;
+  return FALLBACK[lang];
 }
 
-/** The file of a page in the repository: `page.path` names the English file even for a translation. */
+/** The page's file on GitHub: `page.path` names the English file even for a translation. */
+export function sourceUrl(page: SourcePage): string {
+  return `${REPO}/blob/main/apps/docs/content/${encodeURI(sourceFile(page))}`;
+}
+
 function sourceFile(page: SourcePage): string {
   const marker = "/content/";
   const at = page.absolutePath?.lastIndexOf(marker) ?? -1;
@@ -42,14 +49,14 @@ function sourceFile(page: SourcePage): string {
 /**
  * A page of the content folder, by its full slugs: the docs route passes ["docs", ...] and the
  * releases route ["releases", ...]. A release page gets its facts (date, packages, older and
- * newer) from its frontmatter, under the title.
+ * newer) from its frontmatter, under the title. The blog has views of its own (components/routes/blog.tsx).
  */
 export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
   const page = source.getPage(slugs, lang);
   if (!page) notFound();
 
   const t = TEXT[lang] ?? TEXT.en!;
-  const fallback = isFallback(page, lang, slugs) && t.fallback;
+  const fallback = fallbackNote(page, lang, slugs);
   // The English text of a fallback page says so to screen readers and translators.
   const contentLang = fallback ? i18n.defaultLanguage : undefined;
   const place = placeOf(source.getPageTree(lang), lang, page.url);
@@ -82,7 +89,7 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
         </DocsDescription>
         <div className="d-actions">
           <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="d-action" />
-          <a href={`${REPO}/blob/main/apps/docs/content/${encodeURI(sourceFile(page))}`} rel="noreferrer noopener" target="_blank" className="d-action">
+          <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="d-action">
             {t.source}
           </a>
           {feed ? (
@@ -106,7 +113,7 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   );
 }
 
-/** The slugs of one language under one section ("docs" or "releases"), for generateStaticParams. */
+/** The slugs of one language under one section ("docs", "releases" or "blog"), for generateStaticParams. */
 export function pageParams(lang: string, section: string) {
   return source
     .generateParams()
