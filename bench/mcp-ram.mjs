@@ -63,6 +63,8 @@ const { values } = parseArgs({
 });
 const SESSIONS = Number(values.sessions);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** What a signal handler must clean up: the running mcpd and the temp folder (it holds the master token). */
+const live = { daemon: undefined, work: undefined, signal: undefined };
 const mib = (kib) => Math.round(kib / 1024);
 
 /** Every process: pid, parent, RSS in KiB and command line. */
@@ -198,6 +200,7 @@ function freePort() {
 /** Starts mcpd and resolves once it listens; rejects if it exits first. */
 function startDaemon(env) {
   const child = spawn(process.execPath, [CLI, "mcp", "daemon", "run"], { env, stdio: ["ignore", "ignore", "pipe"] });
+  live.daemon = child;
   let err = "";
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -236,14 +239,17 @@ async function gateway(dir, home) {
   mkdirSync(config, { recursive: true });
   writeFileSync(join(config, "mcp.toml"), toml);
   writeFileSync(join(config, "config.toml"), `[mcpd]\nport = ${port}\n`);
-  // Every turno root points into the throwaway HOME, whatever the caller's environment says.
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("TURNO_")));
+  // Every turno and XDG root points into the throwaway HOME, whatever the caller's environment says.
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => !k.startsWith("TURNO_") && !k.startsWith("XDG_")),
+  );
   const env = {
     ...inherited,
     HOME: home,
     XDG_CONFIG_HOME: join(home, ".config"),
     XDG_STATE_HOME: join(home, ".local/state"),
     XDG_DATA_HOME: join(home, ".local/share"),
+    XDG_CACHE_HOME: join(home, ".cache"),
     TURNO_CONFIG_DIR: config,
     TURNO_STATE_DIR: state,
     TURNO_DATA_DIR: join(home, ".local/share/turno"),
@@ -290,6 +296,7 @@ async function gateway(dir, home) {
     return { cold, warm };
   } finally {
     await stopDaemon(daemon);
+    live.daemon = undefined;
   }
 }
 
@@ -329,6 +336,7 @@ async function main() {
   if (!existsSync(CLI) || !existsSync(TOKENS)) throw new Error("build first: pnpm build");
   const info = runInfo();
   const work = mkdtempSync(join(tmpdir(), "turno-bench-"));
+  live.work = work;
   try {
     install(work);
     const d = await direct(work);
@@ -345,13 +353,41 @@ async function main() {
     console.log(text);
     if (values.out) writeFileSync(values.out, `${text}\n`);
   } finally {
-    if (!values.keep) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    removeWork();
   }
+}
+
+/** Removes the temp folder unless --keep; a failure is reported on its own and never replaces the run's error. */
+function removeWork() {
+  const work = live.work;
+  live.work = undefined;
+  if (!work || values.keep) return;
+  try {
+    rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (err) {
+    console.error(`cleanup failed, remove ${work} by hand (it holds the bench's mcpd token): ${err.message}`);
+  }
+}
+
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+]) {
+  process.once(signal, async () => {
+    live.signal = signal;
+    console.error(`bench interrupted (${signal}): stopping mcpd and removing the temp folder`);
+    if (live.daemon) await stopDaemon(live.daemon).catch(() => {});
+    removeWork();
+    process.exit(code);
+  });
 }
 
 try {
   await main();
 } catch (err) {
-  console.error(`bench failed: ${err.message}`);
-  process.exit(1);
+  // Stopping mcpd on a signal makes the run fail too; the signal handler sets the exit code then.
+  if (!live.signal) {
+    console.error(`bench failed: ${err.message}`);
+    process.exit(1);
+  }
 }

@@ -54,11 +54,12 @@ Apple M3, 16 GB, macOS, Node 26.13, 2026-11-16 (raw output in [bench/results](be
 With 8 sessions the gateway uses 73% less memory while every server runs and 97% less while they
 are idle. Direct memory grows with every session. The gateway's total is noisy: in this table it
 rose from 692 to 847 MiB, and two four-session runs of the same setup differed by 52 MiB. A
-rerun on 2026-11-30 that splits memory by process put `mcpd` itself at 59 to 96 MiB and the six
-servers at 346 to 594 MiB. Its four gateway runs fell into two groups, 405 and 409 MiB (one with
-four sessions, one with eight) and 659 and 665 MiB (likewise), with every server process larger
-in the second group. Most of the spread between runs comes from the servers, not from `mcpd`,
-and these runs show no growth from four to eight sessions.
+rerun on 2026-11-30, on a machine shared with other sessions (1-minute load average 51 to 91),
+split memory by process: `mcpd` itself took 59 to 96 MiB and the six servers 346 to 594 MiB. Its
+four gateway runs, two with four sessions and two with eight, came out at 405 and 409 MiB (one
+with four sessions, one with eight) and 659 and 665 MiB (likewise), with every server process
+larger in the last two. At this noise level these runs do not show growth from four to eight
+sessions; `mcpd` stayed between 59 and 96 MiB and most of the spread was in the servers.
 
 ### Caveats
 
