@@ -22,7 +22,7 @@ function school(): void {
   api.addIdentity("school", sb.env);
   api.writeIdentitySettings(
     "school",
-    { timezone: "America/Monterrey", languages: ["es-MX", "en"], humanize: { level: "light" }, resources: "low" },
+    { timezone: "Europe/Madrid", languages: ["es-ES", "en"], humanize: { level: "light" }, resources: "low" },
     sb.env,
   );
   mkdirSync(identityStateDir("school", sb.env), { recursive: true });
@@ -63,8 +63,8 @@ describe("turno-browser status", () => {
       id: "school",
       profile: join("~", identityDir("school", sb.env).slice(sb.home.length + 1)),
       settings: {
-        timezone: "America/Monterrey",
-        languages: ["es-MX", "en"],
+        timezone: "Europe/Madrid",
+        languages: ["es-ES", "en"],
         humanize: "light",
         sharing: "tabs",
         resources: "low",

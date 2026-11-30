@@ -5,8 +5,6 @@
   "run": {
     "command": "node bench/browser/eval.mjs --config-file bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.configs.json --a fixed-wait --b adaptive-wait --rounds 5 --tasks form,popup,overlay,slow,tabs,shadow,frames,find,clicks --out bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json",
     "startedAt": "2026-11-29T23:21:55.098Z",
-    "startedAtLocal": "2026-11-29T17:21:55-06:00",
-    "timeZone": "America/Monterrey",
     "machine": {
       "platform": "darwin",
       "arch": "arm64",

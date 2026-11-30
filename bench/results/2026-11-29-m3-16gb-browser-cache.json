@@ -4,8 +4,6 @@
   "note": "Ran on 88e8b51 with this branch's bench changes not yet committed; they were committed as a8a27c5, rebased to fab5554. \"dirty\": true means uncommitted files anywhere in the repository (here bench/browser/cache.mjs and bench/browser/lib/run-info.mjs), not in the package measured; at the time it was checked repository-wide. Package code (packages/) at 88e8b51 is main when the branch started (turno-browser 0.13.0); the branch was later rebased onto a newer main, and the measured build does not include the package changes main gained after 88e8b51.",
   "command": "node bench/browser/cache.mjs --json --out bench/results/2026-11-29-m3-16gb-browser-cache.json",
   "startedAt": "2026-11-29T23:08:22.705Z",
-  "startedAtLocal": "2026-11-29T17:08:22-06:00",
-  "timeZone": "America/Monterrey",
   "machine": {
     "platform": "darwin",
     "arch": "arm64",

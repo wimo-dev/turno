@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mdxText, parseSection, plainSentence, renderPage } from "./release-pages.mjs";
+import { mdxText, parseSection, plainSentence, releaseDay, renderPage } from "./release-pages.mjs";
 
 const BROWSER = `### Minor Changes
 
@@ -91,4 +91,11 @@ test("a turno-browser version with only patch entries lists them as fixes", () =
   });
   assert.match(page, /## Fixes\n\n- A fix\.\n/);
   assert.doesNotMatch(page, /## Changes/);
+});
+
+test("dates the release in UTC by default, and never after the UTC day", () => {
+  const lateUtc = new Date("2026-12-01T23:30:00Z");
+  assert.equal(releaseDay(lateUtc, "UTC"), "2026-12-01");
+  assert.equal(releaseDay(lateUtc, "Pacific/Auckland"), "2026-12-01");
+  assert.equal(releaseDay(new Date("2026-12-02T01:00:00Z"), "America/Los_Angeles"), "2026-12-01");
 });

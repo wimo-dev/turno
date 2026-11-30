@@ -4,8 +4,6 @@
   "note": "Ran at 1ac8771 (pre-rebase; rebased to 7d84dae) with bench/browser/memory.mjs and the run header changes not yet committed (committed with this file as 035a903, rebased to 7d35290). \"dirty\": true for the repository means those uncommitted bench files; the build's own package was clean (builds.this build.commit.dirty is false). Package code (packages/) at that commit is identical to 88e8b51, main when the branch started (turno-browser 0.13.0); the branch was later rebased onto a newer main, and the measured build does not include the package changes main gained after 88e8b51.",
   "command": "node bench/browser/memory.mjs --runs 5 --out bench/results/2026-11-29-m3-16gb-browser-memory.json",
   "startedAt": "2026-11-30T04:21:45.129Z",
-  "startedAtLocal": "2026-11-29T22:21:45-06:00",
-  "timeZone": "America/Monterrey",
   "machine": {
     "platform": "darwin",
     "arch": "arm64",

@@ -107,9 +107,14 @@ export function plainSentence(text) {
   return `${sentence.replace(/[,\s]+$/, "")}.`;
 }
 
-/** Today's date in Monterrey, the day the release pages use. */
-export function releaseDay(now = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Monterrey" }).format(now);
+/**
+ * The day the release pages use: today in UTC, or in the time zone `TURNO_RELEASE_TZ` names.
+ * Never later than the UTC day, since the site build rejects a date after the day it builds.
+ */
+export function releaseDay(now = new Date(), timeZone = process.env.TURNO_RELEASE_TZ || "UTC") {
+  const utc = now.toISOString().slice(0, 10);
+  const local = new Intl.DateTimeFormat("en-CA", { timeZone }).format(now);
+  return [local, utc].sort()[0];
 }
 
 /**
