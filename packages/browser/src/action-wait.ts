@@ -41,6 +41,8 @@ const POLL_MS = 50;
  * timer, which does not run while the page runs no script (a dialog, a frozen document).
  */
 const BACKSTOP_MS = 250;
+/** The line a navigation's result gets when its wait ran to the deadline. */
+const STILL_LOADING = "The page was still loading when the wait for it ended: its snapshot may be partial.";
 /** The resource types upstream waits to finish (body read), not only to answer. */
 const FINISHED_TYPES = new Set(["document", "stylesheet", "script", "xhr", "fetch"]);
 
@@ -92,7 +94,15 @@ export function settleNavigations<T extends UpstreamTool>(tools: readonly T[], a
       const run = () => handled.handle(context, params, response, signal);
       const p = params as { action?: string; url?: string } | undefined;
       if (tool.schema.name === "browser_tabs" && !(p?.action === "new" && p.url)) return run();
-      return settleNavigation(context as NavigationContext, run, adaptive, signal, IN_PLACE.has(tool.schema.name));
+      const noted = response as { addTextResult?: (text: string) => void };
+      return settleNavigation(
+        context as NavigationContext,
+        run,
+        adaptive,
+        signal,
+        IN_PLACE.has(tool.schema.name),
+        (text) => noted.addTextResult?.(text),
+      );
     };
     return { ...tool, handle };
   });
@@ -107,6 +117,7 @@ async function settleNavigation<T>(
   adaptive: boolean,
   signal: AbortSignal | undefined,
   raceDialogs: boolean,
+  note: (text: string) => void,
 ): Promise<T> {
   const settleOf = (tab: UpstreamTab) => Math.max(0, tab.context.config.timeouts?.settle ?? 500);
   const before = context.currentTab();
@@ -142,8 +153,12 @@ async function settleNavigation<T>(
     // Each wait ends when a dialog opens or the call is aborted, as upstream's own waits do, and
     // all of them by the longest the document and the settle can take.
     deadline = later(NAVIGATION_CAP_MS + settleOf(tab) + BACKSTOP_MS);
-    const ends = [aborted.promise, deadline.promise];
-    const bounded = (wait: () => Promise<unknown>) => Promise.race([tab._raceAgainstModalStates(wait), ...ends]);
+    let cut = false;
+    const due = deadline.promise.then(() => {
+      cut = true;
+    });
+    const bounded = (wait: () => Promise<unknown>) =>
+      Promise.race([tab._raceAgainstModalStates(wait), aborted.promise, due]);
     // `browser_navigate` and a new tab's URL already waited for DOMContentLoaded (upstream's
     // goto); going back or forward waits here, unless no document was fetched or it is parsed
     // already: a page restored from Chrome's back/forward cache fires no DOMContentLoaded.
@@ -160,6 +175,7 @@ async function settleNavigation<T>(
         tab.page.waitForLoadState("domcontentloaded", { timeout: NAVIGATION_CAP_MS }).catch(() => {}),
       );
     if (adaptive && !stopped()) await bounded(() => watched.done(stopped));
+    if (cut && !stopped()) note(STILL_LOADING);
     return result as T;
   } finally {
     aborted.dispose();

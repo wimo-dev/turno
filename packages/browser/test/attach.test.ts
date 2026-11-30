@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { Browser } from "patchright-core";
+import type { Browser, Dialog } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { playwright } from "../src/upstream.js";
@@ -155,6 +155,33 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(text).toMatch(/### Modal state\n[^\n]*alert/);
     await call(client, "browser_handle_dialog", { accept: true });
     expect(await call(client, "browser_navigate", { url: "data:text/html,<title>After</title>b" })).toContain("After");
+  }, 90_000);
+
+  it("leaves a dialog the person opened between calls to them, and waits while it is open", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_navigate", {
+      url: "data:text/html,<title>Agent</title><button id=del onclick=\"confirm('Delete this?')\">Delete</button>",
+    });
+    await new Promise((r) => setTimeout(r, 1_000));
+    // The person clicks in the agent's tab, from their own connection to the browser.
+    const page = user
+      .contexts()[0]!
+      .pages()
+      .find((p) => p.url().includes("Agent"))!;
+    const opened = new Promise<Dialog>((resolve) => page.on("dialog", resolve));
+    void page.click("#del").catch(() => {});
+    const dialog = await opened;
+    const refused = await client.callTool({ name: "browser_handle_dialog", arguments: { accept: true } });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain("leaves it to them");
+    // Every other call waits while their dialog is open.
+    await expect(
+      client.callTool({ name: "browser_snapshot", arguments: {} }, undefined, { timeout: 3_000 }),
+    ).rejects.toThrow(/timed out/i);
+    await dialog.dismiss();
+    expect(await call(client, "browser_snapshot")).toContain("Delete");
   }, 90_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {

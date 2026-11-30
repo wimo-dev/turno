@@ -489,6 +489,9 @@ interface Running {
 
 /** Input the agent's own action can still cause after its call ends (a focus moving, a scroll easing out). */
 const ACTIVITY_GRACE_MS = 400;
+/** The error of `browser_handle_dialog` on a dialog the person opened. */
+const PERSON_DIALOG =
+  "The open dialog appeared while no call of yours ran, from the person's own use of the window, so browser_handle_dialog leaves it to them. Wait, then call again: the browser goes back to you once they answer it and stop.";
 
 /** How a call went through the pause gate, for the live view's timeline. */
 interface GateTrace {
@@ -538,6 +541,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly fieldsRead = new WeakMap<Page, number>();
   /** Open dialogs (alert, confirm, prompt) per page: a page runs no script while one is open. */
   private readonly dialogs = new WeakMap<Page, number>();
+  /**
+   * The open dialog of a page that opened while no call of the agent ran (after the grace that
+   * follows a call): the person's, from their own click in the window, and when it opened.
+   */
+  private readonly personDialogs = new WeakMap<Page, number>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -793,8 +801,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         masked.add(page);
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
-        page.on("dialog", () => this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1));
-        page.on("dialogclosed", () => this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1)));
+        page.on("dialog", () => {
+          this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1);
+          const now = Date.now();
+          if (this.watch.inFlight === 0 && now > this.agentDoneAt + ACTIVITY_GRACE_MS)
+            this.personDialogs.set(page, now);
+        });
+        page.on("dialogclosed", () => {
+          const open = Math.max(0, (this.dialogs.get(page) ?? 1) - 1);
+          this.dialogs.set(page, open);
+          if (!open) this.personDialogs.delete(page);
+        });
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
@@ -1361,6 +1378,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
     if (!step) await this.collision(key);
+    if (name === "browser_handle_dialog" && (await this.personDialogOpen(key))) return errorResult(PERSON_DIALOG, json);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
     if (outcome.kind === "timeout")
       return errorResult(
@@ -1450,6 +1468,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** When the agent last had the browser: the end of its latest call (epoch ms). */
   private agentDoneAt = 0;
 
+  /** Whether the session's tab shows a dialog the person opened, in a window they use (`personDialogs`). */
+  private async personDialogOpen(key: string): Promise<boolean> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running?.activity) return false;
+    const page = await this.currentPageOf(key);
+    return !!page && this.personDialogs.has(page);
+  }
+
   /** Counts the person's input on the session's tab from now (`page-activity.ts`). */
   private async armActivity(key: string): Promise<void> {
     const running = await this.current?.catch(() => undefined);
@@ -1471,14 +1497,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const activity = running?.activity;
     if (!activity || !running.launched.isOpen()) return;
     const page = await this.currentPageOf(key);
+    if (!page) return;
     const after = Math.max(this.agentDoneAt, watch.gate.endedAt ?? 0) + ACTIVITY_GRACE_MS;
-    const seen = page && (await this.unlessDialog(page, () => activity.since(page, after).catch(() => undefined)));
+    // A dialog the person opened is their input too (the page cannot be read behind it).
+    const opened = this.personDialogs.get(page);
+    const seen =
+      opened !== undefined && opened > after
+        ? { at: opened, count: 1 }
+        : await this.unlessDialog(page, () => activity.since(page, after).catch(() => undefined));
     if (!seen || watch.paused || watch.inFlight > 0) return;
     if (!(await watch.pause(PAGE_INPUT_BY, false, { idleMs: this.host.idleMs ?? DEFAULT_IDLE_MS }))) return;
     const since = watch.gate.paused?.since;
     if (since === undefined) return;
     watch.gate.notePageInput(seen.count, seen.at);
-    void handBackWhenIdle(watch, since, () => activity.since(page, 0));
+    // While their dialog is open the person is still at it: the browser goes back to the agent
+    // once they answer it and then stop.
+    void handBackWhenIdle(watch, since, async () =>
+      this.personDialogs.has(page)
+        ? void watch.gate.touch()
+        : await this.unlessDialog(page, () => activity.since(page, 0)),
+    );
   }
 
   /**
