@@ -15,12 +15,18 @@ import type { UpstreamTab } from "./upstream.js";
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames.
  *
- * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
- * this page: `settle`, the request cap and `settle` again whenever the action started requests.
- * After a navigation that is one `settle` longer than upstream, which returns at `load`. A page
- * whose DOM changes on every frame never looks still, so its wait runs to the ceiling.
- * A request counts as the action's when it starts within `settle` of it, as upstream counts
- * them, so a page that polls in the background does not hold the wait open.
+ * A page that keeps changing (a ticker, a clock, a spinner, a carousel moved by a script) is
+ * waited for as long as upstream's last step would wait: once the requests are done, until
+ * `settle` after the last one (upstream sleeps `settle` again), or after a navigation until `load`
+ * or `settle` after the action, whichever is later (upstream sleeps `settle`, then waits for
+ * `load`). So such a page is never slower than upstream, and a result it renders in that time
+ * (a spinner replaced by the answer) is in the snapshot.
+ *
+ * While requests are pending, the ceiling is the longest `waitForCompletion` can ever wait, not
+ * what it would have waited on this page: `settle`, the request cap and `settle` again whenever
+ * the action started requests; after a navigation that is one `settle` longer than upstream,
+ * which returns at `load`. A request counts as the action's when it starts within `settle` of it,
+ * as upstream counts them, so a page that polls in the background does not hold the wait open.
  *
  * The DOM check runs in Playwright's utility world (an isolated world), never in the page's own:
  * the page sees no global, no element and no wrapped function, and the observer is gone when the
@@ -85,13 +91,26 @@ class ActionWatch {
   private tracked = 0;
   /** Bumped on every request that starts or ends and every commit: a DOM check older than it is stale. */
   private activity = 0;
+  /** When `activity` was last bumped. */
+  private lastActivity = 0;
   private navigated = false;
   private committed = false;
+  /** Resolves when the document the last commit brought reaches `load` (or the wait gives up). */
+  private loaded: Promise<void> | undefined;
+  private loadedAt: number | undefined;
   private wake: (() => void) | undefined;
   private readonly onRequest = (request: Request) => this.request(request);
   private readonly onNavigated = (frame: Frame) => {
     if (frame !== this.page.mainFrame()) return;
     this.committed = true;
+    this.loadedAt = undefined;
+    const loaded: Promise<void> = this.page
+      .waitForLoadState("load", { timeout: NAVIGATION_CAP_MS + 2 * this.settle })
+      .catch(() => {})
+      .then(() => {
+        if (this.loaded === loaded) this.loadedAt = performance.now();
+      });
+    this.loaded = loaded;
     this.bump();
   };
   private readonly onClose = () => this.bump();
@@ -114,6 +133,7 @@ class ActionWatch {
 
   private bump(): void {
     this.activity++;
+    this.lastActivity = performance.now();
     const wake = this.wake;
     this.wake = undefined;
     wake?.();
@@ -146,6 +166,23 @@ class ActionWatch {
   private ceiling(): number {
     if (!this.tracked) return this.actionEnd + this.settle;
     return this.actionEnd + this.settle + (this.navigated ? NAVIGATION_CAP_MS : REQUEST_CAP_MS) + this.settle;
+  }
+
+  /** Whether the DOM check waits for the committed document's `load` before its cap counts. */
+  private loading(): boolean {
+    return this.navigated && this.loaded !== undefined && this.loadedAt === undefined;
+  }
+
+  /**
+   * When the DOM check gives up once the requests are done, where upstream's last step ends:
+   * `settle` after the last request, or after a navigation at `load` (the last request when the
+   * navigation committed no document) but not before `settle` after the action.
+   */
+  private domCap(): number {
+    const idle = Math.max(this.actionEnd, this.lastActivity);
+    if (!this.navigated) return Math.min(this.ceiling(), idle + this.settle);
+    if (this.loading()) return this.ceiling();
+    return Math.min(this.ceiling(), Math.max(this.actionEnd + this.settle, this.loadedAt ?? idle));
   }
 
   /** The requests are done: none pending and none started in the last `GRACE_MS` (capped by `settle`). */
@@ -181,7 +218,8 @@ class ActionWatch {
       // The DOM check runs while the network settles: on a page that reacts at once both end
       // within a few frames.
       const before = this.activity;
-      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()));
+      // One check lasts `settle` at most; a page still changing then is looked at again until the cap.
+      const dom = domQuiet(this.page, Math.min(this.settle, Math.max(0, this.ceiling() - performance.now())));
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
         const grace = Math.min(GRACE_MS, this.settle);
@@ -197,13 +235,27 @@ class ActionWatch {
         this.committed = false;
         this.bump();
       }
-      const quiet = await dom;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let over = false;
+      const capped = new Promise<"capped">((resolve) => {
+        const arm = () => {
+          if (!over) timer = setTimeout(() => resolve("capped"), Math.max(0, this.domCap() - performance.now()));
+        };
+        if (this.loading()) void this.loaded?.then(arm);
+        else arm();
+      });
+      const quiet = await Promise.race([dom, capped]);
+      over = true;
+      clearTimeout(timer);
       if (stop()) return;
-      // Still for two frames, with nothing started or finished since the check began.
-      if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) return;
-      // The page was busy until the ceiling (an endless animation).
+      // A request started or ended, or the document changed, since the check began: look again.
+      if (this.activity !== before || !this.networkDone(performance.now())) continue;
+      // Still for two frames, or still changing where upstream's wait would have ended.
+      if (quiet === "quiet" || quiet === "capped") return;
+      // Still changing, and upstream would still wait (for `load` after a navigation): look again.
+      if (quiet === "busy" && performance.now() < this.domCap()) continue;
       if (quiet === "busy") return;
-      if (quiet === "gone") await this.next(16);
+      await this.next(16);
     }
   }
 }
