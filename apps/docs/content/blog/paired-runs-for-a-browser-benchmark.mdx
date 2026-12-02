@@ -148,6 +148,8 @@ In `overlay`, the first click hits a button a cookie banner covers. In all ten r
 
 The tasks are scripted, so the suite measures the server's part of a task, not how a model decides. It ran once, on one machine. The tokens matched in every run but one: a `tabs` run of `settle-100` returned 6,820 tokens against 6,727 in the other nine, and the report does not say why.
 
-Since [0.11.0](/releases/browser/0-11-0) the wait after a click, key press or typed text ends as soon as the page is done with it. Its limit is [the longest Playwright's wait can be](/docs/browser/actions#actions): `settle` without requests, `settle`, up to 5 s and `settle` with them, and after a navigation up to 10 s between two `settle` waits, one `settle` longer than Playwright. Camoufox and read mode keep the fixed wait. The numbers above describe 0.3.0, where the wait was fixed.
+Since [0.11.0](/releases/browser/0-11-0) the wait after a click, key press or typed text ends as soon as the page is done with it. Its limit is [the longest Playwright's wait can be](/docs/browser/actions#actions): `settle` without requests, `settle`, up to 5 s and `settle` with them, and after a navigation up to 10 s between two `settle` waits, one `settle` longer than Playwright. Read mode and one other [engine](/docs/browser/engines) keep the fixed wait. The numbers above describe 0.3.0, where the wait was fixed.
+
+## Sources
 
 Measured on an Apple M3 with 16 GB, macOS, Node 26.13 and headless Chrome 157, with turno-browser 0.3.0, from 04:25 to 04:34 UTC on 2026-11-19. The [raw runs](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-18-m3-16gb-browser-eval-settle.json), in a file named 2026-11-18, keep every call of every run and the paired summary, and the suite came with [pull request 93](https://github.com/wimo-dev/turno/pull/93).

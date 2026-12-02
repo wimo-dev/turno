@@ -47,7 +47,7 @@ That kept the cursor away from the model. It did not keep it out of the page. Th
           // Chrome 158's experimental ripple; an older Chrome still gets the highlight.
           const send = cdp.send.bind(cdp) as (method: string, params?: object) => Promise<unknown>;
           await send("Page.setInputVisualization", { clicks: true }).catch(() => {});
-          return { cdp, box: null };
+          return { cdp, box: null, tone: "agent" as Tone, outline: false };
         } catch {
           return false;
         }
@@ -65,7 +65,7 @@ In 0.11.0 the box was always turno's blue. [turno-browser 0.12.0](/releases/brow
 
 ## A rectangle, not a node
 
-Chrome's overlay can highlight a DOM node (`Overlay.highlightNode`) or a rectangle given by its coordinates (`Overlay.highlightRect`). turno-browser draws a rectangle. The comment at the top of the file, from commit c2a8cbc (2026-11-25), records why; it does not say how this was measured:
+Chrome's overlay can highlight a DOM node (`Overlay.highlightNode`) or a rectangle given by its coordinates (`Overlay.highlightRect`). turno-browser draws a rectangle. The comment at the top of the file, from commit c2a8cbc (2026-11-26 UTC), records why; it does not say how this was measured:
 
 ```ts title="packages/browser/src/agent-cursor-cdp.ts"
  * Measured on Chrome 158: `Overlay.highlightNode` is not painted into screencast frames, so the
@@ -82,6 +82,8 @@ The default draws less than the cursor in the page. There is no arrow with the a
 
 The comment from c2a8cbc records, for Chrome 158, that the ripple is painted into screencast frames and screenshots alike; turno-browser does not hide it.
 
-The ripple needs Chrome 158 or later; an older Chrome gets the highlight without it. Nothing is drawn in [read mode](/docs/browser/engines#read-mode-lightpanda), where Lightpanda lays out no page.
+The ripple needs Chrome 158 or later; an older Chrome gets the highlight without it. Nothing is drawn in [read mode](/docs/browser/engines#read-mode-lightpanda), which lays out no page.
+
+## Sources
 
 The change to Chrome's highlight is [commit c2a8cbc](https://github.com/wimo-dev/turno/commit/c2a8cbc).
