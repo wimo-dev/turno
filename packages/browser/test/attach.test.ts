@@ -259,6 +259,8 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     );
     expect(toPerson).not.toMatch(/### (Page|Snapshot)\n/);
     expect(toPerson).not.toContain("User tab");
+    // Said once: the tab list after it shows the tabs without the note again.
+    expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
     // The snapshot upstream wrote of the person's tab is removed too.
     const snapshots = join(sb.home, ".playwright-mcp");
     for (const f of readdirSync(snapshots))

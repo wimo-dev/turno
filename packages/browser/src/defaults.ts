@@ -240,6 +240,23 @@ function record(s: IdentitySettings | undefined, ctx: DefaultsContext): Effectiv
   return { flows, screenshots, traces };
 }
 
+/** The capabilities whose tools act on the whole browser: not in attach mode, even when named. */
+const WHOLE_BROWSER_CAPS = ["devtools", "network"] as const;
+
+/**
+ * Why the server's capabilities do not go with an engine: in attach mode, `devtools` and `network`
+ * act on every tab of the person's own Chrome (as `record.traces` would, `recordEngineClash`).
+ * Checked when the server starts and again at each launch, since attach can be set in
+ * identity.json after an MCP config was written with `--caps`.
+ */
+export function capsEngineClash(engine: string, caps: readonly string[] | undefined): string | undefined {
+  if (engine !== "attach") return undefined;
+  const named = WHOLE_BROWSER_CAPS.filter((cap) => caps?.includes(cap));
+  if (!named.length) return undefined;
+  const what = `The ${named.join(" and ")} tools`;
+  return `${what} do not go with attach mode: they act on every tab of your own Chrome. Start the server without ${named.join(" or ")} in --caps (a server started before attach was set lists them by default: start it again)`;
+}
+
 /** The tools a policy turns off: the `network` capability with allowedDomains, or a feature in its disabled list. */
 function policyOff(policy: IdentityPolicy | undefined, feature: string): boolean {
   if (!policy) return false;

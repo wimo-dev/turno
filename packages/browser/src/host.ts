@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readFileSync, rmSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -116,6 +117,7 @@ import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./s
 import {
   DEFAULT_CAPS,
   type DefaultsContext,
+  capsEngineClash,
   type EffectiveSettings,
   resolveDefaults,
   systemLocale,
@@ -525,6 +527,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly clients = new Map<string, string>();
   /** Attach mode: the user's tabs the agent chose with `browser_tabs` select, the only ones it may work in. */
   private readonly chosenUserTabs = new WeakSet<Page>();
+  /** Attach mode: the person's tabs a result already said the agent has not selected. */
+  private readonly notedUserTabs = new WeakSet<Page>();
   /** The last whole snapshot each client session was given, for the deltas after its actions. */
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
@@ -1486,7 +1490,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async currentPageOf(key: string): Promise<Page | undefined> {
     const running = await this.current?.catch(() => undefined);
     if (!running || !running.launched.isOpen()) return undefined;
-    if (!running.sharing) return backendContext(running.backend)?.currentTab()?.page;
+    if (!running.sharing) {
+      // Attach mode: a tab of the person's that the agent has not selected is no tab of its own.
+      if (running.launched.userBrowser && unchosenUserTab(running.backend, running.governor, this.chosenUserTabs))
+        return undefined;
+      return backendContext(running.backend)?.currentTab()?.page;
+    }
     const view = await running.sharing.view(key).catch(() => undefined);
     return view ? running.sharing.tabView(view).current() : undefined;
   }
@@ -1693,29 +1702,28 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
           (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json)) ??
           (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
-        // Attach mode: once the popups the call opened are told apart, is the tab now current one of
-        // the person's that the agent has not selected? Then nothing of it goes into the result.
-        if (launched.userBrowser) await governor.settled();
-        const hidden = () =>
-          launched.userBrowser === true && unchosenUserTab(backend, governor, this.chosenUserTabs) !== undefined;
-        result = await afterOwnClose(backend, page, name, args, result, hidden);
-        void running.cursor?.end(backendContext(backend)?.currentTab()?.page, key, result.isError === true);
-        this.watch.follow(key, backendContext(backend)?.currentTab()?.page);
-        if (result.isError && !hidden())
-          result = await explainFailure(backendContext(backend)?.currentTab()?.page, name, args, result, json);
-        await this.afterStock(
-          running,
-          session,
-          name,
-          args,
-          pending,
-          result,
-          backendContext(backend)?.currentTab()?.page,
-        );
-        await governor.afterCall();
         if (launched.userBrowser) {
+          // A select of one of the person's tabs makes it one the agent works in, before the check below.
           result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
-          result = withoutUnchosenUserTab(result, backend, governor, this.chosenUserTabs, json, this.info().cwd);
+          // The popups the call opened are told apart first: those are the agent's.
+          await governor.settled();
+        }
+        const closed = await closedOwnTab(page, name, result);
+        // Attach mode, decided once: is the tab now current one of the person's that the agent has
+        // not selected? Then nothing reads it for the result, the cursor, the live view or a flow.
+        const unchosen = launched.userBrowser ? unchosenUserTab(backend, governor, this.chosenUserTabs) : undefined;
+        if (closed) result = await afterOwnClose(backend, args, unchosen !== undefined);
+        const shown = unchosen ? undefined : backendContext(backend)?.currentTab()?.page;
+        void running.cursor?.end(shown, key, result.isError === true);
+        this.watch.follow(key, shown);
+        if (result.isError) result = await explainFailure(shown, name, args, result, json);
+        await this.afterStock(running, session, name, args, pending, result, shown);
+        await governor.afterCall();
+        if (unchosen) {
+          // The note once per tab: a browser_tabs list after it does not repeat it.
+          const first = !this.notedUserTabs.has(unchosen.page);
+          this.notedUserTabs.add(unchosen.page);
+          result = withoutUnchosenUserTab(result, first ? unchosen.index : undefined, json, this.writtenFiles(args));
         }
       }
     } finally {
@@ -1787,7 +1795,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ? undefined
                 : await coveredBeforeCall(acted, name, args, json)) ??
               (await this.withCursor(running, name, acted, () => backend.callTool(name, args, signal)));
-            result = await afterOwnClose(backend, acted, name, args, result);
+            if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());
             if (result.isError) result = await explainFailure(tabs.current(), name, args, result, json);
@@ -2067,6 +2075,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return undefined;
   }
 
+  /** The files a stock call may have written (`withoutUnchosenUserTab`). */
+  private writtenFiles(args: Record<string, unknown>): WrittenFiles {
+    const cwd = this.info().cwd;
+    const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
+    const relativeTo = typeof metaCwd === "string" ? metaCwd : cwd;
+    return {
+      relativeTo,
+      roots: outputRoots(this.host.config, cwd),
+      ...(typeof args.filename === "string" ? { own: resolve(relativeTo, args.filename) } : {}),
+    };
+  }
+
   /**
    * The stock tools of this session, for a turno tool that runs them (`browser_batch`). In attach
    * mode `hidden` is true while the current tab is one of the person's that the agent has not
@@ -2221,60 +2241,101 @@ function agentTabClosedNote(index: number): string {
   return `The agent's tab closed, and the tab now current${index >= 0 ? ` (tab ${index})` : ""} is one of the person's own tabs, which the agent has not selected: this result shows nothing of it. Open a tab of your own with browser_tabs new, or, if the person wants you to work in that tab, select it with browser_tabs select.`;
 }
 
+/** Where a call's files come from and may go: what `withoutUnchosenUserTab` may remove. */
+interface WrittenFiles {
+  /** The folder upstream's links are relative to: the call's `_meta.cwd`, else the client's. */
+  relativeTo: string;
+  /** Upstream's output folders for this call (`outputDir` in upstream's context). */
+  roots: readonly string[];
+  /** The file the agent named with `filename`, resolved, when it did. */
+  own?: string;
+}
+
+/** Upstream's output folder for a client folder: the config's, else `.playwright-mcp` there or in the temp folder. */
+function outputRoots(config: McpConfig, cwd: string): string[] {
+  if (config.outputDir) return [resolve(config.outputDir)];
+  const base = config.skillMode ? ".playwright-cli" : ".playwright-mcp";
+  return [join(cwd, base), join(tmpdir(), base)];
+}
+
+/** The real path of a file, or undefined when it does not exist. */
+function realPath(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * Attach mode: when the agent's tab closed during a call and upstream moved to one of the
- * person's tabs the agent never selected, the result leaves out what upstream read of that tab
- * (its page line, snapshot, dialog and events) and says why. A snapshot upstream wrote to a file
- * is removed. The tab list stays, as `browser_tabs` list shows it.
+ * Removes a file upstream wrote of the person's tab, from a link in the result. Only a file inside
+ * upstream's output folder, or the one the agent named itself: page text in a result can look like
+ * a link, and must never remove anything else.
  */
-function withoutUnchosenUserTab(
+function removeWritten(link: string, files: WrittenFiles): void {
+  const real = realPath(isAbsolute(link) ? link : resolve(files.relativeTo, link));
+  if (!real) return;
+  const inside = files.roots.some((root) => {
+    const base = realPath(root);
+    if (!base) return false;
+    const rel = relative(base, real);
+    return rel !== "" && !isAbsolute(rel) && rel.split(sep)[0] !== "..";
+  });
+  const own = files.own !== undefined && realPath(files.own) === real;
+  if (!inside && !own) return;
+  try {
+    rmSync(real, { force: true });
+  } catch {
+    /* best effort: the result leaves it out either way */
+  }
+}
+
+/**
+ * Attach mode: when the tab now current is one of the person's that the agent never selected (its
+ * own tab closed and upstream moved there), the result leaves out what upstream read of that tab
+ * (its page line, snapshot, dialog and events), and the snapshot file upstream wrote of it is
+ * removed. With `index`, a note says why (once per tab: `callStock`). The tab list stays, as
+ * `browser_tabs` list shows it.
+ */
+export function withoutUnchosenUserTab(
   result: ToolResult,
-  backend: BrowserBackendInstance,
-  governor: TabGovernor,
-  chosen: WeakSet<Page>,
+  index: number | undefined,
   json: boolean,
-  cwd: string,
+  files: WrittenFiles,
 ): ToolResult {
-  const unchosen = unchosenUserTab(backend, governor, chosen);
-  if (!unchosen) return result;
-  const note = agentTabClosedNote(unchosen.index);
+  const note = index === undefined ? undefined : agentTabClosedNote(index);
+  const noted = (r: ToolResult) => (note ? withNote(r, `### Note\n${note}`, json, "agentTabClosed", note) : r);
   const first = result.content[0];
   // Images are the agent's own tab's: a screenshot is taken before the result is put together.
-  if (!first || first.type !== "text") return withNote(result, `### Note\n${note}`, json, "agentTabClosed", note);
+  if (!first || first.type !== "text") return noted(result);
   const text = (first as { text: string }).text;
-  const removeFile = (link: string | undefined) => {
-    if (!link) return;
-    try {
-      rmSync(isAbsolute(link) ? link : resolve(cwd, link), { force: true });
-    } catch {
-      /* best effort: the result leaves it out either way */
-    }
-  };
   let kept: string;
   if (json) {
     try {
       const payload = JSON.parse(text) as Record<string, unknown>;
       const snapshot = payload.snapshot as { file?: unknown } | undefined;
-      if (typeof snapshot?.file === "string") removeFile(snapshot.file);
+      if (typeof snapshot?.file === "string") removeWritten(snapshot.file, files);
       for (const key of CURRENT_TAB_KEYS) delete payload[key];
       kept = JSON.stringify(payload, null, 2);
     } catch {
       kept = text;
     }
   } else {
-    const parts = text.split(/^(?=### )/m);
-    kept = parts
+    kept = text
+      .split(/^(?=### )/m)
       .filter((part) => {
-        const title = /^### (.*)$/m.exec(part)?.[1]?.trim();
+        const [head, line] = part.split("\n", 2);
+        const title = head?.slice(4).trim();
         if (!title || !CURRENT_TAB_SECTIONS.includes(title)) return true;
-        if (title === "Snapshot") removeFile(/\[Snapshot\]\(([^)]+)\)/.exec(part)?.[1]);
+        // Upstream's link is the section's first line, as its own parser reads it.
+        const link = title === "Snapshot" ? /^- \[Snapshot\]\(([^)]+)\)$/.exec(line ?? "")?.[1] : undefined;
+        if (link) removeWritten(link, files);
         return false;
       })
       .join("")
       .trimEnd();
   }
-  const stripped = { ...result, content: [{ ...first, text: kept }, ...result.content.slice(1)] };
-  return withNote(stripped, `### Note\n${note}`, json, "agentTabClosed", note);
+  return noted({ ...result, content: [{ ...first, text: kept }, ...result.content.slice(1)] });
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */
@@ -2301,31 +2362,34 @@ function userTabSelected(
 }
 
 /**
- * A page that closes its own tab right after an action (an authorization popup that calls
- * `window.close()` once the person allows access) can close it while upstream reads the snapshot
- * for the result, and the action, which ran, would come back as "Target page, context or browser
- * has been closed". The result is then the snapshot of the tab now current, after a note. The
- * wait after the action ends within a few frames, so this is no longer covered by its 500 ms.
+ * A page that closes its own tab during or right after an action (an authorization popup that
+ * calls `window.close()` once the person allows access) can close it while the action still waits
+ * on the page (`locator.click: Target page, context or browser has been closed`, as on Linux) or
+ * while upstream reads the snapshot for the result (`ariaSnapshot: ...`), and the action, which
+ * ran, would come back as an error. True when that is what happened: the error says so and the
+ * page did close (waited for up to 2 s, as upstream moves to a neighbouring tab when it hears of it).
+ */
+async function closedOwnTab(page: Page | undefined, name: string, result: ToolResult): Promise<boolean> {
+  if (!page || !result.isError || name === "browser_snapshot") return false;
+  const first = result.content[0];
+  const text = first?.type === "text" ? (first as { text: string }).text : "";
+  if (!/\w+(\.\w+)?: Target page, context or browser has been closed/.test(text)) return false;
+  if (!page.isClosed()) await page.waitForEvent("close", { timeout: 2_000 }).catch(() => {});
+  return page.isClosed();
+}
+
+/**
+ * The result of an action whose page closed its own tab (`closedOwnTab`): the snapshot of the tab
+ * now current, after a note. With `hidden` (attach mode: that tab is one of the person's the agent
+ * has not selected), no snapshot of it is taken; `withoutUnchosenUserTab` says why.
  */
 async function afterOwnClose(
   backend: BrowserBackendInstance,
-  page: Page | undefined,
-  name: string,
   args: Record<string, unknown>,
-  result: ToolResult,
-  hidden?: () => boolean,
+  hidden: boolean,
 ): Promise<ToolResult> {
-  if (!page || !result.isError || name === "browser_snapshot") return result;
-  const first = result.content[0];
-  const text = first?.type === "text" ? (first as { text: string }).text : "";
-  if (!/ariaSnapshot(JSON)?: Target page, context or browser has been closed/.test(text)) return result;
-  // Upstream moves to a neighbouring tab when it hears of the close.
-  if (!page.isClosed()) await page.waitForEvent("close", { timeout: 2_000 }).catch(() => {});
-  if (!page.isClosed()) return result;
-  // Attach mode: the tab now current is one of the person's the agent has not selected, so no
-  // snapshot of it is taken (`withoutUnchosenUserTab` says why).
   const json = !!(args._meta as { json?: boolean } | undefined)?.json;
-  if (hidden?.()) {
+  if (hidden) {
     const done = "The page closed its own tab after the action.";
     return {
       content: [{ type: "text", text: json ? JSON.stringify({ result: done }, null, 2) : `### Result\n${done}` }],
@@ -2491,13 +2555,7 @@ function defaultCaps(
     );
     return { config, off: new Map(off) };
   }
-  let engine = "chrome";
-  try {
-    const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings).kind;
-    engine = kind === "default" ? "chrome" : kind;
-  } catch {
-    /* the first launch reports a bad engine setting */
-  }
+  const engine = startEngine(settings, options);
   const policy = options.identity ? settings?.policy : undefined;
   const effective = resolveDefaults(settings, {
     identity: options.identity !== undefined,
@@ -2510,6 +2568,16 @@ function defaultCaps(
     if (value !== true) off.set(cap, origin.from === "auto" ? origin.because : "it is off");
   }
   return { config: { ...config, capabilities: DEFAULT_CAPS.filter((cap) => !off.has(cap)) }, off };
+}
+
+/** The engine the flags and identity.json pick as the server starts (`chrome` when they do not resolve). */
+function startEngine(settings: IdentitySettings | undefined, options: HostOptions): string {
+  try {
+    const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings).kind;
+    return kind === "default" ? "chrome" : kind;
+  } catch {
+    return "chrome"; // the first launch reports a bad engine setting
+  }
 }
 
 /** Builds the host for a resolved config: tool list, engine and session factory. */
@@ -2536,6 +2604,8 @@ export function createHost(options: HostOptions): Host {
   );
   // Only a capability the server was given is refused: a default one the policy turns off is left out.
   refuseCaps(options.config, policy, disabled, options.identity);
+  const clash = capsEngineClash(startEngine(atStart, options), given);
+  if (clash) throw new Error(clash);
   const stock = tools.filteredTools(config).filter((t) => !disabled.has(t.schema.name));
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
