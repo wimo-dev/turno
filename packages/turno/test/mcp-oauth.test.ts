@@ -405,9 +405,24 @@ describe("turno mcp login", () => {
     const { code, lines } = await loginWith([], approve, stdin, { ...sb.env, TURNO_NO_INPUT: "1" });
     expect(code).toBe(0);
     expect(lines.join("\n")).toMatch(
-      /Pasting the address here is off \(TURNO_NO_INPUT is set\): finish in a browser that reaches http:\/\/127\.0\.0\.1:(\d+)\/callback on this machine, for example through ssh -L \1:127\.0\.0\.1:\1\./,
+      /Pasting the address here is off \(TURNO_NO_INPUT is set\): finish in a browser that reaches http:\/\/127\.0\.0\.1:\d+\/callback on this machine, for example by starting again with --port <n> after ssh -L <n>:127\.0\.0\.1:<n>/,
     );
     expect(record()!.tokens?.access_token).toBeTruthy();
+  });
+
+  it("reads stdin only for a printed link, and a stdin that ends leaves the callback working", async () => {
+    await setup();
+    // The browser opens here: a script's input (a loop over servers) stays unread.
+    const queued: Stdin = new PassThrough();
+    queued.write("next-server\n");
+    const io = fakeIo({ ...sb.env, DISPLAY: ":0" });
+    expect(await login(["rem"], io, { stdin: queued, open: (url) => approve(url) })).toBe(0);
+    expect(String(queued.read())).toBe("next-server\n");
+    expect(io.lines.join("\n")).not.toContain("paste it here");
+    // A printed link with stdin already at its end (</dev/null): the callback completes the login.
+    const ended: Stdin = new PassThrough();
+    ended.end();
+    expect((await loginWith([], approve, ended)).code).toBe(0);
   });
 
   it("plans with --dry-run without a browser or a write", async () => {

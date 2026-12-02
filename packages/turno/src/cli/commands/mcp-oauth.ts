@@ -109,15 +109,11 @@ function portFlag(value: string | undefined): number | undefined {
 /**
  * Reads pasted redirect addresses, one per line, from a terminal or a pipe, until `submit`
  * takes one or `stop` is called. A line `submit` refuses gets its reason and another chance.
+ * Never in readline's terminal mode: that would echo the address, code included, to stderr (a
+ * log file under `2>`). A terminal shows what is typed itself, and Ctrl-C stays a signal.
  */
-function readPasted(
-  input: NodeJS.ReadableStream & { isTTY?: boolean },
-  io: Io,
-  submit: (text: string) => string | undefined,
-): () => void {
-  const rl = createInterface(
-    input.isTTY ? { input, output: process.stderr, terminal: true } : { input, terminal: false, crlfDelay: Infinity },
-  );
+function readPasted(input: NodeJS.ReadableStream, io: Io, submit: (text: string) => string | undefined): () => void {
+  const rl = createInterface({ input, terminal: false, crlfDelay: Number.POSITIVE_INFINITY });
   let stopped = false;
   const stop = () => {
     if (stopped) return;
@@ -129,11 +125,6 @@ function readPasted(
     const why = submit(line);
     if (why === undefined) stop();
     else io.err(why);
-  });
-  // A terminal in raw mode turns Ctrl-C into this event: cancel the login as the hint says.
-  rl.on("SIGINT", () => {
-    stop();
-    process.kill(process.pid, "SIGINT");
   });
   return stop;
 }
@@ -149,9 +140,14 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
   const callbackPort = portFlag(str(flags, "port"));
   const { login: run, OAuthFlowError } = await import("../../mcpd/oauth.js");
   const say = (line: string) => (json ? io.err(line) : io.out(line));
-  // A person types the pasted address on a terminal only where turno may ask; a pipe is always read.
+  // Without a display (SSH, a server) nothing can open the link either: it is printed.
+  const printed = noBrowser || !hasDisplay(io.env);
+  // stdin is read only for a printed link (a browser opened here comes back by itself, and a
+  // script's loop keeps its input); on a terminal, only where turno may ask.
   const stdin = deps.stdin ?? process.stdin;
-  const pasteOff = stdin.isTTY ? noInputReason(io.env) : undefined;
+  const pasteOff = printed && stdin.isTTY ? noInputReason(io.env) : undefined;
+  const pasting = printed && !pasteOff;
+  const fixedPort = callbackPort ?? server.oauth?.callbackPort;
   try {
     const scope = str(flags, "scope");
     const result = await run({
@@ -164,8 +160,6 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
       ...(callbackPort !== undefined ? { callbackPort } : {}),
       dryRun: bool(flags, "dry-run"),
       open: async (url, redirectUri) => {
-        // Without a display (SSH, a server) nothing can open the link either.
-        const printed = noBrowser || !hasDisplay(io.env);
         if (printed) {
           say(`Open this link in a browser to log in to ${server.name} (${whom(server, variant)}):`);
           say(url);
@@ -176,23 +170,22 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
           say(url);
           await (deps.open ?? openBrowser)(url, profile, io);
         }
-        if (pasteOff && printed) {
-          const port = new URL(redirectUri).port;
+        if (pasteOff) {
           say(
-            `Pasting the address here is off (${pasteOff} is set): finish in a browser that reaches ${redirectUri} on this machine, for example through ssh -L ${port}:127.0.0.1:${port}.`,
+            `Pasting the address here is off (${pasteOff} is set): finish in a browser that reaches ${redirectUri} on this machine, ${
+              fixedPort !== undefined
+                ? `for example through ssh -L ${fixedPort}:127.0.0.1:${fixedPort}.`
+                : "for example by starting again with --port <n> after ssh -L <n>:127.0.0.1:<n> (this port changes on every run)."
+            }`,
           );
-        } else if (pasteOff) {
-          say(`Pasting the address here is off (${pasteOff} is set).`);
-        } else if (printed) {
+        } else if (pasting) {
           say(
-            "Open it on any machine. If its browser ends on a page that cannot load, copy that page's address and paste it here.",
+            "Open it on any machine. If its browser ends on a page that cannot load, copy that page's address, paste it here and press Enter.",
           );
-        } else {
-          say("If the browser ends on a page that cannot load, copy that page's address and paste it here.");
         }
         say("Waiting for the browser (Ctrl-C cancels)...");
       },
-      ...(pasteOff ? {} : { paste: (submit: (text: string) => string | undefined) => readPasted(stdin, io, submit) }),
+      ...(pasting ? { paste: (submit: (text: string) => string | undefined) => readPasted(stdin, io, submit) } : {}),
     });
     if (json) {
       emit(io, flags, LOGIN_JSON, { server: server.name, variant, ...result });

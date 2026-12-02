@@ -192,10 +192,12 @@ the login serves every profile that has no variant of its own.
 
 The browser comes back to http://127.0.0.1:<port>/callback on this machine. On a machine
 without a browser, --no-browser prints the link: open it anywhere, and when that browser ends on
-a page that cannot load, paste that page's address into the waiting turno (a pipe works too).
+a page that cannot load, paste that page's address into the waiting turno (a pipe works too;
+when the browser opens here, stdin is not read).
 --port <n> fixes the port (1024 to 65535) so it can be forwarded beforehand, for example with
 ssh -L <n>:127.0.0.1:<n>; the redirect URI is then http://127.0.0.1:<n>/callback. Dynamic
-registration registers that URI for you; a client registered by hand (client_id) must list it.
+registration registers that URI for you; a client registered by hand (client_id) or a client
+metadata document (client_metadata_url) must list it.
 
 Examples:
   $ turno mcp login linear --profile work
