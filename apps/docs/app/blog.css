@@ -1391,11 +1391,13 @@
     min-width: 100%;
     font-size: 14px;
   }
-  /* Headers too: a long header would make its column wider than the room beside the sticky one. */
+  /* Headers too: a long header would make its column wider than the room beside the sticky one.
+     Widths here include the cell's padding (box-sizing is border-box site wide). */
   .b-table :is(th, td) {
-    max-width: 16em;
+    max-width: min(16em, 60vw);
   }
-  /* The sticky column takes at most 37vw (never under 9em), so one whole column of the rest fits beside it at 360px. */
+  /* The sticky column takes at most 37vw (never under 9em, 126px) and any other column at most 60vw,
+     so one whole column fits beside it from 320px up: 126 + 192 at 320px, 133 + 216 at 360px. */
   .b-table :is(th, td):first-child {
     position: sticky;
     left: calc(-1 * var(--b-gutter));
@@ -1407,6 +1409,10 @@
   }
   .b-table[data-more-start] :is(th, td):first-child {
     box-shadow: 1px 0 0 var(--b-line);
+  }
+  /* The row tint is translucent: over the sticky cell it sits on the paper, so scrolled cells do not show through. */
+  .b-table tbody tr:hover td:first-child {
+    background: linear-gradient(var(--b-tint), var(--b-tint)) var(--b-paper);
   }
   .b-table td:first-child {
     min-width: 9em;
