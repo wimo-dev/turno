@@ -422,7 +422,14 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "no display",
     title: "There is no display for a headed Chrome",
-    why: "turno-browser drives a headed Chrome, and this session has no display.",
+    why: "turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset and no X server is running. On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.",
+  },
+  {
+    id: "browser-display-not-set",
+    source: BROWSER,
+    match: "DISPLAY is not set, but an X server is running here",
+    title: "An X server is running, but DISPLAY is not set",
+    why: "turno-browser drives a headed Chrome, which needs DISPLAY to find the X server. One is running on this machine (its socket is in /tmp/.X11-unix), often an Xvfb started as a user service, but this session does not have DISPLAY set, so Chrome cannot use it.",
   },
   {
     id: "browser-memory-pressure",

@@ -47,10 +47,10 @@ Sign-ins and sessions
   vault       credentials browser_login fills without showing them to the agent
   secret      store the secrets identity.json names as keychain:<item> (never
               printed)
-  export      write an identity's cookies and site storage to a file encrypted
-              with a passphrase
-  import      replace an identity's session with an export (asks first), or
-              create it
+  export      write an identity's cookies, site storage and settings to a file
+              encrypted with a passphrase
+  import      replace an identity's session and settings with an export (asks
+              first), or create it
 
 Flows and recordings
   record      what an identity records (flows, traces, screenshots); turn it on
@@ -560,8 +560,8 @@ Examples:
 ```text
 Usage:
   turno-browser export <id> --out <file> [--expires 7d] [--force]
-    write an identity's cookies and site storage to a file encrypted with a
-    passphrase
+    write an identity's cookies, site storage and settings to a file encrypted
+    with a passphrase
 
 Examples:
   $ turno-browser export school --out school.session --expires 2d
@@ -572,7 +572,8 @@ Examples:
 ```text
 Usage:
   turno-browser import <file> [--as <id>] [--yes] [--dry-run]
-    replace an identity's session with an export (asks first), or create it
+    replace an identity's session and settings with an export (asks first), or
+    create it
 
 Examples:
   $ turno-browser import school.session --as school-laptop

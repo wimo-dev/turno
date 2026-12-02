@@ -63,6 +63,7 @@
     "---turno browser doctor---",
     "browser-ssh-session",
     "browser-no-display",
+    "browser-display-not-set",
     "browser-memory-pressure",
     "browser-identity-json-invalid",
     "browser-orphan-chrome",

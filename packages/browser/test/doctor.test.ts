@@ -134,10 +134,16 @@ describe("browser doctor: Chrome and the system", () => {
   it("warns that a headed Chrome needs the desktop session over SSH, or a display on Linux", async () => {
     const ssh = await doctor({ env: { ...sb.env, SSH_CONNECTION: "10.0.0.2 5000 10.0.0.1 22" } });
     expect(find(ssh.checks, "system", /SSH/)).toMatchObject({ level: "warn" });
-    const linux = await doctor({ platform: "linux" });
+    const linux = await doctor({ platform: "linux", xDisplays: () => [] });
     expect(find(linux.checks, "system", /display/)).toMatchObject({
       level: "warn",
-      manual: expect.stringMatching(/--headless/),
+      manual: expect.stringMatching(/--headless.*xvfb-run -a.*Xvfb :99.*DISPLAY=:99/),
+    });
+    const xvfb = await doctor({ platform: "linux", xDisplays: () => [":99", ":100"] });
+    expect(find(xvfb.checks, "system", /DISPLAY/)).toMatchObject({
+      level: "warn",
+      text: "DISPLAY is not set, but an X server is running here on :99",
+      manual: expect.stringMatching(/^set DISPLAY=:99 /),
     });
     const withDisplay = await doctor({ platform: "linux", env: { ...sb.env, DISPLAY: ":0" } });
     expect(find(withDisplay.checks, "system", /display/)).toMatchObject({ level: "ok" });

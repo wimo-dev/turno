@@ -1500,12 +1500,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A batch is refused up front when one of its steps would be, before the browser launches.
     const steps =
       name === "browser_batch" && Array.isArray(args.actions)
-        ? (args.actions as { tool?: unknown; args?: unknown }[])
+        ? (args.actions as { tool?: unknown; arguments?: unknown }[])
         : [];
-    for (const step of [{ tool: name, args: {} }, ...steps]) {
+    // A step's arguments are in `arguments`, as the batch schema names them (batch.ts).
+    for (const step of [{ tool: name, arguments: {} }, ...steps]) {
       if (typeof step?.tool !== "string") continue;
       const stepArgs =
-        typeof step.args === "object" && step.args !== null ? (step.args as Record<string, unknown>) : {};
+        typeof step.arguments === "object" && step.arguments !== null && !Array.isArray(step.arguments)
+          ? (step.arguments as Record<string, unknown>)
+          : {};
       const refusal =
         this.host.engine.refuse?.(step.tool, this.host.identity) ?? this.refusePolicy(step.tool, stepArgs);
       if (refusal) return errorResult(refusal, json);

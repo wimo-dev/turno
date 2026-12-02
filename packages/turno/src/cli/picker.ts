@@ -445,7 +445,8 @@ export async function pickProfile(io: PickIo, opts: PickProfileOptions): Promise
     return fail(
       `no profiles yet${opts.agent && opts.agent !== DEFAULT_AGENT ? ` for ${adapter(opts.agent).label}` : ""}; create one with turno profile add <name>`,
     );
-  if (!io.ask) return needsAnswer(opts.command, `a profile: ${[...names, ...(opts.extra ?? [])].join(", ")}`);
+  if (!io.ask)
+    return needsAnswer(opts.command, `a profile: ${[...names, ...(opts.extra ?? [])].join(", ")}`, { env: io.env });
 
   const dir = opts.dir ?? process.cwd();
   const roots = candidateRoots(dir);

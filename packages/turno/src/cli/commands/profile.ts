@@ -185,7 +185,7 @@ async function approveAside(cmd: string, names: string[], io: Io, yes: boolean):
   const text = own.map((x) => `${tildify(x.dir, io.env)} has its own ${x.items.join(", ")}`).join("; ");
   const what = `${text}. turno moves ${own.length === 1 && own[0]!.items.length === 1 ? "it" : "them"} to .aside-<time>/ in that folder and links the shared ones instead.`;
   io.err(what);
-  if (!io.ask) needsAnswer(cmd);
+  if (!io.ask) needsAnswer(cmd, "--yes", { env: io.env });
   if (await confirm(io, "Go ahead?")) return true;
   io.err("Nothing changed.");
   return false;

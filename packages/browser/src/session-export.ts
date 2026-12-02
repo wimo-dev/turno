@@ -19,20 +19,25 @@ import { acquireRuntimeLock } from "./runtime-lock.js";
 import { SEALED_FORMAT, SealError, seal, unseal } from "./sealed.js";
 import { names } from "./names.js";
 import {
+  IDENTITY_FORMAT_VERSION,
+  type IdentitySettings,
   SYSTEM_MEDIA,
+  type SettingsPatch,
   chromeEnv,
   keychainArgs,
   launchSettings,
   readIdentitySettings,
   systemTimezone,
+  writeIdentitySettings,
 } from "./settings.js";
 
 /**
  * Session export and import: an identity's cookies, localStorage and IndexedDB, as
- * Playwright's storageState, sealed under a passphrase (sealed.ts) with an expiry inside the
- * encrypted payload. For moving a signed-in identity to another machine or account, or keeping
- * a short-lived backup. The vault is never part of it: its values live in the secret
- * store, which the export does not read.
+ * Playwright's storageState, and its identity.json settings, sealed under a passphrase
+ * (sealed.ts) with an expiry inside the encrypted payload. For moving a signed-in identity to
+ * another machine or account, or keeping a short-lived backup. The vault is never part of it:
+ * its values live in the secret store, which the export does not read. Exports made before the
+ * settings were part of it hold only the session, and still import.
  */
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
@@ -43,6 +48,8 @@ interface Payload {
   createdAt: string;
   expiresAt: string;
   storageState: StorageState;
+  /** identity.json as it was on export; absent in exports from older turno-browser releases. */
+  settings?: Record<string, unknown>;
 }
 
 export interface ExportOptions {
@@ -59,6 +66,8 @@ export interface SessionSummary {
   expiresAt: string;
   cookies: number;
   origins: number;
+  /** True when the export carries the identity's settings (identity.json). */
+  settings: boolean;
 }
 
 const DEFAULT_EXPIRY_MS = 7 * 24 * 3600_000;
@@ -190,6 +199,7 @@ function summary(p: Payload): SessionSummary {
     expiresAt: p.expiresAt,
     cookies: p.storageState.cookies.length,
     origins: p.storageState.origins.length,
+    settings: p.settings !== undefined,
   };
 }
 
@@ -204,6 +214,7 @@ export async function exportSession(
   const expiresIn = options.expiresInMs ?? DEFAULT_EXPIRY_MS;
   if (!(expiresIn > 0 && expiresIn <= MAX_EXPIRY_MS))
     throw new SealError("the expiry must be more than 0 and at most 90 days");
+  const settings = readIdentitySettings(id, env);
   const storageState = await withProfile(id, env, "export", async (ctx) => {
     await visitOrigins(ctx, profileOrigins(identityDir(id, env), await ctx.cookies()));
     return await ctx.storageState({ indexedDB: true });
@@ -215,6 +226,7 @@ export async function exportSession(
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + expiresIn).toISOString(),
     storageState,
+    ...(settings ? { settings: { ...settings } } : {}),
   };
   return { sealed: await seal(payload, options.passphrase), summary: summary(payload) };
 }
@@ -226,6 +238,7 @@ function isPayload(v: unknown): v is Payload {
   if (typeof v.createdAt !== "string" || typeof v.expiresAt !== "string" || Number.isNaN(Date.parse(v.expiresAt)))
     return false;
   const s = v.storageState;
+  if (v.settings !== undefined && !isObject(v.settings)) return false;
   return isObject(s) && Array.isArray(s.cookies) && Array.isArray(s.origins);
 }
 
@@ -250,15 +263,93 @@ export interface ImportOptions {
   now?: Date;
 }
 
+/** What import did with the settings an export carries. */
+interface RestoredSettings {
+  /** The identity.json keys taken from the export. */
+  restored: string[];
+  /** The keys this identity had and the export does not, now removed. */
+  removed: string[];
+  /** The keys it left out, each with why; the identity keeps its own value of each. */
+  leftOut: { key: string; why: string }[];
+}
+
+/** Keys of identity.json that belong to the machine, never carried from another one. */
+const MACHINE_KEYS: Record<string, string> = {
+  browser: "it names a browser on the machine the export came from (a path, or one installed there)",
+  attach: "it connects to a Chrome running on the machine the export came from",
+  keychain: "where Chrome keeps its cookie key belongs to each machine's secret store",
+};
+
+/** Keys whose value names secret store items (`keychain:<item>`), which an export never holds. */
+const usesSecretStore = (value: unknown) => JSON.stringify(value).includes('"keychain:');
+
+/** Keys turno writes itself: the format, and the dates (the importing identity keeps its `created`). */
+const OWN_KEYS = new Set(["version", "created", "updated"]);
+
+/**
+ * The patch that gives the identity the exported settings: every key the export has, and
+ * removing the ones it does not have, except the keys that belong to this machine or name secret
+ * store items, which keep this identity's value. An older format goes through
+ * `writeIdentitySettings`, which writes it in the format its keys need.
+ */
+export function settingsPatch(
+  exported: Record<string, unknown>,
+  current: IdentitySettings | undefined,
+): { patch: SettingsPatch } & RestoredSettings {
+  const version = exported.version;
+  if (typeof version === "number" && version > IDENTITY_FORMAT_VERSION) {
+    const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${IDENTITY_FORMAT_VERSION}); update turno-browser and import again`;
+    const keys = Object.keys(exported).filter((k) => !OWN_KEYS.has(k));
+    return { patch: {}, restored: [], removed: [], leftOut: keys.map((key) => ({ key, why })) };
+  }
+  const patch: Record<string, unknown> = {};
+  const restored: string[] = [];
+  const leftOut: RestoredSettings["leftOut"] = [];
+  const kept = new Set<string>();
+  for (const [key, value] of Object.entries(exported)) {
+    if (OWN_KEYS.has(key) || value === undefined) continue;
+    const why =
+      MACHINE_KEYS[key] ??
+      (usesSecretStore(value)
+        ? "it uses secret store items (keychain:<item>), which an export never holds: store them here, then set it again"
+        : undefined);
+    if (why) {
+      leftOut.push({ key, why });
+      kept.add(key);
+      continue;
+    }
+    patch[key] = value;
+    restored.push(key);
+  }
+  const removed = Object.keys(current ?? {}).filter(
+    (key) => !OWN_KEYS.has(key) && !(key in patch) && !kept.has(key) && !(key in MACHINE_KEYS),
+  );
+  for (const key of removed) patch[key] = null;
+  return { patch: patch as SettingsPatch, restored, removed, leftOut };
+}
+
+/** Give the identity the exported settings; ones this turno-browser cannot use are all left out, with why. */
+function restoreSettings(id: string, exported: Record<string, unknown>, env: NodeJS.ProcessEnv): RestoredSettings {
+  const { patch, ...done } = settingsPatch(exported, readIdentitySettings(id, env));
+  if (!Object.keys(patch).length) return done;
+  try {
+    writeIdentitySettings(id, patch, env);
+    return done;
+  } catch (err) {
+    const why = `this turno-browser cannot use them: ${(err as Error).message}`;
+    return { restored: [], removed: [], leftOut: [...done.leftOut, ...done.restored.map((key) => ({ key, why }))] };
+  }
+}
+
 /**
  * Replace an identity's cookies, localStorage and IndexedDB with an export's (creating the
- * identity when it does not exist). The caller confirms first when the identity exists: what
- * it had is gone afterwards.
+ * identity when it does not exist), then its settings (`settingsPatch`) when the export has
+ * them. The caller confirms first when the identity exists: what it had is gone afterwards.
  */
 export async function importSession(
   text: string,
   options: ImportOptions,
-): Promise<SessionSummary & { created: boolean }> {
+): Promise<SessionSummary & { created: boolean; restoredSettings?: RestoredSettings }> {
   const env = options.env ?? process.env;
   const { payload, summary: s } = await readSessionExport(text, options.passphrase, options.now);
   const id = options.as ?? payload.identity;
@@ -267,7 +358,9 @@ export async function importSession(
   if (created) addIdentity(id, env);
   await withProfile(id, env, "import", (ctx) => ctx.setStorageState(payload.storageState));
   clearHealth(id, env);
-  return { ...s, identity: id, created };
+  // After the session: the settings left out are the ones that change how the profile opens.
+  const restoredSettings = payload.settings ? restoreSettings(id, payload.settings, env) : undefined;
+  return { ...s, identity: id, created, ...(restoredSettings ? { restoredSettings } : {}) };
 }
 
 /** `<state>/browser/identities/<id>/exports.json`: the files `export` wrote, for `remove`. */

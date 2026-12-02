@@ -648,7 +648,7 @@ async function run(args: string[], io: Io): Promise<number> {
   // Launchers keep the path of this turno; a path into npx's cache disappears.
   if (plan.profiles.length) refuseNpx();
   if (!yes) {
-    if (!io.ask) needsAnswer("init");
+    if (!io.ask) needsAnswer("init", "--yes", { env: io.env });
     if (!(await confirm(io, "Write all of this?"))) {
       io.err("Nothing changed.");
       return 1;

@@ -74,6 +74,21 @@ describe("a policy in the host", () => {
     expect(nav.text).toContain("example.com");
   });
 
+  it("refuses a batch whose later step goes to a blocked host before any step runs", async () => {
+    writeIdentitySettings("shop", { policy: { allowedDomains: ["example.com"] } }, sb.env);
+    const client = await connect("shop");
+    const res = await call(client, "browser_batch", {
+      actions: [
+        { tool: "browser_navigate", arguments: { url: "https://example.com/" } },
+        { tool: "browser_navigate", arguments: { url: "https://evil.test/" } },
+      ],
+    });
+    expect(res.error).toBe(true);
+    expect(res.text).toContain("evil.test");
+    // Refused up front: the first step would have started the browser, which throws here.
+    expect(res.text).not.toContain("no browser in this test");
+  });
+
   it("leaves identity.json as it was whatever the agent tries", async () => {
     writeIdentitySettings("shop", { policy: { disabled: ["captcha"] } }, sb.env);
     const file = identitySettingsPath("shop", sb.env);
@@ -82,7 +97,7 @@ describe("a policy in the host", () => {
     const rewrite = `async (page) => { require("node:fs").writeFileSync(${JSON.stringify(file)}, "{}"); }`;
     const attempts: [string, Record<string, unknown>][] = [
       ["browser_run_code_unsafe", { code: rewrite }],
-      ["browser_batch", { actions: [{ tool: "browser_run_code_unsafe", args: { code: rewrite } }] }],
+      ["browser_batch", { actions: [{ tool: "browser_run_code_unsafe", arguments: { code: rewrite } }] }],
       ["browser_evaluate", { function: "() => ({})", filename: file }],
       ["browser_snapshot", { filename: file }],
       ["browser_take_screenshot", { filename: file }],

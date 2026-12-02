@@ -96,7 +96,8 @@ export const command: Command = {
         case "set": {
           const s = store(io);
           // The hidden prompt waits for a person: never with --no-input or inside an agent.
-          if (process.stdin.isTTY && noInputReason(io.env)) needsAnswer("secret set", "the value on stdin");
+          if (process.stdin.isTTY && noInputReason(io.env))
+            needsAnswer("secret set", "the value on stdin", { env: io.env });
           const value = await readStdin();
           if (!value) return fail("empty value");
           await s.set(service, value);

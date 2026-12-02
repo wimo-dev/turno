@@ -95,18 +95,56 @@ describe("export", () => {
     expect(await exportSession(fakeModule(calls), ["work", "--out", out, "--force"], fakeIo(sb.env), input())).toBe(0);
   });
 
-  it("asks for the passphrase twice on a terminal and stops when they differ", async () => {
+  it("says the length rule in the first prompt and asks again after a short or differing passphrase", async () => {
     const calls: Calls = { exported: [], imported: [] };
-    let n = 0;
-    const tty = input({ isTty: () => true, hidden: async () => (n++ === 0 ? PASS : "something else entirely") });
+    const prompts: string[] = [];
+    const answers = ["too short", PASS, "something else entirely", PASS, PASS];
+    const tty = input({
+      isTty: () => true,
+      hidden: async (prompt) => {
+        prompts.push(prompt);
+        return answers.shift()!;
+      },
+    });
+    const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: "0" });
+    expect(await exportSession(fakeModule(calls), ["work", "--out", join(sb.home, "x.session")], io, tty)).toBe(0);
+    expect(prompts).toEqual([
+      "Passphrase, 12 characters or more (input hidden): ",
+      "Passphrase, 12 characters or more (input hidden): ",
+      "Passphrase again: ",
+      "Passphrase, 12 characters or more (input hidden): ",
+      "Passphrase again: ",
+    ]);
+    expect(io.errors).toEqual([
+      "the passphrase needs at least 12 characters; try again",
+      "the passphrases differ; try again",
+    ]);
+    expect(calls.exported[0]!.options.passphrase === PASS).toBe(true);
+  });
+
+  it("gives up after three tries on a terminal, and checks a piped passphrase once, before opening Chrome", async () => {
+    const calls: Calls = { exported: [], imported: [] };
     const out = join(sb.home, "x.session");
-    expect(
-      await run(
-        exportSession(fakeModule(calls), ["work", "--out", out], fakeIo({ ...sb.env, TURNO_NO_INPUT: "0" }), tty),
-      ),
-    ).toMatch(/passphrases differ/);
+    const tty = input({ isTty: () => true, hidden: async () => "short" });
+    const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: "0" });
+    expect(await run(exportSession(fakeModule(calls), ["work", "--out", out], io, tty))).toBe(
+      "the passphrase needs at least 12 characters; nothing was written",
+    );
+    expect(io.errors).toHaveLength(2);
+    const piped = input({ stdin: async () => "short\n" });
+    expect(await run(exportSession(fakeModule(calls), ["work", "--out", out], fakeIo(sb.env), piped))).toMatch(
+      /needs at least 12 characters \(the first line of stdin\); nothing was written/,
+    );
     expect(existsSync(out)).toBe(false);
     expect(calls.exported).toEqual([]);
+  });
+
+  it("names the agent variable when a terminal an agent opened cannot answer", async () => {
+    const tty = input({ isTty: () => true });
+    const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: undefined, CLAUDECODE: "1" });
+    expect(await run(exportSession(fakeModule({ exported: [], imported: [] }), ["work", "--out", "x"], io, tty))).toBe(
+      "export needs an answer: CLAUDECODE is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass the passphrase on stdin",
+    );
   });
 
   it("checks its arguments", async () => {
@@ -133,6 +171,36 @@ describe("import", () => {
     expect(await importSession(fakeModule(calls), [file(), "--as", "laptop"], io, deps(false, false), input())).toBe(0);
     expect(calls.imported[0]!.options.as).toBe("laptop");
     expect(io.lines.join("\n")).toMatch(/created browser identity "laptop" with 3 cookies/);
+    expect(io.lines.join("\n")).toMatch(
+      /the export holds no settings \(an older turno-browser made it\): "laptop" keeps its own; change them with turno-browser set laptop/,
+    );
+  });
+
+  it("lists the settings it restored and the ones it left out, with why", async () => {
+    const m = fakeModule({ exported: [], imported: [] });
+    const withSettings = {
+      ...m,
+      readSessionExport: async () => ({ payload: {}, summary: { ...SUMMARY, settings: true } }),
+      importSession: async () => ({
+        ...SUMMARY,
+        settings: true,
+        identity: "laptop",
+        created: true,
+        restoredSettings: {
+          restored: ["locale", "humanize"],
+          removed: ["policy"],
+          leftOut: [{ key: "browser", why: "it names a browser on the machine the export came from" }],
+        },
+      }),
+    } as unknown as BrowserApi;
+    const io = fakeIo(sb.env);
+    expect(await importSession(withSettings, [file(), "--as", "laptop"], io, deps(false, false), input())).toBe(0);
+    expect(io.lines).toEqual([
+      'created browser identity "laptop" with 3 cookies, the storage of 2 sites and its settings, exported from "work" on 2026-11-18T00:00:00.000Z',
+      "settings restored: locale, humanize",
+      "settings removed (not in the export): policy",
+      "left out browser: it names a browser on the machine the export came from",
+    ]);
   });
 
   it("asks before replacing an existing identity's session, and needs --yes without a terminal", async () => {

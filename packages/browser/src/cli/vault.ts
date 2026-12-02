@@ -83,7 +83,11 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
   let totp: string | undefined;
   if (input.isTty()) {
     // Hidden prompts wait for a person: never with --no-input or inside an agent session.
-    if (noInputReason(io.env)) needsAnswer(`${c.names.subject}vault add`, "the password on stdin (and --username)");
+    if (noInputReason(io.env))
+      needsAnswer(`${c.names.subject}vault add`, "the password on stdin (and --username)", {
+        env: io.env,
+        tty: true,
+      });
     username ??= await input.visible(`Username for ${site}: `);
     password = await input.hidden(`Password for ${site} (input hidden): `);
     if (withTotp) totp = await input.hidden("TOTP secret or otpauth:// URI (input hidden): ");

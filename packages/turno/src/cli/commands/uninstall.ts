@@ -461,7 +461,7 @@ export const command: Command = {
       return 0;
     }
     if (!bool(p, "yes")) {
-      if (!io.ask) needsAnswer("uninstall");
+      if (!io.ask) needsAnswer("uninstall", "--yes", { env: io.env });
       if (!(await confirm(io, "Remove all of this?"))) {
         io.err("Nothing changed.");
         return 1;

@@ -95,7 +95,7 @@ async function bench(c: Ctx, args: string[], io: Io): Promise<number> {
   if (!bool(p, "yes")) {
     if (!c.deps.interactive(io)) {
       io.err(`${c.names.subject}bench opens Chrome and visits third-party test pages.`);
-      return needsAnswer(`${c.names.subject}bench`);
+      return needsAnswer(`${c.names.subject}bench`, "--yes", { env: io.env });
     }
     if (!(await c.deps.confirm(onlyUrls ? URLS_PROMPT : BENCH_PROMPT, io))) {
       io.err("Cancelled; nothing was opened.");
@@ -290,7 +290,7 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
     // Deleting needs a yes from a person: --json is not one.
     if (json || !c.deps.interactive(io)) {
       if (!json) for (const l of planLines()) io.err(l);
-      return needsAnswer(`${c.names.subject}remove`);
+      return needsAnswer(`${c.names.subject}remove`, "--yes", json ? undefined : { env: io.env });
     }
     for (const l of planLines()) io.out(l);
     if (!(await c.deps.confirm("Delete all of this? [y/N] ", io))) {
@@ -693,13 +693,13 @@ The live view's Hand back button does the same.`,
       run: run("resume"),
     },
     export: {
-      summary: "write an identity's cookies and site storage to a file encrypted with a passphrase",
+      summary: "write an identity's cookies, site storage and settings to a file encrypted with a passphrase",
       synopsis: "<id> --out <file> [--expires 7d] [--force]",
       flags: ["--out", "--expires", "--force"],
       run: run("export"),
     },
     import: {
-      summary: "replace an identity's session with an export (asks first), or create it",
+      summary: "replace an identity's session and settings with an export (asks first), or create it",
       synopsis: "<file> [--as <id>] [--yes] [--dry-run]",
       flags: ["--as", "--yes", "--dry-run"],
       run: run("import"),

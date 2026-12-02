@@ -90,12 +90,13 @@ Usage:
   turno browser resume <id> [--json]    give the browser back to the agent; each
                                         waiting call is told what changed
   turno browser export <id> --out <file> [--expires 7d] [--force]
-                                        write an identity's cookies and site
-                                        storage to a file encrypted with a
-                                        passphrase
+                                        write an identity's cookies, site
+                                        storage and settings to a file encrypted
+                                        with a passphrase
   turno browser import <file> [--as <id>] [--yes] [--dry-run]
-                                        replace an identity's session with an
-                                        export (asks first), or create it
+                                        replace an identity's session and
+                                        settings with an export (asks first), or
+                                        create it
   turno browser remove <id> [--yes] [--dry-run] [--json]
                                         delete an identity and everything it
                                         left on this machine (asks first)
@@ -634,8 +635,8 @@ Examples:
 ```text
 Usage:
   turno browser export <id> --out <file> [--expires 7d] [--force]
-    write an identity's cookies and site storage to a file encrypted with a
-    passphrase
+    write an identity's cookies, site storage and settings to a file encrypted
+    with a passphrase
 
 Examples:
   $ turno browser export school --out school.session --expires 2d
@@ -646,7 +647,8 @@ Examples:
 ```text
 Usage:
   turno browser import <file> [--as <id>] [--yes] [--dry-run]
-    replace an identity's session with an export (asks first), or create it
+    replace an identity's session and settings with an export (asks first), or
+    create it
 
 Examples:
   $ turno browser import school.session --as school-laptop
