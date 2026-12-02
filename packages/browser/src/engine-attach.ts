@@ -35,6 +35,9 @@ import { playwright, upstream } from "./upstream.js";
  *   are still open and disconnects: Playwright's `Browser.close` on a CDP connection only drops
  *   the connection, it does not close Chrome (checked with Chrome 157);
  * - the host's tab governor touches only the agent's tabs, and never closes a popup;
+ * - Chrome keeps its own download settings and the person's tabs keep their media settings
+ *   (`noDefaults`), and the person's tabs the agent does not work in keep their file chooser and
+ *   stay out of the console log (`attach-tabs.ts`);
  * - no runtime lock, orphan sweep or shutdown signal reaches this Chrome: those act on the
  *   identity's own profile and the Chrome turno started on it, which attach mode never starts.
  */
@@ -185,7 +188,12 @@ export function createAttachEngine(target: AttachTarget): Engine {
       const endpoint = await resolveAttachEndpoint(target, env);
       let browser: Browser;
       try {
-        browser = await playwright().chromium.connectOverCDP(endpoint, { timeout: CONNECT_TIMEOUT_MS });
+        // `noDefaults`: no download behavior or media emulation of Playwright's on the default
+        // context, which holds every tab of the person's. Their downloads go where Chrome puts them.
+        browser = await playwright().chromium.connectOverCDP(endpoint, {
+          timeout: CONNECT_TIMEOUT_MS,
+          noDefaults: true,
+        });
       } catch (error) {
         const first = (error as Error).message.split("\n")[0];
         throw new Error(

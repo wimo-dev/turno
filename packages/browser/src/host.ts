@@ -14,6 +14,7 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
 import { installAdaptiveWait } from "./action-wait.js";
+import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
 import { coveredBeforeCall, explainFailure } from "./diagnose.js";
@@ -452,6 +453,8 @@ interface Running {
   launched: LaunchedBrowser;
   governor: TabGovernor;
   tuning: Tuning;
+  /** Attach mode: the file chooser, console log and downloads of each tab (`attach-tabs.ts`). */
+  attachTabs?: AttachTabs;
   /** With the low-resource preset: the note for tool results when memory runs low. */
   memory?: MemoryWatch;
   /** The idle limit, held by every call in flight. */
@@ -527,8 +530,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly clients = new Map<string, string>();
   /** Attach mode: the user's tabs the agent chose with `browser_tabs` select, the only ones it may work in. */
   private readonly chosenUserTabs = new WeakSet<Page>();
-  /** Attach mode: the person's tabs a result already said the agent has not selected. */
-  private readonly notedUserTabs = new WeakSet<Page>();
+  /**
+   * Attach mode: the person's tab a result last said the agent has not selected, so a tab list
+   * after it does not say it again. Cleared once a tab the agent works in is current again.
+   */
+  private notedUserTab: Page | undefined;
   /** The last whole snapshot each client session was given, for the deltas after its actions. */
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
@@ -733,6 +739,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const { BrowserBackend } = upstream().tools;
       const isCurrent = () => this.current === promise;
       let governor: TabGovernor | undefined;
+      let attachTabs: AttachTabs | undefined;
       let sharing: TabSharing | undefined;
       let recording: Recording | undefined;
       let unbindLive: (() => void) | undefined;
@@ -857,7 +864,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               adopt: (page) => shared.adopt(page),
             }
           : {}),
-        ...(launched.userBrowser ? { ownedOnly: true, onOwn: (page) => launched.own?.(page) } : {}),
+        ...(launched.userBrowser
+          ? {
+              ownedOnly: true,
+              onOwn: (page) => {
+                launched.own?.(page);
+                attachTabs?.update();
+              },
+            }
+          : {}),
       });
       governor.start();
       if (launched.userBrowser) {
@@ -881,6 +896,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           governor.dispose();
           await launched.close();
           throw error;
+        }
+        // Upstream has a tab for every page now: the person's tabs keep their file chooser and stay
+        // out of the console log, and so does each page that opens later, once upstream's tab exists.
+        const upstreamTabs = backendContext(backend);
+        if (upstreamTabs) {
+          const works = (page: Page) => tabs.governs(page) || this.chosenUserTabs.has(page);
+          const quiet = new AttachTabs(upstreamTabs, launched.context, works);
+          attachTabs = quiet;
+          quiet.update();
+          launched.context.on("page", () => queueMicrotask(() => quiet.update()));
         }
       }
       // The watch (the live server, or a plain one without the live view) holds this browser
@@ -929,6 +954,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched,
         governor,
         tuning,
+        ...(attachTabs ? { attachTabs } : {}),
         ...(tuning.lowResources ? { memory: new MemoryWatch() } : {}),
         ...(idle ? { idle } : {}),
         ...(sharing ? { sharing } : {}),
@@ -1675,6 +1701,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const mode = snapshot.mode;
     if (options.snapshot === false) config.snapshot = { ...snapshot, mode: "none" };
     governor.beginCall();
+    // Only the downloads this call starts are reported in its result.
+    running.attachTabs?.takeDownloads();
     let result: ToolResult;
     try {
       await governor.quiet();
@@ -1705,8 +1733,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (launched.userBrowser) {
           // A select of one of the person's tabs makes it one the agent works in, before the check below.
           result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
+          running.attachTabs?.update();
           // The popups the call opened are told apart first: those are the agent's.
           await governor.settled();
+          result = withDownloads(result, running.attachTabs?.takeDownloads() ?? [], name, args, json);
         }
         const closed = await closedOwnTab(page, name, result);
         // Attach mode, decided once: is the tab now current one of the person's that the agent has
@@ -1721,10 +1751,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         await governor.afterCall();
         if (unchosen) {
           // The note once per tab: a browser_tabs list after it does not repeat it.
-          const first = !this.notedUserTabs.has(unchosen.page);
-          this.notedUserTabs.add(unchosen.page);
+          const first = this.notedUserTab !== unchosen.page;
+          this.notedUserTab = unchosen.page;
           result = withoutUnchosenUserTab(result, first ? unchosen.index : undefined, json, this.writtenFiles(args));
-        }
+        } else this.notedUserTab = undefined;
       }
     } finally {
       running.recording?.callEnded();
@@ -2336,6 +2366,34 @@ export function withoutUnchosenUserTab(
       .trimEnd();
   }
   return noted({ ...result, content: [{ ...first, text: kept }, ...result.content.slice(1)] });
+}
+
+/**
+ * Attach mode: the downloads the call started, which Chrome saved where it saves the person's
+ * (`attach-tabs.ts`). A navigation to a download fails upstream ("Download is starting"), as
+ * Playwright hears of no download then; it did start one, which the result says instead.
+ */
+function withDownloads(
+  result: ToolResult,
+  downloads: readonly Download[],
+  name: string,
+  args: Record<string, unknown>,
+  json: boolean,
+): ToolResult {
+  const first = result.content[0];
+  const text = first?.type === "text" ? (first as { text: string }).text : "";
+  const started = result.isError === true && name === "browser_navigate" && /Download is starting/.test(text);
+  if (!started && !downloads.length) return result;
+  const note = downloadsNote(downloads.length ? downloads : [{ url: String(args.url), name: "" }]);
+  if (!started) return withTrailer(result, "Downloads", note, "downloads", json);
+  return {
+    content: [
+      {
+        type: "text",
+        text: json ? JSON.stringify({ turno: { downloads: note } }, null, 2) : `### Downloads\n${note}`,
+      },
+    ],
+  };
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */

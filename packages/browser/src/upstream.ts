@@ -100,6 +100,10 @@ export interface UpstreamTab {
   _initializedPromise: Promise<unknown>;
   /** Runs `action` until it ends or a dialog or file chooser opens. */
   _raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
+  /** Takes each console message and page error: keeps it for results and writes the console log. */
+  _handleConsoleMessage(message: unknown): void;
+  /** The listeners the tab put on its page (`eventsHelper.addEventListener`), `filechooser` among them. */
+  _disposables: { emitter: unknown; eventName: string; handler: (...args: unknown[]) => void }[];
 }
 
 /** Upstream's per-session `Context` (`context.ts`), which `BrowserBackend` keeps in `_context`. */
