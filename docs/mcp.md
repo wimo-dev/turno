@@ -183,7 +183,9 @@ token), which uses the new login from the next call; an older mcpd picks it up w
 refresh in flight finish, stops using the login, and revokes tokens it holds that the secret
 store does not have (unless `--no-revoke`). Logout then revokes the token in the store and
 removes the item. It says whether mcpd is not running, did not answer in time, or could not be
-reached; in the last two cases mcpd stops using the old token within a minute.
+reached; in the last two cases mcpd stops using the old token within a minute. A refresh that
+finishes after logout removed the login is dropped and, unless `--no-revoke`, revoked. mcpd's
+requests for discovery, refresh and revocation give up after 10 seconds.
 
 ## Server sets per folder
 

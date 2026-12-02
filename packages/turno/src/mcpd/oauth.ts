@@ -50,6 +50,19 @@ const EXPIRY_SKEW_MS = 60_000;
 /** How long mcpd trusts its copy of a login before it looks at the secret store again. */
 const RECHECK_MS = 60_000;
 const CALLBACK_PATH = "/callback";
+/** Longest wait for one request to a server during discovery, refresh or revocation. */
+const FETCH_TIMEOUT_MS = 10_000;
+/**
+ * How long a `turno mcp logout` mark holds when the item never changes: a logout that failed
+ * after mcpd answered (a refused removal, Ctrl-C) must not keep a login that is still in the
+ * store refused for good.
+ */
+const LOGOUT_MARK_MS = 60_000;
+
+/** `fetchFn` with a time limit on every request that has no signal of its own. */
+function timed(fetchFn: FetchLike): FetchLike {
+  return (url, init) => fetchFn(url, init?.signal ? init : { ...init, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+}
 
 /** Secret store item that holds the login of one server variant. */
 export function oauthService(server: string, variant: string): string {
@@ -190,6 +203,17 @@ function sameIssuer(advertised: string, used: string): boolean {
   }
 }
 
+/** Whether `resource` is a path above `url` on the same origin (what the SDK's check used to accept). */
+function isParentPath(resource: string, url: URL): boolean {
+  try {
+    const r = new URL(resource);
+    const dir = r.pathname.endsWith("/") ? r.pathname : `${r.pathname}/`;
+    return r.origin === url.origin && url.pathname.startsWith(dir) && url.pathname.length > dir.length;
+  } catch {
+    return false;
+  }
+}
+
 /** Path of the protected resource metadata at the root of an origin (RFC 9728 section 3). */
 const ROOT_PRM_PATH = "/.well-known/oauth-protected-resource";
 
@@ -244,8 +268,9 @@ function resourceIdentifiers(serverUrl: string, servedFrom: string | undefined):
  */
 async function authorizationServerMetadata(
   issuer: string,
-  fetchFn: FetchLike = fetch,
+  untimed: FetchLike = fetch,
 ): Promise<AuthorizationServerMetadata> {
+  const fetchFn = timed(untimed);
   requireSecure(issuer, "the authorization server");
   for (const { url, type } of buildDiscoveryUrls(issuer)) {
     let res: Response;
@@ -333,9 +358,10 @@ async function probe(
  */
 async function discover(
   server: RemoteServer,
-  fetchFn: FetchLike = fetch,
+  untimed: FetchLike = fetch,
   challenge = false,
 ): Promise<Discovery & { unprotected?: boolean }> {
+  const fetchFn = timed(untimed);
   requireSecure(server.url, `${server.name}'s url`);
   let resourceMetadataUrl: URL | undefined;
   let challengeScope: string | undefined;
@@ -854,8 +880,12 @@ export class OAuthSession {
   private seen?: string;
   /** The refresh token in the store at that point, to tell whether a pending one was rotated. */
   private storedRefresh?: string;
-  /** Set by `logout`: the store item mcpd no longer uses, until the item changes. */
-  private loggedOut?: string;
+  /** Set by `logout`: the store item mcpd no longer uses, until the item changes or the mark expires. */
+  private loggedOut?: { item: string; until: number };
+  /** Counts `turno mcp login` notices, so a logout queued before one does not mark the new login. */
+  private logins = 0;
+  /** Whether tokens a refresh got after the item was removed are revoked (false after `logout --no-revoke`). */
+  private revokeDropped = true;
   private checkedAt = Number.NEGATIVE_INFINITY;
   private unpersisted = false;
   private discovery?: Discovery;
@@ -885,6 +915,8 @@ export class OAuthSession {
    */
   forget(): void {
     this.checkedAt = Number.NEGATIVE_INFINITY;
+    this.logins++;
+    this.revokeDropped = true;
   }
 
   /**
@@ -895,7 +927,11 @@ export class OAuthSession {
    * (unsaved rotated ones) when `revokeWith` gives the server to revoke them at.
    */
   logout(revokeWith: RemoteServer | undefined): Promise<LogoutResult> {
+    // Taken when the request arrives, not when its turn comes: a login noticed in between wins.
+    const logins = this.logins;
+    this.revokeDropped = revokeWith !== undefined;
     return this.serial(async () => {
+      if (this.logins !== logins) return { revoked: 0, failed: [] };
       const held = this.rec;
       let mark = this.seen ?? fp(undefined);
       let stored: OAuthRecord | undefined;
@@ -911,7 +947,7 @@ export class OAuthSession {
       } catch {
         /* the store cannot be read: mark what mcpd saw last, and revoke all it holds */
       }
-      this.loggedOut = mark;
+      this.loggedOut = { item: mark, until: this.now() + LOGOUT_MARK_MS };
       this.seen = mark;
       this.rec = undefined;
       this.storedRefresh = undefined;
@@ -1010,8 +1046,10 @@ export class OAuthSession {
     const f = fp(raw);
     if (this.loggedOut !== undefined) {
       // `turno mcp logout` is removing this item: not logged in until the item changes.
-      if (f === this.loggedOut) return undefined;
+      if (f === this.loggedOut.item && now < this.loggedOut.until) return undefined;
+      // The item changed (removed, or a new login), or the logout never removed it: use the store.
       this.loggedOut = undefined;
+      this.adopt(raw);
     }
     if (this.unpersisted && this.rec) {
       if (f === this.seen) {
@@ -1048,9 +1086,15 @@ export class OAuthSession {
    * Save `next` unless the item changed since mcpd last read or wrote it (`current`: what the
    * caller just read). Returns false when it changed: a login or logout made meanwhile is in the
    * store, it becomes the current record, and `next` is dropped. A failed write keeps `next`
-   * pending in memory instead of losing it.
+   * pending in memory instead of losing it. With `revokeAt`, tokens dropped because a logout
+   * removed the item are revoked in the background (unless that logout said not to); never when
+   * a new login replaced it, since some servers revoke the whole grant with one token.
    */
-  private async persist(next: OAuthRecord, current?: { raw: string | undefined }): Promise<boolean> {
+  private async persist(
+    next: OAuthRecord,
+    current?: { raw: string | undefined },
+    revokeAt?: RemoteServer,
+  ): Promise<boolean> {
     const store = this.requireStore();
     let now = current;
     if (!now) {
@@ -1068,6 +1112,15 @@ export class OAuthSession {
       this.opts.log?.(
         `${this.label}: a ${now.raw === undefined ? "logout" : "new login"} changed the OAuth login while it was being refreshed; keeping that and dropping the refresh`,
       );
+      if (now.raw === undefined && revokeAt && this.revokeDropped && next.tokens) {
+        void revoke(revokeAt, next, this.opts.resolve, this.opts.fetchFn).then((why) =>
+          this.opts.log?.(
+            why
+              ? `${this.label}: could not revoke the OAuth token the dropped refresh got (${why})`
+              : `${this.label}: revoked the OAuth token the dropped refresh got`,
+          ),
+        );
+      }
       return false;
     }
     const kind = this.kind(next);
@@ -1096,6 +1149,10 @@ export class OAuthSession {
     // still names that server: its URL, or the origin a root-level resource names.
     const url = resourceUrlFromServerUrl(server.url);
     if (!sameResource(rec.resource, url) && !sameResource(rec.resource, url.origin)) {
+      if (isParentPath(rec.resource, url))
+        throw new Error(
+          `${this.label}: the login is for ${rec.resource}, a parent path of ${server.url} that the server's metadata names; turno no longer accepts that (RFC 9728 section 3.3 asks for the server's own URL), and logging in again will not help until the server's metadata names ${server.url}`,
+        );
       throw new LoginRequiredError(
         this.name,
         this.variant,
@@ -1184,7 +1241,7 @@ export class OAuthSession {
         clientInformation: await clientFor(rec, server.oauth, this.opts.resolve),
         refreshToken,
         resource: rec.resource,
-        fetchFn,
+        fetchFn: timed(fetchFn),
       });
     } catch (err) {
       if (
@@ -1223,7 +1280,7 @@ export class OAuthSession {
     }
     const next: OAuthRecord = { ...rec, tokens: toStored(fresh, this.now()), savedAt: this.now() };
     // Persist before the new access token is used: with rotation, the old refresh token is spent.
-    if (!(await this.persist(next))) return this.replaced(server, retried);
+    if (!(await this.persist(next, undefined, server))) return this.replaced(server, retried);
     this.opts.log?.(
       `${this.label}: refreshed the OAuth access token${next.tokens!.refresh_token !== refreshToken ? " (refresh token rotated)" : ""}`,
     );

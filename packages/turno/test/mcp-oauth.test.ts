@@ -700,6 +700,57 @@ describe("mcpd as the OAuth client", () => {
     expect(keys.services()).toEqual([]);
   });
 
+  it("revokes what a refresh got after a logout removed the item", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first).catch((e: Error) => e);
+    await hold.reached;
+    // A logout that gave up waiting for mcpd removes the item while the refresh is on the wire.
+    await secretStore(sb.env)!.remove(oauthService("rem", "default"));
+    hold.release();
+    expect(String(await refreshing)).toMatch(/rem needs a login \(not logged in\)/);
+    await waitFor(() => oauthLog.some((l) => l.includes("revoked the OAuth token the dropped refresh got")), "it");
+    expect(as.revoked).toHaveLength(1);
+    expect(as.refreshValid(as.revoked[0]!)).toBe(false);
+    expect(keys.services()).toEqual([]);
+  });
+
+  it("lets a logout mark lapse when the logout never removed the item", async () => {
+    await setup();
+    await cliLogin();
+    let now = Date.now();
+    const s = new OAuthSession("rem", "default", sessionOpts({ now: () => now }));
+    const token = await s.accessToken(server());
+    // mcpd answered the logout, then the command failed before it removed the item.
+    await s.logout(undefined);
+    await expect(s.accessToken(server())).rejects.toThrow(/not logged in/);
+    now += 61_000;
+    expect(await s.accessToken(server())).toBe(token);
+  });
+
+  it("does not let a logout queued behind a refresh mark a login made after it arrived", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first);
+    await hold.reached;
+    // The logout's request arrives and waits behind the refresh; its command gives up and logs in again.
+    const out = s.logout(undefined);
+    as.account = "carol";
+    await cliLogin();
+    s.forget();
+    const newer = record()!.tokens!;
+    hold.release();
+    await refreshing;
+    await out;
+    expect(await s.accessToken(server())).toBe(newer.access_token);
+  });
+
   it("a running mcpd takes a new login at once", async () => {
     await setup();
     await cliLogin();

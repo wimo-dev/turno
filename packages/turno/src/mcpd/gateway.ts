@@ -397,6 +397,11 @@ class ClientSession implements ClientHandle {
   }
 }
 
+/** A name from a request path, safe for one log line (control characters, newlines included, become "?"). */
+function oneLine(text: string): string {
+  return text.replace(/\p{Cc}/gu, "?");
+}
+
 /**
  * The HTTP face of mcpd: one Streamable HTTP endpoint per server (/mcp/<name>), bearer
  * token auth, localhost only, and per-session routing into the instance manager.
@@ -752,7 +757,7 @@ export class Gateway {
   private handleLogin(name: string, variants: string[], res: ServerResponse): void {
     this.manager.forgetLogin(name, variants.length ? variants : undefined);
     this.opts.log?.(
-      `${name}: new OAuth login (${variants.length ? variants.join(", ") : "every variant"}); reading the secret store again`,
+      `${oneLine(name)}: new OAuth login (${variants.length ? oneLine(variants.join(", ")) : "every variant"}); reading the secret store again`,
     );
     json(res, 200, { server: name, variants: variants.length ? variants : null });
   }
@@ -769,7 +774,7 @@ export class Gateway {
     const revokeWith = revoke && def?.kind === "remote" && def.oauth ? def : undefined;
     const r = await this.manager.logoutLogin(name, variants.length ? variants : undefined, revokeWith);
     this.opts.log?.(
-      `${name}: OAuth logout (${variants.length ? variants.join(", ") : "every variant"})${r.revoked ? `; revoked ${r.revoked} token(s) only mcpd held` : ""}`,
+      `${oneLine(name)}: OAuth logout (${variants.length ? oneLine(variants.join(", ")) : "every variant"})${r.revoked ? `; revoked ${r.revoked} token(s) only mcpd held` : ""}`,
     );
     json(res, 200, {
       server: name,
