@@ -142,7 +142,10 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   const dryRun = bool(p, "dry-run");
   if (dryRun)
     io.out(`(dry run) would ${exists ? "replace the session of" : "create"} browser identity "${id}" with ${what}`);
-  if (plan) for (const line of planLines(plan, dryRun ? "would change" : "changes")) io.out(line);
+  if (plan) {
+    for (const line of planLines(plan, dryRun ? "would change" : "changes")) io.out(line);
+    for (const note of optInNotes(c, id, plan.patch)) io.out(style(io).note("warn", note));
+  }
   if (dryRun) return 0;
   // A person says yes before an import replaces sign-ins, or changes a setting that sends data
   // elsewhere or lets the agent do more, even on a new identity.
@@ -162,7 +165,13 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
       return 1;
     }
   }
-  const done = await mod.importSession(text, { passphrase: secret, ...(as ? { as } : {}), takePolicy, env: io.env });
+  const done = await mod.importSession(text, {
+    passphrase: secret,
+    ...(as ? { as } : {}),
+    takePolicy,
+    ...(plan ? { settingsPlan: plan } : {}),
+    env: io.env,
+  });
   io.out(`${done.created ? "created" : "replaced the session of"} browser identity "${done.identity}" with ${what}`);
   const applied = done.settingsPlan;
   if (!applied) {
@@ -173,21 +182,27 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   }
   if (!applied.changes.length) return 0;
   io.out(`updated identity.json of "${done.identity}"; the next Chrome start of browser-${done.identity} uses it`);
-  for (const note of optInNotes(c, done.identity, applied.patch)) io.out(style(io).note("warn", note));
   return 0;
 }
 
-/** A value of identity.json in one line, cut short past 80 characters. */
-function shown(value: unknown): string {
+/**
+ * A value of identity.json in one line, cut short past 80 characters unless `full`: a risky
+ * value is always shown whole, so nothing in it (an endpoint after a long model name) is hidden
+ * from the person who confirms it. identity.json never holds a secret.
+ */
+function shown(value: unknown, full: boolean): string {
   if (value === undefined) return "(not set)";
   const text = JSON.stringify(value);
-  return text.length > 80 ? `${text.slice(0, 77)}...` : text;
+  return !full && text.length > 80 ? `${text.slice(0, 77)}...` : text;
 }
 
 /** Each change of a settings plan with its old and new value, then what it leaves out and why. */
 function planLines(plan: SettingsPlan, verb: string): string[] {
   const lines = plan.changes.length ? [`settings it ${verb}:`] : ["the settings it holds change nothing here"];
-  for (const ch of plan.changes) lines.push(`  ${ch.key}: ${shown(ch.from)} -> ${shown(ch.to)}`);
+  for (const ch of plan.changes) {
+    const full = plan.risky.includes(ch.key);
+    lines.push(`  ${ch.key}: ${shown(ch.from, full)} -> ${shown(ch.to, full)}`);
+  }
   for (const { key, why } of plan.leftOut) lines.push(`left out ${key}: ${why}`);
   return lines;
 }

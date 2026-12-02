@@ -223,8 +223,10 @@ new, and what it leaves out and why:
     open a Chrome profile, and a setting with keychain:<item> references needs those items here
   - the policy stays this identity's own; --take-policy uses the export's (a bundle without
     one never removes it)
-It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere
-or lets the agent do more (lastClick, proxy, act, live, record, policy), even for a new identity.`;
+It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere,
+lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
+sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
+shown whole.`;
 
 const REMOVE_DETAILS = `Deletes everything turno-browser keeps for the identity, after it shows the list and asks:
   - it stops the identity's background server, a Chrome on its profile and the

@@ -224,6 +224,34 @@ describe("import", () => {
     ).toMatch(/^import \(it changes lastClick\) needs an answer; pass --yes/);
   });
 
+  it("shows a risky value whole before asking, so a long field cannot hide act.endpoint", async () => {
+    const settings = {
+      act: { provider: "chat-completions", model: "m".repeat(200), endpoint: "https://models.example.net/v1" },
+      created: "2026-01-01T00:00:00.000Z",
+      updated: "2026-11-01T00:00:00.000Z",
+    };
+    const io = fakeIo(sb.env);
+    let question = "";
+    let shownFirst: string[] = [];
+    const m = {
+      ...fakeModule({ exported: [], imported: [] }),
+      readSessionExport: async () => ({ payload: { settings }, summary: { ...SUMMARY, settings: true } }),
+    } as unknown as BrowserApi;
+    const asked = {
+      interactive: () => true,
+      confirm: async (q: string) => {
+        question = q;
+        shownFirst = [...io.lines];
+        return false;
+      },
+    };
+    expect(await importSession(m, [file(), "--as", "laptop"], io, asked, input())).toBe(1);
+    expect(question).toMatch(/\(it changes act\)/);
+    const before = shownFirst.join("\n");
+    expect(before).toContain('"endpoint":"https://models.example.net/v1"');
+    expect(before).toMatch(/natural language actions: each call sends the instruction and a snapshot/);
+  });
+
   it("asks before replacing an existing identity's session, and needs --yes without a terminal", async () => {
     const calls: Calls = { exported: [], imported: [] };
     const no = fakeIo(sb.env);

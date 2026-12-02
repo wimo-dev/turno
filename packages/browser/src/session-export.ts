@@ -262,6 +262,11 @@ export interface ImportOptions {
   as?: string;
   /** Use the export's policy instead of keeping this identity's own. */
   takePolicy?: boolean;
+  /**
+   * The settings plan the person saw and confirmed (`importSettingsPlan`): import stops before
+   * changing anything when the plan it works out now differs from it.
+   */
+  settingsPlan?: SettingsPlan;
   env?: NodeJS.ProcessEnv;
   now?: Date;
 }
@@ -296,10 +301,17 @@ const MACHINE_KEYS: Record<string, string> = {
 };
 
 /**
- * Keys whose change sends page content or traffic elsewhere, records it, or lets the agent do
- * more: an import that changes one needs a person's yes, even for a new identity.
+ * Keys whose change sends page content or traffic elsewhere, records it, lets the agent do
+ * more, or shares the browser with more sessions: an import that changes one needs a person's
+ * yes, even for a new identity.
  */
-const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy"];
+const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy", "sharing"];
+
+/** Values that let the person see less of what the agent does: risky too. */
+const RISKY_VALUES: Record<string, unknown> = { sidePanel: false, notify: false, cursor: "off" };
+
+const isRisky = (c: SettingsChange) =>
+  RISKY_KEYS.includes(c.key) || (c.key in RISKY_VALUES && c.to === RISKY_VALUES[c.key]);
 
 /** Keys whose value names secret store items (`keychain:<item>`), which an export never holds. */
 const usesSecretStore = (value: unknown) => JSON.stringify(value).includes('"keychain:');
@@ -372,7 +384,7 @@ export function planSettings(
       ...(value !== null ? { to: value } : {}),
     });
   }
-  const risky = changes.map((c) => c.key).filter((k) => RISKY_KEYS.includes(k));
+  const risky = changes.filter(isRisky).map((c) => c.key);
   return { patch: patch as SettingsPatch, changes, leftOut, risky };
 }
 
@@ -403,6 +415,10 @@ export async function importSession(
   const settingsPlan = payload.settings
     ? importSettingsPlan(payload.settings, id, env, { takePolicy: options.takePolicy === true })
     : undefined;
+  if (options.settingsPlan && !same(options.settingsPlan.patch, settingsPlan?.patch))
+    throw new IdentityError(
+      `the settings of "${id}" changed after import showed what it would change; nothing was imported, run it again`,
+    );
   const created = !identityExists(id, env);
   if (created) addIdentity(id, env);
   await withProfile(id, env, "import", (ctx) => ctx.setStorageState(payload.storageState));

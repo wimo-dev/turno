@@ -105,7 +105,7 @@ describe("the settings an import restores", () => {
     expect(plan.leftOut.map((l) => l.key)).toEqual(["keychain", "browser", "engine", "proxy", "policy"]);
     expect(plan.leftOut.find((l) => l.key === "policy")?.why).toMatch(/--take-policy/);
     expect(plan.leftOut.find((l) => l.key === "engine")?.why).toMatch(/Chrome profile/);
-    expect(plan.risky).toEqual([]);
+    expect(plan.risky).toEqual(["sharing"]);
     writeIdentitySettings("copy", plan.patch, sb.env);
     const after = readIdentitySettings("copy", sb.env)!;
     expect(after).toMatchObject({
@@ -129,12 +129,37 @@ describe("the settings an import restores", () => {
     expect(plan.patch).toEqual({ locale: "es-MX", lastClick: false });
     expect(plan.leftOut).toEqual([{ key: "region", why: expect.stringMatching(/refuses it: region "Mexico"/) }]);
     expect(plan.risky).toEqual(["lastClick"]);
+    // Values that show the person less of what the agent does are risky; turning them on is not.
+    const seeLess = planSettings({ sidePanel: false, notify: true, cursor: "off" }, undefined);
+    expect(seeLess.risky).toEqual(["sidePanel", "cursor"]);
     const newer = planSettings({ version: 99, locale: "es-MX", created: "x" }, undefined);
     expect(newer.patch).toEqual({});
     expect(newer.leftOut).toEqual([
       { key: "locale", why: expect.stringMatching(/format 99, from a newer turno-browser/) },
     ]);
   });
+});
+
+describe("importing with a confirmed plan", () => {
+  it("stops before changing anything when the plan it works out now differs from the one confirmed", async () => {
+    const settings = { locale: "es-MX", created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z" };
+    const text = await seal(
+      {
+        kind: "turno-browser-session",
+        identity: "work",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        storageState: state(1),
+        settings,
+      },
+      PASS,
+    );
+    const confirmed = planSettings({ ...settings, locale: "fr-FR" }, undefined);
+    await expect(
+      importSession(text, { passphrase: PASS, as: "copy", settingsPlan: confirmed, env: sb.env }),
+    ).rejects.toThrow(/changed after import showed what it would change; nothing was imported/);
+    expect(identityExists("copy", sb.env)).toBe(false);
+  }, 30_000);
 });
 
 describe("the origins an export opens", () => {
