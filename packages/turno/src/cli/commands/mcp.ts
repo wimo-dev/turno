@@ -36,45 +36,63 @@ const flagsOf = (spec: FlagSpec) => Object.keys(spec).map((k) => `--${k}`);
 /** Said once per process when the port holder is not this user's mcpd. */
 let warnedHolder = false;
 
+/** Why a request to mcpd got no answer: nothing runs, the port holder is not this user's mcpd, it was too slow, or something else failed. */
+export type McpdMiss = { miss: "down" | "unverified" | "timeout" | "error"; message?: string };
+
 /**
  * One authenticated request to the running mcpd, with the port and token `mcp sync` writes.
- * "down" when there is no token, nothing answers, or the port holder does not prove it is this
- * user's mcpd (mcpd/hello.ts); the token is sent only after that proof. Kept small so the
- * endpoints can change.
+ * "down" when there is no token or nothing answers, "unverified" when the port holder does not
+ * prove it is this user's mcpd (mcpd/hello.ts; the token is sent only after that proof),
+ * "timeout" or "error" when the request itself failed. Kept small so the endpoints can change.
  */
-export async function mcpdRequest(
+export async function mcpdAsk(
   env: NodeJS.ProcessEnv,
   method: "GET" | "POST",
   path: string,
   timeoutMs = 2000,
   warn: (message: string) => void = (m) => process.stderr.write(`turno: ${m}\n`),
-): Promise<{ status: number; body: unknown } | "down"> {
+): Promise<{ status: number; body: unknown } | McpdMiss> {
   const { mcpdPort, readToken } = await import("../../mcpd/state.js");
-  const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
+  const { McpdTimeoutError, connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
   const token = readToken(env);
-  if (!token) return "down";
+  if (!token) return { miss: "down" };
   const port = mcpdPort(env);
   let v: Awaited<ReturnType<typeof connectMcpd>>;
   try {
     v = await connectMcpd(port, token, { env });
-  } catch {
-    return "down";
+  } catch (err) {
+    return { miss: "error", message: (err as Error).message };
   }
+  if (v.state === "down") return { miss: "down" };
   if (v.state !== "ours") {
-    if (v.state !== "down" && !warnedHolder) {
+    if (!warnedHolder) {
       warnedHolder = true;
       const p = holderProblem(port, v);
       warn(`${p.text}: ${p.hint}`);
     }
-    return "down";
+    return { miss: "unverified" };
   }
   try {
     return await v.link.request(method, path, timeoutMs);
-  } catch {
-    return "down";
+  } catch (err) {
+    return err instanceof McpdTimeoutError
+      ? { miss: "timeout", message: err.message }
+      : { miss: "error", message: (err as Error).message };
   } finally {
     v.link.close();
   }
+}
+
+/** mcpdAsk, with every way of getting no answer as "down". */
+export async function mcpdRequest(
+  env: NodeJS.ProcessEnv,
+  method: "GET" | "POST",
+  path: string,
+  timeoutMs = 2000,
+  warn?: (message: string) => void,
+): Promise<{ status: number; body: unknown } | "down"> {
+  const r = await mcpdAsk(env, method, path, timeoutMs, warn);
+  return "miss" in r ? "down" : r;
 }
 
 async function mcpdAnswers(env: NodeJS.ProcessEnv): Promise<boolean> {
@@ -1015,7 +1033,7 @@ const SUBS: Record<string, Sub> = {
   },
   logout: {
     synopsis: "<server> [--profile <p> | --all] [--no-revoke] [--dry-run]",
-    summary: "forget an OAuth login and revoke its token",
+    summary: "forget an OAuth login and revoke its tokens",
     args: ["server"],
     flags: flagsOf(LOGOUT_FLAGS),
     run: async (rest, io) => (await import("./mcp-oauth.js")).logout(rest, io),

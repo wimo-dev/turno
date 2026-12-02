@@ -37,7 +37,7 @@ launcher fills from `~/.local/state/turno/mcpd-tokens/<profile>.token` (mode 600
 `turno mcp sync`).
 
 The master token never goes into an agent config. It opens only mcpd's own endpoints
-(`/status`, `/refresh`, `/logout`), which `turno` uses only after mcpd answered its credential-free
+(`/status`, `/refresh`, `/login`, `/logout`), which `turno` uses only after mcpd answered its credential-free
 `/hello` challenge on the same connection (`turno mcp call` and `turno browser do` run it on every
 connection before sending a profile token); mcpd refuses the master token for MCP sessions. Configs synced by
 a turno older than per-profile tokens still send it: mcpd answers 403 with "run: turno mcp sync",
@@ -144,7 +144,10 @@ registers turno (a hand-registered `client_id` first, then a Client ID Metadata 
 you host one and the server supports it, then dynamic client registration), opens the browser
 on a PKCE authorization request, and waits for the answer on `http://127.0.0.1:<port>/callback`.
 It refuses authorization servers that do not advertise PKCE with S256, metadata whose `issuer`
-is not the one it was fetched for, and answers whose `iss` or `state` does not match.
+is not the one it was fetched for, and answers whose `iss` or `state` does not match. The
+protected resource metadata must name the server's URL as its `resource` (RFC 9728 section 3.3);
+metadata served at the origin's root (`/.well-known/oauth-protected-resource`) may name the
+origin instead. A parent path is refused.
 
 On a machine without a browser (a server over SSH), `--no-browser` prints the link. Open it on
 any machine: the authorization server then sends that machine's browser to its own
@@ -165,14 +168,22 @@ The tokens go to the secret store (Keychain or Secret Service) as `turno/oauth/<
 never to a file or a log. mcpd refreshes the access token when it expires or the server answers
 401, and saves a rotated refresh token before it uses the new access token. If the secret store
 refuses that write, mcpd keeps the new tokens in memory, tries the write again on each call
-and once more when it stops, and notes it in `logs/<server>.log` (tokens the store still refuses
-at shutdown are lost, and the next refresh needs a login); a `turno mcp login` or `logout` made
-meanwhile wins. When
+and once more when it stops (for up to 3 seconds), and notes it in `logs/<server>.log`. Tokens
+the store still refuses at shutdown are lost; the log says whether the next refresh needs a
+login (the server rotated the refresh token) or not (the store's refresh token still works).
+mcpd saves a refresh only if the item is still the one it refreshed: a `turno mcp login` or
+`logout` made while a refresh is on the wire wins, and the refresh is dropped. When
 the authorization server rejects the refresh token (revoked or expired), calls fail with the
 `turno mcp login` command to run, and `turno mcp list`, `turno mcp doctor` and `turno doctor`
-show the variant as "login required". `turno mcp logout` tells a running mcpd
-(`POST /logout/<server>?variant=<v>` with the master token), which stops using the old access
-token at once; an mcpd older than 0.2 notices within a minute.
+show the variant as "login required".
+
+`turno mcp login` tells a running mcpd (`POST /login/<server>?variant=<v>` with the master
+token), which uses the new login from the next call; an older mcpd picks it up within a minute.
+`turno mcp logout` asks a running mcpd first (`POST /logout/<server>?variant=<v>`): mcpd lets a
+refresh in flight finish, stops using the login, and revokes tokens it holds that the secret
+store does not have (unless `--no-revoke`). Logout then revokes the token in the store and
+removes the item. It says whether mcpd is not running, did not answer in time, or could not be
+reached; in the last two cases mcpd stops using the old token within a minute.
 
 ## Server sets per folder
 

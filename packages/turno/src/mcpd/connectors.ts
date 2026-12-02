@@ -16,13 +16,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { ChildProcess } from "node:child_process";
-import type { ServerDef } from "../core/manifest.js";
+import type { RemoteServer, ServerDef } from "../core/manifest.js";
 import { effectiveLaunch, effectiveStopGrace } from "../core/manifest.js";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "../core/paths.js";
 import { type SecretResolver, expandVars, resolveRecord, secretStore } from "../core/secrets.js";
 import type { ClientContext, Connector } from "./instances.js";
 import { isDirectory, resolveCommand } from "./instances.js";
-import { OAuthSessions, oauthFetch } from "./oauth.js";
+import { type LogoutResult, OAuthSessions, type UnsavedLogin, oauthFetch } from "./oauth.js";
 
 /** A builtin server runs inside mcpd; one is created per client session with its context. */
 export type BuiltinFactory = (ctx: ClientContext) => Server | Promise<Server>;
@@ -200,8 +200,16 @@ export class DefaultConnector implements Connector {
     this.oauthSessions?.forget(server, variants);
   }
 
-  async flushLogins(): Promise<string[]> {
+  logoutLogin(server: string, variants: string[] | undefined, revokeWith?: RemoteServer): Promise<LogoutResult> {
+    return this.sessions().logout(server, variants, revokeWith);
+  }
+
+  async flushLogins(): Promise<UnsavedLogin[]> {
     return this.oauthSessions ? this.oauthSessions.flush() : [];
+  }
+
+  unsavedLogins(): UnsavedLogin[] {
+    return this.oauthSessions?.unsaved() ?? [];
   }
 
   logTail(server: ServerDef, variant: string, lines = 10): string | undefined {

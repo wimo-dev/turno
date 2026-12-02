@@ -100,7 +100,7 @@ following them is up to you.
 - Requires a bearer token on every request. Each profile has its own token, and the token
   decides the profile, so which servers (`profiles`) and tools (`tools` allow and deny) a
   session reaches. The master token opens only mcpd's own endpoints (`/status`, `/refresh`,
-  `POST /logout/<server>`) and is refused for MCP sessions. `turno mcp token rotate` replaces
+  `POST /login/<server>`, `POST /logout/<server>`) and is refused for MCP sessions. `turno mcp token rotate` replaces
   it and so invalidates every profile token. mcpd does not pass any token it receives on to
   the MCP servers behind it (each server gets its own secrets from the secret store).
 - Rejects any request that carries an `Origin` header or a `Host` other than `127.0.0.1`,
