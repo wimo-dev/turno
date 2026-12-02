@@ -265,12 +265,14 @@ async function serviceStep(io: Io, step: () => Promise<number>): Promise<number>
   }
 }
 
+/** Polls `check` every 250 ms until it passes or `ms` of wall-clock time is spent (a slow check counts too). */
 async function waitFor(check: () => Promise<boolean>, ms: number): Promise<boolean> {
-  for (let waited = 0; waited <= ms; waited += 250) {
+  const end = Date.now() + ms;
+  for (;;) {
     if (await check()) return true;
+    if (Date.now() + 250 > end) return false;
     await new Promise((r) => setTimeout(r, 250));
   }
-  return false;
 }
 
 /** Write (or rewrite) the service file and (re)load it. Shared by `start` and `upgrade --finish`. */

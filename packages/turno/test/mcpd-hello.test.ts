@@ -45,7 +45,7 @@ afterEach(async () => {
  * for and whether a request carried any Authorization header (never the value). With
  * `proofFrom` it answers the hello with a proof made from that token.
  */
-async function squatter(status: number, proofFrom?: string): Promise<{ port: number; seen: string[] }> {
+async function foreignHolder(status: number, proofFrom?: string): Promise<{ port: number; seen: string[] }> {
   const seen: string[] = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -70,7 +70,7 @@ async function squatter(status: number, proofFrom?: string): Promise<{ port: num
 
 describe("a port held by something that is not mcpd", () => {
   it.each([200, 401])("gets no credential from any command that talks to mcpd (it answers %i)", async (status) => {
-    const { seen } = await squatter(status);
+    const { seen } = await foreignHolder(status);
     await expect(startDaemon({ env: sb.env })).rejects.toBeInstanceOf(PortBusyError);
     await main(["doctor"], fakeIo(sb.env));
     await main(["doctor", "--security"], fakeIo(sb.env));
@@ -94,7 +94,7 @@ describe("a port held by something that is not mcpd", () => {
   });
 
   it("trusts only a holder that proves it holds the token", async () => {
-    const { port, seen } = await squatter(200, "e".repeat(64));
+    const { port, seen } = await foreignHolder(200, "e".repeat(64));
     const wrong = await connectMcpd(port, TOKEN, { env: sb.env });
     expect(wrong.state).toBe("foreign");
     expect(seen).toEqual(["GET /hello no-auth"]);
@@ -127,7 +127,7 @@ describe("a port held by something that is not mcpd", () => {
       };
       try {
         expect((await connectMcpd(await holder("turno"), TOKEN, { env: sb.env })).state).toBe("outdated");
-        expect((await connectMcpd(await holder("squat.js"), TOKEN, { env: sb.env })).state).toBe("foreign");
+        expect((await connectMcpd(await holder("other.js"), TOKEN, { env: sb.env })).state).toBe("foreign");
       } finally {
         for (const c of children) c.kill();
       }
@@ -135,7 +135,7 @@ describe("a port held by something that is not mcpd", () => {
   );
 
   it.skipIf(process.getuid === undefined)("does not even send the hello to another user's process", async () => {
-    const { port, seen } = await squatter(200, TOKEN);
+    const { port, seen } = await foreignHolder(200, TOKEN);
     const v = await connectMcpd(port, TOKEN, { env: sb.env, uid: (process.getuid?.() ?? 0) + 1 });
     expect(v).toMatchObject({ state: "foreign", otherUser: true });
     expect(seen).toEqual([]);
@@ -343,7 +343,7 @@ describe("the connection a token goes over", () => {
     expect(sockets).toHaveLength(3);
     expect(hellos).toBe(3);
 
-    const bad = await squatter(200, "e".repeat(64));
+    const bad = await foreignHolder(200, "e".repeat(64));
     const w = verifiedFetch(bad.port, TOKEN);
     await expect(
       w.fetch(`http://127.0.0.1:${bad.port}/mcp/x`, {
