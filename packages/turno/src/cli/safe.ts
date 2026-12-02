@@ -13,7 +13,7 @@ import { ensurePrivateDir, paths, tildify } from "../core/paths.js";
 import { Exit } from "./exit.js";
 import { CliError, type Io } from "./io.js";
 import { execLauncher } from "./launch.js";
-import { findOnPath, launcherBrowser } from "./launchers.js";
+import { findOnPath, launcherBrowser, withoutTurnoBrowser } from "./launchers.js";
 
 /** The flag that asks for safe mode, taken out of the agent's arguments. */
 const SAFE_FLAG = "--no-gateway";
@@ -52,14 +52,16 @@ export function safeEnv(
   const a = adapter(agent);
   const out: NodeJS.ProcessEnv = { ...env, TURNO_SAFE: "1" };
   for (const v of GATEWAY_VARS) delete out[v];
+  // A new session is never a nested `turno open`.
+  delete out.TURNO_OPENING;
   if (!profile) return out;
   out[a.homeEnv] = agentProfileDir(profile, agent, env);
   out.TURNO_PROFILE = profile;
   if (!a.classicLauncher) out.TURNO_AGENT = agent;
   Object.assign(out, a.launcherEnv);
   const browser = launcherBrowser(env, platform);
-  if (browser) out.BROWSER = browser;
-  return out;
+  // Where turno-open cannot work (no display), an inherited one goes; a person's own BROWSER stays.
+  return browser ? { ...out, BROWSER: browser } : withoutTurnoBrowser(out);
 }
 
 /**

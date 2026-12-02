@@ -211,6 +211,36 @@ describe("turno doctor names the fix for every finding", () => {
   });
 });
 
+describe("turno doctor on Linux", () => {
+  const linux = async (env: NodeJS.ProcessEnv) =>
+    (await collectChecks(env, "linux")).filter((c) => c.area === "system").map((c) => `${c.level} ${c.text}`);
+
+  it("finds Chrome on PATH, and names the Linux fix when there is none", async () => {
+    const empty = { ...sb.env, PATH: join(sb.home, ".local/bin"), DISPLAY: ":0" };
+    expect(await linux(empty)).toContain(
+      "warn Google Chrome or Chromium not found on PATH: claude.ai links open in the default browser",
+    );
+    const chrome = fakeCommand(sb, "google-chrome", "exit 0");
+    const withChrome = { ...empty, PATH: `${join(sb.home, "fakebin")}:${empty.PATH}` };
+    expect(await linux(withChrome)).toContain(`ok Google Chrome at ${chrome.replace(sb.home, "~")}`);
+    expect(await linux({ ...withChrome, TURNO_CHROME_BIN: "/no/chrome" })).toContain(
+      "warn TURNO_CHROME_BIN is /no/chrome, which is not an executable file",
+    );
+  });
+
+  it("says links are printed without a display, and flags BROWSER pointing at turno-open", async () => {
+    const env = { ...sb.env, PATH: join(sb.home, ".local/bin") };
+    const plain = await linux(env);
+    expect(plain).toContain(
+      "info no display (DISPLAY and WAYLAND_DISPLAY are unset): links cannot be opened here, so turno open prints them",
+    );
+    expect(plain.join("\n")).not.toMatch(/default browser/);
+    expect(await linux({ ...env, BROWSER: `${join(sb.home, ".local/bin/turno-open")}:firefox` })).toContain(
+      "warn BROWSER points at turno-open, but there is no display to open links in",
+    );
+  });
+});
+
 describe("turno doctor follow-ups", () => {
   it("--fix runs turno mcp sync for a server that runs outside mcpd, and says what it changed", async () => {
     sb.write(

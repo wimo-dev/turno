@@ -11,6 +11,7 @@ import { CliError, type Io, UsageError, closest, columns } from "../src/cli/io.j
 import { launchProfile } from "../src/cli/launch.js";
 import {
   NPX_MESSAGE,
+  launcherBrowser,
   launcherText,
   refuseNpx,
   resolveTurnoCommand,
@@ -416,6 +417,9 @@ describe("first-run paths (02-H12, 02-H13, 02-H14)", () => {
     expect(launcherText("work", { ...sb.env, PATH: emptyBin }, "claude", "linux")).not.toContain("BROWSER");
     fakeCommand(sb, "xdg-open", "exit 0");
     expect(launcherText("work", sb.env, "claude", "linux")).toContain("export BROWSER=");
+    // Safe mode builds the environment here and now: on Linux only with a display.
+    expect(launcherBrowser(sb.env, "linux")).toBeUndefined();
+    expect(launcherBrowser({ ...sb.env, DISPLAY: ":0" }, "linux")).toBe(join(sb.home, ".local/bin/turno-open"));
   });
 
   it("prefers the turno on PATH, else warns about the absolute path", () => {

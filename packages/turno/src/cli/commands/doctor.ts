@@ -16,7 +16,7 @@ import { JSON_FLAG, type Parsed, bool, parseFlags } from "../args.js";
 import { emit, jsonOutput } from "../output.js";
 import { type Command, type Io, fail } from "../io.js";
 import { findOnPath } from "../launch.js";
-import { MARKER, isGenerated, launcherName, launcherText } from "../launchers.js";
+import { MARKER, browserRunsTurno, hasDisplay, isGenerated, launcherName, launcherText } from "../launchers.js";
 import { duration, padEnd, profileColor, style, visibleWidth } from "../style.js";
 import { nerdHere } from "../../ui/terminal-id.js";
 
@@ -250,11 +250,52 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
   return out;
 }
 
-export async function collectChecks(env: NodeJS.ProcessEnv): Promise<Check[]> {
+type AddCheck = (area: string, level: Level, text: string, how?: { fix?: Fix; hint?: string; manual?: string }) => void;
+
+/**
+ * How `turno open` shows links on Linux: Chrome found on PATH (or TURNO_CHROME_BIN), and a
+ * display. Without one, links are printed, and a BROWSER that points at turno-open only makes
+ * the agent hand its links to turno instead of printing them itself.
+ */
+async function linuxBrowserChecks(env: NodeJS.ProcessEnv, add: AddCheck): Promise<void> {
+  const { linuxChrome } = await import("./open.js");
+  const chrome = linuxChrome(env);
+  if (chrome) add("system", "ok", `Google Chrome at ${tildify(chrome, env)}`);
+  else if (env.TURNO_CHROME_BIN)
+    add("system", "warn", `TURNO_CHROME_BIN is ${env.TURNO_CHROME_BIN}, which is not an executable file`, {
+      manual: "set TURNO_CHROME_BIN to the Chrome program (a path, or a name on PATH), or unset it",
+    });
+  if (hasDisplay(env, "linux")) {
+    if (!chrome && !env.TURNO_CHROME_BIN)
+      add(
+        "system",
+        "warn",
+        "Google Chrome or Chromium not found on PATH: claude.ai links open in the default browser",
+        {
+          manual: "install Google Chrome or Chromium, or set TURNO_CHROME_BIN to the program",
+        },
+      );
+    return;
+  }
+  add(
+    "system",
+    "info",
+    "no display (DISPLAY and WAYLAND_DISPLAY are unset): links cannot be opened here, so turno open prints them",
+  );
+  if (browserRunsTurno(env.BROWSER))
+    add("system", "warn", "BROWSER points at turno-open, but there is no display to open links in", {
+      manual:
+        "run turno upgrade --finish, so the launchers set BROWSER only where there is a display, or unset BROWSER where your shell sets it",
+    });
+}
+
+export async function collectChecks(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): Promise<Check[]> {
   const p = paths(env);
   const checks: Check[] = [];
-  const add = (area: string, level: Level, text: string, how: { fix?: Fix; hint?: string; manual?: string } = {}) =>
-    checks.push({ area, level, text, ...how });
+  const add: AddCheck = (area, level, text, how = {}) => checks.push({ area, level, text, ...how });
 
   const major = Number(process.versions.node.split(".")[0]);
   if (major >= 20) add("system", "ok", `node ${process.versions.node}`);
@@ -299,12 +340,15 @@ export async function collectChecks(env: NodeJS.ProcessEnv): Promise<Check[]> {
       manual: "install secret-tool (libsecret) to use keychain: references",
     });
   else add("system", "ok", `secret store: ${store}`);
-  const chrome = env.TURNO_CHROME_APP || "/Applications/Google Chrome.app";
-  if (existsSync(chrome)) add("system", "ok", "Google Chrome installed");
-  else
-    add("system", "warn", "Google Chrome not found: claude.ai links open in the default browser", {
-      manual: "install Google Chrome, or set TURNO_CHROME_APP to where it is",
-    });
+  if (platform === "linux") await linuxBrowserChecks(env, add);
+  else {
+    const chrome = env.TURNO_CHROME_APP || "/Applications/Google Chrome.app";
+    if (existsSync(chrome)) add("system", "ok", "Google Chrome installed");
+    else
+      add("system", "warn", "Google Chrome not found: claude.ai links open in the default browser", {
+        manual: "install Google Chrome, or set TURNO_CHROME_APP to where it is",
+      });
+  }
 
   const { recordedVersion, finishUpgrade } = await import("./upgrade.js");
   const version = packageInfo().version;

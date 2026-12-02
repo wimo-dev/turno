@@ -45,6 +45,27 @@ export const DOCTOR_CHECKS = [
     why: "`turno open` gives each profile its own Chrome profile, so a claude.ai link opens with that profile's account. Without Chrome the link opens in your default browser.",
   },
   {
+    id: "chrome-not-found-linux",
+    source: DOCTOR,
+    match: "Google Chrome or Chromium not found on PATH: claude.ai links open in the default browser",
+    title: "Google Chrome is not on PATH (Linux)",
+    why: "`turno open` gives each profile its own Chrome profile, so a claude.ai link opens with that profile's account. On Linux it looks for google-chrome, google-chrome-stable, chromium and chromium-browser on PATH, in that order, or the program TURNO_CHROME_BIN names. None was found, so the link opens in your default browser through xdg-open.",
+  },
+  {
+    id: "chrome-bin-not-executable",
+    source: DOCTOR,
+    match: "which is not an executable file",
+    title: "TURNO_CHROME_BIN does not name a program (Linux)",
+    why: "TURNO_CHROME_BIN tells `turno open` which Chrome to start on Linux. It names neither an executable file nor a program on PATH, so turno ignores it and links open in your default browser.",
+  },
+  {
+    id: "browser-without-display",
+    source: DOCTOR,
+    match: "BROWSER points at turno-open, but there is no display to open links in",
+    title: "BROWSER points at turno-open on a machine without a display",
+    why: "Without a display (DISPLAY and WAYLAND_DISPLAY unset, as over SSH or on a server) no browser can show a link, so `turno open` prints it. Agents print links themselves when BROWSER is unset, which is what launchers now do there; a launcher written by an older turno, or your shell, still sets BROWSER to turno-open.",
+  },
+  {
     id: "upgrade-not-finished",
     source: DOCTOR,
     match: "set up the launchers",

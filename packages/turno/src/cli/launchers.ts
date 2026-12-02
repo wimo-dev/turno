@@ -91,23 +91,59 @@ function requireAgent(agent: AgentId): string {
   return `command -v ${a.command} >/dev/null 2>&1 || { echo "turno: ${esc(a.command)} is not installed (${esc(a.install)})" >&2; exit 127; }`;
 }
 
+/** Programs that run `turno open`: turno-open, and the helpers of the bash claudio. */
+const OPEN_HELPERS = ["turno-open", "claudio-open", "claudio-navegador"];
+
+/** An entry of BROWSER ("firefox", "/path/turno-open %s") that names one of OPEN_HELPERS. */
+const isOpenHelper = (entry: string) => OPEN_HELPERS.includes(entry.trim().split(/\s+/)[0]?.split("/").pop() ?? "");
+
+/** True when BROWSER (a colon-separated list, as xdg-open reads it) runs turno open. */
+export function browserRunsTurno(browser: string | undefined): boolean {
+  return Boolean(browser?.split(":").some(isOpenHelper));
+}
+
+/** `env` with the turno open entries taken out of BROWSER, and BROWSER gone when nothing else is left. */
+export function withoutTurnoBrowser(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env };
+  if (out.BROWSER === undefined) return out;
+  const rest = out.BROWSER.split(":").filter((e) => e && !isOpenHelper(e));
+  if (rest.length) out.BROWSER = rest.join(":");
+  else delete out.BROWSER;
+  return out;
+}
+
+/** True when links can be shown on this machine: always on macOS, on Linux only with an X11 or Wayland display. */
+export function hasDisplay(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "linux" || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+}
+
+/** Whether turno-open can open links on this platform: `open` on macOS, `xdg-open` on Linux. */
+function opensLinks(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  return platform === "darwin" || (platform === "linux" && Boolean(findOnPath("xdg-open", env)));
+}
+
 /**
  * The BROWSER export: claude.ai links open through turno-open, which needs `open` (macOS) or
- * `xdg-open` (Linux). Elsewhere the agent keeps its own browser handling.
+ * `xdg-open` (Linux). On Linux the export is guarded at run time, since the same launcher runs
+ * in a desktop session and over SSH: without a display the agent keeps its own handling and
+ * prints the link. Elsewhere the agent keeps its own browser handling.
  */
 function browserLines(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, comment: boolean): string[] {
-  if (!launcherBrowser(env, platform)) return [];
-  const line = `export BROWSER=${shPath(join(paths(env).bin, "turno-open"), env)}`;
+  if (!opensLinks(env, platform)) return [];
+  const exp = `export BROWSER=${shPath(join(paths(env).bin, "turno-open"), env)}`;
+  const line = platform === "linux" ? `if [ -n "\${DISPLAY:-}\${WAYLAND_DISPLAY:-}" ]; then ${exp}; fi` : exp;
   return comment ? ["# claude.ai links (artifacts, login) open with this account: turno open.", line] : [line];
 }
 
-/** The BROWSER a launcher exports on this platform (turno-open), or undefined where it cannot work. */
+/**
+ * The BROWSER a launcher exports here and now (turno-open), or undefined where it cannot work:
+ * on other platforms, and on Linux without xdg-open or without a display.
+ */
 export function launcherBrowser(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  const works = platform === "darwin" || (platform === "linux" && Boolean(findOnPath("xdg-open", env)));
-  return works ? join(paths(env).bin, "turno-open") : undefined;
+  return opensLinks(env, platform) && hasDisplay(env, platform) ? join(paths(env).bin, "turno-open") : undefined;
 }
 
 /** Double-quoted POSIX shell word; a path under HOME is written as "$HOME/...". */
@@ -158,6 +194,8 @@ export function launcherText(
     `export TURNO_PROFILE="${name}"`,
     ...(a.classicLauncher ? [] : [`export TURNO_AGENT="${agent}"`]),
     "export TURNO_SESSION_PID=$$",
+    "# A new session is never a nested turno open (see turno help environment).",
+    "unset TURNO_OPENING",
     "# The session folder for the MCP gateway, base64url so any path fits in an HTTP header.",
     `TURNO_SESSION_CWD_B64="$(printf %s "$PWD" | base64 | tr -d '\\n=' | tr '+/' '-_')"`,
     "export TURNO_SESSION_CWD_B64",

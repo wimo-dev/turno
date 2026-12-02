@@ -145,6 +145,11 @@ describe("safePlan", () => {
     expect(env.BROWSER).toBe(join(sb.home, ".local/bin/turno-open"));
     for (const v of ["TURNO_MCPD_TOKEN", "TURNO_SESSION_PID", "TURNO_SESSION_CWD_B64"]) expect(env[v]).toBeUndefined();
     expect(safeEnv("cursor", "cu", sb.env, "darwin").AGENT_CLI_CREDENTIAL_STORE).toBe("file");
+    // Linux without a display: no turno-open, a person's own browser stays, and no marker.
+    const inherited = { ...sb.env, BROWSER: `${join(sb.home, ".local/bin/turno-open")}:firefox`, TURNO_OPENING: "1" };
+    const headless = safeEnv("claude", "work", inherited, "linux");
+    expect(headless.BROWSER).toBe("firefox");
+    expect(headless.TURNO_OPENING).toBeUndefined();
   });
 });
 

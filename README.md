@@ -212,7 +212,7 @@ way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token 
 and requests with an `Origin` header are rejected so web pages cannot reach it.
 
 **Linux? Windows?** Linux works too: secrets go to the Secret Service (`secret-tool`), mcpd runs
-as a `systemd --user` unit, and links open with `xdg-open`. turno itself does not run on Windows,
+as a `systemd --user` unit, and links open with `xdg-open` (without a display, turno prints them). turno itself does not run on Windows,
 but turno-browser does, on its own: `npm install --global turno-browser` (see
 [Get started](https://turno.wimo.dev/docs/browser/get-started#on-windows)).
 
