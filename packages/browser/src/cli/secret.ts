@@ -55,7 +55,12 @@ async function set(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
   let value: string;
   if (input.isTty()) {
     // The hidden prompt waits for a person: never with --no-input or inside an agent session.
-    if (noInputReason(io.env)) needsAnswer(`${c.names.subject}secret set`, "the value on stdin");
+    if (noInputReason(io.env))
+      needsAnswer(`${c.names.subject}secret set`, "the value on stdin", {
+        env: io.env,
+        tty: true,
+        program: c.names.program,
+      });
     value = await input.hidden("value (input hidden, end with Enter): ");
   } else value = await input.stdin(); // without one trailing line break
   if (!value) return fail("empty value: nothing stored");

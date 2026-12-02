@@ -174,7 +174,11 @@ export async function replay(c: Ctx, args: string[], io: Io): Promise<number> {
       );
     if (param.sensitive && given === undefined) {
       if (!input.isTty() || noInputReason(io.env))
-        needsAnswer(`browser replay (parameter ${param.name})`, `--param ${param.name}=keychain:<item>`);
+        needsAnswer(`browser replay (parameter ${param.name})`, `--param ${param.name}=keychain:<item>`, {
+          env: io.env,
+          tty: input.isTty(),
+          program: c.names.program,
+        });
       params[param.name] = await input.hidden(`${param.name} (input hidden): `);
       prompted.push(param.name);
     }

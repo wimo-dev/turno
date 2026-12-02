@@ -198,9 +198,13 @@ turno-browser export school --out school.session --expires 2d
 turno-browser import school.session --as school-laptop
 ```
 
-The file holds the identity's cookies, localStorage and IndexedDB, encrypted with the passphrase
-(scrypt and AES-256-GCM), and is refused after its expiry (7 days by default, at most 90). It
-never holds vault credentials.
+The file holds the identity's cookies, localStorage and IndexedDB and its settings
+(identity.json), encrypted with the passphrase (12 characters or more; scrypt and AES-256-GCM),
+and is refused after its expiry (7 days by default, at most 90). It never holds vault
+credentials. Import lists each setting it changes (old and new value) before it applies them,
+leaves out the ones that belong to the machine (`browser`, `attach`, `keychain`, an engine other
+than chrome) or use secret store items, keeps the identity's own policy unless `--take-policy`,
+and asks first when a change sends data elsewhere or lets the agent do more.
 
 ## Acceptable use
 

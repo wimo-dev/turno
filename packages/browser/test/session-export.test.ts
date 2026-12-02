@@ -2,7 +2,13 @@ import { type Server, createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity, identityExists } from "../src/identities.js";
 import { seal } from "../src/sealed.js";
-import { exportSession, importSession, profileOrigins, readSessionExport } from "../src/session-export.js";
+import {
+  exportSession,
+  importSession,
+  profileOrigins,
+  readSessionExport,
+  planSettings,
+} from "../src/session-export.js";
 import { chromeEnv, keychainArgs, readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -52,6 +58,7 @@ describe("reading a session export", () => {
       expiresAt: payload.expiresAt,
       cookies: 2,
       origins: 0,
+      settings: false,
     });
     await expect(readSessionExport(text, PASS, new Date("2026-11-08T00:00:01Z"))).rejects.toThrow(
       /expired on 2026-11-08T00:00:00.000Z/,
@@ -69,6 +76,90 @@ describe("reading a session export", () => {
     ).rejects.toThrow(/at most 90 days/);
     await expect(exportSession("nobody", { passphrase: PASS, env: sb.env })).rejects.toThrow(/does not exist/);
   });
+});
+
+describe("the settings an import restores", () => {
+  const exported = {
+    version: 13,
+    timezone: "Europe/Madrid",
+    locale: "es-MX",
+    languages: ["es-MX", "es", "en"],
+    region: "MX",
+    humanize: { level: "full" },
+    sharing: "tabs",
+    keychain: "system",
+    browser: "/opt/other/chrome",
+    engine: "camoufox",
+    proxy: { server: "http://proxy.example.com:8080", username: "alice", password: "keychain:proxy" },
+    policy: { allowedDomains: ["example.org"] },
+    created: "2026-01-01T00:00:00.000Z",
+    updated: "2026-11-01T00:00:00.000Z",
+  };
+
+  it("plans each change with its old and new value, keeps created and the identity's policy, and leaves out machine keys, other engines and secret store items", () => {
+    addIdentity("copy", sb.env, { cache: {}, policy: { allowedDomains: ["example.com"] } });
+    const before = readIdentitySettings("copy", sb.env)!;
+    const plan = planSettings(exported, before);
+    expect(plan.changes).toContainEqual({ key: "locale", to: "es-MX" });
+    expect(plan.changes).toContainEqual({ key: "cache", from: {} });
+    expect(plan.leftOut.map((l) => l.key)).toEqual(["keychain", "browser", "engine", "proxy", "policy"]);
+    expect(plan.leftOut.find((l) => l.key === "policy")?.why).toMatch(/--take-policy/);
+    expect(plan.leftOut.find((l) => l.key === "engine")?.why).toMatch(/Chrome profile/);
+    expect(plan.risky).toEqual(["sharing"]);
+    writeIdentitySettings("copy", plan.patch, sb.env);
+    const after = readIdentitySettings("copy", sb.env)!;
+    expect(after).toMatchObject({
+      locale: "es-MX",
+      humanize: { level: "full" },
+      policy: { allowedDomains: ["example.com"] },
+      created: before.created,
+    });
+    for (const key of ["keychain", "browser", "engine", "proxy", "cache"]) expect(after, key).not.toHaveProperty(key);
+    // A bundle without a policy never removes this identity's, even with --take-policy.
+    const { policy: _p, ...noPolicy } = exported;
+    expect(planSettings(noPolicy, after, { takePolicy: true }).patch).not.toHaveProperty("policy");
+    expect(planSettings(exported, after, { takePolicy: true })).toMatchObject({
+      patch: { policy: { allowedDomains: ["example.org"] } },
+      risky: ["policy"],
+    });
+  });
+
+  it("leaves out only a value this release refuses, and every setting of a newer format", () => {
+    const plan = planSettings({ locale: "es-MX", region: "Mexico", lastClick: false }, undefined);
+    expect(plan.patch).toEqual({ locale: "es-MX", lastClick: false });
+    expect(plan.leftOut).toEqual([{ key: "region", why: expect.stringMatching(/refuses it: region "Mexico"/) }]);
+    expect(plan.risky).toEqual(["lastClick"]);
+    // Values that show the person less of what the agent does are risky; turning them on is not.
+    const seeLess = planSettings({ sidePanel: false, notify: true, cursor: "off" }, undefined);
+    expect(seeLess.risky).toEqual(["sidePanel", "cursor"]);
+    const newer = planSettings({ version: 99, locale: "es-MX", created: "x" }, undefined);
+    expect(newer.patch).toEqual({});
+    expect(newer.leftOut).toEqual([
+      { key: "locale", why: expect.stringMatching(/format 99, from a newer turno-browser/) },
+    ]);
+  });
+});
+
+describe("importing with a confirmed plan", () => {
+  it("stops before changing anything when the plan it works out now differs from the one confirmed", async () => {
+    const settings = { locale: "es-MX", created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z" };
+    const text = await seal(
+      {
+        kind: "turno-browser-session",
+        identity: "work",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        storageState: state(1),
+        settings,
+      },
+      PASS,
+    );
+    const confirmed = planSettings({ ...settings, locale: "fr-FR" }, undefined);
+    await expect(
+      importSession(text, { passphrase: PASS, as: "copy", settingsPlan: confirmed, env: sb.env }),
+    ).rejects.toThrow(/changed after import showed what it would change; nothing was imported/);
+    expect(identityExists("copy", sb.env)).toBe(false);
+  }, 30_000);
 });
 
 describe("the origins an export opens", () => {
@@ -146,7 +237,7 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       fakeSecretStore(sb);
-      addIdentity("source", sb.env);
+      addIdentity("source", sb.env, { locale: "es-MX", humanize: { level: "full" } });
       await vaultAdd(
         "source",
         "local",
@@ -168,6 +259,7 @@ describe.skipIf(reason !== undefined)(
       const { sealed, summary } = await exportSession("source", { passphrase: PASS, env: sb.env });
       expect(summary.cookies).toBeGreaterThanOrEqual(1);
       expect(summary.origins).toBe(1);
+      expect(summary.settings).toBe(true);
       for (const v of ["cookie-value-42", "local-value-7", "idb-value-9", "vault-user-name", "vault-password-value"])
         expect(sealed.includes(v), "plain value in the file").toBe(false);
       const { payload } = await readSessionExport(sealed, PASS);
@@ -182,6 +274,8 @@ describe.skipIf(reason !== undefined)(
 
       const done = await importSession(sealed, { passphrase: PASS, as: "copy", env: sb.env });
       expect(done).toMatchObject({ identity: "copy", created: true });
+      expect(done.settingsPlan?.changes.map((ch) => ch.key)).toEqual(expect.arrayContaining(["locale", "humanize"]));
+      expect(readIdentitySettings("copy", sb.env)).toMatchObject({ locale: "es-MX", humanize: { level: "full" } });
       expect(identityExists("copy", sb.env)).toBe(true);
       const ctx2 = await chromium.launchPersistentContext(identityDir("copy", sb.env), {
         channel: "chrome",

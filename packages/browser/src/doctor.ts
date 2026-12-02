@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserPaths as paths, tildify } from "turno-core/paths";
@@ -148,6 +148,8 @@ export interface DoctorOptions {
   now?: Date;
   /** The installed patchright-core version (tests inject one). */
   patchrightVersion?: () => string | undefined;
+  /** The X displays running here, like `:99`, from their sockets (tests inject them); Linux only. */
+  xDisplays?: () => string[];
 }
 
 /** One mcp.toml server of an identity, as mcpd runs it. */
@@ -214,7 +216,36 @@ async function smokeLaunch(env: NodeJS.ProcessEnv, launch: BrowserLaunch = { cha
 
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split("\n")[0]!;
 
-function systemChecks(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): DoctorCheck[] {
+/**
+ * The X servers this user runs (Xvfb included), from their sockets in /tmp/.X11-unix, lowest
+ * first. A socket another user owns is left out: that display is not this user's to use.
+ */
+export function runningXDisplays(dir = "/tmp/.X11-unix", uid: number | undefined = process.getuid?.()): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const owned = (name: string) => {
+    try {
+      return uid === undefined || statSync(join(dir, name)).uid === uid;
+    } catch {
+      return false;
+    }
+  };
+  return names
+    .map((n) => (owned(n) ? /^X(\d+)$/.exec(n)?.[1] : undefined))
+    .filter((n): n is string => n !== undefined)
+    .sort((a, b) => Number(a) - Number(b))
+    .map((n) => `:${n}`);
+}
+
+function systemChecks(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  xDisplays: () => string[] = () => runningXDisplays(),
+): DoctorCheck[] {
   const out: DoctorCheck[] = [];
   if (platform === "darwin") {
     out.push({
@@ -243,13 +274,26 @@ function systemChecks(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Doctor
         level: "ok",
         text: `display: ${env.WAYLAND_DISPLAY ? `Wayland ${env.WAYLAND_DISPLAY}` : `X11 ${env.DISPLAY}`}`,
       });
-    else
-      out.push({
-        area: "system",
-        level: "warn",
-        text: "no display: a headed Chrome cannot open here",
-        manual: "pass --headless to turno-browser-mcp, or run it inside a desktop session",
-      });
+    else {
+      // A virtual display (Xvfb) started as a service is running, but this shell was not told.
+      const display = xDisplays()[0];
+      out.push(
+        display
+          ? {
+              area: "system",
+              level: "warn",
+              text: `DISPLAY is not set, but an X server is running here on ${display}`,
+              manual: `set DISPLAY=${display} where turno-browser runs: export it in your shell profile, and for user services add DISPLAY=${display} to a file in ~/.config/environment.d/`,
+            }
+          : {
+              area: "system",
+              level: "warn",
+              text: "no display: a headed Chrome cannot open here",
+              manual:
+                "pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)",
+            },
+      );
+    }
   }
   return out;
 }
@@ -954,7 +998,7 @@ async function collect(
     }
   }
   checks.push(
-    ...systemChecks(env, platform),
+    ...systemChecks(env, platform, opts.xDisplays),
     secretStoreCheck(env, platform, opts),
     await memoryCheck(opts.memory ?? memoryPressureProbe()),
   );

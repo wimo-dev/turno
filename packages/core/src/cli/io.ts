@@ -106,11 +106,37 @@ export function withoutAsk(io: Io): Io {
 }
 
 /**
- * A question nobody can answer here (no terminal, --no-input, an agent session): exit 2 and
- * name the flag that answers it, the same way for every command.
+ * Why turno does not ask on a terminal a person could answer: an agent's variable, inherited
+ * by a terminal an agent opened, named with the way out. Undefined when the terminal is not
+ * one (`tty`, default: stdin and stderr are TTYs) or nothing but an agent's variable is the reason.
  */
-export function needsAnswer(what: string, flag = "--yes"): never {
-  throw new UsageError(`${what} needs an answer; pass ${flag} (or run it in a terminal)`);
+function agentTerminalNote(
+  env: NodeJS.ProcessEnv,
+  tty: boolean = Boolean(process.stdin.isTTY && process.stderr.isTTY),
+  program = "turno",
+): string | undefined {
+  const reason = noInputReason(env);
+  if (!tty || !reason || reason === "TURNO_NO_INPUT") return undefined;
+  return `${reason} is set (an agent session), so ${program} will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0`;
+}
+
+/**
+ * A question nobody can answer here (no terminal, --no-input, an agent session): exit 2 and
+ * name the flag that answers it, the same way for every command. With `here` (the command's
+ * env, whether a person types on this terminal, and the program name, default turno), a terminal where only an agent's variable
+ * stops the question says so (`agentTerminalNote`).
+ */
+export function needsAnswer(
+  what: string,
+  flag = "--yes",
+  here?: { env: NodeJS.ProcessEnv; tty?: boolean; program?: string },
+): never {
+  const note = here ? agentTerminalNote(here.env, here.tty, here.program) : undefined;
+  throw new UsageError(
+    note
+      ? `${what} needs an answer: ${note}, or pass ${flag}`
+      : `${what} needs an answer; pass ${flag} (or run it in a terminal)`,
+  );
 }
 
 /** Ask a yes/no question; false without a person to answer. */

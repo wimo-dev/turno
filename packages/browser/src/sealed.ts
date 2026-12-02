@@ -21,7 +21,8 @@ const VERSION = 1;
 const KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
 /** Ceiling on what a file may ask for, so a crafted header cannot make import allocate gigabytes. */
 const MAX_N = 2 ** 20;
-const MIN_PASSPHRASE = 12;
+/** The shortest passphrase an export takes; the export prompt says it up front. */
+export const MIN_PASSPHRASE = 12;
 
 export class SealError extends Error {
   constructor(message: string) {

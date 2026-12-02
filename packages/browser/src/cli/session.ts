@@ -1,16 +1,18 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, str } from "turno-core/cli";
+import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, str, style } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
-import { recordExportFile } from "../session-export.js";
+import { MIN_PASSPHRASE } from "../sealed.js";
+import { type SettingsPlan, importSettingsPlan, recordExportFile } from "../session-export.js";
+import { optInNotes } from "./identity.js";
 import type { Ctx, VaultInput } from "./context.js";
 import { terminalInput } from "./vault.js";
 
 /**
  * `export` and `import`: an identity's signed-in session
- * (cookies, localStorage, IndexedDB) as one file encrypted under a passphrase, with an expiry
- * inside. The passphrase comes from a hidden prompt (asked twice on export) or the first line
- * of stdin, never from a flag.
+ * (cookies, localStorage, IndexedDB) and its settings as one file encrypted under a passphrase,
+ * with an expiry inside. The passphrase comes from a hidden prompt (asked twice on export) or
+ * the first line of stdin, never from a flag.
  */
 
 const EXPORT_FLAGS = {
@@ -18,7 +20,12 @@ const EXPORT_FLAGS = {
   expires: { type: "string" },
   force: { type: "boolean" },
 } as const;
-const IMPORT_FLAGS = { as: { type: "string" }, yes: { type: "boolean", short: "y" }, ...DRY_RUN } as const;
+const IMPORT_FLAGS = {
+  as: { type: "string" },
+  "take-policy": { type: "boolean" },
+  yes: { type: "boolean", short: "y" },
+  ...DRY_RUN,
+} as const;
 
 const DAY = 24 * 3600_000;
 
@@ -31,15 +38,44 @@ export function parseExpiry(text: string): number {
   return ms;
 }
 
-async function passphrase(io: Io, input: VaultInput, confirm: boolean, subject: string): Promise<string> {
+/** How many times export asks for a passphrase on a terminal before it gives up. */
+const PASSPHRASE_TRIES = 3;
+
+/**
+ * The passphrase: on a terminal a hidden prompt, and on export the length rule up front, the
+ * length checked right after the first entry, and the whole question asked again (a few times)
+ * when the passphrase is too short or the second entry differs. On a pipe, the first line of
+ * stdin, read once.
+ */
+async function passphrase(
+  io: Io,
+  input: VaultInput,
+  confirm: boolean,
+  { subject, program }: { subject: string; program: string },
+): Promise<string> {
+  const short = `the passphrase needs at least ${MIN_PASSPHRASE} characters`;
   if (input.isTty()) {
-    if (noInputReason(io.env)) needsAnswer(`${subject}${confirm ? "export" : "import"}`, "the passphrase on stdin");
-    const first = await input.hidden("Passphrase (input hidden): ");
-    if (confirm && (await input.hidden("Passphrase again: ")) !== first)
-      return fail("the passphrases differ; nothing was written");
-    return first;
+    if (noInputReason(io.env))
+      needsAnswer(`${subject}${confirm ? "export" : "import"}`, "the passphrase on stdin", {
+        env: io.env,
+        tty: true,
+        program,
+      });
+    if (!confirm) return await input.hidden("Passphrase (input hidden): ");
+    for (let tries = 1; ; tries++) {
+      const first = await input.hidden(`Passphrase, ${MIN_PASSPHRASE} characters or more (input hidden): `);
+      let problem = short;
+      if (first.length >= MIN_PASSPHRASE) {
+        if ((await input.hidden("Passphrase again: ")) === first) return first;
+        problem = "the passphrases differ";
+      }
+      if (tries >= PASSPHRASE_TRIES) return fail(`${problem}; nothing was written`);
+      io.err(`${problem}; try again`);
+    }
   }
-  return (await input.stdin()).split(/\r?\n/)[0] ?? "";
+  const line = (await input.stdin()).split(/\r?\n/)[0] ?? "";
+  if (confirm && line.length < MIN_PASSPHRASE) return fail(`${short} (the first line of stdin); nothing was written`);
+  return line;
 }
 
 export async function exportSession(c: Ctx, args: string[], io: Io): Promise<number> {
@@ -54,7 +90,7 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   if (!out) return fail("give the file to write with --out (for example --out school.session)");
   const expiresInMs = parseExpiry(str(p, "expires") ?? "7d");
   const file = resolve(out);
-  const secret = await passphrase(io, input, true, c.names.subject);
+  const secret = await passphrase(io, input, true, c.names);
   const { sealed, summary } = await mod.exportSession(id, { passphrase: secret, expiresInMs, env: io.env });
   try {
     writeFileSync(file, sealed, { mode: 0o600, flag: bool(p, "force") ? "w" : "wx" });
@@ -71,7 +107,9 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   io.out(
     `exported the session of "${id}" (${summary.cookies} cookies, storage of ${summary.origins} sites) to ${tildify(file, io.env)}`,
   );
-  io.out(`it can be imported until ${summary.expiresAt}; it holds no vault credentials`);
+  io.out(
+    `it can be imported until ${summary.expiresAt}; it holds ${summary.settings ? "the identity's settings and " : ""}no vault credentials`,
+  );
   return 0;
 }
 
@@ -81,7 +119,7 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   const input = c.deps.input ?? terminalInput;
   const p = parseFlags(args, IMPORT_FLAGS, 1);
   const path = p.positionals[0];
-  if (!path) return fail(`usage: ${c.names.browser} import <file> [--as <id>] [--yes] [--dry-run]`);
+  if (!path) return fail(`usage: ${c.names.browser} import <file> [--as <id>] [--take-policy] [--yes] [--dry-run]`);
   let text: string;
   try {
     text = readFileSync(resolve(path), "utf8");
@@ -90,28 +128,81 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   }
   const as = str(p, "as");
   if (as) mod.assertIdentityId(as);
-  const secret = await passphrase(io, input, false, c.names.subject);
-  const { summary } = await mod.readSessionExport(text, secret);
+  const takePolicy = bool(p, "take-policy");
+  const secret = await passphrase(io, input, false, c.names);
+  const { payload, summary } = await mod.readSessionExport(text, secret);
   const id = as ?? summary.identity;
   const exists = mod.identityExists(id, io.env);
-  const what = `${summary.cookies} cookies and the storage of ${summary.origins} sites, exported from "${summary.identity}" on ${summary.createdAt}`;
-  if (bool(p, "dry-run")) {
+  const holds = summary.settings
+    ? `${summary.cookies} cookies, the storage of ${summary.origins} sites and its settings`
+    : `${summary.cookies} cookies and the storage of ${summary.origins} sites`;
+  const what = `${holds}, exported from "${summary.identity}" on ${summary.createdAt}`;
+  const exported = (payload as { settings?: Record<string, unknown> }).settings;
+  const plan = exported ? importSettingsPlan(exported, id, io.env, { takePolicy }) : undefined;
+  const dryRun = bool(p, "dry-run");
+  if (dryRun)
     io.out(`(dry run) would ${exists ? "replace the session of" : "create"} browser identity "${id}" with ${what}`);
-    return 0;
+  if (plan) {
+    for (const line of planLines(plan, dryRun ? "would change" : "changes")) io.out(line);
+    for (const note of optInNotes(c, id, plan.patch)) io.out(style(io).note("warn", note));
   }
-  if (exists && !bool(p, "yes")) {
-    if (!deps.interactive(io)) needsAnswer(`${c.names.subject}import into an existing identity`);
-    if (
-      !(await deps.confirm(
-        `Replace the cookies and site storage of "${id}"? Its current sign-ins are lost. [y/N] `,
-        io,
-      ))
-    ) {
+  if (dryRun) return 0;
+  // A person says yes before an import replaces sign-ins, or changes a setting that sends data
+  // elsewhere or lets the agent do more, even on a new identity.
+  const risky = plan?.risky ?? [];
+  if ((exists || risky.length) && !bool(p, "yes")) {
+    const why = risky.length ? ` (it changes ${risky.join(", ")})` : "";
+    if (!deps.interactive(io))
+      needsAnswer(`${c.names.subject}import${exists ? " into an existing identity" : ""}${why}`, "--yes", {
+        env: io.env,
+        program: c.names.program,
+      });
+    const question = exists
+      ? `Replace the cookies, site storage${plan ? " and settings" : ""} of "${id}"? Its current sign-ins are lost. [y/N] `
+      : `Create "${id}" with these settings${why}? [y/N] `;
+    if (!(await deps.confirm(question, io))) {
       io.out("nothing imported");
       return 1;
     }
   }
-  const done = await mod.importSession(text, { passphrase: secret, ...(as ? { as } : {}), env: io.env });
+  const done = await mod.importSession(text, {
+    passphrase: secret,
+    ...(as ? { as } : {}),
+    takePolicy,
+    ...(plan ? { settingsPlan: plan } : {}),
+    env: io.env,
+  });
   io.out(`${done.created ? "created" : "replaced the session of"} browser identity "${done.identity}" with ${what}`);
+  const applied = done.settingsPlan;
+  if (!applied) {
+    io.out(
+      `the export holds no settings (an older ${c.names.program} made it): "${done.identity}" keeps its own; change them with ${c.names.identity("set", done.identity)}`,
+    );
+    return 0;
+  }
+  if (!applied.changes.length) return 0;
+  io.out(`updated identity.json of "${done.identity}"; the next Chrome start of browser-${done.identity} uses it`);
   return 0;
+}
+
+/**
+ * A value of identity.json in one line, cut short past 80 characters unless `full`: a risky
+ * value is always shown whole, so nothing in it (an endpoint after a long model name) is hidden
+ * from the person who confirms it. identity.json never holds a secret.
+ */
+function shown(value: unknown, full: boolean): string {
+  if (value === undefined) return "(not set)";
+  const text = JSON.stringify(value);
+  return !full && text.length > 80 ? `${text.slice(0, 77)}...` : text;
+}
+
+/** Each change of a settings plan with its old and new value, then what it leaves out and why. */
+function planLines(plan: SettingsPlan, verb: string): string[] {
+  const lines = plan.changes.length ? [`settings it ${verb}:`] : ["the settings it holds change nothing here"];
+  for (const ch of plan.changes) {
+    const full = plan.risky.includes(ch.key);
+    lines.push(`  ${ch.key}: ${shown(ch.from, full)} -> ${shown(ch.to, full)}`);
+  }
+  for (const { key, why } of plan.leftOut) lines.push(`left out ${key}: ${why}`);
+  return lines;
 }

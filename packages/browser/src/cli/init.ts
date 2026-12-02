@@ -200,7 +200,11 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
   if (agentFlag !== undefined && agentFlag !== "none" && !(SETUP_AGENTS as readonly string[]).includes(agentFlag))
     return fail(unknownAgent(agentFlag));
   if ((json || (!canAsk && !dry)) && (str(p, "identity") === undefined || agentFlag === undefined)) {
-    return needsAnswer(`${b} init`, "--identity and --agent");
+    return needsAnswer(
+      `${b} init`,
+      "--identity and --agent",
+      json ? undefined : { env: io.env, program: c.names.program },
+    );
   }
 
   say(`Set up ${b}: a browser identity, signed in once, given to your agent.`);
