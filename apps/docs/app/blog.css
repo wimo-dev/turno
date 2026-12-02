@@ -1102,9 +1102,14 @@
   position: relative;
   background: var(--b-card);
 }
-/* A folder covers the "…/" of the part on its right. */
+/*
+ * A folder covers the "…/" of the part on its right. It may break anywhere when measured, so
+ * the file name alone sets the room the label leaves; on the visible line it never breaks.
+ */
 .b-code-part:not(:first-child) {
   margin-right: calc(-1 * var(--b-more));
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .b-code-more {
   display: inline-block;
@@ -1124,6 +1129,8 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--b-dim);
+  /* A selection of the header copies the path alone. */
+  user-select: none;
 }
 .b-code-btn {
   padding: 0 12px;
@@ -1384,19 +1391,28 @@
     min-width: 100%;
     font-size: 14px;
   }
-  .b-table td {
-    max-width: 16em;
+  /* Headers too: a long header would make its column wider than the room beside the sticky one.
+     Widths here include the cell's padding (box-sizing is border-box site wide). */
+  .b-table :is(th, td) {
+    max-width: min(16em, 60vw);
   }
+  /* The sticky column takes at most 37vw (never under 9em, 126px) and any other column at most 60vw,
+     so one whole column fits beside it from 320px up: 126 + 192 at 320px, 133 + 216 at 360px. */
   .b-table :is(th, td):first-child {
     position: sticky;
     left: calc(-1 * var(--b-gutter));
     z-index: 1;
     padding-left: var(--b-gutter);
     margin-left: calc(-1 * var(--b-gutter));
+    max-width: max(9em, min(16em, 37vw));
     background: var(--b-paper);
   }
   .b-table[data-more-start] :is(th, td):first-child {
     box-shadow: 1px 0 0 var(--b-line);
+  }
+  /* The row tint is translucent: over the sticky cell it sits on the paper, so scrolled cells do not show through. */
+  .b-table tbody tr:hover td:first-child {
+    background: linear-gradient(var(--b-tint), var(--b-tint)) var(--b-paper);
   }
   .b-table td:first-child {
     min-width: 9em;
