@@ -32,25 +32,36 @@ export class AttachTabs {
     private readonly context: BrowserContext,
     /** True for a page the agent works in: its own, or one of the person's it selected. */
     private readonly works: (page: Page) => boolean,
-  ) {}
+  ) {
+    // Each tab is held from the moment upstream makes it, before it reads the console messages
+    // Chrome kept for its page: install this before upstream builds its tab list (the first `newTab`).
+    const created = tabs._onPageCreated.bind(tabs);
+    tabs._onPageCreated = (page, isolatedContext) => {
+      created(page, isolatedContext);
+      const tab = tabs.tabs().find((t) => t.page === page);
+      if (tab) this.updateTab(tab);
+    };
+  }
 
   /** Brings every tab in line with whether the agent works in it. Call it when that may have changed. */
   update(): void {
-    for (const tab of this.tabs.tabs()) {
-      this.quiet(tab);
-      const page = tab.page;
-      if (page.isClosed()) continue;
-      const chooser = this.choosers.get(page);
-      if (!this.works(page)) {
-        if (!chooser) this.takeChooser(tab);
-        continue;
-      }
-      if (chooser) {
-        this.choosers.delete(page);
-        page.on("filechooser", chooser);
-      }
-      this.watchDownloads(page);
+    for (const tab of this.tabs.tabs()) this.updateTab(tab);
+  }
+
+  private updateTab(tab: UpstreamTab): void {
+    this.quiet(tab);
+    const page = tab.page;
+    if (page.isClosed()) return;
+    const chooser = this.choosers.get(page);
+    if (!this.works(page)) {
+      if (!chooser) this.takeChooser(tab);
+      return;
     }
+    if (chooser) {
+      this.choosers.delete(page);
+      page.on("filechooser", chooser);
+    }
+    this.watchDownloads(page);
   }
 
   /** The downloads the agent's tabs started since the last call, once. */

@@ -344,7 +344,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
       if (req.url === "/agent") res.end(`<title>Agent</title><img src="/missing-agent"><a href="/file/agent">Get</a>`);
       else
         res.end(
-          `<title>Person</title><img src="/missing-person"><input type="file" oncancel="document.title='cancelled'"><a id="get" href="/file/person">Get</a>`,
+          `<title>Person</title><img src="/missing${req.url}"><input type="file" oncancel="document.title='cancelled'"><a id="get" href="/file/person">Get</a>`,
         );
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -354,9 +354,12 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     const downloads = join(sb.home, "person-downloads");
     const dir = await startUserChrome(downloads);
     const user = await watch(dir);
+    // A tab of the person's open before the agent connects, whose console Chrome already holds,
+    // and one they open while it is connected; then a call of the agent's in its own tab.
+    const early = await user.contexts()[0]!.newPage();
+    await early.goto(`${base}/person-early`);
     const client = await start(["--attach", dir]);
     await call(client, "browser_tabs", { action: "list" });
-    // A tab the person opens while the agent is connected, then a call of the agent's in its own tab.
     const person = await user.contexts()[0]!.newPage();
     await person.goto(`${base}/person`);
     await call(client, "browser_navigate", { url: `${base}/agent` });
@@ -364,9 +367,11 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     // Their download lands in their download folder under its own name.
     await person.click("#get");
     expect(await waitFor(() => existsSync(join(downloads, "person.txt")), 10_000)).toBe(true);
-    // Their file chooser opens (headless Chrome cancels it at once), rather than waiting for the agent.
-    await person.click("input[type=file]");
-    await person.waitForFunction(() => document.title === "cancelled", undefined, { timeout: 10_000 });
+    // Their file choosers open (headless Chrome cancels them at once), rather than waiting for the agent.
+    for (const page of [early, person]) {
+      await page.click("input[type=file]");
+      await page.waitForFunction(() => document.title === "cancelled", undefined, { timeout: 10_000 });
+    }
 
     // The agent's own downloads go there too, and its results say so.
     const ref = /link "Get" \[ref=([^\]]+)\]/.exec(await call(client, "browser_snapshot"))![1]!;
@@ -384,7 +389,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(files.filter((f) => f.startsWith("download"))).toEqual([]);
     const logs = files.filter((f) => f.startsWith("console")).map((f) => readFileSync(join(output, f), "utf8"));
     expect(logs.join("\n")).toContain("/missing-agent");
-    expect(logs.join("\n")).not.toContain("/missing-person");
+    expect(logs.join("\n")).not.toContain("/missing/person");
   }, 90_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {

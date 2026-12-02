@@ -306,6 +306,20 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
     expect(bundleSource).toContain('eventsHelper.addEventListener(p, "filechooser", (chooser) => {');
     expect(bundleSource).toContain("return { emitter, eventName, handler, dispose: async () => {");
+    // Every tab is made in `_onPageCreated`: the open pages when the tab list is built, then each new one.
+    expect(bundleSource).toContain(
+      "_onPageCreated(page, isolatedContext) {\n        const tab2 = new Tab(this, page, isolatedContext, (tab3) => this._onPageClosed(tab3));",
+    );
+    expect(bundleSource).toContain(
+      "for (const page of browserContext.pages())\n          this._onPageCreated(page, isolatedContext);",
+    );
+    expect(bundleSource).toContain(
+      'eventsHelper.addEventListener(browserContext, "page", (page) => this._onPageCreated(page, isolatedContext))',
+    );
+    // A new tab reads the messages Chrome kept for its page through `_handleConsoleMessage`, after an await.
+    expect(bundleSource).toContain(
+      "async _initialize() {\n        for (const message of await _Tab.collectConsoleMessages(this.page))\n          this._handleConsoleMessage(message);",
+    );
     // The console log is written from `_handleConsoleMessage` only.
     expect(bundleSource).toContain("this._consoleLog.appendLine(wallTime, message.toString());");
     expect(bundleSource).toMatch(/_handleConsoleMessage\(message\) \{\n\s+const wallTime = message\.timestamp;/);

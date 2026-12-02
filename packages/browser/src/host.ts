@@ -887,6 +887,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           tabs.ownCreated(page);
           return page;
         }) as typeof context.newPage;
+        // The person's tabs keep their file chooser and stay out of the console log from the moment
+        // upstream makes a tab of them, which the first `newTab` below does for every open page.
+        const upstreamTabs = backendContext(backend);
+        if (upstreamTabs) {
+          const works = (page: Page) => tabs.governs(page) || this.chosenUserTabs.has(page);
+          attachTabs = new AttachTabs(upstreamTabs, launched.context, works);
+        }
         // The user's browser: the agent starts in a tab of its own, so its first navigation
         // never replaces one of the user's pages (upstream would pick the first open tab).
         try {
@@ -896,16 +903,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           governor.dispose();
           await launched.close();
           throw error;
-        }
-        // Upstream has a tab for every page now: the person's tabs keep their file chooser and stay
-        // out of the console log, and so does each page that opens later, once upstream's tab exists.
-        const upstreamTabs = backendContext(backend);
-        if (upstreamTabs) {
-          const works = (page: Page) => tabs.governs(page) || this.chosenUserTabs.has(page);
-          const quiet = new AttachTabs(upstreamTabs, launched.context, works);
-          attachTabs = quiet;
-          quiet.update();
-          launched.context.on("page", () => queueMicrotask(() => quiet.update()));
         }
       }
       // The watch (the live server, or a plain one without the live view) holds this browser

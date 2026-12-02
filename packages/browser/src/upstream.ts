@@ -119,6 +119,11 @@ export interface UpstreamContext {
   ensureBrowserContext(): Promise<unknown>;
   /** Opens a page and makes it the current tab (`browser_tabs` action `new`). */
   newTab(): Promise<UpstreamTab>;
+  /**
+   * Makes the tab of a page (for each open page when the tab list is built, then on each `page`
+   * event). Attach mode wraps it, so a tab is held from the moment it exists (`attach-tabs.ts`).
+   */
+  _onPageCreated(page: Page, isolatedContext?: string): void;
   /** Points the stock tools at a tab without bringing it to the front (`"sharing": "tabs"`). */
   _setCurrentTab(tab: UpstreamTab | undefined): void;
   /**
