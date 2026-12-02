@@ -203,6 +203,32 @@ set applies to open sessions on their next list or call.
 skip mcpd, which a set cannot hide. `turno profile which <dir>` shows the set of a folder.
 `turno profile assign` and `unassign` change only the profile part of a rule and keep its set.
 
+## Adding one server
+
+`turno mcp add` writes one server into `mcp.toml` and runs `turno mcp sync`, so you do not edit
+the file by hand. A local server is the command after `--`; a remote one is `--url`:
+
+```sh
+turno mcp add github --env GITHUB_TOKEN=keychain:github-token -- github-mcp-server stdio
+turno mcp add fs --scope project --profile work -- mcp-server-filesystem .
+turno mcp add linear --url https://mcp.linear.app/mcp --oauth      # then: turno mcp login linear
+turno mcp add docs --url https://docs.example.com/mcp --header "X-Api-Key=keychain:docs-key"
+```
+
+The server is converted like an imported one: `--scope` is guessed from the command when you do
+not give it, an `npx` command becomes a `package` for `turno mcp install`, and `${VAR}` values
+become `env:` references. Secrets follow the import's rule: a `keychain:` or `env:` reference is
+written as it is, a literal token in `--env` or `--header` is kept with a warning, and
+`--move-secrets` stores it in the Keychain (Secret Service on Linux) as
+`turno/<server>/<key>` and writes the reference instead. The block it prints never shows a
+secret. `--profile` (repeatable) serves the server only to those profiles.
+
+A name already in `mcp.toml` is refused; `--force` replaces that server and prints the change
+first, line by line. `--dry-run` prints the block and the sync plan and writes nothing;
+`--no-sync` writes `mcp.toml` and leaves the sync to you. `mcp.toml` and the agent configs the
+sync changes are recorded in one backup, so the `turno undo <stamp>` line it prints takes back
+both.
+
 ## Importing what you already have
 
 `turno mcp import` drafts `mcp.toml` from the servers your agents already use: user and project
@@ -263,7 +289,8 @@ files.
 
 A browser with a saved identity (`turno-browser-mcp --identity <id>`) is a `shared` server with
 `exclusive = true`: one Chrome per identity, one session at a time. `turno identity add
-browser:<id>` prints the block:
+browser:<id>` prints the block, and `turno browser serve <id>` writes it for an identity that
+exists, with the identity's sharing, then syncs (the same flags and undo as `turno mcp add`):
 
 ```toml
 [server.browser-school]

@@ -38,8 +38,7 @@ It creates the identity, pinned to your current time zone, and prints the `mcp.t
 command = "turno-browser-mcp"
 args = ["--identity", "school"]
 scope = "shared"
-exclusive = true
-lease = "10m"
+exclusive = false  # every agent session at once, each in its own tabs
 idle = "30m"
 ```
 
@@ -60,13 +59,25 @@ Chrome opens with that identity's profile. Sign into the sites you need; the coo
 ### Point your profiles at it
 
 ```sh
-turno mcp sync
+turno browser serve school
 ```
 
-Sessions now see a `browser-school` server. One session uses it at a time (`exclusive = true`), and a holder that sits idle keeps it for `lease`. To let several agents work in it at once, each in its own tabs, see [Several agents, one browser](/docs/browser/sharing).
+It writes that block into `mcp.toml` and runs `turno mcp sync`. Sessions now see a `browser-school` server, and several of them can work in it at once, each in its own tabs. For one session at a time, see [Several agents, one browser](/docs/browser/sharing).
 
 </Step>
 </Steps>
+
+## Serve an identity you already have
+
+An identity made earlier, imported from another machine, or created with `turno-browser` on its own has no block in `mcp.toml` yet. `turno browser serve` adds the one `turno browser add` prints, with the identity's own sharing, and syncs:
+
+```sh
+turno browser serve school --dry-run       # the block and the sync plan; nothing written
+turno browser serve school                 # write it and sync
+turno browser serve school --profile work  # only for the work profile
+```
+
+A `[server.browser-school]` already in `mcp.toml` stays unless `--force`, which shows the change first. The command prints a `turno undo <stamp>` line that takes back `mcp.toml` and the synced configs together. For a server that is not a browser, `turno mcp add <name> -- <command> [args...]` does the same.
 
 ## What happens while it runs
 

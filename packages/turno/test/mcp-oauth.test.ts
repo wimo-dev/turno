@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { command as mcp } from "../src/cli/commands/mcp.js";
-import { login } from "../src/cli/commands/mcp-oauth.js";
+import { login, readPasted } from "../src/cli/commands/mcp-oauth.js";
 import { type RemoteServer, parseManifest } from "../src/core/manifest.js";
 import { paths } from "../src/core/paths.js";
 import { keychainResolver, secretStore } from "../src/core/secrets.js";
@@ -350,6 +350,41 @@ describe("turno mcp login", () => {
     await expect(fetch(pasted)).rejects.toThrow();
   });
 
+  it("reads a paste in the terminal's raw mode only when stderr is a terminal too, so the echo never reaches a file", async () => {
+    // Longer than the 1024-byte line of a terminal's canonical mode on macOS.
+    const address = `http://127.0.0.1:1/callback?code=the-code&state=${"s".repeat(1200)}`;
+    for (const screen of [false, true]) {
+      const input: Stdin = Object.assign(new PassThrough(), { isTTY: true });
+      const output = Object.assign(new PassThrough(), { isTTY: screen });
+      let echoed = "";
+      output.on("data", (d: Buffer) => {
+        echoed += String(d);
+      });
+      let got: string | undefined;
+      let interrupted = false;
+      const stop = readPasted(
+        input,
+        fakeIo(sb.env),
+        (text) => {
+          got = text;
+          return undefined;
+        },
+        { output, interrupt: () => (interrupted = true) },
+      );
+      input.write(`${address}${screen ? "\r" : "\n"}`);
+      expect(await waitFor(async () => got, "the pasted line")).toBe(address);
+      expect(echoed.includes("the-code")).toBe(screen);
+      stop();
+      if (!screen) continue;
+      // Ctrl-C in raw mode is a key: the reader stops and the process still gets SIGINT.
+      const again: Stdin = Object.assign(new PassThrough(), { isTTY: true });
+      readPasted(again, fakeIo(sb.env), () => undefined, { output, interrupt: () => (interrupted = true) });
+      again.write("\x03");
+      await waitFor(async () => interrupted || undefined, "the interrupt");
+      expect(again.isPaused()).toBe(true);
+    }
+  });
+
   it("checks a pasted address as the callback does: another state is refused, access_denied reported", async () => {
     await setup({ state: "forged" });
     const paste = (text: (url: string) => Promise<string>) => {
@@ -405,7 +440,7 @@ describe("turno mcp login", () => {
     const { code, lines } = await loginWith([], approve, stdin, { ...sb.env, TURNO_NO_INPUT: "1" });
     expect(code).toBe(0);
     expect(lines.join("\n")).toMatch(
-      /Pasting the address here is off \(TURNO_NO_INPUT is set\): finish in a browser that reaches http:\/\/127\.0\.0\.1:\d+\/callback on this machine, for example by starting again with --port <n> after ssh -L <n>:127\.0\.0\.1:<n>/,
+      /Pasting the address here is off \(TURNO_NO_INPUT is set\): finish in a browser that reaches http:\/\/127\.0\.0\.1:(\d+)\/callback on this machine, for example through ssh -L \1:127\.0\.0\.1:\1 while this waits\. Without --port the port is the one an earlier login registered when it is free, else a free one, so it can differ next time; --port <n> keeps it\./,
     );
     expect(record()!.tokens?.access_token).toBeTruthy();
   });

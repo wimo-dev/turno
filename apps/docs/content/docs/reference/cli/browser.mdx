@@ -14,6 +14,10 @@ Usage:
       [--browser <name|path>] [--dry-run]
                                         create an identity (pinned to this time
                                         zone) and print its mcp.toml block
+  turno browser serve <id> [--profile <p>]... [--force] [--no-sync]
+      [--dry-run]
+                                        serve an identity to your agents: its
+                                        block into mcp.toml, then turno mcp sync
   turno browser show <id> [--json]      an identity's settings, session health
                                         and who holds it
   turno browser set <id> [--timezone <zone>] [--locale <tag>] [--languages
@@ -125,6 +129,7 @@ identity's browser through mcpd, for coding agents that prefer shell commands (d
 Examples:
   $ turno browser identities
   $ turno browser add school --languages es-MX,es,en
+  $ turno browser serve school --dry-run
   $ turno browser show school
   $ turno browser set school --health-url https://mail.example.com/ --health-text Inbox
   $ turno browser set school --tabs-max 5 --tabs-popups keep --settle 250ms
@@ -184,6 +189,27 @@ Usage:
 Examples:
   $ turno browser add school --languages es-MX,es,en
   $ turno browser add work --browser brave
+```
+
+### turno browser serve
+
+```text
+Usage:
+  turno browser serve <id> [--profile <p>]... [--force] [--no-sync]
+      [--dry-run]
+    serve an identity to your agents: its block into mcp.toml, then turno mcp
+    sync
+
+Adds the identity's [server.browser-<id>] block to mcp.toml, the same block
+turno browser add prints, with the identity's sharing (each session in its own
+tabs, or one session at a time), then runs turno mcp sync. For an identity that
+exists; turno browser add creates one. --profile (repeatable) serves it only to
+those profiles. A block already there is kept unless --force replaces it (the
+change is shown first). --dry-run prints the block and the sync plan and writes
+nothing; --no-sync writes mcp.toml only. Undo it with the turno undo line it prints.
+
+Examples:
+  $ turno browser serve school --dry-run
 ```
 
 ### turno browser show

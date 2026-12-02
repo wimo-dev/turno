@@ -8,6 +8,9 @@ description: "MCP servers behind the lazy gateway, and the gateway daemon itself
 ```text title="turno mcp --help"
 Usage:
   turno mcp list [--json]             servers in mcp.toml and where they run
+  turno mcp add <name> [--profile <p>]... [--env K=V]... [--scope <s>] --
+      <command> [args...] | <name> --url <url> [--header K=V]... [--oauth]
+                                      add one server to mcp.toml, then sync
   turno mcp sync [profile...] [--dry-run] [--force]
                                       write gateway entries into every profile
                                       config
@@ -54,6 +57,9 @@ Docs: docs/mcp.md in the turno repository.
 
 Examples:
   $ turno mcp list --json=name,kind
+  $ turno mcp add github --env GITHUB_TOKEN=keychain:github-token -- github-mcp-server stdio
+  $ turno mcp add linear --url https://mcp.linear.app/mcp --oauth --profile work
+  $ turno mcp add fs --scope project --dry-run -- mcp-server-filesystem .
   $ turno mcp import --write --move-secrets
   $ turno mcp import servers.toml --write
   $ turno mcp export --profile work > servers.toml
@@ -85,6 +91,36 @@ Usage:
 
 Examples:
   $ turno mcp list --json=name,kind
+```
+
+### turno mcp add
+
+```text
+Usage:
+  turno mcp add <name> [--profile <p>]... [--env K=V]... [--scope <s>] --
+      <command> [args...] | <name> --url <url> [--header K=V]... [--oauth]
+    add one server to mcp.toml, then sync
+
+Adds one server to mcp.toml, then runs turno mcp sync so your profiles get it.
+A local server runs the command after --, with --env for its environment and
+--scope for how many processes mcpd starts (shared, project or session; guessed
+from the command when not given). A remote server takes --url, --header for its
+headers and --oauth when mcpd should log in for it (then: turno mcp login <name>).
+
+Secrets follow turno mcp import: a value may be a keychain:<item> or env:<NAME>
+reference; a literal token in --env or --header is kept as written with a
+warning, and --move-secrets stores it in the secret store and writes the
+reference instead. The printed block never shows a secret.
+
+--profile (repeatable) serves it only to those profiles; every profile by default.
+A server already in mcp.toml is kept unless --force replaces it (the change is
+shown first). --dry-run prints the block and the sync plan and writes nothing;
+--no-sync writes mcp.toml only. Undo it all with the turno undo line it prints.
+
+Examples:
+  $ turno mcp add github --env GITHUB_TOKEN=keychain:github-token -- github-mcp-server stdio
+  $ turno mcp add linear --url https://mcp.linear.app/mcp --oauth --profile work
+  $ turno mcp add fs --scope project --dry-run -- mcp-server-filesystem .
 ```
 
 ### turno mcp sync

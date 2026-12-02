@@ -67,7 +67,7 @@ afterEach(async () => {
 });
 
 describe("turno mcp flags", () => {
-  const SUBS = ["list", "sync", "config", "import", "install", "refresh", "doctor"];
+  const SUBS = ["list", "add", "sync", "config", "import", "install", "refresh", "doctor"];
 
   it("--help prints usage and changes nothing; a mistyped flag is a usage error", async () => {
     const before = snapshot();

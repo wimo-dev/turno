@@ -120,6 +120,11 @@ function isSecretRef(v: string): boolean {
 
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
+/** A name mcp.toml accepts for `[server.<name>]`: a letter or digit, then letters, digits, "_", "." or "-". */
+export function isValidServerName(name: string): boolean {
+  return SERVER_NAME.test(name);
+}
+
 /** "90s", "15m", "2h" or a number of seconds. */
 function parseDuration(v: unknown, file: string, key: string): number {
   if (typeof v === "number" && v >= 0) return v;
@@ -247,7 +252,7 @@ export function parseManifest(text: string, file = "mcp.toml"): Manifest {
   const servers: Record<string, ServerDef> = {};
   const table = (raw.server ?? {}) as Record<string, unknown>;
   for (const [name, value] of Object.entries(table)) {
-    if (!SERVER_NAME.test(name)) throw new ConfigError(file, `invalid server name "${name}"`);
+    if (!isValidServerName(name)) throw new ConfigError(file, `invalid server name "${name}"`);
     const v = (value ?? {}) as Record<string, unknown>;
     const key = `server.${name}`;
     const profiles = profilesOf(v.profiles, file, `${key}.profiles`);

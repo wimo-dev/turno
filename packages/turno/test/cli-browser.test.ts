@@ -31,6 +31,7 @@ function fakeModule(calls: Calls): BrowserApi {
     inUseBy: () => undefined,
     identitySettingsPath: (id: string) => `/x/${id}.json`,
     listIdentities: () => [],
+    identityExists: () => false,
     // Google Chrome is installed, so `add` writes no browser.
     detectBrowsers: () => [{ id: "chrome", label: "Google Chrome", path: "/x/chrome" }],
     addIdentity: (id: string) => {

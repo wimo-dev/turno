@@ -52,6 +52,8 @@ export interface OAuthDeps {
   fetchFn?: FetchLike;
   /** Where a pasted redirect address is read from (default process.stdin). */
   stdin?: NodeJS.ReadableStream & { isTTY?: boolean };
+  /** Where a terminal echoes what is pasted (default process.stderr). */
+  stderr?: NodeJS.WritableStream & { isTTY?: boolean };
 }
 
 function oauthServer(env: NodeJS.ProcessEnv, name: string | undefined, verb: string): RemoteServer {
@@ -98,6 +100,11 @@ async function openBrowser(url: string, profile: string | undefined, io: Io): Pr
   });
 }
 
+/** The port of a loopback redirect URI. */
+function portOf(redirectUri: string): string {
+  return new URL(redirectUri).port;
+}
+
 /** `--port`: a whole number from 1024 to 65535, as callback_port in mcp.toml. */
 function portFlag(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
@@ -106,20 +113,44 @@ function portFlag(value: string | undefined): number | undefined {
   return n;
 }
 
+type Stream = { isTTY?: boolean };
+
 /**
  * Reads pasted redirect addresses, one per line, from a terminal or a pipe, until `submit`
  * takes one or `stop` is called. A line `submit` refuses gets its reason and another chance.
- * Never in readline's terminal mode: that would echo the address, code included, to stderr (a
- * log file under `2>`). A terminal shows what is typed itself, and Ctrl-C stays a signal.
+ *
+ * When stdin and stderr are both terminals, readline's terminal mode: the terminal is in raw
+ * mode, so a long address is not cut at the line limit of its canonical mode (1024 bytes on
+ * macOS, where a longer paste waits forever for an Enter that never arrives), and readline's
+ * echo goes to the screen. Ctrl-C then reaches readline as a key: the terminal is restored and
+ * the process gets SIGINT as it would have. Otherwise lines as they come: a pipe has no line
+ * limit, and the echo must not reach a stderr that is not a terminal (a log file under `2>`),
+ * where it would write the address, code included.
  */
-function readPasted(input: NodeJS.ReadableStream, io: Io, submit: (text: string) => string | undefined): () => void {
-  const rl = createInterface({ input, terminal: false, crlfDelay: Number.POSITIVE_INFINITY });
+export function readPasted(
+  input: NodeJS.ReadableStream & Stream,
+  io: Io,
+  submit: (text: string) => string | undefined,
+  opts: { output?: NodeJS.WritableStream & Stream; interrupt?: () => void } = {},
+): () => void {
+  const output = opts.output ?? process.stderr;
+  const terminal = Boolean(input.isTTY && output.isTTY);
+  const rl = createInterface({
+    input,
+    crlfDelay: Number.POSITIVE_INFINITY,
+    ...(terminal ? { output, terminal: true } : { terminal: false }),
+  });
   let stopped = false;
   const stop = () => {
     if (stopped) return;
     stopped = true;
     rl.close();
   };
+  if (terminal)
+    rl.on("SIGINT", () => {
+      stop();
+      (opts.interrupt ?? (() => process.kill(process.pid, "SIGINT")))();
+    });
   rl.on("line", (line) => {
     if (stopped || !line.trim()) return;
     const why = submit(line);
@@ -175,7 +206,7 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
             `Pasting the address here is off (${pasteOff} is set): finish in a browser that reaches ${redirectUri} on this machine, ${
               fixedPort !== undefined
                 ? `for example through ssh -L ${fixedPort}:127.0.0.1:${fixedPort}.`
-                : "for example by starting again with --port <n> after ssh -L <n>:127.0.0.1:<n> (this port changes on every run)."
+                : `for example through ssh -L ${portOf(redirectUri)}:127.0.0.1:${portOf(redirectUri)} while this waits. Without --port the port is the one an earlier login registered when it is free, else a free one, so it can differ next time; --port <n> keeps it.`
             }`,
           );
         } else if (pasting) {
@@ -185,7 +216,12 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
         }
         say("Waiting for the browser (Ctrl-C cancels)...");
       },
-      ...(pasting ? { paste: (submit: (text: string) => string | undefined) => readPasted(stdin, io, submit) } : {}),
+      ...(pasting
+        ? {
+            paste: (submit: (text: string) => string | undefined) =>
+              readPasted(stdin, io, submit, deps.stderr ? { output: deps.stderr } : {}),
+          }
+        : {}),
     });
     if (json) {
       emit(io, flags, LOGIN_JSON, { server: server.name, variant, ...result });

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import type { Io } from "turno-core/cli";
+import type { FlagSpec, Io, Parsed } from "turno-core/cli";
 import { type ExecCommand, browserEntries } from "../agent-mcp.js";
 import type { BrowserFunctions } from "../api.js";
 import type { DoctorOptions, ServedIdentity } from "../doctor.js";
@@ -26,6 +26,13 @@ export interface BrowserCliHost {
   addSummary: string;
   /** What `add` prints once the identity exists: how an agent reaches it. */
   connect(id: string, settings: SettingsPatch, io: Io): void;
+  /**
+   * `serve <id>`: serve an identity that exists through the host's gateway (turno: its
+   * `[server.browser-<id>]` block in mcp.toml, then a sync). turno-browser checks the id, that the
+   * identity exists and reads its sharing; the host parses its own flags. Without it there is no
+   * `serve`.
+   */
+  serve?: ServeHook;
   /** What `remove` prints once the identity is gone. */
   removed?(id: string, io: Io): void;
   /** What has to change outside identity.json after `set --sharing`. */
@@ -45,6 +52,17 @@ export interface BrowserCliHost {
   doTransport?: DoTransport;
   /** Whether `Next:` hints print (turno's config.toml `hints`); on when not given. */
   hints?(env: NodeJS.ProcessEnv): boolean;
+}
+
+/** What `serve` is in the help, and what it does once the identity is known to exist. */
+export interface ServeHook {
+  /** The arguments after the id, for the usage line. */
+  synopsis: string;
+  summary: string;
+  details?: string;
+  flags: FlagSpec;
+  /** `sharing` is the identity's own: identity.json, else "session" in attach mode, else "tabs". */
+  run(id: string, sharing: "session" | "tabs", flags: Parsed, io: Io): Promise<number>;
 }
 
 /**

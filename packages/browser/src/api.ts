@@ -31,7 +31,7 @@ import { browserCli } from "./cli/commands.js";
  *
  * `test/api.test.ts` lists the members, so a change here cannot ship without the version.
  */
-export const API_VERSION = Object.freeze({ major: 1, minor: 15 } as const);
+export const API_VERSION = Object.freeze({ major: 1, minor: 16 } as const);
 
 /** What `API_VERSION` looks like to a reader that does not know this package's version. */
 export interface ApiVersion {
@@ -58,7 +58,8 @@ export interface ApiVersion {
  * and (1.13) `readLoginRecord`, the last sign-in by hand, `profileHasCookies`, and the sites `loginIdentity` returns,
  * and (1.14) the `browser` key of identity.json: `detectBrowsers`, `browserLabel`, `profileLastVersion`,
  * `browserSwitchProblem` and `installBrowser`,
- * and (1.15) `liveTeach`, teach mode over the live control socket.
+ * and (1.15) `liveTeach`, teach mode over the live control socket,
+ * and (1.16) the host's `serve` for `cli` (`turno browser serve <id>`; no new member).
  */
 const functions = {
   ENGINES,
