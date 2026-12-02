@@ -112,8 +112,11 @@ The tests use the names that failed. One runs a launcher written by turno, with 
 
 The folder comes from the launcher. A session started without one, such as a plain `copilot` or the Cursor editor, depends on the process lookup, and a session whose folder the gateway cannot learn sees every server, as the [folder rules page](/docs/concepts/folder-rules#server-sets-which-mcp-servers-a-folder-sees) says.
 
-The Copilot entry relies on Copilot CLI expanding variables in headers, as its [command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#remote-server-configuration-fields) documents ("Supports variable expansion"). The code notes that this has not been checked against the real CLI yet.
+The Copilot entry relies on Copilot CLI expanding variables in headers, as its [command reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#remote-server-configuration-fields) documents ("Supports variable expansion"). The code notes that this has not been verified against the real CLI.
 
 The repair of the old header is a guess from the bytes. A folder whose real name is Latin-1 text that also happens to be valid UTF-8, such as one literally named `CafÃ©`, would be read as `Café`. Entries rewritten by `turno mcp sync` send the encoded header and never reach that branch.
 
-The encoded header for the Claude Code and Codex entries is part of [pull request 22](https://github.com/wimo-dev/turno/pull/22), and the header for Copilot CLI and Cursor CLI is part of [pull request 59](https://github.com/wimo-dev/turno/pull/59).
+## Sources
+
+- The encoded header for the Claude Code and Codex entries: [pull request 22](https://github.com/wimo-dev/turno/pull/22), released in [turno 0.2.0](/releases/cli/0-2-0). The header for Copilot CLI and Cursor CLI: [pull request 59](https://github.com/wimo-dev/turno/pull/59), released in [turno 0.3.0](/releases/cli/0-3-0).
+- The three excerpts are the same at turno-cli 0.2.0 and 0.6.4: [`launchers.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/cli/launchers.ts), [`claude.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/agents/claude.ts) and [`gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/gateway.ts).

@@ -95,7 +95,7 @@ Each 2026-11-16 figure is one run, and the two eight-session reruns differed by 
 
 [turno-cli 0.2.0](/releases/cli/0-2-0) made the cost visible on your own machine: `turno mcp top` shows each running server's memory with its child processes, and `turno mcp savings` compares `mcpd` and its servers with an estimate of the same sessions without the gateway.
 
-The same release shortens the idle limit when memory is short: a shared server normally stops after 30 minutes without a call, and under memory pressure after `idle_under_pressure`, 5 minutes by default, or a quarter of that when the pressure is critical. As of turno-cli 0.6.3:
+The same release shortens the idle limit when memory is short: a shared server normally stops after 30 minutes without a call, and under memory pressure after `idle_under_pressure`, 5 minutes by default, or a quarter of that when the pressure is critical. As of turno-cli 0.6.4:
 
 ```ts title="packages/turno/src/mcpd/pressure.ts"
 export function effectiveIdle(idle: number, level: PressureLevel, underPressure: number): number {
@@ -127,4 +127,4 @@ pnpm bench:mcp-ram --sessions 4 --npx
 - [`bench/mcp-ram.mjs` at eb57508](https://github.com/wimo-dev/turno/blob/eb57508/bench/mcp-ram.mjs). The first version of the script and the 2026-11-16 results came with [commit 08ee890](https://github.com/wimo-dev/turno/commit/08ee890).
 - 2026-11-16 results, Apple M3, 16 GB, Node 26.13: [4 sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions.json), [8 sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-8-sessions.json), [4 sessions through npx](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-16-m3-16gb-4-sessions-npx.json).
 - 2026-11-30 results, Apple M3, 16 GB, macOS 27.2.1, Node 26.13, turno 0.6.3: the four files linked in the table above.
-- [`pressure.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.3/packages/turno/src/mcpd/pressure.ts) and [`CHANGELOG.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.3/packages/turno/CHANGELOG.md) at turno-cli@0.6.3; release pages [0.2.0](/releases/cli/0-2-0) and [0.3.0](/releases/cli/0-3-0).
+- [`pressure.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/pressure.ts) and [`CHANGELOG.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/CHANGELOG.md) at turno-cli@0.6.4; release pages [0.2.0](/releases/cli/0-2-0) and [0.3.0](/releases/cli/0-3-0).
