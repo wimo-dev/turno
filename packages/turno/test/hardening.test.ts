@@ -22,6 +22,7 @@ import { type RunningDaemon, createLogger, startDaemon } from "../src/mcpd/daemo
 import { profileToken } from "../src/mcpd/tokens.js";
 import { writeManaged } from "../src/mcpd/sync.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
+import { withHello } from "./helpers/net.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fixture-server.mjs", import.meta.url));
@@ -445,17 +446,19 @@ describe("talking to a running mcpd", () => {
   /** A fake mcpd: our token and port file, and canned answers by "METHOD /path". */
   async function fakeMcpd(answers: Record<string, unknown>): Promise<void> {
     const token = "f".repeat(64);
-    const port = await listen((req, res) => {
-      if (req.headers.authorization !== `Bearer ${token}`) {
-        res.statusCode = 401;
-        res.end();
-        return;
-      }
-      const body = answers[`${req.method} ${req.url}`];
-      res.statusCode = body === undefined ? 404 : 200;
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(body ?? { error: "not found" }));
-    });
+    const port = await listen(
+      withHello(token, (req, res) => {
+        if (req.headers.authorization !== `Bearer ${token}`) {
+          res.statusCode = 401;
+          res.end();
+          return;
+        }
+        const body = answers[`${req.method} ${req.url}`];
+        res.statusCode = body === undefined ? 404 : 200;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(body ?? { error: "not found" }));
+      }),
+    );
     sb.write(".local/state/turno/mcpd.token", `${token}\n`, 0o600);
     sb.write(".local/state/turno/mcpd.port", `${port}\n`, 0o600);
   }

@@ -43,6 +43,27 @@ export function callerProfile(given: string | undefined, env: NodeJS.ProcessEnv,
   return resolveProfile(cwd, config, env).chosen || config.system || "default";
 }
 
+/**
+ * Make sure the process on mcpd's port is this user's mcpd before a session sends it a
+ * profile token (mcpd/hello.ts). `down` is the error for a port nothing listens on.
+ */
+export async function assertMcpd(
+  port: number,
+  master: string,
+  env: NodeJS.ProcessEnv,
+  down: () => Error,
+): Promise<void> {
+  const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
+  const v = await connectMcpd(port, master, { env });
+  if (v.state === "ours") {
+    v.link.close();
+    return;
+  }
+  if (v.state === "down") throw down();
+  const p = holderProblem(port, v);
+  throw new CliError(`${p.text}: ${p.hint}`, Exit.gatewayDown);
+}
+
 /** One line from an SDK transport error: the gateway's `{ "error": ... }` text when it sent one. */
 export function gatewayMessage(err: unknown): { status?: number; message: string } {
   const e = err as { code?: unknown; message?: string };
@@ -126,9 +147,14 @@ export async function call(args: string[], io: Io): Promise<number> {
   const down = () => new CliError("mcpd is not running (turno mcp daemon start)", Exit.gatewayDown);
   if (!master) throw down();
   const port = mcpdPort(io.env);
+  await assertMcpd(port, master, io.env, down);
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+  // Every connection proves it reaches this user's mcpd before the profile token goes out.
+  const { verifiedFetch } = await import("../../mcpd/hello.js");
+  const verified = verifiedFetch(port, master);
   const transport = new StreamableHTTPClientTransport(new URL(gatewayUrl(server, port)), {
+    fetch: verified.fetch,
     requestInit: {
       headers: {
         Authorization: `Bearer ${profileToken(master, profile)}`,
@@ -212,5 +238,6 @@ export async function call(args: string[], io: Io): Promise<number> {
   } finally {
     await transport.terminateSession().catch(() => {});
     await client.close().catch(() => {});
+    verified.close();
   }
 }

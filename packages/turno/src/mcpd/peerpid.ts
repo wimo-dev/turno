@@ -10,7 +10,7 @@ export interface PeerOptions {
   platform?: NodeJS.Platform;
   /** Root of the proc filesystem (tests point it at a fake tree). */
   procRoot?: string;
-  /** PATH used to find lsof. */
+  /** PATH used to find lsof, netstat and ps. */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -21,6 +21,10 @@ export interface PortOwnerOptions extends PeerOptions {
 
 /** One row of /proc/net/tcp or tcp6. */
 interface TcpRow {
+  /** Local address in the file's hex form, such as 0100007F for 127.0.0.1. */
+  localAddr: string;
+  /** Remote address in the same form. */
+  remoteAddr: string;
   localPort: number;
   remotePort: number;
   /** Hex state: 01 established, 0A listen. */
@@ -36,11 +40,18 @@ function hexPort(addr: string | undefined): number {
 
 /** Parse the rows of /proc/net/tcp and /proc/net/tcp6 (empty when they do not exist). */
 function procTcpRows(procRoot = "/proc"): TcpRow[] {
+  return procTcpTable(procRoot) ?? [];
+}
+
+/** The rows of /proc/net/tcp and tcp6, or undefined when neither can be read. */
+export function procTcpTable(procRoot = "/proc"): TcpRow[] | undefined {
   const rows: TcpRow[] = [];
+  let read = false;
   for (const name of ["tcp", "tcp6"]) {
     let text: string;
     try {
       text = readFileSync(join(procRoot, "net", name), "utf8");
+      read = true;
     } catch {
       continue;
     }
@@ -48,6 +59,8 @@ function procTcpRows(procRoot = "/proc"): TcpRow[] {
       const f = line.trim().split(/\s+/);
       if (f.length < 10) continue;
       rows.push({
+        localAddr: (f[1] ?? "").split(":")[0]?.toUpperCase() ?? "",
+        remoteAddr: (f[2] ?? "").split(":")[0]?.toUpperCase() ?? "",
         localPort: hexPort(f[1]),
         remotePort: hexPort(f[2]),
         state: f[3] ?? "",
@@ -56,7 +69,7 @@ function procTcpRows(procRoot = "/proc"): TcpRow[] {
       });
     }
   }
-  return rows;
+  return read ? rows : undefined;
 }
 
 /** PID of the process holding socket `inode`, scanning the fds we are allowed to read. */
@@ -158,19 +171,104 @@ function parseLsof(stdout: string): PortOwner | undefined {
   return owner.pid !== undefined ? owner : undefined;
 }
 
+/** One row of macOS `netstat -anv -p tcp`: addresses as `127.0.0.1.47821` or `*.47821`. */
+interface NetstatRow {
+  local: string;
+  foreign: string;
+  state: string;
+  pid?: number;
+}
+
+/**
+ * Parse macOS `netstat -anv -p tcp`. Unlike lsof, it lists the sockets of every user with the
+ * owning pid, so a port held by another user is seen. Recent releases print `name:pid` (the
+ * name may contain spaces) before the 5-digit state column; older ones print a bare pid after
+ * the two buffer sizes.
+ */
+export function parseNetstat(stdout: string): NetstatRow[] {
+  const rows: NetstatRow[] = [];
+  for (const line of stdout.split("\n")) {
+    const f = line.trim().split(/\s+/);
+    if (!/^tcp[46]*$/.test(f[0] ?? "") || f.length < 6) continue;
+    const named = /:(\d+)\s+[0-9a-f]{5}\s+[0-9a-f]{8}\s/.exec(line);
+    const pid = named ? Number(named[1]) : Number(f[8]);
+    rows.push({
+      local: f[3] ?? "",
+      foreign: f[4] ?? "",
+      state: f[5] ?? "",
+      ...(Number.isInteger(pid) && pid > 0 ? { pid } : {}),
+    });
+  }
+  return rows;
+}
+
+/** Split `127.0.0.1.47821` (netstat's form) into address and port. */
+export function netstatAddr(a: string): { host: string; port: number } {
+  const i = a.lastIndexOf(".");
+  return { host: a.slice(0, i), port: Number(a.slice(i + 1)) };
+}
+
+/**
+ * macOS system tools by absolute path: always there, and found even when PATH lacks /usr/sbin.
+ * An owner turno cannot name counts as another user, so a missing tool would refuse mcpd.
+ * netstat can come back empty for a process macOS does not let see the network (it then
+ * filters the list); lsof still names this user's own processes.
+ */
+const MACOS_NETSTAT = "/usr/sbin/netstat";
+export const MACOS_LSOF = "/usr/sbin/lsof";
+export const MACOS_PS = "/bin/ps";
+
+export async function netstatRows(env: NodeJS.ProcessEnv): Promise<NetstatRow[] | undefined> {
+  try {
+    const { stdout } = await run(MACOS_NETSTAT, ["-anv", "-p", "tcp"], { timeout: 3000, env, maxBuffer: 16 << 20 });
+    return parseNetstat(stdout);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Owner uid and command of `pid` (ps sees every user's processes). */
+async function processOwner(pid: number, env: NodeJS.ProcessEnv): Promise<PortOwner> {
+  try {
+    const { stdout } = await run(MACOS_PS, ["-o", "uid=", "-o", "comm=", "-p", String(pid)], { timeout: 3000, env });
+    const m = /^\s*(\d+)\s+(.*)$/.exec(stdout.trim());
+    if (m) {
+      const command = m[2]!.trim().split("/").pop();
+      return { pid, uid: Number(m[1]), ...(command ? { command } : {}) };
+    }
+  } catch {
+    /* gone, or no ps */
+  }
+  return { pid };
+}
+
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "*", "::ffff:127.0.0.1"]);
+
+/** /proc/net/tcp(6) local addresses that receive connections to 127.0.0.1. */
+const PROC_LOOPBACK = new Set([
+  "0100007F", // 127.0.0.1
+  "00000000", // 0.0.0.0
+  "00000000000000000000000000000000", // ::
+  "0000000000000000FFFF00000100007F", // ::ffff:127.0.0.1
+]);
+
 /**
  * Which process listens on 127.0.0.1:`port`, as far as this user can tell. Undefined when the
- * port is free; an empty object when something listens but the system cannot say what.
+ * port is free; an empty object when something listens but the system cannot say what. A
+ * result without `uid` means the owner is unknown, which callers treat as another user.
  *
- * On macOS lsof scans every process and can take many seconds on a busy machine, so a free port
- * is told by a refused connection without lsof, and `opts.pid` (a process expected to hold the
- * port) is checked alone first.
+ * On Linux /proc/net/tcp carries the uid of every socket. On macOS netstat names the pid of
+ * any user's socket and ps its uid; lsof is the fallback, but as a normal user it sees only
+ * that user's processes. A free port is told by a refused connection without running anything.
  */
 export async function portOwner(port: number, opts: PortOwnerOptions = {}): Promise<PortOwner | undefined> {
   const platform = opts.platform ?? process.platform;
+  const env = opts.env ?? process.env;
   if (platform === "linux") {
     const procRoot = opts.procRoot ?? "/proc";
-    const row = procTcpRows(procRoot).find((r) => r.localPort === port && r.state === "0A");
+    const row = procTcpRows(procRoot).find(
+      (r) => r.localPort === port && r.state === "0A" && PROC_LOOPBACK.has(r.localAddr),
+    );
     if (row) {
       const pid = pidOfInode(row.inode, procRoot);
       let command: string | undefined;
@@ -183,11 +281,19 @@ export async function portOwner(port: number, opts: PortOwnerOptions = {}): Prom
     }
   }
   if (!(await listensOn(port))) return undefined;
+  if (platform === "darwin") {
+    const row = (await netstatRows(env))?.find((r) => {
+      const a = netstatAddr(r.local);
+      return r.state === "LISTEN" && a.port === port && LOOPBACK_HOSTS.has(a.host) && r.pid !== undefined;
+    });
+    if (row?.pid !== undefined) return processOwner(row.pid, env);
+  }
   const lsof = async (args: string[]): Promise<PortOwner | undefined> => {
     try {
-      const { stdout } = await run("lsof", ["-nP", ...args, `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpcu"], {
+      const bin = platform === "darwin" ? MACOS_LSOF : "lsof";
+      const { stdout } = await run(bin, ["-nP", ...args, `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpcu"], {
         timeout: 3000,
-        env: opts.env ?? process.env,
+        env,
       });
       return parseLsof(stdout);
     } catch {

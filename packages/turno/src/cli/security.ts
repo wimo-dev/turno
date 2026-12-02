@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -191,32 +192,37 @@ function permissionChecks(env: NodeJS.ProcessEnv): Check[] {
 // ---- mcpd port owner
 
 async function portCheck(env: NodeJS.ProcessEnv): Promise<Check> {
-  const { answersAsMcpd, mcpdPort, readToken } = await import("../mcpd/state.js");
-  const { describeOwner, portOwner } = await import("../mcpd/peerpid.js");
+  const { mcpdPort, readToken } = await import("../mcpd/state.js");
+  const { connectMcpd } = await import("../mcpd/hello.js");
+  const { describeOwner } = await import("../mcpd/peerpid.js");
   const port = mcpdPort(env);
-  const owner = await portOwner(port, { env });
-  const uid = process.getuid?.();
-  if (!owner) return check({ level: "info", text: `mcpd port ${port}: nothing listens there (mcpd is not running)` });
-  if (owner.uid !== undefined && uid !== undefined && owner.uid !== uid) {
-    return check({
-      level: "fail",
-      text: `mcpd port ${port}: held by ${describeOwner(owner)}, another user, so sessions would send it the gateway token`,
-      manual:
-        "stop it or move mcpd (turno config set mcpd.port <port>, then turno mcp sync), then turno mcp token rotate",
-    });
-  }
-  const ours = await answersAsMcpd(
-    port,
-    readToken(env, () => {}),
-  );
-  if (ours)
+  // Without a token no holder can prove it is mcpd; the hello still names one that is not.
+  const token = readToken(env, () => {}) ?? randomBytes(32).toString("hex");
+  const v = await connectMcpd(port, token, { env });
+  if (v.state === "down")
+    return check({ level: "info", text: `mcpd port ${port}: nothing listens there (mcpd is not running)` });
+  if (v.state === "ours") {
+    v.link.close();
     return check({
       level: "ok",
-      text: `mcpd port ${port}: held by mcpd${ours.pid ? ` (pid ${ours.pid})` : ""} under your user`,
+      text: `mcpd port ${port}: held by mcpd${v.link.pid ? ` (pid ${v.link.pid})` : ""} under your user`,
+    });
+  }
+  if (v.state === "outdated")
+    return check({
+      level: "warn",
+      text: `mcpd port ${port}: your mcpd there (${describeOwner(v.owner)}) cannot prove it holds your gateway token, so turno sends it nothing`,
+      hint: "turno mcp daemon restart",
+    });
+  if (v.otherUser)
+    return check({
+      level: "fail",
+      text: `mcpd port ${port}: held by ${describeOwner(v.owner)}, which runs as another user or one the system cannot name, so sessions would send it the gateway token`,
+      manual: `move mcpd (turno config set mcpd.port <port>, then turno mcp sync), then: turno mcp token rotate && turno mcp sync`,
     });
   return check({
     level: "warn",
-    text: `mcpd port ${port}: held by ${describeOwner(owner)}, which does not answer as mcpd, so sessions would send it the gateway token`,
+    text: `mcpd port ${port}: held by ${describeOwner(v.owner)}, which does not answer as mcpd, so sessions would send it the gateway token`,
     manual: "stop that process, or move mcpd: turno config set mcpd.port <port>, then turno mcp sync",
   });
 }

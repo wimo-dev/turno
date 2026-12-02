@@ -1,5 +1,6 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { type IncomingMessage, type Server as HttpServer, type ServerResponse, createServer } from "node:http";
+import type { Socket } from "node:net";
 import { isAbsolute } from "node:path";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
@@ -11,6 +12,8 @@ import type { ServerDescription } from "./cache.js";
 import { type CallEvent, cleanAgentName } from "./calllog.js";
 import type { ClientNames } from "./client-names.js";
 import { folderRoots } from "./folder-sets.js";
+import { HELLO_PATH, helloProof, isHelloNonce } from "./hello.js";
+import type { PeerAddress } from "./peer-check.js";
 import {
   type ClientContext,
   type ClientHandle,
@@ -39,12 +42,17 @@ export interface GatewayOptions {
   manager: InstanceManager;
   manifest: () => Manifest;
   /**
-   * The master token. It opens only the admin endpoints (/status, /refresh); MCP
+   * The master token. It opens only the admin endpoints (/status, /refresh, /logout); MCP
    * sessions authenticate with a profile token derived from it.
    */
   token: string;
   /** Finds the PID of a local TCP peer (lsof) when the session did not send one. */
   peerPid?: (remotePort: number) => Promise<number | undefined>;
+  /**
+   * Whether a local TCP peer may talk to mcpd: false for another user's process
+   * (peer-check.ts). Asked once per connection, before any token is read.
+   */
+  peerAllowed?: (peer: PeerAddress) => Promise<boolean>;
   /** Current folder of a process, used when a session sends no usable folder header. */
   processCwd?: (pid: number) => Promise<string | undefined>;
   log?: (line: string) => void;
@@ -74,6 +82,39 @@ const LIST_METHODS: Record<string, { cap: string; key: keyof ServerDescription; 
 };
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** 16 bytes as a UUID-shaped string. */
+function uuidShape(b: Buffer): string {
+  const h = b.toString("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
+}
+
+/**
+ * The second half of a session id: a MAC over its random half, the profile and the server.
+ * A session rebuilt after a restart (see `recreate`) is accepted only from the profile and for
+ * the server it was created for, with no state kept across the restart.
+ */
+function sessionMac(master: string, random: Buffer, profile: string, server: string): Buffer {
+  // Length-prefixed, so no two (profile, server) pairs give the same input.
+  return createHmac("sha256", master)
+    .update(`mcpd-session:${random.toString("hex")}:${profile.length}:${profile}:${server.length}:${server}`)
+    .digest()
+    .subarray(0, 8);
+}
+
+/** A new session id, bound to `profile` and `server`. */
+function newSessionId(master: string, profile: string, server: string): string {
+  const random = randomBytes(8);
+  return uuidShape(Buffer.concat([random, sessionMac(master, random, profile, server)]));
+}
+
+/** Whether `id` was created by this master token for `profile` and `server`. */
+function sessionIdBelongsTo(master: string, id: string, profile: string, server: string): boolean {
+  if (!SESSION_ID.test(id)) return false;
+  const raw = Buffer.from(id.replaceAll("-", ""), "hex");
+  const want = sessionMac(master, raw.subarray(0, 8), profile, server);
+  return timingSafeEqual(want, raw.subarray(8));
+}
 
 /** What a valid bearer token lets the caller do. */
 type Caller = { admin: true } | { admin: false; profile: string };
@@ -366,6 +407,8 @@ export class Gateway {
   readonly calls: CallPipeline;
   readonly clientRequestTimeoutMs: number;
   private sessions = new Map<string, ClientSession>();
+  /** Whether each connection's peer is a user mcpd serves, looked up once per socket. */
+  private peers = new WeakMap<Socket, Promise<boolean>>();
   private recreating = new Map<string, Promise<ClientSession | undefined>>();
   private http?: HttpServer;
   /** MCP 2026-07-28 stateless requests. */
@@ -441,13 +484,42 @@ export class Gateway {
     this.manager.detach(s);
   }
 
-  /** Local, not a browser, and a valid token: the master (admin) or a profile token. */
-  private authenticate(req: IncomingMessage): Caller | { status: number; error: string } {
+  /** Local and not a browser; undefined when the request may go on. */
+  private refuseRemote(req: IncomingMessage): { status: number; error: string } | undefined {
     const addr = req.socket.remoteAddress ?? "";
     if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(addr)) return { status: 403, error: "not local" };
     const host = header(req, "host") ?? "";
     if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return { status: 403, error: "bad host" };
     if (header(req, "origin") !== undefined) return { status: 403, error: "browser origin" };
+    return undefined;
+  }
+
+  /** Whether the process at the other end of this connection may talk to mcpd, asked once per socket. */
+  private peerAllowed(socket: Socket): Promise<boolean> {
+    const lookup = this.opts.peerAllowed;
+    if (!lookup || !socket.remotePort || !socket.localPort) return Promise.resolve(true);
+    let known = this.peers.get(socket);
+    if (!known) {
+      const client = socket.remotePort;
+      known = lookup({
+        clientAddr: socket.remoteAddress ?? "",
+        clientPort: client,
+        serverAddr: socket.localAddress ?? "",
+        serverPort: socket.localPort,
+      }).then(
+        (yes) => {
+          if (!yes) this.opts.log?.(`refused a connection from another user's process (client port ${client})`);
+          return yes;
+        },
+        () => true,
+      );
+      this.peers.set(socket, known);
+    }
+    return known;
+  }
+
+  /** A valid token: the master (admin) or a profile token. */
+  private authenticate(req: IncomingMessage): Caller | { status: number; error: string } {
     const auth = header(req, "authorization") ?? "";
     if (safeEqual(auth, `Bearer ${this.opts.token}`)) return { admin: true };
     const profile = auth.startsWith("Bearer ") ? tokenProfile(this.opts.token, auth.slice(7).trim()) : undefined;
@@ -534,12 +606,30 @@ export class Gateway {
   }
 
   private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const remote = this.refuseRemote(req);
+    if (remote) {
+      json(res, remote.status, { error: remote.error });
+      return;
+    }
+    if (!(await this.peerAllowed(req.socket))) {
+      // The verdict is kept for this connection: closing it lets the client's next one be checked afresh.
+      res.setHeader("connection", "close");
+      json(res, 403, { error: "this mcpd belongs to another user" });
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    // No token: clients ask this before they send one (hello.ts).
+    if (url.pathname === HELLO_PATH && req.method === "GET") {
+      const nonce = url.searchParams.get("nonce");
+      if (!isHelloNonce(nonce) || !req.socket.localPort) json(res, 400, { error: "bad nonce" });
+      else json(res, 200, { pid: process.pid, proof: helloProof(this.opts.token, nonce, req.socket.localPort) });
+      return;
+    }
     const caller = this.authenticate(req);
     if ("status" in caller) {
       json(res, caller.status, { error: caller.error });
       return;
     }
-    const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const refresh = /^\/refresh(?:\/([^/]+))?\/?$/.exec(url.pathname);
     const logout = /^\/logout\/([^/]+)\/?$/.exec(url.pathname);
     if ((url.pathname === "/status" && req.method === "GET") || ((refresh || logout) && req.method === "POST")) {
@@ -609,8 +699,13 @@ export class Gateway {
     if (sid) {
       let s = open;
       // mcpd restarted (upgrade, refresh, crash): rebuild the session under the same id from
-      // the request headers instead of a 404 that ends the client's conversation.
-      if (!s && (req.method === "POST" || req.method === "GET") && SESSION_ID.test(sid))
+      // the request headers instead of a 404 that ends the client's conversation. Only the
+      // profile that created the id, for the same server, may rebuild it.
+      if (
+        !s &&
+        (req.method === "POST" || req.method === "GET") &&
+        sessionIdBelongsTo(this.opts.token, sid, caller.profile, name)
+      )
         s = await this.recreate(req, name, sid, caller.profile);
       if (!s || s.ctx.serverName !== name || s.ctx.profile !== caller.profile) {
         json(res, 404, { jsonrpc: "2.0", error: { code: -32001, message: "Session not found" }, id: null });
@@ -701,7 +796,7 @@ export class Gateway {
     const folders = ctx.cwd && this.opts.folderRules ? await folderRoots(ctx.cwd) : [];
     let session: ClientSession | undefined;
     const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => fixedId ?? randomUUID(),
+      sessionIdGenerator: () => fixedId ?? newSessionId(this.opts.token, profile, name),
       maxRequestBodySize: this.opts.maxRequestBodyBytes ?? DEFAULT_MAX_REQUEST_BODY,
       onsessioninitialized: (id) => {
         if (!session) return;

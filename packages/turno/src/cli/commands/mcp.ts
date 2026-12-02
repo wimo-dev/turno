@@ -25,35 +25,47 @@ const run = promisify(execFile);
 
 const flagsOf = (spec: FlagSpec) => Object.keys(spec).map((k) => `--${k}`);
 
+/** Said once per process when the port holder is not this user's mcpd. */
+let warnedHolder = false;
+
 /**
  * One authenticated request to the running mcpd, with the port and token `mcp sync` writes.
- * "down" when there is no token or nothing answers. Kept small so the endpoints can change.
+ * "down" when there is no token, nothing answers, or the port holder does not prove it is this
+ * user's mcpd (mcpd/hello.ts); the token is sent only after that proof. Kept small so the
+ * endpoints can change.
  */
 export async function mcpdRequest(
   env: NodeJS.ProcessEnv,
   method: "GET" | "POST",
   path: string,
   timeoutMs = 2000,
+  warn: (message: string) => void = (m) => process.stderr.write(`turno: ${m}\n`),
 ): Promise<{ status: number; body: unknown } | "down"> {
   const { mcpdPort, readToken } = await import("../../mcpd/state.js");
+  const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
   const token = readToken(env);
   if (!token) return "down";
+  const port = mcpdPort(env);
+  let v: Awaited<ReturnType<typeof connectMcpd>>;
   try {
-    const res = await fetch(`http://127.0.0.1:${mcpdPort(env)}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-    const text = await res.text();
-    let body: unknown = text;
-    try {
-      body = JSON.parse(text);
-    } catch {
-      /* not JSON */
-    }
-    return { status: res.status, body };
+    v = await connectMcpd(port, token, { env });
   } catch {
     return "down";
+  }
+  if (v.state !== "ours") {
+    if (v.state !== "down" && !warnedHolder) {
+      warnedHolder = true;
+      const p = holderProblem(port, v);
+      warn(`${p.text}: ${p.hint}`);
+    }
+    return "down";
+  }
+  try {
+    return await v.link.request(method, path, timeoutMs);
+  } catch {
+    return "down";
+  } finally {
+    v.link.close();
   }
 }
 

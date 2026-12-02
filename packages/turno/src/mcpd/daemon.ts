@@ -24,13 +24,14 @@ import { type BuiltinFactory, DefaultConnector } from "./connectors.js";
 import { Gateway, type GatewayOptions } from "./gateway.js";
 import { ClientNames } from "./client-names.js";
 import { InstanceManager, descriptionFingerprint } from "./instances.js";
-import { describeOwner, peerPid, portOwner } from "./peerpid.js";
+import { connectMcpd, holderProblem } from "./hello.js";
+import { PeerCheck, type PeerCheckMode } from "./peer-check.js";
+import { describeOwner, peerPid } from "./peerpid.js";
 import { memoryPressureProbe } from "./pressure.js";
 import { RssSampler } from "./rss.js";
 import { pidAlive } from "../core/fsutil.js";
 import {
   type StartError,
-  answersAsMcpd,
   daemonFiles,
   ensureToken,
   isMcpdProcess,
@@ -405,11 +406,19 @@ export async function startDaemon(
       pressure: memoryPressureProbe(),
       idleUnderPressure: config.mcpd.idleUnderPressure,
     });
+    // Other users' processes are refused before any token is read (peer-check.ts).
+    const uid = process.getuid?.();
+    const peers = uid !== undefined ? new PeerCheck({ uid, env, log: (line) => log(line) }) : undefined;
+    // "pending" until the self-test below answers; doctor warns only on "off".
+    let peerCheck: { mode: PeerCheckMode | "pending"; detail?: string } = peers
+      ? { mode: "pending" }
+      : { mode: "off", detail: "this system has no user ids" };
     const gwOpts: GatewayOptions = {
       manager,
       manifest: () => state.manifest,
       token,
       peerPid: (rp) => peerPid(rp),
+      ...(peers ? { peerAllowed: async (peer) => (await peers.check(peer)) !== "refuse" } : {}),
       log,
       folderRules: () => folderRules,
       home: p.home,
@@ -429,6 +438,7 @@ export async function startDaemon(
       config: { error: configError ?? null, folderSets: folderRules.filter((r) => r.mcp || r.mcpDeny).length },
       callLog: { enabled: Boolean(calls) },
       serverRss: sampler.samples(),
+      peerCheck,
     }));
 
     try {
@@ -436,14 +446,26 @@ export async function startDaemon(
     } catch (err) {
       await gateway.close().catch(() => {});
       if ((err as NodeJS.ErrnoException).code !== "EADDRINUSE") throw err;
-      const ours = await answersAsMcpd(wanted, token);
-      if (ours)
+      // Who holds the port, found without sending it the token (hello.ts).
+      const v = await connectMcpd(wanted, token, { env });
+      if (v.state === "ours") {
+        v.link.close();
         throw new AlreadyRunningError(
-          `mcpd is already running on port ${wanted}${ours.pid ? ` (pid ${ours.pid})` : ""}`,
+          `mcpd is already running on port ${wanted}${v.link.pid ? ` (pid ${v.link.pid})` : ""}`,
         );
-      const owner = await portOwner(wanted, { env });
+      }
+      if (v.state === "outdated") {
+        const p = holderProblem(wanted, v);
+        throw new AlreadyRunningError(`${p.text}; run: ${p.hint}`);
+      }
+      const move =
+        "mcpd does not move to another port, because every synced profile points at this one: free the port, or pick another with `turno config set mcpd.port <port>` and run `turno mcp sync`";
+      if (v.state === "foreign" && v.otherUser) {
+        const p = holderProblem(wanted, v);
+        throw new PortBusyError(`${p.text}: ${p.hint}. ${move}`, wanted);
+      }
       throw new PortBusyError(
-        `port ${wanted} is in use by ${describeOwner(owner)}. mcpd does not move to another port, because every synced profile points at this one: free the port, or pick another with \`turno config set mcpd.port <port>\` and run \`turno mcp sync\``,
+        `port ${wanted} is in use by ${v.state === "foreign" ? describeOwner(v.owner) : "another process"}. ${move}`,
         wanted,
       );
     }
@@ -453,6 +475,14 @@ export async function startDaemon(
     ensurePrivateDir(dirname(p.mcpdPort), env);
     atomicWrite(p.mcpdPort, `${port}\n`, PRIVATE_FILE_MODE);
     writeStartError(env, undefined);
+    let stopped = false;
+    if (peers) {
+      void peers.selfTest(port).then((r) => {
+        peerCheck = r;
+        if (r.mode === "off" && !stopped)
+          log(`cannot tell which user a connection comes from (${r.detail}); relying on the tokens alone`);
+      });
+    }
     log(
       `mcpd ${packageInfo().version} listening on 127.0.0.1:${port} with ${Object.keys(state.manifest.servers).length} servers`,
     );
@@ -564,7 +594,6 @@ export async function startDaemon(
     // /status shows the pressure from the start instead of after the first reap.
     void manager.readPressure().catch(() => {});
 
-    let stopped = false;
     return {
       port,
       gateway,

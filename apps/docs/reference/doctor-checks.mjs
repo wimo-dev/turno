@@ -5,7 +5,8 @@
 // or an entry matches nothing, so a new check cannot ship without its page.
 //
 // `fix` is only for checks whose fix the code builds at run time; every other fix line comes
-// from the code. `skip` leaves a finding without a page and says why.
+// from the code. `skip` leaves a finding without a page and says why. `after` replaces the
+// closing "run doctor again" line when the fix step alone does not turn the row into ok.
 const DOCTOR = "packages/turno/src/cli/commands/doctor.ts";
 const PROFILES = "packages/turno/src/core/profiles.ts";
 const HEALTH = "packages/turno/src/mcpd/health.ts";
@@ -177,7 +178,7 @@ export const DOCTOR_CHECKS = [
     why: "A remote server with `auth = \"oauth\"` has no usable login for a profile variant: nobody logged in yet, or the authorization server rejected the refresh token. Calls fail until you log in again.",
     fix: "turno mcp login <server> (with --profile <p> for a variant). When turno cannot read the secret store at all, install one (macOS Keychain or secret-tool).",
   },
-  { id: "status-http", source: DOCTOR, match: "answered HTTP", skip: "used by turno status; doctor reports the gateway through the checks in mcpd/health.ts" },
+  { id: "status-port-holder", source: DOCTOR, match: "not usable on port", skip: "used by turno status; doctor reports the gateway through the checks in mcpd/health.ts" },
   // turno doctor: gateway
   {
     id: "service-no-program",
@@ -224,9 +225,25 @@ export const DOCTOR_CHECKS = [
   {
     id: "port-foreign-mcpd",
     source: HEALTH,
-    match: "answers with your token but belongs to uid",
-    title: "The gateway port answers with your token but belongs to another user",
-    why: "Something on mcpd's port accepts your gateway token, and the process belongs to another user. Rotating the token invalidates every profile token.",
+    match: "which is not your mcpd",
+    title: "Another user's process holds the gateway port",
+    why: "The process on mcpd's port runs as another user, or the system cannot say which user it runs as, so it is not your mcpd and turno sends it nothing. Rotating the gateway token makes sure no token it may have seen still works; it invalidates every profile token, so run turno mcp sync after it.",
+  },
+  {
+    id: "port-mcpd-outdated",
+    source: HEALTH,
+    match: "cannot prove it holds your gateway token",
+    title: "The gateway on the port cannot prove it is yours",
+    why: "Before turno sends mcpd a token, mcpd must answer a challenge that only the holder of your gateway token can answer. The mcpd on the port runs as you but does not: it is older than the turno you run, or it started before the token changed. Restarting it fixes both.",
+  },
+  {
+    id: "peer-check-off",
+    source: HEALTH,
+    match: "cannot tell which user a connection comes from",
+    title: "The gateway cannot tell which user a connection comes from",
+    why: "mcpd refuses connections from other users' processes when the system names the user behind each connection: /proc on Linux, netstat and ps (or lsof for your own processes) on macOS. When it starts, mcpd tests this with a connection to itself. The test failed, so mcpd lets every local connection reach the token check, as it does on systems without user ids.",
+    after:
+      "The row changes only when mcpd starts again and its test succeeds: run `turno mcp daemon restart` once the system can list mcpd's connections (a readable `/proc/net/tcp` on Linux; `/usr/sbin/netstat` or `/usr/sbin/lsof` on macOS), then `turno doctor`. If it still warns, the system does not report connections to mcpd, and the tokens remain its protection.",
   },
   {
     id: "port-pid-mismatch",
@@ -317,9 +334,16 @@ export const DOCTOR_CHECKS = [
   {
     id: "port-held-by-other-user",
     source: SECURITY,
-    match: "another user, so sessions would send it the gateway token",
+    match: "which runs as another user or one the system cannot name",
     title: "Another user holds the gateway's port",
-    why: "Every session sends its gateway token to mcpd's port. A process of another user listens there, so it would receive those tokens.",
+    why: "Every session sends its gateway token to mcpd's port. A process of another user listens there (or one whose user the system cannot name), so it would receive those tokens.",
+  },
+  {
+    id: "port-mcpd-cannot-prove",
+    source: SECURITY,
+    match: "cannot prove it holds your gateway token, so turno sends it nothing",
+    title: "Your gateway on the port cannot prove it holds your token",
+    why: "The mcpd on the port runs as you but does not answer turno's challenge: it is older than the turno you run, or it started before the gateway token changed. turno sends it nothing until it restarts.",
   },
   {
     id: "port-held-by-other-process",

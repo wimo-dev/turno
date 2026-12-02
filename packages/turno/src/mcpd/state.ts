@@ -193,19 +193,3 @@ const isStartError = (v: unknown): v is StartError => hasFields(v, { at: "string
 export function readStartError(env: NodeJS.ProcessEnv = process.env): StartError | undefined {
   return readState(daemonFiles(env).error, isStartError);
 }
-
-/** Whether our own mcpd answers /status on `port` with our token. */
-export async function answersAsMcpd(port: number, token: string | undefined): Promise<{ pid?: number } | undefined> {
-  if (!token) return undefined;
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/status`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return undefined;
-    const body = (await res.json()) as { pid?: number };
-    return { ...(typeof body.pid === "number" ? { pid: body.pid } : {}) };
-  } catch {
-    return undefined;
-  }
-}

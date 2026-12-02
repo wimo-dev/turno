@@ -21,7 +21,7 @@ import {
   withLock,
   writeSaved,
 } from "./browser-do-session.js";
-import { callerProfile, gatewayMessage } from "./mcp-call.js";
+import { assertMcpd, callerProfile, gatewayMessage } from "./mcp-call.js";
 
 /**
  * How `turno browser do` reaches an identity's browser: through mcpd, as one gateway session of
@@ -69,6 +69,10 @@ interface Target {
   file: string;
   /** The token of another profile, to end a session that profile opened. */
   tokenFor(profile: string): string;
+  /** HTTP to mcpd that proves each new connection reaches this user's mcpd before a token goes out (mcpd/hello.ts). */
+  fetch: (url: string | URL, init?: RequestInit) => Promise<Response>;
+  /** Close the connections `fetch` keeps open. */
+  closeFetch(): void;
 }
 
 type Client = import("@modelcontextprotocol/sdk/client/index.js").Client;
@@ -81,6 +85,7 @@ async function open(t: Target, saved?: SavedSession): Promise<{ client: Client; 
   const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
   const transport = new StreamableHTTPClientTransport(new URL(gatewayUrl(t.server, t.port)), {
     ...(saved ? { sessionId: saved.sessionId } : {}),
+    fetch: t.fetch,
     requestInit: {
       headers: {
         Authorization: `Bearer ${t.token}`,
@@ -170,18 +175,24 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
   const { profileToken } = await import("../../mcpd/tokens.js");
   const master = readToken(io.env);
   if (!master) throw down();
+  const port = mcpdPort(io.env);
+  await assertMcpd(port, master, io.env, down);
+  const { verifiedFetch } = await import("../../mcpd/hello.js");
+  const verified = verifiedFetch(port, master);
   const owner = deps.owner(io.env);
   const name = sessionName(str(p, "session"), io.env);
   return {
     identity: id,
     server: def.name,
     profile,
-    port: mcpdPort(io.env),
+    port,
     token: profileToken(master, profile),
     owner,
     name,
     file: sessionFile(io.env, id, owner.pid, name),
     tokenFor: (other) => profileToken(master, other),
+    fetch: verified.fetch,
+    closeFetch: verified.close,
   };
 }
 
@@ -279,12 +290,22 @@ export function mcpdTransport(deps: DoDeps = defaultDoDeps): DoTransport {
           };
         },
         async end() {
-          const saved = readSaved(t.file);
-          if (saved) await endSaved(t, saved);
-          dropSaved(t.file);
-          return saved !== undefined;
+          try {
+            const saved = readSaved(t.file);
+            if (saved) await endSaved(t, saved);
+            dropSaved(t.file);
+            return saved !== undefined;
+          } finally {
+            t.closeFetch();
+          }
         },
-        session: (fn) => inSession(t, io, fn),
+        async session(fn) {
+          try {
+            return await inSession(t, io, fn);
+          } finally {
+            t.closeFetch();
+          }
+        },
       };
     },
   };

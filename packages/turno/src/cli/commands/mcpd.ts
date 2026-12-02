@@ -10,20 +10,13 @@ import { type Sub, group } from "../group.js";
 import { type Command, type Io, fail, paint, plural } from "../io.js";
 import { duration, spinner, style } from "../style.js";
 
-/** GET /status from the running daemon. */
+/** GET /status from the running daemon, once it proved it is this user's mcpd. */
 export async function fetchStatus(env: NodeJS.ProcessEnv): Promise<Record<string, unknown> | undefined> {
-  const { mcpdPort, readToken } = await import("../../mcpd/state.js");
-  const token = readToken(env, () => {});
-  if (!token) return undefined;
-  try {
-    const res = await fetch(`http://127.0.0.1:${mcpdPort(env)}/status`, {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(2000),
-    });
-    return res.ok ? ((await res.json()) as Record<string, unknown>) : undefined;
-  } catch {
-    return undefined;
-  }
+  const { mcpdRequest } = await import("./mcp.js");
+  const r = await mcpdRequest(env, "GET", "/status", 2000, () => {});
+  return r !== "down" && r.status === 200 && typeof r.body === "object" && r.body !== null
+    ? (r.body as Record<string, unknown>)
+    : undefined;
 }
 
 async function rssOf(pids: number[]): Promise<Map<number, number>> {
@@ -49,12 +42,18 @@ function mb(bytes: number): string {
 
 /** Why mcpd is down, as far as the files and the port can tell (also shown by `turno status`). */
 export async function downReasons(env: NodeJS.ProcessEnv): Promise<string[]> {
-  const { daemonFiles, loadConfigSafe, readLock, readStartError } = await import("../../mcpd/state.js");
+  const { daemonFiles, loadConfigSafe, readLock, readStartError, readToken } = await import("../../mcpd/state.js");
   const { describeOwner, portOwner } = await import("../../mcpd/peerpid.js");
+  const { ROTATE_HINT } = await import("../../mcpd/hello.js");
   const out: string[] = [];
   const port = loadConfigSafe(env).config.mcpd.port;
   const owner = await portOwner(port, { env });
-  if (owner) out.push(`port ${port} is in use by ${describeOwner(owner)}`);
+  const uid = process.getuid?.();
+  if (owner && uid !== undefined && owner.uid !== uid && readToken(env, () => {}))
+    out.push(
+      `port ${port} is held by ${describeOwner(owner)}, which is not your mcpd (it runs as another user, or the system cannot say who); if it held the port while an older turno ran, rotate the gateway token: ${ROTATE_HINT}`,
+    );
+  else if (owner) out.push(`port ${port} is in use by ${describeOwner(owner)}`);
   const e = readStartError(env);
   if (e) out.push(`last start failed at ${localTime(e.at)}: ${e.message}`);
   const lock = readLock(env);
@@ -79,6 +78,7 @@ const STATUS_JSON = jsonOutput([
   "config",
   "callLog",
   "serverRss",
+  "peerCheck",
 ]);
 
 async function status(args: string[], io: Io): Promise<number> {
@@ -265,12 +265,14 @@ async function serviceStep(io: Io, step: () => Promise<number>): Promise<number>
   }
 }
 
+/** Polls `check` every 250 ms until it passes or `ms` of wall-clock time is spent (a slow check counts too). */
 async function waitFor(check: () => Promise<boolean>, ms: number): Promise<boolean> {
-  for (let waited = 0; waited <= ms; waited += 250) {
+  const end = Date.now() + ms;
+  for (;;) {
     if (await check()) return true;
+    if (Date.now() + 250 > end) return false;
     await new Promise((r) => setTimeout(r, 250));
   }
-  return false;
 }
 
 /** Write (or rewrite) the service file and (re)load it. Shared by `start` and `upgrade --finish`. */

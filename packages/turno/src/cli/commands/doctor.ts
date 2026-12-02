@@ -81,28 +81,31 @@ export async function mcpdStatus(
   } catch {
     // no port file: the configured port
   }
-  let token: string;
-  try {
-    token = readFileSync(p.mcpdToken, "utf8").trim();
-  } catch {
+  const { readToken } = await import("../../mcpd/state.js");
+  const token = readToken(env, () => {});
+  if (!token)
     return {
       level: "info",
       running: false,
       port,
       text: `mcpd: no token at ${tildify(p.mcpdToken, env)} (not started yet: turno mcp daemon start)`,
     };
-  }
-  try {
-    const res = await fetch(`http://127.0.0.1:${port}/status`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok)
-      return { level: "warn", running: false, port, text: `mcpd on port ${port} answered HTTP ${res.status}` };
+  // Who holds the port, found without sending it the token (mcpd/hello.ts).
+  const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
+  const v = await connectMcpd(port, token, { env });
+  if (v.state === "ours") {
+    v.link.close();
     return { level: "ok", running: true, port, text: `mcpd reachable on port ${port}` };
-  } catch {
-    return { level: "info", running: false, port, text: `mcpd not reachable on port ${port} (turno mcp daemon start)` };
   }
+  if (v.state === "down")
+    return { level: "info", running: false, port, text: `mcpd not reachable on port ${port} (turno mcp daemon start)` };
+  const problem = holderProblem(port, v);
+  return {
+    level: "warn",
+    running: false,
+    port,
+    text: `mcpd: not usable on port ${port}: ${problem.text} (${problem.hint})`,
+  };
 }
 
 /** `turno mcp sync`, which plans every agent config first and rewrites only those that change. */

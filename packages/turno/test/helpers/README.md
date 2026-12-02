@@ -24,6 +24,7 @@ Other helpers:
 - `net.ts`: `freePort()` asks the system for a port nothing listens on; `withFreePort(use)` runs
   `use` again with another port when something took the first one (EADDRINUSE). Never pick a
   random port number.
+  `withHello(token, handler)` makes a fake mcpd answer the hello the CLI sends before any token.
 - `oauth-fakes.ts`: an in-process OAuth authorization server and an MCP server it protects, on
   127.0.0.1, and `approve(url)`, which plays the browser for `turno mcp login`.
 - `wait.ts`: `waitFor(check)` polls instead of sleeping a guessed time; `killAndWait(child)`
