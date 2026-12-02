@@ -1,9 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { command as mcp } from "../src/cli/commands/mcp.js";
+import { login } from "../src/cli/commands/mcp-oauth.js";
 import { type RemoteServer, parseManifest } from "../src/core/manifest.js";
 import { paths } from "../src/core/paths.js";
 import { keychainResolver, secretStore } from "../src/core/secrets.js";
@@ -62,10 +65,23 @@ const toml = () => readFileSync(paths(sb.env).mcpFile, "utf8");
 const record = (variant = "default"): OAuthRecord | undefined => parseRecord(keys.read(oauthService("rem", variant)));
 const server = (): RemoteServer => parseManifest(toml()).servers.rem as RemoteServer;
 
+type Stdin = PassThrough & { isTTY?: boolean };
+
 /** `turno mcp login`, with the test playing the browser on the printed link. */
-async function cliLogin(...args: string[]): Promise<{ code: number; lines: string[] }> {
-  const io = fakeIo(sb.env);
-  const run = mcp.run(["login", "rem", "--no-browser", ...args], io);
+const cliLogin = (...args: string[]) => loginWith(args, approve);
+
+/**
+ * `turno mcp login --no-browser`; `answer` gets the printed link, as a browser here (approve)
+ * or on another machine (the test pastes the address it ends on into `stdin`).
+ */
+async function loginWith(
+  args: string[],
+  answer: (url: string) => Promise<void>,
+  stdin: Stdin = new PassThrough(),
+  env: NodeJS.ProcessEnv = sb.env,
+): Promise<{ code: number; lines: string[] }> {
+  const io = fakeIo(env);
+  const run = login(["rem", "--no-browser", ...args], io, { stdin });
   const failed = run.then(
     () => undefined,
     (err: Error) => err,
@@ -78,8 +94,16 @@ async function cliLogin(...args: string[]): Promise<{ code: number; lines: strin
   );
   if (url === undefined) throw new Error("no authorization link");
   if (url === "failed") throw await failed;
-  await approve(url);
+  await answer(url);
   return { code: await run, lines: [...io.lines, ...io.errors] };
+}
+
+/** A browser on another machine: it follows the link and ends on its own 127.0.0.1, where nothing listens. */
+async function endsOn(url: string): Promise<string> {
+  const res = await fetch(url, { redirect: "manual" });
+  const to = res.headers.get("location");
+  if (res.status !== 302 || !to) throw new Error(`the authorization server refused: HTTP ${res.status}`);
+  return to;
 }
 
 function sessionOpts(extra: Partial<SessionOptions> = {}): SessionOptions {
@@ -295,6 +319,95 @@ describe("turno mcp login", () => {
     expect(record()!.client).toEqual({ client_id });
     // The browser was sent back to the fixed port, the one the client was registered with.
     expect(as.authorizeRequests.at(-1)!.get("redirect_uri")).toBe(`http://127.0.0.1:${port}/callback`);
+  });
+
+  it("finishes with the address pasted from a browser on another machine, and re-prompts on other text", async () => {
+    await setup();
+    const stdin: Stdin = new PassThrough();
+    let pasted = "";
+    const { code, lines } = await loginWith(
+      [],
+      async (url) => {
+        pasted = await endsOn(url);
+        const at = new URL(pasted);
+        // Not an address, an address cut before the answer, another login's port: each gets a reason.
+        stdin.write("hello\n");
+        stdin.write(`${at.origin}${at.pathname}\n`);
+        stdin.write(`http://127.0.0.1:1/callback${at.search}\n`);
+        stdin.write(`  ${pasted.replace(/^http:\/\//, "")}\n`);
+      },
+      stdin,
+    );
+    expect(code).toBe(0);
+    expect(record()!.tokens?.access_token).toBeTruthy();
+    const out = lines.join("\n");
+    expect(out).toContain("Open it on any machine. If its browser ends on a page that cannot load");
+    expect(out.match(/That is not the address this login waits for/g)).toHaveLength(2);
+    expect(out).toContain("That address stops before the answer");
+    // The code is never repeated, and the callback listener and the stdin reader are both gone.
+    expect(out).not.toContain(new URL(pasted).searchParams.get("code")!);
+    expect(stdin.isPaused()).toBe(true);
+    await expect(fetch(pasted)).rejects.toThrow();
+  });
+
+  it("checks a pasted address as the callback does: another state is refused, access_denied reported", async () => {
+    await setup({ state: "forged" });
+    const paste = (text: (url: string) => Promise<string>) => {
+      const stdin: Stdin = new PassThrough();
+      return loginWith([], async (url) => void stdin.write(`${await text(url)}\n`), stdin);
+    };
+    await expect(paste(endsOn)).rejects.toThrow(/different state/);
+    delete as.options.state;
+    await expect(
+      paste(async (url) => {
+        const q = new URL(url).searchParams;
+        const to = new URL(q.get("redirect_uri")!);
+        to.search = new URLSearchParams({
+          error: "access_denied",
+          error_description: "the user said no",
+          state: q.get("state")!,
+          iss: as.issuer,
+        }).toString();
+        return to.href;
+      }),
+    ).rejects.toThrow(/answered access_denied: the user said no/);
+    expect(keys.services()).toEqual([]);
+  });
+
+  it("listens on the --port it is given and registers that redirect URI; refuses a bad or busy port", async () => {
+    await setup();
+    const port = await withFreePort(async (port) => {
+      await cliLogin("--port", String(port));
+      return port;
+    });
+    const redirect = `http://127.0.0.1:${port}/callback`;
+    expect(as.registrations[0]!.redirect_uris).toEqual([redirect]);
+    expect(as.authorizeRequests[0]!.get("redirect_uri")).toBe(redirect);
+    for (const bad of ["80", "70000", "12ab"])
+      await expect(mcp.run(["login", "rem", "--port", bad], fakeIo(sb.env))).rejects.toThrow(
+        /--port must be a port number from 1024 to 65535/,
+      );
+    const busy = createServer();
+    await new Promise<void>((r) => busy.listen(0, "127.0.0.1", r));
+    try {
+      const taken = (busy.address() as { port: number }).port;
+      await expect(cliLogin("--port", String(taken))).rejects.toThrow(
+        new RegExp(`port ${taken} on 127.0.0.1 is already in use.*\\(--port\\)`),
+      );
+    } finally {
+      await new Promise((r) => busy.close(r));
+    }
+  });
+
+  it("says pasting is off on a terminal where turno may not ask, and still takes the callback", async () => {
+    await setup();
+    const stdin: Stdin = Object.assign(new PassThrough(), { isTTY: true });
+    const { code, lines } = await loginWith([], approve, stdin, { ...sb.env, TURNO_NO_INPUT: "1" });
+    expect(code).toBe(0);
+    expect(lines.join("\n")).toMatch(
+      /Pasting the address here is off \(TURNO_NO_INPUT is set\): finish in a browser that reaches http:\/\/127\.0\.0\.1:(\d+)\/callback on this machine, for example through ssh -L \1:127\.0\.0\.1:\1\./,
+    );
+    expect(record()!.tokens?.access_token).toBeTruthy();
   });
 
   it("plans with --dry-run without a browser or a write", async () => {

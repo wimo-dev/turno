@@ -134,6 +134,7 @@ authorization_server = "https://auth.example.com"   # when the server lists seve
 turno mcp login linear                    # the login every profile without a variant uses
 turno mcp login linear --profile personal # the personal variant
 turno mcp login linear --no-browser       # print the link instead of opening the browser
+turno mcp login linear --port 33418       # fixed callback port, to forward it beforehand
 turno mcp login linear --dry-run          # discovery and registration plan, nothing stored
 turno mcp logout linear [--profile p | --all] [--no-revoke]
 ```
@@ -144,6 +145,19 @@ you host one and the server supports it, then dynamic client registration), open
 on a PKCE authorization request, and waits for the answer on `http://127.0.0.1:<port>/callback`.
 It refuses authorization servers that do not advertise PKCE with S256, metadata whose `issuer`
 is not the one it was fetched for, and answers whose `iss` or `state` does not match.
+
+On a machine without a browser (a server over SSH), `--no-browser` prints the link. Open it on
+any machine: the authorization server then sends that machine's browser to its own
+`127.0.0.1:<port>`, where nothing listens, so the page cannot load. Copy that page's address and
+paste it into the waiting `turno mcp login` (a pipe on stdin works too). turno takes only this
+login's redirect address and checks it like an answer that reached the callback; other text
+gets a short reason and another try, and the address is never printed back. Whichever comes
+first, the callback or the pasted address, is the answer. Where turno may not ask
+(`TURNO_NO_INPUT=1`, `--no-input`, an agent session) a terminal is not read, and turno says so.
+To forward the callback instead, fix its port with `--port <n>` (1024 to 65535; turno stops if
+it is taken) and forward it beforehand, for example `ssh -L <n>:127.0.0.1:<n>`. The redirect
+URI is then `http://127.0.0.1:<n>/callback`: dynamic client registration registers that URI,
+and a client registered by hand (`client_id`) must list it, as with `callback_port`.
 
 The tokens go to the secret store (Keychain or Secret Service) as `turno/oauth/<server>@<variant>`,
 never to a file or a log. mcpd refreshes the access token when it expires or the server answers

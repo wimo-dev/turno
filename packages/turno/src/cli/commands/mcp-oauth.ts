@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isValidProfileName } from "../../core/config.js";
 import { type RemoteServer, loadManifest, servesProfile, variantKey } from "../../core/manifest.js";
@@ -6,7 +7,7 @@ import { NO_SECRET_STORE, type SecretStore, keychainResolver, secretStore } from
 // The OAuth client pulls in the MCP SDK: loaded when a login is used, not by every `turno mcp` command.
 import type { LoginState } from "../../mcpd/oauth.js";
 import { DRY_RUN, type FlagSpec, JSON_FLAG, bool, parseFlags, str } from "../args.js";
-import { type Io, fail } from "../io.js";
+import { type Io, fail, noInputReason } from "../io.js";
 import { hasDisplay } from "../launchers.js";
 import { emit, jsonOutput } from "../output.js";
 
@@ -34,6 +35,7 @@ export const LOGIN_FLAGS: FlagSpec = {
   profile: { type: "string" },
   scope: { type: "string" },
   "no-browser": { type: "boolean" },
+  port: { type: "string" },
   ...DRY_RUN,
   ...JSON_FLAG,
 };
@@ -44,10 +46,12 @@ export const LOGOUT_FLAGS: FlagSpec = {
   ...DRY_RUN,
 };
 
-/** Seams for tests: how the authorization URL reaches a browser, and the HTTP client. */
+/** Seams for tests: how the authorization URL reaches a browser, the HTTP client, and stdin. */
 export interface OAuthDeps {
   open?: (url: string, profile: string | undefined, io: Io) => void | Promise<void>;
   fetchFn?: FetchLike;
+  /** Where a pasted redirect address is read from (default process.stdin). */
+  stdin?: NodeJS.ReadableStream & { isTTY?: boolean };
 }
 
 function oauthServer(env: NodeJS.ProcessEnv, name: string | undefined, verb: string): RemoteServer {
@@ -94,6 +98,46 @@ async function openBrowser(url: string, profile: string | undefined, io: Io): Pr
   });
 }
 
+/** `--port`: a whole number from 1024 to 65535, as callback_port in mcp.toml. */
+function portFlag(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || n < 1024 || n > 65535) fail("--port must be a port number from 1024 to 65535");
+  return n;
+}
+
+/**
+ * Reads pasted redirect addresses, one per line, from a terminal or a pipe, until `submit`
+ * takes one or `stop` is called. A line `submit` refuses gets its reason and another chance.
+ */
+function readPasted(
+  input: NodeJS.ReadableStream & { isTTY?: boolean },
+  io: Io,
+  submit: (text: string) => string | undefined,
+): () => void {
+  const rl = createInterface(
+    input.isTTY ? { input, output: process.stderr, terminal: true } : { input, terminal: false, crlfDelay: Infinity },
+  );
+  let stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    rl.close();
+  };
+  rl.on("line", (line) => {
+    if (stopped || !line.trim()) return;
+    const why = submit(line);
+    if (why === undefined) stop();
+    else io.err(why);
+  });
+  // A terminal in raw mode turns Ctrl-C into this event: cancel the login as the hint says.
+  rl.on("SIGINT", () => {
+    stop();
+    process.kill(process.pid, "SIGINT");
+  });
+  return stop;
+}
+
 export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promise<number> {
   const flags = parseFlags(args, LOGIN_FLAGS, 1);
   const server = oauthServer(io.env, flags.positionals[0], "login");
@@ -102,8 +146,12 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
   const store = storeOf(io.env);
   const json = bool(flags, "json");
   const noBrowser = bool(flags, "no-browser");
+  const callbackPort = portFlag(str(flags, "port"));
   const { login: run, OAuthFlowError } = await import("../../mcpd/oauth.js");
   const say = (line: string) => (json ? io.err(line) : io.out(line));
+  // A person types the pasted address on a terminal only where turno may ask; a pipe is always read.
+  const stdin = deps.stdin ?? process.stdin;
+  const pasteOff = stdin.isTTY ? noInputReason(io.env) : undefined;
   try {
     const scope = str(flags, "scope");
     const result = await run({
@@ -113,10 +161,12 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
       resolve: keychainResolver(io.env),
       ...(scope ? { scope } : {}),
       ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
+      ...(callbackPort !== undefined ? { callbackPort } : {}),
       dryRun: bool(flags, "dry-run"),
-      open: async (url) => {
+      open: async (url, redirectUri) => {
         // Without a display (SSH, a server) nothing can open the link either.
-        if (noBrowser || !hasDisplay(io.env)) {
+        const printed = noBrowser || !hasDisplay(io.env);
+        if (printed) {
           say(`Open this link in a browser to log in to ${server.name} (${whom(server, variant)}):`);
           say(url);
         } else {
@@ -126,8 +176,23 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
           say(url);
           await (deps.open ?? openBrowser)(url, profile, io);
         }
+        if (pasteOff && printed) {
+          const port = new URL(redirectUri).port;
+          say(
+            `Pasting the address here is off (${pasteOff} is set): finish in a browser that reaches ${redirectUri} on this machine, for example through ssh -L ${port}:127.0.0.1:${port}.`,
+          );
+        } else if (pasteOff) {
+          say(`Pasting the address here is off (${pasteOff} is set).`);
+        } else if (printed) {
+          say(
+            "Open it on any machine. If its browser ends on a page that cannot load, copy that page's address and paste it here.",
+          );
+        } else {
+          say("If the browser ends on a page that cannot load, copy that page's address and paste it here.");
+        }
         say("Waiting for the browser (Ctrl-C cancels)...");
       },
+      ...(pasteOff ? {} : { paste: (submit: (text: string) => string | undefined) => readPasted(stdin, io, submit) }),
     });
     if (json) {
       emit(io, flags, LOGIN_JSON, { server: server.name, variant, ...result });

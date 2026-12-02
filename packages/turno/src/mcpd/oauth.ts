@@ -386,8 +386,17 @@ export interface LoginOptions {
   variant: string;
   store: SecretStore;
   resolve: SecretResolver;
-  /** Hands the authorization URL to the user (browser, or printed). */
-  open: (url: string) => void | Promise<void>;
+  /** Hands the authorization URL to the user (browser, or printed); `redirectUri` is where the answer comes back. */
+  open: (url: string, redirectUri: string) => void | Promise<void>;
+  /**
+   * Takes the redirect address pasted by the person, for a browser on another machine whose
+   * redirect to 127.0.0.1 lands nowhere. Called once the link is out; `submit` returns why a
+   * text is not this login's redirect address (undefined when it is taken as the answer).
+   * Returns how to stop reading, called as soon as an answer arrives either way.
+   */
+  paste?: (submit: (text: string) => string | undefined) => () => void;
+  /** Loopback port for the redirect, instead of callback_port in mcp.toml or a free one. */
+  callbackPort?: number;
   /** Scopes to add to what is selected (step-up). */
   scope?: string;
   fetchFn?: FetchLike;
@@ -413,8 +422,10 @@ export interface LoginResult {
 interface Callback {
   port: number;
   redirectUri: string;
-  /** Resolves with the query of the first request to the callback path. */
+  /** Resolves with the first answer: a request to the callback path, or a delivered paste. */
   wait: (timeoutMs: number) => Promise<URLSearchParams>;
+  /** Hands in an answer that came another way (the pasted redirect address). */
+  deliver: (q: URLSearchParams) => void;
   close: () => Promise<void>;
 }
 
@@ -455,12 +466,48 @@ async function callbackServer(port: number): Promise<Callback> {
           resolve(q);
         });
       }),
+    deliver,
     close: () =>
       new Promise((r) => {
         srv.closeAllConnections();
         srv.close(() => r());
       }),
   };
+}
+
+/**
+ * The answer in a pasted redirect address, or why the text is not one. Only this login's own
+ * redirect URI (same origin and path) with a query is taken; the answer then goes through the
+ * same checks as one that reached the callback. The text itself is never repeated: it can hold
+ * the authorization code.
+ */
+function pastedAnswer(text: string, redirectUri: string): URLSearchParams | string {
+  const expected = new URL(redirectUri);
+  const start = `${expected.origin}${expected.pathname}?`;
+  const trimmed = text.trim();
+  let url: URL | undefined;
+  try {
+    // A copy without the scheme (127.0.0.1:<port>/callback?...) is still the address.
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`);
+  } catch {
+    url = undefined;
+  }
+  if (!url || url.origin !== expected.origin || url.pathname !== expected.pathname)
+    return `That is not the address this login waits for. Paste the whole address of the page the browser ended on; it starts with ${start}`;
+  if (!url.search || url.search === "?")
+    return `That address stops before the answer. Copy all of it, with everything after ${start}`;
+  return url.searchParams;
+}
+
+function listenError(port: number, err: unknown, source: string | undefined): OAuthFlowError {
+  const e = err as NodeJS.ErrnoException;
+  if (e?.code === "EADDRINUSE" && source)
+    return new OAuthFlowError(
+      `port ${port} on 127.0.0.1 is already in use, so the browser's answer cannot come back there; free it or choose another port (${source})`,
+    );
+  return new OAuthFlowError(
+    `cannot listen on 127.0.0.1:${port} for the browser's answer: ${e?.message ?? String(err)}`,
+  );
 }
 
 function portOf(uris: unknown): number | undefined {
@@ -535,19 +582,23 @@ export async function login(o: LoginOptions): Promise<LoginResult> {
 
   // Reuse the port of an earlier dynamic registration, so its exact redirect URI still matches.
   const reusable = registration === "dynamic" && sameAs?.registration === "dynamic" ? sameAs.client : undefined;
-  const wantedPort =
-    settings?.callbackPort ?? portOf((reusable as { redirect_uris?: unknown } | undefined)?.redirect_uris) ?? 0;
+  // A fixed port (--port, then callback_port) wins; a reused client whose port differs is registered again.
+  const fixedPort = o.callbackPort ?? settings?.callbackPort;
+  const portSource =
+    o.callbackPort !== undefined
+      ? "--port"
+      : settings?.callbackPort !== undefined
+        ? "callback_port in mcp.toml"
+        : undefined;
+  const wantedPort = fixedPort ?? portOf((reusable as { redirect_uris?: unknown } | undefined)?.redirect_uris) ?? 0;
   let cb: Callback;
   try {
     cb = await callbackServer(wantedPort);
   } catch (err) {
-    if (settings?.callbackPort || wantedPort === 0) {
-      throw new OAuthFlowError(
-        `cannot listen on 127.0.0.1:${wantedPort} for the browser's answer: ${(err as Error).message}`,
-      );
-    }
+    if (fixedPort !== undefined || wantedPort === 0) throw listenError(wantedPort, err, portSource);
     cb = await callbackServer(0);
   }
+  let stopPaste: (() => void) | undefined;
   try {
     let client: OAuthClientInformationMixed;
     if (registration === "pre-registered") {
@@ -580,8 +631,17 @@ export async function login(o: LoginOptions): Promise<LoginResult> {
       state,
       resource: d.resource,
     });
-    await o.open(authorizationUrl.href);
+    await o.open(authorizationUrl.href, cb.redirectUri);
+    const redirectUri = cb.redirectUri;
+    stopPaste = o.paste?.((text) => {
+      const answer = pastedAnswer(text, redirectUri);
+      if (typeof answer === "string") return answer;
+      cb.deliver(answer);
+      return undefined;
+    });
+    // Whichever comes first, the browser at the callback or the pasted address, is the answer.
     const q = await cb.wait(o.timeoutMs ?? 5 * 60_000);
+    stopPaste?.();
     // The issuer check comes first: on a mismatch nothing in the response is acted on or shown.
     checkIssuerParam(q, d.issuer, d.metadata);
     if (q.get("state") !== state)
@@ -631,6 +691,7 @@ export async function login(o: LoginOptions): Promise<LoginResult> {
       service,
     };
   } finally {
+    stopPaste?.();
     await cb.close();
   }
 }

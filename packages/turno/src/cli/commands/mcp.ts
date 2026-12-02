@@ -987,13 +987,13 @@ const SUBS: Record<string, Sub> = {
     run: doctor,
   },
   login: {
-    synopsis: "<server> [--profile <p>] [--scope <s>] [--no-browser] [--dry-run] [--json]",
+    synopsis: "<server> [--profile <p>] [--scope <s>] [--no-browser] [--port <n>] [--dry-run] [--json]",
     summary: "log mcpd in to a remote OAuth server, once per variant",
     args: ["server"],
     flags: flagsOf(LOGIN_FLAGS),
     json: LOGIN_JSON,
     details:
-      'For servers declared with auth = "oauth" in mcp.toml. mcpd keeps the tokens in the secret store\n(Keychain or Secret Service) and refreshes them; agents reach the server through mcpd.\n--profile logs in the variant of that profile ([server.<name>.variant.<profile>]); without one,\nthe login serves every profile that has no variant of its own.',
+      'For servers declared with auth = "oauth" in mcp.toml. mcpd keeps the tokens in the secret store\n(Keychain or Secret Service) and refreshes them; agents reach the server through mcpd.\n--profile logs in the variant of that profile ([server.<name>.variant.<profile>]); without one,\nthe login serves every profile that has no variant of its own.\n\nThe browser comes back to http://127.0.0.1:<port>/callback on this machine. On a machine\nwithout a browser, --no-browser prints the link: open it anywhere, and when that browser ends on\na page that cannot load, paste that page\'s address into the waiting turno (a pipe works too).\n--port <n> fixes the port (1024 to 65535) so it can be forwarded beforehand, for example with\nssh -L <n>:127.0.0.1:<n>; the redirect URI is then http://127.0.0.1:<n>/callback. Dynamic\nregistration registers that URI for you; a client registered by hand (client_id) must list it.',
     run: async (rest, io) => (await import("./mcp-oauth.js")).login(rest, io),
   },
   logout: {
@@ -1074,6 +1074,7 @@ Docs: docs/mcp.md in the turno repository.`,
     "turno mcp refresh github",
     "turno mcp doctor",
     "turno mcp login linear --profile work",
+    "turno mcp login linear --no-browser --port 33418  # on a machine without a browser",
     "turno mcp logout linear --all",
     "turno mcp log -f --server github",
     "turno mcp top --watch --json  # one JSON line every 2 s",
