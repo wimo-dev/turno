@@ -3,7 +3,9 @@ import { existsSync } from "node:fs";
 import { loadConfig } from "../../core/config.js";
 import { ensurePrivateDir, findOnPath } from "../../core/paths.js";
 import { profileFromConfigDir } from "../../core/profiles.js";
+import { Exit } from "../exit.js";
 import { type Command, type Io, fail } from "../io.js";
+import { hasDisplay } from "../launchers.js";
 import { checkName } from "./setup.js";
 
 const USAGE = [
@@ -14,6 +16,7 @@ const USAGE = [
   "always open in the default browser. Only http(s) and mailto links are accepted.",
   "Claude Code calls this through $BROWSER. Typed in a terminal outside a profile's session,",
   "a claude.ai link without a profile shows the profiles to choose from.",
+  "On Linux without a display (DISPLAY and WAYLAND_DISPLAY unset) the link is printed instead.",
   "",
   "Examples:",
   "  $ turno open https://claude.ai/new",
@@ -36,6 +39,25 @@ export function isOpenableUrl(url: string): boolean {
 /** Chrome executables looked up on PATH on Linux, in order. */
 export const LINUX_CHROMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
 
+/** The Chrome program on Linux: TURNO_CHROME_BIN, else the first of LINUX_CHROMES on PATH. */
+export function linuxChrome(env: NodeJS.ProcessEnv): string | undefined {
+  return env.TURNO_CHROME_BIN || LINUX_CHROMES.map((c) => findOnPath(c, env)).find(Boolean);
+}
+
+/**
+ * Set in the environment of whatever `turno open` starts. A `turno open` that finds it was
+ * started, directly or not, by another one: xdg-open with no desktop runs $BROWSER, which a
+ * launcher points at turno-open, so passing the link on again would loop.
+ */
+export const OPENING_ENV = "TURNO_OPENING";
+
+/** The environment for the opener: without BROWSER (so xdg-open cannot run turno-open again), with the marker. */
+export function openerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env, [OPENING_ENV]: "1" };
+  delete out.BROWSER;
+  return out;
+}
+
 function chromeApp(env: NodeJS.ProcessEnv): string {
   return env.TURNO_CHROME_APP || "/Applications/Google Chrome.app";
 }
@@ -45,6 +67,11 @@ export interface OpenInvocation {
   command: string;
   args: string[];
   detach?: boolean;
+}
+
+/** A link nothing here can show (Linux without a display): turno open prints it. */
+export interface PrintLink {
+  print: string;
 }
 
 /** The Chrome profile a claude.ai link opens in, or undefined for the default browser. */
@@ -64,17 +91,19 @@ function chromeProfile(
 
 /**
  * The command that opens `url` on `platform`: `open` on macOS (Chrome through the app bundle),
- * `xdg-open` on Linux (Chrome found on PATH). Throws a usage error for anything that is not an
- * http(s) or mailto link, and on other platforms.
+ * `xdg-open` on Linux (Chrome found on PATH), or the link to print on Linux without a display.
+ * Throws a usage error for anything that is not an http(s) or mailto link, and on other platforms.
  */
 export function openInvocation(
   profile: string | undefined,
   url: string,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-): OpenInvocation {
+): OpenInvocation | PrintLink {
   if (!isOpenableUrl(url)) fail(`refusing to open ${JSON.stringify(url)}: only http(s) and mailto links`);
   if (platform !== "darwin" && platform !== "linux") fail(`turno open supports macOS and Linux, not ${platform}`);
+  // No browser can show a window here (SSH, a server), and xdg-open would fall back to $BROWSER.
+  if (!hasDisplay(env, platform)) return { print: url };
   const chrome = chromeProfile(profile, url, env);
   if (platform === "darwin") {
     if (!chrome || !existsSync(chromeApp(env))) return { command: "open", args: [url] };
@@ -91,7 +120,7 @@ export function openInvocation(
       ],
     };
   }
-  const bin = chrome && (env.TURNO_CHROME_BIN || LINUX_CHROMES.map((c) => findOnPath(c, env)).find(Boolean));
+  const bin = chrome && linuxChrome(env);
   if (chrome && bin) {
     ensurePrivateDir(chrome.dir, env);
     return {
@@ -106,7 +135,7 @@ export function openInvocation(
 
 /** The `open` argv on macOS (kept for callers that only target macOS). */
 export function openArgs(profile: string | undefined, url: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  return openInvocation(profile, url, env, "darwin").args;
+  return (openInvocation(profile, url, env, "darwin") as OpenInvocation).args;
 }
 
 /**
@@ -128,6 +157,49 @@ async function chooseProfile(url: string, io: Io): Promise<string | undefined> {
   });
 }
 
+/** `turno open [profile] <url>` on `platform` (tests pass one). */
+export async function openUrl(args: string[], io: Io, platform: NodeJS.Platform = process.platform): Promise<number> {
+  if (args.length > 2) fail("usage: turno open [profile] <url>");
+  let [profile, url] = args.length === 2 ? [args[0], args[1]] : [undefined, args[0]];
+  if (!url) fail("usage: turno open [profile] <url>");
+  if (io.env[OPENING_ENV]) {
+    io.err(
+      `turno: open: refusing to open the link: another turno open started this one (${OPENING_ENV} is set), so it would loop`,
+    );
+    io.out(url);
+    return Exit.failure;
+  }
+  // Without a display the link is printed, so there is no account to choose.
+  if (hasDisplay(io.env, platform)) profile ??= await chooseProfile(url, io);
+  const inv = openInvocation(profile, url, io.env, platform);
+  if ("print" in inv) {
+    io.err("turno: open: no display here, so nothing can show the link. Open it on a computer with a browser:");
+    io.out(inv.print);
+    return Exit.ok;
+  }
+  const env = openerEnv(io.env);
+  return new Promise<number>((resolve) => {
+    const child = spawn(
+      inv.command,
+      inv.args,
+      inv.detach ? { stdio: "ignore", env, detached: true } : { stdio: "inherit", env },
+    );
+    child.on("error", (err: NodeJS.ErrnoException) => {
+      io.err(`turno: open: ${err.code === "ENOENT" ? `${inv.command} not found` : err.message}`);
+      resolve(1);
+    });
+    if (inv.detach) {
+      // Chrome either hands the link to a running instance and exits, or becomes the browser.
+      child.on("spawn", () => {
+        child.unref();
+        resolve(0);
+      });
+    } else {
+      child.on("exit", (code) => resolve(code ?? 1));
+    }
+  });
+}
+
 export const command: Command = {
   summary: "open a claude.ai link with an account (default: the session's)",
   usage: USAGE,
@@ -136,30 +208,6 @@ export const command: Command = {
       io.out(USAGE);
       return 0;
     }
-    if (args.length > 2) fail("usage: turno open [profile] <url>");
-    let [profile, url] = args.length === 2 ? [args[0], args[1]] : [undefined, args[0]];
-    if (!url) fail("usage: turno open [profile] <url>");
-    profile ??= await chooseProfile(url, io);
-    const inv = openInvocation(profile, url, io.env);
-    return new Promise<number>((resolve) => {
-      const child = spawn(
-        inv.command,
-        inv.args,
-        inv.detach ? { stdio: "ignore", env: io.env, detached: true } : { stdio: "inherit", env: io.env },
-      );
-      child.on("error", (err: NodeJS.ErrnoException) => {
-        io.err(`turno: open: ${err.code === "ENOENT" ? `${inv.command} not found` : err.message}`);
-        resolve(1);
-      });
-      if (inv.detach) {
-        // Chrome either hands the link to a running instance and exits, or becomes the browser.
-        child.on("spawn", () => {
-          child.unref();
-          resolve(0);
-        });
-      } else {
-        child.on("exit", (code) => resolve(code ?? 1));
-      }
-    });
+    return openUrl(args, io);
   },
 };

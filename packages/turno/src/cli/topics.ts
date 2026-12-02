@@ -25,7 +25,14 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ["TURNO_FONT_DIR", "where turno ui installs the status line font"],
       ["TURNO_APPS_DIR", "where turno looks for terminal apps on macOS (default: /Applications)"],
       ["TURNO_CHROME_APP", "Google Chrome on macOS, for turno open (default: /Applications/Google Chrome.app)"],
-      ["TURNO_CHROME_BIN", "the Chrome program on Linux, for turno open"],
+      [
+        "TURNO_CHROME_BIN",
+        "the Chrome program on Linux, for turno open (default: google-chrome, google-chrome-stable, chromium or chromium-browser on PATH)",
+      ],
+      [
+        "TURNO_OPENING",
+        "set by turno open for the browser or xdg-open it starts; a turno open that finds it refuses, so a link cannot loop",
+      ],
     ],
   },
   {

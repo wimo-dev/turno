@@ -79,10 +79,12 @@ function whom(server: RemoteServer, variant: string): string {
 
 /** Open the URL with the system browser (the profile's Chrome for claude.ai links, like turno open). */
 async function openBrowser(url: string, profile: string | undefined, io: Io): Promise<void> {
-  const { openInvocation } = await import("./open.js");
+  const { openInvocation, openerEnv } = await import("./open.js");
   const inv = openInvocation(profile, url, io.env);
+  // No display: the link printed above is all there is.
+  if ("print" in inv) return;
   await new Promise<void>((resolve) => {
-    const child = spawn(inv.command, inv.args, { stdio: "ignore", env: io.env, detached: true });
+    const child = spawn(inv.command, inv.args, { stdio: "ignore", env: openerEnv(io.env), detached: true });
     child.on("error", () => resolve());
     child.on("spawn", () => {
       child.unref();

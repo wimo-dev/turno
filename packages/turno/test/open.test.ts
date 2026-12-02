@@ -1,7 +1,14 @@
-import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { command as open, isClaudeUrl, isOpenableUrl, openArgs, openInvocation } from "../src/cli/commands/open.js";
+import {
+  command as open,
+  isClaudeUrl,
+  isOpenableUrl,
+  openArgs,
+  openInvocation,
+  openUrl,
+} from "../src/cli/commands/open.js";
 import { resetPrivateDirCache } from "../src/core/paths.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -20,12 +27,12 @@ beforeEach(() => {
 });
 afterEach(() => sb.cleanup());
 
-/** Env whose PATH holds only the sandbox fakes (CI runners ship a real Chrome). */
+/** Env with a display whose PATH holds only the sandbox fakes (CI runners ship a real Chrome). */
 function onlyFakes(...names: string[]): NodeJS.ProcessEnv {
   for (const n of names) fakeCommand(sb, n, "exit 0");
   const dir = join(sb.home, "fakebin");
   mkdirSync(dir, { recursive: true });
-  return { ...sb.env, PATH: dir };
+  return { ...sb.env, PATH: dir, DISPLAY: ":0" };
 }
 
 describe("open: which links", () => {
@@ -67,9 +74,9 @@ describe("open: macOS", () => {
       "--profile-directory=work",
       URL,
     ]);
-    expect(
-      openInvocation(undefined, URL, { ...sb.env, CLAUDE_CONFIG_DIR: join(sb.home, ".claude-work") }, "darwin").args,
-    ).toContain("--profile-directory=work");
+    expect(openArgs(undefined, URL, { ...sb.env, CLAUDE_CONFIG_DIR: join(sb.home, ".claude-work") })).toContain(
+      "--profile-directory=work",
+    );
     expect(openInvocation(undefined, URL, sb.env, "darwin")).toEqual({ command: "open", args: [URL] }); // system profile: default browser
     expect(openInvocation("work", "https://example.com", sb.env, "darwin")).toEqual({
       command: "open",
@@ -97,9 +104,9 @@ describe("open: Linux", () => {
   });
 
   it("prefers google-chrome, then chromium", () => {
-    expect(openInvocation("work", URL, onlyFakes("chromium", "google-chrome"), "linux").command).toMatch(
-      /\/google-chrome$/,
-    );
+    expect(openInvocation("work", URL, onlyFakes("chromium", "google-chrome"), "linux")).toMatchObject({
+      command: expect.stringMatching(/\/google-chrome$/),
+    });
   });
 
   it("falls back to xdg-open without Chrome, for other links and for default-browser profiles", () => {
@@ -115,9 +122,9 @@ describe("open: Linux", () => {
   it("says what to install when there is no opener", () => {
     const empty = join(sb.home, "empty");
     mkdirSync(empty);
-    expect(() => openInvocation(undefined, "https://example.com", { ...sb.env, PATH: empty }, "linux")).toThrow(
-      /xdg-open is not installed/,
-    );
+    expect(() =>
+      openInvocation(undefined, "https://example.com", { ...sb.env, PATH: empty, DISPLAY: ":0" }, "linux"),
+    ).toThrow(/xdg-open is not installed/);
   });
 
   it("refuses other platforms", () => {
@@ -129,7 +136,7 @@ describe("turno open", () => {
   it("runs the platform opener with the link", async () => {
     const log = join(sb.home, "open.log");
     for (const name of ["open", "xdg-open"]) fakeCommand(sb, name, `printf '%s\\n' "$@" > "${log}"`);
-    expect(await open.run(["https://example.com/x"], fakeIo(sb.env))).toBe(0);
+    expect(await open.run(["https://example.com/x"], fakeIo({ ...sb.env, DISPLAY: ":0" }))).toBe(0);
     expect(readFileSync(log, "utf8")).toBe("https://example.com/x\n");
   });
 
@@ -142,5 +149,37 @@ describe("turno open", () => {
   it("rejects options and extra arguments instead of passing them on", async () => {
     await expect(open.run(["-a", "Calculator"], fakeIo(sb.env))).rejects.toThrow(/only http\(s\) and mailto/);
     await expect(open.run(["work", "https://example.com", "--args"], fakeIo(sb.env))).rejects.toThrow(/usage/);
+  });
+});
+
+describe("turno open never loops through xdg-open", () => {
+  // xdg-open with no desktop runs $BROWSER, which a launcher points at turno-open.
+  const log = () => join(sb.home, "opener.log");
+  const fakeOpeners = () => {
+    for (const name of ["xdg-open", "google-chrome"])
+      fakeCommand(sb, name, `printf '%s|%s|%s\\n' "$BROWSER" "$TURNO_OPENING" "$*" >> "${log()}"`);
+    return { ...sb.env, PATH: join(sb.home, "fakebin"), BROWSER: join(sb.home, ".local/bin/turno-open") };
+  };
+
+  it("starts the opener without BROWSER and with the marker", async () => {
+    const env = { ...fakeOpeners(), WAYLAND_DISPLAY: "wayland-0" };
+    expect(await openUrl(["https://example.com/x"], fakeIo(env), "linux")).toBe(0);
+    expect(readFileSync(log(), "utf8")).toBe("|1|https://example.com/x\n");
+  });
+
+  it("refuses, prints the link and starts nothing when the marker is set", async () => {
+    const io = fakeIo({ ...fakeOpeners(), DISPLAY: ":0", TURNO_OPENING: "1" });
+    expect(await openUrl(["https://example.com/x"], io, "linux")).toBe(1);
+    expect(io.lines).toEqual(["https://example.com/x"]);
+    expect(io.errors).toEqual([expect.stringMatching(/^turno: open: refusing .*TURNO_OPENING is set.*loop/)]);
+    expect(existsSync(log())).toBe(false);
+  });
+
+  it("prints the link and starts nothing on Linux without a display", async () => {
+    const io = fakeIo(fakeOpeners());
+    expect(await openUrl(["work", URL], io, "linux")).toBe(0);
+    expect(io.lines).toEqual([URL]);
+    expect(io.errors.join("\n")).toMatch(/no display/);
+    expect(existsSync(log())).toBe(false);
   });
 });

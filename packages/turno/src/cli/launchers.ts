@@ -91,23 +91,38 @@ function requireAgent(agent: AgentId): string {
   return `command -v ${a.command} >/dev/null 2>&1 || { echo "turno: ${esc(a.command)} is not installed (${esc(a.install)})" >&2; exit 127; }`;
 }
 
+/** True when links can be shown on this machine: always on macOS, on Linux only with an X11 or Wayland display. */
+export function hasDisplay(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "linux" || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+}
+
+/** Whether turno-open can open links on this platform: `open` on macOS, `xdg-open` on Linux. */
+function opensLinks(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): boolean {
+  return platform === "darwin" || (platform === "linux" && Boolean(findOnPath("xdg-open", env)));
+}
+
 /**
  * The BROWSER export: claude.ai links open through turno-open, which needs `open` (macOS) or
- * `xdg-open` (Linux). Elsewhere the agent keeps its own browser handling.
+ * `xdg-open` (Linux). On Linux the export is guarded at run time, since the same launcher runs
+ * in a desktop session and over SSH: without a display the agent keeps its own handling and
+ * prints the link. Elsewhere the agent keeps its own browser handling.
  */
 function browserLines(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, comment: boolean): string[] {
-  if (!launcherBrowser(env, platform)) return [];
-  const line = `export BROWSER=${shPath(join(paths(env).bin, "turno-open"), env)}`;
+  if (!opensLinks(env, platform)) return [];
+  const exp = `export BROWSER=${shPath(join(paths(env).bin, "turno-open"), env)}`;
+  const line = platform === "linux" ? `if [ -n "\${DISPLAY:-}\${WAYLAND_DISPLAY:-}" ]; then ${exp}; fi` : exp;
   return comment ? ["# claude.ai links (artifacts, login) open with this account: turno open.", line] : [line];
 }
 
-/** The BROWSER a launcher exports on this platform (turno-open), or undefined where it cannot work. */
+/**
+ * The BROWSER a launcher exports here and now (turno-open), or undefined where it cannot work:
+ * on other platforms, and on Linux without xdg-open or without a display.
+ */
 export function launcherBrowser(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): string | undefined {
-  const works = platform === "darwin" || (platform === "linux" && Boolean(findOnPath("xdg-open", env)));
-  return works ? join(paths(env).bin, "turno-open") : undefined;
+  return opensLinks(env, platform) && hasDisplay(env, platform) ? join(paths(env).bin, "turno-open") : undefined;
 }
 
 /** Double-quoted POSIX shell word; a path under HOME is written as "$HOME/...". */

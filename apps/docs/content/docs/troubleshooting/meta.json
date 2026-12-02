@@ -9,6 +9,8 @@
     "agent-not-on-path",
     "launchers-not-on-path",
     "chrome-not-found",
+    "chrome-not-found-linux",
+    "browser-without-display",
     "upgrade-not-finished",
     "accounts-without-read-tools",
     "agent-default-wrong-agent",
