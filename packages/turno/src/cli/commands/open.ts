@@ -5,7 +5,7 @@ import { ensurePrivateDir, findOnPath } from "../../core/paths.js";
 import { profileFromConfigDir } from "../../core/profiles.js";
 import { Exit } from "../exit.js";
 import { type Command, type Io, fail } from "../io.js";
-import { hasDisplay } from "../launchers.js";
+import { hasDisplay, withoutTurnoBrowser } from "../launchers.js";
 import { checkName } from "./setup.js";
 
 const USAGE = [
@@ -39,9 +39,13 @@ export function isOpenableUrl(url: string): boolean {
 /** Chrome executables looked up on PATH on Linux, in order. */
 export const LINUX_CHROMES = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"];
 
-/** The Chrome program on Linux: TURNO_CHROME_BIN, else the first of LINUX_CHROMES on PATH. */
+/**
+ * The Chrome program on Linux: TURNO_CHROME_BIN (a path, or a name on PATH) when it is an
+ * executable file, else the first of LINUX_CHROMES on PATH.
+ */
 export function linuxChrome(env: NodeJS.ProcessEnv): string | undefined {
-  return env.TURNO_CHROME_BIN || LINUX_CHROMES.map((c) => findOnPath(c, env)).find(Boolean);
+  if (env.TURNO_CHROME_BIN) return findOnPath(env.TURNO_CHROME_BIN, env);
+  return LINUX_CHROMES.map((c) => findOnPath(c, env)).find(Boolean);
 }
 
 /**
@@ -51,10 +55,16 @@ export function linuxChrome(env: NodeJS.ProcessEnv): string | undefined {
  */
 export const OPENING_ENV = "TURNO_OPENING";
 
-/** The environment for the opener: without BROWSER (so xdg-open cannot run turno-open again), with the marker. */
-export function openerEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = { ...env, [OPENING_ENV]: "1" };
-  delete out.BROWSER;
+/**
+ * The environment for what opens a link: BROWSER without turno open in it (so xdg-open cannot
+ * run turno-open again). The system opener (`open`, `xdg-open`) also gets the marker; a Chrome
+ * started directly does not, since it never reads BROWSER and may stay running as the browser,
+ * passing the marker to everything it starts.
+ */
+export function openerEnv(inv: OpenInvocation, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out = withoutTurnoBrowser(env);
+  if (inv.detach) delete out[OPENING_ENV];
+  else out[OPENING_ENV] = "1";
   return out;
 }
 
@@ -177,7 +187,7 @@ export async function openUrl(args: string[], io: Io, platform: NodeJS.Platform 
     io.out(inv.print);
     return Exit.ok;
   }
-  const env = openerEnv(io.env);
+  const env = openerEnv(inv, io.env);
   return new Promise<number>((resolve) => {
     const child = spawn(
       inv.command,

@@ -49,15 +49,16 @@ describe("launchers", () => {
     expect(existsSync(join(sb.home, ".claude/plugins"))).toBe(true);
   });
 
-  it("on Linux exports BROWSER only when the session has a display", () => {
+  it("on Linux exports BROWSER only when the session has a display, and never passes on TURNO_OPENING", () => {
     fakeCommand(sb, "xdg-open", "exit 0");
-    fakeCommand(sb, "claude", 'echo "$BROWSER"');
+    fakeCommand(sb, "claude", 'echo "$BROWSER|$TURNO_OPENING"');
     const file = sb.write("linux-launcher", launcherText("work", sb.env, "claude", "linux"), 0o755);
-    const browser = (extra: NodeJS.ProcessEnv) =>
-      execFileSync(file, [], { env: { ...sb.env, ...extra }, encoding: "utf8" }).trim();
-    expect(browser({})).toBe("");
-    expect(browser({ DISPLAY: ":0" })).toBe(join(sb.home, ".local/bin/turno-open"));
-    expect(browser({ WAYLAND_DISPLAY: "wayland-0" })).toBe(join(sb.home, ".local/bin/turno-open"));
+    const run = (extra: NodeJS.ProcessEnv) =>
+      execFileSync(file, [], { env: { ...sb.env, TURNO_OPENING: "1", ...extra }, encoding: "utf8" }).trim();
+    const turnoOpen = join(sb.home, ".local/bin/turno-open");
+    expect(run({})).toBe("|");
+    expect(run({ DISPLAY: ":0" })).toBe(`${turnoOpen}|`);
+    expect(run({ WAYLAND_DISPLAY: "wayland-0" })).toBe(`${turnoOpen}|`);
   });
 
   it("overwrites only files turno generated", () => {

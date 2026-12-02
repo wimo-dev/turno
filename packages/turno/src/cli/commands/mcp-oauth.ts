@@ -7,6 +7,7 @@ import { NO_SECRET_STORE, type SecretStore, keychainResolver, secretStore } from
 import type { LoginState } from "../../mcpd/oauth.js";
 import { DRY_RUN, type FlagSpec, JSON_FLAG, bool, parseFlags, str } from "../args.js";
 import { type Io, fail } from "../io.js";
+import { hasDisplay } from "../launchers.js";
 import { emit, jsonOutput } from "../output.js";
 
 /** `turno mcp login --json`. */
@@ -84,7 +85,7 @@ async function openBrowser(url: string, profile: string | undefined, io: Io): Pr
   // No display: the link printed above is all there is.
   if ("print" in inv) return;
   await new Promise<void>((resolve) => {
-    const child = spawn(inv.command, inv.args, { stdio: "ignore", env: openerEnv(io.env), detached: true });
+    const child = spawn(inv.command, inv.args, { stdio: "ignore", env: openerEnv(inv, io.env), detached: true });
     child.on("error", () => resolve());
     child.on("spawn", () => {
       child.unref();
@@ -114,7 +115,8 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
       ...(deps.fetchFn ? { fetchFn: deps.fetchFn } : {}),
       dryRun: bool(flags, "dry-run"),
       open: async (url) => {
-        if (noBrowser) {
+        // Without a display (SSH, a server) nothing can open the link either.
+        if (noBrowser || !hasDisplay(io.env)) {
           say(`Open this link in a browser to log in to ${server.name} (${whom(server, variant)}):`);
           say(url);
         } else {

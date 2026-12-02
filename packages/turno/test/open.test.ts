@@ -11,6 +11,7 @@ import {
 } from "../src/cli/commands/open.js";
 import { resetPrivateDirCache } from "../src/core/paths.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
+import { waitFor } from "./helpers/wait.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -161,10 +162,23 @@ describe("turno open never loops through xdg-open", () => {
     return { ...sb.env, PATH: join(sb.home, "fakebin"), BROWSER: join(sb.home, ".local/bin/turno-open") };
   };
 
-  it("starts the opener without BROWSER and with the marker", async () => {
+  it("starts the opener with the marker and without turno-open in BROWSER, keeping a person's own browser", async () => {
     const env = { ...fakeOpeners(), WAYLAND_DISPLAY: "wayland-0" };
     expect(await openUrl(["https://example.com/x"], fakeIo(env), "linux")).toBe(0);
     expect(readFileSync(log(), "utf8")).toBe("|1|https://example.com/x\n");
+    const both = { ...env, BROWSER: `${env.BROWSER}:firefox` };
+    expect(await openUrl(["https://example.com/y"], fakeIo(both), "linux")).toBe(0);
+    expect(readFileSync(log(), "utf8")).toContain("firefox|1|https://example.com/y\n");
+  });
+
+  it("starts Chrome directly without the marker, since it may stay running as the browser", async () => {
+    const env = { ...fakeOpeners(), DISPLAY: ":0" };
+    expect(await openUrl(["work", URL], fakeIo(env), "linux")).toBe(0);
+    const line = await waitFor(() => {
+      const text = existsSync(log()) ? readFileSync(log(), "utf8") : "";
+      return text.endsWith("\n") && text;
+    }, "Chrome's log");
+    expect(line).toMatch(/^\|\|--user-data-dir=.* --profile-directory=work https:\/\/claude\.ai\/artifact\/1\n$/);
   });
 
   it("refuses, prints the link and starts nothing when the marker is set", async () => {

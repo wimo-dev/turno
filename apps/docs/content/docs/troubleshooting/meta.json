@@ -10,6 +10,7 @@
     "launchers-not-on-path",
     "chrome-not-found",
     "chrome-not-found-linux",
+    "chrome-bin-not-executable",
     "browser-without-display",
     "upgrade-not-finished",
     "accounts-without-read-tools",

@@ -221,8 +221,10 @@ describe("turno doctor on Linux", () => {
       "warn Google Chrome or Chromium not found on PATH: claude.ai links open in the default browser",
     );
     const chrome = fakeCommand(sb, "google-chrome", "exit 0");
-    expect(await linux({ ...empty, PATH: `${join(sb.home, "fakebin")}:${empty.PATH}` })).toContain(
-      `ok Google Chrome at ${chrome.replace(sb.home, "~")}`,
+    const withChrome = { ...empty, PATH: `${join(sb.home, "fakebin")}:${empty.PATH}` };
+    expect(await linux(withChrome)).toContain(`ok Google Chrome at ${chrome.replace(sb.home, "~")}`);
+    expect(await linux({ ...withChrome, TURNO_CHROME_BIN: "/no/chrome" })).toContain(
+      "warn TURNO_CHROME_BIN is /no/chrome, which is not an executable file",
     );
   });
 
@@ -233,7 +235,7 @@ describe("turno doctor on Linux", () => {
       "info no display (DISPLAY and WAYLAND_DISPLAY are unset): links cannot be opened here, so turno open prints them",
     );
     expect(plain.join("\n")).not.toMatch(/default browser/);
-    expect(await linux({ ...env, BROWSER: join(sb.home, ".local/bin/turno-open") })).toContain(
+    expect(await linux({ ...env, BROWSER: `${join(sb.home, ".local/bin/turno-open")}:firefox` })).toContain(
       "warn BROWSER points at turno-open, but there is no display to open links in",
     );
   });

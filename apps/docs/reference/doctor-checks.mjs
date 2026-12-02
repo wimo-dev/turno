@@ -52,6 +52,13 @@ export const DOCTOR_CHECKS = [
     why: "`turno open` gives each profile its own Chrome profile, so a claude.ai link opens with that profile's account. On Linux it looks for google-chrome, google-chrome-stable, chromium and chromium-browser on PATH, in that order, or the program TURNO_CHROME_BIN names. None was found, so the link opens in your default browser through xdg-open.",
   },
   {
+    id: "chrome-bin-not-executable",
+    source: DOCTOR,
+    match: "which is not an executable file",
+    title: "TURNO_CHROME_BIN does not name a program (Linux)",
+    why: "TURNO_CHROME_BIN tells `turno open` which Chrome to start on Linux. It names neither an executable file nor a program on PATH, so turno ignores it and links open in your default browser.",
+  },
+  {
     id: "browser-without-display",
     source: DOCTOR,
     match: "BROWSER points at turno-open, but there is no display to open links in",

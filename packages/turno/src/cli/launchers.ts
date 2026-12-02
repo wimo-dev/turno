@@ -91,6 +91,27 @@ function requireAgent(agent: AgentId): string {
   return `command -v ${a.command} >/dev/null 2>&1 || { echo "turno: ${esc(a.command)} is not installed (${esc(a.install)})" >&2; exit 127; }`;
 }
 
+/** Programs that run `turno open`: turno-open, and the helpers of the bash claudio. */
+const OPEN_HELPERS = ["turno-open", "claudio-open", "claudio-navegador"];
+
+/** An entry of BROWSER ("firefox", "/path/turno-open %s") that names one of OPEN_HELPERS. */
+const isOpenHelper = (entry: string) => OPEN_HELPERS.includes(entry.trim().split(/\s+/)[0]?.split("/").pop() ?? "");
+
+/** True when BROWSER (a colon-separated list, as xdg-open reads it) runs turno open. */
+export function browserRunsTurno(browser: string | undefined): boolean {
+  return Boolean(browser?.split(":").some(isOpenHelper));
+}
+
+/** `env` with the turno open entries taken out of BROWSER, and BROWSER gone when nothing else is left. */
+export function withoutTurnoBrowser(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...env };
+  if (out.BROWSER === undefined) return out;
+  const rest = out.BROWSER.split(":").filter((e) => e && !isOpenHelper(e));
+  if (rest.length) out.BROWSER = rest.join(":");
+  else delete out.BROWSER;
+  return out;
+}
+
 /** True when links can be shown on this machine: always on macOS, on Linux only with an X11 or Wayland display. */
 export function hasDisplay(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
   return platform !== "linux" || Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
@@ -173,6 +194,8 @@ export function launcherText(
     `export TURNO_PROFILE="${name}"`,
     ...(a.classicLauncher ? [] : [`export TURNO_AGENT="${agent}"`]),
     "export TURNO_SESSION_PID=$$",
+    "# A new session is never a nested turno open (see turno help environment).",
+    "unset TURNO_OPENING",
     "# The session folder for the MCP gateway, base64url so any path fits in an HTTP header.",
     `TURNO_SESSION_CWD_B64="$(printf %s "$PWD" | base64 | tr -d '\\n=' | tr '+/' '-_')"`,
     "export TURNO_SESSION_CWD_B64",

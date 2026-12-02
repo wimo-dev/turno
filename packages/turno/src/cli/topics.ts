@@ -31,7 +31,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_OPENING",
-        "set by turno open for the browser or xdg-open it starts; a turno open that finds it refuses, so a link cannot loop",
+        "set by turno open for the xdg-open or open it starts; a turno open that finds it refuses, so a link cannot loop (launchers clear it)",
       ],
     ],
   },

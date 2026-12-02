@@ -21,7 +21,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_APPS_DIR` | where turno looks for terminal apps on macOS (default: /Applications) |
 | `TURNO_CHROME_APP` | Google Chrome on macOS, for turno open (default: /Applications/Google Chrome.app) |
 | `TURNO_CHROME_BIN` | the Chrome program on Linux, for turno open (default: google-chrome, google-chrome-stable, chromium or chromium-browser on PATH) |
-| `TURNO_OPENING` | set by turno open for the browser or xdg-open it starts; a turno open that finds it refuses, so a link cannot loop |
+| `TURNO_OPENING` | set by turno open for the xdg-open or open it starts; a turno open that finds it refuses, so a link cannot loop (launchers clear it) |
 
 ## How turno behaves
 
@@ -100,8 +100,9 @@ Where turno keeps things:
   TURNO_CHROME_BIN  the Chrome program on Linux, for turno open (default:
                     google-chrome, google-chrome-stable, chromium or
                     chromium-browser on PATH)
-  TURNO_OPENING     set by turno open for the browser or xdg-open it starts; a
+  TURNO_OPENING     set by turno open for the xdg-open or open it starts; a
                     turno open that finds it refuses, so a link cannot loop
+                    (launchers clear it)
 
 How turno behaves:
   TURNO_NO_INPUT             1: never ask, exit 2 and name the flag instead

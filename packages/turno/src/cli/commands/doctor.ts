@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { loadRegistry } from "../../accounts/registry.js";
 import { migrationPending } from "../../core/config-edit.js";
 import { type Config, loadConfig } from "../../core/config.js";
@@ -16,7 +16,7 @@ import { JSON_FLAG, type Parsed, bool, parseFlags } from "../args.js";
 import { emit, jsonOutput } from "../output.js";
 import { type Command, type Io, fail } from "../io.js";
 import { findOnPath } from "../launch.js";
-import { MARKER, hasDisplay, isGenerated, launcherName, launcherText } from "../launchers.js";
+import { MARKER, browserRunsTurno, hasDisplay, isGenerated, launcherName, launcherText } from "../launchers.js";
 import { duration, padEnd, profileColor, style, visibleWidth } from "../style.js";
 import { nerdHere } from "../../ui/terminal-id.js";
 
@@ -250,8 +250,6 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
   return out;
 }
 
-const OPEN_HELPERS = ["turno-open", "claudio-open", "claudio-navegador"];
-
 type AddCheck = (area: string, level: Level, text: string, how?: { fix?: Fix; hint?: string; manual?: string }) => void;
 
 /**
@@ -263,8 +261,12 @@ async function linuxBrowserChecks(env: NodeJS.ProcessEnv, add: AddCheck): Promis
   const { linuxChrome } = await import("./open.js");
   const chrome = linuxChrome(env);
   if (chrome) add("system", "ok", `Google Chrome at ${tildify(chrome, env)}`);
+  else if (env.TURNO_CHROME_BIN)
+    add("system", "warn", `TURNO_CHROME_BIN is ${env.TURNO_CHROME_BIN}, which is not an executable file`, {
+      manual: "set TURNO_CHROME_BIN to the Chrome program (a path, or a name on PATH), or unset it",
+    });
   if (hasDisplay(env, "linux")) {
-    if (!chrome)
+    if (!chrome && !env.TURNO_CHROME_BIN)
       add(
         "system",
         "warn",
@@ -280,8 +282,7 @@ async function linuxBrowserChecks(env: NodeJS.ProcessEnv, add: AddCheck): Promis
     "info",
     "no display (DISPLAY and WAYLAND_DISPLAY are unset): links cannot be opened here, so turno open prints them",
   );
-  // turno-open, or a helper of the bash claudio that runs turno open too.
-  if (env.BROWSER && OPEN_HELPERS.includes(basename(env.BROWSER)))
+  if (browserRunsTurno(env.BROWSER))
     add("system", "warn", "BROWSER points at turno-open, but there is no display to open links in", {
       manual:
         "run turno upgrade --finish, so the launchers set BROWSER only where there is a display, or unset BROWSER where your shell sets it",
