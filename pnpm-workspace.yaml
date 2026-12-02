@@ -18,3 +18,7 @@ engineStrict: true
 allowBuilds:
   esbuild: false
   sharp: false
+
+# The MCP SDK still allows a cross-spawn before 7.1.0 (GHSA-ghv9-86vm-4v8m); keep the fixed one in the lockfile.
+overrides:
+  cross-spawn@<7.1.0: ^7.1.0
