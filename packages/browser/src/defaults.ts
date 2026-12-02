@@ -240,6 +240,23 @@ function record(s: IdentitySettings | undefined, ctx: DefaultsContext): Effectiv
   return { flows, screenshots, traces };
 }
 
+/** The capabilities whose tools act on the whole browser: not in attach mode, even when named. */
+const WHOLE_BROWSER_CAPS = ["devtools", "network"] as const;
+
+/**
+ * Why the server's capabilities do not go with an engine: in attach mode, `devtools` and `network`
+ * act on every tab of the person's own Chrome (as `record.traces` would, `recordEngineClash`).
+ * Checked when the server starts and again at each launch, since attach can be set in
+ * identity.json after an MCP config was written with `--caps`.
+ */
+export function capsEngineClash(engine: string, caps: readonly string[] | undefined): string | undefined {
+  if (engine !== "attach") return undefined;
+  const named = WHOLE_BROWSER_CAPS.filter((cap) => caps?.includes(cap));
+  if (!named.length) return undefined;
+  const what = `The ${named.join(" and ")} tools`;
+  return `${what} do not go with attach mode: they act on every tab of your own Chrome. Start the server without ${named.join(" or ")} in --caps (a server started before attach was set lists them by default: start it again)`;
+}
+
 /** The tools a policy turns off: the `network` capability with allowedDomains, or a feature in its disabled list. */
 function policyOff(policy: IdentityPolicy | undefined, feature: string): boolean {
   if (!policy) return false;
@@ -258,21 +275,28 @@ function caps(s: IdentitySettings | undefined, ctx: DefaultsContext): EffectiveS
       storage: given("storage"),
     };
   }
-  // Session cookie and token values are masked in every result (`storage-mask.ts`). Attach mode
-  // is the user's own Chrome: clearing or restoring its cookies is not turno's to offer.
+  // Attach mode is the user's own Chrome. Session cookie and token values are masked in every
+  // result (`storage-mask.ts`), but clearing or restoring that Chrome's cookies is not turno's to
+  // offer; and a trace, a recording, a route or the offline switch acts on the whole browser,
+  // every tab of the person's included (record.traces is refused there for the same reason).
+  const attach = ctx.engine === "attach";
   const storage = policyOff(ctx.policy, "storage")
     ? auto(false, "the policy turns it off")
-    : ctx.engine === "attach"
+    : attach
       ? auto(false, "attach mode: the cookies are your own Chrome's")
       : byDefault(true);
-  return {
-    vision: byDefault(true),
-    pdf: byDefault(true),
-    // The devtools capability traces with the same Playwright tracer as record.traces.
-    devtools: s?.record?.traces === true ? auto(false, "record.traces is on") : byDefault(true),
-    network: policyOff(ctx.policy, "network") ? auto(false, "the policy turns it off") : byDefault(true),
-    storage,
-  };
+  const devtools = attach
+    ? auto(false, "attach mode: traces and recordings would cover every tab of your own Chrome")
+    : // The devtools capability traces with the same Playwright tracer as record.traces.
+      s?.record?.traces === true
+      ? auto(false, "record.traces is on")
+      : byDefault(true);
+  const network = policyOff(ctx.policy, "network")
+    ? auto(false, "the policy turns it off")
+    : attach
+      ? auto(false, "attach mode: routes and the network state would apply to every tab of your own Chrome")
+      : byDefault(true);
+  return { vision: byDefault(true), pdf: byDefault(true), devtools, network, storage };
 }
 
 function submit(ctx: DefaultsContext): Effective<"auto" | "confirm"> {

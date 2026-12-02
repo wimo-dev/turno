@@ -85,6 +85,63 @@ describe("engine refusals in the host", () => {
   });
 });
 
+describe("attach mode in the host", () => {
+  it("lists none of the tools that act on the whole browser and refuses them before connecting", async () => {
+    writeIdentitySettings("mine", { attach: "auto" }, sb.env);
+    const engine = { ...refusingEngine("browser_run_code_unsafe"), id: "attach" as const };
+    const client = await connect(await config(), engine, { id: "mine", env: sb.env });
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("browser_navigate");
+    for (const [tool, cap] of [
+      ["browser_start_tracing", "devtools"],
+      ["browser_route", "network"],
+      ["browser_network_state_set", "network"],
+      ["browser_cookie_list", "storage"],
+    ] as const) {
+      expect(names, tool).not.toContain(tool);
+      const res = await client.callTool({ name: tool, arguments: {} });
+      expect(res.isError, tool).toBe(true);
+      expect(text(res), tool).toMatch(
+        new RegExp(`${tool} is not available: the ${cap} capability is off \\(attach mode`),
+      );
+    }
+    const batch = await client.callTool({
+      name: "browser_batch",
+      arguments: { actions: [{ tool: "browser_route", arguments: { pattern: "**/*" } }] },
+    });
+    expect(text(batch)).toMatch(/browser_route is not available/);
+    expect(engine.launches).toEqual([]);
+  });
+});
+
+describe("whole-browser capabilities in attach mode", () => {
+  it("are refused when the server names them, at start and when attach is set later", async () => {
+    const why = /The network tools do not go with attach mode: they act on every tab of your own Chrome/;
+    const caps = await upstream().tools.resolveCLIConfigForMCP(
+      { browser: "chrome", userDataDir: `${sb.home}/profile`, caps: ["network"] },
+      {},
+    );
+    const host = (flags: { attach?: string }, identity?: { id: string; env: NodeJS.ProcessEnv }) =>
+      createHost({
+        config: caps,
+        cliOptions: {},
+        engine: createEngine(caps, flags),
+        ...(identity ? { identity } : {}),
+      });
+    expect(() => host({ attach: "auto" })).toThrow(why);
+    writeIdentitySettings("mine", { attach: "auto" }, sb.env);
+    expect(() => host({}, { id: "mine", env: sb.env })).toThrow(why);
+
+    // A server started before attach was set lists them by default: its next launch is refused.
+    writeIdentitySettings("later", {}, sb.env);
+    const client = await connect(await config(), createEngine(await config()), { id: "later", env: sb.env });
+    writeIdentitySettings("later", { attach: "auto" }, sb.env);
+    const res = await client.callTool({ name: "browser_navigate", arguments: { url: "about:blank" } });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toMatch(/The devtools and network tools do not go with attach mode/);
+  });
+});
+
 describe("createEngine", () => {
   it("follows identity.json at every call: read mode refuses a screenshot, Chrome does not", async () => {
     const cfg = await config();

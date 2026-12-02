@@ -5,6 +5,7 @@ import { storagePartitioningArgs } from "./chrome-features.js";
 import { headlessDisplayArgs, primaryDisplay } from "./display.js";
 import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engine-attach.js";
 import { createCamoufoxEngine } from "./engine-camoufox.js";
+import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
 import { findProfileChrome, startedChromePid } from "./lifecycle.js";
 import { chromeNetwork, pinUserAgent, verifyCoherence } from "./network-chrome.js";
@@ -619,6 +620,7 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         (request.tuning ? tuningClash(engine.id, request.tuning) : undefined) ??
         (record ? recordEngineClash(engine.id, record) : undefined) ??
         (settings ? networkEngineClash(engine.id, settings) : undefined) ??
+        capsEngineClash(engine.id, request.config.capabilities) ??
         policyEngineClash(engine.id, settings?.policy);
       if (clash) throw new Error(clash);
       if (engine.id === "chrome")

@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -204,6 +205,67 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(urls(user)).toContain(USER_PAGE);
     await call(client, "browser_tabs", { action: "select", index: 0 });
     expect(await call(client, "browser_snapshot")).toContain("the user's own page");
+  }, 90_000);
+
+  it("shows nothing of the person's tab that became current when a page closed the agent's tab", async () => {
+    // A page may close only a tab a script opened: the agent's page opens the one that closes.
+    const server = createServer((req, res) => {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      if (req.url === "/agent")
+        res.end(
+          `<title>Agent</title><button onclick="window.open('/closer')" style="position:fixed;inset:0">Open</button>`,
+        );
+      else
+        res.end(`<title>Closer</title><button onclick="window.close()" style="position:fixed;inset:0">Close</button>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    // Whole snapshots: the agent's page is read again after the closer, unchanged.
+    const client = await start(["--attach", dir], { TURNO_BROWSER_SNAPSHOT: "full" });
+    const click = async (name: string) => {
+      const snap = await call(client, "browser_snapshot");
+      const ref = new RegExp(`button "${name}"[^\\n]*\\[ref=([^\\]]+)\\]`).exec(snap)![1]!;
+      return await call(client, "browser_click", { element: name, target: ref });
+    };
+    /** From the agent's page in the last tab: opens the closer and selects it. */
+    const openCloser = async () => {
+      await click("Open");
+      expect(await waitFor(() => urls(user).includes(`${base}/closer`), 10_000)).toBe(true);
+      const list = await call(client, "browser_tabs", { action: "list" });
+      await call(client, "browser_tabs", { action: "select", index: Number(/^- (\d+):.*\/closer\)/m.exec(list)![1]) });
+    };
+
+    // Tabs: the person's, the agent's, the closer. The tab now current is the agent's: shown as before.
+    await call(client, "browser_navigate", { url: `${base}/agent` });
+    await openCloser();
+    const toOwn = await click("Close");
+    expect(toOwn).toMatch(/### Page\n- Page URL: http:\/\/127\.0\.0\.1:\d+\/agent\n- Page Title: Agent/);
+    expect(toOwn).toContain("### Snapshot");
+    expect(toOwn).not.toContain("The agent's tab closed");
+
+    // Tabs: the person's, the closer. The tab now current is the person's, which the agent never
+    // selected: nothing of it is shown.
+    await openCloser();
+    await call(client, "browser_tabs", { action: "close", index: 1 });
+    const toPerson = await click("Close");
+    expect(await waitFor(() => urls(user).length === 1, 10_000)).toBe(true);
+    expect(toPerson).toMatch(
+      /The agent's tab closed, and the tab now current \(tab 0\) is one of the person's own tabs/,
+    );
+    expect(toPerson).not.toMatch(/### (Page|Snapshot)\n/);
+    expect(toPerson).not.toContain("User tab");
+    // Said once: the tab list after it shows the tabs without the note again.
+    expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
+    // The snapshot upstream wrote of the person's tab is removed too.
+    const snapshots = join(sb.home, ".playwright-mcp");
+    for (const f of readdirSync(snapshots))
+      expect(readFileSync(join(snapshots, f), "utf8"), f).not.toContain("the user's own page");
+    expect(urls(user)).toEqual([USER_PAGE]);
   }, 90_000);
 
   it("closes the agent's tabs and popups, and leaves tabs the person opens right after a call", async () => {

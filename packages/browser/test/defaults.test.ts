@@ -53,8 +53,14 @@ describe("an identity without keys", () => {
     const attach = resolveDefaults(undefined, { identity: true, engine: "attach" });
     expect(attach.sharing).toEqual({ value: "session", origin: { from: "auto", because: "attach mode" } });
     expect(attach.record.screenshots.value).toBe(false);
-    // Attach mode's cookies are the user's own Chrome's.
+    // Attach mode's cookies are the user's own Chrome's, and traces and routes cover all its tabs.
     expect(attach.caps.storage.value).toBe(false);
+    expect(describeEffective("caps.devtools", attach.caps.devtools)).toBe(
+      "caps.devtools: off (auto: attach mode: traces and recordings would cover every tab of your own Chrome)",
+    );
+    expect(describeEffective("caps.network", attach.caps.network)).toBe(
+      "caps.network: off (auto: attach mode: routes and the network state would apply to every tab of your own Chrome)",
+    );
     expect(resolveDefaults(undefined, { identity: true, engine: "lightpanda" }).humanize.value).toBe("off");
     const policed = resolveDefaults(undefined, {
       ...HEADLESS,
