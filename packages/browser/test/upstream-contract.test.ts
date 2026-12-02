@@ -296,6 +296,44 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
   });
 
+  it("leaves the person's tabs in attach mode where attach-tabs.ts and noDefaults reach them", () => {
+    // Each tab's listeners are kept in `_disposables`; the file chooser one is a plain page listener.
+    expect(bundleSource).toContain(
+      'eventsHelper.addEventListener(p, "console", (event) => this._handleConsoleMessage(messageToConsoleMessage(event))),',
+    );
+    expect(bundleSource).toContain(
+      'eventsHelper.addEventListener(p, "pageerror", (error) => this._handleConsoleMessage(pageErrorToConsoleMessage(error))),',
+    );
+    expect(bundleSource).toContain('eventsHelper.addEventListener(p, "filechooser", (chooser) => {');
+    expect(bundleSource).toContain("return { emitter, eventName, handler, dispose: async () => {");
+    // Every tab is made in `_onPageCreated`: the open pages when the tab list is built, then each new one.
+    expect(bundleSource).toContain(
+      "_onPageCreated(page, isolatedContext) {\n        const tab2 = new Tab(this, page, isolatedContext, (tab3) => this._onPageClosed(tab3));",
+    );
+    expect(bundleSource).toContain(
+      "for (const page of browserContext.pages())\n          this._onPageCreated(page, isolatedContext);",
+    );
+    expect(bundleSource).toContain(
+      'eventsHelper.addEventListener(browserContext, "page", (page) => this._onPageCreated(page, isolatedContext))',
+    );
+    // A new tab reads the messages Chrome kept for its page through `_handleConsoleMessage`, after an await.
+    expect(bundleSource).toContain(
+      "async _initialize() {\n        for (const message of await _Tab.collectConsoleMessages(this.page))\n          this._handleConsoleMessage(message);",
+    );
+    // The console log is written from `_handleConsoleMessage` only.
+    expect(bundleSource).toContain("this._consoleLog.appendLine(wallTime, message.toString());");
+    expect(bundleSource).toMatch(/_handleConsoleMessage\(message\) \{\n\s+const wallTime = message\.timestamp;/);
+    // With no file chooser listener left, Playwright stops intercepting the page's file chooser.
+    expect(bundleSource).toContain(
+      "off(event, listener) {\n        super.off(event, listener);\n        if (!this.listenerCount(event))\n          this._updateSubscription(event, false);",
+    );
+    // `noDefaults` on a CDP connection: no download behavior and no media emulation on the default context.
+    expect(bundleSource).toContain('...options.noDefaults ? { acceptDownloads: "internal-browser-default" } : {}');
+    expect(bundleSource).toContain("if (!skipDefaultOverrides) promises2.push(this._updateEmulateMedia());");
+    // A navigation that starts a download fails this way when Playwright hears of no download.
+    expect(bundleSource).toContain('if (!e.message.includes("Download is starting")) {');
+  });
+
   it("lets the host mask sensitive fields and redact what a tool writes, where it hooks in", () => {
     // Every text result, written file and session log line passes the context's redactSecrets.
     expect(bundleSource).toContain(

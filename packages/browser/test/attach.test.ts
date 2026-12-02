@@ -1,5 +1,5 @@
 import type { ChildProcess } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -61,9 +61,18 @@ function sandboxEnv(): NodeJS.ProcessEnv {
   return { ...sb.env, XDG_CONFIG_HOME: join(sb.home, ".config"), XDG_CACHE_HOME: join(sb.home, ".cache") };
 }
 
-/** The "user's" Chrome: headless, a throwaway profile, remote debugging on a free port. */
-async function startUserChrome(): Promise<string> {
+/**
+ * The "user's" Chrome: headless, a throwaway profile, remote debugging on a free port. With
+ * `downloads`, the profile saves downloads there without asking, as a person's Chrome would save
+ * them in their download folder.
+ */
+async function startUserChrome(downloads?: string): Promise<string> {
   const dir = join(sb.home, "user-chrome");
+  if (downloads) {
+    mkdirSync(join(dir, "Default"), { recursive: true });
+    const download = { default_directory: downloads, prompt_for_download: false, directory_upgrade: true };
+    writeFileSync(join(dir, "Default", "Preferences"), JSON.stringify({ download }));
+  }
   // The sandbox HOME and XDG dirs: Chrome writes crash reports and the font cache under them.
   chrome = spawnChrome(exe, dir, ["--headless=new", "--remote-debugging-port=0", USER_PAGE], sandboxEnv());
   // Chrome creates the file before it writes the port and path into it: wait for both.
@@ -71,9 +80,13 @@ async function startUserChrome(): Promise<string> {
   return dir;
 }
 
-/** A second CDP client that watches the Chrome's tabs, as the user's own view of it. */
+/**
+ * A second CDP client that watches the Chrome's tabs, as the user's own view of it. Without
+ * Playwright's defaults, so Chrome's own download settings stay as they are.
+ */
 async function watch(dir: string): Promise<Browser> {
-  const browser = await playwright().chromium.connectOverCDP(await resolveAttachEndpoint({ kind: "dir", dir }));
+  const endpoint = await resolveAttachEndpoint({ kind: "dir", dir });
+  const browser = await playwright().chromium.connectOverCDP(endpoint, { noDefaults: true });
   watchers.push(browser);
   return browser;
 }
@@ -261,6 +274,11 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(toPerson).not.toContain("User tab");
     // Said once: the tab list after it shows the tabs without the note again.
     expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
+    // Once a tab of the agent's is current again, the next close onto the person's tab says it again.
+    await call(client, "browser_tabs", { action: "new", url: `${base}/agent` });
+    await openCloser();
+    await call(client, "browser_tabs", { action: "close", index: 1 });
+    expect(await click("Close")).toMatch(/The agent's tab closed, and the tab now current \(tab 0\)/);
     // The snapshot upstream wrote of the person's tab is removed too.
     const snapshots = join(sb.home, ".playwright-mcp");
     for (const f of readdirSync(snapshots))
@@ -306,6 +324,72 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     );
     expect(urls(user).sort()).toEqual([USER_PAGE, `${base}/person-new`, `${base}/person-popup`].sort());
     expect(alive(chrome!.pid!)).toBe(true);
+  }, 90_000);
+
+  it("leaves the downloads, file chooser and console of the person's tabs alone, and reports its own downloads", async () => {
+    const server = createServer((req, res) => {
+      if (req.url?.startsWith("/file/")) {
+        res.setHeader("content-type", "application/octet-stream");
+        res.setHeader("content-disposition", `attachment; filename="${req.url.slice(6)}.txt"`);
+        res.end("file body");
+        return;
+      }
+      if (req.url?.startsWith("/missing")) {
+        res.statusCode = 404;
+        res.end();
+        return;
+      }
+      // Chrome logs each failed image load to the page's console.
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      if (req.url === "/agent") res.end(`<title>Agent</title><img src="/missing-agent"><a href="/file/agent">Get</a>`);
+      else
+        res.end(
+          `<title>Person</title><img src="/missing${req.url}"><input type="file" oncancel="document.title='cancelled'"><a id="get" href="/file/person">Get</a>`,
+        );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const downloads = join(sb.home, "person-downloads");
+    const dir = await startUserChrome(downloads);
+    const user = await watch(dir);
+    // A tab of the person's open before the agent connects, whose console Chrome already holds,
+    // and one they open while it is connected; then a call of the agent's in its own tab.
+    const early = await user.contexts()[0]!.newPage();
+    await early.goto(`${base}/person-early`);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_tabs", { action: "list" });
+    const person = await user.contexts()[0]!.newPage();
+    await person.goto(`${base}/person`);
+    await call(client, "browser_navigate", { url: `${base}/agent` });
+
+    // Their download lands in their download folder under its own name.
+    await person.click("#get");
+    expect(await waitFor(() => existsSync(join(downloads, "person.txt")), 10_000)).toBe(true);
+    // Their file choosers open (headless Chrome cancels them at once), rather than waiting for the agent.
+    for (const page of [early, person]) {
+      await page.click("input[type=file]");
+      await page.waitForFunction(() => document.title === "cancelled", undefined, { timeout: 10_000 });
+    }
+
+    // The agent's own downloads go there too, and its results say so.
+    const ref = /link "Get" \[ref=([^\]]+)\]/.exec(await call(client, "browser_snapshot"))![1]!;
+    const clicked = await call(client, "browser_click", { element: "Get", target: ref });
+    expect(clicked).toMatch(
+      /### Downloads\n- "agent\.txt" from http:\/\/127\.0\.0\.1:\d+\/file\/agent\n.*chrome:\/\/downloads/,
+    );
+    expect(await waitFor(() => existsSync(join(downloads, "agent.txt")), 10_000)).toBe(true);
+    const navigated = await call(client, "browser_navigate", { url: `${base}/file/direct` });
+    expect(navigated).toMatch(/### Downloads\n- "direct\.txt" from /);
+
+    // The console log has the agent's tab and nothing of the person's; no download was copied.
+    const output = join(sb.home, ".playwright-mcp");
+    const files = readdirSync(output);
+    expect(files.filter((f) => f.startsWith("download"))).toEqual([]);
+    const logs = files.filter((f) => f.startsWith("console")).map((f) => readFileSync(join(output, f), "utf8"));
+    expect(logs.join("\n")).toContain("/missing-agent");
+    expect(logs.join("\n")).not.toContain("/missing/person");
   }, 90_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {

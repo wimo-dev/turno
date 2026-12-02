@@ -218,5 +218,20 @@ turno never closes your browser or a tab it did not open:
 - when the agent's own tab closes during a call (a page that calls `window.close()`) and Chrome
   moves to one of your tabs that the agent has not selected, the result says that the agent's tab
   closed and shows nothing of that tab: no snapshot, no page section and no dialog of it (said
-  once for that tab). The tab list stays, as `browser_tabs` list shows it. A tab of the agent's own, or one of yours it
-  selected, is shown as before.
+  once, and again the next time it happens after a tab of the agent's was current). The tab list
+  stays, as `browser_tabs` list shows it. A tab of the agent's own, or one of yours it
+  selected, is shown as before;
+- your downloads stay yours: Chrome keeps its own download settings, so a file you download goes
+  where Chrome always puts it (your download folder, or where Chrome asks), under its own name.
+  The agent's downloads go there too, not to the agent's output folder, and the tool result that
+  started one says which file it was and that `chrome://downloads` lists it. A download you start
+  during a call in a tab the agent works in (its own, or one of yours it selected) is reported to
+  the agent the same way; a popup that starts a download the moment it opens may not be reported.
+  turno also leaves the color scheme and other media settings of your tabs as they are;
+- in your tabs the agent has not selected, a "Choose file" dialog opens for you as usual (the
+  agent's file chooser handling applies only to its own tabs and those it selected), and their
+  console messages are not written to the agent's console log;
+- one thing does change while turno is connected: every tab of that Chrome, yours included,
+  reports that it has focus, even in the background, so a chat or mail site may treat new
+  messages in a background tab as seen. This ends when turno disconnects (`browser_close`, the
+  end of the session, the idle limit).
