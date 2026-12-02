@@ -9,7 +9,7 @@ This page explains what the gateway (`mcpd`) does between your agents and your M
 
 ## Every agent config points at one place
 
-`turno mcp sync` writes each server into every profile's config as an HTTP entry that points at mcpd:
+`turno mcp sync` writes each server that goes through the gateway into the config of every profile it is enabled for, as an HTTP entry that points at mcpd:
 
 ```json title="~/.claude-work/.claude.json"
 "calendar": {
