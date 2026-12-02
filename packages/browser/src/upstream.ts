@@ -100,6 +100,10 @@ export interface UpstreamTab {
   _initializedPromise: Promise<unknown>;
   /** Runs `action` until it ends or a dialog or file chooser opens. */
   _raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
+  /** Takes each console message and page error: keeps it for results and writes the console log. */
+  _handleConsoleMessage(message: unknown): void;
+  /** The listeners the tab put on its page (`eventsHelper.addEventListener`), `filechooser` among them. */
+  _disposables: { emitter: unknown; eventName: string; handler: (...args: unknown[]) => void }[];
 }
 
 /** Upstream's per-session `Context` (`context.ts`), which `BrowserBackend` keeps in `_context`. */
@@ -115,6 +119,11 @@ export interface UpstreamContext {
   ensureBrowserContext(): Promise<unknown>;
   /** Opens a page and makes it the current tab (`browser_tabs` action `new`). */
   newTab(): Promise<UpstreamTab>;
+  /**
+   * Makes the tab of a page (for each open page when the tab list is built, then on each `page`
+   * event). Attach mode wraps it, so a tab is held from the moment it exists (`attach-tabs.ts`).
+   */
+  _onPageCreated(page: Page, isolatedContext?: string): void;
   /** Points the stock tools at a tab without bringing it to the front (`"sharing": "tabs"`). */
   _setCurrentTab(tab: UpstreamTab | undefined): void;
   /**
