@@ -1,7 +1,7 @@
 ---
 title: The swapped arguments a cast hid, and a guard HOME that fails the run
 description: In turno-cli 0.1.1, turno mcp sync passed its two arguments to busyProfiles in the wrong order behind a cast, so an open plain claude session never kept it from rewriting ~/.claude.json, and a test with a sandbox HOME pruned run records under the real one. turno-cli 0.2.0 fixed the call, and the test suite now runs under a throwaway HOME that fails the run if anything is written to it.
-date: 2026-11-30
+date: 2026-12-02
 tags: [debugging]
 product: cli
 releases: ["turno-cli@0.1.1", "turno-cli@0.2.0"]
