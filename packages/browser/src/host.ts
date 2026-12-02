@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
@@ -552,6 +552,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       cliOptions: Record<string, unknown>;
       stock: UpstreamTool[];
       stockSchemas: ReadonlyMap<string, ZodObject>;
+      /** Why each tool of a capability the server leaves out is refused (`defaultCaps`). */
+      offTools: ReadonlyMap<string, string>;
       turno: Map<string, TurnoTool>;
       engine: Engine;
       identity?: IdentityRef;
@@ -1076,9 +1078,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return result;
   }
 
-  /** Why the identity's policy refuses this call before it runs (`policy.ts`), or undefined. */
+  /** Why a call is refused before it runs: a capability left out, or the identity's policy (`policy.ts`). */
   private refusePolicy(name: string, args: Record<string, unknown>): string | undefined {
     const { policy, identity } = this.host;
+    // A tool of a capability left out (in attach mode, the ones that act on the whole browser).
+    const off = this.host.offTools.get(name);
+    if (off) return off;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy, cwd: this.info().cwd, env: identity.env }, name, args);
   }
@@ -1558,7 +1563,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
         shared = { sharing: running.sharing, view, key };
       }
-      stock = this.stockAccess(view, signal, session);
+      const { backend, governor } = running;
+      stock = this.stockAccess(
+        view,
+        signal,
+        session,
+        running.launched.userBrowser
+          ? () => unchosenUserTab(backend, governor, this.chosenUserTabs) !== undefined
+          : undefined,
+      );
       recording = running.recording;
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
@@ -1680,10 +1693,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
           (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json)) ??
           (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
-        result = await afterOwnClose(backend, page, name, args, result);
+        // Attach mode: once the popups the call opened are told apart, is the tab now current one of
+        // the person's that the agent has not selected? Then nothing of it goes into the result.
+        if (launched.userBrowser) await governor.settled();
+        const hidden = () =>
+          launched.userBrowser === true && unchosenUserTab(backend, governor, this.chosenUserTabs) !== undefined;
+        result = await afterOwnClose(backend, page, name, args, result, hidden);
         void running.cursor?.end(backendContext(backend)?.currentTab()?.page, key, result.isError === true);
         this.watch.follow(key, backendContext(backend)?.currentTab()?.page);
-        if (result.isError)
+        if (result.isError && !hidden())
           result = await explainFailure(backendContext(backend)?.currentTab()?.page, name, args, result, json);
         await this.afterStock(
           running,
@@ -1695,8 +1713,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           backendContext(backend)?.currentTab()?.page,
         );
         await governor.afterCall();
-        if (launched.userBrowser)
+        if (launched.userBrowser) {
           result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
+          result = withoutUnchosenUserTab(result, backend, governor, this.chosenUserTabs, json, this.info().cwd);
+        }
       }
     } finally {
       running.recording?.callEnded();
@@ -2047,8 +2067,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return undefined;
   }
 
-  /** The stock tools of this session, for a turno tool that runs them (`browser_batch`). */
-  private stockAccess(view: SessionView, signal?: AbortSignal, session?: string): StockAccess {
+  /**
+   * The stock tools of this session, for a turno tool that runs them (`browser_batch`). In attach
+   * mode `hidden` is true while the current tab is one of the person's that the agent has not
+   * selected: the tool then sees no current page, as its stock calls there are refused.
+   */
+  private stockAccess(view: SessionView, signal?: AbortSignal, session?: string, hidden?: () => boolean): StockAccess {
+    const current = () => (hidden?.() ? undefined : backendContext(view.backend)?.currentTab()?.page);
     return {
       schemas: this.host.stockSchemas,
       formatError: (error) => upstream().utils.z.prettifyError(error),
@@ -2064,11 +2089,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           : this.callStock(name, args, signal, options, session),
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {
-        const page = backendContext(view.backend)?.currentTab()?.page;
+        const page = current();
         if (!page) return undefined;
         return { url: page.url(), title: await page.title().catch(() => "") };
       },
-      currentPage: () => backendContext(view.backend)?.currentTab()?.page,
+      currentPage: current,
     };
   }
 
@@ -2157,11 +2182,99 @@ function refuseUnchosenUserTab(
   chosen: WeakSet<Page>,
 ): string | undefined {
   if (name === "browser_tabs" || name === "browser_close") return undefined;
+  const unchosen = unchosenUserTab(backend, governor, chosen);
+  if (!unchosen) return undefined;
+  const { page, index } = unchosen;
+  return `${name} is refused: the current tab (${index >= 0 ? `tab ${index}, ` : ""}${page.url()}) is one of the person's own tabs, which became current when the agent's tab closed. Open a tab of your own with browser_tabs new, or, if the person wants you to work in this one, select it with browser_tabs select first.`;
+}
+
+/**
+ * Attach mode: the current tab when it is one of the person's that the agent has not selected
+ * (it became current when the agent's own tab closed), with its index; else undefined.
+ */
+function unchosenUserTab(
+  backend: BrowserBackendInstance,
+  governor: TabGovernor,
+  chosen: WeakSet<Page>,
+): { page: Page; index: number } | undefined {
   const context = backendContext(backend);
   const page = context?.currentTab()?.page;
   if (!page || page.isClosed() || governor.governs(page) || chosen.has(page)) return undefined;
-  const index = context?.tabs().findIndex((t) => t.page === page) ?? -1;
-  return `${name} is refused: the current tab (${index >= 0 ? `tab ${index}, ` : ""}${page.url()}) is one of the person's own tabs, which became current when the agent's tab closed. Open a tab of your own with browser_tabs new, or, if the person wants you to work in this one, select it with browser_tabs select first.`;
+  return { page, index: context?.tabs().findIndex((t) => t.page === page) ?? -1 };
+}
+
+/** The sections of a stock result that describe the current tab, by title and by JSON key. */
+const CURRENT_TAB_SECTIONS = ["Page", "Modal state", "WebMCP tools", "Snapshot", "Events", "Paused"];
+const CURRENT_TAB_KEYS = [
+  "page",
+  "modal state",
+  "modalState",
+  "webmcpTools",
+  "webmcp tools",
+  "snapshot",
+  "events",
+  "paused",
+];
+
+/** What a result says instead of the person's tab that became current when the agent's tab closed. */
+function agentTabClosedNote(index: number): string {
+  return `The agent's tab closed, and the tab now current${index >= 0 ? ` (tab ${index})` : ""} is one of the person's own tabs, which the agent has not selected: this result shows nothing of it. Open a tab of your own with browser_tabs new, or, if the person wants you to work in that tab, select it with browser_tabs select.`;
+}
+
+/**
+ * Attach mode: when the agent's tab closed during a call and upstream moved to one of the
+ * person's tabs the agent never selected, the result leaves out what upstream read of that tab
+ * (its page line, snapshot, dialog and events) and says why. A snapshot upstream wrote to a file
+ * is removed. The tab list stays, as `browser_tabs` list shows it.
+ */
+function withoutUnchosenUserTab(
+  result: ToolResult,
+  backend: BrowserBackendInstance,
+  governor: TabGovernor,
+  chosen: WeakSet<Page>,
+  json: boolean,
+  cwd: string,
+): ToolResult {
+  const unchosen = unchosenUserTab(backend, governor, chosen);
+  if (!unchosen) return result;
+  const note = agentTabClosedNote(unchosen.index);
+  const first = result.content[0];
+  // Images are the agent's own tab's: a screenshot is taken before the result is put together.
+  if (!first || first.type !== "text") return withNote(result, `### Note\n${note}`, json, "agentTabClosed", note);
+  const text = (first as { text: string }).text;
+  const removeFile = (link: string | undefined) => {
+    if (!link) return;
+    try {
+      rmSync(isAbsolute(link) ? link : resolve(cwd, link), { force: true });
+    } catch {
+      /* best effort: the result leaves it out either way */
+    }
+  };
+  let kept: string;
+  if (json) {
+    try {
+      const payload = JSON.parse(text) as Record<string, unknown>;
+      const snapshot = payload.snapshot as { file?: unknown } | undefined;
+      if (typeof snapshot?.file === "string") removeFile(snapshot.file);
+      for (const key of CURRENT_TAB_KEYS) delete payload[key];
+      kept = JSON.stringify(payload, null, 2);
+    } catch {
+      kept = text;
+    }
+  } else {
+    const parts = text.split(/^(?=### )/m);
+    kept = parts
+      .filter((part) => {
+        const title = /^### (.*)$/m.exec(part)?.[1]?.trim();
+        if (!title || !CURRENT_TAB_SECTIONS.includes(title)) return true;
+        if (title === "Snapshot") removeFile(/\[Snapshot\]\(([^)]+)\)/.exec(part)?.[1]);
+        return false;
+      })
+      .join("")
+      .trimEnd();
+  }
+  const stripped = { ...result, content: [{ ...first, text: kept }, ...result.content.slice(1)] };
+  return withNote(stripped, `### Note\n${note}`, json, "agentTabClosed", note);
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */
@@ -2200,6 +2313,7 @@ async function afterOwnClose(
   name: string,
   args: Record<string, unknown>,
   result: ToolResult,
+  hidden?: () => boolean,
 ): Promise<ToolResult> {
   if (!page || !result.isError || name === "browser_snapshot") return result;
   const first = result.content[0];
@@ -2208,10 +2322,18 @@ async function afterOwnClose(
   // Upstream moves to a neighbouring tab when it hears of the close.
   if (!page.isClosed()) await page.waitForEvent("close", { timeout: 2_000 }).catch(() => {});
   if (!page.isClosed()) return result;
+  // Attach mode: the tab now current is one of the person's the agent has not selected, so no
+  // snapshot of it is taken (`withoutUnchosenUserTab` says why).
+  const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+  if (hidden?.()) {
+    const done = "The page closed its own tab after the action.";
+    return {
+      content: [{ type: "text", text: json ? JSON.stringify({ result: done }, null, 2) : `### Result\n${done}` }],
+    };
+  }
   const snapshot = await backend.callTool("browser_snapshot", args._meta ? { _meta: args._meta } : {});
   const head = snapshot.content[0];
-  if (snapshot.isError || head?.type !== "text" || (args._meta as { json?: boolean } | undefined)?.json)
-    return snapshot;
+  if (snapshot.isError || head?.type !== "text" || json) return snapshot;
   const note = "### Note\nThe page closed its own tab after the action; this is the tab now current.\n";
   return {
     ...snapshot,
@@ -2352,11 +2474,23 @@ function optional<K extends string, V>(key: K, value: V | undefined): { [P in K]
 
 /**
  * The capabilities the server lists: the server's own `--caps` (or its config's) when given,
- * else the defaults (`defaults.ts`): vision, pdf, devtools (not with record.traces, which uses the
- * same tracer), network (not when the policy turns it off) and storage (not in attach mode).
+ * else the defaults (`defaults.ts`): vision, pdf, devtools (not in attach mode, nor with
+ * record.traces, which uses the same tracer), network (not in attach mode or when the policy
+ * turns it off) and storage (not in attach mode or when the policy turns it off). `off` says why
+ * each default capability left out is off.
  */
-function defaultCaps(config: McpConfig, settings: IdentitySettings | undefined, options: HostOptions): McpConfig {
-  if (config.capabilities) return config;
+function defaultCaps(
+  config: McpConfig,
+  settings: IdentitySettings | undefined,
+  options: HostOptions,
+): { config: McpConfig; off: Map<string, string> } {
+  if (config.capabilities) {
+    const given = config.capabilities;
+    const off = DEFAULT_CAPS.filter((cap) => !given.includes(cap)).map(
+      (cap) => [cap, "the server's --caps leaves it out"] as const,
+    );
+    return { config, off: new Map(off) };
+  }
   let engine = "chrome";
   try {
     const kind = engineChoice(options.engineFlags ?? options.engine?.flags ?? {}, settings).kind;
@@ -2370,7 +2504,12 @@ function defaultCaps(config: McpConfig, settings: IdentitySettings | undefined, 
     engine,
     ...(policy ? { policy } : {}),
   });
-  return { ...config, capabilities: DEFAULT_CAPS.filter((cap) => effective.caps[cap].value === true) };
+  const off = new Map<string, string>();
+  for (const cap of DEFAULT_CAPS) {
+    const { value, origin } = effective.caps[cap];
+    if (value !== true) off.set(cap, origin.from === "auto" ? origin.because : "it is off");
+  }
+  return { config: { ...config, capabilities: DEFAULT_CAPS.filter((cap) => !off.has(cap)) }, off };
 }
 
 /** Builds the host for a resolved config: tool list, engine and session factory. */
@@ -2379,10 +2518,22 @@ export function createHost(options: HostOptions): Host {
   const { cliOptions } = options;
   const atStart = startSettings(options.identity);
   const given = options.config.capabilities;
-  const config = defaultCaps(options.config, atStart, options);
+  const { config, off } = defaultCaps(options.config, atStart, options);
   const policy = options.identity ? atStart?.policy : undefined;
   // The tools a policy turns off are not listed, and the session's browser does not know them.
   const disabled = disabledTools(policy);
+  // A call to a tool of a capability left out is refused before the browser starts, with why.
+  const offTools = new Map(
+    tools.browserTools
+      .filter((t) => off.has(t.capability) && !disabled.has(t.schema.name))
+      .map(
+        (t) =>
+          [
+            t.schema.name,
+            `${t.schema.name} is not available: the ${t.capability} capability is off (${off.get(t.capability)}).`,
+          ] as const,
+      ),
+  );
   // Only a capability the server was given is refused: a default one the policy turns off is left out.
   refuseCaps(options.config, policy, disabled, options.identity);
   const stock = tools.filteredTools(config).filter((t) => !disabled.has(t.schema.name));
@@ -2421,6 +2572,7 @@ export function createHost(options: HostOptions): Host {
     stock,
     stockSchemas,
     stockTypes,
+    offTools,
     turno,
     engine,
     tuning: options.tuning ?? {},

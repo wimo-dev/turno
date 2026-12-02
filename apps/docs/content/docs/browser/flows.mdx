@@ -119,7 +119,7 @@ is no video recording, because a video cannot leave a sign-in out. A trace still
 pages showed and their cookies: treat the folder like the profile itself.
 
 The agent's own devtools tools (`browser_start_tracing`, `browser_start_video`) are listed by
-default too. While the agent records with them, turno's trace steps aside (both use the same
+default too, except in [attach mode](/docs/browser/engines#attach-to-your-chrome). While the agent records with them, turno's trace steps aside (both use the same
 tracer) and `browser_login` is refused until the agent stops its recording. With
 `--record-traces true` the devtools capability is left out, as before.
 

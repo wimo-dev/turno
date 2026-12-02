@@ -258,21 +258,28 @@ function caps(s: IdentitySettings | undefined, ctx: DefaultsContext): EffectiveS
       storage: given("storage"),
     };
   }
-  // Session cookie and token values are masked in every result (`storage-mask.ts`). Attach mode
-  // is the user's own Chrome: clearing or restoring its cookies is not turno's to offer.
+  // Attach mode is the user's own Chrome. Session cookie and token values are masked in every
+  // result (`storage-mask.ts`), but clearing or restoring that Chrome's cookies is not turno's to
+  // offer; and a trace, a recording, a route or the offline switch acts on the whole browser,
+  // every tab of the person's included (record.traces is refused there for the same reason).
+  const attach = ctx.engine === "attach";
   const storage = policyOff(ctx.policy, "storage")
     ? auto(false, "the policy turns it off")
-    : ctx.engine === "attach"
+    : attach
       ? auto(false, "attach mode: the cookies are your own Chrome's")
       : byDefault(true);
-  return {
-    vision: byDefault(true),
-    pdf: byDefault(true),
-    // The devtools capability traces with the same Playwright tracer as record.traces.
-    devtools: s?.record?.traces === true ? auto(false, "record.traces is on") : byDefault(true),
-    network: policyOff(ctx.policy, "network") ? auto(false, "the policy turns it off") : byDefault(true),
-    storage,
-  };
+  const devtools = attach
+    ? auto(false, "attach mode: traces and recordings would cover every tab of your own Chrome")
+    : // The devtools capability traces with the same Playwright tracer as record.traces.
+      s?.record?.traces === true
+      ? auto(false, "record.traces is on")
+      : byDefault(true);
+  const network = policyOff(ctx.policy, "network")
+    ? auto(false, "the policy turns it off")
+    : attach
+      ? auto(false, "attach mode: routes and the network state would apply to every tab of your own Chrome")
+      : byDefault(true);
+  return { vision: byDefault(true), pdf: byDefault(true), devtools, network, storage };
 }
 
 function submit(ctx: DefaultsContext): Effective<"auto" | "confirm"> {

@@ -85,6 +85,35 @@ describe("engine refusals in the host", () => {
   });
 });
 
+describe("attach mode in the host", () => {
+  it("lists none of the tools that act on the whole browser and refuses them before connecting", async () => {
+    writeIdentitySettings("mine", { attach: "auto" }, sb.env);
+    const engine = { ...refusingEngine("browser_run_code_unsafe"), id: "attach" as const };
+    const client = await connect(await config(), engine, { id: "mine", env: sb.env });
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("browser_navigate");
+    for (const [tool, cap] of [
+      ["browser_start_tracing", "devtools"],
+      ["browser_route", "network"],
+      ["browser_network_state_set", "network"],
+      ["browser_cookie_list", "storage"],
+    ] as const) {
+      expect(names, tool).not.toContain(tool);
+      const res = await client.callTool({ name: tool, arguments: {} });
+      expect(res.isError, tool).toBe(true);
+      expect(text(res), tool).toMatch(
+        new RegExp(`${tool} is not available: the ${cap} capability is off \\(attach mode`),
+      );
+    }
+    const batch = await client.callTool({
+      name: "browser_batch",
+      arguments: { actions: [{ tool: "browser_route", arguments: { pattern: "**/*" } }] },
+    });
+    expect(text(batch)).toMatch(/browser_route is not available/);
+    expect(engine.launches).toEqual([]);
+  });
+});
+
 describe("createEngine", () => {
   it("follows identity.json at every call: read mode refuses a screenshot, Chrome does not", async () => {
     const cfg = await config();
