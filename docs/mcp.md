@@ -217,17 +217,21 @@ turno mcp add docs --url https://docs.example.com/mcp --header "X-Api-Key=keycha
 
 The server is converted like an imported one: `--scope` is guessed from the command when you do
 not give it, an `npx` command becomes a `package` for `turno mcp install`, and `${VAR}` values
-become `env:` references. Secrets follow the import's rule: a `keychain:` or `env:` reference is
+become `env:` references. A header is `"Name: value"` or `Name=value`. Secrets follow the import's rule: a `keychain:` or `env:` reference is
 written as it is, a literal token in `--env` or `--header` is kept with a warning, and
 `--move-secrets` stores it in the Keychain (Secret Service on Linux) as
-`turno/<server>/<key>` and writes the reference instead. The block it prints never shows a
-secret. `--profile` (repeatable) serves the server only to those profiles.
+`turno/<server>/<key>` and writes the reference instead; an item there that holds another value
+is replaced only with `--force`. The block it prints masks the secrets turno recognizes,
+passwords and keys in URLs included. `--profile` (repeatable) serves the server only to those
+profiles. A `--url` that is plain `http://` to another machine is refused with `--header` or
+`--oauth`, and warned about otherwise.
 
 A name already in `mcp.toml` is refused; `--force` replaces that server and prints the change
 first, line by line. `--dry-run` prints the block and the sync plan and writes nothing;
 `--no-sync` writes `mcp.toml` and leaves the sync to you. `mcp.toml` and the agent configs the
 sync changes are recorded in one backup, so the `turno undo <stamp>` line it prints takes back
-both.
+both (the secret store is not part of it). Except with `--dry-run`, an `npx` command is looked
+up on npm for its command name, as `turno mcp import --write` does.
 
 ## Importing what you already have
 
@@ -287,20 +291,24 @@ files.
 
 ### Browsers
 
-A browser with a saved identity (`turno-browser-mcp --identity <id>`) is a `shared` server with
-`exclusive = true`: one Chrome per identity, one session at a time. `turno identity add
-browser:<id>` prints the block, and `turno browser serve <id>` writes it for an identity that
-exists, with the identity's sharing, then syncs (the same flags and undo as `turno mcp add`):
+A browser with a saved identity (`turno-browser-mcp --identity <id>`) is a `shared` server: one
+Chrome per identity, which every session uses at once, each in its own tabs
+(`exclusive = false`). `turno identity add browser:<id>` prints the block, and
+`turno browser serve <id>` writes it for an identity that exists, then syncs (the same flags
+and undo as `turno mcp add`):
 
 ```toml
 [server.browser-school]
 command = "turno-browser-mcp"
 args = ["--identity", "school"]
 scope = "shared"
-exclusive = true
-lease = "10m"
+exclusive = false  # every agent session at once, each in its own tabs
 idle = "30m"
 ```
+
+An identity set to one session at a time (`"sharing": "session"`, and attach mode by default)
+gets `exclusive = true` and `lease = "10m"` instead: a holder that sits idle keeps it for
+`lease`. Both commands follow the identity's sharing.
 
 Two limits apply. Inside the server, Chrome closes after 15 minutes without a tool call (headed
 too) and opens again with the same profile on the next call; set `env = { TURNO_BROWSER_IDLE =

@@ -82,7 +82,7 @@ describe("turno mcp add", () => {
   });
 
   it("refuses a server already in mcp.toml, and with --force shows the change before replacing it", async () => {
-    const seed = `[server.calc]\ncommand = "old-mcp"\nenv = { GITHUB_TOKEN = "${GHP}" }\n`;
+    const seed = `# the old calc\n[server.calc]\ncommand = "old-mcp"\nenv = { GITHUB_TOKEN = "${GHP}" }\n\n# docs, keep me\n[server.docs]\nurl = "https://docs.example.com/mcp"\n`;
     await expect(run(["calc", "--", "calc-mcp"], seed)).rejects.toThrow(
       /\[server\.calc\] is already in ~\/\.config\/turno\/mcp\.toml; --force replaces it/,
     );
@@ -96,6 +96,79 @@ describe("turno mcp add", () => {
     expect(out).toContain("ghp_****1234");
     expect(out).not.toContain(GHP);
     expect(parseManifest(toml()).servers.calc).toMatchObject({ command: "calc-mcp", env: {} });
+    // The replaced server's own comment goes with it; the next server keeps its comment.
+    expect(toml()).not.toContain("# the old calc");
+    expect(toml()).toContain("# docs, keep me\n[server.docs]");
+  });
+
+  it("says mcp.toml was written and how to undo it when the sync fails", async () => {
+    const io = fakeIo(sb.env);
+    await expect(
+      add(["calc", "--", "calc-mcp"], io, {
+        sync: async () => {
+          throw new Error("no agent config");
+        },
+      }),
+    ).rejects.toThrow("no agent config");
+    expect(io.errors.join("\n")).toMatch(
+      /~\/\.config\/turno\/mcp\.toml written; sync failed: no agent config\nundo with: turno undo \d{8}-\d{6}/,
+    );
+    expect(parseManifest(toml()).servers.calc).toBeDefined();
+  });
+
+  it('takes headers as "Name: value" or Name=value, and never repeats a value in an error', async () => {
+    const bearer = `Bearer ${GHP}==`;
+    const { out } = await run([
+      "api",
+      "--no-sync",
+      "--url",
+      "https://api.example.com/mcp",
+      "--header",
+      `Authorization: ${bearer}`,
+      "--header",
+      "X-Api-Key=keychain:api-key",
+    ]);
+    expect(parseManifest(toml()).servers.api).toMatchObject({
+      headers: { Authorization: bearer, "X-Api-Key": "keychain:api-key" },
+    });
+    expect(out).not.toContain(GHP);
+    for (const [flag, bad] of [
+      ["--header", `Bearer ${GHP}`],
+      ["--header", `Bad Name: ${GHP}`],
+      ["--env", `1TOKEN=${GHP}`],
+      ["--env", GHP],
+    ] as const) {
+      const args = flag === "--header" ? ["x", "--url", "https://x.example/mcp"] : ["x", "--", "x-mcp"];
+      const err = await run([...args.slice(0, 1), flag, bad, ...args.slice(1)]).catch((e: Error) => e);
+      expect(err).toBeInstanceOf(Error);
+      expect((err as Error).message).toMatch(flag === "--header" ? /use "Name: value" or Name=value/ : /use KEY=VALUE/);
+      expect((err as Error).message).not.toContain(GHP);
+    }
+  });
+
+  it("refuses plain http with credentials off this machine, without repeating the address", async () => {
+    const err = await run(["x", "--oauth", "--url", "http://mcp.example.com/mcp?api_key=k3y-0123456789abcdef"]).catch(
+      (e: Error) => e,
+    );
+    expect((err as Error).message).toMatch(/plain http to mcp\.example\.com: headers and OAuth tokens/);
+    expect((err as Error).message).not.toContain("k3y-");
+    const local = await run(["x", "--no-sync", "--oauth", "--url", "http://127.0.0.1:9000/mcp"]);
+    expect(local.code).toBe(0);
+    const plain = await run(["y", "--no-sync", "--url", "http://mcp.example.com/mcp"]);
+    expect(plain.out).toContain("warning: --url is plain http to mcp.example.com");
+  });
+
+  it("masks a password inside a URL-shaped value", async () => {
+    const { out } = await run([
+      "db",
+      "--no-sync",
+      "--env",
+      "DATABASE_URL=postgres://app:pa55w0rd-long@db/main",
+      "--",
+      "db-mcp",
+    ]);
+    expect(out).toContain("DATABASE_URL");
+    expect(out).not.toContain("pa55w0rd-long");
   });
 
   it("with --dry-run prints the block and plans the sync with it, and writes nothing", async () => {
@@ -131,6 +204,17 @@ describe("turno mcp add", () => {
     expect(toml()).not.toContain(GHP);
     expect(parseManifest(toml()).servers.gh).toMatchObject({ env: { GITHUB_TOKEN: "keychain:turno/gh/github-token" } });
     expect(keys.read("turno/gh/github-token")).toBe(GHP);
+
+    // An item that holds another value is not replaced without --force: undo cannot bring it back.
+    keys.write("turno/gh/github-token", "ghp_otherotherotherother9999");
+    const again = ["gh", "--no-sync", "--move-secrets", "--env", `GITHUB_TOKEN=${GHP}`, "--", "gh-mcp"];
+    await expect(run([...again], "")).rejects.toThrow(/keychain:turno\/gh\/github-token already holds another value/);
+    expect(keys.read("turno/gh/github-token")).toBe("ghp_otherotherotherother9999");
+    const forced = await run([...again.slice(0, 1), "--force", ...again.slice(1)]);
+    expect(forced.out).toContain(
+      "replacing the value of keychain:turno/gh/github-token; turno undo cannot put the old one back",
+    );
+    expect(keys.read("turno/gh/github-token")).toBe(GHP);
   });
 
   it("refuses a bad name, a missing command, and flags of the other kind of server", async () => {
@@ -141,7 +225,7 @@ describe("turno mcp add", () => {
       [["calc", "--env", "A=1", "--url", "https://x.example/mcp"], /--env is for a command/],
       [["calc", "--oauth", "--", "x"], /--oauth is for --url/],
       [["calc", "--url", "ftp://x.example"], /--url must be an http/],
-      [["calc", "--env", "A", "--", "x"], /--env A: use KEY=VALUE/],
+      [["calc", "--env", "A", "--", "x"], /--env \*\*\*\*: use KEY=VALUE/],
     ] as const)
       await expect(run([...args])).rejects.toThrow(why);
     expect(existsSync(mcpFile())).toBe(false);

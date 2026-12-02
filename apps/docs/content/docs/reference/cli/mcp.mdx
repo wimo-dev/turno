@@ -107,15 +107,19 @@ A local server runs the command after --, with --env for its environment and
 from the command when not given). A remote server takes --url, --header for its
 headers and --oauth when mcpd should log in for it (then: turno mcp login <name>).
 
-Secrets follow turno mcp import: a value may be a keychain:<item> or env:<NAME>
-reference; a literal token in --env or --header is kept as written with a
-warning, and --move-secrets stores it in the secret store and writes the
-reference instead. The printed block never shows a secret.
+A header is "Name: value" or Name=value. Secrets follow turno mcp import: a
+value may be a keychain:<item> or env:<NAME> reference; a literal token in --env
+or --header is kept as written with a warning, and --move-secrets stores it in
+the secret store and writes the reference instead. The printed block masks the
+secrets turno recognizes (tokens, secret-named keys, passwords and keys in URLs).
 
 --profile (repeatable) serves it only to those profiles; every profile by default.
 A server already in mcp.toml is kept unless --force replaces it (the change is
-shown first). --dry-run prints the block and the sync plan and writes nothing;
---no-sync writes mcp.toml only. Undo it all with the turno undo line it prints.
+shown first); --force also replaces a secret store item --move-secrets would
+write that holds another value. --dry-run prints the block and the sync plan and
+writes nothing; --no-sync writes mcp.toml only. Not a dry run: a command run
+with npx is looked up on npm for its command name. Undo with the turno undo line
+it prints: it puts back mcp.toml and the agent configs, not the secret store.
 
 Examples:
   $ turno mcp add github --env GITHUB_TOKEN=keychain:github-token -- github-mcp-server stdio

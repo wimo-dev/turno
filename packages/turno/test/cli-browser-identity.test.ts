@@ -309,9 +309,26 @@ describe("turno identity add/show/set for browser identities", () => {
     await expect(browser.run(["serve", "team", "--no-sync"], fakeIo(sb.env))).rejects.toThrow(
       /\[server\.browser-team\] is already in/,
     );
+    // --force shows only what changed: the block as turno-browser writes it on both sides.
+    await identity.run(["set", "browser:team", "--sharing", "session"], fakeIo(sb.env));
+    const forced = fakeIo(sb.env);
+    expect(await browser.run(["serve", "team", "--no-sync", "--force"], forced)).toBe(0);
+    expect(forced.lines.filter((l) => /^[-+] /.test(l))).toEqual([
+      "- exclusive = false",
+      "+ exclusive = true",
+      '+ lease = "10m"',
+    ]);
     await expect(browser.run(["serve", "ghost"], fakeIo(sb.env))).rejects.toThrow(
       /no browser identity "ghost"; create it with: turno identity add browser:ghost/,
     );
+  });
+
+  it("serves an identity in attach mode to one session at a time", async () => {
+    prev = setBrowserDeps(deps(real));
+    await identity.run(["add", "browser:mine", "--attach", "auto"], fakeIo(sb.env));
+    expect(await browserCommand(deps(real)).run(["serve", "mine", "--no-sync"], fakeIo(sb.env))).toBe(0);
+    const text = readFileSync(join(sb.home, ".config", "turno", "mcp.toml"), "utf8");
+    expect(parseManifest(text).servers["browser-mine"]).toMatchObject({ exclusive: true, lease: 600 });
   });
 
   it("sets the tab lock wait and idle release, names the flag in an error, and removes one with an empty value", async () => {

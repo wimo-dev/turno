@@ -47,25 +47,78 @@ A local server runs the command after --, with --env for its environment and
 from the command when not given). A remote server takes --url, --header for its
 headers and --oauth when mcpd should log in for it (then: turno mcp login <name>).
 
-Secrets follow turno mcp import: a value may be a keychain:<item> or env:<NAME>
-reference; a literal token in --env or --header is kept as written with a
-warning, and --move-secrets stores it in the secret store and writes the
-reference instead. The printed block never shows a secret.
+A header is "Name: value" or Name=value. Secrets follow turno mcp import: a
+value may be a keychain:<item> or env:<NAME> reference; a literal token in --env
+or --header is kept as written with a warning, and --move-secrets stores it in
+the secret store and writes the reference instead. The printed block masks the
+secrets turno recognizes (tokens, secret-named keys, passwords and keys in URLs).
 
 --profile (repeatable) serves it only to those profiles; every profile by default.
 A server already in mcp.toml is kept unless --force replaces it (the change is
-shown first). --dry-run prints the block and the sync plan and writes nothing;
---no-sync writes mcp.toml only. Undo it all with the turno undo line it prints.`;
+shown first); --force also replaces a secret store item --move-secrets would
+write that holds another value. --dry-run prints the block and the sync plan and
+writes nothing; --no-sync writes mcp.toml only. Not a dry run: a command run
+with npx is looked up on npm for its command name. Undo with the turno undo line
+it prints: it puts back mcp.toml and the agent configs, not the secret store.`;
 
-/** `K=V` pairs of a repeatable flag; the last of a key wins. */
-function pairs(values: readonly string[], flag: string): Record<string, string> {
+/** RFC 7230 token characters: what a header name may hold. */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * `--header` values: `Name: value` (how Claude Code and curl write them) or `Name=value`, split
+ * at the first ":" or "=", neither of which a header name may hold. Errors never repeat the
+ * value: a mistyped header is often the token itself.
+ */
+async function headerPairs(values: readonly string[]): Promise<Record<string, string>> {
+  const { maskSecret } = await import("../../mcpd/importer.js");
+  const out: Record<string, string> = {};
+  for (const v of values) {
+    const at = v.search(/[:=]/);
+    const name = at < 0 ? "" : v.slice(0, at).trim();
+    if (!HEADER_NAME.test(name))
+      fail(
+        `--header ${maskSecret(v)}: use "Name: value" or Name=value, with a header name of letters, digits and !#$%&'*+-.^_\`|~`,
+      );
+    out[name] = v.slice(at + 1).trim();
+  }
+  return out;
+}
+
+/** `--env KEY=VALUE` values, split at the first "="; the last of a key wins. */
+async function envPairs(values: readonly string[]): Promise<Record<string, string>> {
+  const { maskSecret } = await import("../../mcpd/importer.js");
   const out: Record<string, string> = {};
   for (const v of values) {
     const at = v.indexOf("=");
-    if (at < 1) fail(`--${flag} ${v}: use KEY=VALUE`);
-    out[v.slice(0, at)] = v.slice(at + 1);
+    const key = at < 0 ? "" : v.slice(0, at);
+    if (!ENV_NAME.test(key))
+      fail(
+        `--env ${maskSecret(v)}: use KEY=VALUE, with a KEY of letters, digits and "_" that does not start with a digit`,
+      );
+    out[key] = v.slice(at + 1);
   }
   return out;
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * `--url`: an http(s) address. Plain http leaves this machine only without credentials: with
+ * --header or --oauth it is refused unless the host is this machine. Errors never repeat the
+ * address (it may carry a key in its query).
+ */
+function checkUrl(url: string, credentials: boolean, io: Io): void {
+  const u = URL.canParse(url) ? new URL(url) : fail("--url is not an address; give an https:// URL");
+  if (u.protocol !== "https:" && u.protocol !== "http:") fail("--url must be an https:// (or http://) address");
+  if (u.protocol === "https:" || LOOPBACK.has(u.hostname)) return;
+  if (credentials)
+    fail(
+      `--url is plain http to ${u.hostname}: headers and OAuth tokens would cross the network unencrypted; use https`,
+    );
+  io.err(
+    `${paint(io, "warning", "33")}: --url is plain http to ${u.hostname}; what the server sends crosses the network unencrypted`,
+  );
 }
 
 function list(p: Parsed, name: string): string[] {
@@ -75,13 +128,23 @@ function list(p: Parsed, name: string): string[] {
 /** Literal secrets in a server table, masked so the block can be printed (env, headers, args, url). */
 async function maskedTable(table: Table): Promise<Table> {
   const { argSecrets, isSecretValue, maskSecret, urlSecrets } = await import("../../mcpd/importer.js");
+  // A password or a key in a URL (postgres://user:pass@host, ?api_key=...).
+  const maskUrl = (url: string): string => {
+    let out = url;
+    for (const f of urlSecrets(url))
+      out = out.split(f).join(maskSecret(f)).split(encodeURIComponent(f)).join(maskSecret(f));
+    return out;
+  };
   const scrub = (t: Table): Table => {
     const next: Table = { ...t };
     for (const key of ["env", "headers"]) {
       const m = t[key];
       if (isTable(m))
         next[key] = Object.fromEntries(
-          Object.entries(m).map(([k, v]) => [k, typeof v === "string" && isSecretValue(k, v) ? maskSecret(v) : v]),
+          Object.entries(m).map(([k, v]) => [
+            k,
+            typeof v !== "string" ? v : isSecretValue(k, v) ? maskSecret(v) : v.includes("://") ? maskUrl(v) : v,
+          ]),
         );
     }
     if (Array.isArray(t.args)) {
@@ -89,12 +152,7 @@ async function maskedTable(table: Table): Promise<Table> {
       const found = argSecrets(args);
       next.args = args.map((a) => found.reduce((s, f) => s.split(f).join(maskSecret(f)), a));
     }
-    if (typeof t.url === "string") {
-      let url = t.url;
-      for (const f of urlSecrets(url))
-        url = url.split(f).join(maskSecret(f)).split(encodeURIComponent(f)).join(maskSecret(f));
-      next.url = url;
-    }
+    if (typeof t.url === "string") next.url = maskUrl(t.url);
     if (isTable(t.variant))
       next.variant = Object.fromEntries(Object.entries(t.variant).map(([k, v]) => [k, isTable(v) ? scrub(v) : v]));
     return next;
@@ -174,6 +232,36 @@ interface ServerWrite {
 }
 
 /**
+ * The secrets of `w` that still need storing: an item that already holds the value is left
+ * alone, and one that holds another value is refused unless `force` (turno undo does not
+ * reach the secret store, so the old value would be gone).
+ */
+async function secretsToStore(io: Io, w: ServerWrite): Promise<NonNullable<ServerWrite["secrets"]>> {
+  if (!w.secrets?.length) return [];
+  const { requireSecretStore } = await import("../../core/secrets.js");
+  const store = requireSecretStore(io.env);
+  const out: NonNullable<ServerWrite["secrets"]> = [];
+  for (const s of w.secrets) {
+    const now = await store.get(s.service);
+    if (now === s.value) {
+      io.err(`  keychain:${s.service} already holds ${s.where}`);
+      continue;
+    }
+    if (now !== undefined) {
+      if (!w.force)
+        fail(
+          `keychain:${s.service} already holds another value; --force replaces it (turno undo cannot put the old one back), or store it under another name with turno secret set and pass the keychain: reference`,
+        );
+      io.err(
+        `  ${paint(io, "warning", "33")}: ${w.dryRun ? "would replace" : "replacing"} the value of keychain:${s.service}; turno undo cannot put the old one back`,
+      );
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+/**
  * Write one server into mcp.toml and sync, in one journal. A server already there is refused
  * unless `force`, which shows the change and replaces its tables.
  */
@@ -207,19 +295,25 @@ export async function writeServer(io: Io, w: ServerWrite, deps: WriteDeps = {}):
   } catch (err) {
     throw new CliError((err as Error).message);
   }
-  const shown = (w.shown ?? w.block).trimEnd();
   const verb = before ? (w.dryRun ? "would replace" : "replacing") : w.dryRun ? "would add" : "adding";
   io.out(`${verb} [server.${w.name}] ${before ? "in" : "to"} ${shownFile}:`);
   if (before) {
-    for (const l of lineDiff(before, shown))
+    // Both sides as turno writes a table, so the diff shows what changed, not how it is spelled.
+    const raw = (parse(w.block) as { server?: Table }).server?.[w.name];
+    const after = blockOf(w.name, await maskedTable(isTable(raw) ? raw : {}));
+    for (const l of lineDiff(before, after))
       io.out(l.startsWith("- ") ? paint(io, l, "31") : l.startsWith("+ ") ? paint(io, l, "32") : l);
-  } else io.out(colors(io) ? highlightToml(shown) : shown);
+  } else {
+    const shown = (w.shown ?? w.block).trimEnd();
+    io.out(colors(io) ? highlightToml(shown) : shown);
+  }
+  const secrets = await secretsToStore(io, w);
   const journal = new Journal(io.env, w.command, w.dryRun);
   if (w.dryRun) {
-    for (const s of w.secrets ?? []) io.err(`  would move ${s.where} to keychain:${s.service}`);
+    for (const s of secrets) io.err(`  would move ${s.where} to keychain:${s.service}`);
   } else {
     const { storeKeychainSecret } = await import("../../core/secrets.js");
-    for (const s of w.secrets ?? []) {
+    for (const s of secrets) {
       await storeKeychainSecret(s.service, s.value, io.env);
       io.err(`  moved ${s.where} to keychain:${s.service}`);
     }
@@ -229,7 +323,17 @@ export async function writeServer(io: Io, w: ServerWrite, deps: WriteDeps = {}):
   if (w.sync) {
     io.out("");
     const sync = deps.sync ?? (await import("./mcp.js")).syncProfiles;
-    ({ skipped } = await sync(io, { dryRun: w.dryRun, journal, manifest }));
+    try {
+      ({ skipped } = await sync(io, { dryRun: w.dryRun, journal, manifest }));
+    } catch (err) {
+      // mcp.toml is written: say so, and how to take it back, before the error ends the command.
+      if (!w.dryRun) {
+        io.err(`${shownFile} written; sync failed: ${(err as Error).message}`);
+        const hint = journal.hint();
+        if (hint) io.err(hint);
+      }
+      throw err;
+    }
   }
   const { importNextSteps } = await import("./mcp-share.js");
   const steps = importNextSteps(text, [w.name]).filter((s) => w.sync === false || !s.startsWith("turno mcp sync"));
@@ -263,7 +367,7 @@ export async function add(args: string[], io: Io, deps: WriteDeps = {}): Promise
     : ["header", "oauth"].filter((f) => p.values[f] !== undefined);
   if (misplaced.length)
     fail(`--${misplaced.join(" and --")} ${misplaced.length > 1 ? "are" : "is"} for ${remote ? "a command" : "--url"}`);
-  if (remote && !/^https?:\/\/[^\s/]+\S*$/i.test(url)) fail(`--url must be an http:// or https:// address: ${url}`);
+  if (remote) checkUrl(url, list(p, "header").length > 0 || bool(p, "oauth"), io);
   const scope = str(p, "scope");
   if (scope !== undefined && !["shared", "project", "session"].includes(scope))
     fail("--scope must be shared, project or session");
@@ -273,11 +377,11 @@ export async function add(args: string[], io: Io, deps: WriteDeps = {}): Promise
 
   // The same conversion as turno mcp import: secrets, ${VAR} references, npx packages, scope.
   const entry: Table = remote
-    ? { url, ...(list(p, "header").length ? { headers: pairs(list(p, "header"), "header") } : {}) }
+    ? { url, ...(list(p, "header").length ? { headers: await headerPairs(list(p, "header")) } : {}) }
     : {
         command: command[0],
         args: command.slice(1),
-        ...(list(p, "env").length ? { env: pairs(list(p, "env"), "env") } : {}),
+        ...(list(p, "env").length ? { env: await envPairs(list(p, "env")) } : {}),
       };
   const { importServers } = await import("../../mcpd/importer.js");
   const { binOf } = await import("./mcp.js");

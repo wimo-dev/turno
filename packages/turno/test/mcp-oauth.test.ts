@@ -362,6 +362,7 @@ describe("turno mcp login", () => {
       });
       let got: string | undefined;
       let interrupted = false;
+      const sigterm = process.listenerCount("SIGTERM");
       const stop = readPasted(
         input,
         fakeIo(sb.env),
@@ -371,10 +372,13 @@ describe("turno mcp login", () => {
         },
         { output, interrupt: () => (interrupted = true) },
       );
+      expect(process.listenerCount("SIGTERM")).toBe(sigterm + (screen ? 1 : 0));
       input.write(`${address}${screen ? "\r" : "\n"}`);
       expect(await waitFor(async () => got, "the pasted line")).toBe(address);
       expect(echoed.includes("the-code")).toBe(screen);
       stop();
+      // A raw terminal is restored on SIGTERM too, and the handler goes with the reader.
+      expect(process.listenerCount("SIGTERM")).toBe(sigterm);
       if (!screen) continue;
       // Ctrl-C in raw mode is a key: the reader stops and the process still gets SIGINT.
       const again: Stdin = Object.assign(new PassThrough(), { isTTY: true });

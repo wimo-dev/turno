@@ -100,7 +100,8 @@ export default function BrowserPicture({ lang, chosen, run, drawn, armed, reduce
   } else if (chosen === 1) {
     cmd = "turno identity add browser:school";
     if (p >= 1) result = `identity "school" ready at ${IDENTITY}`;
-    if (p >= 2) result = "Add this to ~/.config/turno/mcp.toml, then run `turno mcp sync`:";
+    if (p >= 2)
+      result = "Add this to ~/.config/turno/mcp.toml and run `turno mcp sync`, or let `turno browser serve school` do both:";
     if (p >= 3) result = "Sign in to your sites once with `turno identity login browser:school`.";
   } else {
     cmd = "turno identity login browser:school";

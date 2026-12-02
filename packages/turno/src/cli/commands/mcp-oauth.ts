@@ -123,7 +123,7 @@ type Stream = { isTTY?: boolean };
  * mode, so a long address is not cut at the line limit of its canonical mode (1024 bytes on
  * macOS, where a longer paste waits forever for an Enter that never arrives), and readline's
  * echo goes to the screen. Ctrl-C then reaches readline as a key: the terminal is restored and
- * the process gets SIGINT as it would have. Otherwise lines as they come: a pipe has no line
+ * the process gets SIGINT as it would have; SIGTERM and SIGHUP restore it the same way. Otherwise lines as they come: a pipe has no line
  * limit, and the echo must not reach a stderr that is not a terminal (a log file under `2>`),
  * where it would write the address, code included.
  */
@@ -141,11 +141,19 @@ export function readPasted(
     ...(terminal ? { output, terminal: true } : { terminal: false }),
   });
   let stopped = false;
+  // A terminal in raw mode is put back before the process ends on SIGTERM or SIGHUP too.
+  const ending: NodeJS.Signals[] = terminal ? ["SIGTERM", "SIGHUP"] : [];
+  const onSignal = (signal: NodeJS.Signals) => {
+    stop();
+    process.kill(process.pid, signal);
+  };
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    for (const s of ending) process.removeListener(s, onSignal);
     rl.close();
   };
+  for (const s of ending) process.once(s, onSignal);
   if (terminal)
     rl.on("SIGINT", () => {
       stop();
