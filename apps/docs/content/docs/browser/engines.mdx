@@ -210,11 +210,13 @@ turno never closes your browser or a tab it did not open:
   and recordings would cover every tab of your Chrome), `network` (`browser_route`,
   `browser_route_list`, `browser_unroute`, `browser_network_state_set`, which would apply to every
   tab), and `storage` (your Chrome's own cookies). `identity.json` has no key that lists them
-  again; a server started with `--caps` that names one lists it, as `--caps` always decides the
-  whole list. `show`, `status` and `doctor` say why each is off, as in
+  again. A server started with `--caps` that names `devtools` or `network` does not start in
+  attach mode, and a server that lists them (one started before attach was set, which lists
+  them by default) refuses to connect until it starts again; `--caps storage` still lists the
+  storage tools. `show`, `status` and `doctor` say why each is off, as in
   `caps.network: off (auto: attach mode: routes and the network state would apply to every tab of your own Chrome)`;
 - when the agent's own tab closes during a call (a page that calls `window.close()`) and Chrome
   moves to one of your tabs that the agent has not selected, the result says that the agent's tab
-  closed and shows nothing of that tab: no snapshot, no page section, no dialog or download of
-  it. The tab list stays, as `browser_tabs` list shows it. A tab of the agent's own, or one of yours it
+  closed and shows nothing of that tab: no snapshot, no page section and no dialog of it (said
+  once for that tab). The tab list stays, as `browser_tabs` list shows it. A tab of the agent's own, or one of yours it
   selected, is shown as before.
