@@ -117,6 +117,8 @@ turno mcp login linear
 turno mcp login linear --profile personal
 ```
 
+On a machine without a browser, `turno mcp login linear --no-browser` prints the link. Open it on any machine; when that browser ends on a page that cannot load, paste the page's address into the waiting turno. Or fix the callback port with `--port <n>` and forward it beforehand (`ssh -L <n>:127.0.0.1:<n>`).
+
 The tokens go to the secret store, never to a file or a log. A remote server without secrets is written straight into each profile and never touches mcpd.
 
 ## The daemon as a service
