@@ -1,0 +1,50 @@
+---
+title: turno 0.6.4
+description: "turno checks that the process on the gateway port is its own mcpd before sending it anything, and prints links on Linux without a display."
+product: cli
+version: 0.6.4
+date: 2026-12-02
+with: ["turno-browser@0.13.1"]
+---
+
+**[turno checks that the process on the gateway port is its own mcpd](/docs/concepts/gateway)** before sending it anything, and on Linux without a display **[`turno open` prints the link](/docs/get-started/install#linux)**. It goes with [turno-browser 0.13.1](/releases/browser/0-13-1).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+**An agent that was connected through an older mcpd** may need to reconnect its MCP servers once after the upgrade.
+
+**If you use turno on a machine shared with other users**, run this once:
+
+```bash
+turno mcp token rotate && turno mcp sync
+```
+
+</Upgrade>
+
+## Gateway
+
+- **The process on the gateway port**: before sending it anything, turno checks that it is its own mcpd. It first asks the system which user owns the port, then sends a challenge with no credential that only your mcpd can answer. A process of another user, or one that does not answer it, gets nothing and is named in the message.
+- **The commands that check**: a starting mcpd, `turno doctor`, `turno status`, `turno mcp daemon status`, `turno mcp refresh`, `turno mcp logout`, `turno mcp call` and `turno browser do`. `turno mcp call` and `turno browser do` repeat the challenge on every connection they open.
+- **Connections from other users**: mcpd refuses connections from other users' processes where the system can tell (Linux and macOS). `turno doctor` says when it cannot.
+
+## Fixes
+
+- **Signing in on Linux without a desktop** (over SSH or on a server): signing in from a profile's session no longer starts processes until the machine runs out of memory. `turno open` prints the link there instead of handing it to `xdg-open`.
+- **`BROWSER` only with a display**: launchers set `BROWSER` only in a session with a display, so without one the agent prints links itself.
+- **`turno open` and `BROWSER`**: `turno open` takes `turno-open` out of the `BROWSER` it passes on, and a browser of your own stays.
+- **`turno doctor` on Linux**: it finds Google Chrome or Chromium on `PATH` (`google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `TURNO_CHROME_BIN`), warns when `TURNO_CHROME_BIN` does not name a program, says that links are printed when there is no display, and warns when `BROWSER` points at `turno-open` there.
+
+## Changed behavior
+
+- **Resuming an MCP session**: after a restart, only the profile that opened an MCP session can resume it.
+- **A `turno open` started by another**: `turno open` refuses with a clear message when another `turno open` started it.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/main/packages/turno/CHANGELOG.md).
+- [The gateway](/docs/concepts/gateway) and [turno on Linux](/docs/get-started/install#linux).
+- What `turno doctor` says on Linux: [BROWSER points at turno-open without a display](/docs/troubleshooting/browser-without-display), [Google Chrome is not on PATH](/docs/troubleshooting/chrome-not-found-linux) and [TURNO_CHROME_BIN does not name a program](/docs/troubleshooting/chrome-bin-not-executable).

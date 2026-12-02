@@ -1,5 +1,14 @@
 # turno-cli
 
+## 0.6.4
+
+### Patch Changes
+
+- d6107f4: turno checks that the process on the gateway port is its own mcpd before sending it anything. A starting mcpd, `turno doctor`, `turno status`, `turno mcp daemon status`, `turno mcp refresh`, `turno mcp logout`, `turno mcp call` and `turno browser do` first ask the system which user owns the port, then send a challenge with no credential that only your mcpd can answer; a process of another user, or one that does not answer it, gets nothing and is named in the message. `turno mcp call` and `turno browser do` repeat the challenge on every connection they open. mcpd also refuses connections from other users' processes where the system can tell (Linux and macOS; `turno doctor` says when it cannot), and after a restart only the profile that opened an MCP session can resume it. An agent that was connected through an older mcpd may need to reconnect its MCP servers once after the upgrade. If you use turno on a machine shared with other users, run `turno mcp token rotate && turno mcp sync` once.
+- 4806c33: On Linux without a desktop (over SSH or on a server), signing in from a profile's session no longer starts processes until the machine runs out of memory. `turno open` now prints the link there instead of handing it to `xdg-open`, which had passed it back to `turno open` through `BROWSER`, and launchers set `BROWSER` only in a session with a display, so the agent prints links itself. `turno open` also takes `turno-open` out of the `BROWSER` it passes on (a browser of your own stays), and refuses with a clear message if another `turno open` started it.
+  
+  `turno doctor` on Linux now finds Google Chrome or Chromium on `PATH` (`google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser`, or `TURNO_CHROME_BIN`), warns when `TURNO_CHROME_BIN` does not name a program, says that links are printed when there is no display, and warns when `BROWSER` points at `turno-open` there.
+
 ## 0.6.3
 
 ### Patch Changes

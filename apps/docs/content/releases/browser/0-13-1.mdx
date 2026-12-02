@@ -1,0 +1,56 @@
+---
+title: turno-browser 0.13.1
+description: "Attach mode no longer closes tabs of yours, and typing into a search box that the page replaces on the click works again."
+product: browser
+version: 0.13.1
+date: 2026-12-02
+with: ["turno-cli@0.6.4"]
+---
+
+Fixes to **[turno-browser](/browser)**. In **[attach mode](/docs/browser/engines#attach-to-your-chrome)**, where the agent works in your own Chrome, it no longer closes tabs of yours, and **[typing into a search box that the page replaces on the click](/docs/browser/actions#typing-budget)** works again. It came out with [turno 0.6.4](/releases/cli/0-6-4).
+
+## Upgrade
+
+<Upgrade>
+
+**Nothing to migrate.** A few fixes change what an agent can do or how long a call takes: see [Changed behavior](#changed-behavior).
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="Your tabs stay yours in attach mode" href="/docs/browser/engines#attach-to-your-chrome" more="Attach to your Chrome">
+
+In attach mode, turno tells the agent's tabs from yours this way:
+
+- **The agent's**: a tab its call created (`browser_tabs` new), or a popup that one of its own tabs opened during a call or just after.
+- **Yours**: a new tab you open, a tab opened from one of yours, and anything that opens while you have the browser.
+
+`browser_close`, the end of the session and the idle limit close the agent's tabs only. The agent can still select one of your tabs and work in it, and the result of that select says the tab is yours.
+
+</Highlight>
+
+## Fixes
+
+- **Search boxes the page replaces on the click** (Wikipedia's search box, many typeaheads): `browser_type` there no longer fails with `ELEMENT_GONE`. It types into the search box that holds the focus after the click, inserted at once or key by key as before, and takes under a second on Wikipedia.
+- **Only from one search box to another**: the text goes to the new field only when both the old and the new field are plain search boxes, never to a field of another kind. The same applies to key-by-key typing at an explicit humanize level.
+- **A new box that comes a little late**: when no field holds the focus a quarter second after the click, or the page takes the clicked box away while turno-browser reads it, turno-browser looks once more, for up to a second, with the same rules: the click must have gone through, and both fields must be plain search boxes. A field that never comes back still fails fast.
+- **Keys through the field itself**: when the click fails or the page is too busy to read the field in time, each key is sent through the field itself instead of to whatever holds the focus.
+- **Clicks with humanize `off` on a busy machine**: a click lands inside its target instead of on its exact center there too. The size of a target that is already on the page is read until the browser answers, and a target not on the page yet still gets Playwright's own click, which waits for it.
+- **`browser_login`'s description**: the description agents read says the tool submits the sign-in form unless the identity turned that off, and to click the sign-in button only when the result says nothing was submitted.
+- **Docs that match what ships**: `SECURITY.md` and the [live view docs](/docs/browser/live-view#the-timeline) say that submitting is the default since 0.11.0, and that the step list shows a vault value as `[vault: <site> password]` (or `username`, `one-time code`) and a password you typed as `[sensitive field]`.
+- **Plain order forms**: the last-click rule no longer stops "Submit order" or "Place order" on a plain form where no money changes hands, such as the demo pizza form on httpbin.org. A cross-origin frame, a closed shadow root, a canvas or an image could hold a price, so on such a page the click is still left to you.
+- **Amounts in more forms**: the last-click rule reads amounts such as "29,99 €", "USD 10", "S/ 150.00" or "MX$1,234.56", so the banner shows the right total.
+
+## Changed behavior
+
+- **Closing one of your tabs**: in attach mode, `browser_tabs` close on one of your tabs is refused, by index, as the current tab or as a `browser_batch` step, with a message telling the agent to ask you to close it.
+- **Your tabs the agent did not select**: in attach mode the agent no longer works in one of your tabs it did not select, as when its own tab closed and Chrome moved to yours. Its next call there is refused until it opens a tab with `browser_tabs` new or selects yours.
+- **Order buttons on a page with no sign of a payment**: the agent now clicks "Submit order" or "Place order" when turno can read the whole page, open shadow roots and same-origin frames included, and finds no amount in any currency (zero included), no card fields or payment provider, no checkout or payment address, and no checkout words.
+- **Waits inside the call's timeout**: turno-browser's own waits before a click, double click, hover, check or select (reading the target's size, bringing it into view) now come out of the call's timeout, so the call takes no longer than its timeout. A call without one caps each of those waits at 3 seconds.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/main/packages/browser/CHANGELOG.md).
+- [Attach to your Chrome](/docs/browser/engines#attach-to-your-chrome) and [the last click is yours](/docs/browser/live-view#the-last-click-is-yours).
+- [The typing budget](/docs/browser/actions#typing-budget), [human-like input](/docs/browser/actions#human-like-input), [the vault](/docs/browser/vault) and [the timeline](/docs/browser/live-view#the-timeline).
