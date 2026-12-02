@@ -1118,7 +1118,7 @@ export function addOffers(c: Ctx, id: string, settings: SettingsPatch, env: Node
 }
 
 /** What turning on natural language actions or captcha solving costs, said once at `set`. */
-function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
+export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
   const notes: string[] = [];
   const restart = `its tools are listed once browser-${id} starts again (${c.host.restart})`;
   if (patch.act)

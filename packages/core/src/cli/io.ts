@@ -113,20 +113,25 @@ export function withoutAsk(io: Io): Io {
 function agentTerminalNote(
   env: NodeJS.ProcessEnv,
   tty: boolean = Boolean(process.stdin.isTTY && process.stderr.isTTY),
+  program = "turno",
 ): string | undefined {
   const reason = noInputReason(env);
   if (!tty || !reason || reason === "TURNO_NO_INPUT") return undefined;
-  return `${reason} is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0`;
+  return `${reason} is set (an agent session), so ${program} will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0`;
 }
 
 /**
  * A question nobody can answer here (no terminal, --no-input, an agent session): exit 2 and
  * name the flag that answers it, the same way for every command. With `here` (the command's
- * env, and whether a person types on this terminal), a terminal where only an agent's variable
+ * env, whether a person types on this terminal, and the program name, default turno), a terminal where only an agent's variable
  * stops the question says so (`agentTerminalNote`).
  */
-export function needsAnswer(what: string, flag = "--yes", here?: { env: NodeJS.ProcessEnv; tty?: boolean }): never {
-  const note = here ? agentTerminalNote(here.env, here.tty) : undefined;
+export function needsAnswer(
+  what: string,
+  flag = "--yes",
+  here?: { env: NodeJS.ProcessEnv; tty?: boolean; program?: string },
+): never {
+  const note = here ? agentTerminalNote(here.env, here.tty, here.program) : undefined;
   throw new UsageError(
     note
       ? `${what} needs an answer: ${note}, or pass ${flag}`

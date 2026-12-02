@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browserPaths as paths, tildify } from "turno-core/paths";
@@ -216,16 +216,26 @@ async function smokeLaunch(env: NodeJS.ProcessEnv, launch: BrowserLaunch = { cha
 
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split("\n")[0]!;
 
-/** The X servers running on this machine (Xvfb included), from their sockets in /tmp/.X11-unix, lowest first. */
-function runningXDisplays(): string[] {
+/**
+ * The X servers this user runs (Xvfb included), from their sockets in /tmp/.X11-unix, lowest
+ * first. A socket another user owns is left out: that display is not this user's to use.
+ */
+export function runningXDisplays(dir = "/tmp/.X11-unix", uid: number | undefined = process.getuid?.()): string[] {
   let names: string[];
   try {
-    names = readdirSync("/tmp/.X11-unix");
+    names = readdirSync(dir);
   } catch {
     return [];
   }
+  const owned = (name: string) => {
+    try {
+      return uid === undefined || statSync(join(dir, name)).uid === uid;
+    } catch {
+      return false;
+    }
+  };
   return names
-    .map((n) => /^X(\d+)$/.exec(n)?.[1])
+    .map((n) => (owned(n) ? /^X(\d+)$/.exec(n)?.[1] : undefined))
     .filter((n): n is string => n !== undefined)
     .sort((a, b) => Number(a) - Number(b))
     .map((n) => `:${n}`);
@@ -234,7 +244,7 @@ function runningXDisplays(): string[] {
 function systemChecks(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
-  xDisplays: () => string[] = runningXDisplays,
+  xDisplays: () => string[] = () => runningXDisplays(),
 ): DoctorCheck[] {
   const out: DoctorCheck[] = [];
   if (platform === "darwin") {

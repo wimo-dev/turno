@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SecretStore } from "turno-core/secrets";
 import { browserEntries, recordRegistration } from "../src/agent-mcp.js";
 import { backgroundDir } from "../src/background-state.js";
-import { type DoctorCheck, chromeVersionFromPlist, runDoctor } from "../src/doctor.js";
+import { type DoctorCheck, chromeVersionFromPlist, runDoctor, runningXDisplays } from "../src/doctor.js";
 import { writeHealth } from "../src/health.js";
 import { VERIFIED_PATCHRIGHT } from "../src/patchright.js";
 import { addIdentity, identityDir } from "../src/identities.js";
@@ -145,6 +145,11 @@ describe("browser doctor: Chrome and the system", () => {
       text: "DISPLAY is not set, but an X server is running here on :99",
       manual: expect.stringMatching(/^set DISPLAY=:99 /),
     });
+    // Only the sockets this user owns: an X server of another user is not one to point DISPLAY at.
+    for (const name of ["X99", "X1", "not-a-display"]) sb.write(`x11/${name}`, "");
+    const uid = process.getuid?.() ?? 0;
+    expect(runningXDisplays(`${sb.home}/x11`, uid)).toEqual([":1", ":99"]);
+    expect(runningXDisplays(`${sb.home}/x11`, uid + 1)).toEqual([]);
     const withDisplay = await doctor({ platform: "linux", env: { ...sb.env, DISPLAY: ":0" } });
     expect(find(withDisplay.checks, "system", /display/)).toMatchObject({ level: "ok" });
   });

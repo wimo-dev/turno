@@ -93,7 +93,8 @@ Usage:
                                         write an identity's cookies, site
                                         storage and settings to a file encrypted
                                         with a passphrase
-  turno browser import <file> [--as <id>] [--yes] [--dry-run]
+  turno browser import <file> [--as <id>] [--take-policy] [--yes]
+      [--dry-run]
                                         replace an identity's session and
                                         settings with an export (asks first), or
                                         create it
@@ -646,9 +647,20 @@ Examples:
 
 ```text
 Usage:
-  turno browser import <file> [--as <id>] [--yes] [--dry-run]
+  turno browser import <file> [--as <id>] [--take-policy] [--yes]
+      [--dry-run]
     replace an identity's session and settings with an export (asks first), or
     create it
+
+Replaces the identity's cookies, localStorage and IndexedDB with the export's, then its
+identity.json settings. Before anything changes it lists each setting it changes, old value and
+new, and what it leaves out and why:
+  - browser, attach and keychain belong to this machine, an engine other than chrome does not
+    open a Chrome profile, and a setting with keychain:<item> references needs those items here
+  - the policy stays this identity's own; --take-policy uses the export's (a bundle without
+    one never removes it)
+It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere
+or lets the agent do more (lastClick, proxy, act, live, record, policy), even for a new identity.
 
 Examples:
   $ turno browser import school.session --as school-laptop

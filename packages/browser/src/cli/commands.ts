@@ -95,7 +95,7 @@ async function bench(c: Ctx, args: string[], io: Io): Promise<number> {
   if (!bool(p, "yes")) {
     if (!c.deps.interactive(io)) {
       io.err(`${c.names.subject}bench opens Chrome and visits third-party test pages.`);
-      return needsAnswer(`${c.names.subject}bench`, "--yes", { env: io.env });
+      return needsAnswer(`${c.names.subject}bench`, "--yes", { env: io.env, program: c.names.program });
     }
     if (!(await c.deps.confirm(onlyUrls ? URLS_PROMPT : BENCH_PROMPT, io))) {
       io.err("Cancelled; nothing was opened.");
@@ -216,6 +216,16 @@ const REMOVE_JSON = jsonOutput(["identity", "dryRun", "complete", "planned", "de
 
 const REMOVE_FLAGS: FlagSpec = { ...DRY_RUN, ...JSON_FLAG, yes: { type: "boolean", short: "y" } };
 
+const IMPORT_DETAILS = `Replaces the identity's cookies, localStorage and IndexedDB with the export's, then its
+identity.json settings. Before anything changes it lists each setting it changes, old value and
+new, and what it leaves out and why:
+  - browser, attach and keychain belong to this machine, an engine other than chrome does not
+    open a Chrome profile, and a setting with keychain:<item> references needs those items here
+  - the policy stays this identity's own; --take-policy uses the export's (a bundle without
+    one never removes it)
+It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere
+or lets the agent do more (lastClick, proxy, act, live, record, policy), even for a new identity.`;
+
 const REMOVE_DETAILS = `Deletes everything turno-browser keeps for the identity, after it shows the list and asks:
   - it stops the identity's background server, a Chrome on its profile and the
     turno-browser-mcp processes started for it (nothing is deleted while one still runs)
@@ -290,7 +300,11 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
     // Deleting needs a yes from a person: --json is not one.
     if (json || !c.deps.interactive(io)) {
       if (!json) for (const l of planLines()) io.err(l);
-      return needsAnswer(`${c.names.subject}remove`, "--yes", json ? undefined : { env: io.env });
+      return needsAnswer(
+        `${c.names.subject}remove`,
+        "--yes",
+        json ? undefined : { env: io.env, program: c.names.program },
+      );
     }
     for (const l of planLines()) io.out(l);
     if (!(await c.deps.confirm("Delete all of this? [y/N] ", io))) {
@@ -700,8 +714,9 @@ The live view's Hand back button does the same.`,
     },
     import: {
       summary: "replace an identity's session and settings with an export (asks first), or create it",
-      synopsis: "<file> [--as <id>] [--yes] [--dry-run]",
-      flags: ["--as", "--yes", "--dry-run"],
+      synopsis: "<file> [--as <id>] [--take-policy] [--yes] [--dry-run]",
+      details: IMPORT_DETAILS,
+      flags: ["--as", "--take-policy", "--yes", "--dry-run"],
       run: run("import"),
     },
     remove: {

@@ -87,6 +87,7 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
       needsAnswer(`${c.names.subject}vault add`, "the password on stdin (and --username)", {
         env: io.env,
         tty: true,
+        program: c.names.program,
       });
     username ??= await input.visible(`Username for ${site}: `);
     password = await input.hidden(`Password for ${site} (input hidden): `);

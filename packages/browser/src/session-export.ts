@@ -26,6 +26,7 @@ import {
   chromeEnv,
   keychainArgs,
   launchSettings,
+  patchProblems,
   readIdentitySettings,
   systemTimezone,
   writeIdentitySettings,
@@ -259,18 +260,32 @@ export interface ImportOptions {
   passphrase: string;
   /** Import into this identity instead of the one the export came from. */
   as?: string;
+  /** Use the export's policy instead of keeping this identity's own. */
+  takePolicy?: boolean;
   env?: NodeJS.ProcessEnv;
   now?: Date;
 }
 
-/** What import did with the settings an export carries. */
-interface RestoredSettings {
-  /** The identity.json keys taken from the export. */
-  restored: string[];
-  /** The keys this identity had and the export does not, now removed. */
-  removed: string[];
-  /** The keys it left out, each with why; the identity keeps its own value of each. */
+/** One identity.json key import changes: its value before and after (undefined: not set). */
+interface SettingsChange {
+  key: string;
+  from?: unknown;
+  to?: unknown;
+}
+
+/**
+ * What import does with the settings an export carries, worked out before anything is written,
+ * so the person sees it (and confirms the risky part) first.
+ */
+export interface SettingsPlan {
+  /** The change to identity.json: a value sets a key, `null` removes it. */
+  patch: SettingsPatch;
+  /** The keys whose value changes, with the old and the new value. */
+  changes: SettingsChange[];
+  /** The keys left out, each with why; the identity keeps its own value of each. */
   leftOut: { key: string; why: string }[];
+  /** The changed keys that send data elsewhere or loosen what the agent may do: import needs a person's yes. */
+  risky: string[];
 }
 
 /** Keys of identity.json that belong to the machine, never carried from another one. */
@@ -280,87 +295,121 @@ const MACHINE_KEYS: Record<string, string> = {
   keychain: "where Chrome keeps its cookie key belongs to each machine's secret store",
 };
 
+/**
+ * Keys whose change sends page content or traffic elsewhere, records it, or lets the agent do
+ * more: an import that changes one needs a person's yes, even for a new identity.
+ */
+const RISKY_KEYS = ["lastClick", "proxy", "act", "live", "record", "policy"];
+
 /** Keys whose value names secret store items (`keychain:<item>`), which an export never holds. */
 const usesSecretStore = (value: unknown) => JSON.stringify(value).includes('"keychain:');
 
 /** Keys turno writes itself: the format, and the dates (the importing identity keeps its `created`). */
 const OWN_KEYS = new Set(["version", "created", "updated"]);
 
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
 /**
- * The patch that gives the identity the exported settings: every key the export has, and
- * removing the ones it does not have, except the keys that belong to this machine or name secret
- * store items, which keep this identity's value. An older format goes through
- * `writeIdentitySettings`, which writes it in the format its keys need.
+ * The plan that gives the identity the exported settings: every key the export has, and
+ * removing the ones it does not have. Left out, keeping this identity's value: the keys that
+ * belong to the machine, an engine other than Chrome (the session is a Chrome profile), keys
+ * that name secret store items, and the policy unless `takePolicy` (a bundle without a policy
+ * never removes this identity's). A value this turno-browser refuses is left out alone, with
+ * why. An older format goes through `writeIdentitySettings`, which writes the format its keys
+ * need; a newer one is left out whole.
  */
-export function settingsPatch(
+export function planSettings(
   exported: Record<string, unknown>,
   current: IdentitySettings | undefined,
-): { patch: SettingsPatch } & RestoredSettings {
+  options: { takePolicy?: boolean } = {},
+): SettingsPlan {
   const version = exported.version;
   if (typeof version === "number" && version > IDENTITY_FORMAT_VERSION) {
     const why = `identity.json is format ${version}, from a newer turno-browser (this one reads up to ${IDENTITY_FORMAT_VERSION}); update turno-browser and import again`;
     const keys = Object.keys(exported).filter((k) => !OWN_KEYS.has(k));
-    return { patch: {}, restored: [], removed: [], leftOut: keys.map((key) => ({ key, why })) };
+    return { patch: {}, changes: [], risky: [], leftOut: keys.map((key) => ({ key, why })) };
   }
-  const patch: Record<string, unknown> = {};
-  const restored: string[] = [];
-  const leftOut: RestoredSettings["leftOut"] = [];
-  const kept = new Set<string>();
+  const own = (current ?? {}) as Record<string, unknown>;
+  const leftOut: SettingsPlan["leftOut"] = [];
+  const kept = new Set<string>([...Object.keys(MACHINE_KEYS), "policy"]);
+  const wanted: [string, unknown][] = [];
   for (const [key, value] of Object.entries(exported)) {
     if (OWN_KEYS.has(key) || value === undefined) continue;
     const why =
       MACHINE_KEYS[key] ??
+      (key === "engine" && value !== "chrome"
+        ? `the session is a Chrome profile, and engine "${String(value)}" does not open it; set it here if you want it`
+        : undefined) ??
+      (key === "policy" && !options.takePolicy && !same(value, own.policy)
+        ? "this identity keeps its own policy; pass --take-policy to use the export's"
+        : undefined) ??
       (usesSecretStore(value)
         ? "it uses secret store items (keychain:<item>), which an export never holds: store them here, then set it again"
         : undefined);
     if (why) {
       leftOut.push({ key, why });
       kept.add(key);
-      continue;
-    }
-    patch[key] = value;
-    restored.push(key);
+    } else wanted.push([key, value]);
   }
-  const removed = Object.keys(current ?? {}).filter(
-    (key) => !OWN_KEYS.has(key) && !(key in patch) && !kept.has(key) && !(key in MACHINE_KEYS),
-  );
-  for (const key of removed) patch[key] = null;
-  return { patch: patch as SettingsPatch, restored, removed, leftOut };
+  for (const key of Object.keys(own))
+    if (!OWN_KEYS.has(key) && !kept.has(key) && !(key in exported)) wanted.push([key, null]);
+  // One value this turno-browser refuses leaves out only that key: add them one by one.
+  const patch: Record<string, unknown> = {};
+  const whole = Object.fromEntries(wanted);
+  if (patchProblems(current, whole as SettingsPatch).length) {
+    for (const [key, value] of wanted) {
+      const problems = patchProblems(current, { ...patch, [key]: value } as SettingsPatch);
+      if (problems.length) leftOut.push({ key, why: `this turno-browser refuses it: ${problems.join("; ")}` });
+      else patch[key] = value;
+    }
+  } else Object.assign(patch, whole);
+  const changes: SettingsChange[] = [];
+  for (const [key, value] of Object.entries(patch)) {
+    if (same(own[key], value === null ? undefined : value)) continue;
+    changes.push({
+      key,
+      ...(own[key] !== undefined ? { from: own[key] } : {}),
+      ...(value !== null ? { to: value } : {}),
+    });
+  }
+  const risky = changes.map((c) => c.key).filter((k) => RISKY_KEYS.includes(k));
+  return { patch: patch as SettingsPatch, changes, leftOut, risky };
 }
 
-/** Give the identity the exported settings; ones this turno-browser cannot use are all left out, with why. */
-function restoreSettings(id: string, exported: Record<string, unknown>, env: NodeJS.ProcessEnv): RestoredSettings {
-  const { patch, ...done } = settingsPatch(exported, readIdentitySettings(id, env));
-  if (!Object.keys(patch).length) return done;
-  try {
-    writeIdentitySettings(id, patch, env);
-    return done;
-  } catch (err) {
-    const why = `this turno-browser cannot use them: ${(err as Error).message}`;
-    return { restored: [], removed: [], leftOut: [...done.leftOut, ...done.restored.map((key) => ({ key, why }))] };
-  }
+/** The settings plan of an export for identity `id` here, as import would apply it (`planSettings`). */
+export function importSettingsPlan(
+  exported: Record<string, unknown>,
+  id: string,
+  env: NodeJS.ProcessEnv = process.env,
+  options: { takePolicy?: boolean } = {},
+): SettingsPlan {
+  return planSettings(exported, readIdentitySettings(id, env), options);
 }
 
 /**
  * Replace an identity's cookies, localStorage and IndexedDB with an export's (creating the
- * identity when it does not exist), then its settings (`settingsPatch`) when the export has
- * them. The caller confirms first when the identity exists: what it had is gone afterwards.
+ * identity when it does not exist), then apply its settings plan (`planSettings`, worked out
+ * before anything changes) when the export has settings. The caller shows the plan and confirms
+ * first when the identity exists or the plan is risky: what it had is gone afterwards.
  */
 export async function importSession(
   text: string,
   options: ImportOptions,
-): Promise<SessionSummary & { created: boolean; restoredSettings?: RestoredSettings }> {
+): Promise<SessionSummary & { created: boolean; settingsPlan?: SettingsPlan }> {
   const env = options.env ?? process.env;
   const { payload, summary: s } = await readSessionExport(text, options.passphrase, options.now);
   const id = options.as ?? payload.identity;
   assertIdentityId(id);
+  const settingsPlan = payload.settings
+    ? importSettingsPlan(payload.settings, id, env, { takePolicy: options.takePolicy === true })
+    : undefined;
   const created = !identityExists(id, env);
   if (created) addIdentity(id, env);
   await withProfile(id, env, "import", (ctx) => ctx.setStorageState(payload.storageState));
   clearHealth(id, env);
   // After the session: the settings left out are the ones that change how the profile opens.
-  const restoredSettings = payload.settings ? restoreSettings(id, payload.settings, env) : undefined;
-  return { ...s, identity: id, created, ...(restoredSettings ? { restoredSettings } : {}) };
+  if (settingsPlan && Object.keys(settingsPlan.patch).length) writeIdentitySettings(id, settingsPlan.patch, env);
+  return { ...s, identity: id, created, ...(settingsPlan ? { settingsPlan } : {}) };
 }
 
 /** `<state>/browser/identities/<id>/exports.json`: the files `export` wrote, for `remove`. */

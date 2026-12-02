@@ -177,6 +177,7 @@ export async function replay(c: Ctx, args: string[], io: Io): Promise<number> {
         needsAnswer(`browser replay (parameter ${param.name})`, `--param ${param.name}=keychain:<item>`, {
           env: io.env,
           tty: input.isTty(),
+          program: c.names.program,
         });
       params[param.name] = await input.hidden(`${param.name} (input hidden): `);
       prompted.push(param.name);

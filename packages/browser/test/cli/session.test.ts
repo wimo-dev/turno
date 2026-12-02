@@ -5,6 +5,8 @@ import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { CliDeps, VaultInput } from "../../src/cli/context.js";
 import * as session from "../../src/cli/session.js";
 import { parseExpiry } from "../../src/cli/session.js";
+import { importSettingsPlan } from "../../src/session-export.js";
+import { readIdentitySettings, writeIdentitySettings } from "../../src/settings.js";
 import { type Sandbox, sandbox, expectMode } from "../helpers/sandbox.js";
 import { ctx, fakeIo } from "./helpers.js";
 
@@ -143,7 +145,7 @@ describe("export", () => {
     const tty = input({ isTty: () => true });
     const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: undefined, CLAUDECODE: "1" });
     expect(await run(exportSession(fakeModule({ exported: [], imported: [] }), ["work", "--out", "x"], io, tty))).toBe(
-      "export needs an answer: CLAUDECODE is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass the passphrase on stdin",
+      "export needs an answer: CLAUDECODE is set (an agent session), so turno-browser will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass the passphrase on stdin",
     );
   });
 
@@ -176,31 +178,50 @@ describe("import", () => {
     );
   });
 
-  it("lists the settings it restored and the ones it left out, with why", async () => {
-    const m = fakeModule({ exported: [], imported: [] });
-    const withSettings = {
-      ...m,
-      readSessionExport: async () => ({ payload: {}, summary: { ...SUMMARY, settings: true } }),
-      importSession: async () => ({
-        ...SUMMARY,
-        settings: true,
-        identity: "laptop",
-        created: true,
-        restoredSettings: {
-          restored: ["locale", "humanize"],
-          removed: ["policy"],
-          leftOut: [{ key: "browser", why: "it names a browser on the machine the export came from" }],
-        },
-      }),
-    } as unknown as BrowserApi;
+  it("shows each settings change before asking, keeps the identity's policy, and asks for a risky change even on a new identity", async () => {
+    writeIdentitySettings("work", { locale: "en-US", policy: { allowedDomains: ["example.com"] } }, sb.env);
+    const settings = {
+      version: 14,
+      locale: "es-MX",
+      lastClick: false,
+      policy: { allowedDomains: ["example.org"] },
+      created: "2026-01-01T00:00:00.000Z",
+      updated: "2026-11-01T00:00:00.000Z",
+    };
     const io = fakeIo(sb.env);
-    expect(await importSession(withSettings, [file(), "--as", "laptop"], io, deps(false, false), input())).toBe(0);
-    expect(io.lines).toEqual([
-      'created browser identity "laptop" with 3 cookies, the storage of 2 sites and its settings, exported from "work" on 2026-11-18T00:00:00.000Z',
-      "settings restored: locale, humanize",
-      "settings removed (not in the export): policy",
-      "left out browser: it names a browser on the machine the export came from",
+    let shownFirst: string[] = [];
+    const withSettings = {
+      ...fakeModule({ exported: [], imported: [] }),
+      readSessionExport: async () => ({ payload: { settings }, summary: { ...SUMMARY, settings: true } }),
+      importSession: async (_t: string, o: { as?: string; takePolicy?: boolean }) => {
+        const id = o.as ?? "work";
+        const settingsPlan = importSettingsPlan(settings, id, sb.env, { takePolicy: o.takePolicy });
+        writeIdentitySettings(id, settingsPlan.patch, sb.env);
+        return { ...SUMMARY, settings: true, identity: id, created: false, settingsPlan };
+      },
+    } as unknown as BrowserApi;
+    const asked = {
+      interactive: () => true,
+      confirm: async () => {
+        shownFirst = [...io.lines];
+        return true;
+      },
+    };
+    expect(await importSession(withSettings, [file()], io, asked, input())).toBe(0);
+    expect(shownFirst).toEqual([
+      "settings it changes:",
+      '  locale: "en-US" -> "es-MX"',
+      "  lastClick: (not set) -> false",
+      "left out policy: this identity keeps its own policy; pass --take-policy to use the export's",
     ]);
+    expect(io.lines.slice(shownFirst.length)).toEqual([
+      'replaced the session of browser identity "work" with 3 cookies, the storage of 2 sites and its settings, exported from "work" on 2026-11-18T00:00:00.000Z',
+      'updated identity.json of "work"; the next Chrome start of browser-work uses it',
+    ]);
+    expect(readIdentitySettings("work", sb.env)?.policy).toEqual({ allowedDomains: ["example.com"] });
+    expect(
+      await run(importSession(withSettings, [file(), "--as", "laptop"], fakeIo(sb.env), deps(false, false), input())),
+    ).toMatch(/^import \(it changes lastClick\) needs an answer; pass --yes/);
   });
 
   it("asks before replacing an existing identity's session, and needs --yes without a terminal", async () => {

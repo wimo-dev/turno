@@ -747,6 +747,27 @@ export function writeIdentitySettings(
 ): IdentitySettings {
   const path = identitySettingsPath(id, env);
   const current = existsSync(path) ? readIdentitySettings(id, env) : undefined;
+  const next = patched(current, patch, now);
+  const problems = problemsOf(next);
+  if (problems.length) throw new IdentityError(`identity "${id}": ${problems.join("; ")}`);
+  // Stable key order, whatever order the patch came in.
+  const ordered = Object.fromEntries(
+    [...KEYS].filter((k) => next[k] !== undefined).map((k) => [k, next[k]]),
+  ) as unknown as IdentitySettings;
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(ordered, null, 2)}\n`, { mode: 0o600 });
+  replaceFileSync(tmp, path);
+  return ordered;
+}
+
+/** Why `patch` on top of `current` would not be a valid identity.json; empty when it would be. Writes nothing. */
+export function patchProblems(current: IdentitySettings | undefined, patch: SettingsPatch): string[] {
+  return problemsOf(patched(current, patch, new Date()));
+}
+
+/** `current` with `patch` applied, in the format version its keys need, and canonical tags. */
+function patched(current: IdentitySettings | undefined, patch: SettingsPatch, now: Date): Record<string, unknown> {
   const stamp = now.toISOString();
   const next: Record<string, unknown> = { ...current, created: current?.created ?? stamp, updated: stamp };
   for (const [key, value] of Object.entries(patch)) {
@@ -776,17 +797,7 @@ export function writeIdentitySettings(
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
-  const problems = problemsOf(next);
-  if (problems.length) throw new IdentityError(`identity "${id}": ${problems.join("; ")}`);
-  // Stable key order, whatever order the patch came in.
-  const ordered = Object.fromEntries(
-    [...KEYS].filter((k) => next[k] !== undefined).map((k) => [k, next[k]]),
-  ) as unknown as IdentitySettings;
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-  const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(ordered, null, 2)}\n`, { mode: 0o600 });
-  replaceFileSync(tmp, path);
-  return ordered;
+  return next;
 }
 
 /** The Accept-Language order: `languages`, else the locale and its base language. */
