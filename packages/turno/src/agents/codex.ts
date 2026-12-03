@@ -150,6 +150,9 @@ export const codex: AgentAdapter = {
   launcherEnv: {},
   classicLauncher: false,
   tokenFromEnv: false,
+  legacyTokenLine: 'bearer_token_env_var = "TURNO_MCPD_TOKEN"',
+  // http_headers_helper first ships in 0.148.0; older versions ignore the key and send no token.
+  gatewayMinVersion: "0.148.0",
   accountDetails: false,
   mcp: {
     store: TOML_MCP_SERVERS,

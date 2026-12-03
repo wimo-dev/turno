@@ -116,18 +116,19 @@ following them is up to you.
   carries the token; otherwise it sends nothing and says which process holds the port.
 - Agents get their profile token from that same check. Claude Code (`headersHelper`) and Codex
   (`http_headers_helper`) run `turno mcp headers <profile>` for each gateway server they connect
-  to. It prints the token and the session headers only once the process on the port has proved
-  it is your mcpd; otherwise it prints nothing, says why on stderr and exits 5, so a process that
-  is not mcpd gets neither the token nor the session headers. Codex fails that server's
-  connection when the helper fails; Claude Code's documentation does not say what it does then
-  (at most it connects without the helper's headers). The token is not in those agents' config
-  files. The launchers of Copilot CLI and Cursor CLI, which have no such helper, run the
-  same check when they start and export `TURNO_MCPD_TOKEN` only when it passes; otherwise the
-  session starts without the gateway servers and the launcher says why once. The check runs
-  when the agent connects (Codex keeps the headers for the connection, Copilot and Cursor for
-  the session), so a process that takes the port later, after mcpd stopped, is not caught until
-  the next connection or launch. Agents set up by hand from `turno mcp config` connect to the
-  port with no check.
+  to, through the `turno-mcp-headers` script in turno's bin folder. It prints the token and the
+  session headers only once the process on the port has proved it is your mcpd; otherwise it
+  prints nothing, says why on stderr and exits 5. The token is not in those agents' config
+  files. The launchers of Copilot CLI and Cursor CLI, which have no such helper, run the same
+  check when they start and export `TURNO_MCPD_TOKEN` only when it passes, and say why once
+  when it does not.
+- When the check fails the agent gets no token. Claude Code, Copilot CLI and Cursor CLI may
+  still connect without it, so a process that is not mcpd can answer as the gateway's servers;
+  `turno doctor` and the status line (`mcpd port taken`) show it. Codex does not connect. The
+  check runs when the agent connects (Codex keeps the headers for the connection, Copilot and
+  Cursor the token for the session), so a process that takes the port later, after mcpd
+  stopped, is not caught until the next connection or launch. Agents set up by hand from
+  `turno mcp config` connect to the port with no check.
 - Refuses connections from other users' processes, before reading any token, when the system
   reports which user a connection comes from: `/proc/net/tcp` on Linux (a connection it does not
   list is refused); `netstat` and `ps` on macOS, or `lsof` for your own processes when `netstat`

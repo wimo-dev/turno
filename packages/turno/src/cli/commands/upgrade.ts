@@ -19,7 +19,14 @@ import { DRY_RUN, JSON_FLAG, bool, parseFlags, str } from "../args.js";
 import { emit, jsonOutput } from "../output.js";
 import { type Command, type Io, confirm, fail } from "../io.js";
 import { findOnPath, launcherPath } from "../launch.js";
-import { turnoCommand, isGenerated, writeHelperLaunchers, writeLauncher } from "../launchers.js";
+import {
+  HEADERS_SHIM,
+  turnoCommand,
+  isGenerated,
+  writeHeadersShim,
+  writeHelperLaunchers,
+  writeLauncher,
+} from "../launchers.js";
 
 /** `turno upgrade --check --json`. */
 const CHECK_JSON = jsonOutput(["current", "latest", "channel", "method", "updateAvailable", "error", "note"]);
@@ -102,6 +109,11 @@ export async function finishUpgrade(io: Io, opts: { sync?: "ask" | "yes" | "no" 
   const bin = paths(env).bin;
   if (["turno-auto", "turno-open"].some((f) => existsSync(join(bin, f)) && isGenerated(join(bin, f)))) {
     rewritten += writeHelperLaunchers(env, turnoCommand(), journal).length;
+  }
+  // Synced agent configs run this script, so it follows the turno that runs now.
+  if (existsSync(join(bin, HEADERS_SHIM)) && isGenerated(join(bin, HEADERS_SHIM))) {
+    writeHeadersShim(env, turnoCommand(), journal);
+    rewritten++;
   }
   if (rewritten) io.out(`launchers: ${rewritten} rewritten for turno ${now}`);
   const hint = journal.hint();

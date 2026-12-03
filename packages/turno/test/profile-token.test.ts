@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -272,13 +272,13 @@ describe("turno mcp sync points each profile at its own token", () => {
     expect(r.code).toBe(0);
     const master = readToken(sb.env)!;
     const helper = (rel: string, server: string) => claudeEntry(rel, server)?.headersHelper as string;
-    expect(helper(".claude-a/.claude.json", "fx")).toMatch(/ mcp headers a --port \d+$/);
+    expect(helper(".claude-a/.claude.json", "fx")).toMatch(/turno-mcp-headers" a --port \d+$/);
     expect(claudeEntry(".claude-a/.claude.json", "bonly")).toBeUndefined();
-    expect(helper(".claude-b/.claude.json", "bonly")).toMatch(/ mcp headers b --port \d+$/);
+    expect(helper(".claude-b/.claude.json", "bonly")).toMatch(/turno-mcp-headers" b --port \d+$/);
     // Plain claude asks for the system profile's headers.
-    expect(helper(".claude.json", "fx")).toMatch(/ mcp headers a --port \d+$/);
+    expect(helper(".claude.json", "fx")).toMatch(/turno-mcp-headers" a --port \d+$/);
     const codex = readFileSync(join(sb.home, ".codex-cx/config.toml"), "utf8");
-    expect(codex).toMatch(/http_headers_helper = ".* mcp headers cx --port \d+"/);
+    expect(codex).toMatch(/http_headers_helper = ".*turno-mcp-headers\\" cx --port \d+"/);
     expect(codex).not.toContain("bearer_token_env_var");
     for (const f of [".claude-a/.claude.json", ".claude-b/.claude.json", ".claude.json", ".codex-cx/config.toml"]) {
       const text = readFileSync(join(sb.home, f), "utf8");
@@ -336,13 +336,32 @@ describe("turno mcp sync points each profile at its own token", () => {
     sb.write(".local/state/turno/mcpd-tokens/cx.token", `${profileToken(master, "cx")}\n`, 0o600);
     sb.write(".local/state/turno/mcpd-tokens/synced.json", '["cx"]\n', 0o600);
     const c = tokenSyncCheck(sb.env);
-    expect(c?.text).toContain("instead of asking turno mcp headers");
+    expect(c?.text).toContain("gateway entries from an earlier turno");
     expect(c?.fix?.label).toBe("turno mcp sync");
     const r = await run(["mcp", "sync"]);
     expect(r.out).toContain("removed the gateway token file of cx");
     expect(existsSync(profileTokenFile("cx", sb.env))).toBe(false);
     expect(readFileSync(file, "utf8")).not.toMatch(/tp1\./);
     expect(tokenSyncCheck(sb.env)).toBeUndefined();
+  });
+
+  it("keeps the Codex token file of a profile whose open sessions made sync skip it", async () => {
+    const master = masterToken(sb.env, "ensure")!;
+    sb.write(".local/state/turno/mcpd-tokens/cx.token", `${profileToken(master, "cx")}\n`, 0o600);
+    sb.write(".local/state/turno/mcpd-tokens/synced.json", '["cx"]\n', 0o600);
+    // A live session (this test process) whose run record names cx.
+    sb.write(`.local/state/turno/run/${process.pid}`, "cx\n");
+    const [day, date, month, year, time] = new Date().toUTCString().replace(",", "").split(" ");
+    const procStart = `${day} ${month} ${date} ${time} ${year}`;
+    sb.write(
+      ".claude/sessions/1.json",
+      JSON.stringify({ pid: process.pid, sessionId: "abcdef12", entrypoint: "cli", procStart }),
+    );
+    const skipped = await run(["mcp", "sync"]);
+    expect(skipped.out).toMatch(/cx .*skipped: has open sessions/);
+    expect(existsSync(profileTokenFile("cx", sb.env))).toBe(true);
+    rmSync(join(sb.home, `.local/state/turno/run/${process.pid}`));
+    expect((await run(["mcp", "sync"])).out).toContain("removed the gateway token file of cx");
   });
 
   it("doctor flags configs that still send the master token (an upgrade from before per-profile tokens)", async () => {

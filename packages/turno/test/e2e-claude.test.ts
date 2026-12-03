@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseManifest } from "../src/core/manifest.js";
 import { type RunningDaemon, startDaemon } from "../src/mcpd/daemon.js";
-import { headersHelper } from "../src/cli/launchers.js";
+import { headersHelper, writeHeadersShim } from "../src/cli/launchers.js";
 import { profileServers } from "../src/mcpd/sync.js";
 import { hasBinary, realBinEnv, skipE2e } from "./helpers/e2e.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -35,12 +35,8 @@ describe.skipIf(skipE2e || !hasBinary("claude"))("Claude Code against mcpd", () 
     const token = readFileSync(join(sb.home, ".local/state/turno/mcpd.token"), "utf8").trim();
     const cfgDir = join(sb.home, ".claude-work");
     mkdirSync(cfgDir, { recursive: true });
-    const helper = headersHelper(
-      "work",
-      daemon.port,
-      sb.env,
-      `${JSON.stringify(process.execPath)} ${JSON.stringify(MAIN)}`,
-    );
+    writeHeadersShim(sb.env, `${JSON.stringify(process.execPath)} ${JSON.stringify(MAIN)}`);
+    const helper = headersHelper("work", daemon.port, sb.env);
     const servers = profileServers(parseManifest(toml), "work", daemon.port, "claude", helper);
     expect(JSON.stringify(servers)).not.toContain(token);
     writeFileSync(join(cfgDir, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: servers }));

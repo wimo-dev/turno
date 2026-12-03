@@ -6,17 +6,25 @@ Every profile's `.claude.json` lists local MCP servers as HTTP entries pointing 
 "calendar": {
   "type": "http",
   "url": "http://127.0.0.1:47821/mcp/calendar",
-  "headersHelper": "\"/usr/local/bin/turno\" mcp headers work --port 47821"
+  "headersHelper": "\"/Users/you/.local/bin/turno-mcp-headers\" work --port 47821"
 }
 ```
 
-`turno mcp sync` writes these. Claude Code runs `headersHelper` on every connection (session
-start, reconnect, and again after a 401 or 403) and sends what it prints. `turno mcp headers`
+`turno mcp sync` writes these, and the `turno-mcp-headers` script in turno's bin folder, which
+runs `turno mcp headers` with the turno installed now: `turno upgrade --finish` and every sync
+rewrite the script, so the entries keep working after a Node version switch. Claude Code runs
+`headersHelper` on every connection (session start, reconnect, and again after a 401 or 403)
+and sends what it prints. `turno mcp headers`
 first checks that the process on the port is your mcpd (it runs as your user and answers the
 `/hello` challenge), then prints the profile's token, `X-Turno-Profile`, and the session's
 `X-Turno-Pid` and `X-Turno-Cwd-B64` from the launcher's environment, so mcpd learns which session
 (launcher PID) and folder each connection comes from. When the check fails it prints nothing,
-says why on stderr and exits 5. Codex runs it as `http_headers_helper`; Copilot CLI and Cursor
+says why on stderr and exits 5, and the agent gets no token: Codex does not connect, while
+Claude Code connects without it (and so do Copilot CLI and Cursor CLI, below), so a process
+that is not mcpd can answer as the gateway's servers; `turno doctor` and the status line show
+it. Codex shows only "MCP HTTP headers helper exited with status 5": run
+`turno mcp headers <profile>` to see why. When mcpd's service is installed but nothing listens
+yet (right after login), it waits up to 2.5 seconds for mcpd first. Codex runs it as `http_headers_helper`; Copilot CLI and Cursor
 CLI send the same headers from their launcher's environment, each in its own syntax
 ([agents.md](agents.md#which-folder-a-session-is-in)). The launcher
 exports the folder base64url-encoded, because a raw path outside Latin-1 (an accent typed in
@@ -35,17 +43,20 @@ names another profile than its token is refused too. Plain `claude` gets the tok
 system profile. Claude Code and Codex get the token from `turno mcp headers` when they connect,
 so it is not in their config files and a rotation reaches them without a sync. Copilot and
 Cursor read it from `TURNO_MCPD_TOKEN`, which their launcher sets from `turno mcp headers
-<profile> --token` when it starts, only after the same check; when it fails, the session starts
-without the gateway servers and the launcher says why. `turno mcp sync` also keeps
+<profile> --token` when it starts, only after the same check; when it fails, the token is empty
+and the launcher says why. `turno mcp sync` also keeps
 `~/.local/state/turno/mcpd-tokens/<profile>.token` (mode 600) for those profiles, which
 launchers written by an older turno still read (sync warns about them; `turno profile repair
 <p>` rewrites one).
 
 A Claude Code or Codex version whose config does not know the helper key sends no token, so
 mcpd refuses the connection and the server shows as failed: Codex reads `http_headers_helper`
-from 0.148.0 on, Claude Code `headersHelper` from 1.0.119 on. Configs synced by an earlier turno
-keep a literal token until the next `turno mcp sync` rewrites them; `turno doctor` and
-`turno upgrade --finish` point that out.
+from 0.148.0 on (`turno doctor` warns about an older Codex), Claude Code `headersHelper` from
+1.0.119 on. Configs synced by an earlier turno keep their old entries (a literal token, or
+Codex's `bearer_token_env_var`) until the next `turno mcp sync` rewrites them; `turno doctor`
+and `turno upgrade --finish` point that out, and Codex launchers keep exporting the token,
+after the same check, while the old entry is there. A profile with open sessions that sync
+skips keeps its old entries and its token file until a later sync rewrites them.
 
 The master token never goes into an agent config. It opens only mcpd's own endpoints
 (`/status`, `/refresh`, `/login`, `/logout`), which `turno` uses only after mcpd answered its credential-free

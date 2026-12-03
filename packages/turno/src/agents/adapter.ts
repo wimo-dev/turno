@@ -134,6 +134,15 @@ export interface AgentAdapter {
    * environment and has no command it runs per connection (Copilot CLI, Cursor CLI).
    */
   tokenFromEnv: boolean;
+  /**
+   * A line that configs synced by an earlier turno carry when they read the token from the
+   * environment (Codex: `bearer_token_env_var`). While the profile's MCP file still has it, the
+   * launcher keeps exporting TURNO_MCPD_TOKEN, after the same check, until `turno mcp sync`
+   * rewrites the file.
+   */
+  legacyTokenLine?: string;
+  /** The oldest version that reads the gateway entries sync writes; `turno doctor` warns below it. */
+  gatewayMinVersion?: string;
   /** turno can read the signed-in account and its usage windows (`claude auth status`, the status line). */
   accountDetails: boolean;
   mcp: {

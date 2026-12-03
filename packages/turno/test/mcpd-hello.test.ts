@@ -1,8 +1,8 @@
 import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, get } from "node:http";
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -50,7 +50,7 @@ afterEach(async () => {
  * for and whether a request carried any Authorization header (never the value). With
  * `proofFrom` it answers the hello with a proof made from that token.
  */
-async function foreignHolder(status: number, proofFrom?: string): Promise<{ port: number; seen: string[] }> {
+async function foreignHolder(status: number, proofFrom?: string, at = 0): Promise<{ port: number; seen: string[] }> {
   const seen: string[] = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -63,7 +63,7 @@ async function foreignHolder(status: number, proofFrom?: string): Promise<{ port
     res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) }).end(body);
   });
   servers.push(server);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(at, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
   sb.write(".config/turno/config.toml", `[mcpd]\nport = ${port}\n`);
   sb.write(
@@ -562,6 +562,16 @@ describe("turno mcp headers", () => {
     expect(down.errors.join("\n")).toContain("mcpd is not running");
   });
 
+  it("waits a little for an installed mcpd service that is not listening yet", async () => {
+    const { launchd } = await import("../src/mcpd/launchd.js");
+    sb.write(relative(sb.home, launchd.file(sb.env)), "<plist/>\n");
+    sb.write(".local/state/turno/mcpd.token", `${TOKEN}\n`, 0o600);
+    const port = await freePort();
+    setTimeout(() => void foreignHolder(200, TOKEN, port), 600);
+    const r = await gatewayHeaders("work", sb.env, { port, platform: "darwin" });
+    expect(r).toMatchObject({ ok: true, token: profileToken(TOKEN, "work") });
+  });
+
   it.skipIf(!existsSync(DIST_MAIN))(
     "a Cursor launcher exports the token only when the holder proves it is mcpd, and says once why not",
     async () => {
@@ -586,6 +596,24 @@ describe("turno mcp headers", () => {
       const allowed = await launch();
       expect(readFileSync(seenToken, "utf8")).toBe(profileToken(TOKEN, "cur"));
       expect(allowed.stderr).toBe("");
+    },
+  );
+
+  it.skipIf(!existsSync(DIST_MAIN))(
+    "a Codex launcher exports the checked token only while its config still reads it from the environment",
+    async () => {
+      const seenToken = join(sb.home, "seen-token");
+      fakeCommand(sb, "codex", `printf %s "$TURNO_MCPD_TOKEN" > "${seenToken}"`);
+      const turno = `${JSON.stringify(process.execPath)} ${JSON.stringify(DIST_MAIN)}`;
+      const launcher = sb.write("bin/codex-cx", launcherText("cx", sb.env, "codex", process.platform, turno), 0o755);
+      const launch = () => promisify(execFile)(launcher, [], { env: sb.env, encoding: "utf8" });
+      await foreignHolder(200, TOKEN);
+      const toml = sb.write(".codex-cx/config.toml", '[mcp_servers.calc]\nbearer_token_env_var = "TURNO_MCPD_TOKEN"\n');
+      await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe(profileToken(TOKEN, "cx"));
+      writeFileSync(toml, '[mcp_servers.calc]\nhttp_headers_helper = "x"\n');
+      await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe("");
     },
   );
 });

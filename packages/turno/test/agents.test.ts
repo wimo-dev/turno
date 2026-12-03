@@ -97,7 +97,9 @@ describe("agent launchers", () => {
     const text = launcherText("cx", sb.env, "codex");
     expect(text).toContain('export CODEX_HOME="$HOME/.codex-cx"');
     expect(text).toContain('export TURNO_PROFILE="cx"');
-    expect(text).not.toContain("TURNO_MCPD_TOKEN");
+    // Only while config.toml still has the entries of an earlier turno.
+    expect(text).toContain(`if grep -qF 'bearer_token_env_var = "TURNO_MCPD_TOKEN"' "$HOME/.codex-cx/config.toml"`);
+    expect(text).not.toContain("mcpd-tokens/");
     expect(text).toContain('exec codex "$@"');
     expect(text).not.toContain("CLAUDE_CONFIG_DIR");
   });

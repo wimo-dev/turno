@@ -15,11 +15,11 @@ This page explains what the gateway (`mcpd`) does between your agents and your M
 "calendar": {
   "type": "http",
   "url": "http://127.0.0.1:47821/mcp/calendar",
-  "headersHelper": "\"/usr/local/bin/turno\" mcp headers work --port 47821"
+  "headersHelper": "\"/Users/you/.local/bin/turno-mcp-headers\" work --port 47821"
 }
 ```
 
-The entry holds no token. Before it connects, Claude Code runs `turno mcp headers`, which checks that the process on the port is your mcpd and only then prints the headers: the work profile's token, the profile, and the session's PID and folder. Codex entries use `http_headers_helper` the same way; Copilot CLI and Cursor CLI read the token from their launcher's environment, and the launcher runs the same check before it exports it.
+The entry holds no token. Before it connects, Claude Code runs `turno-mcp-headers`, a script in turno's bin folder that runs `turno mcp headers` (`turno upgrade --finish` keeps it pointing at the turno you have, so a Node version switch needs no config change). It checks that the process on the port is your mcpd and only then prints the headers: the work profile's token, the profile, and the session's PID and folder. Codex entries use `http_headers_helper` the same way; Copilot CLI and Cursor CLI read the token from their launcher's environment, and the launcher runs the same check before it exports it. When the check fails the agent gets no token; Codex then does not connect, and the others may connect without it ([Security and privacy](/docs/security#the-gateway)).
 
 The servers themselves live in one file, `~/.config/turno/mcp.toml` ([reference](/docs/reference/mcp-toml)):
 

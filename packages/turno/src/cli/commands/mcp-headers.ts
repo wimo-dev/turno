@@ -35,7 +35,7 @@ export type GatewayHeaders =
 export async function gatewayHeaders(
   profile: string,
   env: NodeJS.ProcessEnv,
-  opts: ConnectOptions & { port?: number } = {},
+  opts: ConnectOptions & { port?: number; platform?: NodeJS.Platform } = {},
 ): Promise<GatewayHeaders> {
   if (!isValidProfileName(profile)) return { ok: false, reason: `'${profile}' is not a profile name` };
   if (env.TURNO_SAFE === "1" || env.TURNO_SAFE === "true")
@@ -49,8 +49,16 @@ export async function gatewayHeaders(
   const master = readToken(env, () => {});
   if (!master) return { ok: false, reason: "there is no gateway token yet (run: turno mcp sync)" };
   const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
-  const { port: _port, ...connect } = opts;
-  const v = await connectMcpd(port, master, { env, ...connect });
+  const { port: _port, platform, ...connect } = opts;
+  let v = await connectMcpd(port, master, { env, ...connect });
+  // Right after login, or while the service restarts mcpd, nothing may listen yet: with the
+  // service installed, wait for it a little (agents give a helper 10 seconds).
+  if (v.state === "down" && (await serviceInstalled(env, platform))) {
+    for (const until = Date.now() + WAIT_MS; v.state === "down" && Date.now() < until; ) {
+      await new Promise((r) => setTimeout(r, 250));
+      v = await connectMcpd(port, master, { env, ...connect });
+    }
+  }
   if (v.state === "down") return { ok: false, reason: `mcpd is not running on port ${port} (turno mcp daemon start)` };
   if (v.state !== "ours") {
     const p = holderProblem(port, v);
@@ -64,6 +72,17 @@ export async function gatewayHeaders(
     token,
     headers: { Authorization: `Bearer ${token}`, "X-Turno-Profile": profile, ...sessionHeaders(env) },
   };
+}
+
+/** How long a helper waits for an installed mcpd service that is not listening yet. */
+const WAIT_MS = 2500;
+
+async function serviceInstalled(env: NodeJS.ProcessEnv, platform?: NodeJS.Platform): Promise<boolean> {
+  try {
+    return Boolean(await (await import("../../mcpd/service.js")).installedBackend(env, platform));
+  } catch {
+    return false;
+  }
 }
 
 /** The session PID and folder headers from the launcher's environment, when they are there. */

@@ -127,8 +127,10 @@ from `~/.cursor/mcp.json`, which the Cursor editor reads too. turno writes the g
 there once, with `${env:...}` headers: inside a `cursor-agent-<p>` launcher they carry the token
 and the profile, and anywhere else (the editor) they have no token and the gateway refuses them.
 The launcher sets the token from `turno mcp headers <p> --token`, which hands it over only after
-it checks that the process on the gateway port is your mcpd; otherwise the session starts
-without the gateway servers and the launcher says why once. Copilot CLI launchers do the same.
+it checks that the process on the gateway port is your mcpd; otherwise the token is empty and
+the launcher says why once. Cursor still connects the entries without a token, so a process that
+is not mcpd can answer as them; `turno doctor` and the status line show it. Copilot CLI launchers
+do the same.
 Cursor asks to approve each new server once: `cursor-agent-<p> mcp enable <name>`.
 
 The login is per profile only with `AGENT_CLI_CREDENTIAL_STORE=file`, which the launcher sets.
