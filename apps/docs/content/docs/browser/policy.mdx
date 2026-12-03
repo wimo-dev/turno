@@ -102,6 +102,6 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
 
 ## What a policy does not cover
 
-- **An agent with a shell on the same computer** can run `turno-browser set` like any program of yours. The policy binds the MCP server; give such an agent no shell, or run it as another user.
+- **An agent that can write files, with a shell or a file-editing tool,** can change `identity.json` (by hand, or with `turno-browser set` from a shell) like any program of yours. The policy binds the MCP server; give such an agent no shell and no write access to turno's config folder, or run it as another user.
 - **Signing in by hand** (`turno-browser login`) opens the profile for you, without the policy.
 - **An older turno-browser** refuses an `identity.json` with a policy (format 13) instead of ignoring it.

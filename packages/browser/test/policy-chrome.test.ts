@@ -12,7 +12,9 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 /**
  * The policy's domain check against a real Google Chrome, through the built server, in one
  * launch. One local HTTP server answers on two host names: `localhost` is allowed and
- * `127.0.0.1` is not, so no network is needed.
+ * `127.0.0.1` is not, so no network is needed. The server also gets upstream's
+ * `--allowed-origins` with both: its routes let those origins through, and the policy's route
+ * must still run before them.
  */
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
@@ -84,7 +86,14 @@ describe.skipIf(reason)(`policy domain check in Chrome${reason ? ` (skipped: ${r
     );
     transport = new StdioClientTransport({
       command: process.execPath,
-      args: [bin, "--identity", "shop", "--headless"],
+      args: [
+        bin,
+        "--identity",
+        "shop",
+        "--headless",
+        "--allowed-origins",
+        `http://localhost:${port};http://127.0.0.1:${port}`,
+      ],
       env: sb.env as Record<string, string>,
       cwd: sb.home,
       stderr: "pipe",
@@ -116,8 +125,9 @@ describe.skipIf(reason)(`policy domain check in Chrome${reason ? ` (skipped: ${r
     blocked(await call(client, "browser_click", { element: "out link", target: "#out" }));
     blocked(await call(client, "browser_click", { element: "pop button", target: "#pop" }));
 
-    // The route stopped the link, the direct navigation and the popup before they left Chrome;
-    // the redirect hop reached the other host (Playwright does not route it) and was taken back.
+    // The route stopped the link, the direct navigation and the popup before they left Chrome,
+    // though --allowed-origins lets that origin through; the redirect hop reached the other host
+    // (Playwright does not route it) and was taken back.
     expect(seen.filter((s) => s.startsWith("127.0.0.1 /") && !/pixel.svg|favicon/.test(s))).toEqual([
       "127.0.0.1 /landed",
     ]);

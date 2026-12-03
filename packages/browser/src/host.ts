@@ -804,16 +804,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       try {
         await backend.initialize(clientInfo);
         this.hookUpstream(backend, launched.context, launched.engine);
-        // After upstream's own routes (--allowed-origins, --blocked-origins), so this one runs
-        // first and hands every request it does not block or serve on to them.
+        // Upstream sets its own routes (--allowed-origins, --blocked-origins) when it first builds
+        // the tab list, not in initialize: built here, they come before the two routes below,
+        // which then run first. Not in attach mode, which builds it later (its first newTab) so
+        // the person's tabs are held from the start (`attach-tabs.ts`), and which has neither route.
+        if (!launched.userBrowser) await backendContext(backend)?.ensureBrowserContext();
+        // After upstream's own routes, so this one runs first and hands every request it does not
+        // block or serve on to them.
         if (identity && profile)
           await installResources(
             launched.context,
             tuning.resources,
             join(identityStateDir(identity.id, identity.env), "resource-cache"),
           );
-        // Last of the routes, so it runs before every other one (and before the agent's own,
-        // which the policy turns off with the network tools).
+        // Last of the routes set at launch (upstream's and the resource route above), so it runs
+        // before those: Playwright runs the route registered last first. A route the agent adds
+        // later (browser_route) would run before it, which is why the policy turns the network
+        // tools off with allowedDomains.
         const patterns = hostPatterns(this.host.policy);
         if (patterns) guard = await NavigationGuard.install(launched.context, patterns);
         // Never in read or attach mode: the engine refuses traces and screenshots there first.
@@ -1562,6 +1569,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let input: HumanInput | undefined;
     let human: ((params: Record<string, unknown>) => Promise<ToolResult>) | undefined;
     let devtools: (() => string | undefined) | undefined;
+    let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
     if (tool.browser !== false) {
       const running = await this.browser();
       // Attach mode: a turno tool acts on the current page (browser_login fills it, a captcha is
@@ -1596,14 +1604,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         shared = { sharing: running.sharing, view, key };
       }
       const { backend, governor } = running;
-      stock = this.stockAccess(
-        view,
-        signal,
-        session,
-        running.launched.userBrowser
-          ? () => unchosenUserTab(backend, governor, this.chosenUserTabs) !== undefined
-          : undefined,
-      );
+      const unchosenTab = () => unchosenUserTab(backend, governor, this.chosenUserTabs);
+      if (running.launched.userBrowser) unchosenNow = unchosenTab;
+      stock = this.stockAccess(view, signal, session, unchosenNow ? () => unchosenTab() !== undefined : undefined);
       recording = running.recording;
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
@@ -1649,9 +1652,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (!result.isError) recorder?.record("browser_login", { site: parsed.params.site });
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
-      return result;
+      return unchosenNow ? this.withUserTabNote(result, unchosenNow(), json) : result;
     } catch (error) {
-      return errorResult(String(error), json);
+      const failed = errorResult(String(error), json);
+      return unchosenNow ? this.withUserTabNote(failed, unchosenNow(), json) : failed;
     } finally {
       recording?.callEnded();
       if (shared) {
@@ -1672,10 +1676,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    options: { snapshot?: boolean; fromSecretStore?: boolean } = {},
+    options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean } = {},
     session?: string,
   ): Promise<ToolResult> {
-    // A batch, a replay or an act run calls stock tools here: the policy checks each step.
+    // A batch, a replay or an act run calls stock tools here (`step`): the policy checks each step.
     const refusal = this.host.engine.refuse?.(name, this.host.identity) ?? this.refusePolicy(name, args);
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
     const running = await this.browser();
@@ -1747,9 +1751,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         await this.afterStock(running, session, name, args, pending, result, shown);
         await governor.afterCall();
         if (unchosen) {
-          // The note once per tab: a browser_tabs list after it does not repeat it.
+          // The note once per tab: a browser_tabs list after it does not repeat it. A step of a
+          // turno tool carries it too, but that tool may leave it out of its own result: the
+          // result the agent gets marks it said (`callAny`).
           const first = this.notedUserTab !== unchosen.page;
-          this.notedUserTab = unchosen.page;
+          if (!options.step) this.notedUserTab = unchosen.page;
           result = withoutUnchosenUserTab(result, first ? unchosen.index : undefined, json, this.writtenFiles(args));
         } else this.notedUserTab = undefined;
       }
@@ -2133,7 +2139,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 !!(args._meta as { json?: boolean } | undefined)?.json,
               ),
             )
-          : this.callStock(name, args, signal, options, session),
+          : this.callStock(name, args, signal, { ...options, step: true }, session),
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {
         const page = current();
@@ -2142,6 +2148,29 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       },
       currentPage: current,
     };
+  }
+
+  /**
+   * Attach mode: a turno tool's result once a step of it left one of the person's tabs current
+   * that the agent has not selected (its own tab closed). The tool's result may leave out what the
+   * step said (a replay keeps only each step's outcome), so the note is added here when it is not
+   * in the result already; either way it is marked said only now, as the agent gets it.
+   */
+  private withUserTabNote(
+    result: ToolResult,
+    unchosen: { page: Page; index: number } | undefined,
+    json: boolean,
+  ): ToolResult {
+    if (!unchosen) {
+      this.notedUserTab = undefined;
+      return result;
+    }
+    if (this.notedUserTab === unchosen.page) return result;
+    this.notedUserTab = unchosen.page;
+    const said = result.content.some((c) => c.type === "text" && holdsUserTabNote((c as { text: string }).text, json));
+    if (said) return result;
+    const note = agentTabClosedNote(unchosen.index);
+    return withNote(result, `### Note\n${note}`, json, "agentTabClosed", note);
   }
 
   /**
@@ -2263,9 +2292,29 @@ const CURRENT_TAB_KEYS = [
   "paused",
 ];
 
+/** How `agentTabClosedNote` starts, and the Note section that holds it. */
+const AGENT_TAB_CLOSED = "The agent's tab closed, and the tab now current";
+const USER_TAB_NOTE = new RegExp(`(^|\\n)### Note\\n${AGENT_TAB_CLOSED}`);
+
+/**
+ * Whether a result's text holds the note of `agentTabClosedNote`: a `### Note` section that starts
+ * with it, or in JSON `turno.agentTabClosed`. Page text that merely quotes it does not count.
+ */
+function holdsUserTabNote(text: string, json: boolean): boolean {
+  if (json) {
+    try {
+      const turno = (JSON.parse(text) as { turno?: { agentTabClosed?: unknown } }).turno;
+      if (typeof turno?.agentTabClosed === "string") return true;
+    } catch {
+      /* not JSON: a text result */
+    }
+  }
+  return USER_TAB_NOTE.test(text);
+}
+
 /** What a result says instead of the person's tab that became current when the agent's tab closed. */
 function agentTabClosedNote(index: number): string {
-  return `The agent's tab closed, and the tab now current${index >= 0 ? ` (tab ${index})` : ""} is one of the person's own tabs, which the agent has not selected: this result shows nothing of it. Open a tab of your own with browser_tabs new, or, if the person wants you to work in that tab, select it with browser_tabs select.`;
+  return `${AGENT_TAB_CLOSED}${index >= 0 ? ` (tab ${index})` : ""} is one of the person's own tabs, which the agent has not selected: this result shows nothing of it. Open a tab of your own with browser_tabs new, or, if the person wants you to work in that tab, select it with browser_tabs select.`;
 }
 
 /** Where a call's files come from and may go: what `withoutUnchosenUserTab` may remove. */

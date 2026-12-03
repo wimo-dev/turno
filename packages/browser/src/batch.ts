@@ -266,6 +266,12 @@ export function batchTool(): TurnoTool {
       const lines: string[] = [];
       const attachments: ToolResult["content"] = [];
       const notes: string[] = [];
+      // What a step's result says first under Note (the agent's tab closed onto one of the
+      // person's tabs, a page closed its own tab): the batch passes it on.
+      const said: string[] = [];
+      const keep = (note: string | undefined) => {
+        if (note && !said.includes(note)) said.push(note);
+      };
       let failure: string | undefined;
       for (const [i, a] of actions.entries()) {
         const args = a.arguments ?? {};
@@ -273,6 +279,7 @@ export function batchTool(): TurnoTool {
         const parts = sections(textOf(result));
         const governor = parts.get("Tab governor");
         if (governor) notes.push(governor);
+        keep(parts.get("Note"));
         attachments.push(...result.content.filter((c) => c.type !== "text"));
         const left = actions.length - i - 1;
         const notRun = left ? `; the ${left === 1 ? "last action" : `last ${left} actions`} did not run` : "";
@@ -300,6 +307,7 @@ export function batchTool(): TurnoTool {
 
       const out: string[] = [];
       if (failure) out.push("### Error", failure);
+      if (said.length) out.push("### Note", ...said);
       out.push("### Batch", ...lines);
       // The page at the failure comes back with it, so the next step needs no snapshot call.
       if (params.snapshot === true || failure) {

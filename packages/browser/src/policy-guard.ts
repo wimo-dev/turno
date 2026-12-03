@@ -7,7 +7,8 @@ import { type HostPattern, navigationVerdict } from "./policy.js";
  * an allowed host. Two layers, because Playwright routes the first request of a navigation but
  * not the hops of a redirect (patchright continues those itself, before any route or event):
  *
- * 1. A route on the whole context, registered after every other one so it runs first, aborts
+ * 1. A route on the whole context, registered after every other route set at launch (upstream's
+ *    --allowed-origins and --blocked-origins, the resource route) so it runs first, aborts
  *    the main-frame document request of a host the policy does not allow, before it leaves the
  *    browser. Chrome then shows its error page, and the tab is taken back as in 2. New tabs and
  *    popups belong to the context, so they are covered from their first request. (An empty 204
