@@ -5,6 +5,7 @@ import { type SecretStore, requireSecretStore } from "turno-core/secrets";
 import { IdentityError, assertIdentityId, identityDir } from "./ids.js";
 import { type TotpParams, parseTotpSecret } from "./totp.js";
 import { names } from "./names.js";
+import { Redactor, variantsOf } from "./redact.js";
 import { readIdentitySettings } from "./settings.js";
 
 /**
@@ -401,4 +402,95 @@ export function vaultSummary(
   } catch {
     return undefined;
   }
+}
+
+/** Whether `browser_login` submits the form for this identity: the policy's `"autoSubmit": false` wins over the vault's setting. */
+export function loginSubmits(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (vaultSummary(id, env)?.submit !== "auto") return false;
+  try {
+    return readIdentitySettings(id, env)?.policy?.autoSubmit !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** A password shorter than this is matched only as the whole of what was typed, never inside it. */
+const MIN_INNER = 4;
+
+/** One site's values, for `VaultValues`. */
+interface SiteValues {
+  site: string;
+  username: string;
+  password: string;
+}
+
+/**
+ * The usernames and passwords of an identity's vault, held in memory for a flow being recorded or
+ * taught, so a vault value typed by hand keeps no default even before `browser_login` filled it.
+ * Nothing here writes, logs or returns a value: `holds` and `shows` answer yes or no, and `text`
+ * hides them (in its own redactor, never the server's) in what a flow keeps of an element.
+ */
+export class VaultValues {
+  static readonly none = new VaultValues([]);
+  private readonly usernames: readonly string[];
+  private readonly passwords: readonly string[];
+  /** A redactor of these values alone, for the locators, fingerprints and names a flow keeps. */
+  private readonly redactor = new Redactor();
+  /** Each user name in the forms a page gives it, lowercased: a page may show it in any case. */
+  private readonly names: { variants: string[]; mark: string }[] = [];
+
+  constructor(sites: readonly SiteValues[]) {
+    this.usernames = [...new Set(sites.map((s) => s.username.trim().toLowerCase()).filter(Boolean))];
+    this.passwords = [...new Set(sites.map((s) => s.password).filter(Boolean))];
+    for (const s of sites) {
+      this.redactor.add(s.username, `${s.site} username`);
+      this.redactor.add(s.password, `${s.site} password`);
+      const variants = [...new Set(variantsOf(s.username.trim()).map((v) => v.toLowerCase()))];
+      if (variants.length) this.names.push({ variants, mark: `[vault: ${s.site} username]` });
+    }
+  }
+
+  /**
+   * True when `typed` is a vault value. A user name counts as the whole value (surrounding spaces
+   * and case aside): one inside other text is too often ordinary text. A password counts as the
+   * whole value, or inside it when it has at least `MIN_INNER` characters.
+   */
+  holds(typed: string): boolean {
+    if (!typed) return false;
+    const trimmed = typed.trim();
+    if (this.usernames.includes(trimmed.toLowerCase())) return true;
+    return this.passwords.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
+  }
+
+  /** True when a name or selector a flow would keep shows one of these values (a user name in any case). */
+  shows(text: string): boolean {
+    if (this.redactor.covers(text)) return true;
+    const lower = text.toLowerCase();
+    return this.names.some((n) => n.variants.some((v) => lower.includes(v)));
+  }
+
+  /** `text` with these values replaced by their marks, a user name in any case. */
+  text(text: string): string {
+    let out = this.redactor.text(text);
+    for (const n of this.names)
+      for (const v of [...n.variants].sort((a, b) => b.length - a.length))
+        out = out.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), n.mark);
+    return out;
+  }
+}
+
+/**
+ * The vault values of every site of the identity, read from the secret store once. A site whose
+ * item cannot be read is left out; no vault, an unreadable index or no store gives none.
+ */
+export async function vaultValues(id: string, options: VaultOptions = {}): Promise<VaultValues> {
+  const env = options.env ?? process.env;
+  const sites = vaultSummary(id, env)?.sites ?? [];
+  if (!sites.length) return VaultValues.none;
+  const values: SiteValues[] = [];
+  for (const site of sites) {
+    const credential = await readCredential(id, site, options).catch(() => undefined);
+    if (credential) values.push({ site, username: credential.username, password: credential.password });
+  }
+  return new VaultValues(values);
 }

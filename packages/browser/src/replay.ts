@@ -381,7 +381,7 @@ export function replayTool(): TurnoTool {
             label: p.name,
           };
         });
-        ctx.recorder.record(
+        await ctx.recorder.record(
           "browser_replay",
           { flow: flow.name, params: Object.fromEntries(flow.params.map((p) => [p.name, ""])) },
           slots,

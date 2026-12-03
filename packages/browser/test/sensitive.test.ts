@@ -40,6 +40,23 @@ describe("the sensitive field classifier", () => {
     expect(secretField(field({ name: "footprint" }))).toBe(true);
     expect(secretField(field({ name: "city" }))).toBe(false);
   });
+
+  it("knows a card number or expiry by its name alone, as by its autocomplete", () => {
+    for (const name of [
+      "cardnumber",
+      "card_number",
+      "cardNumber",
+      "credit-card-number",
+      "ccNum",
+      "cc-exp",
+      "cardExpiry",
+    ])
+      expect(fieldKind(field({ name }))).toBe("card");
+    expect(fieldKind(field({ id: "creditcard" }))).toBe("card");
+    // Card words inside other words, or a card field that holds no number, are plain.
+    for (const name of ["discardNotes", "cardholder", "gift_card_message", "account_number"])
+      expect(fieldKind(field({ name }))).toBeUndefined();
+  });
 });
 
 describe("snapshot masking", () => {
