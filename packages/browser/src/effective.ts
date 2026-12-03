@@ -24,7 +24,8 @@ export interface EffectiveOptions {
  * and, for each key it leaves out, the default with where it comes from. Without a server there
  * is no launch, so what depends on it (headless, the live view of that server) is reported as
  * the rule that decides it. A broken identity.json counts as empty here: `show` reports the
- * problem itself.
+ * problem itself. The engine is identity.json's too: a server started with `--attach` (or
+ * `--engine`) alone runs in that mode, which these settings do not show (the docs say so).
  */
 export function effectiveSettings(id: string, options: EffectiveOptions = {}): EffectiveSettings {
   const env = options.env ?? process.env;

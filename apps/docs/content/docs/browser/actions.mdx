@@ -133,13 +133,13 @@ page whose text changes every frame (2026-11-30, Chrome 158 headless, load avera
 612479e, the commit before this wait), a click that sent one quick request took about 6.1 s
 against Playwright's 1.1 s, and a click on a link to such a page about 11.2 s against 0.6 s; on
 calm pages the same clicks took about 0.24 s against 1.1 and 0.6 s
-([2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json),
+([2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json),
 `bench/browser/wait-ceiling.mjs`). On nine of the evaluation suite's ten tasks (all but the
 dialog task), five rounds, the commit that brought this wait against its parent (e2e3b8c against
 612479e, one commit with nothing between them; 2026-11-30, Chrome 158 headless, load average
 about 13 at the start) took a click from 842 to 419 ms at the median and from 1,424 to 618 ms at
 the 95th percentile
-([2026-11-30-m3-16gb-browser-eval-wait-isolated.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-eval-wait-isolated.json)).
+([2026-11-30-m3-16gb-browser-eval-wait-isolated.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-eval-wait-isolated.json)).
 That commit also changed three other things: the stable error codes (they run on the overlay
 task's one expected error, five tokens longer), popups that close themselves (the popup task's
 popup does), and skipping the field read, agent cursor, recording screenshot and passkey probe
@@ -306,10 +306,10 @@ its own, while the pace (speed, typing rhythm) stays the same for the identity.
 
 It costs time on every action. Measured with `pnpm bench:steps --levels off,light,full --rounds 8`
 on 2026-11-30 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after
-turno-browser 0.13.0 at commit 241de6f, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6
+turno-browser 0.13.0, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6
 at the start), on the bench's local pages, the median of 8 calls per row; the times
 include the wait after the action, so `off` is not zero
-([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
+([2026-11-30-m3-16gb-browser-steps-humanize.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-steps-humanize.json)):
 
 | Tool call | `off` | `light` | `full` |
 |---|---|---|---|

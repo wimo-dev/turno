@@ -9,6 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Browser } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
+import { writeFlow } from "../src/flows.js";
 import { playwright } from "../src/upstream.js";
 import {
   alive,
@@ -121,6 +122,44 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return textOf(res);
 }
 
+/**
+ * A local site whose page can close its own tab: a page may close only a tab a script opened, so
+ * `/agent` opens `/closer`, whose button calls `window.close()`. Returns its origin.
+ */
+async function closerSite(): Promise<string> {
+  const server = createServer((req, res) => {
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    if (req.url === "/agent")
+      res.end(
+        `<title>Agent</title><button onclick="window.open('/closer')" style="position:fixed;inset:0">Open</button>`,
+      );
+    else res.end(`<title>Closer</title><button onclick="window.close()" style="position:fixed;inset:0">Close</button>`);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+/** The steps the agent takes on `closerSite` in the person's Chrome. */
+function closerSteps(client: Client, user: Browser, base: string) {
+  const ref = async (name: string) => {
+    const snap = await call(client, "browser_snapshot");
+    return new RegExp(`button "${name}"[^\\n]*\\[ref=([^\\]]+)\\]`).exec(snap)![1]!;
+  };
+  const click = async (name: string) => await call(client, "browser_click", { element: name, target: await ref(name) });
+  return {
+    ref,
+    click,
+    /** From the agent's page in the last tab: opens the closer and selects it. */
+    openCloser: async () => {
+      await click("Open");
+      expect(await waitFor(() => urls(user).includes(`${base}/closer`), 10_000)).toBe(true);
+      const list = await call(client, "browser_tabs", { action: "list" });
+      await call(client, "browser_tabs", { action: "select", index: Number(/^- (\d+):.*\/closer\)/m.exec(list)![1]) });
+    },
+  };
+}
+
 describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
   it("works in a tab of its own and leaves the user's tab and Chrome alone on browser_close", async () => {
     const dir = await startUserChrome();
@@ -221,37 +260,13 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
   }, 90_000);
 
   it("shows nothing of the person's tab that became current when a page closed the agent's tab", async () => {
-    // A page may close only a tab a script opened: the agent's page opens the one that closes.
-    const server = createServer((req, res) => {
-      res.setHeader("content-type", "text/html; charset=utf-8");
-      if (req.url === "/agent")
-        res.end(
-          `<title>Agent</title><button onclick="window.open('/closer')" style="position:fixed;inset:0">Open</button>`,
-        );
-      else
-        res.end(`<title>Closer</title><button onclick="window.close()" style="position:fixed;inset:0">Close</button>`);
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-
+    const base = await closerSite();
     const dir = await startUserChrome();
     const user = await watch(dir);
     await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
     // Whole snapshots: the agent's page is read again after the closer, unchanged.
     const client = await start(["--attach", dir], { TURNO_BROWSER_SNAPSHOT: "full" });
-    const click = async (name: string) => {
-      const snap = await call(client, "browser_snapshot");
-      const ref = new RegExp(`button "${name}"[^\\n]*\\[ref=([^\\]]+)\\]`).exec(snap)![1]!;
-      return await call(client, "browser_click", { element: name, target: ref });
-    };
-    /** From the agent's page in the last tab: opens the closer and selects it. */
-    const openCloser = async () => {
-      await click("Open");
-      expect(await waitFor(() => urls(user).includes(`${base}/closer`), 10_000)).toBe(true);
-      const list = await call(client, "browser_tabs", { action: "list" });
-      await call(client, "browser_tabs", { action: "select", index: Number(/^- (\d+):.*\/closer\)/m.exec(list)![1]) });
-    };
+    const { click, openCloser } = closerSteps(client, user, base);
 
     // Tabs: the person's, the agent's, the closer. The tab now current is the agent's: shown as before.
     await call(client, "browser_navigate", { url: `${base}/agent` });
@@ -283,6 +298,51 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     const snapshots = join(sb.home, ".playwright-mcp");
     for (const f of readdirSync(snapshots))
       expect(readFileSync(join(snapshots, f), "utf8"), f).not.toContain("the user's own page");
+    expect(urls(user)).toEqual([USER_PAGE]);
+  }, 90_000);
+
+  it("tells the agent through browser_batch and browser_replay that its tab closed onto the person's", async () => {
+    const base = await closerSite();
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const id = "attach-note";
+    const at = new Date().toISOString();
+    const target = { description: "Close", locators: [{ kind: "css" as const, selector: "button" }] };
+    const step = { tool: "browser_click", args: { element: "Close" }, targets: { target } };
+    writeFlow(
+      id,
+      { version: 1, name: "close", identity: id, created: at, updated: at, params: [], steps: [step] },
+      sandboxEnv(),
+    );
+    const client = await start(["--identity", id, "--attach", dir]);
+    const { ref, openCloser } = closerSteps(client, user, base);
+    const said = /The agent's tab closed, and the tab now current \(tab 0\) is one of the person's own tabs/;
+    /** Tabs: the person's, the closer (current). Its Close button closes it onto the person's tab. */
+    const onlyCloser = async () => {
+      await openCloser();
+      await call(client, "browser_tabs", { action: "close", index: 1 });
+    };
+
+    // A batch step's result says it; the batch passes it on.
+    await call(client, "browser_navigate", { url: `${base}/agent` });
+    await onlyCloser();
+    const batch = await call(client, "browser_batch", {
+      actions: [{ tool: "browser_click", arguments: { element: "Close", target: await ref("Close") } }],
+    });
+    expect(await waitFor(() => urls(user).length === 1, 10_000)).toBe(true);
+    expect(batch).toMatch(new RegExp(`### Note\\n${said.source}`));
+    expect(batch).not.toContain("User tab");
+    expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
+
+    // A replay keeps only each step's outcome: its result says it all the same.
+    await call(client, "browser_tabs", { action: "new", url: `${base}/agent` });
+    await onlyCloser();
+    const replay = await call(client, "browser_replay", { flow: "close", snapshot: false });
+    expect(await waitFor(() => urls(user).length === 1, 10_000)).toBe(true);
+    expect(replay).toMatch(said);
+    expect(replay).not.toContain("User tab");
+    expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
     expect(urls(user)).toEqual([USER_PAGE]);
   }, 90_000);
 

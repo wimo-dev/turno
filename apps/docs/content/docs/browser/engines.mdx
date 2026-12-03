@@ -78,10 +78,10 @@ differently from Chrome's, so turno passes its traffic through a small relay tha
 answers into ones Patchright handles.
 
 Measured with `pnpm bench:engines` on 2026-11-30 (an Apple M3 with 16 GB, macOS 27.2.1, Chrome
-158, Lightpanda 1.1.0-nightly.12629, a build of main after turno-browser 0.13.0 (commit 260d750,
-with unreleased browser changes), load average about 8 on 8 cores at the start and no other
+158, Lightpanda 1.1.0-nightly.12629, a build of main after turno-browser 0.13.0, with
+unreleased browser changes, load average about 8 on 8 cores at the start and no other
 benchmark running;
-[2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-engines.json)):
+[2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-engines.json)):
 three local pages from a fixture server (an article, a list of 2,000 links, a page that builds
 500 rows with a script), each opened and snapshotted five times through the MCP server on a
 throwaway identity, headless Chrome against Lightpanda, median of five runs (the first open of
@@ -100,7 +100,7 @@ neither engine saves a screenshot after each action:
 
 With the screenshots off, opening and reading a page takes about as long in both: read mode saves
 memory and start time, not time per page. An earlier run the same day
-([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-29-m3-16gb-browser-engines.json),
+([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-29-m3-16gb-browser-engines.json),
 whose name carries an earlier local date; its `startedAt` is in UTC)
 kept Chrome's default, a screenshot after each `browser_navigate`, and measured 64, 257 and 127 ms
 for Chrome against 25, 205 and 97 ms; memory was about the same (1,126 against 81 MB). An earlier,
@@ -111,7 +111,7 @@ ratio, not a promise. Your numbers will differ.
 On the evaluation suite (`pnpm bench:browser --a lightpanda`, nine of its ten scripted tasks, all
 but the dialog task, five rounds,
 2026-11-30;
-[2026-11-30-m3-16gb-browser-eval-lightpanda.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json)),
+[2026-11-30-m3-16gb-browser-eval-lightpanda.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json)),
 read mode finished six tasks in every round and three in none: the popup and the reports opened
 in new tabs (`window.open` and `target="_blank"` open no tab) and the form inside an iframe (the
 snapshot leaves out what is inside an iframe).
@@ -213,12 +213,17 @@ turno never closes your browser or a tab it did not open:
   again. A server started with `--caps` that names `devtools` or `network` does not start in
   attach mode, and a server that lists them (one started before attach was set, which lists
   them by default) refuses to connect until it starts again; `--caps storage` still lists the
-  storage tools. `show`, `status` and `doctor` say why each is off, as in
-  `caps.network: off (auto: attach mode: routes and the network state would apply to every tab of your own Chrome)`;
+  storage tools. With `attach` set in `identity.json`, `show`, `status` and `doctor` say why each
+  is off, as in
+  `caps.network: off (auto: attach mode: routes and the network state would apply to every tab of your own Chrome)`.
+  They read `identity.json`, not the flags of a server: for an identity whose server starts with
+  the `--attach` flag alone, they show these tools as on, and that server still leaves them out;
 - when the agent's own tab closes during a call (a page that calls `window.close()`) and Chrome
   moves to one of your tabs that the agent has not selected, the result says that the agent's tab
   closed and shows nothing of that tab: no snapshot, no page section and no dialog of it (said
-  once, and again the next time it happens after a tab of the agent's was current). The tab list
+  once, and again the next time it happens after a tab of the agent's was current). When that
+  happens in a step of `browser_batch`, the batch result says it under Note; in a step of another
+  of turno's tools (`browser_replay`, `browser_act`), that tool's result says it. The tab list
   stays, as `browser_tabs` list shows it. A tab of the agent's own, or one of yours it
   selected, is shown as before;
 - your downloads stay yours: Chrome keeps its own download settings, so a file you download goes
