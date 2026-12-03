@@ -314,9 +314,15 @@ export function sensitiveRefusal(tool: string, kind: "password" | "one-time code
 
 /**
  * The values `browser_type` or `browser_fill_form` would put into secret fields (`secretField`),
- * so a recording can stop its trace first.
+ * or that `also` tells as secret wherever they go (a vault value), so a recording can stop its
+ * trace first.
  */
-export async function secretValues(page: Page, tool: string, args: Record<string, unknown>): Promise<string[]> {
+export async function secretValues(
+  page: Page,
+  tool: string,
+  args: Record<string, unknown>,
+  also?: (value: string) => boolean,
+): Promise<string[]> {
   const pairs: [unknown, unknown][] =
     tool === "browser_type"
       ? [[args.target, args.text]]
@@ -328,6 +334,10 @@ export async function secretValues(page: Page, tool: string, args: Record<string
   const out: string[] = [];
   for (const [target, value] of pairs) {
     if (typeof target !== "string" || typeof value !== "string" || !value) continue;
+    if (also?.(value)) {
+      out.push(value);
+      continue;
+    }
     const info = await targetInfo(page, target);
     if (info && secretField(info)) out.push(value);
   }

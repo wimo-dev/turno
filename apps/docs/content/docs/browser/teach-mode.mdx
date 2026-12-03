@@ -60,16 +60,22 @@ The rules for values are those of `browser_record`:
   or expiry (by its `autocomplete` or by a name such as `cardnumber` or `card_number`), a field
   named like one, or a value of the [vault](/docs/browser/vault) never keeps its value: the flow
   asks for it at each run, and the review cannot make it fixed. The vault's values are read when
-  teach mode starts and held in memory only, so one you type by hand is known from the first step.
-  A vault value of fewer than 4 characters counts only when it is the whole of what you typed.
-- A sign-in on a site of the vault is one `browser_login` step with the site's name: the fields of
-  that form it fills (the user name, the password, a one-time code) that you typed into on that
-  page become that step, even with other steps between (a box checked, a key), and so does typing
-  into them afterwards. Another field of the form, and typing on an earlier page (the first step
-  of a sign-in in two pages), stay steps of their own.
-- Your own submit (the click on the sign-in button, or Enter) is dropped when `browser_login`
-  submits the form itself. When it does not (the vault's `submit` is `confirm`, or the identity's
-  policy has `"autoSubmit": false`), your submit stays a step, so the flow still signs in.
+  teach mode starts and held in memory only, so one you type by hand is known from the first
+  step. A vault user name counts only as the whole of what you typed (case aside); a vault
+  password also counts inside other text when it has at least 4 characters.
+- A vault value on the page (a signed-in user's name on a button) is kept in no locator,
+  fingerprint or element name of the flow.
+- A sign-in on a site of the vault is one `browser_login` step with the site's name. It starts
+  when you type into a password or one-time code field on a page of that site. The user name you
+  typed into the same form on that page becomes part of it too, across a box checked or a key
+  (Tab, Escape), and so does typing into the same fields afterwards. Typing before a submit (a
+  click on a button, or Enter in that form), another field of the form, and typing on an earlier
+  page stay steps of their own, so a sign-in that asks the user name first replays as you did
+  it. A vault user name typed outside a sign-in (an email at checkout) only loses its default.
+- Your own submit (the click on the sign-in button, or Enter) ends the sign-in. It is dropped
+  when `browser_login` submits the form itself. When it does not (the vault's `submit` is
+  `confirm`, or the identity's policy has `"autoSubmit": false`), your submit stays a step, so
+  the flow still signs in.
 - Addresses keep no query string or fragment (they can carry tokens).
 
 ## Review and save

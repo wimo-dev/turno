@@ -376,7 +376,7 @@ export class FlowRecorder {
   }
 
   /** The vault's values; none when the vault is empty or its store cannot be read. */
-  private vault(): Promise<VaultValues> {
+  vaultValues(): Promise<VaultValues> {
     this.vaultLoad ??= vaultValues(this.identity.id, {
       env: this.identity.env,
       ...(this.store ? { store: this.store } : {}),
@@ -411,12 +411,15 @@ export class FlowRecorder {
       throw new FlowError(`flow "${flow.name}" was saved by someone else meanwhile; stop with another name`);
     const file = writeFlow(this.identity.id, flow, this.identity.env);
     this.named = undefined;
+    // Not held past the recording: the next one (or the identity's own) reads them again.
+    this.vaultLoad = undefined;
     return { flow, file };
   }
 
   cancel(): boolean {
     const had = this.named !== undefined;
     this.named = undefined;
+    this.vaultLoad = undefined;
     return had;
   }
 
@@ -436,6 +439,11 @@ export class FlowRecorder {
     const { element: _element, startElement: _start, endElement: _end, ...rest } = args;
     const step: FlowStep = { tool, args: structuredClone(rest) };
     const slots: Slot[] = [];
+    // A browser_navigate step keeps its address without query or fragment (they can carry tokens).
+    if (tool === "browser_navigate" && typeof args.url === "string") {
+      const plain = plainUrl(args.url);
+      if (plain) step.args.url = plain;
+    }
     const paths =
       tool === "browser_fill_form" && Array.isArray(args.fields)
         ? (args.fields as unknown[]).map((_, i) => `fields.${i}.target`)
@@ -447,6 +455,13 @@ export class FlowRecorder {
     };
     const infos: Record<string, { info?: ElementInfo; label?: string }> = {};
     let refused: string | undefined;
+    const types =
+      tool === "browser_type" ||
+      tool === "browser_fill_form" ||
+      (tool === "browser_handle_dialog" && typeof args.promptText === "string");
+    const vault = types || paths.length ? await this.vaultValues() : VaultValues.none;
+    /** A name or selector that shows a vault value: the server's, or one read for this recording. */
+    const shows = (text: string) => this.redactor.covers(text) || vault.shows(text);
     for (const path of paths) {
       const value = getPath(args, path);
       if (typeof value !== "string" || !page) return undefined;
@@ -456,10 +471,12 @@ export class FlowRecorder {
       const captured = await captureTarget(page, value, describedBy[path] ?? fieldName);
       if (!captured) return undefined;
       const fp = captured.target.fingerprint;
-      if (fp) captured.target.fingerprint = redactFingerprint(fp, this.redactor);
+      if (fp) captured.target.fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), vault.redactor);
       // A locator that names the element by a vault value (a signed-in user's name on a button)
-      // is not kept: the flow and the action cache never hold one.
-      captured.target.locators = captured.target.locators.filter((l) => !this.redactor.covers(l.selector));
+      // is not kept: the flow and the action cache never hold one, nor a name that shows one.
+      captured.target.locators = captured.target.locators.filter((l) => !shows(l.selector));
+      if (captured.target.description && shows(captured.target.description)) delete captured.target.description;
+      if (captured.label && shows(captured.label)) delete captured.label;
       // A selector the agent wrote (a repeated step from a batch or a shell): the element it
       // finds now must be the one the cache saw an action work on under that selector.
       const known = REF.test(value) ? undefined : this.cache.get(page.url(), value);
@@ -470,7 +487,8 @@ export class FlowRecorder {
       }
       step.targets ??= {};
       step.targets[path] = captured.target;
-      infos[path] = { ...(captured.info ? { info: captured.info } : {}), label: fieldName ?? captured.label };
+      const named = fieldName && !shows(fieldName) ? fieldName : undefined;
+      infos[path] = { ...(captured.info ? { info: captured.info } : {}), label: named ?? captured.label };
     }
     // Drop the emptied target keys so the step's args are only what replay passes again.
     for (const path of paths) {
@@ -478,11 +496,6 @@ export class FlowRecorder {
       const holder = keys.length > 1 ? getPath(step.args, keys.slice(0, -1).join(".")) : step.args;
       if (holder && typeof holder === "object") delete (holder as Record<string, unknown>)[keys[keys.length - 1]!];
     }
-    const types =
-      tool === "browser_type" ||
-      tool === "browser_fill_form" ||
-      (tool === "browser_handle_dialog" && typeof args.promptText === "string");
-    const vault = types ? await this.vault() : VaultValues.none;
     const typed = (path: string, value: unknown, at: string) => {
       if (typeof value !== "string") return;
       const meta = infos[at];
@@ -539,7 +552,7 @@ export class FlowRecorder {
     slots: Slot[] = [],
   ): Promise<void> {
     if (!this.active) return;
-    const vault = slots.length ? await this.vault() : VaultValues.none;
+    const vault = slots.length ? await this.vaultValues() : VaultValues.none;
     const kept = slots.map((s) => (!s.sensitive && this.secretValue(s.value, vault) ? { ...s, sensitive: true } : s));
     this.commit({ step: { tool, args: structuredClone(args) }, slots: kept });
   }

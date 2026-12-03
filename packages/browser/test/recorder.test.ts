@@ -198,6 +198,31 @@ describe("a named recording", () => {
     expect(readFileSync(file, "utf8")).not.toContain("4242");
   });
 
+  it("keeps a navigation's address without its query, and no vault value in an element's names", async () => {
+    addIdentity("work", sb.env);
+    const store = memorySecretStore();
+    await vaultAdd(
+      "work",
+      "mail",
+      { urls: ["https://example.com/login"], username: "ada@example.com", password: "Vault-pass-1" },
+      { env: sb.env, store },
+    );
+    const account: FakeElement = {
+      generated: 'internal:role=button[name="Account ada@example.com"i]',
+      info: { tag: "button", type: "button", autocomplete: "", name: "", id: "", text: "", css: "button.acct" },
+    };
+    const r = new FlowRecorder({ id: "work", env: sb.env }, new Redactor(), () => false, store);
+    r.start("acct", undefined, false);
+    const nav = await r.capture("browser_navigate", { url: "https://example.com/reset?token=Abc123#frag" }, page);
+    r.commit(nav!);
+    const click = await r.capture("browser_click", { target: "e7" }, fakePage({ e7: account }));
+    r.commit(click!);
+    const { flow, file } = r.stop();
+    expect(flow.steps[0]!.args).toEqual({ url: "https://example.com/reset" });
+    expect(flow.steps[1]!.targets?.target?.locators.map((l) => l.kind)).toEqual(["css"]);
+    expect(readFileSync(file, "utf8")).not.toMatch(/ada@example\.com|Abc123/);
+  });
+
   it("knows the vault's values before any browser_login, a short one only as the whole value", async () => {
     addIdentity("work", sb.env);
     const store = memorySecretStore();

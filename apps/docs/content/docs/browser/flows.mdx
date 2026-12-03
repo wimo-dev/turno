@@ -63,9 +63,13 @@ A refusal costs the agent one look at the page; a wrong element costs a wrong ac
 
 Text typed into a field becomes a parameter, with what was typed as its default. A sensitive one
 keeps no value: a password field, a one-time code or card field, a field named like `password`,
-`otp`, `pin`, `token` or `cardnumber`, a vault value typed by hand (the vault's values are read
-before the first typed step is kept, and a value of fewer than 4 characters counts only as the
-whole of what was typed), or any parameter the agent lists in `sensitive` when it stops. A vault sign-in is a `browser_login` step with the site name only.
+`otp`, `pin`, `token` or `cardnumber`, a vault value typed by hand, or any parameter the agent
+lists in `sensitive` when it stops. The vault's values are read before the first typed step is
+kept and held in memory only; a vault user name counts as the whole typed value (case aside), a
+vault password also inside other text when it has at least 4 characters. A vault user name typed
+outside a sign-in only loses its default. A vault sign-in is a `browser_login` step with the site
+name only. A `browser_navigate` step keeps its address without query string or fragment (they
+can carry tokens).
 Replay needs the sensitive values again; a value written `keychain:<item>` is read from the secret
 store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or
 one-time code field an agent's `browser_replay` types only such a value; a plain one is refused

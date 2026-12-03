@@ -138,15 +138,51 @@ describe("what a taught flow keeps of a value", () => {
     const t = await teach("https://shop.example/account");
     t.type({ name: "code" }, "123456", "form#login-form");
     t.type({ name: "code" }, "SPRING", "form#coupon");
+    t.type({ name: "promo_code" }, "SUMMER", "form#login-form");
     const { flow } = t.save();
     expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
       [true, undefined],
       [false, "SPRING"],
+      [false, "SUMMER"],
     ]);
   });
 });
 
 describe("a sign-in on a site of the vault", () => {
+  it("starts only at a password or one-time code input, not at other values on the site", async () => {
+    const t = await teach(`${LOGIN.replace("/login", "/checkout")}`, await withVault());
+    // A checkout that asks for the account's email, a support text with the password in it.
+    t.type({ name: "email", type: "email" }, ` ${USERNAME.toUpperCase()} `, "#checkout");
+    t.type({ name: "address" }, "1 Main St", "#checkout");
+    t.type({ name: "message", tag: "textarea" }, `my password is ${PASSWORD}`, "#support");
+    t.type({ name: "note" }, `write to ${USERNAME}`, "#checkout");
+    t.click({ tag: "button", type: "submit", role: "button", label: "Place order", id: "order" }, "#checkout");
+    const { flow, text } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual([
+      "browser_type",
+      "browser_type",
+      "browser_type",
+      "browser_type",
+      "browser_click",
+    ]);
+    // The user name counts as the whole value only; the password also inside other text.
+    expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
+      [true, undefined],
+      [false, "1 Main St"],
+      [true, undefined],
+      [false, `write to ${USERNAME}`],
+    ]);
+    expect(text).not.toContain(PASSWORD);
+  });
+
+  it("keeps no vault value in what a step keeps of its element", async () => {
+    const t = await teach("https://shop.example/home", await withVault());
+    t.click({ tag: "a", role: "link", label: `Account ${USERNAME}`, name: USERNAME });
+    const { flow, text } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_click"]);
+    expect(text).not.toContain(USERNAME);
+  });
+
   it("is one browser_login step, with the form's typing folded in across other steps", async () => {
     const t = await teach(LOGIN, await withVault());
     t.type({ name: "user" }, "ada");
@@ -168,6 +204,27 @@ describe("a sign-in on a site of the vault", () => {
     expect(flow.steps[3]!.args).toEqual({ site: "shop" });
     expect(flow.params.map((p) => p.default)).toEqual(["Acme"]);
     expect(text).not.toMatch(/"ada2?"/);
+  });
+
+  it("takes in no typing before a submit on the same page (a sign-in that asks the user name first)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.click({ tag: "button", role: "button", label: "Next", id: "next" });
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_type", "browser_click", "browser_login"]);
+    expect(flow.params.map((p) => p.default)).toEqual(["ada"]);
+  });
+
+  it("takes in later typing only into the fields it took in", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.type({ name: "user" }, "ada2");
+    t.type({ name: "user_search" }, "boots");
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_type"]);
+    expect(flow.params.map((p) => p.default)).toEqual(["boots"]);
   });
 
   it("leaves the typing of an earlier page, and of another form, as their own steps", async () => {
@@ -202,7 +259,15 @@ describe("a sign-in on a site of the vault", () => {
     const kept = await teach(LOGIN, memorySecretStore());
     kept.type({ name: "pw", type: "password" }, "", "#login", true);
     kept.key("Enter");
+    // The submit ended that sign-in: a password asked again on the same page is a new one.
+    kept.type({ name: "pw", type: "password" }, "", "#login", true);
+    kept.click(SUBMIT);
     const { flow } = kept.session.save([], { overwrite: true });
-    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_press_key"]);
+    expect(flow.steps.map((s) => s.tool)).toEqual([
+      "browser_login",
+      "browser_press_key",
+      "browser_login",
+      "browser_click",
+    ]);
   });
 });

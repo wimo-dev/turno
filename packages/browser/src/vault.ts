@@ -5,6 +5,7 @@ import { type SecretStore, requireSecretStore } from "turno-core/secrets";
 import { IdentityError, assertIdentityId, identityDir } from "./ids.js";
 import { type TotpParams, parseTotpSecret } from "./totp.js";
 import { names } from "./names.js";
+import { Redactor } from "./redact.js";
 import { readIdentitySettings } from "./settings.js";
 
 /**
@@ -413,30 +414,53 @@ export function loginSubmits(id: string, env: NodeJS.ProcessEnv = process.env): 
   }
 }
 
-/** A vault value shorter than this is matched only as the whole of what was typed, never inside it. */
+/** A password shorter than this is matched only as the whole of what was typed, never inside it. */
 const MIN_INNER = 4;
+
+/** One site's values, for `VaultValues`. */
+interface SiteValues {
+  site: string;
+  username: string;
+  password: string;
+}
 
 /**
  * The usernames and passwords of an identity's vault, held in memory for a flow being recorded or
  * taught, so a vault value typed by hand keeps no default even before `browser_login` filled it.
- * Nothing here writes, logs or returns a value: `holds` answers yes or no.
+ * Nothing here writes, logs or returns a value: `holds` answers yes or no, and `redactor` hides
+ * them (in its own instance, never the server's) in what a flow keeps of an element.
  */
 export class VaultValues {
   static readonly none = new VaultValues([]);
-  private readonly values: readonly string[];
+  private readonly usernames: readonly string[];
+  private readonly passwords: readonly string[];
+  /** A redactor of these values alone, for the locators, fingerprints and names a flow keeps. */
+  readonly redactor = new Redactor();
 
-  constructor(values: Iterable<string>) {
-    this.values = [...new Set([...values].filter(Boolean))];
+  constructor(sites: readonly SiteValues[]) {
+    this.usernames = [...new Set(sites.map((s) => s.username.trim().toLowerCase()).filter(Boolean))];
+    this.passwords = [...new Set(sites.map((s) => s.password).filter(Boolean))];
+    for (const s of sites) {
+      this.redactor.add(s.username, `${s.site} username`);
+      this.redactor.add(s.password, `${s.site} password`);
+    }
   }
 
   /**
-   * True when `typed` is a vault value (surrounding spaces aside), or holds one of at least
-   * `MIN_INNER` characters: a shorter one would be found inside too much ordinary text.
+   * True when `typed` is a vault value. A user name counts as the whole value (surrounding spaces
+   * and case aside): one inside other text is too often ordinary text. A password counts as the
+   * whole value, or inside it when it has at least `MIN_INNER` characters.
    */
   holds(typed: string): boolean {
     if (!typed) return false;
     const trimmed = typed.trim();
-    return this.values.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
+    if (this.usernames.includes(trimmed.toLowerCase())) return true;
+    return this.passwords.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
+  }
+
+  /** True when a name or selector a flow would keep shows one of these values. */
+  shows(text: string): boolean {
+    return this.redactor.covers(text);
   }
 }
 
@@ -448,10 +472,10 @@ export async function vaultValues(id: string, options: VaultOptions = {}): Promi
   const env = options.env ?? process.env;
   const sites = vaultSummary(id, env)?.sites ?? [];
   if (!sites.length) return VaultValues.none;
-  const values: string[] = [];
+  const values: SiteValues[] = [];
   for (const site of sites) {
     const credential = await readCredential(id, site, options).catch(() => undefined);
-    if (credential) values.push(credential.username, credential.password);
+    if (credential) values.push({ site, username: credential.username, password: credential.password });
   }
   return new VaultValues(values);
 }

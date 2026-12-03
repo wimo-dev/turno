@@ -1894,7 +1894,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const pending = recorder?.active ? await recorder.capture(name, args, page).catch(() => undefined) : undefined;
     const secretHook = this.secretHook(recording);
     if (secretHook && page && (name === "browser_type" || name === "browser_fill_form")) {
-      const secrets = await secretValues(page, name, args);
+      const vault = await recorder?.vaultValues();
+      const secrets = await secretValues(page, name, args, vault && ((v) => vault.holds(v)));
       if (secrets.length) {
         for (const v of secrets) this.host.redactor.add(v, "sensitive value");
         await secretHook(page);
