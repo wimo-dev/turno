@@ -1394,10 +1394,11 @@
   /* Headers too: a long header would make its column wider than the room beside the sticky one.
      Widths here include the cell's padding (box-sizing is border-box site wide). */
   .b-table :is(th, td) {
-    max-width: min(16em, 60vw);
+    max-width: min(16em, calc(60vw - var(--b-gutter)));
   }
-  /* The sticky column takes at most 37vw (never under 9em, 126px) and any other column at most 60vw,
-     so one whole column fits beside it from 320px up: 126 + 192 at 320px, 133 + 216 at 360px. */
+  /* The scroller's own inset comes first, then the sticky column (at most 37vw, never under 9em, 126px),
+     then any other column, capped at 60vw less that inset, so one whole column fits beside the sticky
+     one from 320px up: 20 + 126 + 172 at 320px, 20 + 133 + 196 at 360px. */
   .b-table :is(th, td):first-child {
     position: sticky;
     left: calc(-1 * var(--b-gutter));

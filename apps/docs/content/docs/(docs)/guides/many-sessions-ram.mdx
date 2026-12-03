@@ -44,7 +44,7 @@ turno mcp import --move-secrets --write
 turno mcp daemon start && turno mcp sync
 ```
 
-The gateway runs as a login service (launchd on macOS, `systemd --user` on Linux). `turno mcp sync` writes one HTTP entry per server into every profile's config, pointing at `127.0.0.1`.
+The gateway runs as a login service (launchd on macOS, `systemd --user` on Linux). `turno mcp sync` writes one HTTP entry per server that goes through the gateway into the config of every profile it is enabled for, pointing at `127.0.0.1`.
 
 </Step>
 <Step>
