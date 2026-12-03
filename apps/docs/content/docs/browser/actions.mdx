@@ -91,8 +91,9 @@ call to see it:
 
 A step that the identity's [policy](/docs/browser/policy#browser_batch-under-a-policy) would
 refuse, because it disables the step's tool or because of the step's arguments (a blocked host,
-a file inside turno's folders), stops the batch before any step runs: the call fails with the
-policy's message, and no step runs.
+a file inside turno's folders), fails the whole call with the policy's message before any step
+runs. `REFUSED` stays for refusals that only show while a step runs, such as the guard of
+password fields.
 
 ```json
 {
