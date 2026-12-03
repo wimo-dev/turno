@@ -24,7 +24,7 @@ An HTTP header value is a string of bytes. As a [comment in turno's code](https:
 | Part of a name | Code points | UTF-8 bytes | Inside Latin-1 |
 | --- | --- | --- | --- |
 | `é`, NFC | U+00E9 | C3 A9 | yes |
-| `é`, NFD | U+0065 U+0301 | 65 CC 81 | no |
+| `e` + U+0301, NFD | U+0065 U+0301 | 65 CC 81 | no |
 | `日` | U+65E5 | E6 97 A5 | no |
 | `🚀` | U+1F680 | F0 9F 9A 80 | no |
 
@@ -102,7 +102,7 @@ Picking up the fix takes two commands, because both the entries and the launcher
 
 ## Each agent in its own syntax
 
-The header is the same for every agent, and the way to fill it is not. The Claude Code entry uses `${TURNO_SESSION_CWD_B64:-}`. Claude Code's MCP documentation describes that `${VAR:-default}` form in a server's `headers`, in [its section on environment variable expansion in `.mcp.json`](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json). The Codex entry maps the header to the variable with `env_http_headers`, which [Codex's MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) describes as a map of header names to environment variable names. In 0.2.0 only those two sent the folder. [turno 0.3.0](/releases/cli/0-3-0) gave the Copilot CLI and Cursor CLI entries the same header, in `${TURNO_SESSION_CWD_B64}` and `${env:TURNO_SESSION_CWD_B64}`, so folder server sets apply to them without the process lookup. Cursor documents the `${env:NAME}` form under [config interpolation](https://cursor.com/docs/mcp#config-interpolation), and its CLI [uses the same configuration](https://cursor.com/docs/cli/mcp) as the editor.
+The header is the same for every agent, and the way to fill it is not. The Claude Code entry uses `${TURNO_SESSION_CWD_B64:-}`. Claude Code's MCP documentation describes that `${VAR:-default}` form in a server's `headers`, in [its section on environment variable expansion in `.mcp.json`](https://code.claude.com/docs/en/mcp#environment-variable-expansion-in-mcp-json). The Codex entry maps the header to the variable with `env_http_headers`, which [Codex's MCP documentation](https://learn.chatgpt.com/docs/extend/mcp?surface=cli#streamable-http-servers) describes as a map of header names to environment variable names. In 0.2.0 only those two sent the folder. [turno 0.3.0](/releases/cli/0-3-0) gave the Copilot CLI and Cursor CLI entries the same header, in `${TURNO_SESSION_CWD_B64}` and `${env:TURNO_SESSION_CWD_B64}`, so folder server sets apply to them without the process lookup. The `${env:NAME}` form is documented under [config interpolation](https://docs.grok.com/build/agents-window/mcp#config-interpolation), the page that the MCP documentation on cursor.com redirects to.
 
 ## The tests that came with it
 

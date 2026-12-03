@@ -51,7 +51,7 @@ It then measures three setups with simulated sessions:
 
 The gateway runs in a throwaway `HOME`; the script never reads or changes your turno or agent configuration.
 
-The 2026-11-16 files do not record the turno version. The 2026-11-30 files, committed with the [fixed script](https://github.com/wimo-dev/turno/blob/eb57508/bench/mcp-ram.mjs), record turno 0.6.3, the load average and memory per process.
+The 2026-11-16 files do not record the turno version. The 2026-11-30 files, committed with the [fixed script](https://github.com/wimo-dev/turno/blob/eb57508/bench/mcp-ram.mjs), record turno 0.6.3, the load average, and the memory of `mcpd` and of each server with its child processes.
 
 ## Four sessions against eight
 
@@ -75,7 +75,7 @@ The 2026-11-30 reruns split it. The eight processes are `mcpd`, five servers wit
 | [8-sessions](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions.json) | 8 | 84.66 | 96 MiB | 563 MiB | 659 MiB |
 | [8-sessions-run-2](https://github.com/wimo-dev/turno/blob/eb57508/bench/results/2026-11-30-m3-16gb-8-sessions-run-2.json) | 8 | 59.28 | 59 MiB | 346 MiB | 405 MiB |
 
-"Six servers" is the total minus `mcpd`. Each pair, near 400 and near 660 MiB, holds one four-session and one eight-session run, and every server process was larger in the pair near 660 MiB. `mcpd` stayed between 59 and 96 MiB. At this noise level the reruns do not show growth from four to eight sessions, and most of the spread is in the servers.
+"Six servers" is the total minus `mcpd`. Each pair, near 400 and near 660 MiB, holds one four-session and one eight-session run, and every server was larger in the pair near 660 MiB. `mcpd` stayed between 59 and 96 MiB. At this noise level the reruns do not show growth from four to eight sessions, and most of the spread is in the servers.
 
 <Aside label="Through npx">
 The script's `--npx` flag starts each server through `npx -y`, which BENCHMARKS.md says most server READMEs suggest. Started that way on 2026-11-16, four sessions took 3,123 MiB in 52 processes, about what eight took with installed binaries that day.
