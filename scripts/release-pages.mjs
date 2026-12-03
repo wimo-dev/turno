@@ -176,7 +176,9 @@ export function renderPage({
   const patchHeading = product === "cli" && !changes.length ? "Changes" : "Fixes";
   if (changes.length) body.push(`## Changes\n\n${bullets(changes)}`);
   if (patch.length) body.push(`## ${patchHeading}\n\n${bullets(patch)}`);
-  body.push(`## Links\n\n- Full changelog: [${packageName}](${REPO}/blob/main/packages/${dir}/CHANGELOG.md).`);
+  body.push(
+    `## Links\n\n- Full changelog: [${packageName}](${REPO}/blob/${encodeURIComponent(`${packageName}@${version}`)}/packages/${dir}/CHANGELOG.md).`,
+  );
   return `${front}\n\n${body.join("\n\n")}\n`;
 }
 
