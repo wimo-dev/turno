@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths, turnoRoots } from "turno-core/paths";
 import { type ProcTable, killTree, pidAlive, readProcTable, signalProcess } from "turno-core/process";
@@ -46,6 +46,16 @@ import { vaultItem, vaultPath } from "./vault.js";
  *   recordings, the Camoufox profile), saved flows, and the session exports it wrote that are
  *   still where it wrote them.
  *
+ * What it cannot check is said, never skipped: an agent config file it cannot read or parse, a
+ * registration in a file the agent's own command does not change, a vault index or identity.json
+ * it cannot read (kept, since it names the secret store items), and a turno-browser-mcp for the
+ * identity whose environment cannot be read. Each goes under `left` with `unchecked`, so the
+ * removal is not complete and the exit code says so.
+ *
+ * Its limits: the vault's credentials are found by the sites the index names, since the secret
+ * store offers no listing by prefix, so a credential whose site no index names is not found; and
+ * the session exports are the ones recorded (since 0.9.0) and still where they were written.
+ *
  * Chrome's own cookie key ("Chrome Safe Storage", used with identity.json `"keychain": "system"`)
  * is shared by every Chrome profile of the machine, the person's own Chrome included, so it is
  * kept and said so.
@@ -72,6 +82,8 @@ export interface RemovalItem {
   reason?: string;
   /** What went wrong while deleting it. */
   error?: string;
+  /** In `left`: it may or may not be there, because remove could not read what would tell. */
+  unchecked?: boolean;
 }
 
 export interface RemovalPlan {
@@ -120,6 +132,28 @@ function readText(file: string): string | undefined {
     return readFileSync(file, "utf8");
   } catch {
     return undefined;
+  }
+}
+
+/** Why a file that is there cannot be read; undefined when it reads or is not there. */
+function readError(file: string): string | undefined {
+  try {
+    readFileSync(file);
+    return undefined;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? undefined : (err as Error).message;
+  }
+}
+
+/** True unless the path is gone: an error other than "not there" counts as still there. */
+function pathRemains(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code !== "ENOENT" && code !== "ENOTDIR";
   }
 }
 
@@ -176,9 +210,13 @@ function leftoverTemps(id: string, env: NodeJS.ProcessEnv): string[] {
   }
 }
 
-/** Who else references a secret store item: other identities, and turno's mcp.toml. */
-function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): string[] {
+/**
+ * Who else references a secret store item: other identities, and turno's mcp.toml; `unknown`
+ * names the ones whose file is there and cannot be read.
+ */
+function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): { users: string[]; unknown: string[] } {
   const users: string[] = [];
+  const unknown: string[] = [];
   const root = browserPaths(env).identitiesDir;
   let others: string[] = [];
   try {
@@ -190,13 +228,17 @@ function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): string[] 
     /* no identities */
   }
   for (const other of others.sort()) {
-    const text = readText(identitySettingsPath(other, env));
-    if (text && keychainRefs(text).includes(item)) users.push(`identity "${other}"`);
+    const file = identitySettingsPath(other, env);
+    const text = readText(file);
+    if (text === undefined && readError(file) !== undefined) unknown.push(`identity "${other}"`);
+    else if (text && keychainRefs(text).includes(item)) users.push(`identity "${other}"`);
   }
-  const manifest = readText(join(turnoRoots(env).config, "mcp.toml"));
-  if (manifest && new RegExp(`keychain:${escapeRegExp(item)}(?![A-Za-z0-9._/-])`).test(manifest))
+  const manifestFile = join(turnoRoots(env).config, "mcp.toml");
+  const manifest = readText(manifestFile);
+  if (manifest === undefined && readError(manifestFile) !== undefined) unknown.push("turno's mcp.toml");
+  else if (manifest && new RegExp(`keychain:${escapeRegExp(item)}(?![A-Za-z0-9._/-])`).test(manifest))
     users.push("turno's mcp.toml");
-  return users;
+  return { users, unknown };
 }
 
 /**
@@ -233,12 +275,17 @@ function processDataEnv(pid: number): NodeJS.ProcessEnv | undefined {
 /**
  * The turno-browser-mcp processes started for the identity: `--identity <id>` on their command
  * line, and turno's data folder where this one's is (the same id under another HOME or
- * TURNO_DATA_DIR is another identity). A process whose variables cannot be read is not counted.
+ * TURNO_DATA_DIR is another identity). One whose variables cannot be read is `unknown`.
  */
-function identityServers(table: ProcTable | undefined, id: string, env: NodeJS.ProcessEnv): number[] {
-  if (!table) return [];
+function identityServers(
+  table: ProcTable | undefined,
+  id: string,
+  env: NodeJS.ProcessEnv,
+): { pids: number[]; unknown: number[] } {
+  const pids: number[] = [];
+  const unknown: number[] = [];
+  if (!table) return { pids, unknown };
   const ours = browserPaths(env).identitiesDir;
-  const out: number[] = [];
   for (const p of table.values()) {
     if (p.pid === process.pid) continue;
     // Windows separates with backslashes and quotes a path with a space in it.
@@ -253,13 +300,31 @@ function identityServers(table: ProcTable | undefined, id: string, env: NodeJS.P
     const given = at >= 0 ? words[at + 1] : words.find((w) => w.startsWith("--identity="))?.slice(11);
     if (given !== id && given !== `browser:${id}`) continue;
     const theirs = processDataEnv(p.pid);
-    if (theirs && browserPaths(theirs).identitiesDir === ours) out.push(p.pid);
+    if (!theirs) unknown.push(p.pid);
+    else if (browserPaths(theirs).identitiesDir === ours) pids.push(p.pid);
   }
-  return out;
+  return { pids, unknown };
+}
+
+/** A turno-browser-mcp for the identity's id whose data folder cannot be told: left to the person. */
+function unknownServer(pid: number): RemovalItem {
+  return {
+    kind: "process",
+    what: "turno-browser-mcp started with the identity's id",
+    pid,
+    command: stopCommand(pid),
+    reason:
+      "its environment cannot be read, so it is not known whether it uses this identity or one of the same id in another data folder",
+    unchecked: true,
+  };
 }
 
 /** The processes of the identity that run now: what has to stop before anything is deleted. */
-function processItems(id: string, env: NodeJS.ProcessEnv, table: ProcTable | undefined): RemovalItem[] {
+function processItems(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  table: ProcTable | undefined,
+): { items: RemovalItem[]; left: RemovalItem[] } {
   const out: RemovalItem[] = [];
   const seen = new Set<number>();
   const add = (pid: number, what: string) => {
@@ -281,11 +346,16 @@ function processItems(id: string, env: NodeJS.ProcessEnv, table: ProcTable | und
   }
   const chrome = findProfileChrome(identityDir(id, env), table ? { table } : {});
   if (chrome) add(chrome.pid, "Chrome on the profile");
-  for (const pid of identityServers(table, id, env)) add(pid, "turno-browser-mcp started for the identity");
-  return out;
+  const servers = identityServers(table, id, env);
+  for (const pid of servers.pids) add(pid, "turno-browser-mcp started for the identity");
+  return { items: out, left: servers.unknown.filter((pid) => !seen.has(pid)).map(unknownServer) };
 }
 
-/** Each agent with the identity's server: recorded by init, or found in the agent's file. */
+/**
+ * Each agent with the identity's server: recorded by init, or found in the agent's file. A file
+ * that cannot be read or parsed, unless its text shows the server's name is not in it, and an
+ * entry in a file the agent's own command does not change, go under `left`.
+ */
 function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; left: RemovalItem[] } {
   const server = serverName(id);
   const files = new Map<string, { agent: McpAgent; file: string }>();
@@ -298,21 +368,33 @@ function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; l
   const left: RemovalItem[] = [];
   for (const { agent, file } of files.values()) {
     const info = AGENTS[agent];
-    const agentEnv = envForFile(agent, file, env);
-    if (!agentEnv) continue;
+    const base: RemovalItem = { kind: "mcp", what: `${info.label}'s MCP server ${server}`, agent, server, file };
+    const byHand = `delete the "${server}" entry from ${file}`;
+    const found = agentServers(agent, env, file);
+    if (found.error) {
+      // Only text that cannot hold the entry rules it out: no key quoted with the server's name.
+      const text = readText(file);
+      if (text !== undefined && !new RegExp(`["']${escapeRegExp(server)}["']`).test(text)) continue;
+      left.push({
+        ...base,
+        command: byHand,
+        reason: `could not read the file: ${found.error}; so it is not known whether it has the entry`,
+        unchecked: true,
+      });
+      continue;
+    }
     // Only turno's own entry: a server of the same name that runs something else is not removed.
-    if (!agentServers(agent, agentEnv).entries.some((e) => e.server === server && isTurnoEntry(e))) continue;
+    if (!found.entries.some((e) => e.server === server && isTurnoEntry(e))) continue;
     const words = info.remove?.(server);
-    const prefix = agentEnv === env || !info.homeEnv ? "" : `${info.homeEnv}=${agentEnv[info.homeEnv]} `;
-    const item: RemovalItem = {
-      kind: "mcp",
-      what: `${info.label}'s MCP server ${server}`,
-      agent,
-      server,
-      file,
-      command: words ? `${prefix}${words.join(" ")}` : `delete the "${server}" entry from ${file}`,
-    };
+    const agentEnv = envForFile(agent, file, env);
+    const prefix = !agentEnv || agentEnv === env || !info.homeEnv ? "" : `${info.homeEnv}=${agentEnv[info.homeEnv]} `;
+    const item: RemovalItem = { ...base, command: words && agentEnv ? `${prefix}${words.join(" ")}` : byHand };
     if (!words) left.push({ ...item, reason: `${info.label} has no command that removes it` });
+    else if (!agentEnv)
+      left.push({
+        ...item,
+        reason: `${info.label}'s own command changes ${info.file(env)}, not this file, which init recorded`,
+      });
     else if (!agentReachable(agent, env))
       left.push({ ...item, reason: `${info.program} is not on the PATH, so ${info.label} cannot be reached` });
     else items.push(item);
@@ -328,10 +410,32 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
   const kept: RemovalItem[] = [];
   const left: RemovalItem[] = [];
 
-  items.push(...processItems(id, env, table));
+  const processes = processItems(id, env, table);
+  items.push(...processes.items);
+  left.push(...processes.left);
   const mcp = mcpItems(id, env);
   items.push(...mcp.items);
   left.push(...mcp.left);
+
+  // The files that name the secret store items: one that is there and cannot be read is kept,
+  // since deleting it would lose the names of the items it would have let remove find.
+  const unreadable = new Set<string>();
+  for (const [path, what, refs] of [
+    [identitySettingsPath(id, env), "identity.json", "the keychain: items it references"],
+    [vaultPath(id, env), "vault index", "the vault's credentials, named after its sites,"],
+  ] as const) {
+    const error = readError(path);
+    if (error === undefined) continue;
+    unreadable.add(path);
+    left.push({
+      kind: "path",
+      what,
+      path,
+      reason: `it could not be read (${error}), so ${refs} could not be found; it is kept`,
+      command: `make ${path} readable, then run remove again`,
+      unchecked: true,
+    });
+  }
 
   // Secret store items: the vault's, then the ones identity.json references.
   const settingsText = readText(identitySettingsPath(id, env));
@@ -343,8 +447,17 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
   }));
   for (const item of settingsText ? keychainRefs(settingsText) : []) {
     const what = `${owners.get(item) ?? "identity.json"} secret`;
-    const users = otherUsers(item, id, env);
+    const { users, unknown } = otherUsers(item, id, env);
     if (users.length) kept.push({ kind: "keychain", what, item, reason: `also used by ${users.join(", ")}` });
+    else if (unknown.length)
+      left.push({
+        kind: "keychain",
+        what,
+        item,
+        reason: `kept: could not check whether ${unknown.join(" or ")} uses it (its file cannot be read)`,
+        command: `${names().browser} secret remove ${item}, once nothing else uses it`,
+        unchecked: true,
+      });
     else secrets.push({ kind: "keychain", what, item });
   }
   if (secrets.length) {
@@ -383,9 +496,12 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
     ...leftoverTemps(id, env).map((f): [string, string] => [f, "half-written settings file"]),
     ...exportFiles(id, env).map((f): [string, string] => [f, "session export"]),
   ];
-  for (const [path, what] of paths) if (existsSync(path)) items.push({ kind: "path", what, path });
+  for (const [path, what] of paths)
+    if (!unreadable.has(path) && pathRemains(path)) items.push({ kind: "path", what, path });
 
-  return { id, exists: items.length > 0 || left.length > 0, items, kept, left };
+  // An agent file or a process remove cannot read is not a sign that the identity exists.
+  const found = left.some((l) => !l.unchecked || l.kind === "path");
+  return { id, exists: items.length > 0 || found, items, kept, left };
 }
 
 async function waitGone(pid: number, ms: number): Promise<boolean> {
@@ -431,6 +547,8 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
   const failed: RemovalItem[] = [];
   const left: RemovalItem[] = [...plan.left];
   const kept = [...plan.kept];
+  // A process remove could not tell apart is looked for again by the check, which sees it if it still runs.
+  const unknownPlanned = (l: RemovalItem) => l.kind === "process" && l.unchecked;
   const done = (item: RemovalItem) => deleted.push(item);
   const broke = (item: RemovalItem, err: unknown) =>
     failed.push({ ...item, error: (err as Error).message ?? String(err) });
@@ -456,12 +574,15 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
     const agentEnv = envForFile(agent, item.file!, env) ?? env;
     const [bin, ...rest] = AGENTS[agent].remove!(item.server!);
     const result = await options.exec(bin!, rest, agentEnv);
-    const still = agentServers(agent, agentEnv).entries.some((e) => e.server === item.server);
+    const after = agentServers(agent, env, item.file!);
+    const still = after.error !== undefined || after.entries.some((e) => e.server === item.server);
     if (!still) done(item);
     else
       failed.push({
         ...item,
-        error: `${bin} ended with code ${result.code}${result.output ? `: ${lastLine(result.output)}` : ""}`,
+        error: `${bin} ended with code ${result.code}${result.output ? `: ${lastLine(result.output)}` : ""}${
+          after.error ? `; then the file could not be read (${after.error})` : ""
+        }`,
       });
   }
 
@@ -488,17 +609,18 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
     }
   }
 
-  // The check: anything that is still there moves from deleted to left.
+  // The check: anything that is still there moves from deleted to left, and a failed item that
+  // is gone after all moves to deleted. What cannot be read counts as still there.
   const table = (options.procTable ?? readProcTable)();
   const remains = async (item: RemovalItem): Promise<boolean> => {
     switch (item.kind) {
       case "path":
-        return existsSync(item.path!);
+        return pathRemains(item.path!);
       case "process":
         return pidAlive(item.pid!);
       case "mcp": {
-        const agentEnv = envForFile(item.agent!, item.file!, env) ?? env;
-        return agentServers(item.agent!, agentEnv).entries.some((e) => e.server === item.server);
+        const found = agentServers(item.agent!, env, item.file!);
+        return found.error !== undefined || found.entries.some((e) => e.server === item.server);
       }
       case "keychain":
         return store ? await store.has(item.item!).catch(() => true) : true;
@@ -509,21 +631,38 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
     if (await remains(item)) left.push({ ...item, reason: "still there after it was deleted" });
     else verified.push(item);
   }
+  const stillFailed: RemovalItem[] = [];
+  for (const item of failed) {
+    if (await remains(item)) stillFailed.push(item);
+    else {
+      const { error: _error, ...gone } = item;
+      verified.push(gone);
+    }
+  }
   const profile = identityDir(id, env);
   const servers = identityServers(table, id, env);
+  // Without a process table the check cannot look again, so what the plan could not tell apart stays.
+  const checked = table ? left.filter((l) => !unknownPlanned(l)) : [...left];
   const stray = table
     ? [...table.values()].filter(
-        (p) => p.pid !== process.pid && (usesProfile(p.command, profile) || servers.includes(p.pid)),
+        (p) => p.pid !== process.pid && (usesProfile(p.command, profile) || servers.pids.includes(p.pid)),
       )
     : [];
   for (const p of stray)
-    if (!left.some((l) => l.pid === p.pid))
-      left.push({
+    if (!checked.some((l) => l.pid === p.pid))
+      checked.push({
         kind: "process",
         what: "a process of the identity",
         pid: p.pid,
         reason: "still running",
         command: stopCommand(p.pid),
       });
-  return { deleted: verified, failed, left, kept, complete: failed.length === 0 && left.length === 0 };
+  for (const pid of servers.unknown) if (!checked.some((l) => l.pid === pid)) checked.push(unknownServer(pid));
+  return {
+    deleted: verified,
+    failed: stillFailed,
+    left: checked,
+    kept,
+    complete: stillFailed.length === 0 && checked.length === 0,
+  };
 }

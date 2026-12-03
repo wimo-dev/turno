@@ -145,6 +145,42 @@ function tomlValue(text: string): unknown {
   }
 }
 
+/**
+ * JSON with comments and trailing commas taken out, outside strings. Gemini CLI reads its
+ * settings.json with comments (strip-json-comments); Claude Code, Cursor and GitHub Copilot CLI
+ * write plain JSON. Reading leniently only finds more of what is in a file, never less.
+ */
+function parseJsonc(text: string): unknown {
+  let out = "";
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === '"') {
+      const from = i;
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
+      out += text.slice(from, i + 1);
+    } else if (ch === "/" && text[i + 1] === "/") {
+      while (i + 1 < text.length && text[i + 1] !== "\n") i++;
+    } else if (ch === "/" && text[i + 1] === "*") {
+      const close = text.indexOf("*/", i + 2);
+      i = close < 0 ? text.length : close + 1;
+      out += " ";
+    } else if (ch === ",") {
+      // A comma followed only by blanks and comments before } or ] is a trailing one.
+      let j = i + 1;
+      for (;;) {
+        while (j < text.length && /\s/.test(text[j]!)) j++;
+        if (text.startsWith("//", j)) while (j < text.length && text[j] !== "\n") j++;
+        else if (text.startsWith("/*", j)) {
+          const close = text.indexOf("*/", j + 2);
+          j = close < 0 ? text.length : close + 2;
+        } else break;
+      }
+      if (text[j] !== "}" && text[j] !== "]") out += ch;
+    } else out += ch;
+  }
+  return JSON.parse(out);
+}
+
 /** The `[mcp_servers.<name>]` tables of a Codex config.toml, with their command and args. */
 function tomlServers(text: string): Map<string, Record<string, unknown>> {
   const out = new Map<string, Record<string, unknown>>();
@@ -164,10 +200,12 @@ function tomlServers(text: string): Map<string, Record<string, unknown>> {
   return out;
 }
 
-/** Every MCP server in the agent's config file (read only). A missing file has none. */
-export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv): AgentServers {
+/**
+ * Every MCP server in the agent's config file (read only), or in `file` when given (a
+ * registration recorded in another file). A missing file has none.
+ */
+export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGENTS[agent].file(env)): AgentServers {
   const info = AGENTS[agent];
-  const file = info.file(env);
   let text: string;
   try {
     text = readFileSync(file, "utf8");
@@ -191,7 +229,7 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv): AgentServ
     return { agent, file, entries: [...tomlServers(text)].map(([server, e]) => entry(server, e)) };
   let v: unknown;
   try {
-    v = JSON.parse(text);
+    v = parseJsonc(text);
   } catch (err) {
     return { agent, file, entries: [], error: `not valid JSON (${(err as Error).message})` };
   }

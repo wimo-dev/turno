@@ -19,8 +19,12 @@ export const SEALED_FORMAT = "turno-browser-session";
 const VERSION = 1;
 /** scrypt cost: 2^17 (about 128 MiB and a few hundred ms), the OWASP floor for scrypt. */
 const KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
-/** Ceiling on what a file may ask for, so a crafted header cannot make import allocate gigabytes. */
-const MAX_N = 2 ** 20;
+/**
+ * What a file may ask for: export has always written exactly KDF, so import takes r and p as
+ * export writes them and N up to export's. The key derivation runs before the tag can be checked,
+ * so these bounds are what keeps import's cost at most export's (128 * N * r bytes, 128 MiB).
+ */
+const MAX_N = KDF.N;
 /** The shortest passphrase an export takes; the export prompt says it up front. */
 export const MIN_PASSPHRASE = 12;
 
@@ -91,11 +95,12 @@ function parseEnvelope(text: string): Envelope {
   if (
     !isObject(kdf) ||
     kdf.name !== "scrypt" ||
-    ![kdf.N, kdf.r, kdf.p].every((n) => Number.isInteger(n) && (n as number) > 0) ||
+    !Number.isInteger(kdf.N) ||
+    (kdf.N as number) < 2 ||
     (kdf.N as number) > MAX_N ||
     ((kdf.N as number) & ((kdf.N as number) - 1)) !== 0 ||
-    (kdf.r as number) > 32 ||
-    (kdf.p as number) > 16 ||
+    kdf.r !== KDF.r ||
+    kdf.p !== KDF.p ||
     typeof kdf.salt !== "string" ||
     v.cipher !== "aes-256-gcm" ||
     typeof v.iv !== "string" ||
