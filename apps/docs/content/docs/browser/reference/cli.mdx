@@ -384,8 +384,9 @@ lists it under left, with the step that removes it), 2 no terminal and no --yes.
 
 What it cannot check counts as left, with "unchecked": true under --json: an agent config file
 it cannot read or parse, a registration in a file the agent's command does not change, an
-unreadable identity.json or vault index (kept, as they name the secret store items), and a
-turno-browser-mcp for the id whose environment cannot be read. Its limits: vault credentials are
+unreadable identity.json or vault index (kept, as they name the secret store items), a secret
+another identity's identity.json or turno's mcp.toml may use when that file cannot be read
+(kept), and a turno-browser-mcp for the id whose environment cannot be read. Its limits: vault credentials are
 found by the sites the vault index names (the secret store has no listing by prefix), and
 session exports by the record kept since 0.9.0 (one made before, or moved since, is not found).
 

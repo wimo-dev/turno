@@ -4,6 +4,7 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pidAlive, readProcTable } from "turno-core/process";
+import type { SecretStore } from "turno-core/secrets";
 import { type ExecCommand, readRegistrations, recordRegistration } from "../../src/agent-mcp.js";
 import type { BrowserFunctions } from "../../src/api.js";
 import { backgroundStatePath } from "../../src/background-state.js";
@@ -323,11 +324,16 @@ describe("turno-browser remove", () => {
     expect(seen).toEqual([profile.CLAUDE_CONFIG_DIR]);
     expect(JSON.parse(readFileSync(join(profile.CLAUDE_CONFIG_DIR!, ".claude.json"), "utf8")).mcpServers).toEqual({});
   });
-  it("lists an agent config file it cannot parse as not checked, unless its text cannot hold the entry", async () => {
+  it("reads agent files with comments, and lists one it cannot parse as not checked unless no key names the server", async () => {
     api.addIdentity("school", sb.env);
     writeFileSync(join(sb.home, ".claude.json"), '{"mcpServers":{"browser-school":{"command":"turno-browser-mcp",');
     mkdirSync(join(sb.home, ".gemini"));
-    writeFileSync(join(sb.home, ".gemini", "settings.json"), "{ not json");
+    writeFileSync(join(sb.home, ".gemini", "settings.json"), '{ "mcpServers": { "browser-school-laptop": {');
+    mkdirSync(join(sb.home, ".cursor"));
+    writeFileSync(
+      join(sb.home, ".cursor", "mcp.json"),
+      '{\n  // turno\n  "mcpServers": { "browser-school": { "command": "turno-browser-mcp", /* id */ "args": ["--identity", "school",], }, },\n}',
+    );
     const dry = fakeIo(sb.env);
     expect(await cli(api).run("remove", ["school", "--dry-run"], dry)).toBe(0);
     expect(slashes(dry.lines.join("\n"))).toContain(
@@ -344,7 +350,9 @@ describe("turno-browser remove", () => {
         unchecked: true,
         reason: expect.stringMatching(/JSON/),
       }),
+      expect.objectContaining({ kind: "mcp", agent: "cursor", reason: "Cursor has no command that removes it" }),
     ]);
+    expect(r.left[1].unchecked).toBeUndefined();
     expect(api.identityExists("school", sb.env)).toBe(false);
   });
 
@@ -395,19 +403,50 @@ describe("turno-browser remove", () => {
 
   // Permission bits that make a file unreadable: POSIX, and not as root.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-    "keeps a vault index it cannot read, with the credentials it names, until a later run can read it",
+    "keeps an identity.json and a vault index it cannot read, with the secrets they name, until a later run can read them",
     async () => {
       await school();
-      const index = vaultPath("school", sb.env);
-      chmodSync(index, 0o000);
+      const files = [identitySettingsPath("school", sb.env), vaultPath("school", sb.env)];
+      for (const f of files) chmodSync(f, 0o000);
       const io = fakeIo(sb.env);
       expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
-      expect(json(io).left).toEqual([expect.objectContaining({ kind: "path", what: "vault index", unchecked: true })]);
-      expect(existsSync(index)).toBe(true);
-      expect(store.services()).toContain("turno-browser/vault/school/mail");
-      chmodSync(index, 0o600);
+      expect(json(io).left).toEqual([
+        expect.objectContaining({ kind: "path", what: "identity.json", unchecked: true }),
+        expect.objectContaining({ kind: "path", what: "vault index", unchecked: true }),
+      ]);
+      for (const f of files) expect(existsSync(f)).toBe(true);
+      expect(store.services()).toEqual(expect.arrayContaining(["school-proxy", "turno-browser/vault/school/mail"]));
+      for (const f of files) chmodSync(f, 0o600);
       expect(await cli(api).run("remove", ["school", "--yes", "--json"], fakeIo(sb.env))).toBe(0);
-      expect(store.services()).not.toContain("turno-browser/vault/school/mail");
+      expect(store.services()).toEqual([]);
     },
   );
+
+  it("checks a failed item again, and lists it as deleted when it is gone after all", async () => {
+    const gone: SecretStore = {
+      kind: "keychain",
+      label: "test store",
+      get: async () => undefined,
+      has: async () => false,
+      set: async () => {},
+      remove: async () => {
+        throw new Error("the store timed out");
+      },
+    };
+    const plan = {
+      id: "school",
+      exists: true,
+      items: [{ kind: "keychain" as const, what: "x secret", item: "x" }],
+      kept: [],
+      left: [],
+    };
+    const report = await runRemoval(plan, {
+      env: sb.env,
+      exec: fakeAgentCli(sb.env).exec,
+      procTable: () => new Map(),
+      store: gone,
+    });
+    expect(report).toMatchObject({ complete: true, failed: [], left: [], deleted: [{ kind: "keychain", item: "x" }] });
+    expect(report.deleted[0]!.error).toBeUndefined();
+  });
 });

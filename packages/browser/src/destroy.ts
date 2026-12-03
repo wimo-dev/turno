@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths, turnoRoots } from "turno-core/paths";
 import { type ProcTable, killTree, pidAlive, readProcTable, signalProcess } from "turno-core/process";
@@ -210,9 +210,13 @@ function leftoverTemps(id: string, env: NodeJS.ProcessEnv): string[] {
   }
 }
 
-/** Who else references a secret store item: other identities, and turno's mcp.toml. */
-function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): string[] {
+/**
+ * Who else references a secret store item: other identities, and turno's mcp.toml; `unknown`
+ * names the ones whose file is there and cannot be read.
+ */
+function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): { users: string[]; unknown: string[] } {
   const users: string[] = [];
+  const unknown: string[] = [];
   const root = browserPaths(env).identitiesDir;
   let others: string[] = [];
   try {
@@ -224,13 +228,17 @@ function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): string[] 
     /* no identities */
   }
   for (const other of others.sort()) {
-    const text = readText(identitySettingsPath(other, env));
-    if (text && keychainRefs(text).includes(item)) users.push(`identity "${other}"`);
+    const file = identitySettingsPath(other, env);
+    const text = readText(file);
+    if (text === undefined && readError(file) !== undefined) unknown.push(`identity "${other}"`);
+    else if (text && keychainRefs(text).includes(item)) users.push(`identity "${other}"`);
   }
-  const manifest = readText(join(turnoRoots(env).config, "mcp.toml"));
-  if (manifest && new RegExp(`keychain:${escapeRegExp(item)}(?![A-Za-z0-9._/-])`).test(manifest))
+  const manifestFile = join(turnoRoots(env).config, "mcp.toml");
+  const manifest = readText(manifestFile);
+  if (manifest === undefined && readError(manifestFile) !== undefined) unknown.push("turno's mcp.toml");
+  else if (manifest && new RegExp(`keychain:${escapeRegExp(item)}(?![A-Za-z0-9._/-])`).test(manifest))
     users.push("turno's mcp.toml");
-  return users;
+  return { users, unknown };
 }
 
 /**
@@ -364,8 +372,9 @@ function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; l
     const byHand = `delete the "${server}" entry from ${file}`;
     const found = agentServers(agent, env, file);
     if (found.error) {
-      // Only text that cannot hold the entry rules it out: the server's name is not in it.
-      if (readText(file)?.includes(server) === false) continue;
+      // Only text that cannot hold the entry rules it out: no key quoted with the server's name.
+      const text = readText(file);
+      if (text !== undefined && !new RegExp(`["']${escapeRegExp(server)}["']`).test(text)) continue;
       left.push({
         ...base,
         command: byHand,
@@ -438,8 +447,17 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
   }));
   for (const item of settingsText ? keychainRefs(settingsText) : []) {
     const what = `${owners.get(item) ?? "identity.json"} secret`;
-    const users = otherUsers(item, id, env);
+    const { users, unknown } = otherUsers(item, id, env);
     if (users.length) kept.push({ kind: "keychain", what, item, reason: `also used by ${users.join(", ")}` });
+    else if (unknown.length)
+      left.push({
+        kind: "keychain",
+        what,
+        item,
+        reason: `kept: could not check whether ${unknown.join(" or ")} uses it (its file cannot be read)`,
+        command: `${names().browser} secret remove ${item}, once nothing else uses it`,
+        unchecked: true,
+      });
     else secrets.push({ kind: "keychain", what, item });
   }
   if (secrets.length) {
@@ -479,7 +497,7 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
     ...exportFiles(id, env).map((f): [string, string] => [f, "session export"]),
   ];
   for (const [path, what] of paths)
-    if (!unreadable.has(path) && existsSync(path)) items.push({ kind: "path", what, path });
+    if (!unreadable.has(path) && pathRemains(path)) items.push({ kind: "path", what, path });
 
   // An agent file or a process remove cannot read is not a sign that the identity exists.
   const found = left.some((l) => !l.unchecked || l.kind === "path");
@@ -623,7 +641,8 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
   }
   const profile = identityDir(id, env);
   const servers = identityServers(table, id, env);
-  const checked = left.filter((l) => !unknownPlanned(l));
+  // Without a process table the check cannot look again, so what the plan could not tell apart stays.
+  const checked = table ? left.filter((l) => !unknownPlanned(l)) : [...left];
   const stray = table
     ? [...table.values()].filter(
         (p) => p.pid !== process.pid && (usesProfile(p.command, profile) || servers.pids.includes(p.pid)),
