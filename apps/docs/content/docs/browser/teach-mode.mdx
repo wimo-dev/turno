@@ -74,8 +74,12 @@ The rules for values are those of `browser_record`:
   sign-in that asks the user name first replays as you did it. A vault user name typed outside a
   sign-in (an email at checkout) only loses its default.
 - Your own submit (the click on the sign-in button, or Enter) ends the sign-in. It is dropped
-  when `browser_login` submits the form itself, and so is a click on a button of the form that
-  submits nothing (a show-password toggle) before it. When it does not (the vault's `submit` is
+  when `browser_login` submits the form itself.
+- When `browser_login` submits, a click after the password on a button that submits nothing
+  waits until the sign-in ends. A show-password toggle is dropped. Any other such click stays a
+  step after `browser_login`, as does the button of a page that signs in from script (its click
+  is how you signed in). A switch (remember me), a box and a cookie banner's button are steps as
+  usual. When it does not (the vault's `submit` is
   `confirm`, or the identity's policy has `"autoSubmit": false`), your submit stays a step, so
   the flow still signs in.
 - Addresses keep no query string or fragment (they can carry tokens).

@@ -229,6 +229,35 @@ describe("a sign-in on a site of the vault", () => {
     expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login"]);
   });
 
+  it("keeps the click of a page that signs in from script, with a form or without one", async () => {
+    for (const form of ["#login", ""]) {
+      const t = await teach(LOGIN, await withVault());
+      t.type({ name: "user" }, "ada", form);
+      t.type({ name: "pw", type: "password" }, "", form, true);
+      t.click({ tag: "button", type: "button", role: "button", label: "Log in", id: "js-login" }, form);
+      t.go("https://shop.example/home");
+      const { flow } = t.session.save([], { overwrite: true });
+      expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_click"]);
+      expect(flow.steps[1]!.targets?.target?.description).toBe("Log in");
+    }
+  });
+
+  it("keeps a remember-me switch and a cookie banner's button, and drops the person's submit", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.click({ tag: "button", type: "button", role: "switch", label: "Remember me", id: "remember" });
+    t.click({ tag: "button", type: "button", role: "button", label: "Accept all cookies", id: "ok" }, "");
+    t.click(SUBMIT);
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_click", "browser_click"]);
+    expect(flow.steps.map((s) => s.targets?.target?.description)).toEqual([
+      undefined,
+      "Remember me",
+      "Accept all cookies",
+    ]);
+  });
+
   it("takes in later typing only into the fields it took in", async () => {
     const t = await teach(LOGIN, await withVault());
     t.type({ name: "user" }, "ada");

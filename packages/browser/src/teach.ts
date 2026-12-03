@@ -281,7 +281,28 @@ interface SignIn extends Place {
   login: number;
   /** The fields (CSS paths) the sign-in took in: more typing into them is part of it. */
   fields: Set<string>;
+  /**
+   * Clicks on buttons that submit nothing, made while the sign-in is open and `browser_login`
+   * submits it: held until it is clear whether they were the sign-in (`settle`).
+   */
+  held: Held[];
 }
+
+/** A click held by an open sign-in. */
+interface Held {
+  step: FlowStep;
+  view: Omit<TaughtView, "id" | "tool">;
+  extra: StepExtra;
+  /** It shows or hides the password: never a step of the flow. */
+  toggle: boolean;
+}
+
+/** What a show-password toggle is named or labelled. */
+const TOGGLE = /show|hide|reveal|password|visib/i;
+/** A cookie or consent banner's button. */
+const CONSENT = /cookie|consent|accept|agree|reject|allow|decline|got it/i;
+/** Roles that are no button that could submit: a switch, a box, a tab, an option. */
+const NOT_SUBMIT_ROLES = new Set(["switch", "checkbox", "radio", "tab", "menuitemcheckbox", "menuitemradio", "option"]);
 
 /** Extras of a taught step (`TeachSession.add`). */
 interface StepExtra {
@@ -399,6 +420,7 @@ export class TeachSession {
   /** Stops listening; the steps stay for the review. */
   async stop(): Promise<void> {
     if (this.stopped) return;
+    this.settle();
     this.stopped = true;
     // The vault's values are not held past the listening: the steps are made.
     this.vault = VaultValues.none;
@@ -539,6 +561,7 @@ export class TeachSession {
 
   /** A tab's top frame committed a new document. */
   private newDocument(page: Page): void {
+    if (this.signIn?.page === page) this.settle();
     this.docs.set(page, (this.docs.get(page) ?? 0) + 1);
   }
 
@@ -598,10 +621,16 @@ export class TeachSession {
     if (r.kind === "click") {
       const submit = submitLike(r.el.info);
       if (submit && this.submitsSignIn(place, r.el.form)) return;
-      // A button of a sign-in browser_login submits that submits nothing (a show-password
-      // toggle): at replay the form is sent before it, so it is not a step.
-      const button = r.el.info.tag === "button" || r.el.seen.role === "button";
-      if (!submit && button && this.inSignIn(place, r.el.form) && this.signIn!.submits) return;
+      if (!submit && this.holds(place, r.el)) {
+        const words = [r.el.seen.name, r.el.seen.label, r.el.info.name, r.el.info.id, r.el.info.text].join(" ");
+        this.signIn!.held.push({
+          step: { tool: "browser_click", args: {}, targets: { target }, ...at },
+          view: { target: label },
+          extra: { place, form: r.el.form },
+          toggle: TOGGLE.test(words),
+        });
+        return;
+      }
       this.add(
         { tool: "browser_click", args: {}, targets: { target }, ...at },
         [],
@@ -708,8 +737,35 @@ export class TeachSession {
       submits: loginSubmits(this.identity.id, this.identity.env),
       login,
       fields,
+      held: [],
     };
     return true;
+  }
+
+  /**
+   * A click on a button that submits nothing (no type submit), made on the page of an open
+   * sign-in that `browser_login` submits: a show-password toggle, or the sign-in itself when the
+   * page signs in from script. A switch, a box, a tab or a cookie banner's button is never one.
+   */
+  private holds(place: Place, el: Seen): boolean {
+    const s = this.signIn;
+    if (!s || !s.submits || s.page !== place.page || s.doc !== place.doc) return false;
+    if (el.info.tag !== "button" && el.seen.role !== "button") return false;
+    if (NOT_SUBMIT_ROLES.has(el.seen.role)) return false;
+    return !CONSENT.test([el.seen.name, el.seen.label, el.info.text, el.info.id].join(" "));
+  }
+
+  /**
+   * Ends a sign-in that holds clicks, when something else happens (another step, a new document,
+   * the end of teach mode): the held clicks are the person's way of signing in, so they stay steps
+   * after `browser_login` (whose Enter may not submit a page that signs in from script), but a
+   * show-password toggle does not.
+   */
+  private settle(): void {
+    const s = this.signIn;
+    if (!s?.held.length) return;
+    this.signIn = undefined;
+    for (const h of s.held) if (!h.toggle) this.add(h.step, [], h.view, h.extra);
   }
 
   /**
@@ -720,6 +776,8 @@ export class TeachSession {
     const s = this.signIn;
     if (!s || form === undefined || !this.inSignIn(place, form)) return false;
     this.signIn = undefined;
+    // The clicks held before it were not the sign-in: they stay steps, but a show-password toggle.
+    for (const h of s.held) if (!h.toggle) this.add(h.step, [], h.view, h.extra);
     return s.submits;
   }
 
@@ -742,6 +800,8 @@ export class TeachSession {
   }
 
   private add(step: FlowStep, slots: Slot[], view: Omit<TaughtView, "id" | "tool">, extra: StepExtra = {}): number {
+    // Another step ends a sign-in that holds clicks first, so they come before it.
+    this.settle();
     if (this.steps.length >= MAX_FLOW_STEPS) return 0;
     const id = this.nextId++;
     const slot = slots[0];
