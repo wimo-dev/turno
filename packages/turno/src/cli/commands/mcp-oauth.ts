@@ -3,7 +3,7 @@ import { createInterface } from "node:readline";
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { isValidProfileName } from "../../core/config.js";
 import { type RemoteServer, loadManifest, servesProfile, variantKey } from "../../core/manifest.js";
-import { NO_SECRET_STORE, type SecretStore, keychainResolver, secretStore } from "../../core/secrets.js";
+import { NO_SECRET_STORE, type SecretStore, keychainResolver, secretStore, unlessDamaged } from "../../core/secrets.js";
 // The OAuth client pulls in the MCP SDK: loaded when a login is used, not by every `turno mcp` command.
 import type { LoginState } from "../../mcpd/oauth.js";
 import { DRY_RUN, type FlagSpec, JSON_FLAG, bool, parseFlags, str } from "../args.js";
@@ -283,7 +283,8 @@ export async function logout(args: string[], io: Io, deps: OAuthDeps = {}): Prom
   const removed: string[] = [];
   for (const variant of variants) {
     const service = oauthService(server.name, variant);
-    const rec = parseRecord(await store.get(service));
+    // An item that cannot be read (damaged Keychain parts) is still removed, without a revoke.
+    const rec = parseRecord(await store.get(service).catch(unlessDamaged));
     const label = `${server.name} (${whom(server, variant)})`;
     if (!rec && !(await store.has(service))) {
       io.out(`${label}: not logged in`);

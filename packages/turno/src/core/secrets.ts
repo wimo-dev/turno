@@ -1,4 +1,4 @@
-import { NO_SECRET_STORE, SecretError, requireSecretStore, secretStore } from "turno-core/secrets";
+import { DamagedSecretError, NO_SECRET_STORE, SecretError, requireSecretStore, secretStore } from "turno-core/secrets";
 
 /**
  * The store itself (macOS Keychain, Linux Secret Service) lives in turno-core, shared with
@@ -83,6 +83,15 @@ export function keychainResolver(env: NodeJS.ProcessEnv, platform: NodeJS.Platfo
     }
     return expandVars(value, env);
   };
+}
+
+/**
+ * For `.catch` on a store read: an item that cannot be read back whole (damaged Keychain parts)
+ * reads as missing, so a login replaces it and a logout removes it; any other error stays one.
+ */
+export function unlessDamaged(err: unknown): undefined {
+  if (err instanceof DamagedSecretError) return undefined;
+  throw err;
 }
 
 /** Store a secret in this machine's store (Keychain or Secret Service), keeping it out of argv. */

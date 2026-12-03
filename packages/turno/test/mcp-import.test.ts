@@ -207,7 +207,8 @@ describe("turno mcp import", () => {
     expect(code).toBe(0);
     expect(all).not.toContain(GHP);
     const log = readFileSync(securityLog, "utf8");
-    expect(log.match(/^argv: /gm)).toHaveLength(1);
+    // One write (the Keychain store first looks up the item it replaces).
+    expect(log.match(/^argv: (-i|store)/gm)).toHaveLength(1);
     expect(log).toContain("turno/gh/github-personal-access-token");
     expect(log).not.toContain("${");
     // The value never reaches argv on either store.

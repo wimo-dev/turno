@@ -13,8 +13,14 @@ import {
   dpapiDir,
   dpapiFileName,
   dpapiInput,
+  KEYCHAIN_PARTS_MAX,
+  KEYCHAIN_VALUE_MAX,
+  SECURITY_LINE_MAX,
   dpapiStore,
   keychainAddLine,
+  keychainBinary,
+  keychainPartService,
+  keychainWrites,
   requireSecretStore,
   secretStore,
   securityQuote,
@@ -66,6 +72,86 @@ describe.skipIf(process.platform === "win32")("secret store, against the fake se
       'add-generic-password -U -a "turno" -s "svc" -w "x" -T /usr/bin/security\n',
     );
     expect(() => keychainAddLine("svc", "two\nlines")).toThrow(/line break/);
+  });
+
+  it("stores a value longer than one security line in parts, and replaces and removes them with it", async () => {
+    const fake = fakeSecretStore(sb);
+    const store = secretStore(sb.env, "darwin")!;
+    const long = `${VALUE} \u00e9\u6f22 ${"t".repeat(9000)}`;
+    await store.set("turno-test/long", long);
+    const parts = fake.services().filter((s) => s !== "turno-test/long");
+    expect(parts.length).toBeGreaterThan(1);
+    expect((await store.get("turno-test/long")) === long).toBe(true);
+    fake.write(parts[0]!, "AAAA");
+    await expect(store.get("turno-test/long")).rejects.toThrow(/damaged or incomplete/);
+    await store.set("turno-test/long", VALUE);
+    expect(fake.services()).toEqual(["turno-test/long"]);
+    await store.set("turno-test/long", long);
+    expect(await store.remove("turno-test/long")).toBe(true);
+    expect(fake.services()).toEqual([]);
+  });
+
+  it("keeps a value with a tab or a non-ASCII character in parts, which security would print in hex", async () => {
+    const fake = fakeSecretStore(sb);
+    const store = secretStore(sb.env, "darwin")!;
+    const value = "client\tna\u00efve \u00e9";
+    await store.set("turno-test/plain", value);
+    expect(fake.services()).toHaveLength(2);
+    expect((await store.get("turno-test/plain")) === value).toBe(true);
+  });
+
+  it("leaves the old value and no parts behind when a write fails", async () => {
+    const fake = fakeSecretStore(sb);
+    const store = secretStore(sb.env, "darwin")!;
+    await store.set("turno-test/w", VALUE);
+    fake.failWrites(true, "turno-test/w");
+    await expect(store.set("turno-test/w", "t".repeat(9000))).rejects.toThrow(/did not store/);
+    expect(fake.services()).toEqual(["turno-test/w"]);
+    expect((await store.get("turno-test/w")) === VALUE).toBe(true);
+  });
+
+  it("refuses a head with more parts than a value can have, and still removes the item", async () => {
+    const fake = fakeSecretStore(sb);
+    const store = secretStore(sb.env, "darwin")!;
+    for (const count of [KEYCHAIN_PARTS_MAX + 1, 99_999_999]) {
+      fake.write("turno-test/h", `turno-parts:1:0123456789ab:${count}:${"0".repeat(64)}`);
+      await expect(store.get("turno-test/h")).rejects.toThrow(/damaged or incomplete/);
+      expect(await store.remove("turno-test/h")).toBe(true);
+      expect(fake.services()).toEqual([]);
+    }
+  });
+
+  it("runs /usr/bin/security, and the one on PATH only when tests ask for it", () => {
+    const flag = process.env.TURNO_SECURITY_FROM_PATH;
+    delete process.env.TURNO_SECURITY_FROM_PATH;
+    try {
+      fakeSecretStore(sb);
+      const { TURNO_SECURITY_FROM_PATH: _, ...env } = sb.env;
+      expect(keychainBinary(env, () => true)).toBe("/usr/bin/security");
+      expect(keychainBinary(env, () => false)).toBeUndefined();
+      expect(keychainBinary(sb.env, () => true)).toBe(join(sb.home, "fakebin", "security"));
+    } finally {
+      if (flag === undefined) delete process.env.TURNO_SECURITY_FROM_PATH;
+      else process.env.TURNO_SECURITY_FROM_PATH = flag;
+    }
+  });
+
+  it("keeps every security -i line within what security reads as one command", () => {
+    const id = "0123456789ab";
+    // Quotes and backslashes double when quoted; each CJK character is three UTF-8 bytes.
+    const long = `"\\ ${"\u6f22".repeat(3000)} ${'"'.repeat(3000)}`;
+    const writes = keychainWrites("svc", long, id);
+    for (const w of writes) expect(Buffer.byteLength(w.line)).toBeLessThanOrEqual(SECURITY_LINE_MAX);
+    expect(writes.map((w) => w.item)).toEqual([
+      ...writes.slice(1).map((_, i) => keychainPartService("svc", id, i + 1)),
+      "svc",
+    ]);
+    expect(keychainWrites("svc", "x", id)).toEqual([{ item: "svc", line: keychainAddLine("svc", "x") }]);
+    // A short value that looks like the head of a value in parts is stored in parts too.
+    expect(keychainWrites("svc", "turno-parts:1:x", id)).toHaveLength(2);
+    expect(() => keychainAddLine("svc", "x".repeat(SECURITY_LINE_MAX))).toThrow(/longer than security reads/);
+    expect(() => keychainAddLine("a\nb", "x")).toThrow(/invalid secret name/);
+    expect(() => keychainWrites("svc", "x".repeat(KEYCHAIN_VALUE_MAX + 1), id)).toThrow(/over 64 KiB/);
   });
 
   it("refuses a service name with a line break", async () => {

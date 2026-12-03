@@ -20,6 +20,14 @@ export class SecretError extends Error {
   }
 }
 
+/** An item that exists but cannot be read back whole (Keychain parts missing or not matching). */
+export class DamagedSecretError extends SecretError {
+  constructor(ref: string, why: string) {
+    super(ref, why);
+    this.name = "DamagedSecretError";
+  }
+}
+
 /** The one-line error when the machine has no secret store turno can use. */
 export const NO_SECRET_STORE =
   "no secret store found: turno uses the macOS Keychain (security), libsecret (secret-tool, package libsecret-tools) or Windows DPAPI (Windows PowerShell); install one, or use env:NAME references in mcp.toml";
@@ -113,26 +121,160 @@ export function securityQuote(word: string): string {
   return `"${word.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
 }
 
-/** The line `security -i` reads on stdin to store an item; exported for tests. */
-export function keychainAddLine(service: string, value: string, account = "turno"): string {
+/**
+ * The longest line, newline included, turno sends to `security -i`. `security` reads each
+ * command into a fixed 4096-byte buffer, so a longer line would not reach it whole; this leaves
+ * a margin below that.
+ */
+export const SECURITY_LINE_MAX = 4000;
+
+/** The largest value the Keychain store takes, in UTF-8 bytes. */
+export const KEYCHAIN_VALUE_MAX = 64 * 1024;
+
+function addLine(service: string, value: string): string {
+  checkService(service);
+  return `add-generic-password -U -a "turno" -s ${securityQuote(service)} -w ${securityQuote(value)} -T /usr/bin/security\n`;
+}
+
+const fits = (line: string) => Buffer.byteLength(line, "utf8") <= SECURITY_LINE_MAX;
+
+function checkValue(value: string): void {
   if (/[\0\r\n]/.test(value))
     throw new SecretError("", "the value has a line break or NUL byte; the Keychain store reads one line");
-  return `add-generic-password -U -a ${securityQuote(account)} -s ${securityQuote(service)} -w ${securityQuote(value)} -T /usr/bin/security\n`;
+}
+
+/** The line `security -i` reads on stdin to store an item; exported for tests. */
+export function keychainAddLine(service: string, value: string): string {
+  checkValue(value);
+  const line = addLine(service, value);
+  if (!fits(line))
+    throw new SecretError("", `the Keychain command for ${service} is longer than security reads in one line`);
+  return line;
+}
+
+/**
+ * The value of an item whose value is kept in part items: this prefix, then
+ * `<id>:<count>:<sha256 of the value>`. A value that itself starts with it is stored in parts too,
+ * so reading never mistakes one for the other.
+ */
+const PARTS_PREFIX = "turno-parts:1:";
+const PARTS_HEAD = /^turno-parts:1:([0-9a-f]{12}):([1-9][0-9]{0,3}):([0-9a-f]{64})$/;
+
+/** The most parts a value can take: KEYCHAIN_VALUE_MAX in base64, in the smallest parts keychainWrites makes. */
+export const KEYCHAIN_PARTS_MAX = Math.ceil((KEYCHAIN_VALUE_MAX * 4) / 3 / 256);
+
+interface PartsHead {
+  id: string;
+  count: number;
+  sha: string;
+}
+
+/** The head of a value kept in parts, or undefined when `raw` is not one turno could have written. */
+function partsHead(raw: string | undefined): PartsHead | undefined {
+  const m = PARTS_HEAD.exec(raw ?? "");
+  if (!m || Number(m[2]) > KEYCHAIN_PARTS_MAX) return undefined;
+  return { id: m[1]!, count: Number(m[2]), sha: m[3]! };
+}
+
+/**
+ * Only printable ASCII goes into an item as is: `find-generic-password -w` prints a value with
+ * any other byte (a tab, a non-ASCII character) in hex, so such a value is kept in parts, as
+ * base64, like a long one.
+ */
+const PLAIN = /^[\x20-\x7e]*$/;
+
+/** The item that holds part `n` (from 1) of a value stored under `id`. */
+export function keychainPartService(service: string, id: string, n: number): string {
+  return `${service}#part:${id}:${n}`;
+}
+
+const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+
+/** One `security -i` line and the item it writes. */
+export interface KeychainWrite {
+  item: string;
+  line: string;
+}
+
+/**
+ * The writes that store `value` under `service`, in order. A value of printable ASCII whose line
+ * fits is one line, as always. Any other goes as base64 into part items named by keychainPartService (`id` is
+ * 12 hex digits), each line within SECURITY_LINE_MAX, and the item itself comes last, holding
+ * the parts' id, count and the SHA-256 of the value. Exported for tests.
+ */
+export function keychainWrites(service: string, value: string, id: string): KeychainWrite[] {
+  checkValue(value);
+  const whole = addLine(service, value);
+  if (fits(whole) && PLAIN.test(value) && !value.startsWith(PARTS_PREFIX)) return [{ item: service, line: whole }];
+  const bytes = Buffer.from(value, "utf8");
+  if (bytes.length > KEYCHAIN_VALUE_MAX)
+    throw new SecretError(
+      "",
+      `the value of ${service} is over ${KEYCHAIN_VALUE_MAX / 1024} KiB, more than the Keychain store takes`,
+    );
+  // The room a part line leaves for its base64, with the longest part name a value can need.
+  const room = SECURITY_LINE_MAX - Buffer.byteLength(addLine(keychainPartService(service, id, 99_999), ""));
+  const size = Math.floor(room / 4) * 4;
+  if (size < 256) throw new SecretError("", `the secret name ${service} is too long for the Keychain store`);
+  const data = bytes.toString("base64");
+  const writes: KeychainWrite[] = [];
+  for (let at = 0; at < data.length; at += size) {
+    const item = keychainPartService(service, id, writes.length + 1);
+    writes.push({ item, line: keychainAddLine(item, data.slice(at, at + size)) });
+  }
+  writes.push({
+    item: service,
+    line: keychainAddLine(service, `${PARTS_PREFIX}${id}:${writes.length}:${sha256(bytes)}`),
+  });
+  return writes;
 }
 
 /** Exit code of `security` when the item does not exist (errSecItemNotFound). */
 const KEYCHAIN_NOT_FOUND = 44;
 
 function keychainStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
+  /** The item's value as stored: a value, or the head of a value kept in parts. */
+  const read = async (service: string): Promise<string | undefined> => {
+    const r = await exec(bin, ["find-generic-password", "-s", service, "-w"], env);
+    if (r.code === 0) return r.stdout.replace(/\n$/, "");
+    if (r.code === KEYCHAIN_NOT_FOUND) return undefined;
+    throw new SecretError(`keychain:${service}`, firstLine(r.stderr) || `security exited with ${r.code}`);
+  };
+  const del = (service: string) => exec(bin, ["delete-generic-password", "-s", service], env);
+  /** The part items of the item's current value; none when it has none or cannot be read. */
+  const partsOf = async (service: string): Promise<string[]> => {
+    const head = partsHead(await read(service).catch(() => undefined));
+    if (!head) return [];
+    return Array.from({ length: head.count }, (_, i) => keychainPartService(service, head.id, i + 1));
+  };
+  /** The value kept in parts, or undefined when a part is missing or does not match the head. */
+  const assemble = async (service: string, head: PartsHead): Promise<string | undefined> => {
+    const chunks: string[] = [];
+    for (let n = 1; n <= head.count; n++) {
+      const chunk = await read(keychainPartService(service, head.id, n));
+      if (chunk === undefined) return undefined;
+      chunks.push(chunk);
+    }
+    const bytes = Buffer.from(chunks.join(""), "base64");
+    return sha256(bytes) === head.sha ? bytes.toString("utf8") : undefined;
+  };
   return {
     kind: "keychain",
     label: "Keychain",
     async get(service) {
       checkService(service);
-      const r = await exec(bin, ["find-generic-password", "-s", service, "-w"], env);
-      if (r.code === 0) return r.stdout.replace(/\n$/, "");
-      if (r.code === KEYCHAIN_NOT_FOUND) return undefined;
-      throw new SecretError(`keychain:${service}`, firstLine(r.stderr) || `security exited with ${r.code}`);
+      // A second try covers a write that replaced the parts between reading the head and them.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const raw = await read(service);
+        if (raw === undefined || !raw.startsWith(PARTS_PREFIX)) return raw;
+        const head = partsHead(raw);
+        const value = head ? await assemble(service, head) : undefined;
+        if (value !== undefined) return value;
+      }
+      throw new DamagedSecretError(
+        `keychain:${service}`,
+        "its Keychain items are damaged or incomplete; store it again",
+      );
     },
     async has(service) {
       checkService(service);
@@ -141,18 +283,32 @@ function keychainStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
     },
     async set(service, value) {
       checkService(service);
-      // `security -i` reads commands from stdin, so the value never shows in `ps`. The output is
-      // not echoed back: an error line could quote the command.
-      const r = await exec(bin, ["-i"], env, keychainAddLine(service, value), 60_000);
-      if (r.code !== 0)
-        throw new SecretError("", `the Keychain did not store ${service} (security exited with ${r.code})`);
+      const writes = keychainWrites(service, value, randomBytes(6).toString("hex"));
+      const previous = await partsOf(service);
+      // `security -i` reads commands from stdin, so the value never shows in `ps`. One process
+      // per line, so each exit code is that line's own. The output is not echoed back: an error
+      // line could quote the command. Parts come first and the item last, so a reader sees the
+      // old value or the new one; the parts of a write that failed are removed.
+      const written: string[] = [];
+      for (const w of writes) {
+        const r = await exec(bin, ["-i"], env, w.line, 60_000);
+        if (r.code !== 0) {
+          for (const part of written) await del(part);
+          throw new SecretError("", `the Keychain did not store ${service} (security exited with ${r.code})`);
+        }
+        if (w.item !== service) written.push(w.item);
+      }
+      for (const part of previous) await del(part);
     },
     async remove(service) {
       checkService(service);
-      const r = await exec(bin, ["delete-generic-password", "-s", service], env);
-      if (r.code === 0) return true;
+      const parts = await partsOf(service);
+      const r = await del(service);
       if (r.code === KEYCHAIN_NOT_FOUND) return false;
-      throw new SecretError("", `the Keychain did not delete ${service}: ${firstLine(r.stderr) || `exit ${r.code}`}`);
+      if (r.code !== 0)
+        throw new SecretError("", `the Keychain did not delete ${service}: ${firstLine(r.stderr) || `exit ${r.code}`}`);
+      for (const part of parts) await del(part);
+      return true;
     },
   };
 }
@@ -417,9 +573,26 @@ export function dpapiStore(dir: string, run: DpapiRunner): SecretStore {
   };
 }
 
+/** The `security` every macOS has, and the one turno's Keychain items trust (`-T`). */
+const SYSTEM_SECURITY = "/usr/bin/security";
+
 /**
- * The secret store of this machine: `security` on macOS, DPAPI through Windows PowerShell on
- * Windows, `secret-tool` elsewhere (found on the PATH of `env`). Undefined when there is none
+ * The `security` the Keychain store runs: /usr/bin/security, never another one found on PATH.
+ * Tests set TURNO_SECURITY_FROM_PATH=1 (in `env` or the process environment) to run the fake
+ * `security` their PATH puts first; whoever sets it controls PATH too.
+ */
+export function keychainBinary(
+  env: NodeJS.ProcessEnv,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  if (env.TURNO_SECURITY_FROM_PATH === "1" || process.env.TURNO_SECURITY_FROM_PATH === "1")
+    return findOnPath("security", env);
+  return exists(SYSTEM_SECURITY) ? SYSTEM_SECURITY : undefined;
+}
+
+/**
+ * The secret store of this machine: /usr/bin/security on macOS, DPAPI through Windows PowerShell
+ * on Windows, `secret-tool` elsewhere (found on the PATH of `env`). Undefined when there is none
  * (the caller prints NO_SECRET_STORE).
  */
 export function secretStore(
@@ -427,7 +600,7 @@ export function secretStore(
   platform: NodeJS.Platform = process.platform,
 ): SecretStore | undefined {
   if (platform === "darwin") {
-    const bin = findOnPath("security", env);
+    const bin = keychainBinary(env);
     return bin ? keychainStore(bin, env) : undefined;
   }
   if (platform === "win32")
