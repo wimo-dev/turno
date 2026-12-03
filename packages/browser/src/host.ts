@@ -804,17 +804,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       try {
         await backend.initialize(clientInfo);
         this.hookUpstream(backend, launched.context, launched.engine);
-        // After upstream's own routes (--allowed-origins, --blocked-origins), so this one runs
-        // first and hands every request it does not block or serve on to them.
+        // Upstream sets its own routes (--allowed-origins, --blocked-origins) when it first builds
+        // the tab list, not in initialize: built here, they come before the two routes below,
+        // which then run first. Not in attach mode, which builds it later (its first newTab) so
+        // the person's tabs are held from the start (`attach-tabs.ts`), and which has neither route.
+        if (!launched.userBrowser) await backendContext(backend)?.ensureBrowserContext();
+        // After upstream's own routes, so this one runs first and hands every request it does not
+        // block or serve on to them.
         if (identity && profile)
           await installResources(
             launched.context,
             tuning.resources,
             join(identityStateDir(identity.id, identity.env), "resource-cache"),
           );
-        // Last of the routes set at launch, so it runs before those: Playwright runs the route
-        // registered last first. A route the agent adds later (browser_route) would run before
-        // it, which is why the policy turns the network tools off with allowedDomains.
+        // Last of the routes set at launch (upstream's and the resource route above), so it runs
+        // before those: Playwright runs the route registered last first. A route the agent adds
+        // later (browser_route) would run before it, which is why the policy turns the network
+        // tools off with allowedDomains.
         const patterns = hostPatterns(this.host.policy);
         if (patterns) guard = await NavigationGuard.install(launched.context, patterns);
         // Never in read or attach mode: the engine refuses traces and screenshots there first.
@@ -2161,9 +2167,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     if (this.notedUserTab === unchosen.page) return result;
     this.notedUserTab = unchosen.page;
-    const said = result.content.some(
-      (c) => c.type === "text" && (c as { text: string }).text.includes(AGENT_TAB_CLOSED),
-    );
+    const said = result.content.some((c) => c.type === "text" && holdsUserTabNote((c as { text: string }).text, json));
     if (said) return result;
     const note = agentTabClosedNote(unchosen.index);
     return withNote(result, `### Note\n${note}`, json, "agentTabClosed", note);
@@ -2288,8 +2292,25 @@ const CURRENT_TAB_KEYS = [
   "paused",
 ];
 
-/** How `agentTabClosedNote` starts: a result that holds it has told the agent. */
+/** How `agentTabClosedNote` starts, and the Note section that holds it. */
 const AGENT_TAB_CLOSED = "The agent's tab closed, and the tab now current";
+const USER_TAB_NOTE = new RegExp(`(^|\\n)### Note\\n${AGENT_TAB_CLOSED}`);
+
+/**
+ * Whether a result's text holds the note of `agentTabClosedNote`: a `### Note` section that starts
+ * with it, or in JSON `turno.agentTabClosed`. Page text that merely quotes it does not count.
+ */
+function holdsUserTabNote(text: string, json: boolean): boolean {
+  if (json) {
+    try {
+      const turno = (JSON.parse(text) as { turno?: { agentTabClosed?: unknown } }).turno;
+      if (typeof turno?.agentTabClosed === "string") return true;
+    } catch {
+      /* not JSON: a text result */
+    }
+  }
+  return USER_TAB_NOTE.test(text);
+}
 
 /** What a result says instead of the person's tab that became current when the agent's tab closed. */
 function agentTabClosedNote(index: number): string {

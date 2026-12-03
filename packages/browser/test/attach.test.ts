@@ -332,6 +332,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     });
     expect(await waitFor(() => urls(user).length === 1, 10_000)).toBe(true);
     expect(batch).toMatch(new RegExp(`### Note\\n${said.source}`));
+    expect(batch.split("The agent's tab closed").length).toBe(2);
     expect(batch).not.toContain("User tab");
     expect(await call(client, "browser_tabs", { action: "list" })).not.toContain("The agent's tab closed");
 
