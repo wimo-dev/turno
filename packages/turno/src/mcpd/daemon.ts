@@ -27,6 +27,7 @@ import { InstanceManager, descriptionFingerprint } from "./instances.js";
 import { connectMcpd, holderProblem } from "./hello.js";
 import { PeerCheck, type PeerCheckMode } from "./peer-check.js";
 import { describeOwner, peerPid } from "./peerpid.js";
+import { flushBeforeExit } from "./oauth.js";
 import { memoryPressureProbe } from "./pressure.js";
 import { RssSampler } from "./rss.js";
 import { pidAlive } from "../core/fsutil.js";
@@ -609,12 +610,7 @@ export async function startDaemon(
         watcher?.close();
         process.off("SIGHUP", onHup);
         // Rotated OAuth tokens the secret store refused so far: one last try before they are gone.
-        const lost = await Promise.race([
-          manager.flushLogins().catch(() => [] as string[]),
-          new Promise<string[]>((r) => setTimeout(() => r([]), 3000).unref()),
-        ]);
-        if (lost.length)
-          log(`OAuth tokens not saved, a new login is needed for: ${lost.join(", ")} (turno mcp login <server>)`);
+        await flushBeforeExit(manager, log);
         await manager.stopAll();
         await gateway.close();
         releaseLock(env, port);

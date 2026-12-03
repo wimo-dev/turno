@@ -63,6 +63,11 @@ export interface FakeAuthServer {
   revokeRefreshTokens(): void;
   /** Whether a refresh token is still accepted. */
   refreshValid(token: string): boolean;
+  /**
+   * Hold the next refresh grants before they are checked: `reached` resolves when one arrives,
+   * `release` lets them go on. Lets a test change things while a refresh is on the wire.
+   */
+  holdRefreshes(): { reached: Promise<void>; release: () => void };
   close(): Promise<void>;
 }
 
@@ -96,6 +101,7 @@ export async function fakeAuthServer(options: AuthServerOptions = {}): Promise<F
   const codes = new Map<string, Code>();
   const access = new Map<string, Grant & { expired: boolean; until: number }>();
   const refresh = new Map<string, Grant & { valid: boolean }>();
+  let held: { arrived: () => void; gate: Promise<void> } | undefined;
   const fake: FakeAuthServer = {
     issuer: "",
     options,
@@ -114,6 +120,24 @@ export async function fakeAuthServer(options: AuthServerOptions = {}): Promise<F
     expireAccessTokens: () => access.forEach((a) => (a.expired = true)),
     revokeRefreshTokens: () => refresh.forEach((r) => (r.valid = false)),
     refreshValid: (t) => refresh.get(t)?.valid === true,
+    holdRefreshes() {
+      let arrived!: () => void;
+      let release!: () => void;
+      const reached = new Promise<void>((r) => {
+        arrived = r;
+      });
+      const gate = new Promise<void>((r) => {
+        release = r;
+      });
+      held = { arrived, gate };
+      return {
+        reached,
+        release: () => {
+          held = undefined;
+          release();
+        },
+      };
+    },
     close: async () => close(server),
   };
   const issue = (g: Grant) => {
@@ -198,6 +222,10 @@ export async function fakeAuthServer(options: AuthServerOptions = {}): Promise<F
         return json(res, 200, issue({ sub: c.sub, clientId: c.clientId, resource: c.resource, scope: c.scope }));
       }
       if (q.get("grant_type") === "refresh_token") {
+        if (held) {
+          held.arrived();
+          await held.gate;
+        }
         const old = q.get("refresh_token") ?? "";
         const r = refresh.get(old);
         if (!r || !r.valid || r.clientId !== q.get("client_id"))
@@ -237,15 +265,20 @@ export interface FakeResourceServer {
 
 /**
  * An MCP server at `<base>/mcp` that accepts only access tokens of `as` issued for it, and
- * publishes RFC 9728 metadata. Its tool `whoami` answers the token's subject.
+ * publishes RFC 9728 metadata. Its tool `whoami` answers the token's subject. With `origin`, the
+ * metadata names the origin as the resource; with `rootMetadata`, it is served at the origin's
+ * root well-known URL instead of the path-aware one.
  */
-export async function fakeResourceServer(as: FakeAuthServer, o: { scope?: string } = {}): Promise<FakeResourceServer> {
+export async function fakeResourceServer(
+  as: FakeAuthServer,
+  o: { scope?: string; origin?: boolean; rootMetadata?: boolean } = {},
+): Promise<FakeResourceServer> {
   const seen: string[] = [];
   let resource = "";
   let prm = "";
   const { server, base } = await listen(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
-    if (url.pathname === "/.well-known/oauth-protected-resource/mcp") {
+    if (url.pathname === `/.well-known/oauth-protected-resource${o.rootMetadata ? "" : "/mcp"}`) {
       return json(res, 200, {
         resource,
         authorization_servers: [as.issuer],
@@ -273,9 +306,9 @@ export async function fakeResourceServer(as: FakeAuthServer, o: { scope?: string
     await s.connect(t);
     await t.handleRequest(req, res);
   });
-  resource = `${base}/mcp`;
-  prm = `${base}/.well-known/oauth-protected-resource/mcp`;
-  return { url: resource, seen, close: () => close(server) };
+  resource = o.origin ? base : `${base}/mcp`;
+  prm = `${base}/.well-known/oauth-protected-resource${o.rootMetadata ? "" : "/mcp"}`;
+  return { url: `${base}/mcp`, seen, close: () => close(server) };
 }
 
 /** Play the browser: follow the authorization URL to its redirect, and deliver it to the callback. */

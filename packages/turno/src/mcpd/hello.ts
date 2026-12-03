@@ -82,6 +82,14 @@ export interface ConnectOptions extends PeerOptions {
   uid?: number | undefined;
 }
 
+/** A verified mcpd took the request but did not answer in time. */
+export class McpdTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`mcpd did not answer in ${timeoutMs} ms`);
+    this.name = "McpdTimeoutError";
+  }
+}
+
 /** The hello failed: the process on the port did not prove it is mcpd. */
 class HelloError extends Error {
   constructor(
@@ -226,7 +234,7 @@ function pinnedLink(port: number, socket: Socket, token: string, defaultTimeoutM
         req.destroy();
         reject(err);
       };
-      const timer = setTimeout(() => fail(new Error(`mcpd did not answer in ${timeoutMs} ms`)), timeoutMs);
+      const timer = setTimeout(() => fail(new McpdTimeoutError(timeoutMs)), timeoutMs);
       req.on("error", fail);
       req.end();
     });

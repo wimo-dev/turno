@@ -7,7 +7,7 @@ import { NO_SECRET_STORE, type SecretStore, keychainResolver, secretStore } from
 // The OAuth client pulls in the MCP SDK: loaded when a login is used, not by every `turno mcp` command.
 import type { LoginState } from "../../mcpd/oauth.js";
 import { DRY_RUN, type FlagSpec, JSON_FLAG, bool, parseFlags, str } from "../args.js";
-import { type Io, fail, noInputReason } from "../io.js";
+import { type Io, fail, noInputReason, plural } from "../io.js";
 import { hasDisplay } from "../launchers.js";
 import { emit, jsonOutput } from "../output.js";
 
@@ -54,7 +54,12 @@ export interface OAuthDeps {
   stdin?: NodeJS.ReadableStream & { isTTY?: boolean };
   /** Where a terminal echoes what is pasted (default process.stderr). */
   stderr?: NodeJS.WritableStream & { isTTY?: boolean };
+  /** How long `logout` waits for mcpd (default LOGOUT_WAIT_MS). */
+  mcpdTimeoutMs?: number;
 }
+
+/** How long `turno mcp logout` waits for mcpd, which first lets a refresh in flight finish. */
+const LOGOUT_WAIT_MS = 15_000;
 
 function oauthServer(env: NodeJS.ProcessEnv, name: string | undefined, verb: string): RemoteServer {
   if (!name) fail(`usage: turno mcp ${verb} <server> [--profile <p>]`);
@@ -232,6 +237,10 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
         : {}),
     });
     if (json) {
+      if (!result.planned) {
+        const note = await loginNote(io.env, server.name, variant);
+        if (note) io.err(note);
+      }
       emit(io, flags, LOGIN_JSON, { server: server.name, variant, ...result });
       return 0;
     }
@@ -249,6 +258,8 @@ export async function login(args: string[], io: Io, deps: OAuthDeps = {}): Promi
       `The tokens are in the ${store.label} as ${result.service}; mcpd refreshes them, and agents reach ${server.name} through mcpd.`,
     );
     if (!result.refreshToken) io.out(`The server gave no refresh token: log in again when the access token expires.`);
+    const note = await loginNote(io.env, server.name, variant);
+    if (note) io.out(note);
     return 0;
   } catch (err) {
     if (err instanceof OAuthFlowError) fail(`login to ${server.name} failed: ${err.message}`);
@@ -264,7 +275,11 @@ export async function logout(args: string[], io: Io, deps: OAuthDeps = {}): Prom
   const variants = all ? ["default", ...Object.keys(server.variants)] : [variantFor(server, str(flags, "profile"))];
   const store = storeOf(io.env);
   const dry = bool(flags, "dry-run");
+  const noRevoke = bool(flags, "no-revoke");
   const { oauthService, parseRecord, revoke } = await import("../../mcpd/oauth.js");
+  // mcpd first: it lets a refresh in flight finish (its tokens are then in the store, read
+  // below), stops using these logins, and revokes tokens it holds that the store does not have.
+  const first = dry ? undefined : await askMcpdLogout(io.env, server.name, variants, !noRevoke, deps.mcpdTimeoutMs);
   const removed: string[] = [];
   for (const variant of variants) {
     const service = oauthService(server.name, variant);
@@ -276,12 +291,12 @@ export async function logout(args: string[], io: Io, deps: OAuthDeps = {}): Prom
     }
     if (dry) {
       io.out(
-        `would remove ${service} from the ${store.label}${rec?.tokens && !bool(flags, "no-revoke") ? ` and revoke the token at ${rec.issuer}` : ""}`,
+        `would remove ${service} from the ${store.label}${rec?.tokens && !noRevoke ? ` and revoke the token at ${rec.issuer}` : ""}`,
       );
       continue;
     }
     let revoked = "";
-    if (rec?.tokens && !bool(flags, "no-revoke")) {
+    if (rec?.tokens && !noRevoke) {
       const why = await revoke(server, rec, keychainResolver(io.env), deps.fetchFn);
       revoked = why ? `; could not revoke it at ${rec.issuer} (${why})` : `; revoked it at ${rec.issuer}`;
     }
@@ -289,20 +304,65 @@ export async function logout(args: string[], io: Io, deps: OAuthDeps = {}): Prom
     removed.push(variant);
     io.out(`Logged out of ${label}: removed ${service} from the ${store.label}${revoked}.`);
   }
-  if (!dry && removed.length) io.out(await tellMcpd(io.env, server.name, removed));
+  if (!first) return 0;
+  let said = first;
+  // An mcpd from 0.6 and older only forgets its copy: tell it again now that the item is gone.
+  if (first.again && removed.length)
+    said = await askMcpdLogout(io.env, server.name, removed, false, deps.mcpdTimeoutMs);
+  if (removed.length || said.revoked) io.out(said.line);
   return 0;
 }
 
-/** Tell a running mcpd to drop its copy of the login now; what to print about it. */
-async function tellMcpd(env: NodeJS.ProcessEnv, server: string, variants: string[]): Promise<string> {
-  const { mcpdRequest } = await import("./mcp.js");
-  const query = variants.map((v) => `variant=${encodeURIComponent(v)}`).join("&");
-  const r = await mcpdRequest(env, "POST", `/logout/${encodeURIComponent(server)}?${query}`);
-  if (r === "down") return "mcpd is not running; it reads the secret store when it starts.";
-  // An mcpd from before 0.2 has no /logout: it notices within a minute.
-  return r.status === 200
-    ? "mcpd stopped using the old token."
-    : "mcpd stops using the old token within a minute (now: turno mcp daemon restart).";
+/** What `turno mcp logout` prints about mcpd, and whether an older mcpd needs telling again. */
+interface McpdLogout {
+  line: string;
+  /** Tokens mcpd held that the store did not have, revoked. */
+  revoked: number;
+  again: boolean;
+}
+
+/** `POST /logout/<server>`: see Gateway.handleLogout. */
+async function askMcpdLogout(
+  env: NodeJS.ProcessEnv,
+  server: string,
+  variants: string[],
+  revoke: boolean,
+  timeoutMs = LOGOUT_WAIT_MS,
+): Promise<McpdLogout> {
+  const { mcpdAsk } = await import("./mcp.js");
+  const query = [...variants.map((v) => `variant=${encodeURIComponent(v)}`), ...(revoke ? ["revoke=1"] : [])].join("&");
+  const r = await mcpdAsk(env, "POST", `/logout/${encodeURIComponent(server)}?${query}`, timeoutMs);
+  const later = "stops using the old token within a minute (now: turno mcp daemon restart)";
+  if ("miss" in r) {
+    const line =
+      r.miss === "down"
+        ? "mcpd is not running; it reads the secret store when it starts."
+        : r.miss === "unverified"
+          ? `mcpd was not told: the process on its port did not prove it is your mcpd (see above); if yours runs, it ${later}.`
+          : r.miss === "timeout"
+            ? `mcpd did not answer within ${timeoutMs % 1000 === 0 ? `${timeoutMs / 1000} s` : `${timeoutMs} ms`}; it ${later}.`
+            : `could not reach mcpd (${r.message}); it ${later}.`;
+    return { line, revoked: 0, again: false };
+  }
+  if (r.status !== 200) return { line: `mcpd ${later}.`, revoked: 0, again: false };
+  const body = (r.body ?? {}) as { revoked?: unknown; failed?: unknown };
+  // An mcpd from 0.6 and older has no count in its answer.
+  if (typeof body.revoked !== "number") return { line: "mcpd stopped using the old token.", revoked: 0, again: true };
+  const failed = Array.isArray(body.failed) ? body.failed.map(String) : [];
+  const parts = ["mcpd stopped using the old token"];
+  if (body.revoked) parts.push(`revoked ${plural(body.revoked, "token")} it held that the secret store did not have`);
+  if (failed.length) parts.push(`could not revoke ${plural(failed.length, "token")} it held (${failed.join("; ")})`);
+  return { line: `${parts.join("; ")}.`, revoked: body.revoked, again: false };
+}
+
+/** Tell a running mcpd that a new login is in the store; what to print about it, if anything. */
+async function loginNote(env: NodeJS.ProcessEnv, server: string, variant: string): Promise<string | undefined> {
+  const { mcpdAsk } = await import("./mcp.js");
+  const r = await mcpdAsk(env, "POST", `/login/${encodeURIComponent(server)}?variant=${encodeURIComponent(variant)}`);
+  if ("miss" in r && r.miss === "down") return undefined;
+  if (!("miss" in r) && r.status === 200) return "mcpd uses the new login from the next call.";
+  // An mcpd from 0.6 and older has no /login.
+  return "A running mcpd picks the new login up within a minute (now: turno mcp daemon restart).";
 }
 
 export interface LoginRow {

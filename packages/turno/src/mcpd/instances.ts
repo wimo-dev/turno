@@ -4,12 +4,12 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { Manifest, ServerDef, StdioServer } from "../core/manifest.js";
+import type { Manifest, RemoteServer, ServerDef, StdioServer } from "../core/manifest.js";
 import { effectiveLaunch, variantKey } from "../core/manifest.js";
 import { type DescriptionCache, type ServerDescription, fingerprint } from "./cache.js";
 import { ErrorCode, type Id, rpcError, type Outcome } from "./jsonrpc.js";
 import { SESSION_CAPABILITY, SESSION_ENDED, sessionIdOf } from "./middleware.js";
-import { LoginRequiredError } from "./oauth.js";
+import { type LogoutResult, LoginRequiredError, type UnsavedLogin } from "./oauth.js";
 import { type PressureLevel, type PressureProbe, effectiveIdle } from "./pressure.js";
 import { type ClientPort, Upstream } from "./upstream.js";
 import { pidAlive } from "../core/fsutil.js";
@@ -58,8 +58,12 @@ export interface Connector {
   logTail?(server: ServerDef, variant: string, lines?: number): string | undefined;
   /** OAuth logins: drop the copy in memory of these variants (all when none are named). */
   forgetLogin?(server: string, variants?: string[]): void;
-  /** OAuth logins: save rotated tokens still only in memory; the labels whose tokens are lost. */
-  flushLogins?(): Promise<string[]>;
+  /** OAuth logins: `turno mcp logout` of these variants; `revokeWith` revokes tokens only mcpd holds. */
+  logoutLogin?(server: string, variants: string[] | undefined, revokeWith?: RemoteServer): Promise<LogoutResult>;
+  /** OAuth logins: save rotated tokens still only in memory; what could not be saved. */
+  flushLogins?(): Promise<UnsavedLogin[]>;
+  /** OAuth logins: tokens only in memory right now. */
+  unsavedLogins?(): UnsavedLogin[];
 }
 
 export type Scope = "shared" | "project" | "session";
@@ -788,14 +792,26 @@ export class InstanceManager {
     return this.clients.size;
   }
 
-  /** `turno mcp logout` (through `POST /logout/<server>`): the next request reads the secret store. */
+  /** `turno mcp login` (through `POST /login/<server>`): the next request reads the secret store. */
   forgetLogin(server: string, variants?: string[]): void {
     this.opts.connector.forgetLogin?.(server, variants);
   }
 
-  /** At shutdown: save OAuth tokens still only in memory; the labels whose tokens are lost. */
-  async flushLogins(): Promise<string[]> {
+  /** `turno mcp logout` (through `POST /logout/<server>`), before it removes the login. */
+  async logoutLogin(server: string, variants: string[] | undefined, revokeWith?: RemoteServer): Promise<LogoutResult> {
+    if (this.opts.connector.logoutLogin) return this.opts.connector.logoutLogin(server, variants, revokeWith);
+    this.opts.connector.forgetLogin?.(server, variants);
+    return { revoked: 0, failed: [] };
+  }
+
+  /** At shutdown: save OAuth tokens still only in memory; what could not be saved. */
+  async flushLogins(): Promise<UnsavedLogin[]> {
     return (await this.opts.connector.flushLogins?.()) ?? [];
+  }
+
+  /** OAuth tokens only in memory right now. */
+  unsavedLogins(): UnsavedLogin[] {
+    return this.opts.connector.unsavedLogins?.() ?? [];
   }
 
   async stopAll(): Promise<void> {

@@ -42,7 +42,7 @@ export interface GatewayOptions {
   manager: InstanceManager;
   manifest: () => Manifest;
   /**
-   * The master token. It opens only the admin endpoints (/status, /refresh, /logout); MCP
+   * The master token. It opens only the admin endpoints (/status, /refresh, /login, /logout); MCP
    * sessions authenticate with a profile token derived from it.
    */
   token: string;
@@ -397,6 +397,11 @@ class ClientSession implements ClientHandle {
   }
 }
 
+/** A name from a request path, safe for one log line (control characters, newlines included, become "?"). */
+function oneLine(text: string): string {
+  return text.replace(/\p{Cc}/gu, "?");
+}
+
 /**
  * The HTTP face of mcpd: one Streamable HTTP endpoint per server (/mcp/<name>), bearer
  * token auth, localhost only, and per-session routing into the instance manager.
@@ -631,14 +636,25 @@ export class Gateway {
       return;
     }
     const refresh = /^\/refresh(?:\/([^/]+))?\/?$/.exec(url.pathname);
+    const login = /^\/login\/([^/]+)\/?$/.exec(url.pathname);
     const logout = /^\/logout\/([^/]+)\/?$/.exec(url.pathname);
-    if ((url.pathname === "/status" && req.method === "GET") || ((refresh || logout) && req.method === "POST")) {
+    if (
+      (url.pathname === "/status" && req.method === "GET") ||
+      ((refresh || login || logout) && req.method === "POST")
+    ) {
       if (!caller.admin) {
         json(res, 403, { error: "a profile token cannot use the admin endpoints" });
         return;
       }
       if (refresh) await this.handleRefresh(refresh[1] ? decodeURIComponent(refresh[1]) : undefined, res);
-      else if (logout?.[1]) this.handleLogout(decodeURIComponent(logout[1]), url.searchParams.getAll("variant"), res);
+      else if (login?.[1]) this.handleLogin(decodeURIComponent(login[1]), url.searchParams.getAll("variant"), res);
+      else if (logout?.[1])
+        await this.handleLogout(
+          decodeURIComponent(logout[1]),
+          url.searchParams.getAll("variant"),
+          url.searchParams.get("revoke") === "1",
+          res,
+        );
       else json(res, 200, this.status());
       return;
     }
@@ -734,16 +750,38 @@ export class Gateway {
   }
 
   /**
-   * `POST /logout/<server>[?variant=v...]`, sent by `turno mcp logout` after it removed the
-   * login: mcpd drops its copy of those variants (every variant when none are named), so the
+   * `POST /login/<server>[?variant=v...]`, sent by `turno mcp login` after it saved a login:
+   * mcpd stops trusting its copy of those variants (every variant when none are named), so the
    * next request reads the secret store at once instead of up to a minute later.
    */
-  private handleLogout(name: string, variants: string[], res: ServerResponse): void {
+  private handleLogin(name: string, variants: string[], res: ServerResponse): void {
     this.manager.forgetLogin(name, variants.length ? variants : undefined);
     this.opts.log?.(
-      `${name}: OAuth login removed (${variants.length ? variants.join(", ") : "every variant"}); reading the secret store again`,
+      `${oneLine(name)}: new OAuth login (${variants.length ? oneLine(variants.join(", ")) : "every variant"}); reading the secret store again`,
     );
     json(res, 200, { server: name, variants: variants.length ? variants : null });
+  }
+
+  /**
+   * `POST /logout/<server>[?variant=v...][&revoke=1]`, sent by `turno mcp logout` before it
+   * reads and removes the login (and by turno 0.6 and older after it removed it). mcpd waits for
+   * a refresh in flight, stops using those variants' login until the item changes, and with
+   * `revoke=1` revokes tokens it holds that the secret store does not have. The answer counts
+   * them; no token is ever sent back.
+   */
+  private async handleLogout(name: string, variants: string[], revoke: boolean, res: ServerResponse): Promise<void> {
+    const def = this.opts.manifest().servers[name];
+    const revokeWith = revoke && def?.kind === "remote" && def.oauth ? def : undefined;
+    const r = await this.manager.logoutLogin(name, variants.length ? variants : undefined, revokeWith);
+    this.opts.log?.(
+      `${oneLine(name)}: OAuth logout (${variants.length ? oneLine(variants.join(", ")) : "every variant"})${r.revoked ? `; revoked ${r.revoked} token(s) only mcpd held` : ""}`,
+    );
+    json(res, 200, {
+      server: name,
+      variants: variants.length ? variants : null,
+      revoked: r.revoked,
+      failed: r.failed,
+    });
   }
 
   /** Identity and folder of a new session: profile (from its token), PID (header, else TCP peer), folder (header, else the PID's). */

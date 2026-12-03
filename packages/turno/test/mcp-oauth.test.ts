@@ -4,9 +4,9 @@ import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { command as mcp } from "../src/cli/commands/mcp.js";
-import { login, readPasted } from "../src/cli/commands/mcp-oauth.js";
+import { login, logout, readPasted } from "../src/cli/commands/mcp-oauth.js";
 import { type RemoteServer, parseManifest } from "../src/core/manifest.js";
 import { paths } from "../src/core/paths.js";
 import { keychainResolver, secretStore } from "../src/core/secrets.js";
@@ -19,6 +19,7 @@ import {
   OAuthSession,
   type SessionOptions,
   checkIssuerParam,
+  flushBeforeExit,
   oauthService,
   parseRecord,
 } from "../src/mcpd/oauth.js";
@@ -288,6 +289,24 @@ describe("turno mcp login", () => {
     expect(() => checkIssuerParam(new URLSearchParams("iss=https://AS.example"), "https://as.example", meta)).toThrow(
       /RFC 9207/,
     );
+    // The resource listed the issuer with a trailing slash its metadata does not have: iss carries the metadata's.
+    const listed = "https://as.example/";
+    expect(() => checkIssuerParam(new URLSearchParams("iss=https://as.example"), listed, meta)).not.toThrow();
+    expect(() => checkIssuerParam(new URLSearchParams("iss=https://as.example/x"), listed, meta)).toThrow(/RFC 9207/);
+  });
+
+  it("takes a resource that names the server, or the origin from the origin's own metadata, not a parent path", async () => {
+    as = await fakeAuthServer();
+    // Metadata at the server's path-aware URL that names the origin: refused (RFC 9728 section 3.3).
+    rs = await fakeResourceServer(as, { origin: true });
+    writeToml(`[server.rem]\nurl = ${JSON.stringify(rs.url)}\nauth = "oauth"\n`);
+    await expect(cliLogin()).rejects.toThrow(/names the resource http:\/\/127\.0\.0\.1:\d+, not .*\/mcp; refusing it/);
+    await rs.close();
+    // The same resource at the origin's root well-known URL is the identifier that URL was built from.
+    rs = await fakeResourceServer(as, { origin: true, rootMetadata: true });
+    writeToml(`[server.rem]\nurl = ${JSON.stringify(rs.url)}\nauth = "oauth"\n`);
+    expect((await cliLogin()).code).toBe(0);
+    expect(await whoami(await agent(await boot()))).toBe("alice");
   });
 
   it("asks for a client_id when the server offers no way to register", async () => {
@@ -618,10 +637,129 @@ describe("mcpd as the OAuth client", () => {
     keys.failWrites(true);
     as.expireAccessTokens();
     expect(await whoami(a)).toBe("alice");
-    expect(await manager!.flushLogins()).toEqual(["rem"]);
+    expect(await manager!.flushLogins()).toEqual([{ label: "rem", loginNeeded: true }]);
     expect(readFileSync(join(sb.home, "logs", "rem.log"), "utf8")).toContain(
       "mcpd stopped before the secret store accepted the rotated OAuth tokens",
     );
+  });
+
+  it("says at shutdown when lost tokens need no new login, and still says it past the time limit", async () => {
+    await setup({ rotate: false });
+    await cliLogin();
+    const a = await agent(await boot());
+    expect(await whoami(a)).toBe("alice");
+    keys.failWrites(true);
+    as.expireAccessTokens();
+    expect(await whoami(a)).toBe("alice");
+    const lines: string[] = [];
+    await flushBeforeExit(manager!, (l) => lines.push(l));
+    expect(lines).toEqual([
+      "OAuth tokens not saved for: rem; the refresh token in the secret store still works, so no new login is needed",
+    ]);
+    expect(readFileSync(join(sb.home, "logs", "rem.log"), "utf8")).toContain("so no new login is needed");
+    const stuck = { flushLogins: () => new Promise<never>(() => {}), unsavedLogins: () => manager!.unsavedLogins() };
+    lines.length = 0;
+    await flushBeforeExit(stuck, (l) => lines.push(l), 50);
+    expect(lines).toEqual([
+      "OAuth tokens not saved (the secret store did not answer within 50 ms) for: rem; the refresh token in the secret store still works, so no new login is needed",
+    ]);
+  });
+
+  it("keeps a newer login when a refresh that started from the previous one finishes after it", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first);
+    await hold.reached;
+    as.account = "carol";
+    await cliLogin();
+    const newer = record()!.tokens!;
+    // The server still takes the previous login's refresh token; its answer must not replace the login.
+    hold.release();
+    expect(await refreshing).toBe(newer.access_token);
+    expect(as.refreshes).toBe(1);
+    expect(record()!.tokens).toEqual(newer);
+    expect(oauthLog.join("\n")).toContain("a new login changed the OAuth login while it was being refreshed");
+  });
+
+  it("does not write a login back that a logout removed while its refresh was refused", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first).catch((e: Error) => e);
+    await hold.reached;
+    // A logout from another process (or turno 0.6): revoke at the server, then remove the item.
+    as.revokeRefreshTokens();
+    await secretStore(sb.env)!.remove(oauthService("rem", "default"));
+    hold.release();
+    expect(String(await refreshing)).toMatch(/rem needs a login \(not logged in\)/);
+    expect(keys.services()).toEqual([]);
+  });
+
+  it("revokes what a refresh got after a logout removed the item", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first).catch((e: Error) => e);
+    await hold.reached;
+    // A logout that gave up waiting for mcpd removes the item while the refresh is on the wire.
+    await secretStore(sb.env)!.remove(oauthService("rem", "default"));
+    hold.release();
+    expect(String(await refreshing)).toMatch(/rem needs a login \(not logged in\)/);
+    await waitFor(() => oauthLog.some((l) => l.includes("revoked the OAuth token the dropped refresh got")), "it");
+    expect(as.revoked).toHaveLength(1);
+    expect(as.refreshValid(as.revoked[0]!)).toBe(false);
+    expect(keys.services()).toEqual([]);
+  });
+
+  it("lets a logout mark lapse when the logout never removed the item", async () => {
+    await setup();
+    await cliLogin();
+    let now = Date.now();
+    const s = new OAuthSession("rem", "default", sessionOpts({ now: () => now }));
+    const token = await s.accessToken(server());
+    // mcpd answered the logout, then the command failed before it removed the item.
+    await s.logout(undefined);
+    await expect(s.accessToken(server())).rejects.toThrow(/not logged in/);
+    now += 61_000;
+    expect(await s.accessToken(server())).toBe(token);
+  });
+
+  it("does not let a logout queued behind a refresh mark a login made after it arrived", async () => {
+    await setup();
+    await cliLogin();
+    const s = new OAuthSession("rem", "default", sessionOpts());
+    const first = await s.accessToken(server());
+    const hold = as.holdRefreshes();
+    const refreshing = s.afterUnauthorized(server(), first);
+    await hold.reached;
+    // The logout's request arrives and waits behind the refresh; its command gives up and logs in again.
+    const out = s.logout(undefined);
+    as.account = "carol";
+    await cliLogin();
+    s.forget();
+    const newer = record()!.tokens!;
+    hold.release();
+    await refreshing;
+    await out;
+    expect(await s.accessToken(server())).toBe(newer.access_token);
+  });
+
+  it("a running mcpd takes a new login at once", async () => {
+    await setup();
+    await cliLogin();
+    const a = await agent(await boot(true));
+    expect(await whoami(a)).toBe("alice");
+    as.account = "carol";
+    const { lines } = await cliLogin();
+    expect(lines).toContain("mcpd uses the new login from the next call.");
+    expect(await whoami(a)).toBe("carol");
   });
 
   it("lets a new login win over tokens still waiting to be saved", async () => {
@@ -679,6 +817,71 @@ describe("turno mcp logout and status", () => {
     // A new login works on the same session.
     await cliLogin();
     expect(await whoami(a)).toBe("alice");
+  });
+
+  it("asks mcpd first, so a refresh in flight finishes into the store and its tokens are revoked", async () => {
+    await setup();
+    await cliLogin();
+    const spent = record()!.tokens!.refresh_token!;
+    const a = await agent(await boot(true));
+    expect(await whoami(a)).toBe("alice");
+    const asked = vi.spyOn(manager!, "logoutLogin");
+    const hold = as.holdRefreshes();
+    as.expireAccessTokens();
+    const call = whoami(a).catch((e: Error) => e);
+    await hold.reached;
+    const io = fakeIo(sb.env);
+    const out = mcp.run(["logout", "rem"], io);
+    await waitFor(() => asked.mock.calls.length > 0, "the logout to reach mcpd");
+    hold.release();
+    expect(await out).toBe(0);
+    await call;
+    // The token revoked is the one the refresh rotated to, which logout read after mcpd answered.
+    expect(as.revoked).toHaveLength(1);
+    expect(as.revoked[0]).not.toBe(spent);
+    expect(as.refreshValid(as.revoked[0]!)).toBe(false);
+    expect(keys.services()).toEqual([]);
+    await expect(whoami(a)).rejects.toThrow(/rem needs a login \(not logged in\)/);
+  });
+
+  it("has mcpd revoke the tokens it holds that the store refused", async () => {
+    await setup();
+    await cliLogin();
+    const stored = record()!.tokens!.refresh_token!;
+    const a = await agent(await boot(true));
+    expect(await whoami(a)).toBe("alice");
+    keys.failWrites(true);
+    as.expireAccessTokens();
+    expect(await whoami(a)).toBe("alice");
+    const io = fakeIo(sb.env);
+    expect(await mcp.run(["logout", "rem"], io)).toBe(0);
+    expect(io.lines.join("\n")).toContain(
+      "mcpd stopped using the old token; revoked 1 token it held that the secret store did not have.",
+    );
+    const held = as.revoked.find((t) => t !== stored);
+    expect(as.revoked).toContain(stored);
+    expect(held && as.refreshValid(held)).toBe(false);
+    expect(keys.services()).toEqual([]);
+  });
+
+  it("tells an mcpd that does not answer in time apart from one that is not running", async () => {
+    await setup();
+    await cliLogin();
+    await boot(true);
+    // mcpd answers only when the test says so; the logout gives up after 200 ms.
+    let answer!: () => void;
+    const late = new Promise<{ revoked: number; failed: string[] }>((r) => {
+      answer = () => r({ revoked: 0, failed: [] });
+    });
+    vi.spyOn(manager!, "logoutLogin").mockImplementation(() => late);
+    const io = fakeIo(sb.env);
+    expect(await logout(["rem"], io, { mcpdTimeoutMs: 200 })).toBe(0);
+    answer();
+    expect(io.lines.join("\n")).toContain(
+      "mcpd did not answer within 200 ms; it stops using the old token within a minute (now: turno mcp daemon restart).",
+    );
+    expect(io.lines.join("\n")).not.toContain("mcpd is not running");
+    expect(keys.services()).toEqual([]);
   });
 
   it("says so when no mcpd is running", async () => {
