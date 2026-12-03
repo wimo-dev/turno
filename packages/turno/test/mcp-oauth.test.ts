@@ -884,6 +884,16 @@ describe("turno mcp logout and status", () => {
     expect(keys.services()).toEqual([]);
   });
 
+  it("logs out of a login whose Keychain items cannot be read back", async () => {
+    writeToml(`[server.rem]\nurl = "https://mcp.example.com/mcp"\nauth = "oauth"\n`);
+    // The head of a value kept in parts, whose parts are gone.
+    keys.write(oauthService("rem", "default"), `turno-parts:1:0123456789ab:2:${"0".repeat(64)}`);
+    const io = fakeIo(sb.env);
+    expect(await logout(["rem"], io, { mcpdTimeoutMs: 200 })).toBe(0);
+    expect(io.lines.join("\n")).toContain("Logged out of rem");
+    expect(keys.services()).toEqual([]);
+  });
+
   it("says so when no mcpd is running", async () => {
     await setup();
     await cliLogin();

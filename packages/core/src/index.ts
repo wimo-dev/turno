@@ -21,6 +21,7 @@ export {
   writePrivateFile,
 } from "./paths.js";
 export {
+  DamagedSecretError,
   NO_SECRET_STORE,
   SecretError,
   type SecretStore,

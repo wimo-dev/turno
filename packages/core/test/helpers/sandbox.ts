@@ -34,6 +34,8 @@ export function sandbox(): Sandbox {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
+    // The fake or refusing `security` on PATH, never /usr/bin/security (global-setup.ts).
+    TURNO_SECURITY_FROM_PATH: "1",
     TMPDIR: process.env.TMPDIR,
     ...(process.platform === "win32" ? windowsEnv(home) : {}),
   };

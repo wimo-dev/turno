@@ -85,6 +85,9 @@ export default function setup(): () => void {
     );
     chmodSync(file, 0o755);
   }
+  // The Keychain store runs /usr/bin/security unless this is set; with it, it runs the first
+  // `security` on PATH: the refusing stand-in above, or a test's fake in front of it.
+  process.env.TURNO_SECURITY_FROM_PATH = "1";
   process.env.PATH = `${guard}${delimiter}${process.env.PATH ?? ""}`;
   return () => {
     const found = guardFindings(home);

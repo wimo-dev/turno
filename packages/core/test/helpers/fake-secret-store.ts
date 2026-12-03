@@ -12,7 +12,8 @@ export interface FakeSecretStore {
   read(service: string): string | undefined;
   write(service: string, value: string): void;
   services(): string[];
-  failWrites(on: boolean): void;
+  /** Refuse every write, or with `only` the writes of that one item. */
+  failWrites(on: boolean, only?: string): void;
 }
 
 /** Undo securityQuote for one `security -i` line: words split on spaces, "..." with \ escapes. */
@@ -24,7 +25,8 @@ const file = (s) => path.join(dir, encodeURIComponent(s));
 const cli = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const stdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
-const failing = () => fs.existsSync(path.join(dir, ".fail-writes"));
+// .fail-writes refuses every write, or only writes of the item it names.
+const failing = (s) => { try { const only = fs.readFileSync(path.join(dir, ".fail-writes"), "utf8"); return !only || only === s; } catch { return false; } };
 function words(line) {
   const out = []; let i = 0;
   while (i < line.length) {
@@ -45,14 +47,16 @@ if (cli === "security") {
     if (Buffer.byteLength(line) > 4094) { process.stderr.write("security: line too long (fake)\\n"); process.exit(1); }
     const w = words(line);
     if (w[0] !== "add-generic-password") process.exit(1);
-    if (failing()) { process.stderr.write("security: write refused (fake)\\n"); process.exit(1); }
+    if (failing(flag(w, "-s"))) { process.stderr.write("security: write refused (fake)\\n"); process.exit(1); }
     fs.writeFileSync(file(flag(w, "-s")), flag(w, "-w"));
     process.exit(0);
   }
   const s = flag(args, "-s");
   if (cmd === "find-generic-password") {
     if (!fs.existsSync(file(s))) { process.stderr.write("security: The specified item could not be found in the keychain.\\n"); process.exit(44); }
-    if (args.includes("-w")) process.stdout.write(fs.readFileSync(file(s), "utf8") + "\\n");
+    // Like the real one, a value with a byte outside printable ASCII comes out in hex.
+    const v = fs.readFileSync(file(s));
+    if (args.includes("-w")) process.stdout.write((v.some((b) => b < 0x20 || b > 0x7e) ? v.toString("hex") : v.toString("utf8")) + "\\n");
     process.exit(0);
   }
   if (cmd === "delete-generic-password") {
@@ -67,7 +71,7 @@ if (rest[0] !== "service" || rest[1] !== "turno" || rest[2] !== "account") { pro
 const s = rest[3];
 if (cmd === "store") {
   const value = stdin();
-  if (failing()) { process.stderr.write("secret-tool: write refused (fake)\\n"); process.exit(1); }
+  if (failing(s)) { process.stderr.write("secret-tool: write refused (fake)\\n"); process.exit(1); }
   fs.writeFileSync(file(s), value); process.exit(0);
 }
 if (cmd === "lookup") { if (!fs.existsSync(file(s))) process.exit(1); process.stdout.write(fs.readFileSync(file(s), "utf8")); process.exit(0); }
@@ -95,9 +99,9 @@ export function fakeSecretStore(sb: Sandbox): FakeSecretStore {
       readdirSync(dir)
         .filter((f) => !f.startsWith("."))
         .map(decodeURIComponent),
-    failWrites(on) {
+    failWrites(on, only) {
       const flagFile = join(dir, ".fail-writes");
-      if (on) writeFileSync(flagFile, "");
+      if (on) writeFileSync(flagFile, only ?? "");
       else rmSync(flagFile, { force: true });
     },
   };

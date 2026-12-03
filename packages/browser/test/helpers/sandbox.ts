@@ -35,6 +35,8 @@ export function sandbox(): Sandbox {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: home,
+    // The fake or refusing `security` on PATH, never /usr/bin/security (global-setup.ts).
+    TURNO_SECURITY_FROM_PATH: "1",
     TMPDIR: process.env.TMPDIR,
     // A Claude Code CLI or Codex on this machine's PATH must not change what a test's server
     // lists, nor answer its calls: the tests of the provider chain set their own CLIs.

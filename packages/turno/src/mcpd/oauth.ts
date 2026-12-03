@@ -29,7 +29,7 @@ import { resourceUrlFromServerUrl } from "@modelcontextprotocol/sdk/shared/auth-
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
 import type { OAuthSettings, RemoteServer } from "../core/manifest.js";
-import type { SecretResolver, SecretStore } from "../core/secrets.js";
+import { type SecretResolver, type SecretStore, unlessDamaged } from "../core/secrets.js";
 import { packageInfo } from "../core/version.js";
 
 /**
@@ -642,7 +642,8 @@ export async function login(o: LoginOptions): Promise<LoginResult> {
     throw new OAuthFlowError(
       `${o.server.name} answered without asking for authorization; it needs no login (remove auth = "oauth")`,
     );
-  const previous = parseRecord(await o.store.get(service));
+  // A login that cannot be read (damaged Keychain parts) is replaced like a missing one.
+  const previous = parseRecord(await o.store.get(service).catch(unlessDamaged));
   const sameAs = previous && sameIssuer(previous.issuer, d.issuer) ? previous : undefined;
   const scope = selectScope(d, settings, o.scope, o.scope ? sameAs?.scope : undefined);
 
