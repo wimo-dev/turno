@@ -102,7 +102,7 @@ url = "https://mcp.linear.app/mcp"
 auth = "oauth"                       # mcpd logs in once per account: turno mcp login linear
 
 [server.docs]
-url = "https://docs.example.com/mcp" # remote, no secrets: written straight into each profile
+url = "https://docs.example.com/mcp" # remote, no OAuth and no secret reference: written straight into the Claude Code config
 ```
 
 A remote server with `auth = "oauth"` or secret headers goes through mcpd, so no agent logs in to it on its own. You log in once per account:
@@ -116,7 +116,7 @@ turno mcp login linear --profile personal
 
 On a machine without a browser, `turno mcp login linear --no-browser` prints the link. Open it on any machine; when that browser ends on a page that cannot load, paste the page's address into the waiting turno. Or fix the callback port with `--port <n>` and forward it beforehand (`ssh -L <n>:127.0.0.1:<n>`).
 
-The tokens go to the secret store, never to a file or a log. A remote server without secrets is written straight into each profile and never touches mcpd.
+The tokens go to the secret store, never to a file or a log. A remote server that needs no OAuth and no secret reference is written straight into the Claude Code config of each profile it is enabled for; other agents skip it, and it never goes through mcpd.
 
 ## The daemon as a service
 
