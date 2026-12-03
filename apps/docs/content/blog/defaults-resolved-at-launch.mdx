@@ -4,7 +4,7 @@ description: turno-browser 0.11.0 turned on features that identities had to opt 
 date: 2026-11-30
 tags: [research]
 product: browser
-releases: ["turno-browser@0.11.0", "turno-browser@0.11.1", "turno-cli@0.6.2"]
+releases: ["turno-browser@0.11.0", "turno-browser@0.11.1", "turno-cli@0.6.2", "turno-browser@0.14.0"]
 ---
 
 Before turno-browser 0.11.0, the live view, flow recording, human-like input and tab sharing were each off until someone set a key for them in the identity's `identity.json`. [turno-browser 0.11.0](/releases/browser/0-11-0), released on 2026-11-28 with [turno 0.6.2](/releases/cli/0-6-2), turned them on by default.
@@ -57,7 +57,7 @@ The changelog entry of f717317 lists 11 changes for an identity nobody touched. 
 | --- | --- | --- |
 | Live view | on; it opens only with `turno-browser live` | `--live false` |
 | Flows and screenshots | recorded, under the 200MB cap, never of a page with a vault value | `--record-flows false`, `--record-screenshots false` |
-| `vision`, `pdf`, `devtools`, `network` tools | listed when the server has no `--caps` | `--caps` on the server |
+| `vision`, `pdf`, `devtools`, `network` tools | listed when the server has no `--caps`; in attach mode, `devtools` and `network` are off since [0.14.0](/releases/browser/0-14-0#changed-behavior) | `--caps` on the server |
 | `browser_login` | submits the form | `vault submit <id> confirm` |
 | Low-resource preset | on under memory pressure | `--resources normal` |
 | Human-like input | `auto` | `--humanize off` |
