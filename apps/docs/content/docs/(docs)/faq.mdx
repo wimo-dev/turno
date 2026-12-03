@@ -29,7 +29,11 @@ Yes. turno asks only when a person is at a terminal: with `--no-input` (or `TURN
 turno: init needs an answer; pass --yes (or run it in a terminal)
 ```
 
-`TURNO_NO_INPUT=0` lets you answer in an editor terminal that sets an agent's variable.
+`TURNO_NO_INPUT=0` lets you answer in an editor terminal that sets an agent's variable. On a terminal where only such a variable (inherited by a terminal an agent opened) keeps turno from asking, the message names the variable and that way out:
+
+```text
+turno: init needs an answer: CLAUDECODE is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass --yes
+```
 
 A command that needs a profile and gets none (`turno profile assign`, `turno run`, `turno session handoff`, `turno limit set`) shows a list to choose from on a terminal (arrows or j/k, type to filter, Enter, Esc to cancel). Elsewhere it exits with 2 and lists the profiles:
 

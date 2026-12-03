@@ -1030,6 +1030,8 @@ const SUBS: Record<string, Sub> = {
     summary: "forget an OAuth login and revoke its tokens",
     args: ["server"],
     flags: flagsOf(LOGOUT_FLAGS),
+    details:
+      "Asks a running mcpd first: it lets a refresh in flight finish, stops using the login and,\nunless --no-revoke, revokes tokens it holds that the secret store does not have. Logout then\nrevokes the stored token at the authorization server (unless --no-revoke) and removes\nturno/oauth/<server>@<variant> from the secret store. --all logs out every variant.\n\nWhen mcpd cannot be told, the login is still removed, and logout says why: mcpd is not running\n(it reads the secret store when it starts), did not answer within 15 s, could not be reached,\nor the process on its port did not prove it is your mcpd. In the last three cases a running\nmcpd stops using the old token within a minute (now: turno mcp daemon restart).",
     run: async (rest, io) => (await import("./mcp-oauth.js")).logout(rest, io),
   },
   log: {

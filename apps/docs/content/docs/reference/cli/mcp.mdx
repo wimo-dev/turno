@@ -253,6 +253,16 @@ Usage:
       [--dry-run]
     forget an OAuth login and revoke its tokens
 
+Asks a running mcpd first: it lets a refresh in flight finish, stops using the login and,
+unless --no-revoke, revokes tokens it holds that the secret store does not have. Logout then
+revokes the stored token at the authorization server (unless --no-revoke) and removes
+turno/oauth/<server>@<variant> from the secret store. --all logs out every variant.
+
+When mcpd cannot be told, the login is still removed, and logout says why: mcpd is not running
+(it reads the secret store when it starts), did not answer within 15 s, could not be reached,
+or the process on its port did not prove it is your mcpd. In the last three cases a running
+mcpd stops using the old token within a minute (now: turno mcp daemon restart).
+
 Examples:
   $ turno mcp logout linear --all
 ```

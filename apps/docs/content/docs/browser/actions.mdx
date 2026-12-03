@@ -89,6 +89,12 @@ call to see it:
 | `CHECK_FAILED` | the action ran and its `expect` did not hold; the message says what the page showed |
 | `ERROR` | anything else, with upstream's message |
 
+A step that the identity's [policy](/docs/browser/policy#browser_batch-under-a-policy) would
+refuse, because it disables the step's tool or because of the step's arguments (a blocked host,
+a file inside turno's folders), fails the whole call with the policy's message before any step
+runs. `REFUSED` stays for refusals that only show while a step runs, such as the guard of
+password fields.
+
 ```json
 {
   "actions": [
@@ -106,6 +112,13 @@ release: `ELEMENT_COVERED`, `ELEMENT_HIDDEN`, `ELEMENT_DISABLED`, `ELEMENT_READO
 the way). A target in view that another element covers before the call, and still covers it
 300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
 second action timeout.
+
+A page can close its own tab during an action or right after it, as an authorization popup
+does when it calls `window.close()` once you allow access. The action ran, so it is reported as
+done, not as failed, on every system: the result is the snapshot of the tab now current, under
+the note `The page closed its own tab after the action; this is the tab now current.` In
+[attach mode](/docs/browser/engines#attach-to-your-chrome), when that tab is one of yours the
+agent has not selected, the result says only `The page closed its own tab after the action.`
 
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached

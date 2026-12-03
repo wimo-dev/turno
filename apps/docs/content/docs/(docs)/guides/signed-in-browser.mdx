@@ -77,6 +77,8 @@ turno browser serve school                 # write it and sync
 turno browser serve school --profile work  # only for the work profile
 ```
 
+`turno browser add school --dry-run` on an identity that exists says so (`(dry run) browser identity "school" exists; nothing to create`) and points here: `To serve it to your agents, run: turno browser serve school`.
+
 A `[server.browser-school]` already in `mcp.toml` stays unless `--force`, which shows the change first. The command prints a `turno undo <stamp>` line that takes back `mcp.toml` and the synced configs together. For a server that is not a browser, `turno mcp add <name> -- <command> [args...]` does the same.
 
 ## What happens while it runs
