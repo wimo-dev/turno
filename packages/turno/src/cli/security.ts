@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { type Stats, chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { userInfo } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { verifyAudit } from "../accounts/audit.js";
@@ -195,10 +197,80 @@ function permissionChecks(env: NodeJS.ProcessEnv): Check[] {
 export interface BinFinding {
   path: string;
   mode: number;
-  /** Only your own primary group, with nobody else, can write it (a user private group, or a shared one such as staff). */
-  ownGroupOnly: boolean;
+  /** Only a group that is yours alone can write it (a Linux user private group). */
+  privateGroupOnly: boolean;
   /** turno may narrow it: yours, not a link, and TURNO_BIN's default place or under your home. */
   fixable: boolean;
+}
+
+/** A group's name and listed members, from the system's group database. */
+export interface GroupEntry {
+  name: string;
+  members: string[];
+}
+
+/** How binWritable learns about groups and users; tests replace it. */
+export interface GroupLookup {
+  platform: NodeJS.Platform;
+  user: string;
+  group(gid: number): GroupEntry | undefined;
+  /** The users whose primary group is `gid`, or undefined when the user database cannot be read. */
+  primaryUsers(gid: number): string[] | undefined;
+}
+
+/** `name:password:gid:members` lines, as getent and /etc/group print them. */
+function groupLine(text: string, gid: number): GroupEntry | undefined {
+  for (const line of text.split("\n")) {
+    const [name, , id, members] = line.split(":");
+    if (name && id === String(gid)) return { name, members: (members ?? "").split(",").filter(Boolean) };
+  }
+  return undefined;
+}
+
+const systemGroups: Omit<GroupLookup, "platform" | "user"> = {
+  group(gid) {
+    try {
+      return groupLine(execFileSync("getent", ["group", String(gid)], { encoding: "utf8", timeout: 2000 }), gid);
+    } catch {
+      try {
+        return groupLine(readFileSync("/etc/group", "utf8"), gid);
+      } catch {
+        return undefined;
+      }
+    }
+  },
+  primaryUsers(gid) {
+    try {
+      return readFileSync("/etc/passwd", "utf8")
+        .split("\n")
+        .map((line) => line.split(":"))
+        .filter((f) => f[3] === String(gid))
+        .map((f) => f[0]!);
+    } catch {
+      return undefined;
+    }
+  },
+};
+
+function currentUser(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return ""; // no entry in the user database: no group counts as private
+  }
+}
+
+/**
+ * Whether only you are in group `gid`: a Linux user private group (named after you, with no
+ * other member and no other user's primary group). Never on macOS, where every local user's
+ * primary group is staff. Anything the system cannot tell counts as shared.
+ */
+export function isPrivateGroup(gid: number, lookup: GroupLookup): boolean {
+  if (lookup.platform !== "linux") return false;
+  const g = lookup.group(gid);
+  const primary = lookup.primaryUsers(gid);
+  if (!g || !primary || !lookup.user) return false;
+  return g.name === lookup.user && [...g.members, ...primary].every((u) => u === lookup.user);
 }
 
 /**
@@ -207,10 +279,10 @@ export interface BinFinding {
  * one can run code as you. Outside turno's private folders, so scanPermissions does not see them;
  * the folder and scripts are meant to stay readable (0755), only write access is a finding.
  */
-export function binWritable(env: NodeJS.ProcessEnv): BinFinding[] {
+export function binWritable(env: NodeJS.ProcessEnv, groups?: GroupLookup): BinFinding[] {
   const p = paths(env);
   const uid = process.getuid?.();
-  const gid = process.getgid?.();
+  const lookup = groups ?? { platform: process.platform, user: currentUser(), ...systemGroups };
   const out: BinFinding[] = [];
   for (const path of [p.bin, join(p.bin, HEADERS_SHIM)]) {
     let st: Stats;
@@ -228,7 +300,7 @@ export function binWritable(env: NodeJS.ProcessEnv): BinFinding[] {
     out.push({
       path,
       mode,
-      ownGroupOnly: !(mode & 0o002) && gid !== undefined && st.gid === gid,
+      privateGroupOnly: !(mode & 0o002) && isPrivateGroup(st.gid, lookup),
       fixable: ours && home && !link.isSymbolicLink(),
     });
   }
@@ -240,8 +312,8 @@ function binPermissionCheck(env: NodeJS.ProcessEnv): Check | undefined {
   if (!writable.length) return undefined;
   const fixable = writable.every((w) => w.fixable);
   return check({
-    // Your own primary group alone is a warning: often a group only you are in.
-    level: writable.every((w) => w.ownGroupOnly) ? "warn" : "fail",
+    // A group only you are in is a warning; any group others can be in is a failure.
+    level: writable.every((w) => w.privateGroupOnly) ? "warn" : "fail",
     text: `permissions: group or others can write ${listPaths(
       writable.map((w) => w.path),
       env,

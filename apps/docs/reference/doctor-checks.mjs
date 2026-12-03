@@ -358,7 +358,7 @@ export const DOCTOR_CHECKS = [
     source: SECURITY,
     match: "group or others can write",
     title: "Other users can change turno's launchers",
-    why: "TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding. It is a warning when only your own primary group can write (often a group only you are in), a failure otherwise.",
+    why: "TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding. It is a warning when only a group that is yours alone can write: on Linux, a group named after you with no other member (a user private group). On macOS every local user's primary group is staff, so group write access there is a failure, as it is for any other group, or when the system cannot tell who is in the group.",
     fix: "Run `turno doctor --security --fix`. It removes group and other write access from a folder or script that you own, that is not a link, and that sits in your home. For any other (a TURNO_BIN such as /usr/local/bin, or a link), doctor prints the `chmod go-w` to run as the owner of each path instead.",
   },
   {

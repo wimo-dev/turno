@@ -1,10 +1,10 @@
-import { chmodSync, chownSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Check, collectChecks, doctor } from "../src/cli/commands/doctor.js";
 import { headersHelper, writeHeadersShim, writeLauncher } from "../src/cli/launchers.js";
 import { main } from "../src/cli/main.js";
-import { securityChecks } from "../src/cli/security.js";
+import { type GroupLookup, binWritable, securityChecks } from "../src/cli/security.js";
 import { headersShimCheck, tokenSyncCheck } from "../src/mcpd/health.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { freePort } from "./helpers/net.js";
@@ -367,9 +367,21 @@ describe("turno doctor follow-ups", () => {
     expect(statSync(bin).mode & 0o777).toBe(0o755);
     expect(await binCheck()).toBeUndefined();
 
-    chownSync(bin, statSync(bin).uid, process.getgid!());
+    // Group write access is a warning only for a Linux group that is yours alone.
     chmodSync(bin, 0o775);
-    expect(await binCheck()).toMatchObject({ level: "warn" }); // only your own group
+    const gid = statSync(bin).gid;
+    const lookup = (platform: NodeJS.Platform, members: string[], primary = ["me"]) => ({
+      platform,
+      user: "me",
+      group: (g: number) => (g === gid ? { name: "me", members } : undefined),
+      primaryUsers: () => primary,
+    });
+    const privateOnly = (l: GroupLookup) => binWritable(sb.env, l).map((w) => w.privateGroupOnly);
+    expect(privateOnly(lookup("linux", []))).toEqual([true]);
+    expect(privateOnly(lookup("darwin", []))).toEqual([false]); // staff holds every local user
+    expect(privateOnly(lookup("linux", ["other"]))).toEqual([false]);
+    expect(privateOnly(lookup("linux", [], ["me", "other"]))).toEqual([false]);
+    expect(privateOnly({ ...lookup("linux", []), primaryUsers: () => undefined })).toEqual([false]); // unknown
     chmodSync(shim, 0o757);
     const c = await binCheck();
     expect(c).toMatchObject({ level: "fail", fix: { label: "turno doctor --security --fix" } });
