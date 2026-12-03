@@ -378,11 +378,13 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
   for (const name of only) if (!known.has(name)) fail(`no profile '${name}' (turno profile list shows them)`);
   const { profileServers, readManaged, syncServers, writeManaged } = await import("../../mcpd/sync.js");
   const { ensureToken, mcpdPort, readToken } = await import("../../mcpd/state.js");
+  const { headersHelper, turnoCommand } = await import("../launchers.js");
   const manifest = opts.manifest ?? loadManifest(io.env);
-  // A dry run never creates the token; without one, entries show a placeholder. Entries get
-  // each profile's own token derived from this master token, never the master.
+  // A dry run never creates the token. No entry carries a token: Claude Code and Codex run
+  // `turno mcp headers` for it, and the token files below serve the other launchers.
   const token = dryRun ? (readToken(io.env) ?? "<token>") : ensureToken(io.env);
   const port = mcpdPort(io.env);
+  const turno = turnoCommand(process.argv[1], io.env);
   const p = paths(io.env);
   const managed = readManaged(p.mcpdManaged);
   const managedBefore = JSON.stringify(managed);
@@ -416,7 +418,7 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
       skipped++;
       continue;
     }
-    const wanted = profileServers(manifest, t.profile, port, token, t.agent);
+    const wanted = profileServers(manifest, t.profile, port, t.agent, headersHelper(t.profile, port, io.env, turno));
     if (Object.values(manifest.servers).some((s) => servesProfile(s, t.profile) && !(s.kind === "remote" && !s.proxy)))
       gatewayTargets++;
     const prev = managed[t.file] ?? [];
@@ -465,9 +467,11 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
 }
 
 /**
- * Agents that read the gateway token from the environment (Codex, Copilot, Cursor) get it from
- * a private file per profile that their launcher reads. Written even for profiles
- * with open sessions: those already hold their token, and the next launch needs the new one.
+ * Agents that read the gateway token from the environment (Copilot, Cursor) get it from their
+ * launcher, which asks `turno mcp headers` for it. Their private token file per profile stays for
+ * launchers an older turno wrote (sync warns about those). Written even for profiles with open
+ * sessions: those already hold their token, and the next launch needs the new one. Agents that
+ * run the helper themselves (Codex) need no file, so sync removes the one it wrote for them.
  */
 async function syncTokenFiles(io: Io, config: Config, only: string[], master: string, dryRun: boolean): Promise<void> {
   const tokens = await import("../../mcpd/tokens.js");
@@ -478,10 +482,17 @@ async function syncTokenFiles(io: Io, config: Config, only: string[], master: st
   const profiles = listProfiles(config, io.env);
   const synced = new Set(tokens.readSyncedTokenProfiles(io.env));
   const before = synced.size;
+  const helperRun: string[] = [];
   for (const name of profiles) {
     if (only.length && !only.includes(name)) continue;
     const agent = agentOf(name, config);
-    if (!adapter(agent).tokenFromEnv) continue;
+    const launcher = join(paths(io.env).bin, launcherName(name, agent));
+    const text = isGenerated(launcher) ? readFileSync(launcher, "utf8") : "";
+    if (!adapter(agent).tokenFromEnv) {
+      if (text.includes("TURNO_MCPD_TOKEN")) oldLaunchers.push(name);
+      if (synced.has(name)) helperRun.push(name);
+      continue;
+    }
     synced.add(name);
     if (
       dryRun
@@ -489,8 +500,7 @@ async function syncTokenFiles(io: Io, config: Config, only: string[], master: st
         : writeProfileTokenFile(name, master, io.env)
     )
       changed.push(name);
-    const launcher = join(paths(io.env).bin, launcherName(name, agent));
-    if (isGenerated(launcher) && !readFileSync(launcher, "utf8").includes("mcpd-tokens/")) oldLaunchers.push(name);
+    if (text && !text.includes("mcp headers")) oldLaunchers.push(name);
   }
   const st = style(io);
   if (changed.length)
@@ -503,23 +513,24 @@ async function syncTokenFiles(io: Io, config: Config, only: string[], master: st
   // A full sync removes the token files it wrote for profiles that are gone. The token itself
   // stays valid until a rotation; the file is just no longer needed.
   const gone = only.length ? [] : [...synced].filter((n) => !profiles.includes(n)).sort();
-  for (const name of gone) {
+  for (const name of [...gone, ...helperRun]) {
     synced.delete(name);
     if (dryRun ? !readProfileTokenFile(name, io.env) : !tokens.removeProfileTokenFile(name, io.env)) continue;
+    const why = gone.includes(name) ? "no longer a profile" : "its agent asks turno mcp headers for the token";
     io.out(
       st.note(
         dryRun ? "info" : "ok",
-        `${dryRun ? "would remove" : "removed"} the gateway token file of ${name} (no longer a profile)`,
+        `${dryRun ? "would remove" : "removed"} the gateway token file of ${name} (${why})`,
       ),
     );
   }
-  if (!dryRun && (synced.size !== before || gone.length || changed.length))
+  if (!dryRun && (synced.size !== before || gone.length || helperRun.length || changed.length))
     tokens.writeSyncedTokenProfiles([...synced], io.env);
   for (const name of oldLaunchers) {
     io.err(
       st.wrap(
         "",
-        `${paint(io, "warning", "33")}: the launcher of ${name} still reads the old shared token; rewrite it with: turno profile repair ${name}`,
+        `${paint(io, "warning", "33")}: the launcher of ${name} hands its agent the gateway token without checking mcpd first; rewrite it with: turno profile repair ${name}`,
       ),
     );
   }
@@ -1081,6 +1092,17 @@ const SUBS: Record<string, Sub> = {
     args: ["any"],
     ownHelp: true,
     run: async (rest, io) => (await import("./mcpd.js")).command.run(rest, io),
+  },
+  // Run by agent configs (headersHelper, http_headers_helper) and launchers; not in the help.
+  headers: {
+    synopsis: "<profile> [--port <n>] [--token]",
+    summary: "print a profile's gateway headers once mcpd proves it holds the port",
+    hidden: true,
+    args: ["profile"],
+    flags: ["--port", "--token"],
+    details:
+      "Checks that the process on the gateway port runs as your user and answers mcpd's hello,\nthen prints the profile's gateway headers as JSON (--token: only the token). Otherwise it\nprints nothing, says why on stderr and exits 5. turno mcp sync points Claude Code\n(headersHelper) and Codex (http_headers_helper) at it; the launchers of Copilot CLI and\nCursor CLI run it before they export TURNO_MCPD_TOKEN.",
+    run: async (rest, io) => (await import("./mcp-headers.js")).headers(rest, io),
   },
   token: {
     synopsis: "rotate [--dry-run]",

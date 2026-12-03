@@ -38,12 +38,12 @@ describe("other agents against mcpd", () => {
       daemon = await startDaemon({ env: sb.env, port: 0 });
       const token = readFileSync(join(sb.home, ".local/state/turno/mcpd.token"), "utf8").trim();
       const file = join(sb.home, ".cursor/mcp.json");
-      syncJsonServers(file, "mcpServers", profileServers(parseManifest(toml), "", daemon.port, token, "cursor"), []);
+      syncJsonServers(file, "mcpServers", profileServers(parseManifest(toml), "", daemon.port, "cursor", ""), []);
       expect(readFileSync(file, "utf8")).not.toContain(token);
       const env = realBinEnv(sb, {
         CURSOR_CONFIG_DIR: join(sb.home, ".cursor-cur"),
         AGENT_CLI_CREDENTIAL_STORE: "file",
-        // What the cursor-cur launcher reads from its token file.
+        // What the cursor-cur launcher gets from turno mcp headers.
         TURNO_MCPD_TOKEN: profileToken(token, "cur"),
         TURNO_PROFILE: "cur",
         TURNO_SESSION_PID: String(process.pid),
@@ -63,11 +63,15 @@ describe("other agents against mcpd", () => {
   );
 
   it.skipIf(skipE2e || !hasBinary("codex"))(
-    "Codex reads the gateway entries turno writes, with the token left in the environment",
+    "Codex reads the gateway entries turno writes, with the token left to the headers helper",
     async () => {
       const toml = manifest(join(sb.home, "spawns.log"));
       const file = sb.write(".codex-cx/config.toml", 'cli_auth_credentials_store = "file"\n');
-      syncCodexToml(file, profileServers(parseManifest(toml), "cx", 47821, "secret-token", "codex"), []);
+      syncCodexToml(
+        file,
+        profileServers(parseManifest(toml), "cx", 47821, "codex", "turno mcp headers cx --port 47821"),
+        [],
+      );
       const env = realBinEnv(sb, { CODEX_HOME: join(sb.home, ".codex-cx") });
       const out = execFileSync("codex", ["mcp", "get", "fx", "--json"], {
         env,
@@ -79,11 +83,10 @@ describe("other agents against mcpd", () => {
       expect(entry.transport).toMatchObject({
         type: "streamable_http",
         url: "http://127.0.0.1:47821/mcp/fx",
-        bearer_token_env_var: "TURNO_MCPD_TOKEN",
-        http_headers: { "X-Turno-Profile": "cx" },
+        bearer_token_env_var: null,
+        http_headers_helper: "<redacted>",
         env_http_headers: { "X-Turno-Pid": "TURNO_SESSION_PID", "X-Turno-Cwd-B64": "TURNO_SESSION_CWD_B64" },
       });
-      expect(readFileSync(file, "utf8")).not.toContain("secret-token");
       // A fresh profile is logged out: the login is per CODEX_HOME, not the shared Keychain.
       let status = "";
       try {

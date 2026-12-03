@@ -17,7 +17,6 @@ import type { Journal } from "../core/journal.js";
 import { paths, tildify } from "../core/paths.js";
 import { agentOf } from "../core/profiles.js";
 import { oneOffRunner } from "../core/version.js";
-import { profileTokenFile } from "../mcpd/tokens.js";
 import { CliError, UsageError } from "./io.js";
 
 /** Every launcher turno writes carries this line; only marked files are ever overwritten. */
@@ -180,6 +179,8 @@ export function launcherText(
   env: NodeJS.ProcessEnv = process.env,
   agent: AgentId = DEFAULT_AGENT,
   platform: NodeJS.Platform = process.platform,
+  /** Shell words that run turno, for the agents whose launcher asks it for the token (turnoCommand). */
+  turno?: string,
 ): string {
   const a = adapter(agent);
   const p = paths(env);
@@ -202,8 +203,10 @@ export function launcherText(
     ...Object.entries(a.launcherEnv).map(([k, v]) => `export ${k}=${shWord(v)}`),
     ...(a.tokenFromEnv
       ? [
-          "# This profile's MCP gateway token (turno mcp sync writes it), read by the agent from the environment.",
-          `TURNO_MCPD_TOKEN="$(cat ${shPath(profileTokenFile(name, env), env)} 2>/dev/null)"`,
+          "# This profile's MCP gateway token, read by the agent from the environment. turno hands it",
+          "# over only after it checks that the process on the gateway port is your mcpd; otherwise",
+          "# it says why on stderr and the session starts without the gateway servers.",
+          `TURNO_MCPD_TOKEN="$(${turno ?? turnoCommand(process.argv[1], env)} mcp headers ${name} --token)" || TURNO_MCPD_TOKEN=""`,
           "export TURNO_MCPD_TOKEN",
         ]
       : []),
@@ -220,6 +223,23 @@ export function launcherText(
     `exec ${a.command} "$@"`,
     "",
   ].join("\n");
+}
+
+/**
+ * The command an agent config runs before it connects to a gateway server (Claude Code's
+ * `headersHelper`, Codex's `http_headers_helper`): `turno mcp headers <profile> --port <port>`.
+ * Codex runs it with a minimal environment (HOME, PATH, USER and a few more), so a state folder
+ * outside the default place goes on the command line.
+ */
+export function headersHelper(
+  profile: string,
+  port: number,
+  env: NodeJS.ProcessEnv = process.env,
+  turno = turnoCommand(process.argv[1], env),
+): string {
+  const p = paths(env);
+  const state = p.state === paths({ HOME: p.home }).state ? "" : `TURNO_STATE_DIR=${shPath(p.state, env)} `;
+  return `${state}${turno} mcp headers ${profile} --port ${port}`;
 }
 
 /** Write a launcher; with a journal, a new or changed one is recorded so `turno undo` reverts it. */

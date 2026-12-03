@@ -21,7 +21,7 @@ does not cover them.
 ```sh
 turno profile add cx --agent codex   # ~/.codex-cx, codex-cx, config.toml with file credentials
 codex-cx login                       # sign in once, with the ChatGPT account of this profile
-turno mcp sync cx                    # point it at the gateway (the token stays in the environment)
+turno mcp sync cx                    # point it at the gateway (the token comes from turno mcp headers)
 turno profile assign ~/code/acme cx  # this folder uses cx for Codex
 turno auto --agent codex             # the Codex profile of this folder
 ```
@@ -83,7 +83,7 @@ so any path fits in an HTTP header), and each agent's gateway entries send it ba
 
 | Agent | How the header gets the folder | Source |
 |---|---|---|
-| Claude Code | `"X-Turno-Cwd-B64": "${TURNO_SESSION_CWD_B64:-}"` in `headers` | Claude Code expands `${VAR}` and `${VAR:-default}` in `.claude.json` |
+| Claude Code | `headersHelper` runs `turno mcp headers`, which prints `X-Turno-Cwd-B64` from `TURNO_SESSION_CWD_B64` | The helper of a user-scope server keeps the session's environment and its output is sent as headers (Claude Code MCP docs) |
 | Codex CLI | `env_http_headers = { "X-Turno-Cwd-B64" = "TURNO_SESSION_CWD_B64" }` | "Map of header names to environment variable names" (Codex MCP docs) |
 | Copilot CLI | `"X-Turno-Cwd-B64": "${TURNO_SESSION_CWD_B64}"` in `headers` | "HTTP headers. Supports variable expansion." (Copilot CLI command reference) |
 | Cursor CLI | `"X-Turno-Cwd-B64": "${env:TURNO_SESSION_CWD_B64}"` in `headers` | "Cursor resolves variables in these fields: command, args, env, url, and headers" (Cursor MCP docs), and the CLI changelog: placeholders "expand in MCP configs everywhere" |
@@ -117,8 +117,8 @@ The Claude Code file is `~/.local/state/turno/safe/<profile>.mcp.json` (mode 600
 may hold a literal secret), rewritten on each run. `disableAllHooks` is the documented way to turn
 off a custom status line, and it turns off hooks too (turno's rate-limit hook and your own).
 `turno auto --no-gateway` resolves the folder's profile as usual first. Codex reads server names
-with a dot as nested keys, so those cannot be turned off for one run; without the token mcpd
-refuses them anyway.
+with a dot as nested keys, so those cannot be turned off for one run and still connect through
+mcpd.
 
 ## Cursor
 
@@ -126,6 +126,9 @@ Cursor CLI moves only `cli-config.json` with `CURSOR_CONFIG_DIR`; its MCP server
 from `~/.cursor/mcp.json`, which the Cursor editor reads too. turno writes the gateway entries
 there once, with `${env:...}` headers: inside a `cursor-agent-<p>` launcher they carry the token
 and the profile, and anywhere else (the editor) they have no token and the gateway refuses them.
+The launcher sets the token from `turno mcp headers <p> --token`, which hands it over only after
+it checks that the process on the gateway port is your mcpd; otherwise the session starts
+without the gateway servers and the launcher says why once. Copilot CLI launchers do the same.
 Cursor asks to approve each new server once: `cursor-agent-<p> mcp enable <name>`.
 
 The login is per profile only with `AGENT_CLI_CREDENTIAL_STORE=file`, which the launcher sets.

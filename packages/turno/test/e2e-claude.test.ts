@@ -6,11 +6,14 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseManifest } from "../src/core/manifest.js";
 import { type RunningDaemon, startDaemon } from "../src/mcpd/daemon.js";
+import { headersHelper } from "../src/cli/launchers.js";
 import { profileServers } from "../src/mcpd/sync.js";
 import { hasBinary, realBinEnv, skipE2e } from "./helpers/e2e.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fixture-server.mjs", import.meta.url));
+// The entries' headersHelper runs the built CLI (pnpm build).
+const MAIN = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
 
 // Talks to the real Claude Code binary, in a sandbox HOME. Skipped when it is missing or TURNO_SKIP_E2E is set.
 describe.skipIf(skipE2e || !hasBinary("claude"))("Claude Code against mcpd", () => {
@@ -32,7 +35,14 @@ describe.skipIf(skipE2e || !hasBinary("claude"))("Claude Code against mcpd", () 
     const token = readFileSync(join(sb.home, ".local/state/turno/mcpd.token"), "utf8").trim();
     const cfgDir = join(sb.home, ".claude-work");
     mkdirSync(cfgDir, { recursive: true });
-    const servers = profileServers(parseManifest(toml), "work", daemon.port, token);
+    const helper = headersHelper(
+      "work",
+      daemon.port,
+      sb.env,
+      `${JSON.stringify(process.execPath)} ${JSON.stringify(MAIN)}`,
+    );
+    const servers = profileServers(parseManifest(toml), "work", daemon.port, "claude", helper);
+    expect(JSON.stringify(servers)).not.toContain(token);
     writeFileSync(join(cfgDir, ".claude.json"), JSON.stringify({ hasCompletedOnboarding: true, mcpServers: servers }));
     const env = realBinEnv(sb, { CLAUDE_CONFIG_DIR: cfgDir, TURNO_SESSION_PID: String(process.pid) });
     // Async on purpose: the daemon runs in this process and must keep serving.

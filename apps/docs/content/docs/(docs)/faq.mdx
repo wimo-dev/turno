@@ -15,7 +15,7 @@ Where each agent keeps them, inside that profile's folder (or the Keychain where
 
 ## Does turno see my prompts or model traffic?
 
-No. It launches the agent and gets out of the way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token per profile, and requests with an `Origin` header are rejected so web pages cannot reach it.
+No. It launches the agent and gets out of the way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token per profile. mcpd refuses requests from web pages (any `Origin` header, or a `Host` other than the loopback names) and connections from other users' processes, and agents get their token only after turno checks that the process on the port is your mcpd.
 
 ## Linux? Windows?
 

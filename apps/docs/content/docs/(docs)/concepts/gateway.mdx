@@ -15,14 +15,11 @@ This page explains what the gateway (`mcpd`) does between your agents and your M
 "calendar": {
   "type": "http",
   "url": "http://127.0.0.1:47821/mcp/calendar",
-  "headers": {
-    "Authorization": "Bearer <the work profile's token>",
-    "X-Turno-Profile": "work",
-    "X-Turno-Pid": "${TURNO_SESSION_PID:-0}",
-    "X-Turno-Cwd-B64": "${TURNO_SESSION_CWD_B64:-}"
-  }
+  "headersHelper": "\"/usr/local/bin/turno\" mcp headers work --port 47821"
 }
 ```
+
+The entry holds no token. Before it connects, Claude Code runs `turno mcp headers`, which checks that the process on the port is your mcpd and only then prints the headers: the work profile's token, the profile, and the session's PID and folder. Codex entries use `http_headers_helper` the same way; Copilot CLI and Cursor CLI read the token from their launcher's environment, and the launcher runs the same check before it exports it.
 
 The servers themselves live in one file, `~/.config/turno/mcp.toml` ([reference](/docs/reference/mcp-toml)):
 
@@ -68,9 +65,9 @@ mcpd pid 92050 · port 52151 · 68 MB · 0 client sessions
 
 ## One token per profile
 
-Each profile gets its own gateway token, derived from a master token that never goes into an agent config. mcpd reads the profile from the token, so a session with the `work` token cannot open a server whose `profiles` leave `work` out. `turno mcp token rotate` replaces the master token, which invalidates every profile token; then `turno mcp sync` writes the new ones.
+Each profile gets its own gateway token, derived from a master token that never goes into an agent config. mcpd reads the profile from the token, so a session with the `work` token cannot open a server whose `profiles` leave `work` out. `turno mcp token rotate` replaces the master token, which invalidates every profile token; Claude Code and Codex pick up the new ones at their next connection, and `turno mcp sync` writes the token files of the other launchers.
 
-mcpd listens on `127.0.0.1` only, and rejects any request that carries an `Origin` header, so a web page in your browser cannot reach it. More in [Security and privacy](/docs/security#the-gateway).
+mcpd listens on `127.0.0.1` only, refuses requests from web pages (any `Origin` header, or a `Host` other than the loopback names) and connections from other users' processes. More in [Security and privacy](/docs/security#the-gateway).
 
 ## One server, two accounts
 
@@ -125,7 +122,7 @@ The tokens go to the secret store, never to a file or a log. A remote server wit
 
 `turno mcp daemon start` keeps mcpd alive with a LaunchAgent on macOS or a `systemd --user` unit on Linux; `turno mcp daemon stop` stops it and removes the file, so it does not come back at login.
 
-mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: it fails and names the owner. If `mcp.toml` stops validating, mcpd keeps serving the last copy that did and reports the error in `turno mcp daemon status` and `turno doctor`.
+mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: started by hand it stops and names the owner; as a service it waits and tries again every 30 seconds, sending that process nothing. Meanwhile `turno doctor` names the owner, the status line shows `mcpd port taken`, and agents get no gateway token. If `mcp.toml` stops validating, mcpd keeps serving the last copy that did and reports the error in `turno mcp daemon status` and `turno doctor`.
 
 ## Watching it
 

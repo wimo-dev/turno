@@ -28,7 +28,7 @@ export const copilot: AgentAdapter = {
     // Copilot CLI expands `${VAR}` in a remote server's headers ("Supports variable expansion",
     // CLI command reference); not verified against the real CLI yet. The folder is
     // the launcher's, base64url like Claude Code's and Codex's (docs/agents.md).
-    gatewayEntry: (name, port, _token, profile) => ({
+    gatewayEntry: (name, port, profile) => ({
       type: "http",
       url: gatewayUrl(name, port),
       headers: {

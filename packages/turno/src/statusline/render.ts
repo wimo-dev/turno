@@ -134,8 +134,12 @@ export interface RenderInput {
   cost?: { total: number; sub: number };
   /** A model in the conversation has no known price and Claude Code sent no cost: show "$?". */
   costUnknown?: boolean;
-  /** The agents use the mcpd gateway and it did not answer the last check. */
-  gatewayDown?: boolean;
+  /**
+   * The agents use the mcpd gateway and the last check did not find it: nothing on the port
+   * (down), this user's mcpd that cannot prove it holds the token (outdated), or a process that
+   * is not this user's mcpd (foreign).
+   */
+  gatewayDown?: "down" | "outdated" | "foreign";
   /** Local time formatter (injectable for tests). */
   when?: (epochSeconds: number) => string;
 }
@@ -272,10 +276,13 @@ export function render(i: RenderInput): string {
   } else if (typeof c.total_cost_usd === "number" && Number.isFinite(c.total_cost_usd)) {
     row2.push(ic("cost", COST) + fg(COST, `$${c.total_cost_usd.toFixed(2)}`) + fg(MUTED, "…"));
   }
-  if (i.gatewayDown) row2.push(ic("ban", BAD) + fg(BAD, "mcpd down"));
+  if (i.gatewayDown) row2.push(ic("ban", BAD) + fg(BAD, GATEWAY_LABEL[i.gatewayDown]));
 
   return `${row1.join(div)}\n${row2.join(div)}\n`;
 }
+
+/** What the line says when the gateway check fails. */
+const GATEWAY_LABEL = { down: "mcpd down", outdated: "mcpd outdated", foreign: "mcpd port taken" } as const;
 
 /** Turns left in the 5 h window, from how much the percentage rose over this session's last turns. */
 export function turnsLeft(history: [string, number, number | null][]): number | undefined {

@@ -93,16 +93,19 @@ describe("agent config", () => {
 });
 
 describe("agent launchers", () => {
-  it("writes a Codex launcher that moves CODEX_HOME and exports the gateway token", () => {
+  it("writes a Codex launcher that moves CODEX_HOME and leaves the token to the entries' helper", () => {
     const text = launcherText("cx", sb.env, "codex");
     expect(text).toContain('export CODEX_HOME="$HOME/.codex-cx"');
     expect(text).toContain('export TURNO_PROFILE="cx"');
-    expect(text).toContain("TURNO_MCPD_TOKEN=");
-    // Its own profile token, never the master token.
-    expect(text).toContain('"$HOME/.local/state/turno/mcpd-tokens/cx.token"');
-    expect(text).not.toContain("mcpd.token");
+    expect(text).not.toContain("TURNO_MCPD_TOKEN");
     expect(text).toContain('exec codex "$@"');
     expect(text).not.toContain("CLAUDE_CONFIG_DIR");
+  });
+
+  it("has Cursor's launcher export the token only from turno mcp headers", () => {
+    const text = launcherText("cur", sb.env, "cursor", "darwin", '"/opt/turno"');
+    expect(text).toContain('TURNO_MCPD_TOKEN="$("/opt/turno" mcp headers cur --token)" || TURNO_MCPD_TOKEN=""');
+    expect(text).not.toContain("mcpd-tokens/");
   });
 
   it("isolates the Cursor login with the file credential store", () => {
@@ -173,32 +176,34 @@ describe("agent profile setup", () => {
 });
 
 describe("gateway entries per agent", () => {
-  it("Codex reads the token and the session from the environment", () => {
-    expect(gatewayEntryFor("codex", "calendar", 47821, "tok", "cx")).toEqual({
+  it("Codex gets the token from the helper and the session from its environment", () => {
+    // No bearer_token_env_var: Codex would send it instead of the helper's Authorization.
+    expect(gatewayEntryFor("codex", "calendar", 47821, "cx", "turno mcp headers cx --port 47821")).toEqual({
       url: "http://127.0.0.1:47821/mcp/calendar",
-      bearer_token_env_var: "TURNO_MCPD_TOKEN",
-      http_headers: { "X-Turno-Profile": "cx" },
+      http_headers_helper: "turno mcp headers cx --port 47821",
       env_http_headers: { "X-Turno-Pid": "TURNO_SESSION_PID", "X-Turno-Cwd-B64": "TURNO_SESSION_CWD_B64" },
     });
   });
 
   it("Cursor shares one file, so the profile comes from the environment too", () => {
-    const e = gatewayEntryFor("cursor", "calendar", 47821, "tok", "cur") as { headers: Record<string, string> };
+    const e = gatewayEntryFor("cursor", "calendar", 47821, "cur", "h") as { headers: Record<string, string> };
     expect(e.headers.Authorization).toBe("Bearer ${env:TURNO_MCPD_TOKEN}");
     expect(e.headers["X-Turno-Profile"]).toBe("${env:TURNO_PROFILE}");
-    expect(JSON.stringify(e)).not.toContain('tok"');
   });
 
   it("Copilot uses http entries with variables", () => {
-    const e = gatewayEntryFor("copilot", "calendar", 47821, "tok", "gh") as Record<string, unknown>;
+    const e = gatewayEntryFor("copilot", "calendar", 47821, "gh", "h") as Record<string, unknown>;
     expect(e.type).toBe("http");
     expect((e.headers as Record<string, string>).Authorization).toBe("Bearer ${TURNO_MCPD_TOKEN}");
     expect(e.tools).toEqual(["*"]);
   });
 
-  it("Claude Code keeps the token in the entry, as before", () => {
-    const e = gatewayEntryFor("claude", "calendar", 47821, "tok", "work") as { headers: Record<string, string> };
-    expect(e.headers.Authorization).toBe("Bearer tok");
+  it("Claude Code gets every header from the helper", () => {
+    expect(gatewayEntryFor("claude", "calendar", 47821, "work", "turno mcp headers work --port 47821")).toEqual({
+      type: "http",
+      url: "http://127.0.0.1:47821/mcp/calendar",
+      headersHelper: "turno mcp headers work --port 47821",
+    });
   });
 });
 
@@ -218,7 +223,7 @@ describe("syncing MCP entries", () => {
         "",
       ].join("\n"),
     );
-    const wanted = { calendar: gatewayEntryFor("codex", "calendar", 47821, "tok", "cx") };
+    const wanted = { calendar: gatewayEntryFor("codex", "calendar", 47821, "cx", "turno mcp headers cx --port 47821") };
     const res = syncCodexToml(file, wanted, ["old"]);
     expect(res.added).toEqual(["calendar"]);
     expect(res.removed).toEqual(["old"]);
@@ -227,7 +232,7 @@ describe("syncing MCP entries", () => {
     expect(text).toContain("# my settings");
     const cfg = parse(text) as { mcp_servers: Record<string, Record<string, unknown>> };
     expect(Object.keys(cfg.mcp_servers).sort()).toEqual(["calendar", "mine"]);
-    expect(cfg.mcp_servers.calendar!.bearer_token_env_var).toBe("TURNO_MCPD_TOKEN");
+    expect(cfg.mcp_servers.calendar!.http_headers_helper).toBe("turno mcp headers cx --port 47821");
     expect(cfg.mcp_servers.calendar!.env_http_headers).toEqual({
       "X-Turno-Pid": "TURNO_SESSION_PID",
       "X-Turno-Cwd-B64": "TURNO_SESSION_CWD_B64",
@@ -244,7 +249,7 @@ describe("syncing MCP entries", () => {
     const res = syncJsonServers(
       file,
       "mcpServers",
-      { calendar: gatewayEntryFor("cursor", "calendar", 47821, "tok", "") },
+      { calendar: gatewayEntryFor("cursor", "calendar", 47821, "", "") },
       [],
     );
     expect(res.added).toEqual(["calendar"]);

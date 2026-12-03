@@ -315,10 +315,13 @@ function sessionCost(
   return data && data.v === 2 ? { total: data.total, sub: data.sub, unknown: data.unknown } : undefined;
 }
 
-/** True when the agents were synced to the gateway (`mcp sync`) and its last check failed. */
-function gatewayDown(p: Paths, cache: string, now: number, jobs: Job[]): boolean {
+/** What the last gateway check found (healthWorker). */
+type McpdHealth = "ours" | "down" | "outdated" | "foreign";
+
+/** When the agents were synced to the gateway (`mcp sync`) and its last check failed: what it found. */
+function gatewayDown(p: Paths, cache: string, now: number, jobs: Job[]): Exclude<McpdHealth, "ours"> | undefined {
   const managed = readJsonFile(p.mcpdManaged);
-  if (!isObj(managed) || !Object.values(managed).some((v) => Array.isArray(v) && v.length)) return false;
+  if (!isObj(managed) || !Object.values(managed).some((v) => Array.isArray(v) && v.length)) return undefined;
   const file = join(cache, "mcpd-health.json");
   const raw = readJsonFile(file);
   const at = isObj(raw) ? (num(raw.checked_at) ?? 0) : 0;
@@ -326,7 +329,8 @@ function gatewayDown(p: Paths, cache: string, now: number, jobs: Job[]): boolean
     const job = lockedJob(`${file}.lock`, 30, now, ["--health", file]);
     if (job) jobs.push(job);
   }
-  return isObj(raw) && raw.ok === false && now - at < HEALTH_TRUST;
+  if (!isObj(raw) || raw.ok !== false || now - at >= HEALTH_TRUST) return undefined;
+  return raw.state === "foreign" || raw.state === "outdated" ? raw.state : "down";
 }
 
 export function useNerd(config: Config, env: NodeJS.ProcessEnv): boolean {
@@ -402,7 +406,8 @@ export function collect(
   } else if (cost) {
     input.cost = { total: cost.total, sub: cost.sub };
   }
-  if (safe(() => gatewayDown(p, cache, now, jobs), false)) input.gatewayDown = true;
+  const gateway = safe(() => gatewayDown(p, cache, now, jobs), undefined);
+  if (gateway) input.gatewayDown = gateway;
   return input;
 }
 
@@ -426,7 +431,11 @@ async function planWorker(file: string, env: NodeJS.ProcessEnv): Promise<void> {
   if (typeof plan === "string" && plan.trim()) writeFileSync(file, plan.trim(), { mode: PRIVATE_FILE_MODE });
 }
 
-/** Whether the gateway answers HTTP at all; it refuses this unauthenticated request, which is enough. */
+/**
+ * Whether this user's mcpd holds the gateway port: the same check `turno mcp headers` makes
+ * before an agent gets its token (mcpd/hello.ts), so a process that is not mcpd shows on the line
+ * instead of passing for the gateway. Sends no token.
+ */
 async function healthWorker(file: string, env: NodeJS.ProcessEnv): Promise<void> {
   let port = 0;
   try {
@@ -435,15 +444,20 @@ async function healthWorker(file: string, env: NodeJS.ProcessEnv): Promise<void>
     /* not recorded */
   }
   if (!(port > 0)) port = safe(() => loadConfig(env).mcpd.port, FALLBACK_CONFIG.mcpd.port);
-  let ok = false;
+  let state: McpdHealth = "down";
   try {
-    const res = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(1500) });
-    await res.body?.cancel();
-    ok = true;
+    const { readToken } = await import("../../mcpd/state.js");
+    const { connectMcpd } = await import("../../mcpd/hello.js");
+    const master = readToken(env, () => {});
+    if (master) {
+      const v = await connectMcpd(port, master, { env });
+      if (v.state === "ours") v.link.close();
+      state = v.state;
+    }
   } catch {
-    ok = false;
+    state = "down";
   }
-  save(file, { ok, port, checked_at: Math.trunc(Date.now() / 1000) });
+  save(file, { ok: state === "ours", state, port, checked_at: Math.trunc(Date.now() / 1000) });
   rmSync(`${file}.lock`, { force: true });
 }
 

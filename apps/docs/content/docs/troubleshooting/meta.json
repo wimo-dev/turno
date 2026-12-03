@@ -44,6 +44,7 @@
     "configs-wrong-port",
     "configs-master-token",
     "profile-tokens-stale",
+    "configs-literal-token",
     "service-file-unreadable",
     "---turno doctor --security---",
     "no-secret-store",

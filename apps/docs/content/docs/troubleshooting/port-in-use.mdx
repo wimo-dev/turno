@@ -18,7 +18,7 @@ It is a failure; a failure makes `turno doctor` exit with code 1. Words in angle
 
 ## Why it happens
 
-mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: it fails and names the owner.
+mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: started by hand it stops and names the owner; as a service it waits and tries again every 30 seconds, sending that process nothing. Agents get no gateway token while it is there: `turno mcp headers` refuses, and the status line shows `mcpd port taken`.
 
 ## Fix
 

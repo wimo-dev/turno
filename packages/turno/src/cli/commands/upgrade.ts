@@ -106,8 +106,9 @@ export async function finishUpgrade(io: Io, opts: { sync?: "ask" | "yes" | "no" 
   if (rewritten) io.out(`launchers: ${rewritten} rewritten for turno ${now}`);
   const hint = journal.hint();
   if (hint) io.out(hint);
-  // Configs synced before per-profile gateway tokens send the master token, which
-  // mcpd refuses for MCP sessions: say so here instead of leaving it to the first failed call.
+  // Configs synced before per-profile gateway tokens send the master token, which mcpd refuses
+  // for MCP sessions, and configs synced before `turno mcp headers` still hold a token: say so
+  // here instead of leaving it to the first failed call or the next manual sync.
   const tokens = (await import("../../mcpd/health.js")).tokenSyncCheck(env);
   if (tokens) {
     const mode = opts.sync ?? "ask";

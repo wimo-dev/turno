@@ -63,6 +63,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [Synced configs point at another port](/docs/troubleshooting/configs-wrong-port) | `mcpd: <off> synced config<s> point at port <seen> but mcpd uses <port> (<off>)` | warning |
 | [Synced configs still send the master token](/docs/troubleshooting/configs-master-token) | `mcpd: <legacy> synced config<s> still send<s> the master token, which mcpd no longer accepts for MCP sessions (<legacy>)` | warning |
 | [Profile tokens are older than the gateway token](/docs/troubleshooting/profile-tokens-stale) | `mcpd: <stale> profile token<s> predate<s> the current gateway token (<stale>)` | warning |
+| [Synced configs still hold a gateway token](/docs/troubleshooting/configs-literal-token) | `mcpd: <literal> synced config<s> still hold<s> a gateway token instead of asking turno mcp headers for it (<literal>)` | warning |
 | [The gateway's service file cannot be read](/docs/troubleshooting/service-file-unreadable) | `mcpd: cannot read the service file: <message>` | warning |
 
 ## turno doctor --security

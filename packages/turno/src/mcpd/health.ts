@@ -264,6 +264,7 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
   if (!master) return undefined;
   const legacy: string[] = [];
   const stale: string[] = [];
+  const literal: string[] = [];
   for (const file of syncedFiles(env)) {
     let text: string;
     try {
@@ -271,9 +272,10 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
     } catch {
       continue;
     }
+    const bearers = [...text.matchAll(PROFILE_BEARER)];
     if (text.includes(master)) legacy.push(tildify(file, env));
-    else if ([...text.matchAll(PROFILE_BEARER)].some((m) => !tokenProfile(master, m[1]!)))
-      stale.push(tildify(file, env));
+    else if (bearers.some((m) => !tokenProfile(master, m[1]!))) stale.push(tildify(file, env));
+    else if (bearers.length) literal.push(tildify(file, env));
   }
   const dir = dirname(profileTokenFile("x", env));
   let names: string[] = [];
@@ -303,6 +305,13 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
     return {
       level: "warn",
       text: `mcpd: ${stale.length} profile token${s(stale.length)} predate${stale.length === 1 ? "s" : ""} the current gateway token (${stale.join(", ")})`,
+      fix: syncFix,
+    };
+  }
+  if (literal.length) {
+    return {
+      level: "warn",
+      text: `mcpd: ${literal.length} synced config${s(literal.length)} still hold${literal.length === 1 ? "s" : ""} a gateway token instead of asking turno mcp headers for it (${literal.join(", ")})`,
       fix: syncFix,
     };
   }

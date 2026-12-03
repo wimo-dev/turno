@@ -6,18 +6,18 @@ Every profile's `.claude.json` lists local MCP servers as HTTP entries pointing 
 "calendar": {
   "type": "http",
   "url": "http://127.0.0.1:47821/mcp/calendar",
-  "headers": {
-    "Authorization": "Bearer <the work profile's token>",
-    "X-Turno-Profile": "work",
-    "X-Turno-Pid": "${TURNO_SESSION_PID:-0}",
-    "X-Turno-Cwd-B64": "${TURNO_SESSION_CWD_B64:-}"
-  }
+  "headersHelper": "\"/usr/local/bin/turno\" mcp headers work --port 47821"
 }
 ```
 
-`turno mcp sync` writes these. Claude Code expands the `${...}` values when it connects, so
-mcpd learns which session (launcher PID) and folder each connection comes from. Codex, Copilot
-CLI and Cursor CLI send the same two headers, each in its own syntax
+`turno mcp sync` writes these. Claude Code runs `headersHelper` on every connection (session
+start, reconnect, and again after a 401 or 403) and sends what it prints. `turno mcp headers`
+first checks that the process on the port is your mcpd (it runs as your user and answers the
+`/hello` challenge), then prints the profile's token, `X-Turno-Profile`, and the session's
+`X-Turno-Pid` and `X-Turno-Cwd-B64` from the launcher's environment, so mcpd learns which session
+(launcher PID) and folder each connection comes from. When the check fails it prints nothing,
+says why on stderr and exits 5. Codex runs it as `http_headers_helper`; Copilot CLI and Cursor
+CLI send the same headers from their launcher's environment, each in its own syntax
 ([agents.md](agents.md#which-folder-a-session-is-in)). The launcher
 exports the folder base64url-encoded, because a raw path outside Latin-1 (an accent typed in
 NFD form, CJK, an emoji) is not a valid header value and the client would refuse to connect.
@@ -32,9 +32,20 @@ Each profile gets its own gateway token, derived from the master token in
 profile from the token, not from `X-Turno-Profile`: a session with the `work` token cannot open
 a server whose `profiles` leave `work` out (HTTP 403), and a request whose `X-Turno-Profile`
 names another profile than its token is refused too. Plain `claude` gets the token of the
-system profile. Codex, Copilot and Cursor read the token from `TURNO_MCPD_TOKEN`, which their
-launcher fills from `~/.local/state/turno/mcpd-tokens/<profile>.token` (mode 600, written by
-`turno mcp sync`).
+system profile. Claude Code and Codex get the token from `turno mcp headers` when they connect,
+so it is not in their config files and a rotation reaches them without a sync. Copilot and
+Cursor read it from `TURNO_MCPD_TOKEN`, which their launcher sets from `turno mcp headers
+<profile> --token` when it starts, only after the same check; when it fails, the session starts
+without the gateway servers and the launcher says why. `turno mcp sync` also keeps
+`~/.local/state/turno/mcpd-tokens/<profile>.token` (mode 600) for those profiles, which
+launchers written by an older turno still read (sync warns about them; `turno profile repair
+<p>` rewrites one).
+
+A Claude Code or Codex version whose config does not know the helper key sends no token, so
+mcpd refuses the connection and the server shows as failed: Codex reads `http_headers_helper`
+from 0.148.0 on, Claude Code `headersHelper` from 1.0.119 on. Configs synced by an earlier turno
+keep a literal token until the next `turno mcp sync` rewrites them; `turno doctor` and
+`turno upgrade --finish` point that out.
 
 The master token never goes into an agent config. It opens only mcpd's own endpoints
 (`/status`, `/refresh`, `/login`, `/logout`), which `turno` uses only after mcpd answered its credential-free
@@ -548,8 +559,11 @@ file, so it does not come back at login. `turno upgrade --finish` rewrites the f
 mcpd for the new version.
 
 mcpd listens only on `mcpd.port` (config.toml, default 47821). If something else holds that
-port, mcpd does not move: it fails and names the owner, and `turno doctor` says the same. Pick
-another port with `turno config set mcpd.port <port>`, then `turno mcp sync`.
+port, mcpd does not move. Started by hand (`turno mcp daemon run`) it stops and names the
+owner; as a service it names it once in `logs/mcpd.log` and tries again every 30 seconds,
+sending that process nothing. Meanwhile `turno doctor` names the owner, the status line shows
+`mcpd port taken`, and `turno mcp headers` gives agents no token. Pick another port with
+`turno config set mcpd.port <port>`, then `turno mcp sync`.
 
 mcpd refuses request bodies over 32 MiB. Raise or lower that with
 `turno config set mcpd.max_request_body 64MiB` (between 1MiB and 1GiB) and restart mcpd.

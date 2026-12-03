@@ -114,8 +114,9 @@ function safeMode(s: SafeStep): SafePlan {
     /* no config: nothing to turn off */
   }
   const names = gatewayNames(cfg.mcp_servers);
-  // `-c` splits its key at dots, so a name with one cannot be addressed; mcpd refuses it anyway
-  // (safe mode leaves the token out).
+  // `-c` splits its key at dots, so a name with one cannot be addressed. Codex runs the entries'
+  // helper with a minimal environment that does not carry TURNO_SAFE, so such a server still
+  // connects; safe mode says so.
   const plain = names.filter((n) => /^[A-Za-z0-9_-]+$/.test(n));
   const odd = names.filter((n) => !plain.includes(n));
   return {
@@ -125,7 +126,7 @@ function safeMode(s: SafeStep): SafePlan {
         ? `turned off the gateway entries ${plain.join(", ")} for this run`
         : "no gateway entries to turn off",
       ...(odd.length
-        ? [`${odd.join(", ")}: a name with a dot cannot be turned off for one run; without the token mcpd refuses it`]
+        ? [`${odd.join(", ")}: a name with a dot cannot be turned off for one run, so it still connects through mcpd`]
         : []),
     ],
   };
@@ -148,7 +149,7 @@ export const codex: AgentAdapter = {
   sharedFiles: ["AGENTS.md"],
   launcherEnv: {},
   classicLauncher: false,
-  tokenFromEnv: true,
+  tokenFromEnv: false,
   accountDetails: false,
   mcp: {
     store: TOML_MCP_SERVERS,
@@ -157,11 +158,14 @@ export const codex: AgentAdapter = {
     hubFile: (env) => join(codex.hub(env), "config.toml"),
     toImport: fromCodex,
     directRemote: false,
-    // The token and the session PID come from the launcher's environment, never the file.
-    gatewayEntry: (name, port, _token, profile) => ({
+    // Codex runs http_headers_helper when it connects to the server and keeps what it printed
+    // for that connection (later versions run it again after a 401 or 403); a helper that fails
+    // makes the connection fail. The token comes only from it: an explicit
+    // bearer_token_env_var would win over the helper's Authorization. Codex gives helpers a
+    // minimal environment, so the session PID and folder still come from its own environment.
+    gatewayEntry: (name, port, _profile, helper) => ({
       url: gatewayUrl(name, port),
-      bearer_token_env_var: "TURNO_MCPD_TOKEN",
-      http_headers: { "X-Turno-Profile": profile },
+      http_headers_helper: helper,
       env_http_headers: { "X-Turno-Pid": "TURNO_SESSION_PID", "X-Turno-Cwd-B64": "TURNO_SESSION_CWD_B64" },
     }),
   },

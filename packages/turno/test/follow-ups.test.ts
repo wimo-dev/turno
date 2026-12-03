@@ -66,12 +66,12 @@ describe("turno mcp sync and profile token files", () => {
   const tokens = () => join(sb.home, ".local/state/turno/mcpd-tokens");
 
   it("removes the token files it wrote for profiles that are gone, and leaves the others", async () => {
-    sb.write(".config/turno/config.toml", '[profiles.cx]\nagent = "codex"\n[profiles.cy]\nagent = "codex"\n');
+    sb.write(".config/turno/config.toml", '[profiles.cx]\nagent = "copilot"\n[profiles.cy]\nagent = "copilot"\n');
     expect((await run(["mcp", "sync"])).code).toBe(0);
     expect(existsSync(join(tokens(), "cx.token"))).toBe(true);
     // A token file written for a hand-set agent (turno mcp config) is not sync's to remove.
     writeFileSync(join(tokens(), "manual.token"), "x\n", { mode: 0o600 });
-    sb.write(".config/turno/config.toml", '[profiles.cy]\nagent = "codex"\n');
+    sb.write(".config/turno/config.toml", '[profiles.cy]\nagent = "copilot"\n');
     const dry = await run(["mcp", "sync", "--dry-run"]);
     expect(dry.out).toContain("would remove the gateway token file of cx (no longer a profile)");
     expect(existsSync(join(tokens(), "cx.token"))).toBe(true);
@@ -90,7 +90,7 @@ describe("turno upgrade --finish and mcp sync", () => {
   async function staleSetup() {
     const { masterToken } = await import("../src/mcpd/daemon.js");
     masterToken(sb.env, "ensure");
-    sb.write(".config/turno/config.toml", '[profiles.cx]\nagent = "codex"\n');
+    sb.write(".config/turno/config.toml", '[profiles.cx]\nagent = "copilot"\n');
     sb.write(".local/state/turno/mcpd-tokens/cx.token", "tp1.cx.stale\n", 0o600);
     sb.write(".local/state/turno/mcp-managed.json", "{}\n", 0o600);
     const { profileTokenFile } = await import("../src/mcpd/tokens.js");
