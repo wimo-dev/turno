@@ -321,7 +321,7 @@ export const DOCTOR_CHECKS = [
     source: HEALTH,
     match: "which does not exist, so their gateway servers get no token",
     title: "Synced configs run a turno-mcp-headers that does not exist",
-    why: "Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN (~/.local/bin by default) for the headers of every gateway server. The script is gone (a cleanup of that folder, or configs synced with another TURNO_BIN), so those servers get no token and fail. turno mcp sync writes the script again.",
+    why: "Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN (~/.local/bin by default) for the headers of every gateway server. The script is gone (a cleanup of that folder, for one), so those servers get no token and fail. turno mcp sync writes the script again.",
   },
   {
     id: "headers-script-not-turno",
@@ -358,7 +358,8 @@ export const DOCTOR_CHECKS = [
     source: SECURITY,
     match: "group or others can write",
     title: "Other users can change turno's launchers",
-    why: "TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding.",
+    why: "TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding. It is a warning when only your own primary group can write (often a group only you are in), a failure otherwise.",
+    fix: "Run `turno doctor --security --fix`. It removes group and other write access from a folder or script that you own, that is not a link, and that sits in your home. For any other (a TURNO_BIN such as /usr/local/bin, or a link), doctor prints the `chmod go-w` to run as the owner of each path instead.",
   },
   {
     id: "permissions-foreign-owner",

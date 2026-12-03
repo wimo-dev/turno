@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, chownSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Check, collectChecks, doctor } from "../src/cli/commands/doctor.js";
@@ -356,17 +356,36 @@ describe("turno doctor follow-ups", () => {
     expect(headersShimCheck(sb.env)).toBeUndefined();
   });
 
-  it("--security fails when group or others can write TURNO_BIN or turno-mcp-headers, and the fix keeps them readable", async () => {
+  it("--security flags TURNO_BIN and turno-mcp-headers that others can write, and fixes only folders of yours in your home", async () => {
+    const binCheck = async () =>
+      (await securityChecks(sb.env)).find((x) => x.text.includes("group or others can write"));
     const bin = join(sb.home, ".local/bin");
+    rmSync(bin, { recursive: true });
+    const umask = process.umask(0o002); // user private groups
     const shim = writeHeadersShim(sb.env, "turno");
+    process.umask(umask);
+    expect(statSync(bin).mode & 0o777).toBe(0o755);
+    expect(await binCheck()).toBeUndefined();
+
+    chownSync(bin, statSync(bin).uid, process.getgid!());
     chmodSync(bin, 0o775);
+    expect(await binCheck()).toMatchObject({ level: "warn" }); // only your own group
     chmodSync(shim, 0o757);
-    const c = (await securityChecks(sb.env)).find((x) => x.text.includes("group or others can write"));
+    const c = await binCheck();
     expect(c).toMatchObject({ level: "fail", fix: { label: "turno doctor --security --fix" } });
     expect(c?.text).toContain("~/.local/bin, ~/.local/bin/turno-mcp-headers");
     await c?.fix?.run(fakeIo(sb.env));
     expect(statSync(bin).mode & 0o777).toBe(0o755);
     expect(statSync(shim).mode & 0o777).toBe(0o755);
-    expect((await securityChecks(sb.env)).some((x) => x.text.includes("group or others can write"))).toBe(false);
+    expect(await binCheck()).toBeUndefined();
+
+    // Through a link, turno names the step instead of changing what the link points at.
+    mkdirSync(join(sb.home, "real-bin"), { mode: 0o777 });
+    chmodSync(join(sb.home, "real-bin"), 0o777);
+    symlinkSync(join(sb.home, "real-bin"), join(sb.home, "link-bin"));
+    sb.env.TURNO_BIN = join(sb.home, "link-bin");
+    const linked = await binCheck();
+    expect(linked).toMatchObject({ level: "fail", manual: expect.stringContaining("chmod go-w") });
+    expect(linked?.fix).toBeUndefined();
   });
 });

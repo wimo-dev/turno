@@ -11,24 +11,18 @@ This page is for when `turno doctor --security` reports the finding below: what 
 
 ```text
   x  permissions: group or others can write <writable>, so they could change what your launchers and the gateway headers script run
-     fix: turno doctor --security --fix
 ```
 
-It is a failure; a failure makes `turno doctor --security` exit with code 1. Words in angle brackets stand for values from your machine.
+It is a warning or a failure; a failure makes `turno doctor --security` exit with code 1. Words in angle brackets stand for values from your machine.
 
 ## Why it happens
 
-TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding.
+TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding. It is a warning when only your own primary group can write (often a group only you are in), a failure otherwise.
 
 ## Fix
 
-Run:
 
-```sh
-turno doctor --security --fix
-```
-
-This is one of the repairs that flag runs.
+Run `turno doctor --security --fix`. It removes group and other write access from a folder or script that you own, that is not a link, and that sits in your home. For any other (a TURNO_BIN such as /usr/local/bin, or a link), doctor prints the `chmod go-w` to run as the owner of each path instead.
 
 Then run `turno doctor --security` again to see the row turn into `ok`.
 

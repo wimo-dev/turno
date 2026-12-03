@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { type Stats, chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { basename, dirname, join, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { verifyAudit } from "../accounts/audit.js";
 import { SCAN_ORDER, adapter, mcpFileFor } from "../agents/index.js";
@@ -12,6 +12,7 @@ import { describeSecretStore, secretStore } from "../core/secrets.js";
 import { profileTokenFile, tokenProfile } from "../mcpd/tokens.js";
 import { HEADERS_SHIM } from "./launchers.js";
 import type { Check } from "./commands/doctor.js";
+import type { Io } from "./io.js";
 import { isObject } from "../core/fsutil.js";
 
 /**
@@ -190,23 +191,46 @@ function permissionChecks(env: NodeJS.ProcessEnv): Check[] {
   return out;
 }
 
+/** TURNO_BIN or turno-mcp-headers, when someone other than you can write it. */
+export interface BinFinding {
+  path: string;
+  mode: number;
+  /** Only your own primary group, with nobody else, can write it (a user private group, or a shared one such as staff). */
+  ownGroupOnly: boolean;
+  /** turno may narrow it: yours, not a link, and TURNO_BIN's default place or under your home. */
+  fixable: boolean;
+}
+
 /**
  * TURNO_BIN and the turno-mcp-headers script in it: agent configs run the script for their
  * gateway headers and the launchers start every session, so another user who can change either
  * one can run code as you. Outside turno's private folders, so scanPermissions does not see them;
  * the folder and scripts are meant to stay readable (0755), only write access is a finding.
  */
-export function binWritable(env: NodeJS.ProcessEnv): { path: string; mode: number }[] {
-  const bin = paths(env).bin;
-  const out: { path: string; mode: number }[] = [];
-  for (const path of [bin, join(bin, HEADERS_SHIM)]) {
-    let mode: number;
+export function binWritable(env: NodeJS.ProcessEnv): BinFinding[] {
+  const p = paths(env);
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  const out: BinFinding[] = [];
+  for (const path of [p.bin, join(p.bin, HEADERS_SHIM)]) {
+    let st: Stats;
+    let link: Stats;
     try {
-      mode = statSync(path).mode & 0o7777;
+      st = statSync(path); // what a write lands in
+      link = lstatSync(path);
     } catch {
       continue;
     }
-    if (mode & 0o022) out.push({ path, mode });
+    const mode = st.mode & 0o7777;
+    if (!(mode & 0o022)) continue;
+    const ours = uid === undefined || link.uid === uid;
+    const home = path === join(p.home, ".local", "bin") || path.startsWith(`${p.home}${sep}`);
+    out.push({
+      path,
+      mode,
+      ownGroupOnly: !(mode & 0o002) && gid !== undefined && st.gid === gid,
+      fixable: ours && home && !link.isSymbolicLink(),
+    });
   }
   return out;
 }
@@ -214,29 +238,39 @@ export function binWritable(env: NodeJS.ProcessEnv): { path: string; mode: numbe
 function binPermissionCheck(env: NodeJS.ProcessEnv): Check | undefined {
   const writable = binWritable(env);
   if (!writable.length) return undefined;
+  const fixable = writable.every((w) => w.fixable);
   return check({
-    level: "fail",
+    // Your own primary group alone is a warning: often a group only you are in.
+    level: writable.every((w) => w.ownGroupOnly) ? "warn" : "fail",
     text: `permissions: group or others can write ${listPaths(
       writable.map((w) => w.path),
       env,
     )}, so they could change what your launchers and the gateway headers script run`,
-    fix: {
-      label: "turno doctor --security --fix",
-      run: (io) => {
-        let n = 0;
-        for (const w of binWritable(io.env)) {
-          try {
-            chmodSync(w.path, w.mode & ~0o022);
-            n++;
-          } catch {
-            /* not ours: the next doctor run shows it again */
-          }
-        }
-        io.out(`removed group and other write access from ${n} item${n === 1 ? "" : "s"}`);
-      },
-    },
+    ...(fixable
+      ? { fix: binFix }
+      : {
+          manual: `remove their write access, as the owner of each path: chmod go-w ${writable.map((w) => JSON.stringify(w.path)).join(" ")}`,
+        }),
   });
 }
+
+/** Narrows TURNO_BIN and turno-mcp-headers where binWritable says turno may. */
+const binFix = {
+  label: "turno doctor --security --fix",
+  run: (io: Io) => {
+    let n = 0;
+    for (const w of binWritable(io.env)) {
+      if (!w.fixable) continue;
+      try {
+        chmodSync(w.path, w.mode & ~0o022);
+        n++;
+      } catch {
+        /* gone: the next doctor run shows what is left */
+      }
+    }
+    io.out(`removed group and other write access from ${n} item${n === 1 ? "" : "s"}`);
+  },
+};
 
 // ---- mcpd port owner
 

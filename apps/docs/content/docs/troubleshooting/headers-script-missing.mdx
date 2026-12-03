@@ -18,7 +18,7 @@ It is a failure; a failure makes `turno doctor` exit with code 1. Words in angle
 
 ## Why it happens
 
-Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN (~/.local/bin by default) for the headers of every gateway server. The script is gone (a cleanup of that folder, or configs synced with another TURNO_BIN), so those servers get no token and fail. turno mcp sync writes the script again.
+Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN (~/.local/bin by default) for the headers of every gateway server. The script is gone (a cleanup of that folder, for one), so those servers get no token and fail. turno mcp sync writes the script again.
 
 ## Fix
 

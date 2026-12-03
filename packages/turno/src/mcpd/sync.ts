@@ -29,7 +29,7 @@ export function gatewayEntryFor(
 /**
  * The MCP entries a profile should have, according to the manifest. Remote servers that do not
  * go through the gateway are written as they are for agents that take them (Claude Code), and
- * skipped for the others (their formats differ; `turno mcp config` prints them). `helper` is the
+ * skipped for the others (their formats differ; `turno mcp config` prints only gateway servers). `helper` is the
  * profile's `turno mcp headers` command.
  */
 export function profileServers(

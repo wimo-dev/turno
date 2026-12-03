@@ -387,6 +387,8 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
       : t.profile
         ? st.profile(t.profile, profileColor(config.profiles, t.profile))
         : st.bold(`${a.label} profiles`);
+    // Before the busy check: a skipped profile's config already runs the script.
+    ensureShim();
     const isBusy = t.plain
       ? busy.plain || busy.profiles.has(t.profile)
       : Boolean(t.profile) && busy.profiles.has(t.profile);
@@ -400,7 +402,6 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
       skipped++;
       continue;
     }
-    ensureShim();
     const wanted = profileServers(manifest, t.profile, port, t.agent, headersHelper(t.profile, port, io.env));
     if (Object.values(manifest.servers).some((s) => servesProfile(s, t.profile) && !(s.kind === "remote" && !s.proxy)))
       gatewayTargets++;

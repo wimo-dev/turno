@@ -357,8 +357,10 @@ describe("turno mcp sync points each profile at its own token", () => {
       ".claude/sessions/1.json",
       JSON.stringify({ pid: process.pid, sessionId: "abcdef12", entrypoint: "cli", procStart }),
     );
-    const skipped = await run(["mcp", "sync"]);
+    // Even with every profile skipped, the script their configs already run is written.
+    const skipped = await run(["mcp", "sync", "cx"]);
     expect(skipped.out).toMatch(/cx .*skipped: has open sessions/);
+    expect(existsSync(join(sb.home, ".local/bin/turno-mcp-headers"))).toBe(true);
     expect(existsSync(profileTokenFile("cx", sb.env))).toBe(true);
     rmSync(join(sb.home, `.local/state/turno/run/${process.pid}`));
     expect((await run(["mcp", "sync"])).out).toContain("removed the gateway token file of cx");

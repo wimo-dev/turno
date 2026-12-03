@@ -284,7 +284,8 @@ function writeScript(file: string, text: string, journal?: Journal): void {
     chmodSync(file, 0o755);
     return;
   }
-  mkdirSync(join(file, ".."), { recursive: true });
+  // 0755 whatever the umask leaves (002 under user private groups): only you change what runs.
+  mkdirSync(join(file, ".."), { recursive: true, mode: 0o755 });
   journal?.save(file);
   writeFileSync(file, text);
   chmodSync(file, 0o755);
