@@ -106,7 +106,7 @@ Linux. Nothing leaves your machine: no account, no telemetry, no proxy for model
   | Agent | Profile | Gateway entries | Example |
   |---|---|---|---|
   | Claude Code | `~/.claude-<p>`, `claude-<p>` | `.claude.json` | `turno work` |
-  | Codex CLI | `~/.codex-<p>`, `codex-<p>` | `config.toml`, token from the environment | `turno auto --agent codex` |
+  | Codex CLI | `~/.codex-<p>`, `codex-<p>` | `config.toml`, token from `turno mcp headers` | `turno auto --agent codex` |
   | GitHub Copilot CLI | `~/.copilot-<p>`, `copilot-<p>` | `mcp-config.json` | `copilot-work` |
   | Cursor CLI | `~/.cursor-<p>`, `cursor-agent-<p>` | `~/.cursor/mcp.json`, routed by environment | `cursor-agent-work` |
 
@@ -208,8 +208,9 @@ secrets you move with `--move-secrets`, and the OAuth tokens of remote MCP serve
 macOS Keychain or the Linux Secret Service. What turno stores where: [SECURITY.md](SECURITY.md).
 
 **Does turno see my prompts or model traffic?** No. It launches the agent and gets out of the
-way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token per profile,
-and requests with an `Origin` header are rejected so web pages cannot reach it.
+way. Only MCP tool calls go through `mcpd`, on `127.0.0.1`, with a bearer token per profile.
+mcpd refuses requests from web pages and connections from other users' processes, and agents
+get their token only after turno checks that the process on the port is your mcpd.
 
 **Linux? Windows?** Linux works too: secrets go to the Secret Service (`secret-tool`), mcpd runs
 as a `systemd --user` unit, and links open with `xdg-open` (without a display, turno prints them). turno itself does not run on Windows,

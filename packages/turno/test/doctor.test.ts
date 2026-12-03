@@ -65,6 +65,16 @@ describe("turno doctor names the fix for every finding", () => {
     expect(by("set up the launchers")?.fix?.label).toBe("turno upgrade --finish");
   });
 
+  it("warns about a Codex too old to read the gateway entries sync writes", async () => {
+    const old = (await collectChecks(sb.env)).filter((c) => c.text.includes("does not read the gateway entries"));
+    expect(old).toEqual([]); // no codex on PATH
+    fakeCommand(sb, "codex", "echo codex-cli 0.147.2");
+    const warn = (await collectChecks(sb.env)).find((c) => c.text.includes("does not read the gateway entries"));
+    expect(warn).toMatchObject({ level: "warn", text: expect.stringContaining("codex 0.147.2") });
+    fakeCommand(sb, "codex", "echo codex-cli 0.148.0");
+    expect((await collectChecks(sb.env)).some((c) => c.text.includes("does not read the gateway entries"))).toBe(false);
+  });
+
   it("config.toml findings name turno profile add or the line to edit", async () => {
     sb.write(
       ".config/turno/config.toml",

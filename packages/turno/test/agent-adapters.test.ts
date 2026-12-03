@@ -50,7 +50,7 @@ describe("agent registry", () => {
       const text = launcherText("p1", sb.env, id, "darwin");
       expect(text).toContain(`export ${a.homeEnv}="$HOME/${a.dirPrefix}p1"`);
       expect(text).toContain(`exec ${a.command} "$@"`);
-      expect(text.includes("TURNO_MCPD_TOKEN=")).toBe(a.tokenFromEnv);
+      expect(text.includes("TURNO_MCPD_TOKEN=")).toBe(a.tokenFromEnv || Boolean(a.legacyTokenLine));
       expect(text.includes(`export TURNO_AGENT="${id}"`)).toBe(!a.classicLauncher);
       for (const [k, v] of Object.entries(a.launcherEnv)) expect(text).toContain(`export ${k}=${v}`);
     }

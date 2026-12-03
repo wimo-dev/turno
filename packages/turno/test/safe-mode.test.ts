@@ -45,7 +45,7 @@ const agentEnv = () =>
   );
 
 const gateway = (agent: "claude" | "codex" | "copilot" | "cursor", name: string) =>
-  adapter(agent).mcp.gatewayEntry(name, 47821, "tok", "work");
+  adapter(agent).mcp.gatewayEntry(name, 47821, "work", "turno mcp headers work --port 47821");
 
 describe("the safe-mode switch", () => {
   it("takes --no-gateway out of turno's arguments only, before --", () => {

@@ -2,55 +2,52 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname } from "node:path";
 import { parse } from "smol-toml";
 import type { McpStore } from "../agents/adapter.js";
-import { type AgentId, DEFAULT_AGENT, adapter } from "../agents/index.js";
+import { type AgentId, adapter } from "../agents/index.js";
 import { atomicWrite } from "../core/journal.js";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "../core/paths.js";
 import type { Manifest } from "../core/manifest.js";
 import { servesProfile } from "../core/manifest.js";
-import { profileToken } from "./tokens.js";
 import { isObject, parseJsonObject } from "../core/fsutil.js";
 import { CliError } from "../cli/io.js";
 import { isStringArray, readState, recordOf, requireState } from "../core/state-file.js";
 
 /**
- * A gateway entry in the format of each agent. Claude Code gets the
- * profile's token in the entry; the others read it, and the session PID, from the
- * launcher's environment.
+ * A gateway entry in the format of each agent. Claude Code and Codex run `helper` (cli/launchers.ts
+ * headersHelper) for their headers; Copilot and Cursor read the token, and the session PID, from
+ * the launcher's environment. No entry holds a token.
  */
 export function gatewayEntryFor(
   agent: AgentId,
   name: string,
   port: number,
-  token: string,
   profile: string,
+  helper: string,
 ): Record<string, unknown> {
-  return adapter(agent).mcp.gatewayEntry(name, port, token, profile);
+  return adapter(agent).mcp.gatewayEntry(name, port, profile, helper);
 }
 
 /**
  * The MCP entries a profile should have, according to the manifest. Remote servers that do not
  * go through the gateway are written as they are for agents that take them (Claude Code), and
- * skipped for the others (their formats differ; `turno mcp config` prints them). `master` is the gateway's
- * master token: entries carry the profile's own token derived from it, never the
- * master itself.
+ * skipped for the others (their formats differ; `turno mcp config` prints them). `helper` is the
+ * profile's `turno mcp headers` command.
  */
 export function profileServers(
   manifest: Manifest,
   profile: string,
   port: number,
-  master: string,
-  agent: AgentId = DEFAULT_AGENT,
+  agent: AgentId,
+  helper: string,
 ): Record<string, Record<string, unknown>> {
   const a = adapter(agent);
   const out: Record<string, Record<string, unknown>> = {};
-  const token = profile ? profileToken(master, profile) : "";
   for (const [name, def] of Object.entries(manifest.servers)) {
     if (!servesProfile(def, profile)) continue;
     if (def.kind === "remote" && !def.proxy) {
       if (a.mcp.directRemote) out[name] = { ...def.entry };
       continue;
     }
-    out[name] = a.mcp.gatewayEntry(name, port, token, profile);
+    out[name] = a.mcp.gatewayEntry(name, port, profile, helper);
   }
   return out;
 }

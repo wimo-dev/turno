@@ -51,7 +51,7 @@ is what it stores, what it trusts, and what it does not protect against.
 | MCP server secrets | macOS Keychain or Linux Secret Service (`secret-tool`), items `turno/<server>/<key>` | read at use time, passed on stdin (never in a command line), never logged |
 | OAuth tokens of remote MCP servers | the same secret store, items `turno/oauth/<server>@<variant>` | never in a file or a log; refreshed by mcpd and sent only to that server's own origin |
 | Master gateway token | `~/.local/state/turno/mcpd.token` | file mode 600; used by turno only, for mcpd's own endpoints; never written into an agent config |
-| Per-profile gateway tokens | each profile's agent config (`.claude.json` for Claude Code), and `~/.local/state/turno/mcpd-tokens/<profile>.token` for the launchers of Codex, Copilot and Cursor | file mode 600; each one holds that profile's own token, derived from the master token |
+| Per-profile gateway tokens | nowhere for Claude Code and Codex (their configs run `turno mcp headers`, which derives the token when the agent connects); `~/.local/state/turno/mcpd-tokens/<profile>.token` for Copilot CLI and Cursor CLI profiles and for agents set up by hand from `turno mcp config` | file mode 600; each one holds that profile's own token, derived from the master token |
 | Browser identities | `~/.local/share/turno/browser/<identity>` | live cookies of the sites you signed into: treat as credentials. By default Chrome encrypts them with a fixed public key (`--use-mock-keychain`), so anyone who can read the folder can read them; `"keychain": "system"` in identity.json uses the OS keychain's key instead, so a copy of the folder (a backup, a synced disk) does not hand over the sessions; changing it signs the identity out, so export first and import after |
 | Session exports (`turno browser export`) | the file you name, mode 600 | cookies, localStorage and IndexedDB of an identity, encrypted with your passphrase (scrypt, AES-256-GCM) and refused on import after their expiry (default 7 days); never the vault |
 | Browser vault credentials (username, password, TOTP secret per site) | the same secret store (on Windows, DPAPI-encrypted files in `%LOCALAPPDATA%\turno\secrets`), items `turno-browser/vault/<identity>/<site>` | never in a file, a log, a tool result or a snapshot; the index `<identity>.vault.json` (mode 600) holds only site names, origins and the submit policy |
@@ -95,8 +95,11 @@ following them is up to you.
 
 ### The gateway (`mcpd`)
 
-- Listens on `127.0.0.1` only, never on a public interface, and only on `mcpd.port`: if
-  another process holds that port, mcpd fails and names it instead of moving.
+- Listens on `127.0.0.1` only, never on a public interface, and only on `mcpd.port`. If
+  another process holds that port, mcpd does not move: started by hand it stops and names the
+  process; as a service it names it once in its log and tries again every 30 seconds, sending
+  that process nothing. `turno doctor`, the status line (`mcpd port taken`) and the agents'
+  `turno mcp headers` say which process holds it.
 - Requires a bearer token on every request. Each profile has its own token, and the token
   decides the profile, so which servers (`profiles`) and tools (`tools` allow and deny) a
   session reaches. The master token opens only mcpd's own endpoints (`/status`, `/refresh`,
@@ -110,16 +113,29 @@ following them is up to you.
   `refresh`, `logout`, `call`, `turno browser do`), it checks that the process on the port runs
   as your user and answers a challenge (`GET /hello` with a random nonce, answered with an HMAC
   under the master token) that only your mcpd can answer, on the same connection that then
-  carries the token; otherwise it sends nothing and says which process holds the port. Agents
-  connect to the port on their own and send their profile token to whatever process holds it
-  while mcpd is not running.
+  carries the token; otherwise it sends nothing and says which process holds the port.
+- Agents get their profile token from that same check. Claude Code (`headersHelper`) and Codex
+  (`http_headers_helper`) run `turno mcp headers <profile>` for each gateway server they connect
+  to, through the `turno-mcp-headers` script in turno's bin folder. It prints the token and the
+  session headers only once the process on the port has proved it is your mcpd; otherwise it
+  prints nothing, says why on stderr and exits 5. The token is not in those agents' config
+  files. The launchers of Copilot CLI and Cursor CLI, which have no such helper, run the same
+  check when they start and export `TURNO_MCPD_TOKEN` only when it passes, and say why once
+  when it does not.
+- When the check fails the agent gets no token. Claude Code, Copilot CLI and Cursor CLI may
+  still connect without it, so a process that is not mcpd can answer as the gateway's servers;
+  `turno doctor` and the status line (`mcpd port taken`) show it. Codex does not connect. The
+  check runs when the agent connects (Codex keeps the headers for the connection, Copilot and
+  Cursor the token for the session), so a process that takes the port later, after mcpd
+  stopped, is not caught until the next connection or launch. Agents set up by hand from
+  `turno mcp config` connect to the port with no check.
 - Refuses connections from other users' processes, before reading any token, when the system
   reports which user a connection comes from: `/proc/net/tcp` on Linux (a connection it does not
   list is refused); `netstat` and `ps` on macOS, or `lsof` for your own processes when `netstat`
-  does not list the connection. A connection whose user cannot be told is let in and logged. mcpd
-  tests this with a connection to itself when it starts; when the test fails (or on systems
-  without user ids) it relies on the tokens alone, and `turno doctor` and
-  `turno mcp daemon status --json` (`peerCheck`) show which way it runs.
+  does not list the connection. Connections from root (uid 0) are let in. A connection whose user
+  cannot be told is let in and logged. mcpd tests this with a connection to itself when it
+  starts; when the test fails (or on systems without user ids) it relies on the tokens alone, and
+  `turno doctor` and `turno mcp daemon status --json` (`peerCheck`) show which way it runs.
 - A session id is bound to the profile and server that opened it: after a restart, only the
   same profile can resume a session under its old id.
 - Runs MCP servers as your user, with the commands you put in `mcp.toml`. A server you add is

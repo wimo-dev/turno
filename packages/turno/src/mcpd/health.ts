@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { parse as parseToml } from "smol-toml";
 import { dirname, join } from "node:path";
 import { DEFAULT_AGENT, adapter, mcpFileFor } from "../agents/index.js";
 import type { Io } from "../cli/io.js";
@@ -7,6 +8,11 @@ import { paths, tildify } from "../core/paths.js";
 import { agentOf, listProfiles } from "../core/profiles.js";
 import { profileTokenFile, tokenProfile } from "./tokens.js";
 import { isRecord, readState } from "../core/state-file.js";
+import { headersHelper } from "../cli/launchers.js";
+import { loadManifest } from "../core/manifest.js";
+import { mcpdPort } from "./state.js";
+import { profileServers } from "./sync.js";
+import { syncTargets } from "./targets.js";
 
 /**
  * The mcpd part of `turno doctor`: the service file and the paths it runs, the
@@ -248,6 +254,46 @@ function syncedFiles(env: NodeJS.ProcessEnv): string[] {
 }
 
 /**
+ * Synced configs whose gateway entries are not what `turno mcp sync` writes now: entries of an
+ * earlier turno (a Claude Code entry with the token in its headers, a Codex entry that reads it
+ * from the environment) or a helper that names another command. Only the entries turno wrote
+ * (mcp-managed.json) and that sync would still write are compared, so servers added to or removed
+ * from mcp.toml since do not count.
+ */
+function outdatedConfigs(env: NodeJS.ProcessEnv): string[] {
+  const managed = readState(paths(env).mcpdManaged, isRecord) ?? {};
+  let config: ReturnType<typeof loadConfig>;
+  let manifest: ReturnType<typeof loadManifest>;
+  try {
+    config = loadConfig(env);
+    manifest = loadManifest(env);
+  } catch {
+    return []; // reported elsewhere
+  }
+  const port = mcpdPort(env);
+  const out: string[] = [];
+  for (const t of syncTargets(env, config)) {
+    const names = managed[t.file];
+    if (!Array.isArray(names) || !names.length) continue;
+    const store = adapter(t.agent).mcp.store;
+    let map: unknown;
+    try {
+      const text = readFileSync(t.file, "utf8");
+      map = (store.format === "toml" ? parseToml(text) : (JSON.parse(text) as Record<string, unknown>))[store.key];
+    } catch {
+      continue;
+    }
+    if (!isRecord(map)) continue;
+    const wanted = profileServers(manifest, t.profile, port, t.agent, headersHelper(t.profile, port, env));
+    const differs = names.some(
+      (n) => typeof n === "string" && n in wanted && n in map && JSON.stringify(map[n]) !== JSON.stringify(wanted[n]),
+    );
+    if (differs) out.push(t.file);
+  }
+  return out;
+}
+
+/**
  * Synced configs and launcher token files that mcpd would refuse: configs written
  * before per-profile tokens still carry the master token, and every derived token dies with a
  * `turno mcp token rotate`. Both are fixed by `turno mcp sync`. Works without mcp-managed.json.
@@ -264,6 +310,7 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
   if (!master) return undefined;
   const legacy: string[] = [];
   const stale: string[] = [];
+  const literal: string[] = [];
   for (const file of syncedFiles(env)) {
     let text: string;
     try {
@@ -271,9 +318,14 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
     } catch {
       continue;
     }
+    const bearers = [...text.matchAll(PROFILE_BEARER)];
     if (text.includes(master)) legacy.push(tildify(file, env));
-    else if ([...text.matchAll(PROFILE_BEARER)].some((m) => !tokenProfile(master, m[1]!)))
-      stale.push(tildify(file, env));
+    else if (bearers.some((m) => !tokenProfile(master, m[1]!))) stale.push(tildify(file, env));
+    else if (bearers.length) literal.push(tildify(file, env));
+  }
+  for (const file of outdatedConfigs(env)) {
+    const shown = tildify(file, env);
+    if (!legacy.includes(shown) && !stale.includes(shown) && !literal.includes(shown)) literal.push(shown);
   }
   const dir = dirname(profileTokenFile("x", env));
   let names: string[] = [];
@@ -303,6 +355,13 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
     return {
       level: "warn",
       text: `mcpd: ${stale.length} profile token${s(stale.length)} predate${stale.length === 1 ? "s" : ""} the current gateway token (${stale.join(", ")})`,
+      fix: syncFix,
+    };
+  }
+  if (literal.length) {
+    return {
+      level: "warn",
+      text: `mcpd: ${literal.length} synced config${s(literal.length)} still ha${literal.length === 1 ? "s" : "ve"} gateway entries from an earlier turno; turno mcp sync rewrites them to ask turno mcp headers for the token (${literal.join(", ")})`,
       fix: syncFix,
     };
   }

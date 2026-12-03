@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import type { Server } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -250,7 +250,7 @@ describe("tool filters", () => {
   });
 });
 
-describe("turno mcp sync writes each profile its own token", () => {
+describe("turno mcp sync points each profile at its own token", () => {
   const CONFIG = (port: number) =>
     `default = "a"\nsystem = "a"\n\n[profiles.a]\n[profiles.b]\n[profiles.cx]\nagent = "codex"\n[profiles.cur]\nagent = "cursor"\n\n[mcpd]\nport = ${port}\n`;
 
@@ -263,50 +263,49 @@ describe("turno mcp sync writes each profile its own token", () => {
   const claudeEntry = (rel: string, server: string) =>
     (
       JSON.parse(readFileSync(join(sb.home, rel), "utf8")) as {
-        mcpServers: Record<string, { headers: Record<string, string> }>;
+        mcpServers: Record<string, Record<string, unknown>>;
       }
     ).mcpServers[server];
 
-  it("and a session with profile a's token cannot open b's server, end to end", async () => {
+  it("through turno mcp headers, and a session with profile a's token cannot open b's server", async () => {
     const r = await run(["mcp", "sync"]);
     expect(r.code).toBe(0);
     const master = readToken(sb.env)!;
-    const a = claudeEntry(".claude-a/.claude.json", "fx")!;
-    expect(a.headers.Authorization).toBe(`Bearer ${profileToken(master, "a")}`);
+    const helper = (rel: string, server: string) => claudeEntry(rel, server)?.headersHelper as string;
+    expect(helper(".claude-a/.claude.json", "fx")).toMatch(/turno-mcp-headers" a --port \d+$/);
     expect(claudeEntry(".claude-a/.claude.json", "bonly")).toBeUndefined();
-    expect(claudeEntry(".claude-b/.claude.json", "bonly")!.headers.Authorization).toBe(
-      `Bearer ${profileToken(master, "b")}`,
-    );
-    // Plain claude gets the system profile's token.
-    expect(claudeEntry(".claude.json", "fx")!.headers.Authorization).toBe(`Bearer ${profileToken(master, "a")}`);
-    for (const f of [".claude-a/.claude.json", ".claude-b/.claude.json", ".claude.json"])
-      expect(readFileSync(join(sb.home, f), "utf8")).not.toContain(master);
-
-    // Agents that read the token from the environment get a private token file their launcher reads.
-    for (const p of ["cx", "cur"]) {
-      const file = profileTokenFile(p, sb.env);
-      expect(readFileSync(file, "utf8").trim()).toBe(profileToken(master, p));
-      expect(statSync(file).mode & 0o777).toBe(0o600);
-      expect(statSync(join(file, "..")).mode & 0o777).toBe(0o700);
+    expect(helper(".claude-b/.claude.json", "bonly")).toMatch(/turno-mcp-headers" b --port \d+$/);
+    // Plain claude asks for the system profile's headers.
+    expect(helper(".claude.json", "fx")).toMatch(/turno-mcp-headers" a --port \d+$/);
+    const codex = readFileSync(join(sb.home, ".codex-cx/config.toml"), "utf8");
+    expect(codex).toMatch(/http_headers_helper = ".*turno-mcp-headers\\" cx --port \d+"/);
+    expect(codex).not.toContain("bearer_token_env_var");
+    for (const f of [".claude-a/.claude.json", ".claude-b/.claude.json", ".claude.json", ".codex-cx/config.toml"]) {
+      const text = readFileSync(join(sb.home, f), "utf8");
+      expect(text).not.toContain(master);
+      expect(text).not.toMatch(/tp1\./);
     }
-    expect(existsSync(profileTokenFile("a", sb.env))).toBe(false);
-    const launcher = launcherText("cx", sb.env, "codex");
-    expect(launcher).toContain('"$HOME/.local/state/turno/mcpd-tokens/cx.token"');
-    expect(launcher).not.toContain("mcpd.token");
+
+    // Only Cursor reads the token from the environment; its launcher asks turno mcp headers.
+    const file = profileTokenFile("cur", sb.env);
+    expect(readFileSync(file, "utf8").trim()).toBe(profileToken(master, "cur"));
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    for (const p of ["a", "cx"]) expect(existsSync(profileTokenFile(p, sb.env))).toBe(false);
+    expect(launcherText("cur", sb.env, "cursor")).toMatch(/ mcp headers cur --token\)"/);
 
     const port = await boot(readFileSync(join(sb.home, ".config/turno/mcp.toml"), "utf8"), master);
-    const forged = await post(port, "/mcp/bonly", { Authorization: a.headers.Authorization!, "X-Turno-Profile": "b" });
+    const { gatewayHeaders } = await import("../src/cli/commands/mcp-headers.js");
+    const h = await gatewayHeaders("a", sb.env, { port });
+    if (!h.ok) throw new Error(h.reason);
+    const forged = await post(port, "/mcp/bonly", { ...h.headers, "X-Turno-Profile": "b" });
     expect(forged.status).toBe(403);
-    const ok = await connect(port, "fx", {
-      Authorization: a.headers.Authorization!,
-      "X-Turno-Profile": a.headers["X-Turno-Profile"]!,
-    });
+    const ok = await connect(port, "fx", h.headers);
     expect((await ok.listTools()).tools.length).toBeGreaterThan(0);
   });
 
-  it("after a rotation every derived token is dead until the next sync", async () => {
+  it("after a rotation the launchers' token files are dead until the next sync", async () => {
     expect((await run(["mcp", "sync"])).code).toBe(0);
-    const before = claudeEntry(".claude-a/.claude.json", "fx")!.headers.Authorization!.slice(7);
+    const before = readFileSync(profileTokenFile("cur", sb.env), "utf8").trim();
     const rotate = await run(["mcp", "token", "rotate"]);
     expect(rotate.code).toBe(0);
     expect(rotate.out).toContain("profile token");
@@ -315,11 +314,54 @@ describe("turno mcp sync writes each profile its own token", () => {
     expect(tokenProfile(master, before)).toBeUndefined();
     expect(tokenSyncCheck(sb.env)?.level).toBe("warn");
     expect((await run(["mcp", "sync"])).code).toBe(0);
-    expect(tokenProfile(master, claudeEntry(".claude-a/.claude.json", "fx")!.headers.Authorization!.slice(7))).toBe(
-      "a",
-    );
-    expect(readFileSync(profileTokenFile("cx", sb.env), "utf8").trim()).toBe(profileToken(master, "cx"));
+    expect(readFileSync(profileTokenFile("cur", sb.env), "utf8").trim()).toBe(profileToken(master, "cur"));
     expect(tokenSyncCheck(sb.env)).toBeUndefined();
+  });
+
+  it("moves a config that still holds a token, and the token file of a Codex profile, to the helper", async () => {
+    const master = masterToken(sb.env, "ensure")!;
+    const file = sb.write(
+      ".claude-a/.claude.json",
+      JSON.stringify({
+        mcpServers: {
+          fx: {
+            type: "http",
+            url: "http://127.0.0.1:1/mcp/fx",
+            headers: { Authorization: `Bearer ${profileToken(master, "a")}`, "X-Turno-Profile": "a" },
+          },
+        },
+      }),
+    );
+    sb.write(".local/state/turno/mcp-managed.json", JSON.stringify({ [file]: ["fx"] }));
+    sb.write(".local/state/turno/mcpd-tokens/cx.token", `${profileToken(master, "cx")}\n`, 0o600);
+    sb.write(".local/state/turno/mcpd-tokens/synced.json", '["cx"]\n', 0o600);
+    const c = tokenSyncCheck(sb.env);
+    expect(c?.text).toContain("gateway entries from an earlier turno");
+    expect(c?.fix?.label).toBe("turno mcp sync");
+    const r = await run(["mcp", "sync"]);
+    expect(r.out).toContain("removed the gateway token file of cx");
+    expect(existsSync(profileTokenFile("cx", sb.env))).toBe(false);
+    expect(readFileSync(file, "utf8")).not.toMatch(/tp1\./);
+    expect(tokenSyncCheck(sb.env)).toBeUndefined();
+  });
+
+  it("keeps the Codex token file of a profile whose open sessions made sync skip it", async () => {
+    const master = masterToken(sb.env, "ensure")!;
+    sb.write(".local/state/turno/mcpd-tokens/cx.token", `${profileToken(master, "cx")}\n`, 0o600);
+    sb.write(".local/state/turno/mcpd-tokens/synced.json", '["cx"]\n', 0o600);
+    // A live session (this test process) whose run record names cx.
+    sb.write(`.local/state/turno/run/${process.pid}`, "cx\n");
+    const [day, date, month, year, time] = new Date().toUTCString().replace(",", "").split(" ");
+    const procStart = `${day} ${month} ${date} ${time} ${year}`;
+    sb.write(
+      ".claude/sessions/1.json",
+      JSON.stringify({ pid: process.pid, sessionId: "abcdef12", entrypoint: "cli", procStart }),
+    );
+    const skipped = await run(["mcp", "sync"]);
+    expect(skipped.out).toMatch(/cx .*skipped: has open sessions/);
+    expect(existsSync(profileTokenFile("cx", sb.env))).toBe(true);
+    rmSync(join(sb.home, `.local/state/turno/run/${process.pid}`));
+    expect((await run(["mcp", "sync"])).out).toContain("removed the gateway token file of cx");
   });
 
   it("doctor flags configs that still send the master token (an upgrade from before per-profile tokens)", async () => {
@@ -346,7 +388,7 @@ describe("turno mcp sync writes each profile its own token", () => {
 
   it("a dry run writes no token file", async () => {
     expect((await run(["mcp", "sync", "--dry-run"])).code).toBe(0);
-    expect(existsSync(profileTokenFile("cx", sb.env))).toBe(false);
+    expect(existsSync(profileTokenFile("cur", sb.env))).toBe(false);
   });
 
   it("turno mcp config gives other agents a profile token file, never the master", async () => {

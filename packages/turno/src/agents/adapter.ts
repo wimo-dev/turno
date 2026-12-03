@@ -129,8 +129,20 @@ export interface AgentAdapter {
    * only flags launchers of the bash claudio instead of comparing the whole text.
    */
   classicLauncher: boolean;
-  /** The launcher exports TURNO_MCPD_TOKEN, because the agent reads the gateway token from the environment. */
+  /**
+   * The launcher exports TURNO_MCPD_TOKEN, because the agent reads the gateway token from the
+   * environment and has no command it runs per connection (Copilot CLI, Cursor CLI).
+   */
   tokenFromEnv: boolean;
+  /**
+   * A line that configs synced by an earlier turno carry when they read the token from the
+   * environment (Codex: `bearer_token_env_var`). While the profile's MCP file still has it, the
+   * launcher keeps exporting TURNO_MCPD_TOKEN, after the same check, until `turno mcp sync`
+   * rewrites the file.
+   */
+  legacyTokenLine?: string;
+  /** The oldest version that reads the gateway entries sync writes; `turno doctor` warns below it. */
+  gatewayMinVersion?: string;
   /** turno can read the signed-in account and its usage windows (`claude auth status`, the status line). */
   accountDetails: boolean;
   mcp: {
@@ -154,8 +166,12 @@ export interface AgentAdapter {
      * it skip them (their formats differ; `turno mcp config` prints them).
      */
     directRemote: boolean;
-    /** A gateway entry in the agent's format; `token` is the profile's own token. */
-    gatewayEntry(name: string, port: number, token: string, profile: string): Record<string, unknown>;
+    /**
+     * A gateway entry in the agent's format. `helper` is the command that prints the profile's
+     * gateway headers once mcpd has proved it holds the port (cli/launchers.ts headersHelper),
+     * for agents that run one per connection; the others read the token from the environment.
+     */
+    gatewayEntry(name: string, port: number, profile: string, helper: string): Record<string, unknown>;
     /** A line to print after `turno mcp sync` added servers to the agent's file. */
     afterSync?(added: string[]): string | undefined;
   };

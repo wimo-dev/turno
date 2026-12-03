@@ -26,6 +26,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | --- | --- | --- |
 | [Node.js is too old](/docs/troubleshooting/node-too-old) | `node <node>, and turno needs 20 or newer` | failure |
 | [An agent that profiles use is not installed](/docs/troubleshooting/agent-not-on-path) | `<command> not found on PATH, and profiles use it` | failure |
+| [An agent is too old for the gateway entries](/docs/troubleshooting/agent-too-old-for-gateway) | `<command> <v> does not read the gateway entries turno mcp sync writes (<label> <gateway min version> or later does), so its gateway servers get no token and fail` | warning |
 | [The launcher folder is not on your PATH](/docs/troubleshooting/launchers-not-on-path) | `<bin> is not on your PATH, so launchers like <launcher name> will not be found (turno <names> works meanwhile)` | warning |
 | [Google Chrome is not installed](/docs/troubleshooting/chrome-not-found) | `Google Chrome not found: claude.ai links open in the default browser` | warning |
 | [Google Chrome is not on PATH (Linux)](/docs/troubleshooting/chrome-not-found-linux) | `Google Chrome or Chromium not found on PATH: claude.ai links open in the default browser` | warning |
@@ -63,6 +64,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [Synced configs point at another port](/docs/troubleshooting/configs-wrong-port) | `mcpd: <off> synced config<s> point at port <seen> but mcpd uses <port> (<off>)` | warning |
 | [Synced configs still send the master token](/docs/troubleshooting/configs-master-token) | `mcpd: <legacy> synced config<s> still send<s> the master token, which mcpd no longer accepts for MCP sessions (<legacy>)` | warning |
 | [Profile tokens are older than the gateway token](/docs/troubleshooting/profile-tokens-stale) | `mcpd: <stale> profile token<s> predate<s> the current gateway token (<stale>)` | warning |
+| [Synced configs have gateway entries from an earlier turno](/docs/troubleshooting/configs-outdated-entries) | `mcpd: <literal> synced config<s> still ha<s\|ve> gateway entries from an earlier turno; turno mcp sync rewrites them to ask turno mcp headers for the token (<literal>)` | warning |
 | [The gateway's service file cannot be read](/docs/troubleshooting/service-file-unreadable) | `mcpd: cannot read the service file: <message>` | warning |
 
 ## turno doctor --security

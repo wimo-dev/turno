@@ -31,6 +31,14 @@ export const DOCTOR_CHECKS = [
     fix: "Install the agent. doctor prints the vendor's install command, or the page to follow when there is no one-line install.",
   },
   {
+    id: "agent-too-old-for-gateway",
+    source: DOCTOR,
+    match: "does not read the gateway entries turno mcp sync writes",
+    title: "An agent is too old for the gateway entries",
+    why: "turno mcp sync writes Codex entries with `http_headers_helper`, which Codex reads from 0.148.0 on. An older Codex ignores the key, sends no token, and mcpd refuses it, so every gateway server of that profile fails.",
+    fix: "Update the agent. doctor prints its install command.",
+  },
+  {
     id: "launchers-not-on-path",
     source: DOCTOR,
     match: "is not on your PATH, so launchers like",
@@ -271,7 +279,7 @@ export const DOCTOR_CHECKS = [
     source: HEALTH,
     match: "so mcpd cannot listen there",
     title: "Another process holds the gateway's port",
-    why: "mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: it fails and names the owner.",
+    why: "mcpd listens only on `mcpd.port` (47821 by default). If something else holds that port, mcpd does not move: started by hand it stops and names the owner; as a service it waits and tries again every 30 seconds, sending that process nothing. Agents get no gateway token while it is there: `turno mcp headers` refuses, and the status line shows `mcpd port taken`. Codex shows only \"MCP HTTP headers helper exited with status 5\"; run `turno mcp headers <profile>` to see the reason.",
   },
   {
     id: "last-start-failed",
@@ -300,6 +308,13 @@ export const DOCTOR_CHECKS = [
     match: "predate<s> the current gateway token",
     title: "Profile tokens are older than the gateway token",
     why: "Each profile's token is derived from the master token. After a rotation the old profile tokens no longer work.",
+  },
+  {
+    id: "configs-outdated-entries",
+    source: HEALTH,
+    match: "gateway entries from an earlier turno",
+    title: "Synced configs have gateway entries from an earlier turno",
+    why: "Configs synced by an earlier turno carry the profile's gateway token in the file (Claude Code), read it from the environment (Codex), or name a helper command that is not the one turno writes now. Codex launchers keep exporting the token, after the same check, while the old entry is there, but turno mcp sync is the fix: it rewrites the entries to ask `turno mcp headers` for the token, which hands it over only after it checks that the process on the gateway port is your mcpd.",
   },
   {
     id: "service-file-unreadable",
@@ -393,7 +408,7 @@ export const DOCTOR_CHECKS = [
     source: SECURITY,
     match: "the mcpd token, so",
     title: "Profile token files are older than the gateway token",
-    why: "The token files that the launchers of Codex, Copilot CLI and Cursor CLI read were derived from an earlier master token, so those agents cannot reach mcpd.",
+    why: "The token files that launchers written by an earlier turno, and agents set up by hand from `turno mcp config`, read were derived from an earlier master token, so those agents cannot reach mcpd.",
   },
   {
     id: "audit-log-unreadable",

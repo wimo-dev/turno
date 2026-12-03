@@ -88,23 +88,16 @@ const PER_ACCOUNT = [
 ] as const;
 
 /**
- * Headers every Claude Code gateway entry carries. The PID and folder are expanded by Claude
- * Code from the launcher's environment. The folder travels base64url-encoded: a raw path outside
- * Latin-1 (accents in NFD form, CJK, emoji) is an invalid header value and the client would
- * refuse to connect. Without the variable (a plain `claude`), mcpd reads the folder of the
- * client process.
+ * A Claude Code gateway entry: no headers of its own. Claude Code runs `headersHelper` on every
+ * connection (session start, reconnect, after a 401 or 403) and sends what it prints:
+ * `turno mcp headers` prints the profile's token, profile, session PID and folder, and only after
+ * the process on the port proved it is this user's mcpd. So the token is not in .claude.json,
+ * and nothing turno's goes to a process that is not mcpd. The folder travels base64url-encoded:
+ * a raw path outside Latin-1 is an invalid header value. Without the launcher's variables (a
+ * plain `claude`), mcpd reads the PID and folder of the client process.
  */
-export function gatewayEntry(name: string, port: number, token: string, profile: string): Record<string, unknown> {
-  return {
-    type: "http",
-    url: gatewayUrl(name, port),
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "X-Turno-Profile": profile,
-      "X-Turno-Pid": "${TURNO_SESSION_PID:-0}",
-      "X-Turno-Cwd-B64": "${TURNO_SESSION_CWD_B64:-}",
-    },
-  };
+function gatewayEntry(name: string, port: number, _profile: string, helper: string): Record<string, unknown> {
+  return { type: "http", url: gatewayUrl(name, port), headersHelper: helper };
 }
 
 /**

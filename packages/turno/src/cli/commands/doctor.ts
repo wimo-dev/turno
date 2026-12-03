@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { loadRegistry } from "../../accounts/registry.js";
@@ -260,6 +261,22 @@ type AddCheck = (area: string, level: Level, text: string, how?: { fix?: Fix; hi
  * display. Without one, links are printed, and a BROWSER that points at turno-open only makes
  * the agent hand its links to turno instead of printing them itself.
  */
+/** The version an agent's `--version` prints, or undefined when it does not answer within 5 seconds. */
+function agentVersion(file: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile(file, ["--version"], { env, timeout: 5000, encoding: "utf8" }, (err, out) =>
+      resolve(err ? undefined : /\b(\d+\.\d+\.\d+)\b/.exec(out)?.[1]),
+    );
+  });
+}
+
+function olderThan(v: string, min: string): boolean {
+  const a = v.split(".").map(Number);
+  const b = min.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! < b[i]!;
+  return false;
+}
+
 async function linuxBrowserChecks(env: NodeJS.ProcessEnv, add: AddCheck): Promise<void> {
   const { linuxChrome } = await import("./open.js");
   const chrome = linuxChrome(env);
@@ -320,8 +337,17 @@ export async function collectChecks(
     const at = findOnPath(a.command, env);
     // An install line is a command, or a page to follow when the agent has no one-line install.
     const install = /^https?:\/\//.test(a.install) ? { manual: `install it: ${a.install}` } : { hint: a.install };
-    if (at) add("system", used.has(id) ? "ok" : "info", `${a.command} at ${tildify(at, env)}`);
-    else if (used.has(id)) add("system", "fail", `${a.command} not found on PATH, and profiles use it`, install);
+    if (at) {
+      add("system", used.has(id) ? "ok" : "info", `${a.command} at ${tildify(at, env)}`);
+      const v = used.has(id) && a.gatewayMinVersion ? await agentVersion(at, env) : undefined;
+      if (v && a.gatewayMinVersion && olderThan(v, a.gatewayMinVersion))
+        add(
+          "system",
+          "warn",
+          `${a.command} ${v} does not read the gateway entries turno mcp sync writes (${a.label} ${a.gatewayMinVersion} or later does), so its gateway servers get no token and fail`,
+          install,
+        );
+    } else if (used.has(id)) add("system", "fail", `${a.command} not found on PATH, and profiles use it`, install);
     else add("system", "info", `${a.command} not installed`, install);
   }
   const { pathAdvice } = await import("./profile.js");

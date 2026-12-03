@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Job, collect, command, gitBranch, pillColor } from "../src/cli/commands/statusline.js";
 import { parseConfig } from "../src/core/config.js";
+import { helloProof } from "../src/mcpd/hello.js";
 import { computeCost, normalizeModel, priceFor, pruneCache, usageCost } from "../src/statusline/cost.js";
 import { sanitize } from "../src/statusline/input.js";
 import { render, rel, tokens, turnsLeft } from "../src/statusline/render.js";
@@ -466,26 +467,38 @@ describe("gateway marker", () => {
     expect(jobs).toHaveLength(1);
     sb.write(`${st}/cache/mcpd-health.json`, JSON.stringify({ ok: false, checked_at: now - 10 }));
     const r = collect({}, sb.env, now);
-    expect(r.gatewayDown).toBe(true);
+    expect(r.gatewayDown).toBe("down");
     expect(plain(render(r))).toContain("mcpd down");
+    sb.write(`${st}/cache/mcpd-health.json`, JSON.stringify({ ok: false, state: "foreign", checked_at: now - 10 }));
+    expect(plain(render(collect({}, sb.env, now)))).toContain("mcpd port taken");
     sb.write(`${st}/cache/mcpd-health.json`, JSON.stringify({ ok: true, checked_at: now - 10 }));
     expect(collect({}, sb.env, now).gatewayDown).toBeUndefined();
   });
 
-  it("checks the recorded port", async () => {
-    const server = createServer((_req, res) => {
-      res.writeHead(401).end();
+  it("counts only a holder of the recorded port that proves it is mcpd", async () => {
+    const master = "a".repeat(64);
+    sb.write(`${st}/mcpd.token`, `${master}\n`, 0o600);
+    let proof = master;
+    const server = createServer((req, res) => {
+      const nonce = new URL(req.url ?? "/", "http://127.0.0.1").searchParams.get("nonce") ?? "";
+      const body = JSON.stringify({ pid: process.pid, proof: helloProof(proof, nonce, port) });
+      res.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(body) }).end(body);
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const port = (server.address() as AddressInfo).port;
     try {
-      const port = (server.address() as AddressInfo).port;
       sb.write(`${st}/mcpd.port`, `${port}\n`);
       const file = join(sb.home, `${st}/cache/mcpd-health.json`);
-      await command.run(["--health", file], fakeIo(sb.env));
-      expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ ok: true, port });
+      const check = async () => {
+        await command.run(["--health", file], fakeIo(sb.env));
+        return JSON.parse(readFileSync(file, "utf8"));
+      };
+      expect(await check()).toMatchObject({ ok: true, state: "ours", port });
+      proof = "b".repeat(64); // answers HTTP, but not as this user's mcpd
+      expect(await check()).toMatchObject({ ok: false, state: "foreign", port });
+      server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
-      await command.run(["--health", file], fakeIo(sb.env));
-      expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ ok: false, port });
+      expect(await check()).toMatchObject({ ok: false, state: "down", port });
     } finally {
       server.closeAllConnections();
       server.close();

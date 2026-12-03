@@ -11,13 +11,12 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type AgentId, DEFAULT_AGENT, adapter, agentHub, agentProfileDir } from "../agents/index.js";
+import { type AgentId, DEFAULT_AGENT, adapter, agentHub, agentProfileDir, mcpFileFor } from "../agents/index.js";
 import { loadConfig } from "../core/config.js";
 import type { Journal } from "../core/journal.js";
 import { paths, tildify } from "../core/paths.js";
 import { agentOf } from "../core/profiles.js";
 import { oneOffRunner } from "../core/version.js";
-import { profileTokenFile } from "../mcpd/tokens.js";
 import { CliError, UsageError } from "./io.js";
 
 /** Every launcher turno writes carries this line; only marked files are ever overwritten. */
@@ -180,6 +179,8 @@ export function launcherText(
   env: NodeJS.ProcessEnv = process.env,
   agent: AgentId = DEFAULT_AGENT,
   platform: NodeJS.Platform = process.platform,
+  /** Shell words that run turno, for the agents whose launcher asks it for the token (turnoCommand). */
+  turno?: string,
 ): string {
   const a = adapter(agent);
   const p = paths(env);
@@ -187,6 +188,10 @@ export function launcherText(
   const hubDirs = a.sharedDirs.map((d) => shPath(join(hub, d), env));
   const run = shPath(p.runDir, env);
   const runFile = `${run.slice(0, -1)}/$$"`;
+  const tokenLines = () => [
+    `TURNO_MCPD_TOKEN="$(${turno ?? turnoCommand(process.argv[1], env)} mcp headers ${name} --token)" || TURNO_MCPD_TOKEN=""`,
+    "export TURNO_MCPD_TOKEN",
+  ];
   return [
     "#!/bin/sh",
     `# ${MARKER}: ${a.label} with the "${name}" account${a.classicLauncher ? `, sharing ${shPath(hub, env).slice(1, -1)}` : ""}.`,
@@ -202,11 +207,20 @@ export function launcherText(
     ...Object.entries(a.launcherEnv).map(([k, v]) => `export ${k}=${shWord(v)}`),
     ...(a.tokenFromEnv
       ? [
-          "# This profile's MCP gateway token (turno mcp sync writes it), read by the agent from the environment.",
-          `TURNO_MCPD_TOKEN="$(cat ${shPath(profileTokenFile(name, env), env)} 2>/dev/null)"`,
-          "export TURNO_MCPD_TOKEN",
+          "# This profile's MCP gateway token, read by the agent from the environment. turno hands it",
+          "# over only after it checks that the process on the gateway port is your mcpd; otherwise",
+          "# it says why on stderr and the agent gets no token.",
+          ...tokenLines(),
         ]
-      : []),
+      : a.legacyTokenLine
+        ? [
+            "# A config synced by an earlier turno reads the gateway token from the environment: until",
+            "# turno mcp sync rewrites it, hand the token over the same checked way.",
+            `if grep -qF '${a.legacyTokenLine}' ${shPath(mcpFileFor(name, agent, env), env)} 2>/dev/null; then`,
+            ...tokenLines().map((l) => `  ${l}`),
+            "fi",
+          ]
+        : []),
     ...(hubDirs.length
       ? [
           "# If a cleanup removed an empty hub folder, the profile symlink would dangle.",
@@ -220,6 +234,35 @@ export function launcherText(
     `exec ${a.command} "$@"`,
     "",
   ].join("\n");
+}
+
+/** The script in TURNO_BIN that agent configs run for their gateway headers (headersHelper). */
+export const HEADERS_SHIM = "turno-mcp-headers";
+
+/**
+ * The command an agent config runs before it connects to a gateway server (Claude Code's
+ * `headersHelper`, Codex's `http_headers_helper`): the turno-mcp-headers script in TURNO_BIN,
+ * which runs `turno mcp headers`. The config names the script, whose path does not change, and
+ * `turno upgrade --finish` (or the next sync) points the script at the turno that runs then, so
+ * switching Node versions or package managers needs no config rewrite. Codex runs it with a
+ * minimal environment (HOME, PATH, USER and a few more), so a state folder outside the default
+ * place goes on the command line.
+ */
+export function headersHelper(profile: string, port: number, env: NodeJS.ProcessEnv = process.env): string {
+  const p = paths(env);
+  const state = p.state === paths({ HOME: p.home }).state ? "" : `TURNO_STATE_DIR=${quote(p.state)} `;
+  return `${state}${quote(join(p.bin, HEADERS_SHIM))} ${profile} --port ${port}`;
+}
+
+/** Write turno-mcp-headers (see headersHelper); with a journal, a change is recorded for `turno undo`. */
+export function writeHeadersShim(
+  env: NodeJS.ProcessEnv = process.env,
+  turno = turnoCommand(),
+  journal?: Journal,
+): string {
+  const file = join(paths(env).bin, HEADERS_SHIM);
+  writeScript(file, headersShimText(turno), journal);
+  return file;
 }
 
 /** Write a launcher; with a journal, a new or changed one is recorded so `turno undo` reverts it. */
@@ -318,7 +361,7 @@ export function turnoCommand(
   return resolveTurnoCommand(env, argv1).words;
 }
 
-function helperText(sub: "auto" | "open", why: string, turno: string): string {
+function helperText(sub: "auto" | "open" | "mcp headers", why: string, turno: string): string {
   return ["#!/bin/sh", `# ${MARKER}: ${why}`, `exec ${turno} ${sub} "$@"`, ""].join("\n");
 }
 
@@ -328,6 +371,10 @@ function autoLauncherText(turno = turnoCommand()): string {
     "the agent with the account assigned to the folder (editors can use it as their Claude command).",
     turno,
   );
+}
+
+function headersShimText(turno: string): string {
+  return helperText("mcp headers", "agent configs run it for their MCP gateway headers (turno mcp headers).", turno);
 }
 
 function openLauncherText(turno = turnoCommand()): string {

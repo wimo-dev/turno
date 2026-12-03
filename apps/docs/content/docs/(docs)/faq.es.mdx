@@ -15,7 +15,7 @@ Donde cada agente las guarda, dentro de la carpeta del perfil (o en el Llavero, 
 
 ## ¿turno ve mis prompts o el tráfico con el modelo?
 
-No. Lanza el agente y se hace a un lado. Solo las llamadas a herramientas MCP pasan por `mcpd`, en `127.0.0.1` y con un token por perfil, y las peticiones que traen un encabezado `Origin` se rechazan para que una página web no pueda alcanzarlo.
+No. Lanza el agente y se hace a un lado. Solo las llamadas a herramientas MCP pasan por `mcpd`, en `127.0.0.1` y con un token por perfil. mcpd rechaza las peticiones de páginas web (cualquier encabezado `Origin`, o un `Host` que no sea de loopback) y las conexiones de procesos de otros usuarios, y los agentes reciben su token solo después de que turno comprueba que el proceso en el puerto es tu mcpd.
 
 ## ¿Linux? ¿Windows?
 

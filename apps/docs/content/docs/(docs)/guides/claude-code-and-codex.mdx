@@ -10,7 +10,7 @@ This guide adds a second agent to a turno setup, so both share one gateway and e
 | Agent | Profile and launcher | Gateway entries | Shared between its profiles |
 |---|---|---|---|
 | Claude Code | `~/.claude-<p>`, `claude-<p>` | `.claude.json` | projects, sessions, skills, plugins, settings |
-| Codex CLI | `~/.codex-<p>`, `codex-<p>` | `config.toml`, token from the environment | `sessions`, `prompts`, `skills`, `AGENTS.md` |
+| Codex CLI | `~/.codex-<p>`, `codex-<p>` | `config.toml`, token from `turno mcp headers` | `sessions`, `prompts`, `skills`, `AGENTS.md` |
 | GitHub Copilot CLI | `~/.copilot-<p>`, `copilot-<p>` | `mcp-config.json` | `session-state` |
 | Cursor CLI | `~/.cursor-<p>`, `cursor-agent-<p>` | `~/.cursor/mcp.json`, routed by environment | none |
 
@@ -23,7 +23,7 @@ This guide adds a second agent to a turno setup, so both share one gateway and e
 turno profile add cx --agent codex
 # sign in once, with the ChatGPT account of this profile
 codex-cx login
-# point it at the gateway (the token stays in the environment)
+# point it at the gateway (the token comes from turno mcp headers)
 turno mcp sync cx
 # this folder uses cx for Codex
 turno profile assign ~/code/acme cx
@@ -61,7 +61,7 @@ turno profile which ~/code/acme
 
 ## The same servers for every agent
 
-Both agents reach the same gateway, so a server started for a Claude Code session serves a Codex session too. Each profile has its own gateway token: Claude Code profiles carry it in `.claude.json`, and the launchers of Codex, Copilot and Cursor read it from `TURNO_MCPD_TOKEN`, which they fill from a file that only you can read.
+Both agents reach the same gateway, so a server started for a Claude Code session serves a Codex session too. Each profile has its own gateway token, and no config file holds it: Claude Code and Codex run `turno mcp headers` before they connect, and the launchers of Copilot and Cursor run it when they start and export the token as `TURNO_MCPD_TOKEN`. Either way turno hands the token over only after it checks that the process on the gateway port is your mcpd. When a Codex gateway server fails with "MCP HTTP headers helper exited with status 5", run `turno mcp headers <profile>` to see why. Codex reads these entries from 0.148.0 on; `turno doctor` warns about an older one.
 
 ## Cursor's particular case
 

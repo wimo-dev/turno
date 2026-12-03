@@ -6,9 +6,7 @@ import { parseManifest } from "../src/core/manifest.js";
 import { guessScope, importServers, parseNpx } from "../src/mcpd/importer.js";
 import { writeLauncher } from "../src/cli/launchers.js";
 import { decodeCwdHeaders } from "../src/mcpd/gateway.js";
-import { gatewayEntry } from "../src/agents/claude.js";
 import { profileServers, syncConfigFile } from "../src/mcpd/sync.js";
-import { profileToken } from "../src/mcpd/tokens.js";
 import { fakeCommand } from "./helpers/cli.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -35,20 +33,14 @@ headers = { Authorization = "keychain:vault-token" }
 describe("profileServers", () => {
   it("routes stdio and secret-bearing remotes through mcpd and writes plain remotes directly", () => {
     const m = parseManifest(MANIFEST);
-    const personal = profileServers(m, "personal", 47821, "tok");
+    const helper = "turno mcp headers personal --port 47821";
+    const personal = profileServers(m, "personal", 47821, "claude", helper);
     expect(Object.keys(personal).sort()).toEqual(["calc", "docs", "vault"]);
-    // The entry carries the profile's own token, derived from the master.
-    expect(personal.calc).toEqual(gatewayEntry("calc", 47821, profileToken("tok", "personal"), "personal"));
-    expect(JSON.stringify(personal)).not.toContain('"Bearer tok"');
+    // No token in the entry: Claude Code asks the helper for the headers on every connection.
+    expect(personal.calc).toEqual({ type: "http", url: "http://127.0.0.1:47821/mcp/calc", headersHelper: helper });
     expect(personal.docs).toEqual({ type: "http", url: "https://docs.example.com/mcp" });
     expect((personal.vault as { url: string }).url).toBe("http://127.0.0.1:47821/mcp/vault");
-    const headers = (personal.calc as { headers: Record<string, string> }).headers;
-    expect(headers["X-Turno-Pid"]).toBe("${TURNO_SESSION_PID:-0}");
-    // The folder travels encoded: a raw non-Latin-1 path is an invalid header value.
-    expect(headers["X-Turno-Cwd-B64"]).toBe("${TURNO_SESSION_CWD_B64:-}");
-    expect(headers["X-Turno-Cwd"]).toBeUndefined();
-    expect(headers["X-Turno-Profile"]).toBe("personal");
-    expect(Object.keys(profileServers(m, "work", 1, "t"))).toContain("dev");
+    expect(Object.keys(profileServers(m, "work", 1, "claude", "h"))).toContain("dev");
   });
 });
 

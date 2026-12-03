@@ -1,9 +1,14 @@
 import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, get } from "node:http";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Socket } from "node:net";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mcpdRequest } from "../src/cli/commands/mcp.js";
+import { gatewayHeaders } from "../src/cli/commands/mcp-headers.js";
+import { launcherText } from "../src/cli/launchers.js";
 import { main } from "../src/cli/main.js";
 import { parseManifest } from "../src/core/manifest.js";
 import { DescriptionCache } from "../src/mcpd/cache.js";
@@ -14,8 +19,8 @@ import { connectMcpd, helloProof, verifiedFetch } from "../src/mcpd/hello.js";
 import { PeerCheck, type PeerSocket } from "../src/mcpd/peer-check.js";
 import { InstanceManager } from "../src/mcpd/instances.js";
 import { profileToken } from "../src/mcpd/tokens.js";
-import { fakeIo } from "./helpers/cli.js";
-import { withHello } from "./helpers/net.js";
+import { fakeCommand, fakeIo } from "./helpers/cli.js";
+import { freePort, withHello } from "./helpers/net.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const TOKEN = "f".repeat(64);
@@ -45,7 +50,7 @@ afterEach(async () => {
  * for and whether a request carried any Authorization header (never the value). With
  * `proofFrom` it answers the hello with a proof made from that token.
  */
-async function foreignHolder(status: number, proofFrom?: string): Promise<{ port: number; seen: string[] }> {
+async function foreignHolder(status: number, proofFrom?: string, at = 0): Promise<{ port: number; seen: string[] }> {
   const seen: string[] = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -53,10 +58,12 @@ async function foreignHolder(status: number, proofFrom?: string): Promise<{ port
     const proof = proofFrom
       ? helloProof(proofFrom, url.searchParams.get("nonce") ?? "", req.socket.localPort ?? 0)
       : undefined;
-    res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ pid: process.pid, proof }));
+    // With a length, as mcpd answers: the hello refuses a chunked answer before it looks at the proof.
+    const body = JSON.stringify({ pid: process.pid, proof });
+    res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) }).end(body);
   });
   servers.push(server);
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(at, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
   sb.write(".config/turno/config.toml", `[mcpd]\nport = ${port}\n`);
   sb.write(
@@ -511,4 +518,102 @@ describe("telling which user a connection comes from", () => {
     await main(["doctor"], later);
     expect(later.lines.join("\n")).not.toMatch(/cannot tell which user/);
   });
+});
+
+describe("turno mcp headers", () => {
+  const DIST_MAIN = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
+
+  it("prints the profile's headers only once the holder proves it is this user's mcpd", async () => {
+    const { port, seen } = await foreignHolder(200, TOKEN);
+    const session = { TURNO_SESSION_PID: "4242", TURNO_SESSION_CWD_B64: "L3RtcC9hcHA" };
+    const io = fakeIo({ ...sb.env, ...session, CLAUDE_CODE_MCP_SERVER_URL: `http://127.0.0.1:${port}/mcp/calc` });
+    expect(await main(["mcp", "headers", "work", "--port", String(port)], io)).toBe(0);
+    expect(JSON.parse(io.lines.join(""))).toEqual({
+      Authorization: `Bearer ${profileToken(TOKEN, "work")}`,
+      "X-Turno-Profile": "work",
+      "X-Turno-Pid": "4242",
+      "X-Turno-Cwd-B64": "L3RtcC9hcHA",
+    });
+    // The launchers' form: the token alone, on the port from config.toml.
+    const t = fakeIo(sb.env);
+    expect(await main(["mcp", "headers", "work", "--token"], t)).toBe(0);
+    expect(t.lines).toEqual([profileToken(TOKEN, "work")]);
+    expect(new Set(seen)).toEqual(new Set(["GET /hello no-auth"]));
+  });
+
+  it("prints nothing and exits 5 for a holder that is not mcpd, another user's, a foreign URL or no mcpd", async () => {
+    const { seen } = await foreignHolder(200);
+    const io = fakeIo(sb.env);
+    expect(await main(["mcp", "headers", "work"], io)).toBe(5);
+    expect(io.lines).toEqual([]);
+    expect(io.errors.join("\n")).toMatch(/does not answer as mcpd.*this session gets no gateway token/);
+    expect(seen).toEqual(["GET /hello no-auth"]);
+
+    const proving = await foreignHolder(200, TOKEN);
+    const other = await gatewayHeaders("work", sb.env, { port: proving.port, uid: (process.getuid?.() ?? 0) + 1 });
+    expect(other).toMatchObject({ ok: false, reason: expect.stringContaining("not your mcpd") });
+    const copied = fakeIo({ ...sb.env, CLAUDE_CODE_MCP_SERVER_URL: "https://mcp.example.com/mcp/calc" });
+    expect(await main(["mcp", "headers", "work", "--port", String(proving.port)], copied)).toBe(5);
+    expect(copied.lines).toEqual([]);
+    expect(proving.seen).toEqual([]);
+
+    const down = fakeIo(sb.env);
+    expect(await main(["mcp", "headers", "work", "--port", String(await freePort())], down)).toBe(5);
+    expect(down.errors.join("\n")).toContain("mcpd is not running");
+  });
+
+  it("waits a little for an installed mcpd service that is not listening yet", async () => {
+    const { launchd } = await import("../src/mcpd/launchd.js");
+    sb.write(relative(sb.home, launchd.file(sb.env)), "<plist/>\n");
+    sb.write(".local/state/turno/mcpd.token", `${TOKEN}\n`, 0o600);
+    const port = await freePort();
+    setTimeout(() => void foreignHolder(200, TOKEN, port), 600);
+    const r = await gatewayHeaders("work", sb.env, { port, platform: "darwin" });
+    expect(r).toMatchObject({ ok: true, token: profileToken(TOKEN, "work") });
+  });
+
+  it.skipIf(!existsSync(DIST_MAIN))(
+    "a Cursor launcher exports the token only when the holder proves it is mcpd, and says once why not",
+    async () => {
+      const seenToken = join(sb.home, "seen-token");
+      fakeCommand(sb, "cursor-agent", `printf %s "$TURNO_MCPD_TOKEN" > "${seenToken}"`);
+      const turno = `${JSON.stringify(process.execPath)} ${JSON.stringify(DIST_MAIN)}`;
+      const launcher = sb.write(
+        "bin/cursor-agent-cur",
+        launcherText("cur", sb.env, "cursor", process.platform, turno),
+        0o755,
+      );
+      // Async: the holders run in this process.
+      const launch = () => promisify(execFile)(launcher, [], { env: sb.env, encoding: "utf8" });
+
+      await foreignHolder(401);
+      const refused = await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe("");
+      expect(refused.stderr.trim().split("\n")).toHaveLength(1);
+      expect(refused.stderr).toMatch(/does not answer as mcpd/);
+
+      await foreignHolder(200, TOKEN);
+      const allowed = await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe(profileToken(TOKEN, "cur"));
+      expect(allowed.stderr).toBe("");
+    },
+  );
+
+  it.skipIf(!existsSync(DIST_MAIN))(
+    "a Codex launcher exports the checked token only while its config still reads it from the environment",
+    async () => {
+      const seenToken = join(sb.home, "seen-token");
+      fakeCommand(sb, "codex", `printf %s "$TURNO_MCPD_TOKEN" > "${seenToken}"`);
+      const turno = `${JSON.stringify(process.execPath)} ${JSON.stringify(DIST_MAIN)}`;
+      const launcher = sb.write("bin/codex-cx", launcherText("cx", sb.env, "codex", process.platform, turno), 0o755);
+      const launch = () => promisify(execFile)(launcher, [], { env: sb.env, encoding: "utf8" });
+      await foreignHolder(200, TOKEN);
+      const toml = sb.write(".codex-cx/config.toml", '[mcp_servers.calc]\nbearer_token_env_var = "TURNO_MCPD_TOKEN"\n');
+      await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe(profileToken(TOKEN, "cx"));
+      writeFileSync(toml, '[mcp_servers.calc]\nhttp_headers_helper = "x"\n');
+      await launch();
+      expect(readFileSync(seenToken, "utf8")).toBe("");
+    },
+  );
 });
