@@ -163,7 +163,7 @@ export interface AgentAdapter {
     toImport?(entry: Record<string, unknown>): Record<string, unknown>;
     /**
      * Remote servers that do not go through the gateway are written as they are. Agents without
-     * it skip them (their formats differ; `turno mcp config` prints them).
+     * it skip them (their formats differ; `turno mcp config` prints only gateway servers).
      */
     directRemote: boolean;
     /**

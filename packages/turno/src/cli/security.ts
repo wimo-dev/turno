@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { type Stats, chmodSync, existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { userInfo } from "node:os";
+import { basename, dirname, join, sep } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { verifyAudit } from "../accounts/audit.js";
 import { SCAN_ORDER, adapter, mcpFileFor } from "../agents/index.js";
@@ -10,7 +12,9 @@ import { paths, privateRoots, tildify } from "../core/paths.js";
 import { agentOf, listProfiles } from "../core/profiles.js";
 import { describeSecretStore, secretStore } from "../core/secrets.js";
 import { profileTokenFile, tokenProfile } from "../mcpd/tokens.js";
+import { HEADERS_SHIM } from "./launchers.js";
 import type { Check } from "./commands/doctor.js";
+import type { Io } from "./io.js";
 import { isObject } from "../core/fsutil.js";
 
 /**
@@ -188,6 +192,157 @@ function permissionChecks(env: NodeJS.ProcessEnv): Check[] {
     );
   return out;
 }
+
+/** TURNO_BIN or turno-mcp-headers, when someone other than you can write it. */
+export interface BinFinding {
+  path: string;
+  mode: number;
+  /** Only a group that is yours alone can write it (a Linux user private group). */
+  privateGroupOnly: boolean;
+  /** turno may narrow it: yours, not a link, and TURNO_BIN's default place or under your home. */
+  fixable: boolean;
+}
+
+/** A group's name and listed members, from the system's group database. */
+export interface GroupEntry {
+  name: string;
+  members: string[];
+}
+
+/** How binWritable learns about groups and users; tests replace it. */
+export interface GroupLookup {
+  platform: NodeJS.Platform;
+  user: string;
+  group(gid: number): GroupEntry | undefined;
+  /** The users whose primary group is `gid`, or undefined when the user database cannot be read. */
+  primaryUsers(gid: number): string[] | undefined;
+}
+
+/** `name:password:gid:members` lines, as getent and /etc/group print them. */
+function groupLine(text: string, gid: number): GroupEntry | undefined {
+  for (const line of text.split("\n")) {
+    const [name, , id, members] = line.split(":");
+    if (name && id === String(gid)) return { name, members: (members ?? "").split(",").filter(Boolean) };
+  }
+  return undefined;
+}
+
+const systemGroups: Omit<GroupLookup, "platform" | "user"> = {
+  group(gid) {
+    try {
+      return groupLine(execFileSync("getent", ["group", String(gid)], { encoding: "utf8", timeout: 2000 }), gid);
+    } catch {
+      try {
+        return groupLine(readFileSync("/etc/group", "utf8"), gid);
+      } catch {
+        return undefined;
+      }
+    }
+  },
+  primaryUsers(gid) {
+    try {
+      return readFileSync("/etc/passwd", "utf8")
+        .split("\n")
+        .map((line) => line.split(":"))
+        .filter((f) => f[3] === String(gid))
+        .map((f) => f[0]!);
+    } catch {
+      return undefined;
+    }
+  },
+};
+
+function currentUser(): string {
+  try {
+    return userInfo().username;
+  } catch {
+    return ""; // no entry in the user database: no group counts as private
+  }
+}
+
+/**
+ * Whether only you are in group `gid`: a Linux user private group (named after you, with no
+ * other member and no other user's primary group). Never on macOS, where every local user's
+ * primary group is staff. Anything the system cannot tell counts as shared.
+ */
+export function isPrivateGroup(gid: number, lookup: GroupLookup): boolean {
+  if (lookup.platform !== "linux") return false;
+  const g = lookup.group(gid);
+  const primary = lookup.primaryUsers(gid);
+  if (!g || !primary || !lookup.user) return false;
+  return g.name === lookup.user && [...g.members, ...primary].every((u) => u === lookup.user);
+}
+
+/**
+ * TURNO_BIN and the turno-mcp-headers script in it: agent configs run the script for their
+ * gateway headers and the launchers start every session, so another user who can change either
+ * one can run code as you. Outside turno's private folders, so scanPermissions does not see them;
+ * the folder and scripts are meant to stay readable (0755), only write access is a finding.
+ */
+export function binWritable(env: NodeJS.ProcessEnv, groups?: GroupLookup): BinFinding[] {
+  const p = paths(env);
+  const uid = process.getuid?.();
+  const lookup = groups ?? { platform: process.platform, user: currentUser(), ...systemGroups };
+  const out: BinFinding[] = [];
+  for (const path of [p.bin, join(p.bin, HEADERS_SHIM)]) {
+    let st: Stats;
+    let link: Stats;
+    try {
+      st = statSync(path); // what a write lands in
+      link = lstatSync(path);
+    } catch {
+      continue;
+    }
+    const mode = st.mode & 0o7777;
+    if (!(mode & 0o022)) continue;
+    const ours = uid === undefined || link.uid === uid;
+    const home = path === join(p.home, ".local", "bin") || path.startsWith(`${p.home}${sep}`);
+    out.push({
+      path,
+      mode,
+      privateGroupOnly: !(mode & 0o002) && isPrivateGroup(st.gid, lookup),
+      fixable: ours && home && !link.isSymbolicLink(),
+    });
+  }
+  return out;
+}
+
+function binPermissionCheck(env: NodeJS.ProcessEnv): Check | undefined {
+  const writable = binWritable(env);
+  if (!writable.length) return undefined;
+  const fixable = writable.every((w) => w.fixable);
+  return check({
+    // A group only you are in is a warning; any group others can be in is a failure.
+    level: writable.every((w) => w.privateGroupOnly) ? "warn" : "fail",
+    text: `permissions: group or others can write ${listPaths(
+      writable.map((w) => w.path),
+      env,
+    )}, so they could change what your launchers and the gateway headers script run`,
+    ...(fixable
+      ? { fix: binFix }
+      : {
+          manual: `remove their write access, as the owner of each path: chmod go-w ${writable.map((w) => JSON.stringify(w.path)).join(" ")}`,
+        }),
+  });
+}
+
+/** Narrows TURNO_BIN and turno-mcp-headers where binWritable says turno may. */
+const binFix = {
+  label: "turno doctor --security --fix",
+  run: (io: Io) => {
+    let n = 0;
+    for (const w of binWritable(io.env)) {
+      if (!w.fixable) continue;
+      try {
+        chmodSync(w.path, w.mode & ~0o022);
+        n++;
+      } catch {
+        /* gone: the next doctor run shows what is left */
+      }
+    }
+    io.out(`removed group and other write access from ${n} item${n === 1 ? "" : "s"}`);
+  },
+};
 
 // ---- mcpd port owner
 
@@ -590,6 +745,8 @@ export async function securityChecks(env: NodeJS.ProcessEnv): Promise<Check[]> {
     config = undefined;
   }
   const out: Check[] = [secretStoreCheck(env), ...permissionChecks(env)];
+  const bin = binPermissionCheck(env);
+  if (bin) out.push(bin);
   out.push(await portCheck(env));
   out.push(...(await secretChecks(env, config)));
   out.push(...(await versionChecks(env)));

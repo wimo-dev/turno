@@ -562,6 +562,19 @@ describe("turno mcp headers", () => {
     expect(down.errors.join("\n")).toContain("mcpd is not running");
   });
 
+  it("gives up on a holder that never answers the hello well inside the agents' 10 seconds", async () => {
+    const silent = createServer(() => {}); // takes the request and never answers
+    servers.push(silent);
+    await new Promise<void>((r) => silent.listen(0, "127.0.0.1", r));
+    const port = (silent.address() as { port: number }).port;
+    sb.write(".local/state/turno/mcpd.token", `${TOKEN}\n`, 0o600);
+    const started = Date.now();
+    const r = await gatewayHeaders("work", sb.env, { port });
+    silent.closeAllConnections();
+    expect(r).toMatchObject({ ok: false, reason: expect.stringContaining("does not answer as mcpd") });
+    expect(Date.now() - started).toBeLessThan(8000);
+  }, 15_000);
+
   it("waits a little for an installed mcpd service that is not listening yet", async () => {
     const { launchd } = await import("../src/mcpd/launchd.js");
     sb.write(relative(sb.home, launchd.file(sb.env)), "<plist/>\n");

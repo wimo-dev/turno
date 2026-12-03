@@ -317,6 +317,20 @@ export const DOCTOR_CHECKS = [
     why: "Configs synced by an earlier turno carry the profile's gateway token in the file (Claude Code), read it from the environment (Codex), or name a helper command that is not the one turno writes now. Codex launchers keep exporting the token, after the same check, while the old entry is there, but turno mcp sync is the fix: it rewrites the entries to ask `turno mcp headers` for the token, which hands it over only after it checks that the process on the gateway port is your mcpd.",
   },
   {
+    id: "headers-script-missing",
+    source: HEALTH,
+    match: "which does not exist, so their gateway servers get no token",
+    title: "Synced configs run a turno-mcp-headers that does not exist",
+    why: "Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN (~/.local/bin by default) for the headers of every gateway server. The script is gone (a cleanup of that folder, for one), so those servers get no token and fail. turno mcp sync writes the script again.",
+  },
+  {
+    id: "headers-script-not-turno",
+    source: HEALTH,
+    match: "which turno did not write, so turno does not choose",
+    title: "Synced configs run a turno-mcp-headers that turno did not write",
+    why: "Claude Code and Codex run the `turno-mcp-headers` script in TURNO_BIN for the headers of every gateway server, and send whatever it prints. The file there now was not written by turno, so turno no longer decides what those servers get. turno mcp sync leaves a file it did not write alone and stops before it changes any config.",
+  },
+  {
     id: "service-file-unreadable",
     source: HEALTH,
     match: "cannot read the service file",
@@ -338,6 +352,14 @@ export const DOCTOR_CHECKS = [
     match: "by other users",
     title: "Other users can read or change turno's files",
     why: "turno's folders hold gateway tokens, logs and backups, and only you should reach them (folders 0700, files 0600). It is a failure when others can write, a warning when they can only read.",
+  },
+  {
+    id: "bin-writable",
+    source: SECURITY,
+    match: "group or others can write",
+    title: "Other users can change turno's launchers",
+    why: "TURNO_BIN (~/.local/bin by default) holds the profile launchers, which start every session, and `turno-mcp-headers`, which agent configs run for their gateway headers. When group or others can write the folder or that script, another user could change what they run. The folder and scripts stay readable by others (0755); only write access is a finding. It is a warning when only a group that is yours alone can write: on Linux, a group named after you with no other member (a user private group). On macOS every local user's primary group is staff, so group write access there is a failure, as it is for any other group, or when the system cannot tell who is in the group.",
+    fix: "Run `turno doctor --security --fix`. It removes group and other write access from a folder or script that you own, that is not a link, and that sits in your home. For any other (a TURNO_BIN such as /usr/local/bin, or a link), doctor prints the `chmod go-w` to run as the owner of each path instead.",
   },
   {
     id: "permissions-foreign-owner",

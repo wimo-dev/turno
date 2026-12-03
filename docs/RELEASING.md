@@ -52,7 +52,8 @@ to `main`, in four jobs:
 3. **publish**: in the protected `npm` environment, downloads the tarballs, attests them
    (`actions/attest-build-provenance`) and runs `npm publish <tarball> --provenance` for each,
    dependencies first: `release-plan.mjs` lists a package after the workspace packages it
-   depends on (turno-core before turno-browser and turno-cli), and the job stops at
+   depends on, dev dependencies included (turno-core before turno-browser, and turno-browser
+   before turno-cli, which drives it through its published API), and the job stops at
    the first failure, so a dependent is never published without its dependency. It does not check out the repository, install anything or use a cache,
    so no project or dependency code runs where the publish token lives.
 4. **tag**: creates the `name@version` git tags and GitHub releases, with the SBOM attached.

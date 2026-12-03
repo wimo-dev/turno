@@ -1,11 +1,11 @@
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Check, collectChecks, doctor } from "../src/cli/commands/doctor.js";
-import { writeLauncher } from "../src/cli/launchers.js";
+import { headersHelper, writeHeadersShim, writeLauncher } from "../src/cli/launchers.js";
 import { main } from "../src/cli/main.js";
-import { securityChecks } from "../src/cli/security.js";
-import { tokenSyncCheck } from "../src/mcpd/health.js";
+import { type GroupLookup, binWritable, securityChecks } from "../src/cli/security.js";
+import { headersShimCheck, tokenSyncCheck } from "../src/mcpd/health.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { freePort } from "./helpers/net.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -333,5 +333,71 @@ describe("turno doctor follow-ups", () => {
     expect(c).toMatchObject({ level: "warn", fix: { label: "turno mcp sync" } });
     expect(c?.text).toContain("~/.claude-work/.claude.json");
     expect(c?.text).not.toContain(master);
+  });
+
+  it("fails when synced configs run a turno-mcp-headers that is missing or that turno did not write", () => {
+    const helper = headersHelper("work", 1, sb.env);
+    sb.write(
+      ".claude-work/.claude.json",
+      JSON.stringify({ mcpServers: { gh: { type: "http", url: "http://127.0.0.1:1/mcp/gh", headersHelper: helper } } }),
+    );
+    expect(headersShimCheck(sb.env)).toMatchObject({
+      level: "fail",
+      text: expect.stringMatching(/run ~\/\.local\/bin\/turno-mcp-headers, which does not exist.*~\/\.claude-work/),
+      fix: { label: "turno mcp sync" },
+    });
+    sb.write(".local/bin/turno-mcp-headers", "#!/bin/sh\necho '{}'\n", 0o755);
+    expect(headersShimCheck(sb.env)).toMatchObject({
+      level: "fail",
+      text: expect.stringContaining("turno did not write"),
+    });
+    rmSync(join(sb.home, ".local/bin/turno-mcp-headers"));
+    writeHeadersShim(sb.env, "turno");
+    expect(headersShimCheck(sb.env)).toBeUndefined();
+  });
+
+  it("--security flags TURNO_BIN and turno-mcp-headers that others can write, and fixes only folders of yours in your home", async () => {
+    const binCheck = async () =>
+      (await securityChecks(sb.env)).find((x) => x.text.includes("group or others can write"));
+    const bin = join(sb.home, ".local/bin");
+    rmSync(bin, { recursive: true });
+    const umask = process.umask(0o002); // user private groups
+    const shim = writeHeadersShim(sb.env, "turno");
+    process.umask(umask);
+    expect(statSync(bin).mode & 0o777).toBe(0o755);
+    expect(await binCheck()).toBeUndefined();
+
+    // Group write access is a warning only for a Linux group that is yours alone.
+    chmodSync(bin, 0o775);
+    const gid = statSync(bin).gid;
+    const lookup = (platform: NodeJS.Platform, members: string[], primary = ["me"]) => ({
+      platform,
+      user: "me",
+      group: (g: number) => (g === gid ? { name: "me", members } : undefined),
+      primaryUsers: () => primary,
+    });
+    const privateOnly = (l: GroupLookup) => binWritable(sb.env, l).map((w) => w.privateGroupOnly);
+    expect(privateOnly(lookup("linux", []))).toEqual([true]);
+    expect(privateOnly(lookup("darwin", []))).toEqual([false]); // staff holds every local user
+    expect(privateOnly(lookup("linux", ["other"]))).toEqual([false]);
+    expect(privateOnly(lookup("linux", [], ["me", "other"]))).toEqual([false]);
+    expect(privateOnly({ ...lookup("linux", []), primaryUsers: () => undefined })).toEqual([false]); // unknown
+    chmodSync(shim, 0o757);
+    const c = await binCheck();
+    expect(c).toMatchObject({ level: "fail", fix: { label: "turno doctor --security --fix" } });
+    expect(c?.text).toContain("~/.local/bin, ~/.local/bin/turno-mcp-headers");
+    await c?.fix?.run(fakeIo(sb.env));
+    expect(statSync(bin).mode & 0o777).toBe(0o755);
+    expect(statSync(shim).mode & 0o777).toBe(0o755);
+    expect(await binCheck()).toBeUndefined();
+
+    // Through a link, turno names the step instead of changing what the link points at.
+    mkdirSync(join(sb.home, "real-bin"), { mode: 0o777 });
+    chmodSync(join(sb.home, "real-bin"), 0o777);
+    symlinkSync(join(sb.home, "real-bin"), join(sb.home, "link-bin"));
+    sb.env.TURNO_BIN = join(sb.home, "link-bin");
+    const linked = await binCheck();
+    expect(linked).toMatchObject({ level: "fail", manual: expect.stringContaining("chmod go-w") });
+    expect(linked?.fix).toBeUndefined();
   });
 });
