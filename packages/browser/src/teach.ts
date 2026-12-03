@@ -792,8 +792,9 @@ export class TeachSession {
     if (!s || !s.submits || s.page !== place.page || s.doc !== place.doc) return false;
     if (el.info.tag !== "button" && el.seen.role !== "button") return false;
     if (NOT_SUBMIT_ROLES.has(el.seen.role) || consent(el)) return false;
-    // A second such button (an app's own, after a sign-in from script) ends the sign-in instead.
-    return toggle || !s.held.some((h) => !h.toggle);
+    // Without a form, a second such button (an app's own, after a sign-in from script) ends the
+    // sign-in instead.
+    return toggle || !!s.form || !s.held.some((h) => !h.toggle);
   }
 
   /**
@@ -806,7 +807,8 @@ export class TeachSession {
     const s = this.signIn;
     if (!s || s.page !== place.page || s.doc !== place.doc) return false;
     if (r.kind === "key") {
-      if (r.key === "Escape") return false;
+      // Escape on one of its fields (closing a suggestion list) leaves it open; elsewhere it ends it.
+      if (r.key === "Escape") return !!r.el && s.fields.has(r.el.info.css);
       if (!r.el) return s.form !== "";
       return s.form ? r.el.form === s.form : s.fields.has(r.el.info.css);
     }

@@ -83,7 +83,7 @@ async function teach(url = LOGIN, store = memorySecretStore()) {
       }),
     click: (f: Field, form = "#login") => report({ kind: "click", el: seen(f, form) }),
     check: (f: Field, form = "#login") => report({ kind: "check", el: seen(f, form), checked: true }),
-    key: (key: string, form = "#login") => report({ kind: "key", key, el: seen({ name: "x" }, form) }),
+    key: (key: string, form = "#login", on: Field = { name: "x" }) => report({ kind: "key", key, el: seen(on, form) }),
     /** The tab moves to another document at `next`. */
     go: (next: string) => {
       at = next;
@@ -335,7 +335,31 @@ describe("a sign-in on a site of the vault", () => {
     expect(text).not.toContain('"ada"');
   });
 
-  it("ends the sign-in at Escape and at a link, which stay after it (R19, R20)", async () => {
+  it("keeps the sign-in open at Escape on its own fields (R19)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.key("Escape", "#login", { name: "pw", type: "password" });
+    t.click(SUBMIT);
+    expect(t.save().flow.steps.map((s) => s.tool)).toEqual(["browser_press_key", "browser_login"]);
+  });
+
+  it("holds every button of a sign-in with a form until it ends (R22)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.click({ tag: "button", type: "button", role: "button", label: "Remember me", id: "remember-btn" });
+    t.click({ tag: "button", type: "button", role: "button", label: "Log in", id: "js-login" });
+    t.go("https://shop.example/home");
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.targets?.target?.description ?? s.tool)).toEqual([
+      "Remember me",
+      "browser_login",
+      "Log in",
+    ]);
+  });
+
+  it("ends the sign-in at Escape elsewhere and at a link, which stay after it (R19, R20)", async () => {
     const escaped = await teach(LOGIN, await withVault());
     escaped.type({ name: "pw", type: "password" }, "", "#login", true);
     escaped.key("Escape");

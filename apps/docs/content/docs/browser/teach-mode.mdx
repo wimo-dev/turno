@@ -75,13 +75,13 @@ The rules for values are those of `browser_record`:
   sign-in (an email at checkout) only loses its default.
 - Your own submit (the click on the sign-in button, or Enter) ends the sign-in. It is dropped
   when `browser_login` submits the form itself.
-- The sign-in stays open until your submit, a new page, Escape, a link, or a step outside its
-  form (without a form: any click, or typing outside its fields). When `browser_login` submits,
-  what you do in the form meanwhile (a box checked, a choice, Tab, a cookie banner's button)
-  goes before the `browser_login` step, which sends the form. A user name field of the form you
-  type into first after the password becomes part of the sign-in too. A click on
-  a button that submits nothing waits: a show-password toggle is dropped, and another one goes
-  before `browser_login` too. When the sign-in ends without your submit, the last such click
+- The sign-in stays open until your submit, a new page, Escape outside its fields, a link, or a
+  step outside its form (without a form: any click, or typing outside its fields). When
+  `browser_login` submits, what you do in the form meanwhile (a box checked, a choice, Tab, a
+  cookie banner's button) goes before the `browser_login` step, which sends the form. A user name
+  field of the form you type into first after the password becomes part of the sign-in too. A
+  click on a button that submits nothing waits: a show-password toggle is dropped, and another one
+  goes before `browser_login` too. When the sign-in ends without your submit, the last such click
   (the button of a page that signs in from script) goes after it, since it is how you signed in.
 - Addresses keep no query string or fragment (they can carry tokens).
 
