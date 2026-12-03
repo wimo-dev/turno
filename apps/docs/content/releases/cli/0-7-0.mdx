@@ -75,14 +75,14 @@ turno mcp login linear --no-browser --port 33418
 - **A refresh that ends after logout**: if a refresh still finishes after logout removed the login, mcpd revokes what it got (unless `--no-revoke`).
 - **Time limits**: requests mcpd makes to discover a server, refresh a token or revoke one give up after 10 seconds.
 - **Tokens the secret store did not accept**: when mcpd stops with such tokens, its log says whether a new login is needed (the server rotated the refresh token) or not (the stored refresh token still works), also when the store does not answer within the 3 second limit.
-- **An issuer with a trailing slash**: the `iss` of the authorization response may also be the issuer exactly as the authorization server's metadata writes it, when the protected resource lists it with a trailing slash.
+- **An issuer with a trailing slash**: the `iss` of the authorization response may also be the issuer exactly as the authorization server's metadata writes it, when the protected resource lists it with a trailing slash and the issuer has no path.
 - **Prompts in a terminal an agent opened**: where only an agent's session variable (inherited by a terminal an agent opened) keeps turno from asking, the message names that variable and the way out: a person at that terminal can run the command with `TURNO_NO_INPUT=0`. When turno asks, and when it does not, is unchanged.
 - **`--help` after `--`**: a `--help` or `-h` after `--` belongs to the command a subcommand runs (`turno mcp add <name> -- <command> --help`), not to the subcommand.
 
 ## Changed behavior
 
 - **`turno mcp logout` with mcpd running**: logout asks mcpd first. mcpd lets a refresh in flight finish, stops using the login, and revokes tokens it holds that the secret store does not have. Logout then revokes the token in the store and removes it. `--no-revoke` leaves the tokens unrevoked.
-- **A protected resource's `resource`**: `turno mcp login` takes it only when it is the server's URL, or the origin when the metadata is served at the origin's root, as RFC 9728 section 3.3 asks. A parent path is refused with a message that names both.
+- **A protected resource's `resource`**: `turno mcp login` takes it only when it is the server's URL, or the origin when the metadata is served at the origin's root, as RFC 9728 section 3.3 asks. A parent path is refused with a message that names both. A login saved earlier for such a server is no longer used, and logging in again helps only once the server's metadata names its own URL.
 
 ## Links
 
