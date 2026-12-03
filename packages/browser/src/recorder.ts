@@ -19,9 +19,11 @@ import {
   writeFlow,
 } from "./flows.js";
 import { existsSync } from "node:fs";
+import type { SecretStore } from "turno-core/secrets";
 import { ActionCache, actionCachePath, differences, fingerprintOf, redactFingerprint, refusal } from "./fingerprint.js";
 import type { Redactor } from "./redact.js";
 import { secretField } from "./sensitive.js";
+import { VaultValues, vaultValues } from "./vault.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
 
@@ -35,9 +37,10 @@ import { type ToolSchema, upstream } from "./upstream.js";
  *
  * - Typed text is always a parameter. It keeps what was typed as its default only when the
  *   field is not sensitive: a password field, an `autocomplete` of a password, a one-time code
- *   or a card, a field named like one (`password`, `otp`, `pin`, `cvv`, `token`...), or a value
- *   that is one of this server's vault values. The agent can mark more parameters sensitive
- *   when it stops a named recording, which is held in memory until then.
+ *   or a card, a field named like one (`password`, `otp`, `pin`, `cvv`, `token`, `cardnumber`...),
+ *   or a value of the identity's vault. The vault's values are read from the secret store before
+ *   the first typed step is kept, and held in memory only. The agent can mark more parameters
+ *   sensitive when it stops a named recording, which is held in memory until then.
  * - `browser_login` is recorded as its site name; the values are read from the vault again
  *   at replay.
  * - Nothing else of a page (snapshots, results, values of other fields) is stored.
@@ -332,6 +335,8 @@ export class FlowRecorder {
   private overwrite = false;
   private auto: Draft | undefined;
   private suspended = 0;
+  /** The vault's values, read once per named recording (and once for the identity's own). */
+  private vaultLoad: Promise<VaultValues> | undefined;
 
   /** The fingerprints of what the identity's actions worked on (`fingerprint.ts`). */
   readonly cache: ActionCache;
@@ -341,6 +346,8 @@ export class FlowRecorder {
     private readonly redactor: Redactor,
     /** identity.json `record.flows`: record every session as `auto-<time>`. */
     private readonly autoFlows: () => boolean,
+    /** The secret store the vault's values are read from (tests pass one); default: this machine's. */
+    private readonly store?: SecretStore,
   ) {
     this.cache = ActionCache.for(actionCachePath(identity.id, identity.env), redactor);
   }
@@ -364,6 +371,22 @@ export class FlowRecorder {
       throw new FlowError(`flow "${name}" exists; pass overwrite: true to replace it, or pick another name`);
     this.named = new Draft(name, description);
     this.overwrite = overwrite;
+    // Read again for this recording: a site added to the vault since counts.
+    this.vaultLoad = undefined;
+  }
+
+  /** The vault's values; none when the vault is empty or its store cannot be read. */
+  private vault(): Promise<VaultValues> {
+    this.vaultLoad ??= vaultValues(this.identity.id, {
+      env: this.identity.env,
+      ...(this.store ? { store: this.store } : {}),
+    }).catch(() => VaultValues.none);
+    return this.vaultLoad;
+  }
+
+  /** True when a typed value must keep no default: a vault value, or one the redactor hides. */
+  private secretValue(value: string, vault: VaultValues): boolean {
+    return value !== "" && (vault.holds(value) || this.redactor.covers(value));
   }
 
   /** Saves the named flow, with `sensitive` parameters' values dropped. */
@@ -455,10 +478,15 @@ export class FlowRecorder {
       const holder = keys.length > 1 ? getPath(step.args, keys.slice(0, -1).join(".")) : step.args;
       if (holder && typeof holder === "object") delete (holder as Record<string, unknown>)[keys[keys.length - 1]!];
     }
+    const types =
+      tool === "browser_type" ||
+      tool === "browser_fill_form" ||
+      (tool === "browser_handle_dialog" && typeof args.promptText === "string");
+    const vault = types ? await this.vault() : VaultValues.none;
     const typed = (path: string, value: unknown, at: string) => {
       if (typeof value !== "string") return;
       const meta = infos[at];
-      const sensitive = (meta?.info ? secretField(meta.info) : false) || this.redactor.covers(value);
+      const sensitive = (meta?.info ? secretField(meta.info) : false) || this.secretValue(value, vault);
       slots.push({
         path,
         value,
@@ -472,7 +500,7 @@ export class FlowRecorder {
       slots.push({
         path: "promptText",
         value: args.promptText,
-        sensitive: this.redactor.covers(args.promptText),
+        sensitive: this.secretValue(args.promptText, vault),
         label: "prompt",
       });
     }
@@ -505,8 +533,15 @@ export class FlowRecorder {
   }
 
   /** A turno tool as a step: `browser_login` (site only) or `browser_replay` (its flow and parameters). */
-  record(tool: "browser_login" | "browser_replay", args: Record<string, unknown>, slots: Slot[] = []): void {
-    this.commit({ step: { tool, args: structuredClone(args) }, slots });
+  async record(
+    tool: "browser_login" | "browser_replay",
+    args: Record<string, unknown>,
+    slots: Slot[] = [],
+  ): Promise<void> {
+    if (!this.active) return;
+    const vault = slots.length ? await this.vault() : VaultValues.none;
+    const kept = slots.map((s) => (!s.sensitive && this.secretValue(s.value, vault) ? { ...s, sensitive: true } : s));
+    this.commit({ step: { tool, args: structuredClone(args) }, slots: kept });
   }
 
   private commitAuto(pending: PendingStep): void {

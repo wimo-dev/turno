@@ -402,3 +402,56 @@ export function vaultSummary(
     return undefined;
   }
 }
+
+/** Whether `browser_login` submits the form for this identity: the policy's `"autoSubmit": false` wins over the vault's setting. */
+export function loginSubmits(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (vaultSummary(id, env)?.submit !== "auto") return false;
+  try {
+    return readIdentitySettings(id, env)?.policy?.autoSubmit !== false;
+  } catch {
+    return false;
+  }
+}
+
+/** A vault value shorter than this is matched only as the whole of what was typed, never inside it. */
+const MIN_INNER = 4;
+
+/**
+ * The usernames and passwords of an identity's vault, held in memory for a flow being recorded or
+ * taught, so a vault value typed by hand keeps no default even before `browser_login` filled it.
+ * Nothing here writes, logs or returns a value: `holds` answers yes or no.
+ */
+export class VaultValues {
+  static readonly none = new VaultValues([]);
+  private readonly values: readonly string[];
+
+  constructor(values: Iterable<string>) {
+    this.values = [...new Set([...values].filter(Boolean))];
+  }
+
+  /**
+   * True when `typed` is a vault value (surrounding spaces aside), or holds one of at least
+   * `MIN_INNER` characters: a shorter one would be found inside too much ordinary text.
+   */
+  holds(typed: string): boolean {
+    if (!typed) return false;
+    const trimmed = typed.trim();
+    return this.values.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
+  }
+}
+
+/**
+ * The vault values of every site of the identity, read from the secret store once. A site whose
+ * item cannot be read is left out; no vault, an unreadable index or no store gives none.
+ */
+export async function vaultValues(id: string, options: VaultOptions = {}): Promise<VaultValues> {
+  const env = options.env ?? process.env;
+  const sites = vaultSummary(id, env)?.sites ?? [];
+  if (!sites.length) return VaultValues.none;
+  const values: string[] = [];
+  for (const site of sites) {
+    const credential = await readCredential(id, site, options).catch(() => undefined);
+    if (credential) values.push(credential.username, credential.password);
+  }
+  return new VaultValues(values);
+}

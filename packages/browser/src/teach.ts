@@ -13,10 +13,11 @@ import {
   writeFlow,
 } from "./flows.js";
 import { existsSync } from "node:fs";
+import type { SecretStore } from "turno-core/secrets";
 import { Draft, type ElementInfo, type Slot, elementInfoInPage, locatorsOf, plainUrl } from "./recorder.js";
 import type { Redactor } from "./redact.js";
 import { secretField } from "./sensitive.js";
-import { originAllowed, vaultSite, vaultSummary } from "./vault.js";
+import { VaultValues, loginSubmits, originAllowed, vaultSite, vaultSummary, vaultValues } from "./vault.js";
 
 /**
  * Teach mode: the person shows a flow once in the agent's Chrome window, and it is saved as a
@@ -27,7 +28,8 @@ import { originAllowed, vaultSite, vaultSummary } from "./vault.js";
  * bar, and a move to another tab. It goes through the recorder's rules (`recorder.ts`): typed text
  * is a parameter, a sensitive field (a password, a one-time code, a card, a field named like one,
  * a vault value) never keeps its value, and a sign-in on a site of the vault is the step
- * `browser_login` with the site's name only.
+ * `browser_login` with the site's name only. The vault's values are read once as teach mode
+ * starts and held in memory only, so one typed by hand is known before `browser_login` fills it.
  *
  * How it listens, without the page seeing it: a script in an isolated world of its own
  * (`Page.createIsolatedWorld`, made again for each new top document when the protocol says it
@@ -75,10 +77,12 @@ function teachPage(binding: string, seenOf: (el: Element) => Seen["seen"], infoO
   g.__turnoTeachStop = () => {
     on = false;
   };
-  // Broad on purpose, as `sensitive.ts`: such a field's value never leaves the page.
-  const SECRET = /pass|pwd|otp|totp|2fa|mfa|pin|cvv|cvc|csc|secret|token|ssn|one.?time/i;
-  const secret = (el: HTMLInputElement) =>
-    (el.type || "").toLowerCase() === "password" ||
+  // Broad on purpose, as `sensitive.ts`: the value of such a field (an input, a text area or an
+  // editable element) never leaves the page; only its length is reported.
+  const SECRET =
+    /pass|pwd|otp|totp|2fa|mfa|pin|cvv|cvc|csc|secret|token|ssn|one.?time|(card|cc).?(num|no\b|nr|exp)|(credit|debit).?card/i;
+  const secret = (el: Element) =>
+    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
     /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
     SECRET.test(`${el.getAttribute("name") || ""} ${el.id || ""}`);
   const NOT_TEXT = new Set([
@@ -118,8 +122,7 @@ function teachPage(binding: string, seenOf: (el: Element) => Seen["seen"], infoO
     if (!el) return;
     typing = null;
     const value = (el as HTMLElement).isContentEditable ? el.textContent || "" : (el as HTMLInputElement).value || "";
-    if (el.localName === "input" && secret(el as HTMLInputElement))
-      post({ kind: "type", el: describe(el), sensitive: true, chars: value.length });
+    if (secret(el)) post({ kind: "type", el: describe(el), sensitive: true, chars: value.length });
     else post({ kind: "type", el: describe(el), value, chars: value.length });
   };
   const ACTIONABLE =
@@ -211,6 +214,10 @@ export interface TaughtStep {
   locked?: boolean;
   /** The form a typing step's field is in (its CSS path), for a sign-in that replaces it. */
   form?: string;
+  /** The tab and its document the step was made in, for a sign-in that replaces it. */
+  place?: Place;
+  /** A typing step into a field `browser_login` fills (a user name, a password, a code). */
+  loginField?: boolean;
   /** What the person sees of it: the tool, the element and a count of characters, never a value. */
   view: TaughtView;
 }
@@ -238,11 +245,16 @@ export interface TaughtEdit {
   value?: "param" | "fixed" | "sensitive";
 }
 
-/** Sign-in on a site of the vault: the form it was typed into, and whether its submit is dropped. */
-interface SignIn {
+/** A tab and which of its top documents (counted from 0 as teach mode starts). */
+interface Place {
   page: Page;
+  doc: number;
+}
+
+/** Sign-in on a site of the vault: the form it was typed into, and whether its submit is dropped. */
+interface SignIn extends Place {
   form: string;
-  /** `auto`: browser_login submits, so the person's own submit is not a step. */
+  /** browser_login submits (`loginSubmits`), so the person's own submit is not a step. */
   submits: boolean;
   /** The steps of the form, replaced by the one `browser_login`. */
   login: number;
@@ -268,6 +280,22 @@ function oneTimeCode(info: ElementInfo, form: string, url: string): boolean {
   return SIGN_IN.test(form) || SIGN_IN.test(path);
 }
 
+/** A user name field as `browser_login` finds one (`login-tool.ts`): by autocomplete, type, name or id. */
+const USER_NAME = /user|email|login/i;
+
+/** True when `browser_login` fills this field: a user name, a password or a one-time code. */
+function loginFieldOf(info: ElementInfo, sensitive: boolean): boolean {
+  if (sensitive) return true;
+  if (info.tag !== "input") return false;
+  return (
+    /(^|\s)(username|email)(\s|$)/i.test(info.autocomplete) ||
+    info.type === "email" ||
+    USER_NAME.test(info.name) ||
+    USER_NAME.test(info.id) ||
+    info.name.toLowerCase() === "identifier"
+  );
+}
+
 /** Transition types of a navigation the person made in the address bar (not a link or a form). */
 const TYPED = new Set(["typed", "address_bar", "auto_bookmark", "generated", "keyword", "keyword_generated"]);
 
@@ -278,6 +306,9 @@ export class TeachSession {
   private nextId = 1;
   private lastPage: Page | undefined;
   private signIn: SignIn | undefined;
+  /** The top documents each tab has had since teach mode started. */
+  private readonly docs = new Map<Page, number>();
+  private vault: VaultValues = VaultValues.none;
   private stopped = false;
   private readonly onPage = (page: Page) => void this.watchPage(page, true);
   private readonly unwatch: (() => void)[] = [];
@@ -289,10 +320,17 @@ export class TeachSession {
     readonly name: string,
     /** A step was added, changed or dropped. */
     private readonly changed: () => void,
+    /** The secret store the vault's values are read from (tests pass one); default: this machine's. */
+    private readonly store?: SecretStore,
   ) {}
 
   /** Starts listening on every tab; with `url`, opens it in the current tab as the first step. */
   async start(url: string | undefined, page: Page | undefined): Promise<void> {
+    // Before the first input: a vault value typed by hand must be known as one.
+    this.vault = await vaultValues(this.identity.id, {
+      env: this.identity.env,
+      ...(this.store ? { store: this.store } : {}),
+    }).catch(() => VaultValues.none);
     const pages = this.context.pages().filter((p) => !p.isClosed());
     const first = page ?? pages[pages.length - 1] ?? (await this.context.newPage());
     if (url) {
@@ -393,6 +431,7 @@ export class TeachSession {
       });
       cdp.on("Page.frameNavigated", (e: { frame: { id: string; parentId?: string; url: string } }) => {
         if (e.frame.parentId) return;
+        this.newDocument(page);
         void this.listen(entry, e.frame.id);
         void this.navigated(page, cdp, e.frame.url);
       });
@@ -453,6 +492,15 @@ export class TeachSession {
     }
   }
 
+  /** A tab's top frame committed a new document. */
+  private newDocument(page: Page): void {
+    this.docs.set(page, (this.docs.get(page) ?? 0) + 1);
+  }
+
+  private placeOf(page: Page): Place {
+    return { page, doc: this.docs.get(page) ?? 0 };
+  }
+
   /** A navigation of a tab's top document: a step when the person typed the address. */
   private async navigated(page: Page, cdp: CDPSession, url: string): Promise<void> {
     if (this.stopped) return;
@@ -462,7 +510,15 @@ export class TeachSession {
     const at = plainUrl(entry.url || url);
     if (!at) return;
     this.toTab(page);
-    this.add({ tool: "browser_navigate", args: { url: at } }, [], { detail: shortUrl(at) });
+    this.add(
+      { tool: "browser_navigate", args: { url: at } },
+      [],
+      { detail: shortUrl(at) },
+      false,
+      undefined,
+      undefined,
+      this.placeOf(page),
+    );
   }
 
   /** A move to another tab before an input there: a step that selects it. */
@@ -478,9 +534,18 @@ export class TeachSession {
     if (this.stopped) return;
     this.toTab(page);
     const url = page.url();
+    const place = this.placeOf(page);
     if (r.kind === "key") {
       if (r.key === "Enter" && this.submitsSignIn(page, r.el?.form)) return;
-      this.add({ tool: "browser_press_key", args: { key: r.key } }, [], { detail: r.key });
+      this.add(
+        { tool: "browser_press_key", args: { key: r.key } },
+        [],
+        { detail: r.key },
+        false,
+        undefined,
+        undefined,
+        place,
+      );
       return;
     }
     const target = this.targetOf(r.el, url);
@@ -489,7 +554,15 @@ export class TeachSession {
     const at = plain ? { url: plain } : {};
     if (r.kind === "click") {
       if (this.submitsSignIn(page, r.el.form, r.el.info)) return;
-      this.add({ tool: "browser_click", args: {}, targets: { target }, ...at }, [], { target: label });
+      this.add(
+        { tool: "browser_click", args: {}, targets: { target }, ...at },
+        [],
+        { target: label },
+        false,
+        undefined,
+        undefined,
+        place,
+      );
       return;
     }
     if (r.kind === "check") {
@@ -501,13 +574,20 @@ export class TeachSession {
         false,
         undefined,
         r.checked ? "browser_check" : "browser_uncheck",
+        place,
       );
       return;
     }
     if (r.kind === "select") {
-      this.add({ tool: "browser_select_option", args: { values: r.values }, targets: { target }, ...at }, [], {
-        target: label,
-      });
+      this.add(
+        { tool: "browser_select_option", args: { values: r.values }, targets: { target }, ...at },
+        [],
+        { target: label },
+        false,
+        undefined,
+        undefined,
+        place,
+      );
       return;
     }
     // Typing.
@@ -516,8 +596,11 @@ export class TeachSession {
       r.sensitive === true ||
       secretField(r.el.info) ||
       oneTimeCode(r.el.info, r.el.form, url) ||
-      (value !== "" && this.redactor.covers(value));
-    if (sensitive && this.signInAt(page, url, r.el.form)) return;
+      (value !== "" && (this.vault.holds(value) || this.redactor.covers(value)));
+    const loginField = loginFieldOf(r.el.info, sensitive);
+    // More typing into a field of a vault sign-in taught already (the user name again) is part of it.
+    if (loginField && this.inSignIn(place, r.el.form)) return;
+    if (sensitive && this.signInAt(place, url, r.el.form)) return;
     const slot: Slot = {
       path: "text",
       value: sensitive ? "" : value,
@@ -530,28 +613,50 @@ export class TeachSession {
       { target: label, chars: r.chars },
       sensitive,
       r.el.form,
+      undefined,
+      place,
+      loginField,
     );
   }
 
+  /** True when typing into `form` at `place` goes into the vault sign-in taught there. */
+  private inSignIn(place: Place, form: string): boolean {
+    const s = this.signIn;
+    return !!s && s.page === place.page && s.doc === place.doc && s.form === form;
+  }
+
   /**
-   * A password typed on a page of a vault site: the form's steps become `browser_login` with the
-   * site's name. True when it did.
+   * A secret typed on a page of a vault site: the form's typing steps become `browser_login` with
+   * the site's name. True when it did.
    */
-  private signInAt(page: Page, url: string, form: string): boolean {
+  private signInAt(place: Place, url: string, form: string): boolean {
     const summary = vaultSummary(this.identity.id, this.identity.env);
     const site = summary?.sites
       .map((s) => vaultSite(this.identity.id, s, this.identity.env)?.site)
       .find((s) => s && originAllowed(s, url));
     if (!site || !summary) return false;
-    if (this.signIn?.page === page && this.signIn.form === form) return true;
-    // The fields of the same form typed into before (the user name) go into the sign-in.
+    if (this.inSignIn(place, form)) return true;
+    // The fields of the same form typed into before in this document that browser_login fills
+    // (the user name) go into the sign-in, whatever steps came between (a box checked, a key, a
+    // click). Without a form to tell them apart, only the typing right before it does, across
+    // keys alone.
     for (let i = this.steps.length - 1; i >= 0; i--) {
       const s = this.steps[i]!;
-      if (s.step.tool !== "browser_type" || s.form !== form) break;
-      this.steps.splice(i, 1);
+      if (s.place?.page !== place.page) continue;
+      if (s.place.doc !== place.doc) break;
+      if (s.step.tool === "browser_type" && s.form === form && s.loginField) {
+        this.steps.splice(i, 1);
+        continue;
+      }
+      if (!form && s.step.tool !== "browser_press_key") break;
     }
     const login = this.add({ tool: "browser_login", args: { site: site.site } }, [], { detail: site.site });
-    this.signIn = { page, form, submits: summary.submit === "auto", login };
+    this.signIn = {
+      ...place,
+      form,
+      submits: loginSubmits(this.identity.id, this.identity.env),
+      login,
+    };
     return true;
   }
 
@@ -588,6 +693,8 @@ export class TeachSession {
     form?: string,
     /** What the panel calls the step, when not its tool (a box checked is a click). */
     shown?: string,
+    place?: Place,
+    loginField?: boolean,
   ): number {
     if (this.steps.length >= MAX_FLOW_STEPS) return 0;
     const id = this.nextId++;
@@ -598,6 +705,8 @@ export class TeachSession {
       slots,
       ...(locked ? { locked } : {}),
       ...(form !== undefined ? { form } : {}),
+      ...(place ? { place } : {}),
+      ...(loginField ? { loginField } : {}),
       view: {
         id,
         tool: shown ?? step.tool,

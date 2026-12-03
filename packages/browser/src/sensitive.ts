@@ -12,6 +12,8 @@ import type { Frame, Page } from "patchright-core";
  *   that types into them: the person types those, or `browser_login` fills them from the vault.
  * - `card` and `secret` (a card number, a PIN, a field named like a token or a secret) are
  *   never kept in a flow and never sent to a natural language model, but the agent may fill them.
+ *   A card field is one with a `cc-` `autocomplete`, or one named like it (`cardnumber`,
+ *   `card_number`, `ccNum`, `card-expiry`): either way it counts the same.
  *
  * The page is read once per frame (open shadow roots included); the values never leave this
  * process except as the redactor's placeholders.
@@ -45,6 +47,9 @@ const CARD_AUTOCOMPLETE = /(^|\s)(cc-number|cc-csc|cc-exp(-month|-year)?)(\s|$)/
 const SECRET_NAME = /pass(word|wd|code)?|pwd|otp|totp|2fa|mfa|(^|[^a-z])pin([^a-z]|$)|cvv|cvc|csc|secret|token|ssn/i;
 const PASSWORD_WORD = /^(pass|pwd|passwd|passcode|passphrase)$|password/;
 const CODE_WORDS = new Set(["otp", "totp", "hotp", "2fa", "mfa", "tfa", "onetime"]);
+/** A card number or expiry by name, as one word or a few (`cardnumber`, `credit_card_number`, `ccExp`). */
+const CARD_NAME =
+  /^(credit|debit)?(card|cc)(number|num|no|nr|exp|expiry|expiration|expdate|expirationdate|expmonth|expyear)$|^(credit|debit)card$/;
 
 /** The words of a name: `newPassword`, `new-password` and `new_password` are `new password`. */
 export function wordsOf(name: string): string[] {
@@ -60,6 +65,10 @@ function nameKind(name: string): FieldKind | undefined {
   if (words.some((w) => PASSWORD_WORD.test(w))) return "password";
   if (words.some((w) => CODE_WORDS.has(w))) return "one-time code";
   for (let i = 0; i + 1 < words.length; i++) if (words[i] === "one" && words[i + 1] === "time") return "one-time code";
+  // A word alone or joined with the next one or two: `card number` and `credit card number` as `cardnumber`.
+  for (let i = 0; i < words.length; i++)
+    for (let n = 1; n <= 3 && i + n <= words.length; n++)
+      if (CARD_NAME.test(words.slice(i, i + n).join(""))) return "card";
   return undefined;
 }
 

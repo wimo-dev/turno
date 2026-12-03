@@ -613,7 +613,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const key = session ?? DIRECT_SESSION;
     let recorder = this.recorders.get(key);
     if (!recorder) {
-      recorder = new FlowRecorder(identity, this.host.redactor, () => this.recordSettings?.flows === true);
+      recorder = new FlowRecorder(
+        identity,
+        this.host.redactor,
+        () => this.recordSettings?.flows === true,
+        this.host.vaultStore,
+      );
       this.recorders.set(key, recorder);
     }
     return recorder;
@@ -1649,7 +1654,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const result = await tool.handle(context, parsed.params);
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
-        if (!result.isError) recorder?.record("browser_login", { site: parsed.params.site });
+        if (!result.isError) await recorder?.record("browser_login", { site: parsed.params.site });
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
       return unchosenNow ? this.withUserTabNote(result, unchosenNow(), json) : result;
@@ -2808,6 +2813,7 @@ function liveServerFor(
     policy,
     guard,
     redactor,
+    ...(options.vaultStore ? { vaultStore: options.vaultStore } : {}),
     headless: options.config.browser.launchOptions?.headless === true,
     // Before a launch, the engine identity.json and the flags would pick.
     viewRefusal: (engine) => {

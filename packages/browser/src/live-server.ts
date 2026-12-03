@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
+import type { SecretStore } from "turno-core/secrets";
 import type { BrowserContext, CDPSession, Page } from "patchright-core";
 import type { IdentityRef } from "./engine.js";
 import {
@@ -118,6 +119,8 @@ export interface LiveServerOptions {
   policy: LivePolicy;
   guard: VaultGuard;
   redactor: Redactor;
+  /** The secret store teach mode reads the vault's values from (tests inject a fake); default: this machine's. */
+  vaultStore?: SecretStore;
   headless: boolean;
   /** Why the engine shows no pixels; `engine` is the running one, undefined before a launch. */
   viewRefusal(engine: string | undefined): string | undefined;
@@ -912,7 +915,14 @@ export class LiveServer implements BrowserWatch {
     } finally {
       this.teachStarting = false;
     }
-    const session = new TeachSession(b.context, this.o.identity, this.o.redactor, name, () => this.pushTeach());
+    const session = new TeachSession(
+      b.context,
+      this.o.identity,
+      this.o.redactor,
+      name,
+      () => this.pushTeach(),
+      this.o.vaultStore,
+    );
     // `overwrite` given at the start holds for the save, which the panel or Enter asks for later.
     this.teaching = { session, phase: "teaching", held, overwrite };
     try {

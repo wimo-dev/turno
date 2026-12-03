@@ -5,6 +5,9 @@ import { flowPath, listFlows, readFlow } from "../src/flows.js";
 import { FlowRecorder, roleFromSelector } from "../src/recorder.js";
 import { secretField } from "../src/sensitive.js";
 import { Redactor } from "../src/redact.js";
+import { addIdentity } from "../src/identities.js";
+import { vaultAdd } from "../src/vault.js";
+import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /** The flow recorder with a stand-in page: what a step keeps, and what it never keeps. */
@@ -181,6 +184,48 @@ describe("a named recording", () => {
     });
   });
 
+  it("keeps no default for a card number field known only by its name", async () => {
+    const card: FakeElement = {
+      generated: 'internal:role=textbox[name="Card"i]',
+      info: { tag: "input", type: "text", autocomplete: "", name: "card_number", id: "", text: "", css: "#c" },
+    };
+    const r = recorder();
+    r.start("pay", undefined, false);
+    const pending = await r.capture("browser_type", { target: "e9", text: "4242424242424242" }, fakePage({ e9: card }));
+    r.commit(pending!);
+    const { flow, file } = r.stop();
+    expect(flow.params).toEqual([{ name: "card", sensitive: true }]);
+    expect(readFileSync(file, "utf8")).not.toContain("4242");
+  });
+
+  it("knows the vault's values before any browser_login, a short one only as the whole value", async () => {
+    addIdentity("work", sb.env);
+    const store = memorySecretStore();
+    await vaultAdd(
+      "work",
+      "mail",
+      { urls: ["https://example.com/login"], username: "ada", password: "Vault-pass-1" },
+      { env: sb.env, store },
+    );
+    const r = new FlowRecorder({ id: "work", env: sb.env }, new Redactor(), () => false, store);
+    r.start("by-hand", undefined, false);
+    await act(r, "browser_type", { target: "e1", text: "Vault-pass-1" });
+    await act(r, "browser_type", { target: "e1", text: "ada" });
+    // "ada" inside other text is not the vault's value: it keeps its default.
+    await act(r, "browser_type", { target: "e1", text: "Canada" });
+    await r.record("browser_replay", { flow: "inner", params: { who: "" } }, [
+      { path: "params.who", value: "my Vault-pass-1", sensitive: false, label: "who" },
+    ]);
+    const { flow, file } = r.stop();
+    expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
+      [true, undefined],
+      [true, undefined],
+      [false, "Canada"],
+      [true, undefined],
+    ]);
+    expect(readFileSync(file, "utf8")).not.toMatch(/Vault-pass-1|"ada"/);
+  });
+
   it("refuses to replace a saved flow unless asked, and keeps auto- names for the identity", async () => {
     const r = recorder();
     r.start("once", undefined, false);
@@ -198,10 +243,10 @@ describe("a named recording", () => {
     r.start("outer", undefined, false);
     await r.suspend(async () => act(r, "browser_navigate", { url: "https://example.com/inner" }));
     await r.capture("browser_click", { target: "e4" }, page); // captured, never committed: the click failed
-    r.record("browser_replay", { flow: "inner", params: { email: "" } }, [
+    await r.record("browser_replay", { flow: "inner", params: { email: "" } }, [
       { path: "params.email", value: "keychain:mail-email", sensitive: false, label: "email" },
     ]);
-    r.record("browser_login", { site: "mail" });
+    await r.record("browser_login", { site: "mail" });
     const { flow } = r.stop();
     expect(flow.steps).toEqual([
       { tool: "browser_replay", args: { flow: "inner", params: { email: { $param: "email" } } } },

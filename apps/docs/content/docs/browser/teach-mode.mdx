@@ -56,12 +56,20 @@ The rules for values are those of `browser_record`:
 
 - What you type is a parameter, with what you typed as its default. The review can make it a
   fixed value instead, or a parameter with no value kept.
-- A password, a one-time code (also a field named only `code` in a sign-in form), a card number,
-  a field named like one, or a value of the
-  [vault](/docs/browser/vault) never keeps its value: the flow asks for it at each run, and the
-  review cannot make it fixed.
-- A sign-in on a site of the vault is one `browser_login` step with the site's name: the fields you
-  typed into become that step, and your own submit is dropped when the vault submits.
+- A password, a one-time code (also a field named only `code` in a sign-in form), a card number
+  or expiry (by its `autocomplete` or by a name such as `cardnumber` or `card_number`), a field
+  named like one, or a value of the [vault](/docs/browser/vault) never keeps its value: the flow
+  asks for it at each run, and the review cannot make it fixed. The vault's values are read when
+  teach mode starts and held in memory only, so one you type by hand is known from the first step.
+  A vault value of fewer than 4 characters counts only when it is the whole of what you typed.
+- A sign-in on a site of the vault is one `browser_login` step with the site's name: the fields of
+  that form it fills (the user name, the password, a one-time code) that you typed into on that
+  page become that step, even with other steps between (a box checked, a key), and so does typing
+  into them afterwards. Another field of the form, and typing on an earlier page (the first step
+  of a sign-in in two pages), stay steps of their own.
+- Your own submit (the click on the sign-in button, or Enter) is dropped when `browser_login`
+  submits the form itself. When it does not (the vault's `submit` is `confirm`, or the identity's
+  policy has `"autoSubmit": false`), your submit stays a step, so the flow still signs in.
 - Addresses keep no query string or fragment (they can carry tokens).
 
 ## Review and save
