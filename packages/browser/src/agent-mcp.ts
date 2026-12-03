@@ -181,21 +181,95 @@ function parseJsonc(text: string): unknown {
   return JSON.parse(out);
 }
 
-/** The `[mcp_servers.<name>]` tables of a Codex config.toml, with their command and args. */
+/** `text` cut at each `sep` that is outside quotes, brackets and braces. */
+function splitTop(text: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let quote: string | undefined;
+  let from = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote) {
+      if (ch === "\\" && quote === '"') i++;
+      else if (ch === quote) quote = undefined;
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "[" || ch === "{") depth++;
+    else if (ch === "]" || ch === "}") depth--;
+    else if (ch === sep && depth === 0) {
+      parts.push(text.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(text.slice(from));
+  return parts;
+}
+
+/** The parts of a TOML key (`a."b.c".'d'` is a, b.c and d); undefined when it is not one. */
+function tomlKey(text: string): string[] | undefined {
+  const keys: string[] = [];
+  for (const part of splitTop(text, ".")) {
+    const t = part.trim();
+    if (/^[A-Za-z0-9_-]+$/.test(t)) keys.push(t);
+    else if (/^'[^']*'$/.test(t)) keys.push(t.slice(1, -1));
+    else if (/^"(?:[^"\\]|\\.)*"$/.test(t)) {
+      try {
+        keys.push(JSON.parse(t) as string);
+      } catch {
+        return undefined;
+      }
+    } else return undefined;
+  }
+  return keys;
+}
+
+/** A `key = value` line split at its first `=` outside quotes. */
+function tomlPair(line: string): [string, string] | undefined {
+  const [key, ...rest] = splitTop(line, "=");
+  return rest.length ? [key!, rest.join("=")] : undefined;
+}
+
+/** The keys of an inline table (`{ command = "x", args = ["y"] }`) whose value `tomlValue` reads. */
+function tomlInline(text: string): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const t = text.trim();
+  if (!t.startsWith("{") || !t.endsWith("}")) return out;
+  for (const part of splitTop(t.slice(1, -1), ",")) {
+    const pair = tomlPair(part);
+    const key = pair && tomlKey(pair[0]);
+    if (key?.length === 1) out[key[0]!] = tomlValue(pair![1]);
+  }
+  return out;
+}
+
+/**
+ * The servers under `mcp_servers` in a Codex config.toml, with their command and args, in each
+ * way TOML lets a file write them: `[mcp_servers.<name>]` tables, dotted keys
+ * (`mcp_servers.<name>.command = ...`, or `<name>.command` under `[mcp_servers]`) and inline
+ * tables (`<name> = { command = ... }`). An array spread over several lines is not read.
+ */
 function tomlServers(text: string): Map<string, Record<string, unknown>> {
   const out = new Map<string, Record<string, unknown>>();
-  let current: Record<string, unknown> | undefined;
+  const server = (name: string) => out.get(name) ?? out.set(name, {}).get(name)!;
+  let table: string[] | undefined = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
     if (line.startsWith("[")) {
-      const m = /^\[\s*mcp_servers\.(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+))\s*\]$/.exec(line);
-      current = m ? {} : undefined;
-      if (m) out.set((m[1] ?? m[2] ?? m[3])!, current!);
+      // An array of tables ([[...]]) holds no server.
+      const m = /^\[([^[].*)\]\s*(?:#.*)?$/.exec(line);
+      table = m ? tomlKey(m[1]!) : undefined;
+      if (table?.[0] === "mcp_servers" && table.length >= 2) server(table[1]!);
       continue;
     }
-    if (!current) continue;
-    const kv = /^([A-Za-z0-9_-]+)\s*=\s*(.+)$/.exec(line);
-    if (kv) current[kv[1]!] = tomlValue(kv[2]!.replace(/\s+#.*$/, ""));
+    const pair = tomlPair(line);
+    const key = pair && tomlKey(pair[0]);
+    if (!table || !key) continue;
+    const path = [...table, ...key];
+    if (path[0] !== "mcp_servers" || path.length < 2) continue;
+    const value = pair![1].replace(/\s+#.*$/, "");
+    const entry = server(path[1]!);
+    if (path.length === 2) Object.assign(entry, tomlInline(value));
+    else if (path.length === 3) entry[path[2]!] = tomlValue(value);
   }
   return out;
 }
@@ -302,22 +376,45 @@ function registrationsPath(id: string, env: NodeJS.ProcessEnv): string {
   return join(identityStateDir(id, env), "agents.json");
 }
 
+/**
+ * The registrations recorded for the identity, oldest first, and the record's file. `error` says
+ * why a record that is there could not be read or parsed; it then has none.
+ */
+export function registrationRecord(
+  id: string,
+  env: NodeJS.ProcessEnv,
+): { file: string; registrations: Registration[]; error?: string } {
+  const file = registrationsPath(id, env);
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { file, registrations: [] };
+    return { file, registrations: [], error: (err as Error).message };
+  }
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch (err) {
+    return { file, registrations: [], error: `not valid JSON (${(err as Error).message})` };
+  }
+  if (!isObject(v) || !Array.isArray(v.registrations))
+    return { file, registrations: [], error: "it has no list of registrations" };
+  const registrations = v.registrations.filter(
+    (r): r is Registration =>
+      isObject(r) &&
+      (MCP_AGENTS as readonly unknown[]).includes(r.agent) &&
+      typeof r.server === "string" &&
+      typeof r.file === "string" &&
+      typeof r.at === "string",
+  );
+  return { file, registrations };
+}
+
 /** The registrations recorded for the identity, oldest first; none when the file is missing or unreadable. */
 export function readRegistrations(id: string, env: NodeJS.ProcessEnv): Registration[] {
-  try {
-    const v = JSON.parse(readFileSync(registrationsPath(id, env), "utf8")) as unknown;
-    if (!isObject(v) || !Array.isArray(v.registrations)) return [];
-    return v.registrations.filter(
-      (r): r is Registration =>
-        isObject(r) &&
-        (MCP_AGENTS as readonly unknown[]).includes(r.agent) &&
-        typeof r.server === "string" &&
-        typeof r.file === "string" &&
-        typeof r.at === "string",
-    );
-  } catch {
-    return [];
-  }
+  return registrationRecord(id, env).registrations;
 }
 
 /** Record that the agent has the identity's server (one record per agent and server). */

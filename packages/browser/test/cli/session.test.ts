@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
@@ -27,7 +27,8 @@ const SUMMARY = {
 
 interface Calls {
   exported: { id: string; options: { passphrase: string; expiresInMs?: number } }[];
-  imported: { options: { passphrase: string; as?: string } }[];
+  imported: { options: { passphrase: string; as?: string; opened?: unknown } }[];
+  read?: unknown[];
 }
 
 function fakeModule(calls: Calls, existing: string[] = ["work"]): BrowserApi {
@@ -44,7 +45,9 @@ function fakeModule(calls: Calls, existing: string[] = ["work"]): BrowserApi {
     readSessionExport: async (_text: string, passphrase: string) => {
       if (passphrase !== PASS)
         throw Object.assign(new Error("wrong passphrase, or the file was changed"), { name: "SealError" });
-      return { payload: {}, summary: SUMMARY };
+      const opened = { payload: {}, summary: SUMMARY };
+      calls.read?.push(opened);
+      return opened;
     },
     importSession: async (_text: string, options: Calls["imported"][number]["options"]) => {
       calls.imported.push({ options });
@@ -94,7 +97,11 @@ describe("export", () => {
     expect(await run(exportSession(fakeModule(calls), ["work", "--out", out], fakeIo(sb.env), input()))).toMatch(
       /exists; pass --force/,
     );
+    // --force replaces the file with a new one of mode 600, whatever mode the old one had.
+    chmodSync(out, 0o644);
     expect(await exportSession(fakeModule(calls), ["work", "--out", out, "--force"], fakeIo(sb.env), input())).toBe(0);
+    expectMode(out, 0o600);
+    expect(readdirSync(sb.home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 
   it("says the length rule in the first prompt and asks again after a short or differing passphrase", async () => {
@@ -167,11 +174,14 @@ describe("import", () => {
     return f;
   };
 
-  it("creates a new identity without asking", async () => {
-    const calls: Calls = { exported: [], imported: [] };
+  it("creates a new identity without asking, from the export it read once", async () => {
+    const calls: Calls = { exported: [], imported: [], read: [] };
     const io = fakeIo(sb.env);
     expect(await importSession(fakeModule(calls), [file(), "--as", "laptop"], io, deps(false, false), input())).toBe(0);
     expect(calls.imported[0]!.options.as).toBe("laptop");
+    // The import takes what the first read opened, so the key is derived once.
+    expect(calls.read).toHaveLength(1);
+    expect(calls.imported[0]!.options.opened).toBe(calls.read![0]);
     expect(io.lines.join("\n")).toMatch(/created browser identity "laptop" with 3 cookies/);
     expect(io.lines.join("\n")).toMatch(
       /the export holds no settings \(an older turno-browser made it\): "laptop" keeps its own; change them with turno-browser set laptop/,

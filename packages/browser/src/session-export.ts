@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext } from "patchright-core";
@@ -243,17 +243,26 @@ function isPayload(v: unknown): v is Payload {
   return isObject(s) && Array.isArray(s.cookies) && Array.isArray(s.origins);
 }
 
+function checkPayload(v: unknown, now: Date): Payload {
+  if (!isPayload(v)) throw new SealError("this session export is damaged (its content is not a session)");
+  if (now.getTime() > Date.parse(v.expiresAt))
+    throw new SealError(`this session export expired on ${v.expiresAt}; export it again`);
+  return v;
+}
+
+/** What `readSessionExport` returned, with the text it read: `importSession` takes it only for that text. */
+const opened = new WeakMap<object, string>();
+
 /** Decrypt and check an export without touching any identity: what `import --dry-run` shows. */
 export async function readSessionExport(
   text: string,
   passphrase: string,
   now: Date = new Date(),
 ): Promise<{ payload: Payload; summary: SessionSummary }> {
-  const v = await unseal(text, passphrase);
-  if (!isPayload(v)) throw new SealError("this session export is damaged (its content is not a session)");
-  if (now.getTime() > Date.parse(v.expiresAt))
-    throw new SealError(`this session export expired on ${v.expiresAt}; export it again`);
-  return { payload: v, summary: summary(v) };
+  const payload = checkPayload(await unseal(text, passphrase), now);
+  const result = { payload, summary: summary(payload) };
+  opened.set(result, text);
+  return result;
 }
 
 export interface ImportOptions {
@@ -267,6 +276,11 @@ export interface ImportOptions {
    * changing anything when the plan it works out now differs from it.
    */
   settingsPlan?: SettingsPlan;
+  /**
+   * What `readSessionExport` returned for this same text: import takes the session from it
+   * instead of deriving the key again (the expiry is checked again). Anything else is ignored.
+   */
+  opened?: Awaited<ReturnType<typeof readSessionExport>>;
   env?: NodeJS.ProcessEnv;
   now?: Date;
 }
@@ -409,7 +423,11 @@ export async function importSession(
   options: ImportOptions,
 ): Promise<SessionSummary & { created: boolean; settingsPlan?: SettingsPlan }> {
   const env = options.env ?? process.env;
-  const { payload, summary: s } = await readSessionExport(text, options.passphrase, options.now);
+  const reuse = options.opened !== undefined && opened.get(options.opened) === text ? options.opened : undefined;
+  const payload = reuse
+    ? checkPayload(reuse.payload, options.now ?? new Date())
+    : (await readSessionExport(text, options.passphrase, options.now)).payload;
+  const s = summary(payload);
   const id = options.as ?? payload.identity;
   assertIdentityId(id);
   const settingsPlan = payload.settings
@@ -433,18 +451,32 @@ function exportsRecordPath(id: string, env: NodeJS.ProcessEnv): string {
   return join(identityStateDir(id, env), "exports.json");
 }
 
-function recordedExports(id: string, env: NodeJS.ProcessEnv): string[] {
+/**
+ * The files recorded for the identity, and the record's file. `error` says why a record that is
+ * there could not be read or parsed; it then has none.
+ */
+export function exportRecord(id: string, env: NodeJS.ProcessEnv): { file: string; files: string[]; error?: string } {
+  const file = exportsRecordPath(id, env);
+  let text: string;
   try {
-    const v = JSON.parse(readFileSync(exportsRecordPath(id, env), "utf8")) as { files?: unknown };
-    return Array.isArray(v.files) ? v.files.filter((f): f is string => typeof f === "string") : [];
-  } catch {
-    return [];
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return { file, files: [] };
+    return { file, files: [], error: (err as Error).message };
+  }
+  try {
+    const v = JSON.parse(text) as { files?: unknown };
+    if (!Array.isArray(v?.files)) return { file, files: [], error: "it has no list of files" };
+    return { file, files: v.files.filter((f): f is string => typeof f === "string") };
+  } catch (err) {
+    return { file, files: [], error: `not valid JSON (${(err as Error).message})` };
   }
 }
 
 /** Remember a file `export` wrote for the identity (an absolute path), so `remove` can delete it. */
 export function recordExportFile(id: string, file: string, env: NodeJS.ProcessEnv = process.env): void {
-  const files = [...new Set([...recordedExports(id, env), file])];
+  const files = [...new Set([...exportRecord(id, env).files, file])];
   const record = exportsRecordPath(id, env);
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
   const tmp = `${record}.${process.pid}.tmp`;
@@ -454,15 +486,29 @@ export function recordExportFile(id: string, file: string, env: NodeJS.ProcessEn
 
 /**
  * The exports of the identity that are still where `export` wrote them and still hold a sealed
- * session: a file replaced by something else since is not one of them.
+ * session: a file replaced by something else since is not one of them. `unreadable` lists the
+ * recorded files that are there and cannot be read, so it is not known whether they still are.
  */
-export function exportFiles(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
-  return recordedExports(id, env).filter((file) => {
-    if (!existsSync(file)) return false;
+export function exportFiles(
+  id: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { files: string[]; unreadable: { file: string; error: string }[] } {
+  const files: string[] = [];
+  const unreadable: { file: string; error: string }[] = [];
+  for (const file of exportRecord(id, env).files) {
+    let text: string;
     try {
-      return (JSON.parse(readFileSync(file, "utf8")) as { format?: unknown }).format === SEALED_FORMAT;
-    } catch {
-      return false;
+      text = readFileSync(file, "utf8");
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") unreadable.push({ file, error: (err as Error).message });
+      continue;
     }
-  });
+    try {
+      if ((JSON.parse(text) as { format?: unknown }).format === SEALED_FORMAT) files.push(file);
+    } catch {
+      /* not a sealed session: something else is there now */
+    }
+  }
+  return { files, unreadable };
 }

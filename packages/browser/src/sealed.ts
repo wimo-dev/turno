@@ -25,6 +25,9 @@ const KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
  * so these bounds are what keeps import's cost at most export's (128 * N * r bytes, 128 MiB).
  */
 const MAX_N = KDF.N;
+/** The GCM IV and tag export writes; any other length is refused before a key is derived. */
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
 /** The shortest passphrase an export takes; the export prompt says it up front. */
 export const MIN_PASSPHRASE = 12;
 
@@ -70,7 +73,7 @@ export async function seal(payload: unknown, passphrase: string): Promise<string
     version: VERSION,
     kdf: { name: "scrypt", ...KDF, salt: randomBytes(16).toString("base64") },
     cipher: "aes-256-gcm",
-    iv: randomBytes(12).toString("base64"),
+    iv: randomBytes(IV_BYTES).toString("base64"),
   };
   const cipher = createCipheriv("aes-256-gcm", await key(passphrase, header.kdf), Buffer.from(header.iv, "base64"));
   cipher.setAAD(aad(header));
@@ -105,21 +108,31 @@ function parseEnvelope(text: string): Envelope {
     v.cipher !== "aes-256-gcm" ||
     typeof v.iv !== "string" ||
     typeof v.data !== "string" ||
-    typeof v.tag !== "string"
+    typeof v.tag !== "string" ||
+    // A shorter tag would be checked only as far as it goes (Node before 26 takes 4 to 16 bytes).
+    Buffer.from(v.iv, "base64").length !== IV_BYTES ||
+    Buffer.from(v.tag, "base64").length !== TAG_BYTES
   ) {
     throw new SealError("this session export is damaged (its header is not valid)");
   }
   return v as unknown as Envelope;
 }
 
-/** Decrypt an export; a wrong passphrase and a changed file give the same error. */
+/**
+ * Decrypt an export; a wrong passphrase and a changed file give the same error. A header that is
+ * not one export writes (its parameters, IV or tag length) is refused as damaged before any key
+ * is derived.
+ */
 export async function unseal(text: string, passphrase: string): Promise<unknown> {
   const env = parseEnvelope(text);
-  const decipher = createDecipheriv("aes-256-gcm", await key(passphrase, env.kdf), Buffer.from(env.iv, "base64"));
-  decipher.setAAD(aad(env));
-  decipher.setAuthTag(Buffer.from(env.tag, "base64"));
+  const derived = await key(passphrase, env.kdf);
   let plain: Buffer;
   try {
+    const decipher = createDecipheriv("aes-256-gcm", derived, Buffer.from(env.iv, "base64"), {
+      authTagLength: TAG_BYTES,
+    });
+    decipher.setAAD(aad(env));
+    decipher.setAuthTag(Buffer.from(env.tag, "base64"));
     plain = Buffer.concat([decipher.update(Buffer.from(env.data, "base64")), decipher.final()]);
   } catch {
     throw new SealError("wrong passphrase, or the file was changed");

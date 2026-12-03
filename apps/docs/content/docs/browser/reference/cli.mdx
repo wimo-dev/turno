@@ -370,7 +370,9 @@ Usage:
 
 Deletes everything turno-browser keeps for the identity, after it shows the list and asks:
   - it stops the identity's background server, a Chrome on its profile and the
-    turno-browser-mcp processes started for it (nothing is deleted while one still runs)
+    turno-browser-mcp processes started for it (nothing is deleted while one still runs); on
+    Windows, where it cannot read a process's environment, a turno-browser-mcp for the id other
+    than the background server and the one that holds the identity is listed, not stopped
   - it takes the identity's MCP server out of each agent that has it, with the agent's own
     command (claude mcp remove --scope user browser-<id>, codex mcp remove ...)
   - it deletes the vault's credentials and the keychain: items identity.json references from
@@ -378,15 +380,20 @@ Deletes everything turno-browser keeps for the identity, after it shows the list
   - it deletes the profile, identity.json, the vault index, the state folder, saved flows and
     the session exports it wrote
 
---yes deletes without asking; without a terminal it is required. --dry-run shows the list.
-Afterwards it checks that nothing is left. Exit codes: 0 all gone, 1 something is left (--json
-lists it under left, with the step that removes it), 2 no terminal and no --yes.
+--yes deletes without asking; it is required without a terminal and with --json. --dry-run
+shows the list. Afterwards it checks that nothing is left. Exit codes: 0 all gone; 1 something
+is left (--json lists it under left, with the step that removes it), the answer was no, or the
+identity does not exist; 2 no --yes without a terminal or with --json.
 
 What it cannot check counts as left, with "unchecked": true under --json: an agent config file
-it cannot read or parse, a registration in a file the agent's command does not change, an
-unreadable identity.json or vault index (kept, as they name the secret store items), a secret
-another identity's identity.json or turno's mcp.toml may use when that file cannot be read
-(kept), and a turno-browser-mcp for the id whose environment cannot be read. Its limits: vault credentials are
+it cannot read or parse, or a Codex config.toml that names the server in a form it does not
+read; a registration in a file the agent's command does not change; a file that names what
+else to remove and cannot be read (identity.json, the vault index or a half-written copy of it,
+and the records of agent registrations and session exports, kept with the state folder); an
+identities folder it cannot list; a recorded session export it cannot read (kept); a secret
+another identity or turno's mcp.toml may use when its file cannot be read or the identities
+folder cannot be listed (kept); and a turno-browser-mcp for the id whose environment cannot be
+read. Its limits: vault credentials are
 found by the sites the vault index names (the secret store has no listing by prefix), and
 session exports by the record kept since 0.9.0 (one made before, or moved since, is not found).
 
@@ -595,6 +602,10 @@ It asks first (or needs --yes) when the identity exists, and when a change sends
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
 sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
 shown whole.
+
+Before it derives the key from the passphrase it checks the file's header: scrypt r 8 and p 1,
+as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16-byte tag. A
+file that asks for anything else is refused as damaged.
 
 Examples:
   $ turno-browser import school.session --as school-laptop
