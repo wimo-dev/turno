@@ -471,7 +471,7 @@ export class FlowRecorder {
       const captured = await captureTarget(page, value, describedBy[path] ?? fieldName);
       if (!captured) return undefined;
       const fp = captured.target.fingerprint;
-      if (fp) captured.target.fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), vault.redactor);
+      if (fp) captured.target.fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), vault);
       // A locator that names the element by a vault value (a signed-in user's name on a button)
       // is not kept: the flow and the action cache never hold one, nor a name that shows one.
       captured.target.locators = captured.target.locators.filter((l) => !shows(l.selector));

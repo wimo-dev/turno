@@ -208,7 +208,8 @@ describe("a named recording", () => {
       { env: sb.env, store },
     );
     const account: FakeElement = {
-      generated: 'internal:role=button[name="Account ada@example.com"i]',
+      // The page shows the user name in another case than the vault's.
+      generated: 'internal:role=button[name="Account ADA@Example.com"i]',
       info: { tag: "button", type: "button", autocomplete: "", name: "", id: "", text: "", css: "button.acct" },
     };
     const r = new FlowRecorder({ id: "work", env: sb.env }, new Redactor(), () => false, store);
@@ -220,7 +221,7 @@ describe("a named recording", () => {
     const { flow, file } = r.stop();
     expect(flow.steps[0]!.args).toEqual({ url: "https://example.com/reset" });
     expect(flow.steps[1]!.targets?.target?.locators.map((l) => l.kind)).toEqual(["css"]);
-    expect(readFileSync(file, "utf8")).not.toMatch(/ada@example\.com|Abc123/);
+    expect(readFileSync(file, "utf8")).not.toMatch(/ada@example\.com|Abc123/i);
   });
 
   it("knows the vault's values before any browser_login, a short one only as the whole value", async () => {

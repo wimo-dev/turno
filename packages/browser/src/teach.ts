@@ -331,9 +331,12 @@ function userNameField(info: ElementInfo): boolean {
   );
 }
 
-/** A click that submits a form: a button, or an input of type submit or image. */
+/** A click that submits a form: a button (not of type button or reset), or an input of type submit or image. */
 function submitLike(info: ElementInfo): boolean {
-  return info.tag === "button" || (info.tag === "input" && ["submit", "image"].includes(info.type));
+  // A button's type reads `submit` without the attribute; `button` (a show-password toggle) and
+  // `reset` submit nothing.
+  if (info.tag === "button") return !["button", "reset"].includes(info.type);
+  return info.tag === "input" && ["submit", "image"].includes(info.type);
 }
 
 /** Transition types of a navigation the person made in the address bar (not a link or a form). */
@@ -595,6 +598,10 @@ export class TeachSession {
     if (r.kind === "click") {
       const submit = submitLike(r.el.info);
       if (submit && this.submitsSignIn(place, r.el.form)) return;
+      // A button of a sign-in browser_login submits that submits nothing (a show-password
+      // toggle): at replay the form is sent before it, so it is not a step.
+      const button = r.el.info.tag === "button" || r.el.seen.role === "button";
+      if (!submit && button && this.inSignIn(place, r.el.form) && this.signIn!.submits) return;
       this.add(
         { tool: "browser_click", args: {}, targets: { target }, ...at },
         [],
@@ -727,7 +734,7 @@ export class TeachSession {
     };
     // Neither the server's redacted values nor the vault's (a signed-in user's name on a button).
     const shows = (text: string) => this.redactor.covers(text) || this.vault.shows(text);
-    const fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), this.vault.redactor);
+    const fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), this.vault);
     const locators = locatorsOf(el.seen.role, el.seen.name, el.info).filter((l) => !shows(l.selector));
     const named = el.info.name && !shows(el.info.name) ? el.info.name : undefined;
     const description = fingerprint.name || fingerprint.label || named || undefined;

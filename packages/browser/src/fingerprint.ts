@@ -149,7 +149,7 @@ export async function fingerprintOf(locator: Locator, url: string): Promise<Fing
 }
 
 /** A fingerprint with every text the redactor hides replaced by its mark. */
-export function redactFingerprint(fp: Fingerprint, redactor: Redactor): Fingerprint {
+export function redactFingerprint(fp: Fingerprint, redactor: Pick<Redactor, "text">): Fingerprint {
   const r = (t: string) => redactor.text(t);
   return {
     role: fp.role,

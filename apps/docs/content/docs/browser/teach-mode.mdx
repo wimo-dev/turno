@@ -63,17 +63,19 @@ The rules for values are those of `browser_record`:
   teach mode starts and held in memory only, so one you type by hand is known from the first
   step. A vault user name counts only as the whole of what you typed (case aside); a vault
   password also counts inside other text when it has at least 4 characters.
-- A vault value on the page (a signed-in user's name on a button) is kept in no locator,
-  fingerprint or element name of the flow.
+- A vault value on the page (a signed-in user's name on a button, in any case) is kept in no
+  locator, fingerprint or element name of the flow.
 - A sign-in on a site of the vault is one `browser_login` step with the site's name. It starts
   when you type into a password or one-time code field on a page of that site. The user name you
-  typed into the same form on that page becomes part of it too, across a box checked or a key
-  (Tab, Escape), and so does typing into the same fields afterwards. Typing before a submit (a
-  click on a button, or Enter in that form), another field of the form, and typing on an earlier
-  page stay steps of their own, so a sign-in that asks the user name first replays as you did
-  it. A vault user name typed outside a sign-in (an email at checkout) only loses its default.
+  typed into the same form on that page becomes part of it too, across a box checked, a key (Tab,
+  Escape) or a button that submits nothing (a show-password toggle), and so does typing into the
+  same fields afterwards. Typing before a submit (a click on a submit button, or Enter in that
+  form), another field of the form, and typing on an earlier page stay steps of their own, so a
+  sign-in that asks the user name first replays as you did it. A vault user name typed outside a
+  sign-in (an email at checkout) only loses its default.
 - Your own submit (the click on the sign-in button, or Enter) ends the sign-in. It is dropped
-  when `browser_login` submits the form itself. When it does not (the vault's `submit` is
+  when `browser_login` submits the form itself, and so is a click on a button of the form that
+  submits nothing (a show-password toggle) before it. When it does not (the vault's `submit` is
   `confirm`, or the identity's policy has `"autoSubmit": false`), your submit stays a step, so
   the flow still signs in.
 - Addresses keep no query string or fragment (they can carry tokens).

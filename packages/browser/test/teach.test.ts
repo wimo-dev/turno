@@ -40,7 +40,8 @@ interface Field {
 function seen(f: Field, form: string) {
   const info: ElementInfo = {
     tag: f.tag ?? "input",
-    type: f.type ?? "text",
+    // A button without a type attribute reads `submit`, as the page reports it.
+    type: f.type ?? (f.tag === "button" ? "submit" : "text"),
     autocomplete: f.autocomplete ?? "",
     name: f.name ?? "",
     id: f.id ?? "",
@@ -178,9 +179,11 @@ describe("a sign-in on a site of the vault", () => {
   it("keeps no vault value in what a step keeps of its element", async () => {
     const t = await teach("https://shop.example/home", await withVault());
     t.click({ tag: "a", role: "link", label: `Account ${USERNAME}`, name: USERNAME });
+    // The page may show it in another case.
+    t.click({ tag: "a", role: "link", label: `Account ${USERNAME.toUpperCase()}`, id: "acct" });
     const { flow, text } = t.save();
-    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_click"]);
-    expect(text).not.toContain(USERNAME);
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_click", "browser_click"]);
+    expect(text.toLowerCase()).not.toContain(USERNAME);
   });
 
   it("is one browser_login step, with the form's typing folded in across other steps", async () => {
@@ -214,6 +217,16 @@ describe("a sign-in on a site of the vault", () => {
     const { flow } = t.save();
     expect(flow.steps.map((s) => s.tool)).toEqual(["browser_type", "browser_click", "browser_login"]);
     expect(flow.params.map((p) => p.default)).toEqual(["ada"]);
+  });
+
+  it("goes on across a button that submits nothing (a show-password toggle)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada");
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.click({ tag: "button", type: "button", role: "button", label: "Show password", id: "eye" });
+    t.click(SUBMIT);
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login"]);
   });
 
   it("takes in later typing only into the fields it took in", async () => {

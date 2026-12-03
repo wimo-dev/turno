@@ -5,7 +5,7 @@ import { type SecretStore, requireSecretStore } from "turno-core/secrets";
 import { IdentityError, assertIdentityId, identityDir } from "./ids.js";
 import { type TotpParams, parseTotpSecret } from "./totp.js";
 import { names } from "./names.js";
-import { Redactor } from "./redact.js";
+import { Redactor, variantsOf } from "./redact.js";
 import { readIdentitySettings } from "./settings.js";
 
 /**
@@ -427,15 +427,17 @@ interface SiteValues {
 /**
  * The usernames and passwords of an identity's vault, held in memory for a flow being recorded or
  * taught, so a vault value typed by hand keeps no default even before `browser_login` filled it.
- * Nothing here writes, logs or returns a value: `holds` answers yes or no, and `redactor` hides
- * them (in its own instance, never the server's) in what a flow keeps of an element.
+ * Nothing here writes, logs or returns a value: `holds` and `shows` answer yes or no, and `text`
+ * hides them (in its own redactor, never the server's) in what a flow keeps of an element.
  */
 export class VaultValues {
   static readonly none = new VaultValues([]);
   private readonly usernames: readonly string[];
   private readonly passwords: readonly string[];
   /** A redactor of these values alone, for the locators, fingerprints and names a flow keeps. */
-  readonly redactor = new Redactor();
+  private readonly redactor = new Redactor();
+  /** Each user name in the forms a page gives it, lowercased: a page may show it in any case. */
+  private readonly names: { variants: string[]; mark: string }[] = [];
 
   constructor(sites: readonly SiteValues[]) {
     this.usernames = [...new Set(sites.map((s) => s.username.trim().toLowerCase()).filter(Boolean))];
@@ -443,6 +445,8 @@ export class VaultValues {
     for (const s of sites) {
       this.redactor.add(s.username, `${s.site} username`);
       this.redactor.add(s.password, `${s.site} password`);
+      const variants = [...new Set(variantsOf(s.username.trim()).map((v) => v.toLowerCase()))];
+      if (variants.length) this.names.push({ variants, mark: `[vault: ${s.site} username]` });
     }
   }
 
@@ -458,9 +462,20 @@ export class VaultValues {
     return this.passwords.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
   }
 
-  /** True when a name or selector a flow would keep shows one of these values. */
+  /** True when a name or selector a flow would keep shows one of these values (a user name in any case). */
   shows(text: string): boolean {
-    return this.redactor.covers(text);
+    if (this.redactor.covers(text)) return true;
+    const lower = text.toLowerCase();
+    return this.names.some((n) => n.variants.some((v) => lower.includes(v)));
+  }
+
+  /** `text` with these values replaced by their marks, a user name in any case. */
+  text(text: string): string {
+    let out = this.redactor.text(text);
+    for (const n of this.names)
+      for (const v of [...n.variants].sort((a, b) => b.length - a.length))
+        out = out.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), n.mark);
+    return out;
   }
 }
 
