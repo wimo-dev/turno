@@ -1,5 +1,26 @@
 # turno-browser
 
+## 0.14.0
+
+### Minor Changes
+
+- c184f5d: `turno-browser export` now carries the identity's settings (identity.json: locale, languages, region, time zone, humanize level, resources, sharing and the rest) next to its session, and `turno-browser import` restores them, keeping the importing identity's own creation date. Before anything changes, import lists each setting it changes with the old and the new value (also with `--dry-run`), and what it leaves out and why: settings that belong to the machine (`browser`, `attach`, `keychain`, an engine other than `chrome`), settings that use secret store items (`keychain:<item>` references), and a value this release does not accept. The identity keeps its own policy unless `--take-policy` is passed, and an export without one never removes it. A change to `lastClick`, `proxy`, `act`, `live`, `record`, `policy` or `sharing`, or `sidePanel` or `notify` set to `false` or `cursor` to `"off"`, is shown whole with the same warnings as `set`, and needs a yes from a person, or `--yes`, even for a new identity. Exports made by older releases still import, and say that they hold no settings.
+- c59441f: `turno-browser add <id> --dry-run` on an identity that exists now says it exists and that there is nothing to create, instead of "would create". The API goes to 1.16: a host of the identity commands can offer `serve <id>` (turno-cli's `turno browser serve`), which checks that the identity exists and passes the identity's sharing on.
+
+### Patch Changes
+
+- c184f5d: On a terminal where only an agent's session variable (inherited by a terminal an agent opened) keeps turno from asking, the message now names that variable and the way out: a person at that terminal can run the command with `TURNO_NO_INPUT=0`. When turno asks, and when it does not, is unchanged.
+- 5fd628c: In attach mode, turno changes less in your own tabs. Chrome keeps its own download settings, so a file you download goes to your download folder under its own name; the agent's downloads go there too, and the tool result that started one names the file and says that `chrome://downloads` lists it. Your tabs keep their color scheme and other media settings. In your tabs the agent has not selected, a "Choose file" dialog opens for you as usual, and their console messages stay out of the agent's console log. While turno is connected, every tab still reports that it has focus, even in the background, so a chat or mail site may treat new messages there as seen; the docs say so. When a page closes the agent's tab again after a tab of the agent's was current, the result explains it again for your tab that becomes current.
+- f825ff9: In attach mode, the `devtools` tools (`browser_start_tracing`, `browser_start_video`, `browser_start_recording` and the rest of that capability) and the `network` tools (`browser_route`, `browser_route_list`, `browser_unroute`, `browser_network_state_set`) are off by default, like the `storage` tools, since they act on every tab of your Chrome. They are left out of the tool list, a call to one is refused with the reason before the browser connects, and `show`, `status` and `doctor` say why each is off. A server started with `--caps` that names `devtools` or `network` does not start in attach mode, and one that lists them because it started before attach was set refuses to connect until it starts again; `--caps storage` still lists the storage tools. A call to a tool of any capability the server leaves out is now refused the same way, instead of failing as an unknown tool.
+  
+  In attach mode, when the agent's own tab closes during a call and Chrome moves to one of your tabs that the agent has not selected, the result says once that the agent's tab closed, and no result shows anything of that tab (no snapshot, page section or dialog). An action whose page closed its own tab while the action ran is reported as done, not as failed, on every system. A tab of the agent's own, or one of yours it selected, is shown as before.
+- c184f5d: `browser_batch` is refused before any step runs when one of its steps would be refused by the identity's policy because of its arguments (a blocked host for `browser_navigate` or a new tab, an isolated context, a file inside turno's folders). Before, the earlier steps ran first.
+- c184f5d: `turno-browser doctor` on Linux without a display now suggests a virtual display (`xvfb-run -a`, or `Xvfb :99` with `DISPLAY=:99`), and when an X server of yours, such as Xvfb, is already running but `DISPLAY` is unset, it names the `DISPLAY` to set.
+- c184f5d: `turno-browser export` says the passphrase rule in its first prompt ("Passphrase, 12 characters or more"), checks the length right after the first entry, and asks again when the passphrase is too short or the second entry differs (three tries in all). A passphrase on stdin is still read once, and a short one now stops the export before Chrome opens.
+- Updated dependencies [c184f5d]
+- Updated dependencies [c59441f]
+  - turno-core@0.5.1
+
 ## 0.13.1
 
 ### Patch Changes
