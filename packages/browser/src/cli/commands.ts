@@ -264,7 +264,14 @@ const REMOVE_DETAILS = `Deletes everything turno-browser keeps for the identity,
 
 --yes deletes without asking; without a terminal it is required. --dry-run shows the list.
 Afterwards it checks that nothing is left. Exit codes: 0 all gone, 1 something is left (--json
-lists it under left, with the step that removes it), 2 no terminal and no --yes.`;
+lists it under left, with the step that removes it), 2 no terminal and no --yes.
+
+What it cannot check counts as left, with "unchecked": true under --json: an agent config file
+it cannot read or parse, a registration in a file the agent's command does not change, an
+unreadable identity.json or vault index (kept, as they name the secret store items), and a
+turno-browser-mcp for the id whose environment cannot be read. Its limits: vault credentials are
+found by the sites the vault index names (the secret store has no listing by prefix), and
+session exports by the record kept since 0.9.0 (one made before, or moved since, is not found).`;
 
 /** One line about a removal item, for people. */
 function describeItem(item: RemovalItem, env: NodeJS.ProcessEnv): string {
@@ -313,7 +320,11 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
     const out = [`This deletes browser identity "${id}":`];
     for (const item of plan.items) out.push(`  ${describeItem(item, env)}`);
     for (const item of plan.left)
-      out.push(`  ${describeItem(item, env)}: cannot be removed here (${item.reason}); by hand: ${item.command ?? ""}`);
+      out.push(
+        item.unchecked
+          ? `  could not check ${describeItem(item, env)}: ${item.reason}; by hand: ${item.command ?? ""}`
+          : `  ${describeItem(item, env)}: cannot be removed here (${item.reason}); by hand: ${item.command ?? ""}`,
+      );
     for (const item of plan.kept) out.push(`  kept: ${describeItem(item, env)}, ${item.reason}`);
     return out;
   };
@@ -350,7 +361,7 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
       io.out(
         s.note(
           "warn",
-          `left ${describeItem(item, env)}: ${item.reason}${item.command ? `; to remove it: ${item.command}` : ""}`,
+          `${item.unchecked ? "not checked" : "left"} ${describeItem(item, env)}: ${item.reason}${item.command ? `; to remove it: ${item.command}` : ""}`,
         ),
       );
     if (report.complete) io.out(`removed identity "${id}" and its saved browser data`);

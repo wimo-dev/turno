@@ -164,10 +164,12 @@ function tomlServers(text: string): Map<string, Record<string, unknown>> {
   return out;
 }
 
-/** Every MCP server in the agent's config file (read only). A missing file has none. */
-export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv): AgentServers {
+/**
+ * Every MCP server in the agent's config file (read only), or in `file` when given (a
+ * registration recorded in another file). A missing file has none.
+ */
+export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGENTS[agent].file(env)): AgentServers {
   const info = AGENTS[agent];
-  const file = info.file(env);
   let text: string;
   try {
     text = readFileSync(file, "utf8");
