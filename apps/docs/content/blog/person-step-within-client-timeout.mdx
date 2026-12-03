@@ -1,7 +1,7 @@
 ---
 title: A person step that outlived the tool call
 description: In turno-browser 0.8.0 a call to browser_request_human waited for the whole step, up to 10 minutes, while a client built on the MCP TypeScript SDK fails a request after 60 seconds by default. Since 0.9.0 the call returns after 50 seconds with a "still open" result, and the agent calls again to keep waiting for the same step.
-date: 2026-11-30
+date: 2026-12-03
 tags: [research]
 product: browser
 releases: ["turno-browser@0.8.0", "turno-browser@0.9.0"]

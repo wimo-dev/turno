@@ -1,7 +1,7 @@
 ---
 title: "Eight agent sessions, six MCP servers: measuring what a shared gateway saves"
 description: An agent session that uses a local (stdio) MCP server starts its own copy of it, so memory grows with sessions before any tool is called. In the 2026-11-16 run, eight sessions took 3,163 MiB in 56 processes on their own and, behind one gateway, 847 MiB with every server running and 103 MiB while idle.
-date: 2026-11-30
+date: 2026-12-03
 tags: [benchmarks, performance]
 product: cli
 releases: ["turno-cli@0.2.0", "turno-cli@0.3.0"]
