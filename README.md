@@ -250,7 +250,7 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 | `turno <profile> [args]`, `turno run <profile\|auto> [args]` | the profile's agent with that account (args pass through) |
 | `turno auto [--agent codex\|copilot\|cursor]` | the profile assigned to the current folder |
 | `turno profile list\|add\|repair\|remove\|which [--check]\|assign\|unassign` | the profiles, and which folders use each; `which --check` exits 0, 3 or 4 for scripts |
-| `turno mcp list\|sync\|config\|import\|install\|refresh\|doctor` | the MCP gateway's servers, and entries for other agents |
+| `turno mcp list\|add\|sync\|config\|import\|install\|refresh\|doctor` | the MCP gateway's servers (`add` writes one into mcp.toml and syncs), and entries for other agents |
 | `turno mcp export [--profile p]`, `turno mcp import <file>` | move servers to another machine, secrets by name only |
 | `turno mcp call <server> [tool]` | list a server's tools or call one through mcpd, as a profile's session here would |
 | `turno mcp login\|logout <server>` | log mcpd in to an OAuth remote server, once per account |
@@ -270,7 +270,7 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 | `turno upgrade [--check]`, `turno version` | update turno the way it was installed |
 | `turno uninstall [--dry-run] [--yes] [--keep-config] [--purge]` | remove what turno set up (profile folders stay); `--purge` also removes its state and caches |
 | `turno completion zsh\|bash\|fish` | shell completion, including profiles and config keys |
-| `turno browser identities\|add\|show\|set\|login\|remove` | browser identities and their settings (needs `turno-browser`) |
+| `turno browser identities\|add\|serve\|show\|set\|login\|remove` | browser identities and their settings; `serve` gives one to your agents through mcpd (needs `turno-browser`) |
 | `turno browser vault add\|list\|remove\|submit` | sign-in credentials per site in the OS secret store, filled by the `browser_login` tool |
 | `turno browser export <id> --out <file>`, `turno browser import <file>` | move an identity's session to another machine as one encrypted file |
 | `turno browser flows\|replay <id>`, `turno browser record\|traces <id>` | saved flows and replaying them; recordings (flows and screenshots by default, traces when you turn them on) and the trace viewer |
@@ -497,8 +497,8 @@ the package name. Turn it off with `update_check = false` in config.toml, `DO_NO
 `NO_UPDATE_NOTIFIER=1`, `TURNO_NO_UPDATE_CHECK=1` or `TURNO_NO_UPDATE_NOTIFIER=1`; it is also off in CI and outside a
 terminal. Apart from that, turno only goes online when you ask it to: `turno ui install`
 downloads the status line font, `turno mcp install` and `turno upgrade` fetch packages from npm,
-`turno mcp import --write` and `turno init` (once you confirm) ask npm for the command name of
-servers you ran with npx, and `turno mcp login` talks to that server's authorization server.
+`turno mcp import --write`, `turno mcp add` (not with `--dry-run`) and `turno init` (once you
+confirm) ask npm for the command name of servers you ran with npx, and `turno mcp login` talks to that server's authorization server.
 Previews (`--dry-run`, `turno mcp import` without `--write`) stay offline. There is no telemetry.
 
 ## Contributing

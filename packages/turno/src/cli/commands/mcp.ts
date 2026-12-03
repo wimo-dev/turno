@@ -6,7 +6,14 @@ import { type AgentId, DEFAULT_AGENT, adapter, mcpFileFor } from "../../agents/i
 import { gatewaySnippet, isSnippetAgent, SNIPPET_AGENTS } from "../../agents/snippets.js";
 import { type Config, isValidProfileName, loadConfig } from "../../core/config.js";
 import { Journal } from "../../core/journal.js";
-import { type StdioServer, type ToolFilter, loadManifest, parseManifest, servesProfile } from "../../core/manifest.js";
+import {
+  type Manifest,
+  type StdioServer,
+  type ToolFilter,
+  loadManifest,
+  parseManifest,
+  servesProfile,
+} from "../../core/manifest.js";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, ensurePrivateDir, paths, tildify } from "../../core/paths.js";
 import { agentOf, listProfiles } from "../../core/profiles.js";
 import { liveSessions } from "../../core/sessions.js";
@@ -19,6 +26,7 @@ import { emit, jsonOutput } from "../output.js";
 import { LOG_FLAGS, LOG_JSON, SAVINGS_FLAGS, SAVINGS_JSON, TOP_FLAGS, TOP_JSON } from "./mcp-observe.js";
 import { LOGIN_FLAGS, LOGIN_JSON, LOGOUT_FLAGS, type LoginRow, describeLogin, oauthLogins } from "./mcp-oauth.js";
 import { CALL_FLAGS, CALL_JSON } from "./mcp-call.js";
+import { ADD_DETAILS, ADD_FLAGS, ADD_SYNOPSIS } from "./mcp-add.js";
 import { EXPORT_FLAGS, EXPORT_JSON, IMPORT_FLAGS as IMPORT_FILE_FLAGS } from "./mcp-share.js";
 
 const run = promisify(execFile);
@@ -156,7 +164,7 @@ async function list(args: string[], io: Io): Promise<number> {
   }
   if (!names.length) {
     io.out(
-      `no servers in ${tildify(paths(io.env).mcpFile, io.env)} yet; draft it from your agent configs with: turno mcp import`,
+      `no servers in ${tildify(paths(io.env).mcpFile, io.env)} yet; draft it from your agent configs with turno mcp import, or add one with turno mcp add`,
     );
     return 0;
   }
@@ -338,6 +346,8 @@ export interface SyncOptions {
   command?: string;
   /** Record the changes in this journal (turno init's) instead of one of its own; no undo hint is printed. */
   journal?: Journal;
+  /** The servers to sync instead of mcp.toml's (`mcp add --dry-run` plans with the server it would add). */
+  manifest?: Manifest;
 }
 
 /** Point every profile's agent config at the gateway. `changed` counts the files that change (or would). */
@@ -350,7 +360,7 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
   for (const name of only) if (!known.has(name)) fail(`no profile '${name}' (turno profile list shows them)`);
   const { profileServers, readManaged, syncServers, writeManaged } = await import("../../mcpd/sync.js");
   const { ensureToken, mcpdPort, readToken } = await import("../../mcpd/state.js");
-  const manifest = loadManifest(io.env);
+  const manifest = opts.manifest ?? loadManifest(io.env);
   // A dry run never creates the token; without one, entries show a placeholder. Entries get
   // each profile's own token derived from this master token, never the master.
   const token = dryRun ? (readToken(io.env) ?? "<token>") : ensureToken(io.env);
@@ -590,7 +600,7 @@ async function importCmd(args: string[], io: Io): Promise<number> {
     io.out(
       "No MCP servers found in Claude Code (~/.claude.json, .mcp.json), Codex, Cursor or Copilot CLI configs, or in turno profile folders.",
     );
-    io.out("Nothing written. Add servers to mcp.toml by hand: see docs/mcp.md in the turno repository.");
+    io.out("Nothing written. Add one with: turno mcp add <name> -- <command> [args...] (turno mcp add --help)");
     return write ? 1 : 0;
   }
   io.err(foundSummary(names, merged.from));
@@ -934,6 +944,13 @@ const SUBS: Record<string, Sub> = {
     json: LIST_JSON,
     run: list,
   },
+  add: {
+    synopsis: ADD_SYNOPSIS,
+    summary: "add one server to mcp.toml, then sync",
+    flags: flagsOf(ADD_FLAGS),
+    details: ADD_DETAILS,
+    run: async (rest, io) => (await import("./mcp-add.js")).add(rest, io),
+  },
   sync: {
     synopsis: "[profile...] [--dry-run] [--force]",
     summary: "write gateway entries into every profile config",
@@ -1065,6 +1082,9 @@ or one file. It only previews, with secrets hidden, until --write.
 Docs: docs/mcp.md in the turno repository.`,
   examples: [
     "turno mcp list --json=name,kind",
+    "turno mcp add github --env GITHUB_TOKEN=keychain:github-token -- github-mcp-server stdio",
+    "turno mcp add linear --url https://mcp.linear.app/mcp --oauth --profile work",
+    "turno mcp add fs --scope project --dry-run -- mcp-server-filesystem .",
     "turno mcp import --write --move-secrets",
     "turno mcp import servers.toml --write",
     "turno mcp export --profile work > servers.toml",

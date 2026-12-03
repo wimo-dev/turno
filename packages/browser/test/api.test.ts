@@ -88,8 +88,9 @@ describe("the public API object", () => {
   // 1.13: readLoginRecord, and the sites loginIdentity returns.
   // 1.14: the browser key, browser detection and install-browser.
   // 1.15: liveTeach, teach mode of a running server.
-  it("is version 1.15, frozen, with integer parts", () => {
-    expect(API_VERSION).toEqual({ major: 1, minor: 15 });
+  // 1.16: the host's serve for cli (no new member).
+  it("is version 1.16, frozen, with integer parts", () => {
+    expect(API_VERSION).toEqual({ major: 1, minor: 16 });
     expect(Object.isFrozen(API_VERSION)).toBe(true);
     expect(Number.isInteger(API_VERSION.major) && Number.isInteger(API_VERSION.minor)).toBe(true);
   });

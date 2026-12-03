@@ -84,7 +84,10 @@ export function group(
             : `unknown ${name} command '${sub}'\n\n${usage}`,
         );
       }
-      if (!s.ownHelp && (rest.includes("--help") || rest.includes("-h"))) {
+      // Words after `--` belong to what the subcommand runs (`mcp add <name> -- <command> --help`).
+      const end = rest.indexOf("--");
+      const own = end < 0 ? rest : rest.slice(0, end);
+      if (!s.ownHelp && (own.includes("--help") || own.includes("-h"))) {
         io.out(groupUsage(prefix, { [sub]: s }, s.details, subExamples(prefix, sub, examples)));
         return 0;
       }

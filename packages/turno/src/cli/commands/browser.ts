@@ -1,9 +1,20 @@
 import { basename } from "node:path";
-import type { API_VERSION, BrowserApi, BrowserCli, BrowserCliHost, OpenUrl, ServedIdentity } from "turno-browser";
+import type {
+  API_VERSION,
+  BrowserApi,
+  BrowserCli,
+  BrowserCliHost,
+  OpenUrl,
+  ServeHook,
+  ServedIdentity,
+} from "turno-browser";
 import { type Manifest, loadManifest } from "../../core/manifest.js";
 import { paths, tildify } from "../../core/paths.js";
+import { setValue } from "../../core/toml-edit.js";
+import { bool } from "../args.js";
 import { hintsOn } from "../hints.js";
-import type { Command, Io } from "../io.js";
+import { type Command, type Io, paint } from "../io.js";
+import { WRITE_FLAGS } from "./mcp-add.js";
 import { type LoadOptions, OPTIONAL, loadOptional, notInstalled } from "../optional.js";
 import { type DoDeps, defaultDoDeps, mcpdTransport } from "./browser-do.js";
 
@@ -20,7 +31,7 @@ export type { BrowserApi };
  * The API version this turno was built against. Typed by the package's own constant, so a
  * change of its API_VERSION in the workspace fails the typecheck until this line follows.
  */
-export const BROWSER_API: typeof API_VERSION = { major: 1, minor: 15 };
+export const BROWSER_API: typeof API_VERSION = { major: 1, minor: 16 };
 
 /** What the package exports that the loader looks at. */
 interface BrowserPackage {
@@ -131,6 +142,44 @@ export function servedIdentities(env: NodeJS.ProcessEnv): ServedIdentity[] {
   return out;
 }
 
+const SERVE_DETAILS = `Adds the identity's [server.browser-<id>] block to mcp.toml, the same block
+turno browser add prints, with the identity's sharing (each session in its own
+tabs, or one session at a time), then runs turno mcp sync. For an identity that
+exists; turno browser add creates one. --profile (repeatable) serves it only to
+those profiles. A block already there is kept unless --force replaces it (the
+change is shown first). --dry-run prints the block and the sync plan and writes
+nothing; --no-sync writes mcp.toml only. Undo it with the turno undo line it prints.`;
+
+/** `turno browser serve <id>`: turno-browser's own block for the identity, written like `turno mcp add`. */
+function serveHook(mod: Pick<BrowserApi, "manifestSnippet">): ServeHook {
+  return {
+    synopsis: "[--profile <p>]... [--force] [--no-sync] [--dry-run]",
+    summary: "serve an identity to your agents: its block into mcp.toml, then turno mcp sync",
+    details: SERVE_DETAILS,
+    flags: WRITE_FLAGS,
+    async run(id, sharing, flags, io) {
+      const { profilesFlag, writeServer } = await import("./mcp-add.js");
+      const name = `browser-${id}`;
+      let block = mod.manifestSnippet(id, { sharing });
+      const profiles = profilesFlag(flags, io);
+      if (profiles) block = setValue(block, `server.${name}`, "profiles", profiles);
+      const other = servedIdentities(io.env).filter((s) => s.identity === id && s.name !== name);
+      if (other.length)
+        io.err(
+          `${paint(io, "warning", "33")}: ${other.map((s) => `[server.${s.name}]`).join(", ")} in mcp.toml already serves${other.length > 1 ? "" : "s"} ${id}; a profile that gets both has two servers on one browser profile`,
+        );
+      return writeServer(io, {
+        name,
+        block,
+        command: `browser serve ${id}`,
+        force: bool(flags, "force"),
+        dryRun: bool(flags, "dry-run"),
+        sync: !bool(flags, "no-sync"),
+      });
+    },
+  };
+}
+
 /** turno's host for turno-browser's commands: what only turno has. */
 export function turnoHost(mod: BrowserApi, doDeps: DoDeps = defaultDoDeps): BrowserCliHost {
   const mcpFile = (env: NodeJS.ProcessEnv) => tildify(paths(env).mcpFile, env);
@@ -146,12 +195,15 @@ export function turnoHost(mod: BrowserApi, doDeps: DoDeps = defaultDoDeps): Brow
     footer: FOOTER,
     addSummary: "create an identity (pinned to this time zone) and print its mcp.toml block",
     connect(id, settings, io) {
-      io.out(`\nAdd this to ${mcpFile(io.env)}, then run \`turno mcp sync\`:\n`);
+      io.out(
+        `\nAdd this to ${mcpFile(io.env)} and run \`turno mcp sync\`, or let \`turno browser serve ${id}\` do both:\n`,
+      );
       // Every session in its own tabs by default; attach mode serves one session at a time.
       const sharing = settings.sharing ?? (typeof settings.attach === "string" ? "session" : "tabs");
       io.out(mod.manifestSnippet(id, { sharing }));
       io.out(`Sign in to your sites once with \`turno identity login browser:${id}\`.`);
     },
+    serve: serveHook(mod),
     removed(id, io) {
       io.out(`Remove its [server.browser-${id}] block from ${mcpFile(io.env)} if you added one.`);
     },

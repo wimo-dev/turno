@@ -10,6 +10,7 @@ import {
   group,
   jsonOutput,
   emit,
+  flagsOf,
   needsAnswer,
   paint,
   parseFlags,
@@ -154,6 +155,11 @@ function add(c: Ctx, args: string[], io: Io): number {
   if (person && chrome && settings.keychain === undefined && process.platform === "darwin")
     settings.keychain = "system";
   if (bool(p, "dry-run")) {
+    if (c.api.identityExists(id, io.env)) {
+      io.out(`(dry run) browser identity "${id}" exists; nothing to create`);
+      if (c.host.serve) io.out(`To serve it to your agents, run: ${c.names.browser} serve ${id}`);
+      return 0;
+    }
     io.out(`(dry run) would create browser identity "${id}"`);
     if (pick) io.out(pick.note);
     return 0;
@@ -165,6 +171,24 @@ function add(c: Ctx, args: string[], io: Io): number {
   if (person) for (const offer of ident.addOffers(c, id, settings, io.env)) io.out(style(io).note("info", offer));
   c.host.connect(id, settings, io);
   return 0;
+}
+
+/**
+ * `serve <id>`: the host serves an identity that exists, with the identity's own sharing
+ * (identity.json, else one session at a time in attach mode, else each session in its own tabs).
+ */
+async function serve(c: Ctx, args: string[], io: Io): Promise<number> {
+  const hook = c.host.serve;
+  if (!hook) return fail(`unknown ${c.names.subject.trim() || c.names.program} command 'serve'`);
+  const p = parseFlags(args, hook.flags, 1);
+  const id = checkId(c, p.positionals[0], "serve");
+  if (!c.api.identityExists(id, io.env))
+    return fail(`no browser identity "${id}"; create it with: ${c.names.identity("add", id)}`);
+  const { path, settings, problems } = c.api.checkIdentitySettings(id, io.env);
+  if (problems.length) return fail(`identity.json of "${id}" (${tildify(path, io.env)}): ${problems.join("; ")}`);
+  const attach = settings?.attach;
+  const sharing = settings?.sharing ?? (attach !== undefined && attach !== "" ? "session" : "tabs");
+  return hook.run(id, sharing, p, io);
 }
 
 /** `install-browser --json`. */
@@ -372,6 +396,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return identities(c, rest, io);
       case "add":
         return add(c, rest, io);
+      case "serve":
+        return await serve(c, rest, io);
       case "remove":
       case "rm":
       case "destroy":
@@ -448,6 +474,7 @@ function examples(c: Ctx): string[] {
   return [
     `${b} identities`,
     `${b} add school --languages es-MX,es,en`,
+    ...(c.host.serve ? [`${b} serve school --dry-run`] : []),
     `${b} show school`,
     `${b} set school --health-url https://mail.example.com/ --health-text Inbox`,
     `${b} set school --tabs-max 5 --tabs-popups keep --settle 250ms`,
@@ -552,6 +579,17 @@ function subcommands(c: Ctx): Record<string, Sub> {
       flags: ["--dry-run", ...ident.SETTINGS_FLAG_NAMES],
       run: run("add"),
     },
+    ...(c.host.serve
+      ? {
+          serve: {
+            summary: c.host.serve.summary,
+            synopsis: `<id> ${c.host.serve.synopsis}`.trim(),
+            ...(c.host.serve.details ? { details: c.host.serve.details } : {}),
+            flags: flagsOf(c.host.serve.flags),
+            run: run("serve"),
+          },
+        }
+      : {}),
     show: {
       summary: "an identity's settings, session health and who holds it",
       synopsis: "<id> [--json]",

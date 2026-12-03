@@ -284,6 +284,53 @@ describe("turno identity add/show/set for browser identities", () => {
     expect(JSON.parse(readFileSync(settingsFile("team"), "utf8")).sharing).toBe("session");
   });
 
+  it("serves an identity that exists with its own sharing, and add --dry-run points there", async () => {
+    prev = setBrowserDeps(deps(real));
+    const browser = browserCommand(deps(real));
+    await identity.run(["add", "browser:team"], fakeIo(sb.env));
+    await identity.run(["add", "browser:solo", "--sharing", "session"], fakeIo(sb.env));
+    const dry = fakeIo(sb.env);
+    expect(await browser.run(["add", "team", "--dry-run"], dry)).toBe(0);
+    expect(dry.lines).toEqual([
+      '(dry run) browser identity "team" exists; nothing to create',
+      "To serve it to your agents, run: turno browser serve team",
+    ]);
+
+    const io = fakeIo(sb.env);
+    expect(await browser.run(["serve", "team", "--no-sync"], io)).toBe(0);
+    expect(await browser.run(["serve", "solo", "--no-sync", "--profile", "work"], io)).toBe(0);
+    const text = readFileSync(join(sb.home, ".config", "turno", "mcp.toml"), "utf8");
+    // turno-browser's own block, as written, comments included.
+    expect(text).toContain(browserPackage.manifestSnippet("team", { sharing: "tabs" }));
+    const m = parseManifest(text).servers;
+    expect(m["browser-team"]).toMatchObject({ exclusive: false, profiles: ["*"] });
+    expect(m["browser-solo"]).toMatchObject({ exclusive: true, profiles: ["work"] });
+    expect(io.lines.join("\n")).toMatch(/undo with: turno undo/);
+    await expect(browser.run(["serve", "team", "--no-sync"], fakeIo(sb.env))).rejects.toThrow(
+      /\[server\.browser-team\] is already in/,
+    );
+    // --force shows only what changed: the block as turno-browser writes it on both sides.
+    await identity.run(["set", "browser:team", "--sharing", "session"], fakeIo(sb.env));
+    const forced = fakeIo(sb.env);
+    expect(await browser.run(["serve", "team", "--no-sync", "--force"], forced)).toBe(0);
+    expect(forced.lines.filter((l) => /^[-+] /.test(l))).toEqual([
+      "- exclusive = false",
+      "+ exclusive = true",
+      '+ lease = "10m"',
+    ]);
+    await expect(browser.run(["serve", "ghost"], fakeIo(sb.env))).rejects.toThrow(
+      /no browser identity "ghost"; create it with: turno identity add browser:ghost/,
+    );
+  });
+
+  it("serves an identity in attach mode to one session at a time", async () => {
+    prev = setBrowserDeps(deps(real));
+    await identity.run(["add", "browser:mine", "--attach", "auto"], fakeIo(sb.env));
+    expect(await browserCommand(deps(real)).run(["serve", "mine", "--no-sync"], fakeIo(sb.env))).toBe(0);
+    const text = readFileSync(join(sb.home, ".config", "turno", "mcp.toml"), "utf8");
+    expect(parseManifest(text).servers["browser-mine"]).toMatchObject({ exclusive: true, lease: 600 });
+  });
+
   it("sets the tab lock wait and idle release, names the flag in an error, and removes one with an empty value", async () => {
     prev = setBrowserDeps(deps(real));
     await identity.run(["add", "browser:team", "--sharing", "tabs"], fakeIo(sb.env));
@@ -342,14 +389,14 @@ describe("turno identity add/show/set for browser identities", () => {
     const newer = { ...pkg, API_VERSION: { major: pkg.API_VERSION.major + 1, minor: 0 } };
     prev = setBrowserDeps(deps(() => loadBrowser({ importer: async () => old })));
     await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(
-      "turno-browser is too old for this turno (it has no API_VERSION, this turno needs 1.15 or a later 1.x); update it: npm install --global turno-browser@latest",
+      "turno-browser is too old for this turno (it has no API_VERSION, this turno needs 1.16 or a later 1.x); update it: npm install --global turno-browser@latest",
     );
     // 1.11 has no `cli`: the commands were turno-cli's own.
     setBrowserDeps(
       deps(() => loadBrowser({ importer: async () => ({ ...pkg, API_VERSION: { major: 1, minor: 11 } }) })),
     );
     await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(
-      /its API is 1\.11, this turno needs 1\.15 or a later 1\.x/,
+      /its API is 1\.11, this turno needs 1\.16 or a later 1\.x/,
     );
     setBrowserDeps(deps(() => loadBrowser({ importer: async () => newer })));
     await expect(identity.run(["show", "browser:school"], fakeIo(sb.env))).rejects.toThrow(

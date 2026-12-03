@@ -158,14 +158,30 @@ export function removeServer(text: string, name: string): string | undefined {
   const lines = text.split("\n");
   const keep: string[] = [];
   let dropping = false;
+  /** Comments and blank lines at the end of the dropped tables: they may lead the next table. */
+  let held: string[] = [];
   for (const line of lines) {
     const h = HEADER.exec(line);
     if (h) {
       const path = headerPath(h[1]!);
-      dropping = path[0] === "server" && path[1] === name;
+      const drop = path[0] === "server" && path[1] === name;
+      if (drop && !dropping) {
+        // The comment right above the server's header goes with it.
+        while (keep.length && keep[keep.length - 1]!.trim().startsWith("#")) keep.pop();
+      }
+      if (!drop && dropping) keep.push(...held);
+      held = [];
+      dropping = drop;
     }
-    if (!dropping) keep.push(line);
+    if (!dropping) {
+      keep.push(line);
+      continue;
+    }
+    const t = line.trim();
+    if (t === "" || t.startsWith("#")) held.push(line);
+    else held = [];
   }
+  if (dropping) keep.push(...held);
   const next = keep.join("\n").replace(/\n{3,}/g, "\n\n");
   try {
     return parseManifest(next).servers[name] ? undefined : next;
