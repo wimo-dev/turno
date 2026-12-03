@@ -1,0 +1,28 @@
+---
+title: turno-browser 0.14.3
+description: "What a taught flow and a recording keep of a card field and of a vault value, and where a taught vault sign-in starts and ends."
+product: browser
+version: 0.14.3
+date: 2026-12-03
+---
+
+In **[teach mode](/docs/browser/teach-mode#what-is-written-down)** and **[flow recording](/docs/browser/flows#flows-record-and-replay)**, a flow keeps no value for a card field recognized by its name, and no default for a **[vault](/docs/browser/vault)** value typed by hand. A taught vault sign-in starts only at a password or one-time code input and ends at the person's own submit.
+
+## Fixes
+
+- **Card fields recognized by name**: a card number or expiry field named like one (`cardnumber`, `card_number`, `ccNum`, `card-expiry`) counts as a card field without an `autocomplete` value, so a flow keeps no value for it.
+- **Vault values typed by hand**: the vault's values are read from the secret store when teach mode or a recording starts and held in memory only, so a vault value typed by hand keeps no default before `browser_login` has run: a user name as the whole typed value (case aside), a password also inside other text when it has at least 4 characters.
+- **Vault values the page shows**: a vault value the page shows is kept in no locator, fingerprint or element name, and a trace pauses before a vault value is typed.
+- **Recorded addresses**: a recorded `browser_navigate` step keeps its address without query string or fragment.
+- **Text areas and editable elements**: in the page, a text area or an editable element named like a secret reports only its length, as an input does, and names are read word by word as the server reads them.
+
+## Changed behavior
+
+- **Where a taught vault sign-in starts**: it starts only at a password or one-time code input. It takes in the user name typed into the same form on that page across a box checked or a key, and no typing before a submit, so a sign-in that asks the user name first replays as shown. Later typing is taken in only into the fields it took in.
+- **Where it ends**: the person's own submit ends the sign-in, and is dropped only when `browser_login` will submit: with the identity's policy at `"autoSubmit": false` the submit stays a step. Escape, a link or a step outside the form ends the sign-in.
+- **What stays around `browser_login`**: what the person does in the sign-in's form before submitting (a box checked, Tab, a cookie banner's button) goes before `browser_login`; a show-password toggle is dropped, and the button of a page that signs in from script stays a step after `browser_login`.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.3/packages/browser/CHANGELOG.md).
+- [Teach mode](/docs/browser/teach-mode#what-is-written-down), [flows and recording](/docs/browser/flows#flows-record-and-replay) and [the vault](/docs/browser/vault).
