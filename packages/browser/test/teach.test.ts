@@ -305,6 +305,51 @@ describe("a sign-in on a site of the vault", () => {
     ]);
   });
 
+  it("ends a sign-in without a form at the app's first step (R17)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "user" }, "ada", "");
+    t.type({ name: "pw", type: "password" }, "", "", true);
+    t.click({ tag: "div", role: "button", label: "Sign in", id: "go-in" }, "");
+    t.click({ tag: "button", type: "button", role: "button", label: "Orders", id: "orders" }, "");
+    t.type({ name: "q", type: "search" }, "boots", "");
+    t.click({ tag: "button", type: "button", role: "button", label: "Filter", id: "filter" }, "");
+    t.click({ tag: "button", type: "button", role: "button", label: "Export", id: "export" }, "");
+    const { flow } = t.save();
+    expect(flow.steps.map((s) => s.targets?.target?.description ?? s.tool)).toEqual([
+      "browser_login",
+      "Sign in",
+      "Orders",
+      "q",
+      "Filter",
+      "Export",
+    ]);
+  });
+
+  it("takes in the user name typed first after the password (R18)", async () => {
+    const t = await teach(LOGIN, await withVault());
+    t.type({ name: "pw", type: "password" }, "", "#login", true);
+    t.type({ name: "user" }, "ada");
+    t.click(SUBMIT);
+    const { flow, text } = t.save();
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login"]);
+    expect(text).not.toContain('"ada"');
+  });
+
+  it("ends the sign-in at Escape and at a link, which stay after it (R19, R20)", async () => {
+    const escaped = await teach(LOGIN, await withVault());
+    escaped.type({ name: "pw", type: "password" }, "", "#login", true);
+    escaped.key("Escape");
+    expect(escaped.session.save([], { overwrite: true }).flow.steps.map((s) => s.tool)).toEqual([
+      "browser_login",
+      "browser_press_key",
+    ]);
+    const linked = await teach(LOGIN, await withVault());
+    linked.type({ name: "pw", type: "password" }, "", "#login", true);
+    linked.click({ tag: "a", role: "link", label: "Forgot password?", id: "forgot-link" });
+    const steps = linked.session.save([], { overwrite: true }).flow.steps;
+    expect(steps.map((s) => s.targets?.target?.description ?? s.tool)).toEqual(["browser_login", "Forgot password?"]);
+  });
+
   it("takes in later typing only into the fields it took in", async () => {
     const t = await teach(LOGIN, await withVault());
     t.type({ name: "user" }, "ada");

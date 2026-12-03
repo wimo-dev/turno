@@ -281,6 +281,8 @@ interface SignIn extends Place {
   login: number;
   /** The fields (CSS paths) the sign-in took in: more typing into them is part of it. */
   fields: Set<string>;
+  /** It took in a user name field (typed before the secret, or the first one after it). */
+  user: boolean;
   /**
    * Clicks on buttons that submit nothing, made while the sign-in is open and `browser_login`
    * submits it: held until it is clear whether they were the sign-in (`settle`).
@@ -624,7 +626,9 @@ export class TeachSession {
       ...(inside && s?.submits ? { before: s.login } : {}),
     };
     if (r.kind === "key") {
-      if (r.key === "Enter" && this.submitsSignIn(place, r.el?.form)) return;
+      // Enter on the sign-in (without a form, on one of its fields) is the person's submit.
+      const onIt = !!r.el && (this.signIn?.form !== "" || this.signIn.fields.has(r.el.info.css));
+      if (r.key === "Enter" && onIt && this.submitsSignIn(place, r.el?.form)) return;
       this.add(
         { tool: "browser_press_key", args: { key: r.key } },
         [],
@@ -644,13 +648,14 @@ export class TeachSession {
     if (r.kind === "click") {
       const submit = submitLike(r.el.info);
       if (submit && this.submitsSignIn(place, r.el.form)) return;
-      if (!submit && this.holds(place, r.el)) {
-        const words = [r.el.seen.name, r.el.seen.label, r.el.info.name, r.el.info.id, r.el.info.text].join(" ");
+      const words = [r.el.seen.name, r.el.seen.label, r.el.info.name, r.el.info.id, r.el.info.text].join(" ");
+      const toggle = TOGGLE.test(words) && !NOT_TOGGLE.test(words);
+      if (!submit && this.holds(place, r.el, toggle)) {
         this.signIn!.held.push({
           step: { tool: "browser_click", args: {}, targets: { target }, ...at },
           view: { target: label },
           extra: { place, form: r.el.form },
-          toggle: TOGGLE.test(words) && !NOT_TOGGLE.test(words),
+          toggle,
         });
         return;
       }
@@ -697,8 +702,17 @@ export class TeachSession {
       loginSecret ||
       vaultValue ||
       (value !== "" && this.redactor.covers(value));
-    // More typing into a field a sign-in took in (the user name again) is part of it.
-    if (this.inSignIn(place, form) && this.signIn!.fields.has(info.css)) return;
+    // More typing into a field a sign-in took in (the user name again) is part of it, and so is
+    // the first user name field of its form typed after the secret.
+    if (this.inSignIn(place, form)) {
+      const s = this.signIn!;
+      if (s.fields.has(info.css)) return;
+      if (form && !s.user && input && !loginSecret && (userNameField(info) || vaultValue)) {
+        s.fields.add(info.css);
+        s.user = true;
+        return;
+      }
+    }
     if (loginSecret && this.signInAt(place, url, form, info.css)) return;
     const slot: Slot = {
       path: "text",
@@ -741,6 +755,7 @@ export class TeachSession {
     // already, as the first page of a sign-in in two steps. Without a form to tell fields
     // apart, only the typing right before it does, across keys alone.
     const fields = new Set([field]);
+    let user = false;
     for (let i = this.steps.length - 1; i >= 0; i--) {
       const s = this.steps[i]!;
       if (s.place?.page !== place.page) continue;
@@ -749,6 +764,7 @@ export class TeachSession {
       if (s.step.tool === "browser_type" && s.form === form && s.loginField) {
         this.steps.splice(i, 1);
         if (s.field) fields.add(s.field);
+        user = true;
         continue;
       }
       if (!form && s.step.tool !== "browser_press_key") break;
@@ -760,6 +776,7 @@ export class TeachSession {
       submits: loginSubmits(this.identity.id, this.identity.env),
       login,
       fields,
+      user,
       held: [],
     };
     return true;
@@ -770,23 +787,36 @@ export class TeachSession {
    * sign-in that `browser_login` submits: a show-password toggle, or the sign-in itself when the
    * page signs in from script. A switch, a box, a tab or a cookie banner's button is never one.
    */
-  private holds(place: Place, el: Seen): boolean {
+  private holds(place: Place, el: Seen, toggle: boolean): boolean {
     const s = this.signIn;
     if (!s || !s.submits || s.page !== place.page || s.doc !== place.doc) return false;
     if (el.info.tag !== "button" && el.seen.role !== "button") return false;
-    if (NOT_SUBMIT_ROLES.has(el.seen.role)) return false;
-    return !consent(el);
+    if (NOT_SUBMIT_ROLES.has(el.seen.role) || consent(el)) return false;
+    // A second such button (an app's own, after a sign-in from script) ends the sign-in instead.
+    return toggle || !s.held.some((h) => !h.toggle);
   }
 
   /**
-   * True when a step of `r` at `place` leaves the open sign-in open: on its page and document,
-   * and in its form (a key without an element counts as in it), or a cookie banner's button.
+   * True when a step of `r` at `place` leaves the open sign-in open: on its page and document, a
+   * box checked, a choice, Tab or Enter, or a cookie banner's button. With a form, any other
+   * click or typing in it does too; without one, only keys and typing on its fields do. A link,
+   * Escape, and anything else end it.
    */
   private within(place: Place, r: Report): boolean {
     const s = this.signIn;
     if (!s || s.page !== place.page || s.doc !== place.doc) return false;
-    if (!r.el) return true;
-    return r.el.form === s.form || (r.kind === "click" && consent(r.el));
+    if (r.kind === "key") {
+      if (r.key === "Escape") return false;
+      if (!r.el) return s.form !== "";
+      return s.form ? r.el.form === s.form : s.fields.has(r.el.info.css);
+    }
+    if (r.kind === "click") {
+      if (r.el.info.tag === "a" || r.el.seen.role === "link") return false;
+      if (consent(r.el)) return true;
+      return !!s.form && r.el.form === s.form;
+    }
+    if (r.kind === "check" || r.kind === "select") return s.form ? r.el.form === s.form : true;
+    return s.form ? r.el.form === s.form : s.fields.has(r.el.info.css);
   }
 
   /**
