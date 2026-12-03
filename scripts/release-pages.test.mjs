@@ -46,7 +46,7 @@ test("drafts a page: frontmatter, upgrade, changes and fixes", () => {
   // A changeset written as a list gives one item per line, not a bullet holding a bullet.
   assert.match(
     page,
-    /## Fixes\n\n- A fix that is a list\.\n- A second fix\.\n\n## Links\n\n- Full changelog: \[turno-browser\]\(https:\/\/github\.com\/wimo-dev\/turno\/blob\/main\/packages\/browser\/CHANGELOG\.md\)\.\n$/,
+    /## Fixes\n\n- A fix that is a list\.\n- A second fix\.\n\n## Links\n\n- Full changelog: \[turno-browser\]\(https:\/\/github\.com\/wimo-dev\/turno\/blob\/turno-browser%400\.12\.0\/packages\/browser\/CHANGELOG\.md\)\.\n$/,
   );
 });
 

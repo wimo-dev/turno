@@ -1,12 +1,12 @@
 ---
 title: turno-browser 0.14.2
-description: "In attach mode a batch says when the agent's tab closed onto one of yours, import takes only the key derivation parameters export writes, and remove reports what it could not check."
+description: "In attach mode a batch says when the agent's tab closed onto one of yours, import takes the key derivation parameters r and p only as export writes them and N only up to export's, and remove reports what it could not check."
 product: browser
 version: 0.14.2
 date: 2026-12-03
 ---
 
-In **[attach mode](/docs/browser/engines#attach-to-your-chrome)**, a batch says when the agent's tab closed onto one of yours. **[Moving a session](/docs/browser/moving-a-session)** with `turno-browser import` takes only the key derivation parameters `export` writes, and **[`turno-browser remove`](/docs/browser/reference/cli#turno-browser-remove)** reports what it could not check.
+In **[attach mode](/docs/browser/engines#attach-to-your-chrome)**, a batch says when the agent's tab closed onto one of yours. **[Moving a session](/docs/browser/moving-a-session)** with `turno-browser import` takes the key derivation parameters `r` and `p` only as `export` writes them, and `N` only up to export's, and **[`turno-browser remove`](/docs/browser/reference/cli#turno-browser-remove)** reports what it could not check.
 
 ## More
 
@@ -21,7 +21,7 @@ In **[attach mode](/docs/browser/engines#attach-to-your-chrome)**, a batch says 
 ## Changed behavior
 
 - **The policy's domain check comes first**: with a policy's `allowedDomains` and upstream's `--allowed-origins` (or `--blocked-origins`) together, the policy's domain check runs first, so an origin that `--allowed-origins` lets through still goes through the policy's route and the identity's blocking and cache.
-- **`turno-browser import` and key derivation parameters**: import takes only the key derivation parameters `export` writes: scrypt `r` 8 and `p` 1, and `N` at most 2^17. A header that asks for more is refused as damaged before any key is derived. Every export written so far uses exactly these values and still imports.
+- **`turno-browser import` and key derivation parameters**: import takes scrypt `r` 8 and `p` 1, as `export` writes them, and an `N` that is a power of 2 up to 2^17, the value `export` writes. A header with any other `N`, `r` or `p` is refused as damaged before any key is derived. Every export written so far uses exactly these values and still imports.
 - **`turno-browser remove` reports what it could not check**: what it cannot check goes under `left` with `"unchecked": true` in `--json`, as "could not check" in the plan and "not checked" afterwards, and the exit code is 1. These are:
   - an agent config file it cannot read or parse;
   - a registration `init` recorded in a file that Cursor's, GitHub Copilot CLI's or Gemini CLI's own command does not change, now with the step to do by hand;
@@ -33,6 +33,6 @@ In **[attach mode](/docs/browser/engines#attach-to-your-chrome)**, a batch says 
 
 ## Links
 
-- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/main/packages/browser/CHANGELOG.md).
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/CHANGELOG.md).
 - [Attach to your Chrome](/docs/browser/engines#attach-to-your-chrome).
 - [Moving a session](/docs/browser/moving-a-session) and the [`remove` command](/docs/browser/reference/cli#turno-browser-remove).
