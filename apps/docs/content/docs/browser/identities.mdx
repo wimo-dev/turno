@@ -17,6 +17,8 @@ turno-browser login school
 turno-browser list
 ```
 
+`turno-browser add <id> --dry-run` says what it would create and writes nothing. On an identity that exists it says so, `(dry run) browser identity "school" exists; nothing to create`; with turno (`turno browser add school --dry-run`) it adds `To serve it to your agents, run: turno browser serve school`.
+
 Identities live under `~/.local/share/turno/browser/` (on Windows, `%LOCALAPPDATA%\turno\data\browser\`). They hold live cookies of the sites you signed into: treat that folder as credentials.
 
 ### On Windows
@@ -91,6 +93,14 @@ Every feature has a default that turno works out when Chrome starts, from what i
 | [Natural language actions](/docs/browser/natural-language-and-captchas#which-model-answers) | on | when the client offers MCP sampling, an API key is in the environment, or the Claude Code CLI or Codex is on the PATH; off when the policy turns them off |
 | [Proxy](/docs/browser/network#the-systems-proxy) | the system's | when `identity.json` has none; `--proxy-server off` connects directly |
 | [Captcha solving](/docs/browser/natural-language-and-captchas#captcha-solving) | a person answers | solved when `TURNO_BROWSER_CAPTCHA_ENDPOINT` and `TURNO_BROWSER_CAPTCHA_KEY` are set |
+
+A tool of a capability that is off, by one of these defaults or because the server's `--caps` leaves it out, is not in the agent's tool list, and a call to it is refused before the browser starts, with the reason, instead of failing as an unknown tool:
+
+```text
+browser_start_tracing is not available: the devtools capability is off (record.traces is on).
+```
+
+A tool the identity's [policy](/docs/browser/policy) disables is refused with the policy's own message instead.
 
 To keep a default from applying, set the key: a value, or for a key with no off value of its own, `off` (format 14 of `identity.json`):
 

@@ -169,7 +169,13 @@ It refuses authorization servers that do not advertise PKCE with S256, metadata 
 is not the one it was fetched for, and answers whose `iss` or `state` does not match. The
 protected resource metadata must name the server's URL as its `resource` (RFC 9728 section 3.3);
 metadata served at the origin's root (`/.well-known/oauth-protected-resource`) may name the
-origin instead. A parent path is refused.
+origin instead. A parent path is refused, with a message that names both the `resource` and the
+URL it should be. A login an older turno stored for such a server is no longer used: requests to
+the server fail with a message that says logging in again will not help until the server's
+metadata names the server's URL. The `iss` of the authorization response must be the issuer the
+protected resource lists, or the `issuer` of the authorization server's metadata when the two
+differ only by a trailing slash on an issuer without a path (`https://auth.example.com/` and
+`https://auth.example.com`); an issuer with a path gets no such allowance.
 
 On a machine without a browser (a server over SSH), `--no-browser` prints the link. Open it on
 any machine: the authorization server then sends that machine's browser to its own
@@ -192,9 +198,18 @@ never to a file or a log. mcpd refreshes the access token when it expires or the
 refuses that write, mcpd keeps the new tokens in memory, tries the write again on each call
 and once more when it stops (for up to 3 seconds), and notes it in `logs/<server>.log`. Tokens
 the store still refuses at shutdown are lost; the log says whether the next refresh needs a
-login (the server rotated the refresh token) or not (the store's refresh token still works).
-mcpd saves a refresh only if the item is still the one it refreshed: a `turno mcp login` or
-`logout` made while a refresh is on the wire wins, and the refresh is dropped. When
+login (the server rotated the refresh token) or not (the store's refresh token still works),
+also when the store did not answer within those 3 seconds. Those lines go to mcpd's own log:
+
+```text
+OAuth tokens not saved (the secret store did not answer within 3 s), a new login is needed for: linear (turno mcp login <server>)
+OAuth tokens not saved for: linear@personal; the refresh token in the secret store still works, so no new login is needed
+```
+
+mcpd keeps the newest login: it saves a refresh only if the item is still the one it refreshed,
+so a `turno mcp login` or `logout` made while a refresh is on the wire wins, and the refresh is
+dropped (the log says `a new login changed the OAuth login while it was being refreshed` or
+`a logout changed ...`). A refresh never overwrites a newer login or a logout. When
 the authorization server rejects the refresh token (revoked or expired), calls fail with the
 `turno mcp login` command to run, and `turno mcp list`, `turno mcp doctor` and `turno doctor`
 show the variant as "login required".
@@ -203,11 +218,22 @@ show the variant as "login required".
 token), which uses the new login from the next call; an older mcpd picks it up within a minute.
 `turno mcp logout` asks a running mcpd first (`POST /logout/<server>?variant=<v>`): mcpd lets a
 refresh in flight finish, stops using the login, and revokes tokens it holds that the secret
-store does not have (unless `--no-revoke`). Logout then revokes the token in the store and
-removes the item. It says whether mcpd is not running, did not answer in time, or could not be
-reached; in the last two cases mcpd stops using the old token within a minute. A refresh that
-finishes after logout removed the login is dropped and, unless `--no-revoke`, revoked. mcpd's
-requests for discovery, refresh and revocation give up after 10 seconds.
+store does not have (unless `--no-revoke`). Logout then revokes the token in the store at the
+authorization server (unless `--no-revoke`) and removes the item. When mcpd answered and a login
+was removed, logout prints `mcpd stopped using the old token`, with how many tokens it revoked that the store did
+not have, or could not revoke. Otherwise it still removes the login and says why mcpd was not
+told:
+
+```text
+mcpd is not running; it reads the secret store when it starts.
+mcpd did not answer within 15 s; it stops using the old token within a minute (now: turno mcp daemon restart).
+could not reach mcpd (<reason>); it stops using the old token within a minute (now: turno mcp daemon restart).
+mcpd was not told: the process on its port did not prove it is your mcpd (see above); if yours runs, it stops using the old token within a minute (now: turno mcp daemon restart).
+```
+
+A refresh that finishes after logout removed the login is dropped and, unless `--no-revoke`,
+revoked. Each request mcpd makes to discover a server (its protected resource and authorization
+server metadata), refresh a token or revoke one gives up after 10 seconds.
 
 ## Server sets per folder
 

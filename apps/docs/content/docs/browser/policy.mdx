@@ -88,6 +88,10 @@ Whatever the list says:
 - **Files inside turno's own folders are off limits**: a tool's `filename` or `paths` argument that points inside them is refused, so a tool that writes a file cannot reach `identity.json`.
 - `browser_request_human` cannot be disabled: it hands a step to the person and needs no permission the agent does not have.
 
+### `browser_batch` under a policy
+
+A `browser_batch` is checked as a whole before any of its steps runs, and before the browser starts. When one step would be refused, because the policy disables its tool or because of its arguments (a host outside `allowedDomains` for `browser_navigate` or `browser_tabs` with `new`, `browser_tabs` with an `isolatedContext`, a `filename` or `paths` inside turno's own folders), the whole call fails with that step's message and none of the earlier steps run.
+
 ### `browser_evaluate` under a policy
 
 `browser_evaluate` stays available unless the policy lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Two things it can do that the other tools cannot: read any value of the page (the values of password and one-time code fields are hidden from results only as typed, not in another encoding), and send data to any host with `fetch`, since subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`.
