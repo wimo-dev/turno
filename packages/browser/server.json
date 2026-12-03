@@ -8,12 +8,12 @@
     "source": "github",
     "subfolder": "packages/browser"
   },
-  "version": "0.14.2",
+  "version": "0.14.3",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "turno-browser",
-      "version": "0.14.2",
+      "version": "0.14.3",
       "transport": {
         "type": "stdio"
       },
