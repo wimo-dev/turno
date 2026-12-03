@@ -41,6 +41,8 @@ if (cli === "security") {
   const cmd = args[0];
   if (cmd === "-i") {
     const line = stdin().replace(/\\n$/, "");
+    // The real one reads at most 4095 bytes per command.
+    if (Buffer.byteLength(line) > 4094) { process.stderr.write("security: line too long (fake)\\n"); process.exit(1); }
     const w = words(line);
     if (w[0] !== "add-generic-password") process.exit(1);
     if (failing()) { process.stderr.write("security: write refused (fake)\\n"); process.exit(1); }

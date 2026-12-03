@@ -64,7 +64,8 @@ describe("Keychain store (macOS)", () => {
     expect(store.kind).toBe("keychain");
     await store.set("turno/linear/api-key", SECRET);
     const argv = readFileSync(log, "utf8");
-    expect(argv).toBe("-i\n");
+    // It first reads the item it replaces (to clear parts of a long value), then writes on stdin.
+    expect(argv).toBe("find-generic-password\n-s\nturno/linear/api-key\n-w\n-i\n");
     expect(argv).not.toContain("hunter");
     expect(argv).not.toContain("va'lue");
     expect(readFileSync(stdin, "utf8")).toBe(keychainAddLine("turno/linear/api-key", SECRET));

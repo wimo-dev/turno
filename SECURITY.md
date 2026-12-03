@@ -65,7 +65,10 @@ is what it stores, what it trusts, and what it does not protect against.
 On macOS, turno's Keychain items trust `/usr/bin/security`, so mcpd can read a secret when it
 starts a server, in the background, without a Keychain dialog. The price: any process running
 as you can read those items without a prompt too, as it could a mode 600 file. They are still
-encrypted at rest and stay out of backups, dotfile repositories and config diffs. The Linux
+encrypted at rest and stay out of backups, dotfile repositories and config diffs. A value
+longer than one `security` command line (about 4 KB, such as an OAuth record with large
+tokens) is kept in several items named `<name>#part:<id>:<n>`, which the item itself points at
+with their SHA-256. The Linux
 Secret Service has no per-application access control, so an unlocked collection is the same.
 On Windows (turno-browser), each item is a file in `%LOCALAPPDATA%\turno\secrets` encrypted
 with DPAPI for the current user: only that user can decrypt it (on that machine, unless the
