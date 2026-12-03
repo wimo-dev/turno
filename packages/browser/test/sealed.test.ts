@@ -51,4 +51,19 @@ describe("the sealed session envelope (scrypt + AES-256-GCM)", () => {
     await expect(unseal(JSON.stringify({ ...env, kdf: { ...env.kdf, N: 2 ** 24 } }), PASS)).rejects.toThrow(/damaged/);
     await expect(unseal(JSON.stringify({ ...env, kdf: { ...env.kdf, N: 1000 } }), PASS)).rejects.toThrow(/damaged/);
   }, 30_000);
+
+  it("takes no cost parameters past what export writes, and refuses them before deriving a key", async () => {
+    // A header written by hand: no export (and no key derivation) is needed to refuse it.
+    const env = {
+      format: SEALED_FORMAT,
+      version: 1,
+      kdf: { name: "scrypt", N: 2 ** 17, r: 8, p: 1, salt: "AAAAAAAAAAAAAAAAAAAAAA==" },
+      cipher: "aes-256-gcm",
+      iv: "AAAAAAAAAAAAAAAA",
+      data: "",
+      tag: "AAAAAAAAAAAAAAAAAAAAAA==",
+    };
+    for (const kdf of [{ N: 2 ** 18 }, { N: 2 ** 20 }, { r: 16 }, { r: 32 }, { r: 4 }, { p: 2 }, { N: 1 }])
+      await expect(unseal(JSON.stringify({ ...env, kdf: { ...env.kdf, ...kdf } }), PASS)).rejects.toThrow(/damaged/);
+  });
 });
