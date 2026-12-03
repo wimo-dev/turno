@@ -65,6 +65,8 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [Synced configs still send the master token](/docs/troubleshooting/configs-master-token) | `mcpd: <legacy> synced config<s> still send<s> the master token, which mcpd no longer accepts for MCP sessions (<legacy>)` | warning |
 | [Profile tokens are older than the gateway token](/docs/troubleshooting/profile-tokens-stale) | `mcpd: <stale> profile token<s> predate<s> the current gateway token (<stale>)` | warning |
 | [Synced configs have gateway entries from an earlier turno](/docs/troubleshooting/configs-outdated-entries) | `mcpd: <literal> synced config<s> still ha<s\|ve> gateway entries from an earlier turno; turno mcp sync rewrites them to ask turno mcp headers for the token (<literal>)` | warning |
+| [Synced configs run a turno-mcp-headers that does not exist](/docs/troubleshooting/headers-script-missing) | `mcpd: <where>, which does not exist, so their gateway servers get no token (<users>)` | failure |
+| [Synced configs run a turno-mcp-headers that turno did not write](/docs/troubleshooting/headers-script-not-turno) | `mcpd: <where>, which turno did not write, so turno does not choose the headers their gateway servers get (<users>)` | failure |
 | [The gateway's service file cannot be read](/docs/troubleshooting/service-file-unreadable) | `mcpd: cannot read the service file: <message>` | warning |
 
 ## turno doctor --security
@@ -73,6 +75,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | --- | --- | --- |
 | [No secret store was found](/docs/troubleshooting/no-secret-store) | `secret store: none found (no security or secret-tool on PATH)<; mcp.toml has keychain: references that cannot resolve>` | failure |
 | [Other users can read or change turno's files](/docs/troubleshooting/permissions-wide) | `permissions: <wide> item<s> under turno's folders <can be changed\|can be read> by other users: <writable>` | warning or failure |
+| [Other users can change turno's launchers](/docs/troubleshooting/bin-writable) | `permissions: group or others can write <writable>, so they could change what your launchers and the gateway headers script run` | failure |
 | [Files under turno's folders belong to another user](/docs/troubleshooting/permissions-foreign-owner) | `permissions: <foreign> item<s> under turno's folders belong to another user (a sudo run?): <foreign>` | warning |
 | [Another user holds the gateway's port](/docs/troubleshooting/port-held-by-other-user) | `mcpd port <port>: held by <describe owner>, which runs as another user or one the system cannot name, so sessions would send it the gateway token` | failure |
 | [Your gateway on the port cannot prove it holds your token](/docs/troubleshooting/port-mcpd-cannot-prove) | `mcpd port <port>: your mcpd there (<describe owner>) cannot prove it holds your gateway token, so turno sends it nothing` | warning |

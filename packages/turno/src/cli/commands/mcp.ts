@@ -343,7 +343,7 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
   for (const name of only) if (!known.has(name)) fail(`no profile '${name}' (turno profile list shows them)`);
   const { profileServers, readManaged, syncServers, writeManaged } = await import("../../mcpd/sync.js");
   const { ensureToken, mcpdPort, readToken } = await import("../../mcpd/state.js");
-  const { headersHelper, resolveTurnoCommand, writeHeadersShim } = await import("../launchers.js");
+  const { checkHeadersShim, headersHelper, resolveTurnoCommand, writeHeadersShim } = await import("../launchers.js");
   const manifest = opts.manifest ?? loadManifest(io.env);
   // A dry run never creates the token. No entry carries a token: Claude Code and Codex run
   // `turno mcp headers` for it, and the token files below serve the other launchers.
@@ -363,6 +363,22 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
   const started = Date.now();
   const rows: string[][] = [];
   const notes: string[] = [];
+  let shimWarning: string | undefined;
+  let shimDone = false;
+  /**
+   * The entries name turno-mcp-headers, so it is written (or, in a dry run, checked) before the
+   * first config is: a file of that name turno did not write stops sync before any config points
+   * at it. Every sync points it at the turno that runs now, as `turno upgrade --finish` does, so
+   * the entries keep working when turno moves (a Node version switch).
+   */
+  const ensureShim = () => {
+    if (shimDone) return;
+    shimDone = true;
+    if (dryRun) return checkHeadersShim(io.env);
+    const turno = resolveTurnoCommand(io.env);
+    writeHeadersShim(io.env, turno.words, journal);
+    shimWarning = turno.warning;
+  };
   for (const t of syncTargets(io.env, config, only)) {
     const where = tildify(t.file, io.env);
     const a = adapter(t.agent);
@@ -384,6 +400,7 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
       skipped++;
       continue;
     }
+    ensureShim();
     const wanted = profileServers(manifest, t.profile, port, t.agent, headersHelper(t.profile, port, io.env));
     if (Object.values(manifest.servers).some((s) => servesProfile(s, t.profile) && !(s.kind === "remote" && !s.proxy)))
       gatewayTargets++;
@@ -413,13 +430,7 @@ export async function syncProfiles(io: Io, opts: SyncOptions = {}): Promise<{ ch
   for (const line of st.table(rows, { columns: [{}, {}, { drop: 1 }, {}] })) io.out(line);
   for (const n of notes) io.out(n);
   if (!dryRun && JSON.stringify(managed) !== managedBefore) writeManaged(p.mcpdManaged, managed);
-  if (!dryRun && rows.length > skipped) {
-    // The entries name this script, so they keep working when turno moves (a Node version switch):
-    // `turno upgrade --finish` and every sync point it at the turno that runs now.
-    const turno = resolveTurnoCommand(io.env);
-    writeHeadersShim(io.env, turno.words, journal);
-    if (turno.warning) io.err(`turno: turno-mcp-headers: ${turno.warning}`);
-  }
+  if (shimWarning) io.err(`turno: turno-mcp-headers: ${shimWarning}`);
   await syncTokenFiles(io, config, only, token, dryRun, synced);
   if (!dryRun && changed)
     io.out(st.wrap("  ", st.muted("New sessions pick this up; open sessions keep their old servers until restarted.")));

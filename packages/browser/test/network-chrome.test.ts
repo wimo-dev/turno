@@ -269,7 +269,10 @@ describe.skipIf(reason)("identity.json proxy with a real Chrome and a local prox
     expect(site.reports).toEqual([]);
   });
 
-  it("records flows and screenshots behind a proxy with a password, and no recording holds it", async () => {
+  // Two navigations through the proxy, then up to 15 s for the recording to end: a Windows
+  // runner has taken 33 s for the whole test, past the 30 s default, so it gets 60 s there.
+  const slow = { timeout: process.platform === "win32" ? 60_000 : 30_000 };
+  it("records flows and screenshots behind a proxy with a password, and no recording holds it", slow, async () => {
     const proxy = await localProxy("alice", PASSWORD, listen);
     store.write("proxy-pass", PASSWORD);
     addIdentity("rec", sb.env);

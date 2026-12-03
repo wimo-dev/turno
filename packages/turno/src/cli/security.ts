@@ -10,6 +10,7 @@ import { paths, privateRoots, tildify } from "../core/paths.js";
 import { agentOf, listProfiles } from "../core/profiles.js";
 import { describeSecretStore, secretStore } from "../core/secrets.js";
 import { profileTokenFile, tokenProfile } from "../mcpd/tokens.js";
+import { HEADERS_SHIM } from "./launchers.js";
 import type { Check } from "./commands/doctor.js";
 import { isObject } from "../core/fsutil.js";
 
@@ -187,6 +188,54 @@ function permissionChecks(env: NodeJS.ProcessEnv): Check[] {
       check({ level: "info", text: `permissions: stopped after ${WALK_LIMIT} entries; the rest was not checked` }),
     );
   return out;
+}
+
+/**
+ * TURNO_BIN and the turno-mcp-headers script in it: agent configs run the script for their
+ * gateway headers and the launchers start every session, so another user who can change either
+ * one can run code as you. Outside turno's private folders, so scanPermissions does not see them;
+ * the folder and scripts are meant to stay readable (0755), only write access is a finding.
+ */
+export function binWritable(env: NodeJS.ProcessEnv): { path: string; mode: number }[] {
+  const bin = paths(env).bin;
+  const out: { path: string; mode: number }[] = [];
+  for (const path of [bin, join(bin, HEADERS_SHIM)]) {
+    let mode: number;
+    try {
+      mode = statSync(path).mode & 0o7777;
+    } catch {
+      continue;
+    }
+    if (mode & 0o022) out.push({ path, mode });
+  }
+  return out;
+}
+
+function binPermissionCheck(env: NodeJS.ProcessEnv): Check | undefined {
+  const writable = binWritable(env);
+  if (!writable.length) return undefined;
+  return check({
+    level: "fail",
+    text: `permissions: group or others can write ${listPaths(
+      writable.map((w) => w.path),
+      env,
+    )}, so they could change what your launchers and the gateway headers script run`,
+    fix: {
+      label: "turno doctor --security --fix",
+      run: (io) => {
+        let n = 0;
+        for (const w of binWritable(io.env)) {
+          try {
+            chmodSync(w.path, w.mode & ~0o022);
+            n++;
+          } catch {
+            /* not ours: the next doctor run shows it again */
+          }
+        }
+        io.out(`removed group and other write access from ${n} item${n === 1 ? "" : "s"}`);
+      },
+    },
+  });
 }
 
 // ---- mcpd port owner
@@ -590,6 +639,8 @@ export async function securityChecks(env: NodeJS.ProcessEnv): Promise<Check[]> {
     config = undefined;
   }
   const out: Check[] = [secretStoreCheck(env), ...permissionChecks(env)];
+  const bin = binPermissionCheck(env);
+  if (bin) out.push(bin);
   out.push(await portCheck(env));
   out.push(...(await secretChecks(env, config)));
   out.push(...(await versionChecks(env)));

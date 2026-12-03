@@ -17,6 +17,15 @@ test("publishes a workspace package before the packages that depend on it", () =
   assert.deepEqual(order, ["core", "browser", "fonts", "turno"]);
 });
 
+test("publishes turno-browser before turno-cli, which needs it only as a dev dependency", () => {
+  const order = publishOrder([
+    pkg("a-cli", "turno-cli", { "turno-core": "workspace:*" }, { devDependencies: { "turno-browser": "workspace:*" } }),
+    pkg("core", "turno-core"),
+    pkg("z-browser", "turno-browser", { "turno-core": "workspace:*" }),
+  ]);
+  assert.deepEqual(order, ["core", "z-browser", "a-cli"]);
+});
+
 test("refuses a dependency cycle", () => {
   assert.throws(
     () => publishOrder([pkg("a", "a", { b: "workspace:*" }), pkg("b", "b", { a: "workspace:*" })]),

@@ -7,16 +7,17 @@
 // plan.json: [{ "name", "version", "tag", "tarball" }]. The dist-tag is "latest", or the
 // prerelease id ("next" for 1.2.0-next.0) so a prerelease never becomes the default install.
 // The plan lists a package after the workspace packages it depends on (turno-core before
-// turno-cli and turno-browser), and the publish job publishes in that order.
+// turno-browser, turno-browser before turno-cli), and the publish job publishes in that order.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Package folders in publish order: each after the workspace packages it depends on
- * (dependencies, optional and peer dependencies; dev dependencies never ship). Ties keep the
- * folder order. Throws on a cycle.
+ * Package folders in publish order: each after the workspace packages it depends on. Dev
+ * dependencies count too, though they never ship: turno-cli drives turno-browser (a dev
+ * dependency) through its published API, so a turno-cli release must not reach npm before the
+ * turno-browser it was built against. Ties keep the folder order. Throws on a cycle.
  */
 export function publishOrder(manifests) {
   const byName = new Map(manifests.map((m) => [m.manifest.name, m]));
@@ -27,7 +28,7 @@ export function publishOrder(manifests) {
     if (state.get(name) === "done") return;
     if (state.get(name) === "visiting") throw new Error(`workspace dependency cycle: ${[...path, name].join(" -> ")}`);
     state.set(name, "visiting");
-    for (const f of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+    for (const f of ["dependencies", "optionalDependencies", "peerDependencies", "devDependencies"]) {
       for (const dep of Object.keys(entry.manifest[f] ?? {}).sort()) {
         const sibling = byName.get(dep);
         if (sibling) visit(sibling, [...path, name]);

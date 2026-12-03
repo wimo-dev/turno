@@ -49,7 +49,10 @@ export async function gatewayHeaders(
   const master = readToken(env, () => {});
   if (!master) return { ok: false, reason: "there is no gateway token yet (run: turno mcp sync)" };
   const { connectMcpd, holderProblem } = await import("../../mcpd/hello.js");
-  const { port: _port, platform, ...connect } = opts;
+  const { port: _port, platform, ...rest } = opts;
+  // Agents stop a helper after 10 seconds: a holder that never answers the hello must not use
+  // them all (the hello's own deadline is 10 s), or the agent shows a timeout instead of the reason.
+  const connect = { timeoutMs: HELLO_MS, ...rest };
   let v = await connectMcpd(port, master, { env, ...connect });
   // Right after login, or while the service restarts mcpd, nothing may listen yet: with the
   // service installed, wait for it a little (agents give a helper 10 seconds).
@@ -76,6 +79,8 @@ export async function gatewayHeaders(
 
 /** How long a helper waits for an installed mcpd service that is not listening yet. */
 const WAIT_MS = 2500;
+/** How long a helper waits for the hello: with WAIT_MS, well inside the agents' 10 seconds. */
+const HELLO_MS = 5000;
 
 async function serviceInstalled(env: NodeJS.ProcessEnv, platform?: NodeJS.Platform): Promise<boolean> {
   try {

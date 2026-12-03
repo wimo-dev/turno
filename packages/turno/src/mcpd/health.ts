@@ -8,7 +8,7 @@ import { paths, tildify } from "../core/paths.js";
 import { agentOf, listProfiles } from "../core/profiles.js";
 import { profileTokenFile, tokenProfile } from "./tokens.js";
 import { isRecord, readState } from "../core/state-file.js";
-import { headersHelper } from "../cli/launchers.js";
+import { HEADERS_SHIM, headersHelper, isGenerated } from "../cli/launchers.js";
 import { loadManifest } from "../core/manifest.js";
 import { mcpdPort } from "./state.js";
 import { profileServers } from "./sync.js";
@@ -368,6 +368,39 @@ export function tokenSyncCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
   return undefined;
 }
 
+/**
+ * The turno-mcp-headers script that synced configs run for their gateway headers: missing (a
+ * cleanup of TURNO_BIN, or configs synced with another TURNO_BIN), or a file turno did not write.
+ * Either way those configs' gateway servers get no token from turno.
+ */
+export function headersShimCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
+  const shim = join(paths(env).bin, HEADERS_SHIM);
+  const users: string[] = [];
+  for (const file of syncedFiles(env)) {
+    try {
+      if (readFileSync(file, "utf8").includes(shim)) users.push(tildify(file, env));
+    } catch {
+      /* no such config */
+    }
+  }
+  if (!users.length) return undefined;
+  const s = users.length === 1 ? "" : "s";
+  const where = `${users.length} synced config${s} run ${tildify(shim, env)}`;
+  if (!existsSync(shim))
+    return {
+      level: "fail",
+      text: `mcpd: ${where}, which does not exist, so their gateway servers get no token (${users.join(", ")})`,
+      fix: syncFix,
+    };
+  if (!isGenerated(shim))
+    return {
+      level: "fail",
+      text: `mcpd: ${where}, which turno did not write, so turno does not choose the headers their gateway servers get (${users.join(", ")})`,
+      manual: `move ${tildify(shim, env)} away, then run: turno mcp sync`,
+    };
+  return undefined;
+}
+
 export async function mcpdChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
   const out: McpdCheck[] = [];
   try {
@@ -386,5 +419,7 @@ export async function mcpdChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
   if (s) out.push(s);
   const tk = tokenSyncCheck(env);
   if (tk) out.push(tk);
+  const sh = headersShimCheck(env);
+  if (sh) out.push(sh);
   return out;
 }
