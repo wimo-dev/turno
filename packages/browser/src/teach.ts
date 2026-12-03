@@ -299,8 +299,15 @@ interface Held {
 
 /** What a show-password toggle is named or labelled. */
 const TOGGLE = /show|hide|reveal|password|visib/i;
-/** A cookie or consent banner's button. */
-const CONSENT = /cookie|consent|accept|agree|reject|allow|decline|got it/i;
+/** Words of a button about the password that does more than show it. */
+const NOT_TOGGLE = /forgot|reset|recover|change/i;
+/** A cookie or consent banner's button, by its words or the banner it is in. */
+const CONSENT = /cookie|consent|gdpr|onetrust|didomi|cookiebot/i;
+/** A cookie or consent banner's button: by its name, its text, or the banner its CSS path is in. */
+function consent(el: Seen): boolean {
+  return CONSENT.test([el.seen.name, el.seen.label, el.seen.landmark, el.info.text, el.info.id, el.info.css].join(" "));
+}
+
 /** Roles that are no button that could submit: a switch, a box, a tab, an option. */
 const NOT_SUBMIT_ROLES = new Set(["switch", "checkbox", "radio", "tab", "menuitemcheckbox", "menuitemradio", "option"]);
 
@@ -315,6 +322,13 @@ interface StepExtra {
   loginField?: boolean;
   field?: string;
   submit?: boolean;
+  /**
+   * Made on the page and in the form of the open sign-in (a key, a box, a choice): it leaves the
+   * sign-in open. Any other step ends it first (`settle`).
+   */
+  inside?: boolean;
+  /** The id of the step to put it before (the sign-in's `browser_login`, which submits). */
+  before?: number;
 }
 
 /** A field named only for a code (`code`, `verification-code`), which `secretField` leaves alone. */
@@ -600,6 +614,15 @@ export class TeachSession {
     this.toTab(page);
     const url = page.url();
     const place = this.placeOf(page);
+    // A step in the open sign-in's page and form leaves it open; where browser_login submits, it
+    // goes before that step, which would send the form first.
+    const s = this.signIn;
+    const inside = this.within(place, r);
+    const here: StepExtra = {
+      place,
+      ...(inside ? { inside } : {}),
+      ...(inside && s?.submits ? { before: s.login } : {}),
+    };
     if (r.kind === "key") {
       if (r.key === "Enter" && this.submitsSignIn(place, r.el?.form)) return;
       this.add(
@@ -607,7 +630,7 @@ export class TeachSession {
         [],
         { detail: r.key },
         {
-          place,
+          ...here,
           ...(r.el ? { form: r.el.form } : {}),
           ...(r.key === "Enter" ? { submit: true } : {}),
         },
@@ -627,7 +650,7 @@ export class TeachSession {
           step: { tool: "browser_click", args: {}, targets: { target }, ...at },
           view: { target: label },
           extra: { place, form: r.el.form },
-          toggle: TOGGLE.test(words),
+          toggle: TOGGLE.test(words) && !NOT_TOGGLE.test(words),
         });
         return;
       }
@@ -635,7 +658,7 @@ export class TeachSession {
         { tool: "browser_click", args: {}, targets: { target }, ...at },
         [],
         { target: label },
-        { place, form: r.el.form, ...(submit ? { submit } : {}) },
+        { ...here, form: r.el.form, ...(submit ? { submit } : {}) },
       );
       return;
     }
@@ -645,7 +668,7 @@ export class TeachSession {
         { tool: "browser_click", args: {}, targets: { target }, ...at },
         [],
         { target: label },
-        { shown: r.checked ? "browser_check" : "browser_uncheck", place, form: r.el.form },
+        { ...here, shown: r.checked ? "browser_check" : "browser_uncheck", form: r.el.form },
       );
       return;
     }
@@ -654,7 +677,7 @@ export class TeachSession {
         { tool: "browser_select_option", args: { values: r.values }, targets: { target }, ...at },
         [],
         { target: label },
-        { place, form: r.el.form },
+        { ...here, form: r.el.form },
       );
       return;
     }
@@ -688,7 +711,7 @@ export class TeachSession {
       { tool: "browser_type", args: { text: "" }, targets: { target }, ...at },
       [slot],
       { target: label, chars: r.chars },
-      { locked: sensitive, form, place, field: info.css, ...(loginField ? { loginField } : {}) },
+      { ...here, locked: sensitive, form, field: info.css, ...(loginField ? { loginField } : {}) },
     );
   }
 
@@ -752,7 +775,18 @@ export class TeachSession {
     if (!s || !s.submits || s.page !== place.page || s.doc !== place.doc) return false;
     if (el.info.tag !== "button" && el.seen.role !== "button") return false;
     if (NOT_SUBMIT_ROLES.has(el.seen.role)) return false;
-    return !CONSENT.test([el.seen.name, el.seen.label, el.info.text, el.info.id].join(" "));
+    return !consent(el);
+  }
+
+  /**
+   * True when a step of `r` at `place` leaves the open sign-in open: on its page and document,
+   * and in its form (a key without an element counts as in it), or a cookie banner's button.
+   */
+  private within(place: Place, r: Report): boolean {
+    const s = this.signIn;
+    if (!s || s.page !== place.page || s.doc !== place.doc) return false;
+    if (!r.el) return true;
+    return r.el.form === s.form || (r.kind === "click" && consent(r.el));
   }
 
   /**
@@ -763,9 +797,17 @@ export class TeachSession {
    */
   private settle(): void {
     const s = this.signIn;
-    if (!s?.held.length) return;
+    if (!s) return;
     this.signIn = undefined;
-    for (const h of s.held) if (!h.toggle) this.add(h.step, [], h.view, h.extra);
+    const kept = s.held.filter((h) => !h.toggle);
+    const last = kept.pop();
+    this.keepHeld(s, kept);
+    if (last) this.add(last.step, [], last.view, { ...last.extra, inside: true });
+  }
+
+  /** Held clicks that were not the sign-in, as steps before its `browser_login`. */
+  private keepHeld(s: SignIn, held: readonly Held[]): void {
+    for (const h of held) this.add(h.step, [], h.view, { ...h.extra, inside: true, before: s.login });
   }
 
   /**
@@ -776,8 +818,12 @@ export class TeachSession {
     const s = this.signIn;
     if (!s || form === undefined || !this.inSignIn(place, form)) return false;
     this.signIn = undefined;
-    // The clicks held before it were not the sign-in: they stay steps, but a show-password toggle.
-    for (const h of s.held) if (!h.toggle) this.add(h.step, [], h.view, h.extra);
+    // The clicks held before it were not the sign-in: they stay steps before it, but a
+    // show-password toggle.
+    this.keepHeld(
+      s,
+      s.held.filter((h) => !h.toggle),
+    );
     return s.submits;
   }
 
@@ -800,13 +846,13 @@ export class TeachSession {
   }
 
   private add(step: FlowStep, slots: Slot[], view: Omit<TaughtView, "id" | "tool">, extra: StepExtra = {}): number {
-    // Another step ends a sign-in that holds clicks first, so they come before it.
-    this.settle();
+    // A step outside the open sign-in ends it first, so what it held comes before this step.
+    if (!extra.inside) this.settle();
     if (this.steps.length >= MAX_FLOW_STEPS) return 0;
     const id = this.nextId++;
     const slot = slots[0];
-    const { shown, locked = false, ...kept } = extra;
-    this.steps.push({
+    const { shown, locked = false, inside: _inside, before, ...kept } = extra;
+    const entry: TaughtStep = {
       id,
       step,
       slots,
@@ -818,7 +864,10 @@ export class TeachSession {
         ...view,
         ...(slot ? { param: { name: slot.label ?? "text", sensitive: slot.sensitive, locked } } : {}),
       },
-    });
+    };
+    const index = before === undefined ? -1 : this.steps.findIndex((t) => t.id === before);
+    if (index >= 0) this.steps.splice(index, 0, entry);
+    else this.steps.push(entry);
     this.changed();
     return id;
   }

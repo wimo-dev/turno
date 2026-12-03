@@ -242,7 +242,7 @@ describe("a sign-in on a site of the vault", () => {
     }
   });
 
-  it("keeps a remember-me switch and a cookie banner's button, and drops the person's submit", async () => {
+  it("keeps a remember-me switch and a cookie banner's button before the sign-in, and drops the person's submit", async () => {
     const t = await teach(LOGIN, await withVault());
     t.type({ name: "user" }, "ada");
     t.type({ name: "pw", type: "password" }, "", "#login", true);
@@ -250,11 +250,58 @@ describe("a sign-in on a site of the vault", () => {
     t.click({ tag: "button", type: "button", role: "button", label: "Accept all cookies", id: "ok" }, "");
     t.click(SUBMIT);
     const { flow } = t.save();
-    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_click", "browser_click"]);
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_click", "browser_click", "browser_login"]);
     expect(flow.steps.map((s) => s.targets?.target?.description)).toEqual([
-      undefined,
       "Remember me",
       "Accept all cookies",
+      undefined,
+    ]);
+  });
+
+  it("keeps the sign-in open across a box checked or a key after a show-password toggle", async () => {
+    const eye: Field = { tag: "button", type: "button", role: "button", label: "Show password", id: "eye" };
+    // R12: the box is checked before the sign-in, whose submit is dropped.
+    const checked = await teach(LOGIN, await withVault());
+    checked.type({ name: "user" }, "ada");
+    checked.type({ name: "pw", type: "password" }, "", "#login", true);
+    checked.click(eye);
+    checked.check({ name: "remember", type: "checkbox", role: "checkbox" });
+    checked.click(SUBMIT);
+    expect(checked.session.save([], { overwrite: true }).flow.steps.map((s) => s.tool)).toEqual([
+      "browser_click",
+      "browser_login",
+    ]);
+    // R13: Tab goes before it.
+    const tabbed = await teach(LOGIN, await withVault());
+    tabbed.type({ name: "user" }, "ada");
+    tabbed.type({ name: "pw", type: "password" }, "", "#login", true);
+    tabbed.click(eye);
+    tabbed.key("Tab");
+    tabbed.click(SUBMIT);
+    expect(tabbed.session.save([], { overwrite: true }).flow.steps.map((s) => s.tool)).toEqual([
+      "browser_press_key",
+      "browser_login",
+    ]);
+  });
+
+  it("keeps a button about the password that is no toggle, and one that only agrees to terms", async () => {
+    // R14: the person went on to reset the password; the page changed.
+    const forgot = await teach(LOGIN, await withVault());
+    forgot.type({ name: "pw", type: "password" }, "", "#login", true);
+    forgot.click({ tag: "button", type: "button", role: "button", label: "Forgot password?", id: "forgot" });
+    forgot.go(`${LOGIN}/reset`);
+    const steps = forgot.session.save([], { overwrite: true }).flow.steps;
+    expect(steps.map((s) => s.tool)).toEqual(["browser_login", "browser_click"]);
+    expect(steps[1]!.targets?.target?.description).toBe("Forgot password?");
+    // Not a cookie banner: held, then kept before the sign-in when the person submits.
+    const terms = await teach(LOGIN, await withVault());
+    terms.type({ name: "pw", type: "password" }, "", "#login", true);
+    terms.click({ tag: "button", type: "button", role: "button", label: "I agree to the terms", id: "terms" });
+    terms.click(SUBMIT);
+    const kept = terms.session.save([], { overwrite: true }).flow.steps;
+    expect(kept.map((s) => s.targets?.target?.description ?? s.tool)).toEqual([
+      "I agree to the terms",
+      "browser_login",
     ]);
   });
 
@@ -265,7 +312,7 @@ describe("a sign-in on a site of the vault", () => {
     t.type({ name: "user" }, "ada2");
     t.type({ name: "user_search" }, "boots");
     const { flow } = t.save();
-    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_login", "browser_type"]);
+    expect(flow.steps.map((s) => s.tool)).toEqual(["browser_type", "browser_login"]);
     expect(flow.params.map((p) => p.default)).toEqual(["boots"]);
   });
 
