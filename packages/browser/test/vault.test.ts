@@ -1,13 +1,16 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { secretStore } from "turno-core/secrets";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { totp } from "../src/totp.js";
 import {
+  type PasskeyCredential,
   VaultError,
   originAllowed,
   readCredential,
   vaultAdd,
+  vaultAddPasskey,
   vaultClear,
   vaultHasSites,
   vaultItem,
@@ -17,6 +20,8 @@ import {
   vaultRemove,
   vaultSetSubmit,
   vaultSite,
+  vaultUpdatePasskey,
+  vaultValues,
 } from "../src/vault.js";
 import { type FakeSecretStore, fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
@@ -175,8 +180,97 @@ describe("the credential vault", () => {
   it("refuses an index written by a newer turno-browser", async () => {
     sb.write(
       ".local/share/turno/browser/identities/work.vault.json",
-      JSON.stringify({ version: 2, submit: "confirm", sites: {} }),
+      JSON.stringify({ version: 3, submit: "confirm", sites: {} }),
     );
-    await expect(vaultList("work", opts())).rejects.toThrow(/newer turno-browser/);
+    await expect(vaultList("work", opts())).rejects.toThrow(/newer turno-browser; update turno-browser/);
+  });
+});
+
+/** A passkey with a fresh test-only P-256 key, as Chrome's virtual authenticator reports one. */
+function passkey(over: Partial<PasskeyCredential> = {}): PasskeyCredential {
+  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  return {
+    credentialId: Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64"),
+    rpId: "github.com",
+    privateKey: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+    userHandle: "dXNlcg==",
+    discoverable: true,
+    signCount: 1,
+    userName: "alice",
+    backup: { eligible: false, state: false },
+    origin: "registered",
+    label: "turno work@laptop",
+    created: "2026-12-04T00:00:00.000Z",
+    ...over,
+  };
+}
+
+describe("passkeys in the vault", () => {
+  it("keeps them in the site's item, counts them in a version 2 index, and keeps them when the password changes", async () => {
+    await vaultAdd(
+      "work",
+      "github",
+      { urls: ["https://github.com/login"], username: "alice", password: PASSWORD },
+      opts(),
+    );
+    // Version 1 while no site holds a passkey: turno-browser 0.14 reads it as before.
+    expect(JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8")).version).toBe(1);
+    const key = passkey();
+    expect((await vaultAddPasskey("work", "github", key, opts())).passkeys).toBe(1);
+    const raw = readFileSync(vaultPath("work", sb.env), "utf8");
+    // turno-browser 0.14 refuses any version above 1 with "update turno-browser".
+    expect(JSON.parse(raw)).toMatchObject({ version: 2, sites: { github: { passkeys: 1, totp: false } } });
+    expect(raw).not.toContain(key.privateKey);
+    expect(raw).not.toContain(key.credentialId);
+    await vaultAdd(
+      "work",
+      "github",
+      { urls: ["https://github.com/login"], username: "alice", password: "changed" },
+      opts(),
+    );
+    const cred = await readCredential("work", "github", opts());
+    expect(cred.password === "changed").toBe(true);
+    expect(cred.passkeys?.map((p) => p.privateKey === key.privateKey)).toEqual([true]);
+    expect(vaultSite("work", "github", sb.env)?.site.passkeys).toBe(1);
+
+    // A site with passkeys only, created from its sign-in page.
+    await vaultAddPasskey("work", "local", passkey({ rpId: "localhost" }), {
+      ...opts(),
+      urls: ["http://localhost:3000/"],
+    });
+    const local = await readCredential("work", "local", opts());
+    expect([local.username, local.password, local.passkeys?.length]).toEqual([undefined, undefined, 1]);
+    // Its key is hidden like a password once the vault's values are read for a recording.
+    const values = await vaultValues("work", opts());
+    expect(values.text(`key ${local.passkeys![0]!.privateKey}`)).toBe("key [vault: local passkey]");
+  });
+
+  it("refuses a key other than P-256, a relying party that covers none of the site's origins, and a ninth passkey", async () => {
+    await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: PASSWORD }, opts());
+    const ed = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    const err = await vaultAddPasskey("work", "github", passkey({ privateKey: ed }), opts()).catch((e: unknown) => e);
+    expect(String(err)).toMatch(/only ECDSA P-256 \(ES256\) passkeys/);
+    expect(String(err)).not.toContain(ed);
+    await expect(vaultAddPasskey("work", "github", passkey({ rpId: "gitlab.com" }), opts())).rejects.toThrow(
+      /covers none of the origins/,
+    );
+    for (let i = 0; i < 8; i++) await vaultAddPasskey("work", "github", passkey(), opts());
+    await expect(vaultAddPasskey("work", "github", passkey(), opts())).rejects.toThrow(/8 passkeys already/);
+  });
+
+  it("stores sign counts under the item's lock, never lower, and a revoked passkey is not counted", async () => {
+    await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: PASSWORD }, opts());
+    const key = passkey();
+    await vaultAddPasskey("work", "github", key, opts());
+    // Two tabs at once: each reads the item again under the lock, and the higher count stays.
+    await Promise.all(
+      [7, 3, 5].map((signCount) => vaultUpdatePasskey("work", "github", key.credentialId, { signCount }, opts())),
+    );
+    expect((await readCredential("work", "github", opts())).passkeys?.[0]?.signCount).toBe(7);
+    expect(await vaultUpdatePasskey("work", "github", key.credentialId, { revoked: true }, opts())).toBe(true);
+    expect((await readCredential("work", "github", opts())).passkeys?.[0]?.revoked).toBe(true);
+    expect(JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8"))).toMatchObject({ version: 1 });
+    expect(vaultSite("work", "github", sb.env)?.site.passkeys).toBe(0);
+    expect(await vaultUpdatePasskey("work", "github", "bm9uZQ==", { signCount: 9 }, opts())).toBe(false);
   });
 });

@@ -38,6 +38,11 @@ import { formatPause } from "./live.js";
  * say), or on a page with no sign-in form, a password field or a sign-in address; the person still
  * sees Chrome's passkey window when they can see the browser.
  *
+ * A stored passkey is the exception (`virtual-authenticator.ts`): while `browser_login` gives one
+ * to Chrome's virtual authenticator on a tab of the vault site, a ceremony there is the vault's,
+ * not the person's (`PasskeyDeps.held`), and `browser_login` follows it with a probe of its own,
+ * armed on the frames of the site's origins only. Everywhere else nothing changes.
+ *
  * A document that goes away (the page navigates, to an identity provider say, or a policy takes
  * the tab back) drops its pending request without settling it, and the wrapper's state with it. So
  * when the frame of a ceremony navigates, the host asks the wrapper there whether the request is
@@ -236,9 +241,10 @@ export interface PasskeyProbe {
   /**
    * Wraps the methods in the frames of `page` that show a sign-in page, for an action the agent
    * is about to run. Returns what to call when the action is over: the originals go back after
-   * `graceMs`, unless another action armed the page again.
+   * `graceMs`, unless another action armed the page again. With `only`, the frames it accepts are
+   * wrapped whatever they show, and no other.
    */
-  arm(page: Page): Promise<() => void>;
+  arm(page: Page, only?: (frame: Frame) => boolean): Promise<() => void>;
   /** Whether a request is still pending in what a frame shows now. */
   pending: PasskeyPending;
 }
@@ -281,7 +287,7 @@ export function createPasskeyProbe(
     }
   };
 
-  const armFrame = async (page: Page, frame: Frame): Promise<void> => {
+  const armFrame = async (page: Page, frame: Frame, only?: (frame: Frame) => boolean): Promise<void> => {
     const known = frames.get(frame);
     if (known) {
       const again = await known.handle
@@ -294,7 +300,8 @@ export function createPasskeyProbe(
       // The frame shows another document now.
       frames.delete(frame);
     }
-    if (!(await frame.evaluate(signInSignal, undefined, undefined, true).catch(() => false))) return;
+    if (only ? !only(frame) : !(await frame.evaluate(signInSignal, undefined, undefined, true).catch(() => false)))
+      return;
     // The main world (false): the page's own methods.
     const handle = (await frame.evaluateHandle(armProbe, mark, undefined, false).catch(() => undefined)) as
       | JSHandle<ProbeState | undefined>
@@ -315,7 +322,7 @@ export function createPasskeyProbe(
   };
 
   return {
-    async arm(page) {
+    async arm(page, only) {
       if (page.isClosed()) return () => {};
       let entry = pages.get(page);
       if (!entry) {
@@ -327,7 +334,12 @@ export function createPasskeyProbe(
       if (own.timer) clearTimeout(own.timer);
       own.timer = undefined;
       own.actions++;
-      await Promise.all(page.frames().map((f) => armFrame(page, f)));
+      await Promise.all(
+        page
+          .frames()
+          .filter((f) => !only || only(f))
+          .map((f) => armFrame(page, f, only)),
+      );
       let done = false;
       return () => {
         if (done) return;
@@ -389,6 +401,8 @@ export interface PasskeyDeps {
   pending: PasskeyPending;
   /** A step started; `done` resolves once it ended and its note is kept. */
   opened?(done: Promise<void>): void;
+  /** The vault's authenticator serves this tab now: its ceremonies are `browser_login`'s. */
+  held?(page: Page): boolean;
 }
 
 /**
@@ -420,7 +434,7 @@ export class PasskeyWatch {
       if (c && c.page === page) this.finish(c, passkeyOutcome(c.op, r.ok === true, r.error));
       return;
     }
-    if (passkeyKind(r) !== "modal" || this.ceremonies.has(r.id)) return;
+    if (passkeyKind(r) !== "modal" || this.ceremonies.has(r.id) || this.deps.held?.(page)) return;
     const base: Ceremony = { id: r.id, op: r.op, page, frame, origin: originOf(page), wakes: new Set(), mode: "none" };
     const unseen = this.deps.unseen();
     if (unseen) {

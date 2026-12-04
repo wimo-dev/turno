@@ -141,6 +141,7 @@ import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { vaultHasSites } from "./vault.js";
+import { VaultAuthenticators } from "./virtual-authenticator.js";
 import {
   type BrowserBackendInstance,
   type ClientInfo,
@@ -475,6 +476,8 @@ interface Running {
   passkeys?: PasskeyWatch;
   /** Wraps a page's credential methods while the agent acts on it (`passkey.ts`). */
   passkeyProbe?: PasskeyProbe;
+  /** Chrome's virtual authenticator for the vault's passkeys (`virtual-authenticator.ts`), on Chrome only. */
+  authenticators?: VaultAuthenticators;
   /** The devtools recordings the agent runs in this browser now ("a trace", "a video"). */
   devtools: Set<string>;
   /** The person's own input in this Chrome's window, when it has one (`page-activity.ts`). */
@@ -944,11 +947,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           },
         });
       }
-      const watched = this.watchPasskeys(launched, governor, locale);
+      // Chrome's virtual authenticator for the vault's passkeys: Camoufox and read mode have none.
+      const authenticators =
+        launched.engine === "chrome" || launched.engine === "attach" ? new VaultAuthenticators() : undefined;
+      const watched = this.watchPasskeys(launched, governor, locale, authenticators);
       const sidePanel = await panelOpening;
       if (sidePanel) launched.context.browser()?.once("disconnected", () => void sidePanel.close());
       backend.on("dynamictoolschange", () => this.emit("dynamictoolschange"));
       backend.once("disconnected", () => {
+        void authenticators?.closeAll();
         recording?.abandon();
         gone();
         void backend.dispose().catch(() => {});
@@ -973,6 +980,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         locale,
         ...(guard ? { guard } : {}),
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
+        ...(authenticators ? { authenticators } : {}),
         devtools: new Set<string>(),
         // A person can only type over the agent in a Chrome window: headless, they use the live
         // view, which pauses the agent itself. Camoufox has no utility world to listen from.
@@ -1574,6 +1582,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let input: HumanInput | undefined;
     let human: ((params: Record<string, unknown>) => Promise<ToolResult>) | undefined;
     let devtools: (() => string | undefined) | undefined;
+    let authenticators: VaultAuthenticators | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
     if (tool.browser !== false) {
       const running = await this.browser();
@@ -1584,6 +1593,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         : undefined;
       if (unchosen) return errorResult(unchosen, json);
       devtools = () => [...running.devtools][0];
+      authenticators = running.authenticators;
       engine = running.launched.engine;
       input = running.input;
       endCall = running.idle?.begin();
@@ -1647,6 +1657,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ...(input ? { input } : {}),
                 ...(this.host.policy ? { policy: this.host.policy } : {}),
                 ...(devtools ? { devtools } : {}),
+                ...(authenticators ? { authenticators } : {}),
+                json,
               },
             }
           : {}),
@@ -1961,12 +1973,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * so its pages are never wrapped. Otherwise a page is wrapped only while the agent acts on it
    * (`armPasskeys`). With the live view on, a headless Chrome still cannot show Chrome's
    * passkey window (the view shows only the page), so it tells the agent. Read mode and Camoufox are
-   * left out: Lightpanda has no WebAuthn, and the probe is checked on Chrome only.
+   * left out: Lightpanda has no WebAuthn, and the probe is checked on Chrome only. A tab where
+   * `browser_login` gave the vault's passkey to Chrome's virtual authenticator is the vault's
+   * while it lasts, not the person's (`authenticators`).
    */
   private watchPasskeys(
     launched: LaunchedBrowser,
     governor: TabGovernor,
     locale: UiLocale,
+    authenticators: VaultAuthenticators | undefined,
   ): { watch: PasskeyWatch; probe: PasskeyProbe } | undefined {
     if (launched.engine === "lightpanda" || launched.engine === "camoufox") return undefined;
     const headless = this.host.config.browser?.launchOptions?.headless === true && !launched.userBrowser;
@@ -1979,6 +1994,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     });
     const passkeys = new PasskeyWatch({
       pending: probe.pending,
+      ...(authenticators ? { held: (page: Page) => authenticators.holds(page) } : {}),
       // Its step waits in pieces like browser_request_human's, and `continue` reaches it.
       opened: (done) => {
         this.steps.open(

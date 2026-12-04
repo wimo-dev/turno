@@ -1,0 +1,447 @@
+import type { Frame, Locator, Page } from "patchright-core";
+import type { SecretStore } from "turno-core/secrets";
+import { type PasskeyReport, createPasskeyProbe } from "./passkey.js";
+import { type IdentityPolicy, hostPatterns, navigationVerdict } from "./policy.js";
+import type { ToolResult } from "./upstream.js";
+import {
+  type CeremonyEnd,
+  type VaultAuthenticators,
+  allowedHosts,
+  passkeysFor,
+  protocolLogging,
+} from "./virtual-authenticator.js";
+import {
+  type Credential,
+  type PasskeyCredential,
+  VaultError,
+  type VaultSite,
+  originAllowed,
+  vaultUpdatePasskey,
+} from "./vault.js";
+
+/**
+ * `browser_login` with a passkey from the vault: the site's passkeys go to Chrome's virtual
+ * authenticator on the current tab for one ceremony (`virtual-authenticator.ts`), the tool starts
+ * the ceremony the way the page offers it, and the authenticator goes away when it settles. The
+ * model never sees a key: the result says which passkey signed in, by its label, or the error's
+ * name.
+ *
+ * How the ceremony starts, in this order:
+ *
+ * - the element the model names with `ref` (the page's passkey button), clicked;
+ * - passkey autofill (a field with `autocomplete` holding `webauthn`, when a stored passkey is
+ *   discoverable): the page asked on load, before the authenticator was there, so the tab is
+ *   reloaded and the page asks again, which the authenticator answers;
+ * - a button or link whose accessible name reads like a passkey sign-in (`PASSKEY_NAMES`);
+ * - a passkey that is not discoverable needs the username first: it is filled (and, with no
+ *   passkey button, submitted), as the password sign-in does.
+ *
+ * With nothing of that, the tool says so and asks the model for the button's ref. With
+ * `"autoSubmit": false` or `vault submit confirm`, it clicks only what the model names.
+ */
+
+/** Accessible names of passkey sign-in buttons, lowercased: kept short on purpose. */
+const PASSKEY_NAMES = [
+  "passkey",
+  "llave de acceso",
+  "clave de acceso",
+  "clé d'accès",
+  "security key",
+  "use your device",
+];
+const PASSKEY_NAME = new RegExp(PASSKEY_NAMES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i");
+
+/** How long the page has to start a ceremony after the tool started it. */
+const START_MS = 10_000;
+/** After a username step: how long the next page has to ask on its own before a button is looked for. */
+const AFTER_USERNAME_MS = 3_000;
+/** After a sign-in: the redirect that usually follows, before the authenticator goes. */
+const GRACE_MS = 1_500;
+
+/** Why a passkey cannot be used in this server now, or undefined. */
+export function passkeyUnavailable(
+  authenticators: VaultAuthenticators | undefined,
+  policy: IdentityPolicy | undefined,
+  engine: string | undefined,
+): string | undefined {
+  if (policy?.disabled?.includes("passkey"))
+    return 'the identity\'s policy has "passkey" in its disabled list: sign in with method "password"';
+  if (policy?.passkey?.userVerification === "person")
+    return 'the identity\'s policy sets passkey.userVerification to "person", and browser_login cannot ask the person to approve a passkey yet: sign in with method "password", or ask the person (browser_request_human)';
+  if (!authenticators)
+    return `passkeys need Chrome's virtual authenticator, which ${engine === "camoufox" ? "Camoufox (Firefox)" : engine === "lightpanda" ? "read mode" : "this browser"} does not have: sign in with method "password"`;
+  const debug = protocolLogging();
+  if (debug)
+    return `DEBUG turns on ${debug}, which would print the passkey's private key with the browser protocol: start the server without it, or sign in with method "password"`;
+  return undefined;
+}
+
+/** What the passkey sign-in needs from `browser_login`. */
+export interface PasskeySignIn {
+  page: Page;
+  siteKey: string;
+  site: VaultSite;
+  identity: string;
+  credential: Credential;
+  authenticators: VaultAuthenticators;
+  policy: IdentityPolicy | undefined;
+  /** The tool may start the ceremony itself; false: only through `ref`. */
+  submits: boolean;
+  ref: string | undefined;
+  usernameField: string | undefined;
+  /** Hides a value from every later result. */
+  redact(value: string, label: string): void;
+  /** The page holds a vault value: the script tools are refused on it until it navigates. */
+  hold(page: Page): void;
+  /** Before a key goes to Chrome: a recording saves its trace and holds the page. */
+  beforeFill?: (page: Page) => Promise<void>;
+  /** The field or element, typed or clicked as a person would when humanize is on. */
+  human(locator: Locator): Locator;
+  env: NodeJS.ProcessEnv;
+  store?: SecretStore;
+  json: boolean;
+  /** The page snapshot to append. */
+  snapshot(): Promise<ToolResult | undefined>;
+}
+
+/** The passkeys of the site a tab may use now: their relying party covers a frame of its origins. */
+export function usablePasskeys(
+  page: Page,
+  site: VaultSite,
+  credential: Credential,
+  policy?: IdentityPolicy,
+): PasskeyCredential[] {
+  return passkeysFor(credential.passkeys ?? [], allowedHosts(page, allowedFor(site, policy)));
+}
+
+/** True when the authenticator may serve a page at `url`: an origin of the site, allowed by the policy. */
+function allowedFor(site: VaultSite, policy: IdentityPolicy | undefined): (url: string) => boolean {
+  const patterns = hostPatterns(policy);
+  return (url) => originAllowed(site, url) && (!patterns || navigationVerdict(patterns, url).allowed === true);
+}
+
+/** The frames of the tab on the site's origins, the top-level page first. */
+function siteFrames(page: Page, site: VaultSite): Frame[] {
+  return page.frames().filter((f) => originAllowed(site, f.url()));
+}
+
+async function firstVisible(frames: Frame[], find: (f: Frame) => Locator): Promise<Locator | undefined> {
+  for (const frame of frames) {
+    const locator = find(frame).filter({ visible: true }).first();
+    if ((await locator.count().catch(() => 0)) > 0) return locator;
+  }
+  return undefined;
+}
+
+const autofillField = (frames: Frame[]) => firstVisible(frames, (f) => f.locator('input[autocomplete~="webauthn" i]'));
+const passkeyButton = (frames: Frame[]) =>
+  firstVisible(frames, (f) =>
+    f.getByRole("button", { name: PASSKEY_NAME }).or(f.getByRole("link", { name: PASSKEY_NAME })),
+  );
+
+const USERNAME = [
+  'input[autocomplete~="username" i]',
+  'input[type="email"]',
+  'input[name*="user" i]',
+  'input[id*="user" i]',
+  'input[name*="email" i]',
+  'input[id*="email" i]',
+  'input[name*="login" i]',
+  'input[name="identifier" i]',
+]
+  .map((s) => `${s}:not([type="password"]):not([type="hidden"])`)
+  .join(", ");
+
+/** True when the page offers a passkey sign-in the tool can start without a ref. */
+export async function offersPasskey(
+  page: Page,
+  site: VaultSite,
+  usable: readonly PasskeyCredential[],
+): Promise<boolean> {
+  const frames = siteFrames(page, site);
+  if (usable.some((p) => p.discoverable) && (await autofillField(frames))) return true;
+  return (await passkeyButton(frames)) !== undefined;
+}
+
+/** An element the model named, on one of the site's origins. */
+async function namedElement(page: Page, target: string, site: VaultSite): Promise<Locator> {
+  const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
+  const origin = await locator
+    .evaluate((el) => el.ownerDocument.location.origin, undefined, { timeout: 2_000 })
+    .catch(() => undefined);
+  if (!origin) throw new VaultError(`${target} is not on the page; take a new snapshot`);
+  if (!site.origins.includes(origin))
+    throw new VaultError(
+      `${target} is in a frame of ${origin}, not one of the site's origins (${site.origins.join(", ")})`,
+    );
+  return locator;
+}
+
+type Outcome =
+  | { kind: "used"; credentialId: string }
+  /** `error`: the name of the page's error, or `timeout`; `detail`: what went wrong before it. */
+  | { kind: "failed"; error: string; detail?: string }
+  | { kind: "left" };
+
+const HINTS: Record<string, string> = {
+  NotAllowedError:
+    'The page refused it, or none of the stored passkeys is one it asked for. Sign in with method "password", or ask the person (browser_request_human).',
+  InvalidStateError: 'The page and the stored passkey disagree about the account. Sign in with method "password".',
+  SecurityError: 'The page asked for a relying party its own address does not cover. Sign in with method "password".',
+  AbortError: "The page withdrew the request. Take a snapshot and try again.",
+  timeout:
+    'The page did not ask for a passkey. Take a snapshot and pass the ref of its passkey button as ref, or sign in with method "password".',
+};
+
+function origin(url: string): string {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "this page";
+  }
+}
+
+/** The tool's result: text, or JSON with `turno.passkey` (`used`, `failed: <name>` or `left`). */
+function result(
+  lines: string[],
+  passkey: string,
+  isError: boolean,
+  json: boolean,
+  snapshot: ToolResult | undefined,
+): ToolResult {
+  const text = lines.join("\n");
+  const first = json
+    ? JSON.stringify(
+        isError ? { isError: true, error: text, turno: { passkey } } : { result: text, turno: { passkey } },
+        null,
+        2,
+      )
+    : `${isError ? "### Error" : "### Result"}\n${text}`;
+  return {
+    content: [{ type: "text", text: first }, ...(snapshot?.content ?? [])],
+    ...(isError ? { isError: true } : {}),
+  };
+}
+
+/** A sign-in that never reached the authenticator: the stored passkeys are for other relying parties. */
+export function rpMismatch(o: Pick<PasskeySignIn, "page" | "siteKey" | "credential" | "site" | "json">): ToolResult {
+  const rps = [...new Set((o.credential.passkeys ?? []).filter((p) => !p.revoked).map((p) => p.rpId))];
+  const hosts = [...new Set(siteFrames(o.page, o.site).map((f) => new URL(f.url()).hostname))];
+  const lines = rps.length
+    ? [
+        `The passkeys of "${o.siteKey}" are for ${rps.join(", ")}, which covers no page of the site on this tab (${hosts.join(", ") || origin(o.page.url())}): nothing was given to the browser.`,
+        'Navigate to the sign-in page of that relying party, or sign in with method "password".',
+      ]
+    : [`"${o.siteKey}" holds no passkey it still offers. Sign in with method "password", or ask the person.`];
+  return result(lines, rps.length ? "failed: rp mismatch" : "failed: no matching credential", true, o.json, undefined);
+}
+
+/** Signs in with a stored passkey; throws a VaultError when it cannot start. */
+export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredential[]): Promise<ToolResult> {
+  const { page, site, siteKey } = o;
+  const frames = siteFrames(page, site);
+  const discoverable = usable.some((p) => p.discoverable);
+  const username = o.credential.username ?? usable.find((p) => !p.discoverable)?.userName;
+
+  // How the ceremony starts, decided before anything goes to the browser.
+  let trigger:
+    | { kind: "ref"; target: Locator }
+    | { kind: "button"; target: Locator }
+    | { kind: "autofill" }
+    | { kind: "username"; field: Locator };
+  // A passkey that is not discoverable: the site finds it from the username, typed first.
+  const usernameField = async () =>
+    username === undefined
+      ? undefined
+      : o.usernameField
+        ? await namedElement(page, o.usernameField, site)
+        : await firstVisible(frames, (f) => f.locator(USERNAME));
+  let fill: Locator | undefined;
+  if (o.ref) {
+    trigger = { kind: "ref", target: await namedElement(page, o.ref, site) };
+    fill = await usernameField();
+  } else if (!o.submits)
+    throw new VaultError(
+      "this identity does not let browser_login start a sign-in by itself: take a snapshot and pass the ref of the page's passkey button as ref",
+    );
+  else if (discoverable && (await autofillField(frames))) trigger = { kind: "autofill" };
+  else {
+    const button = await passkeyButton(frames);
+    fill = await usernameField();
+    if (button) trigger = { kind: "button", target: button };
+    else if (fill) trigger = { kind: "username", field: fill };
+    else
+      throw new VaultError(
+        `found no passkey button on ${origin(page.url())}; take a snapshot and pass the ref of the page's passkey button as ref`,
+      );
+  }
+
+  await o.beforeFill?.(page);
+  // Redact first: from here on no result or error of this server shows a key.
+  for (const p of usable) o.redact(p.privateKey, `${siteKey} passkey`);
+  if (fill && username) {
+    o.redact(username, `${siteKey} username`);
+    o.hold(page);
+  }
+
+  const updates: Promise<unknown>[] = [];
+  const store = { env: o.env, ...(o.store ? { store: o.store } : {}) };
+  const revoked: string[] = [];
+  const labelOf = (id: string) => usable.find((p) => p.credentialId === id)?.label ?? "a passkey";
+  const ceremony = await o.authenticators
+    .open(page, {
+      allowed: allowedFor(site, o.policy),
+      passkeys: usable,
+      userVerified: true,
+      events: {
+        deleted: (id) => {
+          revoked.push(labelOf(id));
+          updates.push(vaultUpdatePasskey(o.identity, siteKey, id, { revoked: true }, store).catch(() => {}));
+        },
+        updated: (id, userName, displayName) => {
+          updates.push(
+            vaultUpdatePasskey(
+              o.identity,
+              siteKey,
+              id,
+              {
+                ...(userName !== undefined ? { userName } : {}),
+                ...(displayName !== undefined ? { displayName } : {}),
+              },
+              store,
+            ).catch(() => {}),
+          );
+        },
+      },
+    })
+    .catch((error: unknown) => {
+      throw new VaultError(String((error as Error)?.message ?? error));
+    });
+
+  // The page's own report of how its request settled: the error's name, which no event carries.
+  const reports: PasskeyReport[] = [];
+  const probe = createPasskeyProbe((r) => reports.push(r), 0);
+  let disarm: (() => void) | undefined;
+  const arm = async () => {
+    disarm?.();
+    disarm = await probe.arm(page, (f) => originAllowed(site, f.url())).catch(() => undefined);
+  };
+  let outcome: Outcome;
+  try {
+    await arm();
+    // What the ceremony saw before the trigger: a sign-in may land while the trigger still runs.
+    let mark = { seen: ceremony.assertions.length, from: reports.length };
+    const click = async (target: Locator) => {
+      if (fill && username) await o.human(fill).fill(username, { timeout: 5_000 });
+      await o.human(target).click({ timeout: 5_000 });
+    };
+    if (trigger.kind === "ref" || trigger.kind === "button") await click(trigger.target);
+    else if (trigger.kind === "autofill") {
+      // The page asked on load, before the authenticator: it asks again on a reload.
+      await page.reload({ waitUntil: "domcontentloaded", timeout: 15_000 });
+      await arm();
+      await autofillField(siteFrames(page, site)).then((f) => f?.focus({ timeout: 2_000 }).catch(() => {}));
+    } else {
+      await o.human(trigger.field).fill(username!, { timeout: 5_000 });
+      await o.human(trigger.field).press("Enter", { timeout: 5_000 });
+    }
+    if (trigger.kind !== "username") outcome = await settle(page, ceremony, reports, mark, START_MS);
+    else {
+      outcome = await settle(page, ceremony, reports, mark, AFTER_USERNAME_MS);
+      if (outcome.kind === "failed" && outcome.error === "timeout") {
+        // The next step of the sign-in shows a passkey button instead of asking on its own.
+        const button = await passkeyButton(siteFrames(page, site));
+        if (button) {
+          await arm();
+          mark = { seen: ceremony.assertions.length, from: reports.length };
+          await o.human(button).click({ timeout: 5_000 });
+        }
+        outcome = await settle(page, ceremony, reports, mark, START_MS - (button ? 0 : AFTER_USERNAME_MS));
+      }
+    }
+    if (outcome.kind === "used") {
+      await page.waitForLoadState("domcontentloaded", { timeout: GRACE_MS }).catch(() => {});
+      await ceremony.next(GRACE_MS);
+    }
+  } catch (error) {
+    outcome = ceremony.assertions[0]
+      ? { kind: "used", credentialId: ceremony.assertions[0].credentialId }
+      : { kind: "failed", error: "Error", detail: firstLine(error) };
+  } finally {
+    disarm?.();
+    await ceremony.close("done");
+  }
+
+  // The new sign counts, under the item's lock: a count never goes back.
+  const counts = new Map<string, number>();
+  for (const a of ceremony.assertions)
+    counts.set(a.credentialId, Math.max(a.signCount, counts.get(a.credentialId) ?? 0));
+  const now = new Date().toISOString();
+  for (const [id, signCount] of counts)
+    updates.push(vaultUpdatePasskey(o.identity, siteKey, id, { signCount, lastUsed: now }, store));
+  const kept = await Promise.allSettled(updates);
+  const lostCount = kept.some((k) => k.status === "rejected");
+
+  const at = origin(page.isClosed() ? "" : page.url());
+  const lines: string[] = [];
+  let passkey: string;
+  let isError = false;
+  if (outcome.kind === "used") {
+    passkey = "used";
+    lines.push(
+      `Signed in with the stored passkey "${labelOf(outcome.credentialId)}" of "${siteKey}" from the vault of identity "${o.identity}"; the tab is on ${at} now. Check the page below for the result.`,
+    );
+  } else if (outcome.kind === "left") {
+    passkey = "left";
+    lines.push(
+      `The tab left the site (${at}) before a passkey was used, so the request went with it. Take a snapshot.`,
+    );
+  } else {
+    passkey = `failed: ${outcome.error}`;
+    isError = true;
+    const why = outcome.detail ? `: ${outcome.detail}` : ` (${outcome.error})`;
+    lines.push(
+      `The passkey sign-in on ${at} failed${why}. ${HINTS[outcome.error] ?? 'Sign in with method "password", or ask the person.'}`,
+    );
+  }
+  if (fill && username)
+    lines.push("The username was filled from the vault; it is hidden as [vault: ...] in every result.");
+  if (revoked.length)
+    lines.push(
+      `The site said it no longer knows the passkey ${revoked.map((r) => `"${r}"`).join(", ")}: it is not offered again. Sign in another way, or ask the person to add a new one.`,
+    );
+  if (lostCount) lines.push("The new sign count could not be stored in the vault; the next sign-in may be refused.");
+  const snapshot = page.isClosed() ? undefined : await o.snapshot();
+  return result(lines, passkey, isError, o.json, snapshot);
+}
+
+/**
+ * Waits until a stored passkey signs in, the page's request settles with an error, the tab leaves
+ * the site, or nothing asked for a passkey within `startMs`. A request seen starting keeps the wait
+ * going until the ceremony's own timeout.
+ */
+async function settle(
+  page: Page,
+  ceremony: { assertions: { credentialId: string }[]; end: CeremonyEnd | undefined; next(ms: number): Promise<void> },
+  reports: PasskeyReport[],
+  { seen, from }: { seen: number; from: number },
+  startMs: number,
+): Promise<Outcome> {
+  const until = Date.now() + startMs;
+  for (;;) {
+    const asserted = ceremony.assertions[seen];
+    if (asserted) return { kind: "used", credentialId: asserted.credentialId };
+    const mine = reports.slice(from).filter((r) => r.op === "get");
+    const started = new Set(mine.filter((r) => r.phase === "start" && r.publicKey).map((r) => r.id));
+    const failed = mine.find((r) => r.phase === "settle" && started.has(r.id) && !r.ok);
+    if (failed) return { kind: "failed", error: failed.error ?? "Error" };
+    if (ceremony.end === "navigated" || ceremony.end === "closed" || page.isClosed()) return { kind: "left" };
+    if (ceremony.end === "timeout") return { kind: "failed", error: "timeout" };
+    if (!started.size && Date.now() > until) return { kind: "failed", error: "timeout" };
+    await ceremony.next(150);
+  }
+}
+
+function firstLine(error: unknown): string {
+  return String((error as Error)?.message ?? error).split("\n")[0] ?? "Error";
+}

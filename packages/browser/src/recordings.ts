@@ -47,7 +47,7 @@ const require = createRequire(import.meta.url);
 const DEFAULT_RECORD_BYTES = 200 * 1024 ** 2;
 
 /** Values a saved trace must not hold (labels the redactor gives them). */
-const SECRET_LABEL = /password|one-time code|sensitive/;
+const SECRET_LABEL = /password|one-time code|sensitive|passkey/;
 
 const INDEX = "index.json";
 const TRACES_TMP = ".traces-tmp";

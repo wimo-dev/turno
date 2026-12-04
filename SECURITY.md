@@ -235,6 +235,43 @@ What it does not guard against:
   the devtools capability saves the network traffic, cookie headers included, to the workspace.
   An identity policy can turn `storage`, `evaluate` and `run_code` off.
 
+#### Passkeys
+
+A vault site can hold passkeys (ECDSA P-256 keys, in the same secret store item), and
+`browser_login` signs in with one through Chrome's virtual authenticator, a DevTools protocol
+feature, on the current tab for one ceremony.
+
+What it gains:
+
+- **Phishing resistance.** Chrome signs only for the relying party ID a passkey was made for, so
+  a page that leads the model elsewhere cannot use it, where a password filled on the wrong
+  page is lost. No one-time code shows on screen either.
+- **Scope.** The authenticator is added only to a tab on one of the site's origins that the
+  policy allows, holds only the passkeys whose relying party covers that page, and is removed
+  when the ceremony settles, when the tab starts to leave the site's origins, when it closes,
+  after 60 seconds, and with the server (Chrome drops it when the DevTools session ends). On
+  every other tab, and on that one afterwards, the person's own passkeys answer as before.
+
+What it costs:
+
+- **User verification without a person.** The authenticator tells the site the user was
+  verified, as a fingerprint or a PIN would, with nobody there. Whoever controls the machine and
+  its secret store signs in, as with a password and TOTP. A policy with
+  `"passkey": { "userVerification": "person" }` turns the method off until a person can approve
+  each use, and `"disabled": ["passkey"]` removes it.
+- **Key material in memory.** The private key is in the secret store, in the server's memory
+  while it signs in, and in Chrome's memory during the ceremony only. It joins the redactor as a
+  vault value, and `browser_login` refuses to run while traces, sessions or video are recorded,
+  as for a password. Playwright's protocol debug log (`DEBUG=pw:protocol` or `pw:channel`) would
+  print it, so the passkey method is refused while `DEBUG` turns either on.
+- **Frames of the tab.** Chrome applies a tab's authenticator to the frames inside it. A frame
+  of another site cannot use the stored passkeys (they are bound to their relying party), but
+  while the ceremony lasts its own passkey request reaches the authenticator instead of the
+  person. A credential a page creates then is deleted at once.
+- **What sites see.** The authenticator gives `none` attestation and a zero AAGUID, like many
+  passkey providers; a site that requires attestation of a specific authenticator refuses it.
+  The backup flags are false.
+
 ### Recordings and flows
 
 Off by default. `browser_record` saves a flow (the agent's tool calls and the elements they
