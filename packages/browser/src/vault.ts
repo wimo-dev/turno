@@ -316,15 +316,17 @@ export async function vaultAdd(
   const store = storeOf(options);
   const item = vaultItem(id, site);
   return await withItemLock(item, async () => {
-    // A password changed again keeps the site's passkeys.
-    const kept = (await readItem(store, item, site))?.passkeys ?? [];
+    // A password changed again keeps the site's passkeys. The item is read only when the index
+    // says it holds some: a site with a password only is written without a read, as before.
+    const read = (index.sites[site]?.passkeys ?? 0) > 0 ? await readItem(store, item, site) : undefined;
+    const kept = read?.credential?.passkeys ?? [];
     const credential: Credential = {
       username: input.username,
       password: input.password,
       ...(totp ? { totp } : {}),
       ...(kept.length ? { passkeys: kept } : {}),
     };
-    await writeItem(store, item, site, credential);
+    await writeItem(store, item, site, credential, read?.raw);
     const stamp = (options.now ?? new Date()).toISOString();
     const count = offered(kept);
     const entry: IndexSite = {
@@ -364,18 +366,28 @@ async function withItemLock<T>(item: string, run: () => Promise<T>): Promise<T> 
   }
 }
 
-/** The credential an item holds; undefined when it is missing or not one. A failed read throws. */
-async function readItem(store: SecretStore, item: string, site: string): Promise<Credential | undefined> {
+/** What an item holds, as stored and as a credential (undefined when it is not one). A failed read throws. */
+async function readItem(
+  store: SecretStore,
+  item: string,
+  site: string,
+): Promise<{ raw: string | undefined; credential: Credential | undefined }> {
   const raw = await guarded(`reading ${site}`, () => store.get(item));
-  return raw === undefined ? undefined : credentialOf(raw);
+  return { raw, credential: raw === undefined ? undefined : credentialOf(raw) };
 }
 
 /**
  * Writes an item: deleted first (see `vaultAdd`), and when the new value cannot be stored, the
- * previous one goes back, so a failed write does not lose the site's passkeys.
+ * `previous` one read under the same lock goes back, so a failed write does not lose the site's
+ * passkeys.
  */
-async function writeItem(store: SecretStore, item: string, site: string, credential: Credential): Promise<void> {
-  const previous = await guarded(`reading ${site}`, () => store.get(item));
+async function writeItem(
+  store: SecretStore,
+  item: string,
+  site: string,
+  credential: Credential,
+  previous: string | undefined,
+): Promise<void> {
   await guarded(`storing ${site}`, async () => {
     await store.remove(item);
     try {
@@ -474,7 +486,8 @@ export async function vaultAddPasskey(
   const store = storeOf(options);
   const item = vaultItem(id, site);
   return await withItemLock(item, async () => {
-    const current = (await readItem(store, item, site)) ?? {};
+    const read = await readItem(store, item, site);
+    const current = read.credential ?? {};
     if (known && current.password === undefined && !current.passkeys?.length)
       throw new VaultError(
         `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
@@ -483,7 +496,7 @@ export async function vaultAddPasskey(
     if (passkeys.length >= MAX_PASSKEYS)
       throw new VaultError(`"${site}" holds ${MAX_PASSKEYS} passkeys already, the most a site keeps`);
     passkeys.push(passkey);
-    await writeItem(store, item, site, { ...current, passkeys });
+    await writeItem(store, item, site, { ...current, passkeys }, read.raw);
     const stamp = (options.now ?? new Date()).toISOString();
     const entry: IndexSite = {
       origins,
@@ -525,7 +538,8 @@ export async function vaultUpdatePasskey(
   const store = storeOf(options);
   const item = vaultItem(id, site);
   return await withItemLock(item, async () => {
-    const current = await readItem(store, item, site);
+    const read = await readItem(store, item, site);
+    const current = read.credential;
     const passkeys = current?.passkeys;
     const at = passkeys?.findIndex((p) => p.credentialId === credentialId) ?? -1;
     if (!current || !passkeys || at < 0) return false;
@@ -541,7 +555,7 @@ export async function vaultUpdatePasskey(
       ...(use.displayName !== undefined ? { displayName: use.displayName.slice(0, 256) } : {}),
     };
     const list = passkeys.map((p, i) => (i === at ? next : p));
-    await writeItem(store, item, site, { ...current, passkeys: list });
+    await writeItem(store, item, site, { ...current, passkeys: list }, read.raw);
     if (use.revoked && !before.revoked) {
       const index = readIndex(id, env);
       const entry = index.sites[site];

@@ -10,11 +10,12 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
+import { chromium } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
-import { playwright } from "../src/upstream.js";
+import { chromeEnv } from "../src/settings.js";
 import { type PasskeyCredential, readCredential, vaultAddPasskey } from "../src/vault.js";
-import { chromeExecutable, chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -183,11 +184,7 @@ async function relyingParty(): Promise<Rp> {
 
 /** Registers a passkey in a Chrome of the test's own, as a person's browser would, and returns it as the vault keeps it. */
 async function register(rp: Rp, sb: Sandbox): Promise<PasskeyCredential[]> {
-  const browser = await playwright().chromium.launch({
-    executablePath: chromeExecutable()!,
-    headless: true,
-    env: sb.env as Record<string, string>,
-  });
+  const browser = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(sb.env) });
   try {
     const page = await (await browser.newContext()).newPage();
     await page.goto(`${rp.site}/signin`);
