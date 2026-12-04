@@ -13,7 +13,7 @@ import {
   agentServers,
   isTurnoEntry,
   envForFile,
-  readRegistrations,
+  registrationRecord,
   serverName,
 } from "./agent-mcp.js";
 import { liveBackground } from "./background-state.js";
@@ -23,7 +23,7 @@ import { identityDir, identityStateDir, isValidIdentityId } from "./ids.js";
 import { findProfileChrome, stopChrome, usesProfile } from "./lifecycle.js";
 import { names } from "./names.js";
 import { readRuntimeLock, runtimeLockAlive, stopCommand } from "./runtime-lock.js";
-import { exportFiles } from "./session-export.js";
+import { exportFiles, exportRecord } from "./session-export.js";
 import { identitySettingsPath } from "./settings.js";
 import { vaultItem, vaultPath } from "./vault.js";
 
@@ -46,11 +46,20 @@ import { vaultItem, vaultPath } from "./vault.js";
  *   recordings, the Camoufox profile), saved flows, and the session exports it wrote that are
  *   still where it wrote them.
  *
- * What it cannot check is said, never skipped: an agent config file it cannot read or parse, a
- * registration in a file the agent's own command does not change, a vault index or identity.json
- * it cannot read (kept, since it names the secret store items), and a turno-browser-mcp for the
- * identity whose environment cannot be read. Each goes under `left` with `unchecked`, so the
- * removal is not complete and the exit code says so.
+ * What it cannot check is said, never skipped. Each of these goes under `left` with `unchecked`,
+ * so the removal is not complete and the exit code says so:
+ * - an agent config file it cannot read or parse, and a Codex config.toml that names the server
+ *   in a form it does not read, or whose command or args for it cannot be read;
+ * - a registration in a file the agent's own command does not change;
+ * - a file that names what else to remove, when it is there and cannot be read (kept): identity.json
+ *   and the vault index (the secret store items), a half-written copy of the vault index, and the
+ *   records of agent registrations and session exports (with the state folder that holds them);
+ * - the identities folder, when it cannot be listed (half-written copies are not looked for);
+ * - a recorded session export that cannot be read (kept);
+ * - a `keychain:` item another identity's identity.json or turno's mcp.toml may use, when that
+ *   file cannot be read or the identities folder cannot be listed (kept);
+ * - a turno-browser-mcp for the identity whose environment cannot be read (every one other than
+ *   the background server and the one that holds the identity, on Windows).
  *
  * Its limits: the vault's credentials are found by the sites the index names, since the secret
  * store offers no listing by prefix, so a credential whose site no index names is not found; and
@@ -94,7 +103,10 @@ export interface RemovalPlan {
   items: RemovalItem[];
   /** Kept on purpose, with the reason. */
   kept: RemovalItem[];
-  /** Planned but known not to be doable here (no secret store, no agent program). */
+  /**
+   * What remove does not take out here, each with the reason and the step by hand: an item it
+   * cannot do (no secret store, no agent program, Cursor's entry), and the `unchecked` ones.
+   */
   left: RemovalItem[];
 }
 
@@ -175,13 +187,22 @@ function refOwners(text: string): Map<string, string> {
   return out;
 }
 
-/** The sites of the vault index, also from an index too broken to load: what its items are named after. */
-function vaultSites(id: string, env: NodeJS.ProcessEnv): string[] {
-  const files = [vaultPath(id, env), ...leftoverTemps(id, env).filter((f) => f.includes(".vault.json."))];
+/**
+ * The sites of the vault index and its half-written copies, also from an index too broken to
+ * load: what its items are named after. `unreadable` lists the copies that are there and cannot
+ * be read (the index itself is checked apart).
+ */
+function vaultSites(id: string, env: NodeJS.ProcessEnv): { sites: string[]; unreadable: [string, string][] } {
+  const files = [vaultPath(id, env), ...leftoverTemps(id, env).files.filter((f) => f.includes(".vault.json."))];
   const sites = new Set<string>();
+  const unreadable: [string, string][] = [];
   for (const file of files) {
     const text = readText(file);
-    if (text === undefined) continue;
+    if (text === undefined) {
+      const error = readError(file);
+      if (error !== undefined && file !== vaultPath(id, env)) unreadable.push([file, error]);
+      continue;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
@@ -194,48 +215,55 @@ function vaultSites(id: string, env: NodeJS.ProcessEnv): string[] {
         : [...text.matchAll(/"([a-z0-9][a-z0-9._-]{0,62})"\s*:\s*\{\s*"origins"/g)].map((m) => m[1]!);
     for (const site of listed) if (/^[a-z0-9][a-z0-9._-]{0,62}$/.test(site)) sites.add(site);
   }
-  return [...sites].sort();
+  return { sites: [...sites].sort(), unreadable };
 }
 
-/** Half-written `<id>.json.<pid>.tmp` and `<id>.vault.json.<pid>.tmp` files an interrupted write left. */
-function leftoverTemps(id: string, env: NodeJS.ProcessEnv): string[] {
-  const dir = browserPaths(env).identitiesDir;
-  const own = new RegExp(`^${escapeRegExp(id)}(\\.vault)?\\.json\\.\\d+\\.tmp$`);
+/** The names in `dir`, none when it is not there; `error` when it is there and cannot be listed. */
+function listDir(dir: string): { names: string[]; error?: string } {
   try {
-    return readdirSync(dir)
-      .filter((f) => own.test(f))
-      .map((f) => join(dir, f));
-  } catch {
-    return [];
+    return { names: readdirSync(dir) };
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? { names: [] } : { names: [], error: (err as Error).message };
   }
 }
 
 /**
+ * Half-written `<id>.json.<pid>.tmp` and `<id>.vault.json.<pid>.tmp` files an interrupted write
+ * left; `error` when the identities folder cannot be listed.
+ */
+function leftoverTemps(id: string, env: NodeJS.ProcessEnv): { files: string[]; error?: string } {
+  const dir = browserPaths(env).identitiesDir;
+  const own = new RegExp(`^${escapeRegExp(id)}(\\.vault)?\\.json\\.\\d+\\.tmp$`);
+  const { names: found, error } = listDir(dir);
+  return { files: found.filter((f) => own.test(f)).map((f) => join(dir, f)), ...(error ? { error } : {}) };
+}
+
+/**
  * Who else references a secret store item: other identities, and turno's mcp.toml; `unknown`
- * names the ones whose file is there and cannot be read.
+ * names, each with why, the ones whose file is there and cannot be read, and other identities
+ * when their folder cannot be listed.
  */
 function otherUsers(item: string, id: string, env: NodeJS.ProcessEnv): { users: string[]; unknown: string[] } {
   const users: string[] = [];
   const unknown: string[] = [];
-  const root = browserPaths(env).identitiesDir;
-  let others: string[] = [];
-  try {
-    others = readdirSync(root)
-      .filter((f) => f.endsWith(".json") && !f.endsWith(".vault.json"))
-      .map((f) => f.slice(0, -".json".length))
-      .filter((other) => other !== id && isValidIdentityId(other));
-  } catch {
-    /* no identities */
-  }
+  const listing = listDir(browserPaths(env).identitiesDir);
+  if (listing.error) unknown.push("another identity (the identities folder cannot be listed)");
+  const others = listing.names
+    .filter((f) => f.endsWith(".json") && !f.endsWith(".vault.json"))
+    .map((f) => f.slice(0, -".json".length))
+    .filter((other) => other !== id && isValidIdentityId(other));
   for (const other of others.sort()) {
     const file = identitySettingsPath(other, env);
     const text = readText(file);
-    if (text === undefined && readError(file) !== undefined) unknown.push(`identity "${other}"`);
+    if (text === undefined && readError(file) !== undefined)
+      unknown.push(`identity "${other}" (its file cannot be read)`);
     else if (text && keychainRefs(text).includes(item)) users.push(`identity "${other}"`);
   }
   const manifestFile = join(turnoRoots(env).config, "mcp.toml");
   const manifest = readText(manifestFile);
-  if (manifest === undefined && readError(manifestFile) !== undefined) unknown.push("turno's mcp.toml");
+  if (manifest === undefined && readError(manifestFile) !== undefined)
+    unknown.push("turno's mcp.toml (it cannot be read)");
   else if (manifest && new RegExp(`keychain:${escapeRegExp(item)}(?![A-Za-z0-9._/-])`).test(manifest))
     users.push("turno's mcp.toml");
   return { users, unknown };
@@ -359,7 +387,8 @@ function processItems(
 function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; left: RemovalItem[] } {
   const server = serverName(id);
   const files = new Map<string, { agent: McpAgent; file: string }>();
-  for (const r of readRegistrations(id, env)) files.set(`${r.agent}\0${r.file}`, { agent: r.agent, file: r.file });
+  for (const r of registrationRecord(id, env).registrations)
+    files.set(`${r.agent}\0${r.file}`, { agent: r.agent, file: r.file });
   for (const agent of MCP_AGENTS) {
     const file = AGENTS[agent].file(env);
     files.set(`${agent}\0${file}`, { agent, file });
@@ -383,8 +412,30 @@ function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; l
       });
       continue;
     }
+    if (!found.entries.some((e) => e.server === server)) {
+      // A config.toml names the server in a form not read here (an array over several lines, say).
+      const text = info.format === "toml" ? readText(file) : undefined;
+      if (text !== undefined && new RegExp(`(?<![A-Za-z0-9_-])${escapeRegExp(server)}(?![A-Za-z0-9_-])`).test(text))
+        left.push({
+          ...base,
+          command: byHand,
+          reason: `the file names ${server}, but not in a form remove reads; so it is not known whether it has the entry`,
+          unchecked: true,
+        });
+      continue;
+    }
     // Only turno's own entry: a server of the same name that runs something else is not removed.
-    if (!found.entries.some((e) => e.server === server && isTurnoEntry(e))) continue;
+    if (!found.entries.some((e) => e.server === server && isTurnoEntry(e))) {
+      // What it runs could not be read, so it may be turno's.
+      if (found.entries.some((e) => e.server === server && e.unread))
+        left.push({
+          ...base,
+          command: byHand,
+          reason: `what ${server} runs could not be read; so it is not known whether it is turno's entry`,
+          unchecked: true,
+        });
+      continue;
+    }
     const words = info.remove?.(server);
     const agentEnv = envForFile(agent, file, env);
     const prefix = !agentEnv || agentEnv === env || !info.homeEnv ? "" : `${info.homeEnv}=${agentEnv[info.homeEnv]} `;
@@ -394,6 +445,7 @@ function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; l
       left.push({
         ...item,
         reason: `${info.label}'s own command changes ${info.file(env)}, not this file, which init recorded`,
+        unchecked: true,
       });
     else if (!agentReachable(agent, env))
       left.push({ ...item, reason: `${info.program} is not on the PATH, so ${info.label} cannot be reached` });
@@ -417,30 +469,97 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
   items.push(...mcp.items);
   left.push(...mcp.left);
 
-  // The files that name the secret store items: one that is there and cannot be read is kept,
-  // since deleting it would lose the names of the items it would have let remove find.
+  // The files that name what else to remove: one that is there and cannot be read is kept,
+  // since deleting it would lose the names of what it would have let remove find. The records in
+  // the state folder keep the state folder too.
   const unreadable = new Set<string>();
-  for (const [path, what, refs] of [
-    [identitySettingsPath(id, env), "identity.json", "the keychain: items it references"],
-    [vaultPath(id, env), "vault index", "the vault's credentials, named after its sites,"],
+  const state = identityStateDir(id, env);
+  const registrations = registrationRecord(id, env);
+  const exportsRecord = exportRecord(id, env);
+  const vault = vaultSites(id, env);
+  for (const [path, what, error, lost, keep] of [
+    [
+      identitySettingsPath(id, env),
+      "identity.json",
+      readError(identitySettingsPath(id, env)),
+      "the keychain: items it references could not be found; it is kept",
+      undefined,
+    ],
+    [
+      vaultPath(id, env),
+      "vault index",
+      readError(vaultPath(id, env)),
+      "the vault's credentials, named after its sites, could not be found; it is kept",
+      undefined,
+    ],
+    ...vault.unreadable.map(
+      ([file, error]) =>
+        [
+          file,
+          "half-written vault index",
+          error,
+          "the vault's credentials it may name could not be found; it is kept",
+          undefined,
+        ] as const,
+    ),
+    [
+      registrations.file,
+      "record of agent registrations (agents.json)",
+      registrations.error,
+      "the agent config files it names were not looked in; it is kept, with the state folder that holds it",
+      state,
+    ],
+    [
+      exportsRecord.file,
+      "record of session exports (exports.json)",
+      exportsRecord.error,
+      "the session exports it names could not be found; it is kept, with the state folder that holds it",
+      state,
+    ],
   ] as const) {
-    const error = readError(path);
     if (error === undefined) continue;
     unreadable.add(path);
+    if (keep) unreadable.add(keep);
     left.push({
       kind: "path",
       what,
       path,
-      reason: `it could not be read (${error}), so ${refs} could not be found; it is kept`,
+      reason: `it could not be read (${error}), so ${lost}`,
       command: `make ${path} readable, then run remove again`,
       unchecked: true,
     });
   }
+  const exports = exportFiles(id, env);
+  for (const { file, error } of exports.unreadable) {
+    unreadable.add(file);
+    left.push({
+      kind: "path",
+      what: "session export",
+      path: file,
+      reason: `it could not be read (${error}), so it is not known whether it still holds the session; it is kept`,
+      command: `delete ${file} if it is the export`,
+      unchecked: true,
+    });
+  }
+  const temps = leftoverTemps(id, env);
+  const identities = browserPaths(env).identitiesDir;
+  // Not a sign that the identity exists: the folder holds every identity's files.
+  const unlisted: RemovalItem | undefined = temps.error
+    ? {
+        kind: "path",
+        what: "identities folder",
+        path: identities,
+        reason: `it could not be listed (${temps.error}), so half-written copies of identity.json and the vault index were not looked for`,
+        command: `make ${identities} readable, then run remove again`,
+        unchecked: true,
+      }
+    : undefined;
+  if (unlisted) left.push(unlisted);
 
   // Secret store items: the vault's, then the ones identity.json references.
   const settingsText = readText(identitySettingsPath(id, env));
   const owners = settingsText ? refOwners(settingsText) : new Map<string, string>();
-  const secrets: RemovalItem[] = vaultSites(id, env).map((site) => ({
+  const secrets: RemovalItem[] = vault.sites.map((site) => ({
     kind: "keychain" as const,
     what: `vault credential of ${site}`,
     item: vaultItem(id, site),
@@ -454,7 +573,7 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
         kind: "keychain",
         what,
         item,
-        reason: `kept: could not check whether ${unknown.join(" or ")} uses it (its file cannot be read)`,
+        reason: `kept: could not check whether ${unknown.join(" or ")} uses it`,
         command: `${names().browser} secret remove ${item}, once nothing else uses it`,
         unchecked: true,
       });
@@ -493,14 +612,15 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
     [vaultPath(id, env), "vault index"],
     [identityStateDir(id, env), "state folder (runtime state, recordings)"],
     [flowsDir(id, env), "saved flows"],
-    ...leftoverTemps(id, env).map((f): [string, string] => [f, "half-written settings file"]),
-    ...exportFiles(id, env).map((f): [string, string] => [f, "session export"]),
+    ...temps.files.map((f): [string, string] => [f, "half-written settings file"]),
+    ...exports.files.map((f): [string, string] => [f, "session export"]),
   ];
   for (const [path, what] of paths)
     if (!unreadable.has(path) && pathRemains(path)) items.push({ kind: "path", what, path });
 
-  // An agent file or a process remove cannot read is not a sign that the identity exists.
-  const found = left.some((l) => !l.unchecked || l.kind === "path");
+  // An agent file, a process or the identities folder remove cannot read is not a sign that the
+  // identity exists.
+  const found = left.some((l) => l !== unlisted && (!l.unchecked || l.kind === "path"));
   return { id, exists: items.length > 0 || found, items, kept, left };
 }
 
@@ -562,50 +682,51 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
       broke(item, err);
     }
   }
-  if (failed.length) {
+  // When one did not stop, nothing else goes, and the check below still looks at what was done.
+  let store: SecretStore | null | undefined;
+  if (failed.length)
     for (const item of plan.items.filter((i) => i.kind !== "process"))
       left.push({ ...item, reason: "not removed: a process of the identity did not stop" });
-    return { deleted, failed, left, kept, complete: false };
-  }
-
-  // 2. The agents' MCP entries, with each agent's own command.
-  for (const item of plan.items.filter((i) => i.kind === "mcp")) {
-    const agent = item.agent!;
-    const agentEnv = envForFile(agent, item.file!, env) ?? env;
-    const [bin, ...rest] = AGENTS[agent].remove!(item.server!);
-    const result = await options.exec(bin!, rest, agentEnv);
-    const after = agentServers(agent, env, item.file!);
-    const still = after.error !== undefined || after.entries.some((e) => e.server === item.server);
-    if (!still) done(item);
-    else
-      failed.push({
-        ...item,
-        error: `${bin} ended with code ${result.code}${result.output ? `: ${lastLine(result.output)}` : ""}${
-          after.error ? `; then the file could not be read (${after.error})` : ""
-        }`,
-      });
-  }
-
-  // 3. Secret store items.
-  const secrets = plan.items.filter((i) => i.kind === "keychain");
-  const store = secrets.length ? (options.store === undefined ? secretStore(env) : options.store) : undefined;
-  for (const item of secrets) {
-    try {
-      if (!store) throw new Error("no secret store");
-      await store.remove(item.item!);
-      done(item);
-    } catch (err) {
-      broke(item, err);
+  else {
+    // 2. The agents' MCP entries, with each agent's own command.
+    for (const item of plan.items.filter((i) => i.kind === "mcp")) {
+      const agent = item.agent!;
+      const agentEnv = envForFile(agent, item.file!, env) ?? env;
+      const [bin, ...rest] = AGENTS[agent].remove!(item.server!);
+      const result = await options.exec(bin!, rest, agentEnv);
+      const after = agentServers(agent, env, item.file!);
+      const still = after.error !== undefined || after.entries.some((e) => e.server === item.server);
+      if (!still) done(item);
+      else
+        failed.push({
+          ...item,
+          error: `${bin} ended with code ${result.code}${result.output ? `: ${lastLine(result.output)}` : ""}${
+            after.error ? `; then the file could not be read (${after.error})` : ""
+          }`,
+        });
     }
-  }
 
-  // 4. Files.
-  for (const item of plan.items.filter((i) => i.kind === "path")) {
-    try {
-      rmSync(item.path!, { recursive: true, force: true });
-      done(item);
-    } catch (err) {
-      broke(item, err);
+    // 3. Secret store items.
+    const secrets = plan.items.filter((i) => i.kind === "keychain");
+    store = secrets.length ? (options.store === undefined ? secretStore(env) : options.store) : undefined;
+    for (const item of secrets) {
+      try {
+        if (!store) throw new Error("no secret store");
+        await store.remove(item.item!);
+        done(item);
+      } catch (err) {
+        broke(item, err);
+      }
+    }
+
+    // 4. Files.
+    for (const item of plan.items.filter((i) => i.kind === "path")) {
+      try {
+        rmSync(item.path!, { recursive: true, force: true });
+        done(item);
+      } catch (err) {
+        broke(item, err);
+      }
     }
   }
 

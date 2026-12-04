@@ -1,7 +1,7 @@
 import { type Server, createServer } from "node:http";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { addIdentity, identityExists } from "../src/identities.js";
-import { seal } from "../src/sealed.js";
+import { seal, unseal } from "../src/sealed.js";
 import {
   exportSession,
   importSession,
@@ -14,6 +14,12 @@ import { vaultAdd } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// unseal as a spy: each call derives the key once.
+vi.mock("../src/sealed.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/sealed.js")>();
+  return { ...actual, unseal: vi.fn(actual.unseal) };
+});
 
 const PASS = "a long enough passphrase";
 const reason = chromeUnavailable();
@@ -160,6 +166,38 @@ describe("importing with a confirmed plan", () => {
     ).rejects.toThrow(/changed after import showed what it would change; nothing was imported/);
     expect(identityExists("copy", sb.env)).toBe(false);
   }, 30_000);
+
+  it("takes the export it was given from readSessionExport for the same text, without deriving the key again", async () => {
+    const settings = { locale: "es-MX" };
+    const payload = {
+      kind: "turno-browser-session",
+      identity: "work",
+      createdAt: "2026-11-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:00:00.000Z",
+      storageState: state(1),
+      settings,
+    };
+    const [text, other] = [await seal(payload, PASS), await seal(payload, PASS)];
+    const confirmed = planSettings({ ...settings, locale: "fr-FR" }, undefined);
+    const opened = await readSessionExport(text, PASS);
+    vi.mocked(unseal).mockClear();
+    const changed = /changed after import showed what it would change/;
+    await expect(
+      importSession(text, { passphrase: PASS, as: "copy", opened, settingsPlan: confirmed, env: sb.env }),
+    ).rejects.toThrow(changed);
+    expect(unseal).not.toHaveBeenCalled();
+    // What was read from another text, or made by hand, is not taken: the key is derived.
+    for (const given of [{ ...opened }, opened])
+      await expect(
+        importSession(other, { passphrase: PASS, as: "copy", opened: given, settingsPlan: confirmed, env: sb.env }),
+      ).rejects.toThrow(changed);
+    expect(unseal).toHaveBeenCalledTimes(2);
+    // The expiry is checked again.
+    await expect(
+      importSession(text, { passphrase: PASS, opened, now: new Date("2099-01-02T00:00:00Z"), env: sb.env }),
+    ).rejects.toThrow(/expired/);
+    expect(unseal).toHaveBeenCalledTimes(2);
+  }, 60_000);
 });
 
 describe("the origins an export opens", () => {

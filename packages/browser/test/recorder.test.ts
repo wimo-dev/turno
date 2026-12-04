@@ -252,6 +252,64 @@ describe("a named recording", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/Vault-pass-1|"ada"/);
   });
 
+  it("reads the vault when a recording starts, keeps no default while a failed read stands, and retries after it", async () => {
+    addIdentity("work", sb.env);
+    const store = memorySecretStore();
+    await vaultAdd(
+      "work",
+      "mail",
+      { urls: ["https://example.com/login"], username: "ada", password: "Vault-pass-1" },
+      { env: sb.env, store },
+    );
+    const reads = { count: 0, fail: 1 };
+    const flaky = {
+      ...store,
+      get: async (item: string) => {
+        reads.count++;
+        if (reads.fail-- > 0) throw new Error("the store timed out");
+        return store.get(item);
+      },
+    };
+    const clock = { now: 1_000_000 };
+    const r = new FlowRecorder(
+      { id: "work", env: sb.env },
+      new Redactor(),
+      () => false,
+      flaky,
+      () => clock.now,
+    );
+    r.start("flaky", undefined, false);
+    // The read starts with the recording, before any step.
+    expect(reads.count).toBe(1);
+    // While the failed read stands, any typed value may be a vault value: none keeps a default,
+    // and the steps (with the host's check in each) share that read.
+    for (const text of ["Canada", "Vault-pass-1"]) {
+      await act(r, "browser_type", { target: "e1", text });
+      await r.vaultValues();
+    }
+    expect(reads.count).toBe(1);
+    clock.now += 30_000;
+    await act(r, "browser_type", { target: "e1", text: "ada" });
+    await act(r, "browser_type", { target: "e1", text: "Canada" });
+    expect(reads.count).toBe(2);
+    const { flow } = r.stop();
+    expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
+      [true, undefined],
+      [true, undefined],
+      [true, undefined],
+      [false, "Canada"],
+    ]);
+    // A store that keeps failing is asked at most once per 30 seconds, however many steps.
+    reads.fail = 100;
+    r.start("still-flaky", undefined, false);
+    for (let i = 0; i < 10; i++) {
+      await act(r, "browser_type", { target: "e1", text: `x${i}` });
+      clock.now += 5_000;
+    }
+    expect(reads.count).toBe(3 + 1);
+    r.cancel();
+  });
+
   it("refuses to replace a saved flow unless asked, and keeps auto- names for the identity", async () => {
     const r = recorder();
     r.start("once", undefined, false);

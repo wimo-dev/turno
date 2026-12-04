@@ -342,17 +342,25 @@ export async function readCredential(id: string, site: string, options: VaultOpt
     throw new VaultError(
       `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
     );
+  const credential = credentialOf(raw);
+  if (!credential)
+    throw new VaultError(
+      `the secret store item of "${site}" is not a turno-browser credential; add it again with ${names().browser} vault add ${id} ${site}`,
+    );
+  return credential;
+}
+
+/** The credential a secret store item holds; undefined when it is not one. */
+function credentialOf(raw: string): Credential | undefined {
   let v: unknown;
   try {
     v = JSON.parse(raw);
   } catch {
-    v = undefined;
+    return undefined;
   }
-  if (!isCredential(v))
-    throw new VaultError(
-      `the secret store item of "${site}" is not a turno-browser credential; add it again with ${names().browser} vault add ${id} ${site}`,
-    );
-  return { username: v.username, password: v.password, ...(v.totp ? { totp: v.totp } : {}) };
+  return isCredential(v)
+    ? { username: v.username, password: v.password, ...(v.totp ? { totp: v.totp } : {}) }
+    : undefined;
 }
 
 /** True when the identity's vault lists any site (an unreadable index counts as yes). */
@@ -439,7 +447,14 @@ export class VaultValues {
   /** Each user name in the forms a page gives it, lowercased: a page may show it in any case. */
   private readonly names: { variants: string[]; mark: string }[] = [];
 
-  constructor(sites: readonly SiteValues[]) {
+  /**
+   * @param complete false when the secret store could not be read for some site (an error, not a
+   *   missing item): a later read may find more, so a caller does not keep these for good.
+   */
+  constructor(
+    sites: readonly SiteValues[],
+    readonly complete = true,
+  ) {
     this.usernames = [...new Set(sites.map((s) => s.username.trim().toLowerCase()).filter(Boolean))];
     this.passwords = [...new Set(sites.map((s) => s.password).filter(Boolean))];
     for (const s of sites) {
@@ -481,16 +496,31 @@ export class VaultValues {
 
 /**
  * The vault values of every site of the identity, read from the secret store once. A site whose
- * item cannot be read is left out; no vault, an unreadable index or no store gives none.
+ * item is missing or not a credential is left out; one whose read fails is left out too, and the
+ * result is then not `complete`. No vault, an unreadable index or no secret store gives none.
  */
 export async function vaultValues(id: string, options: VaultOptions = {}): Promise<VaultValues> {
   const env = options.env ?? process.env;
   const sites = vaultSummary(id, env)?.sites ?? [];
   if (!sites.length) return VaultValues.none;
+  let store: SecretStore;
+  try {
+    store = storeOf(options);
+  } catch {
+    return VaultValues.none; // no secret store on this machine: asking again finds none either
+  }
   const values: SiteValues[] = [];
+  let complete = true;
   for (const site of sites) {
-    const credential = await readCredential(id, site, options).catch(() => undefined);
+    let raw: string | undefined;
+    try {
+      raw = await store.get(vaultItem(id, site));
+    } catch {
+      complete = false;
+      continue;
+    }
+    const credential = raw === undefined ? undefined : credentialOf(raw);
     if (credential) values.push({ site, username: credential.username, password: credential.password });
   }
-  return new VaultValues(values);
+  return new VaultValues(values, complete);
 }

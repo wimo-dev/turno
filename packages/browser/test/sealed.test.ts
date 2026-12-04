@@ -1,5 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SEALED_FORMAT, SealError, seal, unseal } from "../src/sealed.js";
+
+// scrypt that counts its calls: the tests see whether a key was derived before a file was refused.
+const derived = vi.hoisted(() => ({ count: 0 }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  const scrypt = (...args: Parameters<typeof actual.scrypt>) => {
+    derived.count++;
+    return actual.scrypt(...args);
+  };
+  return { ...actual, scrypt };
+});
+beforeEach(() => {
+  derived.count = 0;
+});
 
 const PASS = "correct horse battery staple";
 const PAYLOAD = { kind: "test", cookies: [{ name: "sid", value: "session-value-1234" }] };
@@ -65,5 +80,48 @@ describe("the sealed session envelope (scrypt + AES-256-GCM)", () => {
     };
     for (const kdf of [{ N: 2 ** 18 }, { N: 2 ** 20 }, { r: 16 }, { r: 32 }, { r: 4 }, { p: 2 }, { N: 1 }])
       await expect(unseal(JSON.stringify({ ...env, kdf: { ...env.kdf, ...kdf } }), PASS)).rejects.toThrow(/damaged/);
+    expect(derived.count).toBe(0);
   });
+
+  it("refuses a tag cut short or an IV of another length as damaged, before deriving a key", async () => {
+    const env = JSON.parse(await seal(PAYLOAD, PASS));
+    derived.count = 0;
+    const tag = Buffer.from(env.tag, "base64");
+    for (const bytes of [12, 8, 4])
+      await expect(
+        unseal(JSON.stringify({ ...env, tag: tag.subarray(0, bytes).toString("base64") }), PASS),
+      ).rejects.toThrow(/damaged/);
+    for (const bytes of [8, 16])
+      await expect(unseal(JSON.stringify({ ...env, iv: randomBytes(bytes).toString("base64") }), PASS)).rejects.toThrow(
+        /damaged/,
+      );
+    expect(derived.count).toBe(0);
+  }, 30_000);
+
+  it("opens a file sealed with a lower N, which the header check allows, when its tag is valid", async () => {
+    // Sealed by hand the way seal does, with N 2^16 instead of export's 2^17.
+    const header = {
+      format: SEALED_FORMAT,
+      version: 1,
+      kdf: { name: "scrypt", N: 2 ** 16, r: 8, p: 1, salt: randomBytes(16).toString("base64") },
+      cipher: "aes-256-gcm",
+      iv: randomBytes(12).toString("base64"),
+    };
+    const key = scryptSync(PASS, Buffer.from(header.kdf.salt, "base64"), 32, {
+      N: 2 ** 16,
+      r: 8,
+      p: 1,
+      maxmem: 256 * 2 ** 16 * 8,
+    });
+    const cipher = createCipheriv("aes-256-gcm", key, Buffer.from(header.iv, "base64"));
+    cipher.setAAD(Buffer.from(JSON.stringify(header)));
+    const data = Buffer.concat([cipher.update(JSON.stringify(PAYLOAD), "utf8"), cipher.final()]);
+    const text = JSON.stringify({
+      ...header,
+      data: data.toString("base64"),
+      tag: cipher.getAuthTag().toString("base64"),
+    });
+    expect(await unseal(text, PASS)).toEqual(PAYLOAD);
+    expect(derived.count).toBe(1);
+  }, 30_000);
 });

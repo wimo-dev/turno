@@ -182,13 +182,20 @@ describe("turno-browser remove", () => {
     );
     const r = json(io);
     expect(r.complete).toBe(false);
-    expect(r.left.map((l: { file?: string }) => ({ ...l, file: slashes(l.file ?? "") }))).toEqual(
+    // Paths with ~, also inside the step by hand.
+    expect(
+      r.left.map((l: { file?: string; command?: string }) => ({
+        ...l,
+        file: slashes(l.file ?? ""),
+        command: slashes(l.command ?? ""),
+      })),
+    ).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
           kind: "mcp",
           agent: "cursor",
           file: "~/.cursor/mcp.json",
-          command: `delete the "browser-school" entry from ${join(sb.home, ".cursor", "mcp.json")}`,
+          command: 'delete the "browser-school" entry from ~/.cursor/mcp.json',
         }),
         expect.objectContaining({
           kind: "mcp",
@@ -356,7 +363,7 @@ describe("turno-browser remove", () => {
     expect(api.identityExists("school", sb.env)).toBe(false);
   });
 
-  it("lists a recorded registration in a file the agent's own command does not change", async () => {
+  it("lists a recorded registration in a file the agent's own command does not change as not checked", async () => {
     api.addIdentity("school", sb.env);
     const file = join(sb.home, "elsewhere", ".gemini", "settings.json");
     mkdirSync(join(file, ".."), { recursive: true });
@@ -376,12 +383,13 @@ describe("turno-browser remove", () => {
     const io = fakeIo(sb.env);
     expect(await cli(api, { exec: agent.exec }).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
     expect(agent.calls).toEqual([]);
-    expect(json(io).left).toEqual([
+    expect(json(io).left.map((l: { command: string }) => ({ ...l, command: slashes(l.command) }))).toEqual([
       expect.objectContaining({
         kind: "mcp",
         agent: "gemini",
-        command: `delete the "browser-school" entry from ${file}`,
+        command: 'delete the "browser-school" entry from ~/elsewhere/.gemini/settings.json',
         reason: expect.stringMatching(/own command changes/),
+        unchecked: true,
       }),
     ]);
   });
@@ -449,4 +457,129 @@ describe("turno-browser remove", () => {
     expect(report).toMatchObject({ complete: true, failed: [], left: [], deleted: [{ kind: "keychain", item: "x" }] });
     expect(report.deleted[0]!.error).toBeUndefined();
   });
+  it("keeps a registrations or exports record it cannot parse, with the state folder, as not checked", async () => {
+    api.addIdentity("school", sb.env);
+    const state = identityStateDir("school", sb.env);
+    mkdirSync(state, { recursive: true });
+    for (const f of ["agents.json", "exports.json"]) writeFileSync(join(state, f), '{"version":1,');
+    // Recording another registration or export does not rewrite them.
+    const reg = { agent: "codex" as const, server: "browser-school", file: "x", at: "2026-12-01T00:00:00.000Z" };
+    expect(() => recordRegistration("school", sb.env, reg)).toThrow(/left as it is/);
+    expect(() => recordExportFile("school", join(sb.home, "x.session"), sb.env)).toThrow(/left as it is/);
+    for (const f of ["agents.json", "exports.json"]) expect(readFileSync(join(state, f), "utf8")).toBe('{"version":1,');
+    const io = fakeIo(sb.env);
+    expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
+    expect(json(io).left).toEqual([
+      expect.objectContaining({ kind: "path", what: expect.stringMatching(/agent registrations/), unchecked: true }),
+      expect.objectContaining({ kind: "path", what: expect.stringMatching(/session exports/), unchecked: true }),
+    ]);
+    for (const f of ["agents.json", "exports.json"]) expect(existsSync(join(state, f))).toBe(true);
+    expect(existsSync(identityDir("school", sb.env))).toBe(false);
+  });
+
+  it("reads Codex servers written with dotted keys or inline tables, and lists one in another form as not checked", async () => {
+    installed("codex");
+    const config = join(sb.home, ".codex", "config.toml");
+    mkdirSync(join(config, ".."), { recursive: true });
+    const forms = [
+      'mcp_servers.browser-school = { command = "turno-browser-mcp", args = ["--identity", "school"] }',
+      '[mcp_servers]\n"browser-school".command = "turno-browser-mcp"\n"browser-school".args = ["--identity", "school"]',
+      'mcp_servers."browser-school".command = "turno-browser-mcp" # turno',
+      '[mcp_servers.browser-school]\ncommand = "turno-browser-mcp"\n[mcp_servers.browser-school.env]\nA = "1"',
+    ];
+    api.addIdentity("school", sb.env);
+    for (const form of forms) {
+      writeFileSync(config, `model = "x"\n${form}\n`);
+      const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
+      expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([
+        expect.objectContaining({ agent: "codex", command: "codex mcp remove browser-school" }),
+      ]);
+      expect(plan.left).toEqual([]);
+    }
+    // A form not read, and a server whose args are spread over several lines.
+    for (const form of [
+      '[[mcp_servers]]\nname = "browser-school"\n',
+      '[mcp_servers.browser-school]\ncommand = "node"\nargs = [\n  "turno-browser-mcp",\n  "--identity",\n  "school",\n]\n',
+    ]) {
+      writeFileSync(config, form);
+      const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
+      expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([]);
+      expect(plan.left).toEqual([expect.objectContaining({ kind: "mcp", agent: "codex", unchecked: true })]);
+    }
+  });
+
+  it("checks what was done when a process does not stop", async () => {
+    api.addIdentity("school", sb.env);
+    const gone = 4_194_001; // no such process
+    const plan = {
+      id: "school",
+      exists: true,
+      // This test's own process stands for a server that does not stop.
+      items: [
+        { kind: "process" as const, what: "background server", pid: process.pid },
+        { kind: "path" as const, what: "profile", path: identityDir("school", sb.env) },
+      ],
+      kept: [],
+      left: [
+        {
+          kind: "process" as const,
+          what: "turno-browser-mcp started with the identity's id",
+          pid: gone,
+          unchecked: true,
+        },
+      ],
+    };
+    const report = await runRemoval(plan, {
+      env: sb.env,
+      exec: fakeAgentCli(sb.env).exec,
+      procTable: () => new Map(),
+      store: null,
+    });
+    expect(report.complete).toBe(false);
+    expect(report.failed).toEqual([expect.objectContaining({ pid: process.pid })]);
+    // The check ran: the server it could not tell apart is gone, so it is no longer listed.
+    expect(report.left).toEqual([
+      expect.objectContaining({ kind: "path", reason: "not removed: a process of the identity did not stop" }),
+    ]);
+    expect(existsSync(identityDir("school", sb.env))).toBe(true);
+  });
+
+  // Permission bits: POSIX, and not as root.
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "lists an identities folder it cannot list, a half-written vault copy and an export it cannot read, and keeps them",
+    async () => {
+      const { exportFile } = await school();
+      work();
+      const copy = `${vaultPath("school", sb.env)}.123.tmp`;
+      writeFileSync(copy, "{}");
+      chmodSync(copy, 0o000);
+      chmodSync(exportFile, 0o000);
+      const identities = join(identitySettingsPath("school", sb.env), "..");
+      const options = { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null };
+      try {
+        let plan = await planRemoval("school", options);
+        expect(plan.left.filter((l) => l.unchecked)).toEqual([
+          expect.objectContaining({ kind: "path", path: copy, what: "half-written vault index", unchecked: true }),
+          expect.objectContaining({ kind: "path", path: exportFile, what: "session export", unchecked: true }),
+        ]);
+        expect(plan.items.map((i) => i.path)).not.toContain(copy);
+        expect(plan.items.map((i) => i.path)).not.toContain(exportFile);
+        // A folder it can enter but not list: the files it names still read.
+        chmodSync(identities, 0o300);
+        plan = await planRemoval("school", options);
+        expect(plan.left).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ kind: "path", what: "identities folder", unchecked: true }),
+            // Another identity may use it, as far as remove can tell.
+            expect.objectContaining({ kind: "keychain", item: "shared-user", unchecked: true }),
+          ]),
+        );
+        expect(plan.kept).toEqual([]);
+      } finally {
+        chmodSync(identities, 0o700);
+        chmodSync(copy, 0o600);
+        chmodSync(exportFile, 0o600);
+      }
+    },
+  );
 });

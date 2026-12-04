@@ -17,7 +17,8 @@ import {
   str,
   style,
 } from "turno-core/cli";
-import { tildify } from "turno-core/paths";
+import { isAbsolute, parse } from "node:path";
+import { browserPaths, tildify } from "turno-core/paths";
 import { execCommand } from "../agent-mcp.js";
 import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from "../destroy.js";
 import type { BrowserFunctions } from "../api.js";
@@ -250,11 +251,17 @@ new, and what it leaves out and why:
 It asks first (or needs --yes) when the identity exists, and when a change sends data elsewhere,
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
 sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
-shown whole.`;
+shown whole.
+
+Before it derives the key from the passphrase it checks the file's header: scrypt r 8 and p 1,
+as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16-byte tag. A
+file that asks for anything else is refused as damaged.`;
 
 const REMOVE_DETAILS = `Deletes everything turno-browser keeps for the identity, after it shows the list and asks:
   - it stops the identity's background server, a Chrome on its profile and the
-    turno-browser-mcp processes started for it (nothing is deleted while one still runs)
+    turno-browser-mcp processes started for it (nothing is deleted while one still runs); on
+    Windows, where it cannot read a process's environment, a turno-browser-mcp for the id other
+    than the background server and the one that holds the identity is listed, not stopped
   - it takes the identity's MCP server out of each agent that has it, with the agent's own
     command (claude mcp remove --scope user browser-<id>, codex mcp remove ...)
   - it deletes the vault's credentials and the keychain: items identity.json references from
@@ -262,17 +269,43 @@ const REMOVE_DETAILS = `Deletes everything turno-browser keeps for the identity,
   - it deletes the profile, identity.json, the vault index, the state folder, saved flows and
     the session exports it wrote
 
---yes deletes without asking; without a terminal it is required. --dry-run shows the list.
-Afterwards it checks that nothing is left. Exit codes: 0 all gone, 1 something is left (--json
-lists it under left, with the step that removes it), 2 no terminal and no --yes.
+--yes deletes without asking; it is required without a terminal and with --json. --dry-run
+shows the list. Afterwards it checks that nothing is left. Exit codes: 0 all gone; 1 something
+is left (--json lists it under left, with the step that removes it), the answer was no, or the
+identity does not exist; 2 no --yes without a terminal or with --json.
 
 What it cannot check counts as left, with "unchecked": true under --json: an agent config file
-it cannot read or parse, a registration in a file the agent's command does not change, an
-unreadable identity.json or vault index (kept, as they name the secret store items), a secret
-another identity's identity.json or turno's mcp.toml may use when that file cannot be read
-(kept), and a turno-browser-mcp for the id whose environment cannot be read. Its limits: vault credentials are
+it cannot read or parse, or a Codex config.toml that names the server in a form it does not
+read; a registration in a file the agent's command does not change; a file that names what
+else to remove and cannot be read (identity.json, the vault index or a half-written copy of it,
+and the records of agent registrations and session exports, kept with the state folder); an
+identities folder it cannot list; a recorded session export it cannot read (kept); a secret
+another identity or turno's mcp.toml may use when its file cannot be read or the identities
+folder cannot be listed (kept); and a turno-browser-mcp for the id whose environment cannot be
+read. Its limits: vault credentials are
 found by the sites the vault index names (the secret store has no listing by prefix), and
 session exports by the record kept since 0.9.0 (one made before, or moved since, is not found).`;
+
+/** `text` with the home folder written as ~ wherever a path in it starts with it. */
+function tildeIn(text: string, env: NodeJS.ProcessEnv): string {
+  const home = browserPaths(env).home.replace(/[\\/]+$/, "");
+  if (!isAbsolute(home) || home === parse(home).root) return text;
+  const escaped = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Only where the path goes on, or ends: /home/al is not the start of /home/alex.
+  return text.replace(new RegExp(`${escaped}(?=$|[\\\\/\\s"'),;:])`, "g"), "~");
+}
+
+/** The item as it is shown: paths, and the paths in its command, reason and error, with ~. */
+function shownItem(item: RemovalItem, env: NodeJS.ProcessEnv): RemovalItem {
+  return {
+    ...item,
+    ...(item.path ? { path: tildify(item.path, env) } : {}),
+    ...(item.file ? { file: tildify(item.file, env) } : {}),
+    ...(item.command ? { command: tildeIn(item.command, env) } : {}),
+    ...(item.reason ? { reason: tildeIn(item.reason, env) } : {}),
+    ...(item.error ? { error: tildeIn(item.error, env) } : {}),
+  };
+}
 
 /** One line about a removal item, for people. */
 function describeItem(item: RemovalItem, env: NodeJS.ProcessEnv): string {
@@ -290,11 +323,7 @@ function describeItem(item: RemovalItem, env: NodeJS.ProcessEnv): string {
 
 /** A removal item as `remove --json` prints it: paths with ~, nothing that is not set. */
 function itemJson(item: RemovalItem, env: NodeJS.ProcessEnv): Record<string, unknown> {
-  return {
-    ...item,
-    ...(item.path ? { path: tildify(item.path, env) } : {}),
-    ...(item.file ? { file: tildify(item.file, env) } : {}),
-  };
+  return { ...shownItem(item, env) };
 }
 
 async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
@@ -320,13 +349,14 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
   const planLines = () => {
     const out = [`This deletes browser identity "${id}":`];
     for (const item of plan.items) out.push(`  ${describeItem(item, env)}`);
-    for (const item of plan.left)
+    for (const item of plan.left.map((i) => shownItem(i, env)))
       out.push(
         item.unchecked
           ? `  could not check ${describeItem(item, env)}: ${item.reason}; by hand: ${item.command ?? ""}`
           : `  ${describeItem(item, env)}: cannot be removed here (${item.reason}); by hand: ${item.command ?? ""}`,
       );
-    for (const item of plan.kept) out.push(`  kept: ${describeItem(item, env)}, ${item.reason}`);
+    for (const item of plan.kept.map((i) => shownItem(i, env)))
+      out.push(`  kept: ${describeItem(item, env)}, ${item.reason}`);
     return out;
   };
   if (dry) {
@@ -355,10 +385,11 @@ async function remove(c: Ctx, args: string[], io: Io): Promise<number> {
   else {
     const s = style(io);
     for (const item of report.deleted) io.out(s.note("ok", `deleted ${describeItem(item, env)}`));
-    for (const item of report.kept) io.out(s.note("info", `kept ${describeItem(item, env)}: ${item.reason}`));
-    for (const item of report.failed)
+    const shown = (items: RemovalItem[]) => items.map((i) => shownItem(i, env));
+    for (const item of shown(report.kept)) io.out(s.note("info", `kept ${describeItem(item, env)}: ${item.reason}`));
+    for (const item of shown(report.failed))
       io.out(s.note("err", `could not delete ${describeItem(item, env)}: ${item.error}`));
-    for (const item of report.left)
+    for (const item of shown(report.left))
       io.out(
         s.note(
           "warn",

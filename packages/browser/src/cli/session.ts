@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, str, style } from "turno-core/cli";
-import { tildify } from "turno-core/paths";
+import { replaceFileSync, tildify } from "turno-core/paths";
 import { MIN_PASSPHRASE } from "../sealed.js";
 import { type SettingsPlan, importSettingsPlan, recordExportFile } from "../session-export.js";
 import { optInNotes } from "./identity.js";
@@ -78,6 +79,26 @@ async function passphrase(
   return line;
 }
 
+/**
+ * Write the export with mode 600. With `force` an existing file is replaced by a new one (a
+ * temporary file of its own name, renamed over it), so it never keeps the old file's mode; the
+ * temporary file is removed when anything fails. Without it, an existing file is refused (EEXIST).
+ */
+function writeSealed(file: string, sealed: string, force: boolean): void {
+  if (!force) {
+    writeFileSync(file, sealed, { mode: 0o600, flag: "wx" });
+    return;
+  }
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    writeFileSync(tmp, sealed, { mode: 0o600, flag: "wx" });
+    replaceFileSync(tmp, file);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
 export async function exportSession(c: Ctx, args: string[], io: Io): Promise<number> {
   const mod = c.api;
   const input = c.deps.input ?? terminalInput;
@@ -93,16 +114,17 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   const secret = await passphrase(io, input, true, c.names);
   const { sealed, summary } = await mod.exportSession(id, { passphrase: secret, expiresInMs, env: io.env });
   try {
-    writeFileSync(file, sealed, { mode: 0o600, flag: bool(p, "force") ? "w" : "wx" });
+    writeSealed(file, sealed, bool(p, "force"));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST")
+    if ((err as NodeJS.ErrnoException).code === "EEXIST" && !bool(p, "force"))
       return fail(`${tildify(file, io.env)} exists; pass --force to replace it`);
     throw err;
   }
   try {
     recordExportFile(id, file, io.env);
-  } catch {
-    /* only a hint for remove, which deletes the exports it knows of */
+  } catch (err) {
+    // Only a hint for remove, which deletes the exports it knows of: say it, and go on.
+    io.err(`note: remove will not know of this export: ${(err as Error).message}`);
   }
   io.out(
     `exported the session of "${id}" (${summary.cookies} cookies, storage of ${summary.origins} sites) to ${tildify(file, io.env)}`,
@@ -130,7 +152,9 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   if (as) mod.assertIdentityId(as);
   const takePolicy = bool(p, "take-policy");
   const secret = await passphrase(io, input, false, c.names);
-  const { payload, summary } = await mod.readSessionExport(text, secret);
+  // Read once: the import below takes this instead of deriving the key a second time.
+  const opened = await mod.readSessionExport(text, secret);
+  const { payload, summary } = opened;
   const id = as ?? summary.identity;
   const exists = mod.identityExists(id, io.env);
   const holds = summary.settings
@@ -167,6 +191,7 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   }
   const done = await mod.importSession(text, {
     passphrase: secret,
+    opened,
     ...(as ? { as } : {}),
     takePolicy,
     ...(plan ? { settingsPlan: plan } : {}),

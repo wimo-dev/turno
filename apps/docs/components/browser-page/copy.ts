@@ -423,7 +423,7 @@ const en: BrowserCopy = {
         id: "record",
         state: "default",
         title: "Recordings",
-        text: "Every session's actions saved as a flow, and a screenshot after each action, under a 200MB cap and never of a page that shows a vault value. Playwright traces are opt in: while tracing, Chrome loads no image or frame of another site.",
+        text: "Every session's actions saved as a flow, and a screenshot after each action, under a 200MB cap and none of a page a vault sign-in or a secret went into, until it navigates. Playwright traces are opt in: while tracing, Chrome loads no image or frame of another site.",
         run: CMD.record,
         more: { text: "Recordings and traces", href: `${DOCS}/flows#recordings-and-traces` },
       },
