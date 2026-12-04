@@ -1,0 +1,23 @@
+---
+title: turno-browser 0.14.5
+description: "Teach mode."
+product: browser
+version: 0.14.5
+date: 2026-12-04
+---
+
+Teach mode.
+
+## Fixes
+
+- Teach mode: a taught vault sign-in takes in only the fields `browser_login` fills on that page when the password is typed: the first visible user name field it recognizes (open shadow roots included) and, when the vault can fill a code, the code field, back to the last submit. Without a form, a click on a button other than a show-password toggle also ends that look back. Typing into another field named like a user name, or a vault value typed where `browser_login` fills nothing, stays a step (a vault value with no default). A sign-in starts only at the password or one-time code field `browser_login` fills (or at a password field whose text a toggle shows, when no other is in sight), and at a code only when the vault holds a TOTP secret for the site and the identity's policy does not turn TOTP off; any other code stays a step with no value, asked at each run.
+  
+  The person's own submit of the sign-in (a click on a submit button of its form, or Enter in it; without a form, Enter on one of its fields) stays a step after `browser_login`, marked as the sign-in's submit. A replay skips it when `browser_login` submitted the form, skips the person's Enter also when `browser_login` pressed Enter in a field of no form, and runs it otherwise, so the flow follows the vault's submit setting and the identity's policy as they are at replay. A flow with such a step is saved in flow format 2, which an older turno-browser refuses; other flows stay in format 1. `browser_login` says "Submitted the form" when the field it pressed Enter in is in a form or the page moved to another address, and otherwise that it pressed Enter in a field of no form. What the person does in the sign-in's form before submitting (a box checked, a choice, a key, a cookie banner's button) goes before `browser_login`, a show-password toggle is dropped, and a button without a form is held like a button that submits nothing: when the sign-in ends without the person's submit, the last such button goes after `browser_login` and the others before it. Escape in the sign-in's form leaves it open. When `browser_login` fails at replay and the next step is its submit, the replay says to sign in and submit by hand and to continue after that submit. `turno-browser flows` and `browser_flows` show which step is a sign-in's submit.
+  
+  In the page, a value of 4 characters or more typed into a password, one-time code or card field is replaced by `[sensitive field]` in the text reported of the elements the same document shows it in later (their name, label, landmark and visible text), so it is kept in no locator, fingerprint or element name, and typing it into another field keeps no default. The page checks names as the server does, word by word and also whole, and knows `tfa` and `hotp` as code words. When input comes after a taught flow holds 200 steps, or when the vault's values could not be read from the secret store as teach mode started, the side panel and `turno-browser teach` say so. A recorded `browser_navigate` address that cannot be parsed as a URL, or an `about:` address, is cut at its first `?` or `#`.
+  
+  The teach mode docs say that a click with another mouse button is not written down, that the panel shows no character count for a value that is never kept, and that only a step with an element can be renamed.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.5/packages/browser/CHANGELOG.md).
