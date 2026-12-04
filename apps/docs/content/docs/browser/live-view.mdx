@@ -300,6 +300,9 @@ that tells you to use your passkey in that window:
   cursor's `auto`, and reads only whether the call is for a passkey and its `mediation`, and how it
   settled. A passkey request a page makes on its own, outside the agent's actions, is not seen:
   you still get Chrome's window, and the agent is not told. Read mode and Camoufox do not have it.
+- A passkey stored in the [vault](/docs/browser/vault#passkeys) is the exception: while
+  `browser_login` signs in with one, the tab's requests go to that passkey, not to you, and no
+  step starts. Everywhere else, and on that tab once the sign-in settles, nothing changes.
 
 ### The last click is yours
 

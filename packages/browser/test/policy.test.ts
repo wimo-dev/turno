@@ -81,10 +81,14 @@ describe("the policy key of identity.json", () => {
   it("is checked as a whole", () => {
     const policy = {
       allowedDomains: ["example.com", "*.example.com"],
-      disabled: ["captcha" as const],
+      disabled: ["captcha" as const, "passkey" as const],
       autoSubmit: false,
+      passkey: { userVerification: "person" as const },
     };
     expect(writeIdentitySettings("shop", { policy }, sb.env).policy).toEqual(policy);
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { passkey: { userVerification: "always" as never } } }, sb.env),
+    ).toThrow(/userVerification must be "simulated" or "person"/);
     expect(() => writeIdentitySettings("shop", { policy: { allowedDomains: [] } }, sb.env)).toThrow(
       /policy.allowedDomains must be a list/,
     );

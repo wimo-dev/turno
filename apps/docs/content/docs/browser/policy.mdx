@@ -74,6 +74,7 @@ How it is enforced, and where it stops:
 | `captcha` | `browser_solve_captcha`; the `captcha` setting |
 | `login` | `browser_login`; `vault add` |
 | `totp` | one-time codes: `browser_login` fills the username and password only; `vault add --totp` |
+| `passkey` | passkeys from the vault: `browser_login` signs in with the password only |
 | `attach` | attach mode: the `attach` setting, and a server started with `--attach` |
 | `evaluate` | `browser_evaluate` |
 | `run_code` | `browser_run_code_unsafe` |
@@ -99,6 +100,10 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
 ## Auto submit
 
 `"autoSubmit": false` keeps `browser_login` from submitting the sign-in form, whatever [`vault submit`](/docs/browser/vault) says, and `turno-browser vault submit <id> auto` is refused while it is set. `true` is the same as leaving it out.
+
+## Passkeys
+
+`"passkey": { "userVerification": "simulated" }` is the default: when `browser_login` signs in with a [passkey from the vault](/docs/browser/vault#passkeys), the authenticator tells the site the user was verified, with nobody there. `"person"` asks for a person to approve each use; `browser_login` cannot ask yet, so under `"person"` it refuses the passkey method and signs in with the password (method `auto`), or says why it cannot (method `passkey`). Set it with `--policy-file`.
 
 ## What a policy does not cover
 

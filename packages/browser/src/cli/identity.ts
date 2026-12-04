@@ -385,6 +385,7 @@ export function describePolicy(policy: PolicySettings): string {
     policy.allowedDomains ? `opens only ${policy.allowedDomains.join(", ")}` : "any site",
     `off: ${offFeatures(policy).join(", ")}`,
     policy.autoSubmit === false ? "browser_login never submits" : "",
+    policy.passkey?.userVerification === "person" ? "passkeys need a person" : "",
   ]
     .filter(Boolean)
     .join("; ");
@@ -1004,7 +1005,7 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
   --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  attach, evaluate, run_code, storage, network
+                                  passkey, attach, evaluate, run_code, storage, network
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server

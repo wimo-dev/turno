@@ -9,6 +9,8 @@ import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
 import { type Credential, VaultError, type VaultSite, originAllowed, readCredential, vaultSite } from "./vault.js";
 import { names as commandNames } from "./names.js";
+import { offersPasskey, passkeyUnavailable, rpMismatch, signInWithPasskey, usablePasskeys } from "./login-passkey.js";
+import type { VaultAuthenticators } from "./virtual-authenticator.js";
 
 /**
  * `browser_login`: fills a site's username, password and current one-time code from
@@ -26,6 +28,9 @@ import { names as commandNames } from "./names.js";
  * - It then submits the form (Enter in the last filled field), unless the identity chose
  *   `turno browser vault submit <id> confirm` or its policy says `autoSubmit: false`: then the
  *   model clicks the sign-in button itself, as a separate, visible step. The result says which.
+ * - A site that holds passkeys signs in with one instead (`login-passkey.ts`), when the method
+ *   asks for it, or by default (`auto`) when the page offers a passkey sign-in or the site has no
+ *   password.
  */
 
 /** What the host gives `browser_login`. */
@@ -50,6 +55,10 @@ export interface VaultAccess {
   devtools?: () => string | undefined;
   /** The identity's policy as the server started: TOTP off, or never submitting (`policy.ts`). */
   policy?: IdentityPolicy;
+  /** Chrome's virtual authenticator for stored passkeys; undefined on an engine without it. */
+  authenticators?: VaultAuthenticators;
+  /** The call asked for a JSON result (`_meta.json`). */
+  json?: boolean;
 }
 
 export type LoginField = "username" | "password" | "code";
@@ -124,10 +133,23 @@ function schema(): ToolSchema {
       "You name the site; the values are never shown to you, and they are hidden from every later result of this server.",
       "The current page must be on the site's own sign-in page (the origins it was stored with).",
       "Fields found on the page are filled (a two-step sign-in needs one call per step), then submitted unless the identity turned that off: click the sign-in button yourself only if the result says nothing was submitted.",
+      "A site that holds a passkey signs in with it when the page offers one (pass the passkey button's ref when you see it); the result says which method was used.",
       `The person adds credentials with \`${commandNames().browser} vault add <identity> <site>\`.`,
     ].join(" "),
     inputSchema: z.object({
       site: z.string().describe("The site key in the vault, for example github"),
+      method: z
+        .enum(["auto", "passkey", "password"])
+        .optional()
+        .describe(
+          "auto (default): a stored passkey when the page offers a passkey sign-in or the site has no password, else the password; passkey or password: only that one",
+        ),
+      ref: z
+        .string()
+        .optional()
+        .describe(
+          "Ref (from the page snapshot) or selector of the page's passkey sign-in button, to sign in with a stored passkey",
+        ),
       usernameField: ref("username"),
       passwordField: ref("password"),
       codeField: ref("one-time code"),
@@ -227,6 +249,55 @@ export function loginTool(): TurnoTool {
         );
       }
       const frames = page.frames().filter((f) => originAllowed(site, f.url()));
+      const store = { env, ...(vault.store ? { store: vault.store } : {}) };
+
+      const method = (params.method as "auto" | "passkey" | "password" | undefined) ?? "auto";
+      const unavailable =
+        method === "password" ? undefined : passkeyUnavailable(vault.authenticators, vault.policy, ctx.engine);
+      if (method === "passkey" && unavailable)
+        throw new VaultError(`browser_login cannot use a passkey: ${unavailable}`);
+      if (method === "passkey" && site.passkeys === 0)
+        throw new VaultError(
+          `"${siteKey}" holds no passkey in the vault of identity "${id}": sign in with method "password"`,
+        );
+      let read: Credential | undefined;
+      if (method !== "password" && !unavailable && site.passkeys > 0 && vault.authenticators) {
+        read = await readCredential(id, siteKey, store);
+        const usable = usablePasskeys(page, site, read, vault.policy);
+        const wanted =
+          method === "passkey" ||
+          read.password === undefined ||
+          params.ref !== undefined ||
+          (usable.length > 0 && (await offersPasskey(page, site, usable, vault.authenticators)));
+        if (wanted) {
+          const json = vault.json === true;
+          if (!usable.length) return rpMismatch({ page, siteKey, credential: read, site, json });
+          const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
+          return await signInWithPasskey(
+            {
+              page,
+              siteKey,
+              site,
+              identity: id,
+              credential: read,
+              authenticators: vault.authenticators,
+              policy: vault.policy,
+              submits: submit === "auto",
+              ref: params.ref as string | undefined,
+              usernameField: params.usernameField as string | undefined,
+              redact: (value, label) => vault.redactor.add(value, label),
+              hold: (held) => vault.guard.mark(held),
+              ...(vault.beforeFill ? { beforeFill: vault.beforeFill } : {}),
+              human: (locator) => (humanized ? humanized.wrapLocator(locator, page) : locator),
+              env,
+              json,
+              snapshot: async () =>
+                ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined,
+            },
+            usable,
+          );
+        }
+      }
 
       const fields = new Map<Field, Locator>();
       for (const field of ["username", "password", "code"] as const) {
@@ -240,10 +311,11 @@ export function loginTool(): TurnoTool {
         );
       }
 
-      const credential: Credential = await readCredential(id, siteKey, {
-        env,
-        ...(vault.store ? { store: vault.store } : {}),
-      });
+      const credential: Credential = read ?? (await readCredential(id, siteKey, store));
+      if (credential.password === undefined || credential.username === undefined)
+        throw new VaultError(
+          `"${siteKey}" holds passkeys only, no password${unavailable ? `, and ${unavailable.replace(/: sign in with method "password"$/, "")}` : ': sign in with method "passkey"'}`,
+        );
       const skipped: string[] = [];
       let code: string | undefined;
       if (fields.has("code")) {

@@ -235,6 +235,7 @@ interface ZodArray extends ZodType {
 export interface Zod {
   object(shape: Record<string, ZodType>): ZodObject;
   string(): ZodType;
+  enum(values: readonly [string, ...string[]]): ZodType;
   number(): ZodType;
   boolean(): ZodType;
   unknown(): ZodType;

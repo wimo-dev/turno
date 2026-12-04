@@ -12,7 +12,8 @@ import { privateRoots } from "turno-core/paths";
  *     "policy": {
  *       "allowedDomains": ["example.com", "*.example.com", "localhost:*"],
  *       "disabled": ["captcha", "act", "evaluate"],
- *       "autoSubmit": false
+ *       "autoSubmit": false,
+ *       "passkey": { "userVerification": "simulated" }
  *     }
  *
  * - `allowedDomains`: the hosts a page of the identity may show. Every main-frame navigation
@@ -23,6 +24,9 @@ import { privateRoots } from "turno-core/paths";
  *   them.
  * - `autoSubmit: false`: `browser_login` never submits the form, whatever the vault's submit
  *   setting says (`turno-browser vault submit`), and `vault submit auto` is refused.
+ * - `passkey.userVerification`: `simulated` (the default) lets Chrome's virtual authenticator
+ *   report user verification for a stored passkey with nobody there; `person` asks for a person,
+ *   which `browser_login` cannot do yet, so it then signs in with a password only.
  *
  * The server reads the policy when it starts: a change applies from the next start.
  */
@@ -37,6 +41,8 @@ const POLICY_FEATURES = {
   login: { tools: ["browser_login"] },
   /** One-time codes from the vault: browser_login fills the username and password only. */
   totp: { tools: [] },
+  /** Passkeys from the vault: browser_login signs in with a password only. */
+  passkey: { tools: [] },
   /** Attach mode: the user's own Chrome. */
   attach: { tools: [], setting: "attach" },
   /** Scripts in the page. */
@@ -79,6 +85,16 @@ export interface IdentityPolicy {
   disabled?: PolicyFeature[];
   /** false: browser_login never submits the form. true is the same as leaving it out. */
   autoSubmit?: boolean;
+  /** How a stored passkey is used. */
+  passkey?: PasskeyPolicy;
+}
+
+interface PasskeyPolicy {
+  /**
+   * `simulated` (the default): the authenticator reports user verification without a person.
+   * `person`: a person must approve each use.
+   */
+  userVerification?: "simulated" | "person";
 }
 
 /** Most patterns `allowedDomains` takes. */
@@ -262,8 +278,18 @@ export function policyProblems(p: unknown, engine: string, settings: Record<stri
   }
   if (p.autoSubmit !== undefined && typeof p.autoSubmit !== "boolean")
     out.push("policy.autoSubmit must be true or false");
+  if (p.passkey !== undefined) {
+    if (!isObject(p.passkey)) out.push('policy.passkey must be an object, like { "userVerification": "person" }');
+    else {
+      const uv = p.passkey.userVerification;
+      if (uv !== undefined && uv !== "simulated" && uv !== "person")
+        out.push('policy.passkey.userVerification must be "simulated" or "person"');
+      for (const k of Object.keys(p.passkey))
+        if (k !== "userVerification") out.push(`unknown key "policy.passkey.${k}"`);
+    }
+  }
   for (const k of Object.keys(p))
-    if (!["allowedDomains", "disabled", "autoSubmit"].includes(k)) out.push(`unknown key "policy.${k}"`);
+    if (!["allowedDomains", "disabled", "autoSubmit", "passkey"].includes(k)) out.push(`unknown key "policy.${k}"`);
 }
 
 /**
