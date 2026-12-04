@@ -1,7 +1,7 @@
 ---
 title: Turning features on by default without rewriting anyone's config
 description: turno-browser 0.11.0 turned on features that identities had to opt into, without writing a value into an existing identity.json. Each default is worked out at every launch, a key the person set still wins, and show, status and doctor say where each value came from.
-date: 2026-11-30
+date: 2026-12-04
 tags: [research]
 product: browser
 releases: ["turno-browser@0.11.0", "turno-browser@0.11.1", "turno-cli@0.6.2", "turno-browser@0.14.0"]
@@ -56,7 +56,7 @@ The changelog entry of f717317 lists 11 changes for an identity nobody touched. 
 | Feature | Default since 0.11.0 | To pin it |
 | --- | --- | --- |
 | Live view | on; it opens only with `turno-browser live` | `--live false` |
-| Flows and screenshots | recorded, under the 200MB cap, never of a page with a vault value | `--record-flows false`, `--record-screenshots false` |
+| Flows and screenshots | recorded; screenshots under the 200MB cap, never of a page that shows a vault value | `--record-flows false`, `--record-screenshots false` |
 | `vision`, `pdf`, `devtools`, `network` tools | listed when the server has no `--caps`; in attach mode, `devtools` and `network` are off since [0.14.0](/releases/browser/0-14-0#changed-behavior) | `--caps` on the server |
 | `browser_login` | submits the form | `vault submit <id> confirm` |
 | Low-resource preset | on under memory pressure | `--resources normal` |
