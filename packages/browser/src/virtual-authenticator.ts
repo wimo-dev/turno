@@ -1,4 +1,4 @@
-import type { CDPSession, Page, Request } from "patchright-core";
+import type { BrowserContext, CDPSession, Page, Request } from "patchright-core";
 import { type PasskeyCredential, rpIdCovers } from "./vault.js";
 
 /**
@@ -17,10 +17,15 @@ import { type PasskeyCredential, rpIdCovers } from "./vault.js";
  *   site's origins in the tab (the same host or a parent of it).
  * - A popup the tab opens (a sign-in window) gets its own authenticator while it is on one of
  *   the site's origins, and loses it when it leaves them.
- * - It goes away when the ceremony settles (`close`), when the tab starts to leave the site's
- *   origins (the request of a top-level navigation, before the next page runs any script), when
- *   the tab closes, after `timeoutMs` (60 s), and with the server: Chrome drops a DevTools
- *   session's authenticators when the session ends, so a crash leaves none behind.
+ * - It signs in once: after the first assertion it stops simulating the user's presence, so a
+ *   second request (another frame's, during the redirect that follows) gets no answer.
+ * - It goes away when the ceremony settles (`close`), as soon as the tab starts to leave the
+ *   site's origins (the request of a top-level navigation; the authenticator is removed first,
+ *   before anything else is asked of Chrome), when the tab closes, after `timeoutMs` (60 s), and
+ *   with the server: Chrome drops a DevTools session's authenticators when the session ends, so
+ *   a crash leaves none behind.
+ * - One ceremony per identity and site at a time (`VaultAuthenticators`): a second one would give
+ *   Chrome the same sign count, which a site that checks it takes for a cloned authenticator.
  *
  * The private keys go to Chrome in `WebAuthn.addCredential` and come back in its events; nothing
  * here keeps, logs or returns them. Events say what the ceremony did: a sign-in (`asserted`, with
@@ -45,8 +50,11 @@ interface CeremonyEvents {
 export interface CeremonyOptions {
   /** True when the authenticator may serve a page at `url`: an origin of the site the policy allows. */
   allowed(url: string): boolean;
-  /** The site's passkeys it still offers. */
-  passkeys: readonly PasskeyCredential[];
+  /**
+   * The site's passkeys it still offers, read again each time an authenticator is added, so their
+   * sign counts are the vault's latest.
+   */
+  passkeys(): readonly PasskeyCredential[];
   /** What the authenticator reports for user verification. */
   userVerified: boolean;
   /** Longest the authenticator stays on. */
@@ -83,10 +91,13 @@ export function allowedHosts(page: Page, allowed: (url: string) => boolean): str
 /** The authenticator on one tab (or popup). */
 interface Attached {
   page: Page;
-  cdp: CDPSession;
+  /** Undefined until its DevTools session opens. */
+  cdp: CDPSession | undefined;
   authenticatorId: string;
   /** The credential IDs it holds, so a credential a page creates is told apart. */
   ids: Set<string>;
+  /** Settles when the authenticator is set up, or setting it up gave up. */
+  ready: Promise<void>;
 }
 
 /**
@@ -182,19 +193,16 @@ export class VaultCeremony {
     for (const w of [...this.waiters]) w();
   }
 
-  /** Puts the authenticator on the tab; throws when Chrome refuses it, and then nothing stays. */
+  /**
+   * Puts the authenticator on the tab; throws when Chrome refuses it, and then nothing stays. The
+   * tab is watched before the authenticator goes on, and checked again once it is on: a tab that
+   * left the site meanwhile ends the ceremony (`end`) instead.
+   */
   async start(): Promise<void> {
     const { page } = this;
-    const passkeys = passkeysFor(this.options.passkeys, allowedHosts(page, this.options.allowed));
-    try {
-      await this.attach(page, passkeys);
-    } catch (error) {
-      await this.close("done");
-      throw error;
-    }
     this.timer = setTimeout(() => void this.close("timeout"), this.options.timeoutMs ?? CEREMONY_TIMEOUT_MS);
     this.timer.unref?.();
-    // The request of a top-level navigation away from the site: before the next page runs a line.
+    // The request of a top-level navigation away from the site.
     const leaving = (request: Request) => {
       if (request.isNavigationRequest() && request.frame() === page.mainFrame() && !this.options.allowed(request.url()))
         void this.close("navigated");
@@ -214,19 +222,28 @@ export class VaultCeremony {
       page.off("close", closed);
       page.off("popup", popup);
     });
+    try {
+      await this.attach(page);
+    } catch (error) {
+      if (this.end) return;
+      await this.close("done");
+      throw error;
+    }
+    if (page.isClosed()) await this.close("closed");
+    else if (!this.options.allowed(page.url())) await this.close("navigated");
   }
 
   /** A popup of the tab: an authenticator of its own while it is on an allowed origin. */
   private async popup(opened: Page): Promise<void> {
     if (this.end) return;
+    if (opened.isClosed()) return;
     const update = async () => {
       if (this.end || opened.isClosed()) return;
       const on = this.attached.find((a) => a.page === opened);
       const fits = this.options.allowed(opened.url());
-      if (fits && !on) {
-        const hosts = allowedHosts(opened, this.options.allowed);
-        await this.attach(opened, passkeysFor(this.options.passkeys, hosts)).catch(() => {});
-      } else if (!fits && on) await this.detach(on);
+      // After a sign-in the ceremony is over: a popup opened by the redirect gets nothing.
+      if (fits && !on && !this.assertions.length) await this.attach(opened).catch(() => {});
+      else if (!fits && on) await this.detach(on);
     };
     const leaving = (request: Request) => {
       if (
@@ -256,25 +273,46 @@ export class VaultCeremony {
     await update();
   }
 
-  private async attach(page: Page, passkeys: readonly PasskeyCredential[]): Promise<void> {
-    if (this.end) return;
-    const cdp = await page.context().newCDPSession(page);
-    const entry: Attached = { page, cdp, authenticatorId: "", ids: new Set() };
+  /** An authenticator on `page`, holding the passkeys that fit its frames, as the vault has them now. */
+  private attach(page: Page): Promise<void> {
+    if (this.end) return Promise.resolve();
+    const entry: Attached = { page, cdp: undefined, authenticatorId: "", ids: new Set(), ready: Promise.resolve() };
     this.attached.push(entry);
     this.hooks.hold(page);
+    entry.ready = this.setUp(entry);
+    return entry.ready;
+  }
+
+  /** True once the entry was taken away (the ceremony ended, or its page left): stop setting it up. */
+  private gone(entry: Attached): boolean {
+    return this.end !== undefined || !this.attached.includes(entry);
+  }
+
+  private async setUp(entry: Attached): Promise<void> {
+    const { page } = entry;
+    const cdp = await page.context().newCDPSession(page);
+    entry.cdp = cdp;
+    if (this.gone(entry)) return;
     const events = this.options.events ?? {};
     const mine = (e: { authenticatorId: string }) => e.authenticatorId === entry.authenticatorId;
     cdp.on("WebAuthn.credentialAsserted", (e) => {
       if (!mine(e)) return;
+      // One sign-in: no other request is answered without a person from here on.
+      for (const a of this.attached)
+        if (a.cdp && a.authenticatorId)
+          void a.cdp
+            .send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: a.authenticatorId, enabled: false })
+            .catch(() => {});
       this.assertions.push({ credentialId: e.credential.credentialId, signCount: e.credential.signCount });
       events.asserted?.(e.credential.credentialId, e.credential.signCount);
       this.wake();
     });
     cdp.on("WebAuthn.credentialDeleted", (e) => {
-      if (mine(e)) events.deleted?.(e.credentialId);
+      if (mine(e) && entry.ids.has(e.credentialId)) events.deleted?.(e.credentialId);
     });
     cdp.on("WebAuthn.credentialUpdated", (e) => {
-      if (mine(e)) events.updated?.(e.credential.credentialId, e.credential.userName, e.credential.userDisplayName);
+      if (mine(e) && entry.ids.has(e.credential.credentialId))
+        events.updated?.(e.credential.credentialId, e.credential.userName, e.credential.userDisplayName);
     });
     cdp.on("WebAuthn.credentialAdded", (e) => {
       if (!mine(e) || entry.ids.has(e.credential.credentialId)) return;
@@ -288,6 +326,7 @@ export class VaultCeremony {
     });
     try {
       await cdp.send("WebAuthn.enable", { enableUI: false });
+      if (this.gone(entry)) return;
       const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
         options: {
           protocol: "ctap2",
@@ -297,49 +336,50 @@ export class VaultCeremony {
           hasUserVerification: true,
           isUserVerified: this.options.userVerified,
           automaticPresenceSimulation: true,
-          hasPrf: true,
+          hasPrf: false,
           defaultBackupEligibility: false,
           defaultBackupState: false,
         },
       });
       entry.authenticatorId = authenticatorId;
+      // The sign counts the vault has now, and the ones this ceremony saw: never one already used.
+      const passkeys = passkeysFor(this.options.passkeys(), allowedHosts(page, this.options.allowed));
       for (const p of passkeys) {
+        if (this.gone(entry)) return;
+        const seen = this.assertions.filter((a) => a.credentialId === p.credentialId).map((a) => a.signCount);
         entry.ids.add(p.credentialId);
         try {
-          await cdp.send("WebAuthn.addCredential", { authenticatorId, credential: toProtocol(p) });
+          await cdp.send("WebAuthn.addCredential", {
+            authenticatorId,
+            credential: toProtocol({ ...p, signCount: Math.max(p.signCount, ...seen) }),
+          });
         } catch (error) {
           throw new Error(`Chrome did not take the passkey "${p.label}": ${protocolError(error)}`);
         }
       }
     } catch (error) {
+      if (this.gone(entry)) return;
       if (error instanceof Error && error.message.startsWith("Chrome did not take")) throw error;
       throw new Error(`Chrome refused the virtual authenticator: ${protocolError(error)}`);
     }
   }
 
+  /**
+   * Takes one authenticator away: removed first, before anything else is asked of Chrome, so a
+   * page that is leaving gets no more answers from it. The sign counts are the ones its
+   * `credentialAsserted` events carried.
+   */
   private async detach(entry: Attached): Promise<void> {
     const at = this.attached.indexOf(entry);
     if (at < 0) return;
     this.attached.splice(at, 1);
+    await entry.ready.catch(() => {});
     const { cdp, authenticatorId, page } = entry;
-    if (authenticatorId) {
-      // The last check: a sign count the events did not carry (an event lost with a closing tab).
-      const held = await cdp
-        .send("WebAuthn.getCredentials", { authenticatorId })
-        .then((r) => r.credentials)
-        .catch(() => []);
-      for (const c of held) {
-        if (!entry.ids.has(c.credentialId)) continue;
-        const seen = this.assertions.find((a) => a.credentialId === c.credentialId);
-        if (seen && seen.signCount < c.signCount) {
-          seen.signCount = c.signCount;
-          this.options.events?.asserted?.(c.credentialId, c.signCount);
-        }
-      }
-      await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId }).catch(() => {});
+    if (cdp) {
+      if (authenticatorId) await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId }).catch(() => {});
+      await cdp.send("WebAuthn.disable").catch(() => {});
+      await cdp.detach().catch(() => {});
     }
-    await cdp.send("WebAuthn.disable").catch(() => {});
-    await cdp.detach().catch(() => {});
     this.hooks.release(page);
   }
 
@@ -359,20 +399,51 @@ export class VaultCeremony {
 
 /**
  * The vault ceremonies of one browser: which tabs have the vault's authenticator now, so their
- * ceremonies are not handed to the person (`passkey.ts`), and one ceremony per tab at a time.
+ * ceremonies are not handed to the person (`passkey.ts`); one ceremony per tab, and one per
+ * identity and site, at a time; and how each tab's page was last loaded, so a page is reloaded for
+ * passkey autofill only when that sends no form again.
  */
 export class VaultAuthenticators {
   private readonly held = new Map<Page, number>();
-  private readonly ceremonies = new Set<VaultCeremony>();
+  private readonly ceremonies = new Map<VaultCeremony, string>();
+  private readonly methods = new WeakMap<Page, string>();
+
+  constructor(context?: BrowserContext) {
+    context?.on("request", (request) => {
+      try {
+        if (!request.isNavigationRequest()) return;
+        const frame = request.frame();
+        const page = frame.page();
+        if (frame === page.mainFrame()) this.methods.set(page, request.method());
+      } catch {
+        /* a service worker's request has no frame */
+      }
+    });
+  }
 
   /** True while a tab (or a popup of it) has the vault's authenticator. */
   holds(page: Page): boolean {
     return (this.held.get(page) ?? 0) > 0;
   }
 
-  /** Starts a ceremony on `page`; throws when one runs there already or Chrome refuses it. */
-  async open(page: Page, options: CeremonyOptions): Promise<VaultCeremony> {
+  /** True while any ceremony runs in this browser. */
+  get active(): boolean {
+    return this.ceremonies.size > 0;
+  }
+
+  /** True when the tab's page came from a GET, so reloading it sends no form again. */
+  loadedByGet(page: Page): boolean {
+    return this.methods.get(page) === "GET";
+  }
+
+  /**
+   * Starts a ceremony on `page` for the passkeys of `key` (identity and site); throws when one
+   * runs on that tab or for that key already, or when Chrome refuses it.
+   */
+  async open(page: Page, key: string, options: CeremonyOptions): Promise<VaultCeremony> {
     if (this.holds(page)) throw new Error("a sign-in with a passkey runs on this tab already");
+    if ([...this.ceremonies.values()].includes(key))
+      throw new Error("a sign-in with a passkey of this site runs on another tab now; try again once it ends");
     const ceremony: VaultCeremony = new VaultCeremony(page, options, {
       hold: (p) => this.held.set(p, (this.held.get(p) ?? 0) + 1),
       release: (p) => {
@@ -382,14 +453,14 @@ export class VaultAuthenticators {
       },
       ended: () => this.ceremonies.delete(ceremony),
     });
-    this.ceremonies.add(ceremony);
+    this.ceremonies.set(ceremony, key);
     await ceremony.start();
     return ceremony;
   }
 
   /** The server is stopping: every authenticator goes. */
   async closeAll(): Promise<void> {
-    await Promise.all([...this.ceremonies].map((c) => c.close("server")));
+    await Promise.all([...this.ceremonies.keys()].map((c) => c.close("server")));
     this.ceremonies.clear();
   }
 }

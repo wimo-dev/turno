@@ -510,6 +510,16 @@ const DEVTOOLS_START: ReadonlyMap<string, string> = new Map([
   ["browser_start_video", "a video"],
   ["browser_start_recording", "an action recording"],
 ]);
+/**
+ * A devtools recording asked for while `browser_login` gives a vault passkey to Chrome: refused,
+ * since a trace keeps the DevTools calls that carry the key.
+ */
+function refuseDuringCeremony(running: Running, name: string): string | undefined {
+  const what = DEVTOOLS_START.get(name);
+  if (!what || !running.authenticators?.active) return undefined;
+  return `${name} cannot start while browser_login signs in with a passkey from the vault: start ${what} once it returns`;
+}
+
 const DEVTOOLS_STOP: ReadonlyMap<string, string> = new Map([
   ["browser_stop_tracing", "a trace"],
   ["browser_stop_video", "a video"],
@@ -949,7 +959,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       // Chrome's virtual authenticator for the vault's passkeys: Camoufox and read mode have none.
       const authenticators =
-        launched.engine === "chrome" || launched.engine === "attach" ? new VaultAuthenticators() : undefined;
+        launched.engine === "chrome" || launched.engine === "attach"
+          ? new VaultAuthenticators(launched.context)
+          : undefined;
       const watched = this.watchPasskeys(launched, governor, locale, authenticators);
       const sidePanel = await panelOpening;
       if (sidePanel) launched.context.browser()?.once("disconnected", () => void sidePanel.close());
@@ -1726,7 +1738,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await governor.quiet();
       // A parked tab loads again first, so the field a call would type into is the one it reaches.
       await governor.prepare(name, args);
-      const refusedField = await this.refuseSensitive(name, args, backendContext(backend)?.currentTab()?.page, options);
+      const refusedField =
+        refuseDuringCeremony(running, name) ??
+        (await this.refuseSensitive(name, args, backendContext(backend)?.currentTab()?.page, options));
       if (refusedField) result = errorResult(refusedField, json);
       else {
         const pending = await this.beforeStock(
@@ -1828,7 +1842,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           }
           const tabs = sharing.tabView(view);
           await governor.prepare(name, args, tabs);
-          const refusedField = await this.refuseSensitive(name, args, tabs.current(), options);
+          const refusedField =
+            refuseDuringCeremony(running, name) ?? (await this.refuseSensitive(name, args, tabs.current(), options));
           if (refusedField) result = errorResult(refusedField, json);
           else {
             const pending = await this.beforeStock(running, key, name, args, tabs.current());

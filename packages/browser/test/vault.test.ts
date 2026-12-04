@@ -221,7 +221,6 @@ describe("passkeys in the vault", () => {
     // turno-browser 0.14 refuses any version above 1 with "update turno-browser".
     expect(JSON.parse(raw)).toMatchObject({ version: 2, sites: { github: { passkeys: 1, totp: false } } });
     expect(raw).not.toContain(key.privateKey);
-    expect(raw).not.toContain(key.credentialId);
     await vaultAdd(
       "work",
       "github",
@@ -258,19 +257,27 @@ describe("passkeys in the vault", () => {
     await expect(vaultAddPasskey("work", "github", passkey(), opts())).rejects.toThrow(/8 passkeys already/);
   });
 
-  it("stores sign counts under the item's lock, never lower, and a revoked passkey is not counted", async () => {
+  it("stores what a sign-in changes in the index only, never lower, and a revoked passkey is not counted", async () => {
     await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: PASSWORD }, opts());
     const key = passkey();
     await vaultAddPasskey("work", "github", key, opts());
-    // Two tabs at once: each reads the item again under the lock, and the higher count stays.
-    await Promise.all(
-      [7, 3, 5].map((signCount) => vaultUpdatePasskey("work", "github", key.credentialId, { signCount }, opts())),
-    );
-    expect((await readCredential("work", "github", opts())).passkeys?.[0]?.signCount).toBe(7);
-    expect(await vaultUpdatePasskey("work", "github", key.credentialId, { revoked: true }, opts())).toBe(true);
+    const item = fake.read(vaultItem("work", "github"));
+    // A sign-in never writes the secret store item, so it cannot lose the password or the keys.
+    fake.failWrites(true);
+    for (const signCount of [7, 3, 5]) vaultUpdatePasskey("work", "github", key.credentialId, { signCount }, opts());
+    expect(vaultUpdatePasskey("work", "github", key.credentialId, { userName: "alice\nbob" }, opts())).toBe(true);
+    fake.failWrites(false);
+    expect(fake.read(vaultItem("work", "github"))).toBe(item);
+    const read = (await readCredential("work", "github", opts())).passkeys?.[0];
+    expect([read?.signCount, read?.userName, read?.privateKey === key.privateKey]).toEqual([7, "alice", true]);
+    expect(readFileSync(vaultPath("work", sb.env), "utf8")).not.toContain(key.privateKey);
+    expect(vaultUpdatePasskey("work", "github", key.credentialId, { revoked: true }, opts())).toBe(true);
     expect((await readCredential("work", "github", opts())).passkeys?.[0]?.revoked).toBe(true);
-    expect(JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8"))).toMatchObject({ version: 1 });
     expect(vaultSite("work", "github", sb.env)?.site.passkeys).toBe(0);
-    expect(await vaultUpdatePasskey("work", "github", "bm9uZQ==", { signCount: 9 }, opts())).toBe(false);
+    expect(vaultUpdatePasskey("work", "github", "bm9uZQ==", { signCount: 9 }, opts())).toBe(false);
+    // The password changed again: the sign count and the revocation stay.
+    await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: "changed" }, opts());
+    const after = (await readCredential("work", "github", opts())).passkeys?.[0];
+    expect([after?.signCount, after?.revoked]).toEqual([7, true]);
   });
 });

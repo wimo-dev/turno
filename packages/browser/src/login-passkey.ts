@@ -1,5 +1,4 @@
 import type { Frame, Locator, Page } from "patchright-core";
-import type { SecretStore } from "turno-core/secrets";
 import { type PasskeyReport, createPasskeyProbe } from "./passkey.js";
 import { type IdentityPolicy, hostPatterns, navigationVerdict } from "./policy.js";
 import type { ToolResult } from "./upstream.js";
@@ -16,6 +15,7 @@ import {
   VaultError,
   type VaultSite,
   originAllowed,
+  vaultPasskeysNow,
   vaultUpdatePasskey,
 } from "./vault.js";
 
@@ -29,10 +29,11 @@ import {
  * How the ceremony starts, in this order:
  *
  * - the element the model names with `ref` (the page's passkey button), clicked;
+ * - a button or link whose accessible name reads like a passkey sign-in (`PASSKEY_NAMES`);
  * - passkey autofill (a field with `autocomplete` holding `webauthn`, when a stored passkey is
  *   discoverable): the page asked on load, before the authenticator was there, so the tab is
- *   reloaded and the page asks again, which the authenticator answers;
- * - a button or link whose accessible name reads like a passkey sign-in (`PASSKEY_NAMES`);
+ *   reloaded and the page asks again, which the authenticator answers. Only a page that came
+ *   from a GET is reloaded: reloading one that came from a form would send the form again;
  * - a passkey that is not discoverable needs the username first: it is filled (and, with no
  *   passkey button, submitted), as the password sign-in does.
  *
@@ -98,7 +99,6 @@ export interface PasskeySignIn {
   /** The field or element, typed or clicked as a person would when humanize is on. */
   human(locator: Locator): Locator;
   env: NodeJS.ProcessEnv;
-  store?: SecretStore;
   json: boolean;
   /** The page snapshot to append. */
   snapshot(): Promise<ToolResult | undefined>;
@@ -157,10 +157,16 @@ export async function offersPasskey(
   page: Page,
   site: VaultSite,
   usable: readonly PasskeyCredential[],
+  authenticators: VaultAuthenticators,
 ): Promise<boolean> {
   const frames = siteFrames(page, site);
-  if (usable.some((p) => p.discoverable) && (await autofillField(frames))) return true;
-  return (await passkeyButton(frames)) !== undefined;
+  if ((await passkeyButton(frames)) !== undefined) return true;
+  return autofillReady(page, usable, authenticators) && (await autofillField(frames)) !== undefined;
+}
+
+/** Passkey autofill can be used: a stored passkey is discoverable, and a reload sends no form again. */
+function autofillReady(page: Page, usable: readonly PasskeyCredential[], authenticators: VaultAuthenticators): boolean {
+  return usable.some((p) => p.discoverable) && authenticators.loadedByGet(page);
 }
 
 /** An element the model named, on one of the site's origins. */
@@ -240,7 +246,6 @@ export function rpMismatch(o: Pick<PasskeySignIn, "page" | "siteKey" | "credenti
 export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredential[]): Promise<ToolResult> {
   const { page, site, siteKey } = o;
   const frames = siteFrames(page, site);
-  const discoverable = usable.some((p) => p.discoverable);
   const username = o.credential.username ?? usable.find((p) => !p.discoverable)?.userName;
 
   // How the ceremony starts, decided before anything goes to the browser.
@@ -264,16 +269,21 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
     throw new VaultError(
       "this identity does not let browser_login start a sign-in by itself: take a snapshot and pass the ref of the page's passkey button as ref",
     );
-  else if (discoverable && (await autofillField(frames))) trigger = { kind: "autofill" };
   else {
     const button = await passkeyButton(frames);
-    fill = await usernameField();
-    if (button) trigger = { kind: "button", target: button };
-    else if (fill) trigger = { kind: "username", field: fill };
-    else
-      throw new VaultError(
-        `found no passkey button on ${origin(page.url())}; take a snapshot and pass the ref of the page's passkey button as ref`,
-      );
+    if (button) {
+      fill = await usernameField();
+      trigger = { kind: "button", target: button };
+    } else if (autofillReady(page, usable, o.authenticators) && (await autofillField(frames)))
+      trigger = { kind: "autofill" };
+    else {
+      fill = await usernameField();
+      if (fill) trigger = { kind: "username", field: fill };
+      else
+        throw new VaultError(
+          `found no passkey button on ${origin(page.url())}; take a snapshot and pass the ref of the page's passkey button as ref`,
+        );
+    }
   }
 
   await o.beforeFill?.(page);
@@ -284,34 +294,39 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
     o.hold(page);
   }
 
-  const updates: Promise<unknown>[] = [];
-  const store = { env: o.env, ...(o.store ? { store: o.store } : {}) };
+  // What the ceremony changes goes to the vault's index at once, before the next ceremony of the
+  // site can start: never to the secret store item.
+  const store = { env: o.env };
+  const ids = new Set(usable.map((p) => p.credentialId));
   const revoked: string[] = [];
+  let lostCount = false;
+  const record = (id: string, use: Parameters<typeof vaultUpdatePasskey>[3]) => {
+    if (!ids.has(id)) return;
+    try {
+      vaultUpdatePasskey(o.identity, siteKey, id, use, store);
+    } catch {
+      if (use.signCount !== undefined) lostCount = true;
+    }
+  };
   const labelOf = (id: string) => usable.find((p) => p.credentialId === id)?.label ?? "a passkey";
   const ceremony = await o.authenticators
-    .open(page, {
+    .open(page, `${o.identity}/${siteKey}`, {
       allowed: allowedFor(site, o.policy),
-      passkeys: usable,
+      // Read again under the ceremony's lock: the sign count another sign-in stored meanwhile.
+      passkeys: () => vaultPasskeysNow(o.identity, siteKey, usable, o.env),
       userVerified: true,
       events: {
+        asserted: (id, signCount) => record(id, { signCount, lastUsed: new Date().toISOString() }),
         deleted: (id) => {
+          if (!ids.has(id)) return;
           revoked.push(labelOf(id));
-          updates.push(vaultUpdatePasskey(o.identity, siteKey, id, { revoked: true }, store).catch(() => {}));
+          record(id, { revoked: true });
         },
-        updated: (id, userName, displayName) => {
-          updates.push(
-            vaultUpdatePasskey(
-              o.identity,
-              siteKey,
-              id,
-              {
-                ...(userName !== undefined ? { userName } : {}),
-                ...(displayName !== undefined ? { displayName } : {}),
-              },
-              store,
-            ).catch(() => {}),
-          );
-        },
+        updated: (id, userName, displayName) =>
+          record(id, {
+            ...(userName !== undefined ? { userName } : {}),
+            ...(displayName !== undefined ? { displayName } : {}),
+          }),
       },
     })
     .catch((error: unknown) => {
@@ -372,16 +387,6 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
     await ceremony.close("done");
   }
 
-  // The new sign counts, under the item's lock: a count never goes back.
-  const counts = new Map<string, number>();
-  for (const a of ceremony.assertions)
-    counts.set(a.credentialId, Math.max(a.signCount, counts.get(a.credentialId) ?? 0));
-  const now = new Date().toISOString();
-  for (const [id, signCount] of counts)
-    updates.push(vaultUpdatePasskey(o.identity, siteKey, id, { signCount, lastUsed: now }, store));
-  const kept = await Promise.allSettled(updates);
-  const lostCount = kept.some((k) => k.status === "rejected");
-
   const at = origin(page.isClosed() ? "" : page.url());
   const lines: string[] = [];
   let passkey: string;
@@ -434,12 +439,19 @@ async function settle(
     const mine = reports.slice(from).filter((r) => r.op === "get");
     const started = new Set(mine.filter((r) => r.phase === "start" && r.publicKey).map((r) => r.id));
     const failed = mine.find((r) => r.phase === "settle" && started.has(r.id) && !r.ok);
-    if (failed) return { kind: "failed", error: failed.error ?? "Error" };
+    if (failed) return { kind: "failed", error: errorName(failed.error) };
     if (ceremony.end === "navigated" || ceremony.end === "closed" || page.isClosed()) return { kind: "left" };
     if (ceremony.end === "timeout") return { kind: "failed", error: "timeout" };
+    // Ended another way (the server stopping): nothing more can sign in.
+    if (ceremony.end) return { kind: "failed", error: "Error", detail: "the browser's authenticator went away" };
     if (!started.size && Date.now() > until) return { kind: "failed", error: "timeout" };
     await ceremony.next(150);
   }
+}
+
+/** The name of the page's error, which the page controls: a DOMException name, else `Error`. */
+function errorName(name: string | undefined): string {
+  return name && name.length <= 64 && /^[A-Z][A-Za-z]*Error$/.test(name) ? name : "Error";
 }
 
 function firstLine(error: unknown): string {

@@ -19,7 +19,7 @@ import { readIdentitySettings } from "./settings.js";
  *   line of JSON. Nothing here writes a value to a file, a log or an error message.
  * - An index next to identity.json (`<data>/browser/identities/<id>.vault.json`, mode 600) lists
  *   the sites with their origins and whether they have a TOTP secret, plus the identity's submit
- *   policy. It holds no username, password or secret, so `vault list` never reads the store.
+ *   policy. It holds no password or secret, so `vault list` never reads the store.
  * - `browser_login` submits the form itself by default (`auto`). The index always carried a
  *   `submit` value, `confirm` when nobody chose, so a choice is marked apart (`submitChosen`):
  *   only a `vault submit` the person ran keeps `confirm`. An older turno-browser ignores the mark
@@ -30,6 +30,10 @@ import { readIdentitySettings } from "./settings.js";
  *   them to Chrome's virtual authenticator for one ceremony (`virtual-authenticator.ts`). The
  *   index counts them (`passkeys`) and is then written as version 2, which turno-browser 0.14
  *   refuses ("update turno-browser") instead of reading the site as one with a password only.
+ * - What a sign-in changes about a passkey (its sign count, when it was last used, the site
+ *   dropping it, the user name the site gives it) goes to the index (`passkeyState`), written to
+ *   a temporary file and renamed over it, never to the secret store: only `vault add` and adding
+ *   a passkey write an item, so a sign-in can never lose the password or the keys.
  */
 
 export class VaultError extends IdentityError {
@@ -54,8 +58,23 @@ export interface VaultSite {
   updated: string;
 }
 
-/** A site in the index file: `passkeys` is left out when there are none. */
-type IndexSite = Omit<VaultSite, "site" | "passkeys"> & { passkeys?: number };
+/** What sign-ins changed about one stored passkey; never key material. */
+interface PasskeyState {
+  signCount?: number;
+  lastUsed?: string;
+  revoked?: true;
+  userName?: string;
+  displayName?: string;
+}
+
+/**
+ * A site in the index file: `passkeys` is left out when there are none, and `passkeyState` holds
+ * an entry for every passkey of the item, by credential ID.
+ */
+type IndexSite = Omit<VaultSite, "site" | "passkeys"> & {
+  passkeys?: number;
+  passkeyState?: Record<string, PasskeyState>;
+};
 
 /** The index versions this turno-browser reads; it writes 2 only when a site holds a passkey. */
 type IndexVersion = 1 | 2;
@@ -174,8 +193,20 @@ function isIndex(v: unknown): v is VaultIndex {
       s.origins.every((o) => typeof o === "string") &&
       typeof s.totp === "boolean" &&
       (s.passkeys === undefined || (Number.isInteger(s.passkeys) && (s.passkeys as number) >= 0)) &&
+      (s.passkeyState === undefined || (isObject(s.passkeyState) && Object.values(s.passkeyState).every(isState))) &&
       typeof s.created === "string" &&
       typeof s.updated === "string",
+  );
+}
+
+function isState(v: unknown): v is PasskeyState {
+  return (
+    isObject(v) &&
+    (v.signCount === undefined || Number.isInteger(v.signCount)) &&
+    (v.lastUsed === undefined || typeof v.lastUsed === "string") &&
+    (v.revoked === undefined || v.revoked === true) &&
+    (v.userName === undefined || typeof v.userName === "string") &&
+    (v.displayName === undefined || typeof v.displayName === "string")
   );
 }
 
@@ -222,7 +253,7 @@ function writeIndex(id: string, index: VaultIndex, env: NodeJS.ProcessEnv): void
   const chosen = index.submitChosen ? { submitChosen: true } : {};
   // Version 2 only when a site holds a passkey: turno-browser 0.14 refuses it, so it never takes
   // such a site for one with a password only, and reads every other vault as before.
-  const version = Object.values(sites).some((s) => (s.passkeys ?? 0) > 0) ? 2 : 1;
+  const version = Object.values(sites).some((s) => (s.passkeys ?? 0) > 0 || s.passkeyState) ? 2 : 1;
   writePrivateFile(tmp, `${JSON.stringify({ version, submit: index.submit, ...chosen, sites }, null, 2)}\n`, env);
   replaceFileSync(tmp, file);
 }
@@ -312,13 +343,13 @@ export async function vaultAdd(
     throw new VaultError(`identity "${id}" has "totp" in its policy's disabled list: store the site without --totp`);
   if (/[\0\r\n]/.test(input.username)) throw new VaultError("the username has a line break");
   const totp = input.totp ? parseTotpSecret(input.totp) : undefined;
-  const index = readIndex(id, env);
+  const known = readIndex(id, env).sites[site];
   const store = storeOf(options);
   const item = vaultItem(id, site);
   return await withItemLock(item, async () => {
     // A password changed again keeps the site's passkeys. The item is read only when the index
     // says it holds some: a site with a password only is written without a read, as before.
-    const read = (index.sites[site]?.passkeys ?? 0) > 0 ? await readItem(store, item, site) : undefined;
+    const read = (known?.passkeys ?? 0) > 0 || known?.passkeyState ? await readItem(store, item, site) : undefined;
     const kept = read?.credential?.passkeys ?? [];
     const credential: Credential = {
       username: input.username,
@@ -328,12 +359,14 @@ export async function vaultAdd(
     };
     await writeItem(store, item, site, credential, read?.raw);
     const stamp = (options.now ?? new Date()).toISOString();
-    const count = offered(kept);
+    // Read again: a sign-in may have stored a sign count while the item was written.
+    const index = readIndex(id, env);
+    const before = index.sites[site];
     const entry: IndexSite = {
       origins,
       totp: !!totp,
-      ...(count ? { passkeys: count } : {}),
-      created: index.sites[site]?.created ?? stamp,
+      ...passkeyEntry(kept, before?.passkeyState),
+      created: before?.created ?? stamp,
       updated: stamp,
     };
     index.sites[site] = entry;
@@ -342,18 +375,63 @@ export async function vaultAdd(
   });
 }
 
-/** The passkeys a site still offers. */
-function offered(passkeys: readonly PasskeyCredential[]): number {
-  return passkeys.filter((p) => !p.revoked).length;
+/**
+ * The index fields of a site's passkeys: a state entry for each one (what sign-ins stored for it
+ * so far, else what its item says), and how many the site still offers.
+ */
+function passkeyEntry(
+  passkeys: readonly PasskeyCredential[],
+  previous: Record<string, PasskeyState> | undefined,
+): Pick<IndexSite, "passkeys" | "passkeyState"> {
+  if (!passkeys.length) return {};
+  const state: Record<string, PasskeyState> = {};
+  for (const p of passkeys)
+    state[p.credentialId] = { ...stateOf(previous, p.credentialId), ...(p.revoked ? { revoked: true as const } : {}) };
+  const count = Object.values(state).filter((s) => !s.revoked).length;
+  return { ...(count ? { passkeys: count } : {}), passkeyState: state };
+}
+
+/** A passkey's entry in a site's state, as an own property only (an ID is any base64 text). */
+function stateOf(state: Record<string, PasskeyState> | undefined, credentialId: string): PasskeyState | undefined {
+  return state && Object.hasOwn(state, credentialId) ? state[credentialId] : undefined;
+}
+
+/** Passkeys as their item holds them, with what sign-ins stored in the index since. */
+function withState(
+  passkeys: readonly PasskeyCredential[],
+  state: Record<string, PasskeyState> | undefined,
+): PasskeyCredential[] {
+  return passkeys.map((p) => {
+    const s = stateOf(state, p.credentialId);
+    if (!s) return p;
+    return {
+      ...p,
+      signCount: Math.max(p.signCount, s.signCount ?? p.signCount),
+      ...(s.lastUsed ? { lastUsed: s.lastUsed } : {}),
+      ...(s.revoked ? { revoked: true as const } : {}),
+      ...(s.userName !== undefined ? { userName: s.userName } : {}),
+      ...(s.displayName !== undefined ? { displayName: s.displayName } : {}),
+    };
+  });
+}
+
+/**
+ * The passkeys with the sign counts and the rest the index holds now: read right before a
+ * ceremony gives them to Chrome, so it never starts from a count another sign-in passed.
+ */
+export function vaultPasskeysNow(
+  id: string,
+  site: string,
+  passkeys: readonly PasskeyCredential[],
+  env: NodeJS.ProcessEnv = process.env,
+): PasskeyCredential[] {
+  return withState(passkeys, readIndex(id, env).sites[site]?.passkeyState);
 }
 
 /** The locks of the items this process changes: a read, a change and a write never interleave. */
 const itemLocks = new Map<string, Promise<unknown>>();
 
-/**
- * Runs `run` once the changes to `item` queued before it are done. Two tabs that sign in with
- * passkeys of one site at once each store their new sign count without undoing the other's.
- */
+/** Runs `run` once the changes to `item` queued before it are done: two writes never interleave. */
 async function withItemLock<T>(item: string, run: () => Promise<T>): Promise<T> {
   const before = itemLocks.get(item) ?? Promise.resolve();
   const mine = before.then(run, run);
@@ -410,11 +488,19 @@ export function rpIdCovers(rpId: string, host: string): boolean {
   return h === rpId || h.endsWith(`.${rpId}`);
 }
 
+/** A user name or display name a site gives a passkey, as stored: one line, at most 256 characters. */
+function passkeyName(value: unknown): string | undefined {
+  return typeof value === "string" && value.length <= 256 && !/[\0\r\n]/.test(value) ? value : undefined;
+}
+
+const isTime = (v: unknown) => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
+
 /**
- * Why a passkey cannot be stored, or undefined. The key must be an ECDSA P-256 key in PKCS#8,
- * the only kind Chrome's virtual authenticator takes. Never names a value.
+ * Why a passkey cannot be stored, or undefined: everything `isPasskey` reads back, and a key that
+ * is ECDSA P-256 in PKCS#8, the only kind Chrome's virtual authenticator takes. Never names a value.
  */
 function passkeyProblem(p: PasskeyCredential): string | undefined {
+  if (!isObject(p)) return "it is not a passkey";
   if (typeof p.credentialId !== "string" || !BASE64.test(p.credentialId) || p.credentialId.length > 1400)
     return "the credential ID is not base64";
   if (typeof p.rpId !== "string" || !RP_ID.test(p.rpId))
@@ -424,9 +510,21 @@ function passkeyProblem(p: PasskeyCredential): string | undefined {
     (typeof p.userHandle !== "string" || !BASE64.test(p.userHandle) || p.userHandle.length > 100)
   )
     return "the user handle is not base64";
-  if (!Number.isInteger(p.signCount) || p.signCount < 0) return "the sign count is not a whole number";
+  if (typeof p.discoverable !== "boolean") return "discoverable must be true or false";
+  // -1: an authenticator with no counter.
+  if (!Number.isInteger(p.signCount) || p.signCount < -1) return "the sign count is not a whole number";
+  if (p.userName !== undefined && passkeyName(p.userName) === undefined)
+    return "the user name must be one line of at most 256 characters";
+  if (p.displayName !== undefined && passkeyName(p.displayName) === undefined)
+    return "the display name must be one line of at most 256 characters";
+  if (!isObject(p.backup) || typeof p.backup.eligible !== "boolean" || typeof p.backup.state !== "boolean")
+    return "the backup flags must be true or false";
+  if (p.origin !== "registered" && p.origin !== "imported") return 'origin must be "registered" or "imported"';
   if (typeof p.label !== "string" || !p.label || /[\0\r\n]/.test(p.label) || p.label.length > 100)
     return "the label must be one line of text";
+  if (!isTime(p.created) || (p.lastUsed !== undefined && !isTime(p.lastUsed)))
+    return "created and lastUsed must be dates";
+  if (p.revoked !== undefined && p.revoked !== true) return "revoked must be true or absent";
   if (typeof p.privateKey !== "string" || !BASE64.test(p.privateKey)) return "the private key is not base64";
   let kind: string | undefined;
   let curve: string | undefined;
@@ -469,8 +567,7 @@ export async function vaultAddPasskey(
       throw new VaultError(`identity "${id}" has "${feature}" in its policy's disabled list: it holds no passkeys`);
   const problem = passkeyProblem(passkey);
   if (problem) throw new VaultError(`cannot store the passkey for "${site}": ${problem}`);
-  const index = readIndex(id, env);
-  const known = index.sites[site];
+  const known = readIndex(id, env).sites[site];
   let origins: string[];
   if (known) origins = known.origins;
   else {
@@ -498,11 +595,16 @@ export async function vaultAddPasskey(
     passkeys.push(passkey);
     await writeItem(store, item, site, { ...current, passkeys }, read.raw);
     const stamp = (options.now ?? new Date()).toISOString();
+    // Read again, as in vaultAdd; the passkey added or replaced starts from what its item says.
+    const index = readIndex(id, env);
+    const before = index.sites[site];
+    const previous = { ...before?.passkeyState };
+    delete previous[passkey.credentialId];
     const entry: IndexSite = {
-      origins,
-      totp: known?.totp ?? false,
-      passkeys: offered(passkeys),
-      created: known?.created ?? stamp,
+      origins: before?.origins ?? origins,
+      totp: before?.totp ?? false,
+      ...passkeyEntry(passkeys, previous),
+      created: before?.created ?? stamp,
       updated: stamp,
     };
     index.sites[site] = entry;
@@ -523,51 +625,42 @@ export interface PasskeyUse {
 
 /**
  * Records what a ceremony did to a stored passkey (its sign count, when it was used, the site
- * dropping it), under the item's lock, reading the item again first: a count never goes back.
- * False when the site or the passkey is gone.
+ * dropping it) in the index, never in the secret store: one synchronous read and write of the
+ * file, so a count never goes back. False when the site or the passkey is not in the index.
  */
-export async function vaultUpdatePasskey(
+export function vaultUpdatePasskey(
   id: string,
   site: string,
   credentialId: string,
   use: PasskeyUse,
-  options: VaultOptions = {},
-): Promise<boolean> {
+  options: Pick<VaultOptions, "env"> = {},
+): boolean {
   const env = options.env ?? process.env;
   assertSiteKey(site);
-  const store = storeOf(options);
-  const item = vaultItem(id, site);
-  return await withItemLock(item, async () => {
-    const read = await readItem(store, item, site);
-    const current = read.credential;
-    const passkeys = current?.passkeys;
-    const at = passkeys?.findIndex((p) => p.credentialId === credentialId) ?? -1;
-    if (!current || !passkeys || at < 0) return false;
-    const before = passkeys[at]!;
-    const next: PasskeyCredential = {
-      ...before,
-      ...(use.signCount !== undefined && Number.isInteger(use.signCount) && use.signCount > before.signCount
-        ? { signCount: use.signCount }
-        : {}),
-      ...(use.lastUsed ? { lastUsed: use.lastUsed } : {}),
-      ...(use.revoked ? { revoked: true as const } : {}),
-      ...(use.userName !== undefined ? { userName: use.userName.slice(0, 256) } : {}),
-      ...(use.displayName !== undefined ? { displayName: use.displayName.slice(0, 256) } : {}),
-    };
-    const list = passkeys.map((p, i) => (i === at ? next : p));
-    await writeItem(store, item, site, { ...current, passkeys: list }, read.raw);
-    if (use.revoked && !before.revoked) {
-      const index = readIndex(id, env);
-      const entry = index.sites[site];
-      if (entry) {
-        const count = offered(list);
-        if (count) entry.passkeys = count;
-        else delete entry.passkeys;
-        writeIndex(id, index, env);
-      }
-    }
-    return true;
-  });
+  const index = readIndex(id, env);
+  const entry = index.sites[site];
+  const before = stateOf(entry?.passkeyState, credentialId);
+  if (!entry?.passkeyState || !before) return false;
+  const userName = passkeyName(use.userName);
+  const displayName = passkeyName(use.displayName);
+  const next: PasskeyState = {
+    ...before,
+    ...(use.signCount !== undefined &&
+    Number.isInteger(use.signCount) &&
+    use.signCount > (before.signCount ?? Number.NEGATIVE_INFINITY)
+      ? { signCount: use.signCount }
+      : {}),
+    ...(use.lastUsed && isTime(use.lastUsed) ? { lastUsed: use.lastUsed } : {}),
+    ...(use.revoked ? { revoked: true as const } : {}),
+    ...(userName !== undefined ? { userName } : {}),
+    ...(displayName !== undefined ? { displayName } : {}),
+  };
+  entry.passkeyState[credentialId] = next;
+  const count = Object.values(entry.passkeyState).filter((s) => !s.revoked).length;
+  if (count) entry.passkeys = count;
+  else delete entry.passkeys;
+  writeIndex(id, index, env);
+  return true;
 }
 
 /** Delete a site's credentials and its index entry; false when the vault had neither. */
@@ -682,7 +775,8 @@ export async function readCredential(id: string, site: string, options: VaultOpt
     throw new VaultError(
       `the secret store item of "${site}" is not a turno-browser credential; add it again with ${names().browser} vault add ${id} ${site}`,
     );
-  return credential;
+  if (!credential.passkeys) return credential;
+  return { ...credential, passkeys: vaultPasskeysNow(id, site, credential.passkeys, options.env ?? process.env) };
 }
 
 /** The credential a secret store item holds; undefined when it is not one. */

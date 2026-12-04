@@ -268,7 +268,7 @@ export function loginTool(): TurnoTool {
           method === "passkey" ||
           read.password === undefined ||
           params.ref !== undefined ||
-          (usable.length > 0 && (await offersPasskey(page, site, usable)));
+          (usable.length > 0 && (await offersPasskey(page, site, usable, vault.authenticators)));
         if (wanted) {
           const json = vault.json === true;
           if (!usable.length) return rpMismatch({ page, siteKey, credential: read, site, json });
@@ -290,7 +290,6 @@ export function loginTool(): TurnoTool {
               ...(vault.beforeFill ? { beforeFill: vault.beforeFill } : {}),
               human: (locator) => (humanized ? humanized.wrapLocator(locator, page) : locator),
               env,
-              ...(vault.store ? { store: vault.store } : {}),
               json,
               snapshot: async () =>
                 ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined,
