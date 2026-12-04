@@ -40,7 +40,8 @@ import { type ToolSchema, upstream } from "./upstream.js";
  *   or a card, a field named like one (`password`, `otp`, `pin`, `cvv`, `token`, `cardnumber`...),
  *   or a value of the identity's vault. The vault's values are read from the secret store when a
  *   named recording starts (for the identity's own recording, before its first typed step is
- *   kept), again at the next step when a read failed, and held in memory only. The agent can mark more parameters
+ *   kept), and held in memory only. While a read that failed stands (30 seconds, then the next
+ *   step reads again), every typed value keeps no default. The agent can mark more parameters
  *   sensitive when it stops a named recording, which is held in memory until then.
  * - `browser_login` is recorded as its site name; the values are read from the vault again
  *   at replay.
@@ -330,6 +331,12 @@ export function plainUrl(url: string): string | undefined {
   }
 }
 
+/**
+ * How long a read of the vault's values that failed (a locked store, a cancelled prompt) stands
+ * before the store is asked again: each read starts the store's program once per site.
+ */
+const VAULT_RETRY_MS = 30_000;
+
 /** The recorder of one MCP session. */
 export class FlowRecorder {
   private named: Draft | undefined;
@@ -338,9 +345,11 @@ export class FlowRecorder {
   private suspended = 0;
   /**
    * The vault's values, read once per named recording (and once for the identity's own). A read
-   * that failed is not kept: the next step reads again.
+   * that failed stands for `VAULT_RETRY_MS`, then the next step reads again.
    */
   private vaultLoad: Promise<VaultValues> | undefined;
+  /** When the read in `vaultLoad` was found to have failed. */
+  private vaultFailedAt: number | undefined;
 
   /** The fingerprints of what the identity's actions worked on (`fingerprint.ts`). */
   readonly cache: ActionCache;
@@ -352,6 +361,8 @@ export class FlowRecorder {
     private readonly autoFlows: () => boolean,
     /** The secret store the vault's values are read from (tests pass one); default: this machine's. */
     private readonly store?: SecretStore,
+    /** The clock that times a retry of a failed vault read (tests pass one). */
+    private readonly now: () => number = Date.now,
   ) {
     this.cache = ActionCache.for(actionCachePath(identity.id, identity.env), redactor);
   }
@@ -376,38 +387,35 @@ export class FlowRecorder {
     this.named = new Draft(name, description);
     this.overwrite = overwrite;
     // Read again for this recording, from its start: a site added to the vault since counts.
-    this.vaultLoad = undefined;
     void this.loadVault();
   }
 
   /**
-   * The vault's values; none when the vault is empty. When the store could not be read (for
-   * every site or some), what was read is not kept: a step that finds the read it waited on
-   * failed reads again, once, and so does the next step.
+   * The vault's values; none when the vault is empty or the machine has no secret store. A read
+   * that could not reach the store (for every site or some) is not `complete`; it stands for
+   * `VAULT_RETRY_MS`, so the steps meanwhile (and the host's check in the same step) share it,
+   * then the next step reads again.
    */
-  async vaultValues(): Promise<VaultValues> {
-    const pending = this.vaultLoad;
-    if (pending) {
-      const values = await pending;
-      if (values.complete) return values;
-    }
-    return await (this.vaultLoad ?? this.loadVault());
+  vaultValues(): Promise<VaultValues> {
+    const stale = this.vaultFailedAt !== undefined && this.now() - this.vaultFailedAt >= VAULT_RETRY_MS;
+    return this.vaultLoad && !stale ? this.vaultLoad : this.loadVault();
   }
 
   private loadVault(): Promise<VaultValues> {
-    const forget = () => {
-      if (this.vaultLoad === load) this.vaultLoad = undefined;
+    this.vaultFailedAt = undefined;
+    const failed = () => {
+      if (this.vaultLoad === load) this.vaultFailedAt = this.now();
     };
     const load: Promise<VaultValues> = vaultValues(this.identity.id, {
       env: this.identity.env,
       ...(this.store ? { store: this.store } : {}),
     }).then(
       (values) => {
-        if (!values.complete) forget();
+        if (!values.complete) failed();
         return values;
       },
       () => {
-        forget();
+        failed();
         return new VaultValues([], false);
       },
     );
@@ -415,9 +423,18 @@ export class FlowRecorder {
     return load;
   }
 
-  /** True when a typed value must keep no default: a vault value, or one the redactor hides. */
+  /** Forget the vault's values: the next recording reads them again. */
+  private dropVault(): void {
+    this.vaultLoad = undefined;
+    this.vaultFailedAt = undefined;
+  }
+
+  /**
+   * True when a typed value must keep no default: a vault value, one the redactor hides, or any
+   * value while the vault's values could not all be read (it may be one of them).
+   */
   private secretValue(value: string, vault: VaultValues): boolean {
-    return value !== "" && (vault.holds(value) || this.redactor.covers(value));
+    return value !== "" && (vault.holds(value) || !vault.complete || this.redactor.covers(value));
   }
 
   /** Saves the named flow, with `sensitive` parameters' values dropped. */
@@ -443,14 +460,14 @@ export class FlowRecorder {
     const file = writeFlow(this.identity.id, flow, this.identity.env);
     this.named = undefined;
     // Not held past the recording: the next one (or the identity's own) reads them again.
-    this.vaultLoad = undefined;
+    this.dropVault();
     return { flow, file };
   }
 
   cancel(): boolean {
     const had = this.named !== undefined;
     this.named = undefined;
-    this.vaultLoad = undefined;
+    this.dropVault();
     return had;
   }
 

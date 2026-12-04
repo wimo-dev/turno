@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, str, style } from "turno-core/cli";
@@ -80,17 +81,17 @@ async function passphrase(
 
 /**
  * Write the export with mode 600. With `force` an existing file is replaced by a new one (a
- * temporary file renamed over it), so it never keeps the old file's mode; without it, an
- * existing file is refused (EEXIST).
+ * temporary file of its own name, renamed over it), so it never keeps the old file's mode; the
+ * temporary file is removed when anything fails. Without it, an existing file is refused (EEXIST).
  */
 function writeSealed(file: string, sealed: string, force: boolean): void {
   if (!force) {
     writeFileSync(file, sealed, { mode: 0o600, flag: "wx" });
     return;
   }
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, sealed, { mode: 0o600, flag: "wx" });
+  const tmp = `${file}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
   try {
+    writeFileSync(tmp, sealed, { mode: 0o600, flag: "wx" });
     replaceFileSync(tmp, file);
   } catch (err) {
     rmSync(tmp, { force: true });
@@ -115,14 +116,15 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   try {
     writeSealed(file, sealed, bool(p, "force"));
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "EEXIST")
+    if ((err as NodeJS.ErrnoException).code === "EEXIST" && !bool(p, "force"))
       return fail(`${tildify(file, io.env)} exists; pass --force to replace it`);
     throw err;
   }
   try {
     recordExportFile(id, file, io.env);
-  } catch {
-    /* only a hint for remove, which deletes the exports it knows of */
+  } catch (err) {
+    // Only a hint for remove, which deletes the exports it knows of: say it, and go on.
+    io.err(`note: remove will not know of this export: ${(err as Error).message}`);
   }
   io.out(
     `exported the session of "${id}" (${summary.cookies} cookies, storage of ${summary.origins} sites) to ${tildify(file, io.env)}`,

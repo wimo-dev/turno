@@ -49,7 +49,7 @@ import { vaultItem, vaultPath } from "./vault.js";
  * What it cannot check is said, never skipped. Each of these goes under `left` with `unchecked`,
  * so the removal is not complete and the exit code says so:
  * - an agent config file it cannot read or parse, and a Codex config.toml that names the server
- *   in a form it does not read;
+ *   in a form it does not read, or whose command or args for it cannot be read;
  * - a registration in a file the agent's own command does not change;
  * - a file that names what else to remove, when it is there and cannot be read (kept): identity.json
  *   and the vault index (the secret store items), a half-written copy of the vault index, and the
@@ -425,7 +425,17 @@ function mcpItems(id: string, env: NodeJS.ProcessEnv): { items: RemovalItem[]; l
       continue;
     }
     // Only turno's own entry: a server of the same name that runs something else is not removed.
-    if (!found.entries.some((e) => e.server === server && isTurnoEntry(e))) continue;
+    if (!found.entries.some((e) => e.server === server && isTurnoEntry(e))) {
+      // What it runs could not be read, so it may be turno's.
+      if (found.entries.some((e) => e.server === server && e.unread))
+        left.push({
+          ...base,
+          command: byHand,
+          reason: `what ${server} runs could not be read; so it is not known whether it is turno's entry`,
+          unchecked: true,
+        });
+      continue;
+    }
     const words = info.remove?.(server);
     const agentEnv = envForFile(agent, file, env);
     const prefix = !agentEnv || agentEnv === env || !info.homeEnv ? "" : `${info.homeEnv}=${agentEnv[info.homeEnv]} `;

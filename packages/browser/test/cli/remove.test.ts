@@ -462,6 +462,11 @@ describe("turno-browser remove", () => {
     const state = identityStateDir("school", sb.env);
     mkdirSync(state, { recursive: true });
     for (const f of ["agents.json", "exports.json"]) writeFileSync(join(state, f), '{"version":1,');
+    // Recording another registration or export does not rewrite them.
+    const reg = { agent: "codex" as const, server: "browser-school", file: "x", at: "2026-12-01T00:00:00.000Z" };
+    expect(() => recordRegistration("school", sb.env, reg)).toThrow(/left as it is/);
+    expect(() => recordExportFile("school", join(sb.home, "x.session"), sb.env)).toThrow(/left as it is/);
+    for (const f of ["agents.json", "exports.json"]) expect(readFileSync(join(state, f), "utf8")).toBe('{"version":1,');
     const io = fakeIo(sb.env);
     expect(await cli(api).run("remove", ["school", "--yes", "--json"], io)).toBe(1);
     expect(json(io).left).toEqual([
@@ -491,10 +496,16 @@ describe("turno-browser remove", () => {
       ]);
       expect(plan.left).toEqual([]);
     }
-    writeFileSync(config, '[[mcp_servers]]\nname = "browser-school"\n');
-    const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
-    expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([]);
-    expect(plan.left).toEqual([expect.objectContaining({ kind: "mcp", agent: "codex", unchecked: true })]);
+    // A form not read, and a server whose args are spread over several lines.
+    for (const form of [
+      '[[mcp_servers]]\nname = "browser-school"\n',
+      '[mcp_servers.browser-school]\ncommand = "node"\nargs = [\n  "turno-browser-mcp",\n  "--identity",\n  "school",\n]\n',
+    ]) {
+      writeFileSync(config, form);
+      const plan = await planRemoval("school", { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null });
+      expect(plan.items.filter((i) => i.kind === "mcp")).toEqual([]);
+      expect(plan.left).toEqual([expect.objectContaining({ kind: "mcp", agent: "codex", unchecked: true })]);
+    }
   });
 
   it("checks what was done when a process does not stop", async () => {

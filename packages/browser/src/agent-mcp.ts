@@ -111,6 +111,8 @@ export interface McpEntry {
   file: string;
   command?: string;
   args?: string[];
+  /** A value that tells what it runs could not be read (a Codex array over several lines). */
+  unread?: true;
 }
 
 /** The servers of one agent's config file; `error` when the file exists and cannot be read. */
@@ -228,11 +230,11 @@ function tomlPair(line: string): [string, string] | undefined {
   return rest.length ? [key!, rest.join("=")] : undefined;
 }
 
-/** The keys of an inline table (`{ command = "x", args = ["y"] }`) whose value `tomlValue` reads. */
-function tomlInline(text: string): Record<string, unknown> {
+/** The keys of an inline table (`{ command = "x", args = ["y"] }`); undefined when it is not one on this line. */
+function tomlInline(text: string): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   const t = text.trim();
-  if (!t.startsWith("{") || !t.endsWith("}")) return out;
+  if (!t.startsWith("{") || !t.endsWith("}")) return undefined;
   for (const part of splitTop(t.slice(1, -1), ",")) {
     const pair = tomlPair(part);
     const key = pair && tomlKey(pair[0]);
@@ -241,14 +243,19 @@ function tomlInline(text: string): Record<string, unknown> {
   return out;
 }
 
+/** The keys of a server whose value tells what it runs. */
+const RUN_KEYS = ["command", "args"];
+
 /**
  * The servers under `mcp_servers` in a Codex config.toml, with their command and args, in each
  * way TOML lets a file write them: `[mcp_servers.<name>]` tables, dotted keys
  * (`mcp_servers.<name>.command = ...`, or `<name>.command` under `[mcp_servers]`) and inline
- * tables (`<name> = { command = ... }`). An array spread over several lines is not read.
+ * tables (`<name> = { command = ... }`). A `command` or `args` value not read here (an array
+ * spread over several lines) marks its server in `unread`.
  */
-function tomlServers(text: string): Map<string, Record<string, unknown>> {
+function tomlServers(text: string): { servers: Map<string, Record<string, unknown>>; unread: Set<string> } {
   const out = new Map<string, Record<string, unknown>>();
+  const unread = new Set<string>();
   const server = (name: string) => out.get(name) ?? out.set(name, {}).get(name)!;
   let table: string[] | undefined = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -268,10 +275,16 @@ function tomlServers(text: string): Map<string, Record<string, unknown>> {
     if (path[0] !== "mcp_servers" || path.length < 2) continue;
     const value = pair![1].replace(/\s+#.*$/, "");
     const entry = server(path[1]!);
-    if (path.length === 2) Object.assign(entry, tomlInline(value));
-    else if (path.length === 3) entry[path[2]!] = tomlValue(value);
+    if (path.length === 2) {
+      const inline = tomlInline(value);
+      if (!inline || RUN_KEYS.some((k) => k in inline && inline[k] === undefined)) unread.add(path[1]!);
+      Object.assign(entry, inline);
+    } else if (path.length === 3) {
+      entry[path[2]!] = tomlValue(value);
+      if (RUN_KEYS.includes(path[2]!) && entry[path[2]!] === undefined) unread.add(path[1]!);
+    }
   }
-  return out;
+  return { servers: out, unread };
 }
 
 /**
@@ -299,8 +312,17 @@ export function agentServers(agent: McpAgent, env: NodeJS.ProcessEnv, file = AGE
       ...(args ? { args } : {}),
     };
   };
-  if (info.format === "toml")
-    return { agent, file, entries: [...tomlServers(text)].map(([server, e]) => entry(server, e)) };
+  if (info.format === "toml") {
+    const { servers, unread } = tomlServers(text);
+    return {
+      agent,
+      file,
+      entries: [...servers].map(([server, e]) => ({
+        ...entry(server, e),
+        ...(unread.has(server) ? { unread: true as const } : {}),
+      })),
+    };
+  }
   let v: unknown;
   try {
     v = parseJsonc(text);
@@ -417,10 +439,15 @@ export function readRegistrations(id: string, env: NodeJS.ProcessEnv): Registrat
   return registrationRecord(id, env).registrations;
 }
 
-/** Record that the agent has the identity's server (one record per agent and server). */
+/**
+ * Record that the agent has the identity's server (one record per agent and server). A record
+ * that is there and cannot be read is kept as it is (it names files remove needs): this throws.
+ */
 export function recordRegistration(id: string, env: NodeJS.ProcessEnv, reg: Registration): void {
-  const kept = readRegistrations(id, env).filter((r) => !(r.agent === reg.agent && r.server === reg.server));
-  const file = registrationsPath(id, env);
+  const record = registrationRecord(id, env);
+  if (record.error) throw new Error(`${record.file} could not be read (${record.error}); it was left as it is`);
+  const kept = record.registrations.filter((r) => !(r.agent === reg.agent && r.server === reg.server));
+  const file = record.file;
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify({ version: 1, registrations: [...kept, reg] }, null, 2)}\n`, { mode: 0o600 });

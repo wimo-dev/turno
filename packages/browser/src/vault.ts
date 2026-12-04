@@ -497,18 +497,24 @@ export class VaultValues {
 /**
  * The vault values of every site of the identity, read from the secret store once. A site whose
  * item is missing or not a credential is left out; one whose read fails is left out too, and the
- * result is then not `complete`. No vault or an unreadable index gives none.
+ * result is then not `complete`. No vault, an unreadable index or no secret store gives none.
  */
 export async function vaultValues(id: string, options: VaultOptions = {}): Promise<VaultValues> {
   const env = options.env ?? process.env;
   const sites = vaultSummary(id, env)?.sites ?? [];
   if (!sites.length) return VaultValues.none;
+  let store: SecretStore;
+  try {
+    store = storeOf(options);
+  } catch {
+    return VaultValues.none; // no secret store on this machine: asking again finds none either
+  }
   const values: SiteValues[] = [];
   let complete = true;
   for (const site of sites) {
     let raw: string | undefined;
     try {
-      raw = await storeOf(options).get(vaultItem(id, site));
+      raw = await store.get(vaultItem(id, site));
     } catch {
       complete = false;
       continue;

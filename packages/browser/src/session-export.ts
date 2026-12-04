@@ -474,10 +474,15 @@ export function exportRecord(id: string, env: NodeJS.ProcessEnv): { file: string
   }
 }
 
-/** Remember a file `export` wrote for the identity (an absolute path), so `remove` can delete it. */
+/**
+ * Remember a file `export` wrote for the identity (an absolute path), so `remove` can delete it.
+ * A record that is there and cannot be read is kept as it is (it names other exports): this throws.
+ */
 export function recordExportFile(id: string, file: string, env: NodeJS.ProcessEnv = process.env): void {
-  const files = [...new Set([...exportRecord(id, env).files, file])];
-  const record = exportsRecordPath(id, env);
+  const current = exportRecord(id, env);
+  if (current.error) throw new Error(`${current.file} could not be read (${current.error}); it was left as it is`);
+  const files = [...new Set([...current.files, file])];
+  const record = current.file;
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
   const tmp = `${record}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify({ version: 1, files }, null, 2)}\n`, { mode: 0o600 });

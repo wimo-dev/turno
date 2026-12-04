@@ -358,8 +358,9 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
           file: info.file(io.env),
           at: new Date().toISOString(),
         });
-      } catch {
-        /* only a hint for remove: it also reads the agent's own config */
+      } catch (err) {
+        // Only a hint for remove, which also reads the agent's own config: say it, and go on.
+        io.err(`note: the registration was not recorded for remove: ${(err as Error).message}`);
       }
     };
     const there = agent === "json" ? undefined : findEntry(agent, id, io.env);

@@ -1,10 +1,11 @@
-import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions as BrowserApi } from "../../src/api.js";
 import type { CliDeps, VaultInput } from "../../src/cli/context.js";
 import * as session from "../../src/cli/session.js";
 import { parseExpiry } from "../../src/cli/session.js";
+import { identityStateDir } from "../../src/ids.js";
 import { importSettingsPlan } from "../../src/session-export.js";
 import { readIdentitySettings, writeIdentitySettings } from "../../src/settings.js";
 import { type Sandbox, sandbox, expectMode } from "../helpers/sandbox.js";
@@ -102,6 +103,36 @@ describe("export", () => {
     expect(await exportSession(fakeModule(calls), ["work", "--out", out, "--force"], fakeIo(sb.env), input())).toBe(0);
     expectMode(out, 0o600);
     expect(readdirSync(sb.home).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("--force is not stopped by a stale temporary file, and leaves none behind when it fails", async () => {
+    const calls: Calls = { exported: [], imported: [] };
+    const out = join(sb.home, "work.session");
+    writeFileSync(out, "old");
+    const stale = `${out}.${process.pid}.tmp`;
+    writeFileSync(stale, "stale");
+    expect(await exportSession(fakeModule(calls), ["work", "--out", out, "--force"], fakeIo(sb.env), input())).toBe(0);
+    expect(readFileSync(out, "utf8")).toContain("turno-browser-session");
+    expect(readFileSync(stale, "utf8")).toBe("stale");
+    // A folder where the file would go: the rename fails, and the temporary file goes too.
+    const folder = join(sb.home, "folder.session");
+    mkdirSync(join(folder, "inside"), { recursive: true });
+    const r = await run(
+      exportSession(fakeModule(calls), ["work", "--out", folder, "--force"], fakeIo(sb.env), input()),
+    );
+    expect(r).not.toMatch(/pass --force/);
+    expect(readdirSync(sb.home).filter((f) => f.startsWith("folder.session."))).toEqual([]);
+  });
+
+  it("keeps an exports record it cannot read, and says the new export is not in it", async () => {
+    const calls: Calls = { exported: [], imported: [] };
+    const record = join(identityStateDir("work", sb.env), "exports.json");
+    mkdirSync(join(record, ".."), { recursive: true });
+    writeFileSync(record, '{"files":');
+    const io = fakeIo(sb.env);
+    expect(await exportSession(fakeModule(calls), ["work", "--out", join(sb.home, "w.session")], io, input())).toBe(0);
+    expect(readFileSync(record, "utf8")).toBe('{"files":');
+    expect(io.errors.join("\n")).toMatch(/remove will not know of this export/);
   });
 
   it("says the length rule in the first prompt and asks again after a short or differing passphrase", async () => {
