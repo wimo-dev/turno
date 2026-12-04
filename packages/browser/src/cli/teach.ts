@@ -37,15 +37,25 @@ const TEACH_FLAGS: FlagSpec = {
   ...JSON_FLAG,
 };
 
+/** What a full flow, or a vault that could not be read, adds to the line. */
+function full(state: { full?: number; vaultUnread?: true }): string {
+  return [
+    state.full ? ` (full at ${state.full} steps: later input is not written down)` : "",
+    state.vaultUnread
+      ? " (the vault's values could not be read from the secret store: a vault value typed by hand keeps its text as the default unless the review changes it)"
+      : "",
+  ].join("");
+}
+
 /** One line of what teach mode holds. */
 function describe(state: TeachState): string {
   switch (state.phase) {
     case "idle":
       return "teach mode is off";
     case "teaching":
-      return `teaching "${state.name}": ${state.steps.length} step${state.steps.length === 1 ? "" : "s"} so far`;
+      return `teaching "${state.name}": ${state.steps.length} step${state.steps.length === 1 ? "" : "s"} so far${full(state)}`;
     case "review":
-      return `"${state.name}" waits for its review in the side panel (${state.steps.length} steps)`;
+      return `"${state.name}" waits for its review in the side panel (${state.steps.length} steps)${full(state)}`;
     case "saved":
       return `saved flow "${state.name}" with ${state.steps} step${state.steps === 1 ? "" : "s"}`;
   }
@@ -138,6 +148,8 @@ async function waitForTeach(
   return await new Promise<TeachState>((resolve, reject) => {
     let done = false;
     let shown = -1;
+    let warned = false;
+    let unread = false;
     const finish = (p: Promise<TeachState>) => {
       if (done) return;
       done = true;
@@ -157,6 +169,16 @@ async function waitForTeach(
           if (state.phase === "teaching" && state.steps.length !== shown) {
             shown = state.steps.length;
             io.err(`  ${shown} step${shown === 1 ? "" : "s"}`);
+          }
+          if (state.phase === "teaching" && state.full && !warned) {
+            warned = true;
+            io.err(`  the flow holds ${state.full} steps, the most a flow can: later input is not written down`);
+          }
+          if (state.phase === "teaching" && state.vaultUnread && !unread) {
+            unread = true;
+            io.err(
+              "  the vault's values could not be read from the secret store: a vault value typed by hand keeps its text as the default unless the review changes it",
+            );
           }
           if (state.phase === "saved" || state.phase === "idle") finish(Promise.resolve(state));
         },

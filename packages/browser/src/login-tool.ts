@@ -52,11 +52,16 @@ export interface VaultAccess {
   policy?: IdentityPolicy;
 }
 
-type Field = "username" | "password" | "code";
+export type LoginField = "username" | "password" | "code";
+type Field = LoginField;
 
 const TEXT =
   ':not([type="password"]):not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"])';
-const SELECTORS: Record<Field, string> = {
+/**
+ * Where `browser_login` looks for each field: the first visible match, main frame first. Teach
+ * mode reads the same selectors in the page to know which fields a sign-in it folds will fill.
+ */
+export const LOGIN_SELECTORS: Record<Field, string> = {
   password: 'input[type="password"]',
   username: [
     'input[autocomplete~="username" i]',
@@ -85,6 +90,17 @@ const SELECTORS: Record<Field, string> = {
     .map((s) => `${s}${TEXT}`)
     .join(", "),
 };
+
+/**
+ * How the result says the form was submitted (Enter in a field of a form, or the page moved to
+ * another address): a replay skips the person's own submit of a taught sign-in after it.
+ */
+export const SUBMITTED = "Submitted the form";
+/**
+ * How the result says Enter was pressed in a field that is in no form, with the page still at its
+ * address: a replay skips the person's own Enter after it, not a click.
+ */
+export const PRESSED = "Pressed Enter";
 
 /** How long a filled one-time code stays redacted. */
 const CODE_REDACT_MS = 10 * 60_000;
@@ -147,7 +163,7 @@ function fits(field: Field, d: { tag: string; type: string }): boolean {
 /** The first visible field of this kind in the allowed frames, main frame first. */
 async function findField(frames: Frame[], field: Field): Promise<Locator | undefined> {
   for (const frame of frames) {
-    const locator = frame.locator(SELECTORS[field]).filter({ visible: true }).first();
+    const locator = frame.locator(LOGIN_SELECTORS[field]).filter({ visible: true }).first();
     if ((await locator.count().catch(() => 0)) > 0) return locator;
   }
   return undefined;
@@ -257,6 +273,7 @@ export function loginTool(): TurnoTool {
       };
       const filled: Field[] = [];
       let last: Locator | undefined;
+      let lastField: Locator | undefined;
       // With humanize on, the fields are clicked into and typed key by key (`human-input.ts`).
       const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
       for (const [field, found] of fields) {
@@ -268,6 +285,7 @@ export function loginTool(): TurnoTool {
         }
         filled.push(field);
         last = locator;
+        lastField = found;
       }
 
       const names = filled.map((f) => (f === "code" ? "one-time code" : f));
@@ -276,9 +294,19 @@ export function loginTool(): TurnoTool {
       ];
       if (skipped.length) lines.push(`Not filled: ${skipped.join("; ")}.`);
       if (submit === "auto" && last) {
+        // Enter sends a form only from a field of one; without a form the page may act on it or not.
+        const inForm = await lastField!
+          .evaluate((el) => !!(el as HTMLInputElement).form, undefined, { timeout: 2_000 })
+          .catch(() => false);
+        const before = page.url();
         await last.press("Enter", { timeout: 5_000 });
         await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
-        lines.push("Submitted the form (this identity submits sign-ins itself). Check the page below for the result.");
+        if (inForm || page.url() !== before)
+          lines.push(`${SUBMITTED} (this identity submits sign-ins itself). Check the page below for the result.`);
+        else
+          lines.push(
+            `${PRESSED} in the last filled field, which is in no form, and the page stayed at its address: if it did not sign in, click its sign-in button yourself (it is in the snapshot below).`,
+          );
       } else {
         lines.push("Nothing was submitted: click the sign-in button yourself (it is in the snapshot below).");
       }

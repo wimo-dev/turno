@@ -224,6 +224,17 @@ describe("a named recording", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/ada@example\.com|Abc123/i);
   });
 
+  it("cuts the query and fragment of a navigation address it cannot parse, as text", async () => {
+    addIdentity("work", sb.env);
+    const r = new FlowRecorder({ id: "work", env: sb.env }, new Redactor(), () => false, memorySecretStore());
+    r.start("bare", undefined, false);
+    for (const url of ["example.com/reset?token=Abc123#frag", "about:blank#Abc123"])
+      r.commit((await r.capture("browser_navigate", { url }, page))!);
+    const { flow, file } = r.stop();
+    expect(flow.steps.map((s) => s.args.url)).toEqual(["example.com/reset", "about:blank"]);
+    expect(readFileSync(file, "utf8")).not.toContain("Abc123");
+  });
+
   it("knows the vault's values before any browser_login, a short one only as the whole value", async () => {
     addIdentity("work", sb.env);
     const store = memorySecretStore();

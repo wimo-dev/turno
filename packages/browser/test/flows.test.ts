@@ -78,8 +78,11 @@ describe("flow files", () => {
     );
     expect(() => flowPath("work", "../escape", sb.env)).toThrow(/invalid flow name/);
     expect(flowProblems({ ...flow("z"), version: 9 })).toEqual([
-      "is format 9, from a newer turno-browser (this one reads 1); update it",
+      "is format 9, from a newer turno-browser (this one reads 2); update it",
     ]);
+    const z = flow("z");
+    const marked = { ...z, steps: z.steps.map((step) => ({ ...step, signInSubmit: "yes" })) };
+    expect(flowProblems(marked).join("; ")).toMatch(/steps\[0\]\.signInSubmit must be true/);
   });
 
   it("says which flows exist when one is missing, and lists them newest first", () => {

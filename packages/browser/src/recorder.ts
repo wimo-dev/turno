@@ -8,10 +8,10 @@ import {
   type FlowStep,
   type FlowLocator,
   type FlowTarget,
-  FLOW_FORMAT_VERSION,
   MAX_FLOW_STEPS,
   assertFlowName,
   describeStep,
+  flowFormat,
   flowPath,
   getPath,
   rotateAutoFlows,
@@ -308,7 +308,7 @@ export class Draft {
 
   flow(identity: string): Flow {
     return {
-      version: FLOW_FORMAT_VERSION,
+      version: flowFormat(this.steps),
       name: this.name,
       ...(this.description ? { description: this.description } : {}),
       identity,
@@ -318,6 +318,11 @@ export class Draft {
       steps: this.steps.map((s) => structuredClone(s)),
     };
   }
+}
+
+/** An address that `plainUrl` cannot read, cut as text at its first `?` or `#`. */
+function withoutQuery(url: string): string {
+  return url.replace(/[?#][\s\S]*$/, "");
 }
 
 /** The URL of a page without its query and fragment (they can carry tokens). */
@@ -488,10 +493,8 @@ export class FlowRecorder {
     const step: FlowStep = { tool, args: structuredClone(rest) };
     const slots: Slot[] = [];
     // A browser_navigate step keeps its address without query or fragment (they can carry tokens).
-    if (tool === "browser_navigate" && typeof args.url === "string") {
-      const plain = plainUrl(args.url);
-      if (plain) step.args.url = plain;
-    }
+    if (tool === "browser_navigate" && typeof args.url === "string")
+      step.args.url = plainUrl(args.url) ?? withoutQuery(args.url);
     const paths =
       tool === "browser_fill_form" && Array.isArray(args.fields)
         ? (args.fields as unknown[]).map((_, i) => `fields.${i}.target`)

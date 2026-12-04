@@ -28,7 +28,7 @@ import { names } from "./names.js";
 import { type UiLocale, fill, uiStrings } from "./ui-strings.js";
 import { TOOL_KINDS } from "./live-effects.js";
 import type { PanelOffer } from "./side-panel.js";
-import { AUTO_PREFIX, FlowError, assertFlowName, flowPath } from "./flows.js";
+import { AUTO_PREFIX, FlowError, MAX_FLOW_STEPS, assertFlowName, flowPath } from "./flows.js";
 import { type TaughtEdit, type TaughtView, TeachSession } from "./teach.js";
 import { type BrowserWatch, titleOf } from "./watch.js";
 
@@ -851,7 +851,14 @@ export class LiveServer implements BrowserWatch {
   /** Where teach mode stands, as the panel and `turno-browser teach` read it. */
   teachState(): TeachState {
     const t = this.teaching;
-    if (t) return { phase: t.phase, name: t.session.name, steps: t.session.views() };
+    if (t)
+      return {
+        phase: t.phase,
+        name: t.session.name,
+        steps: t.session.views(),
+        ...(t.session.full ? { full: MAX_FLOW_STEPS } : {}),
+        ...(t.session.vaultUnread ? { vaultUnread: true as const } : {}),
+      };
     return this.taught ? { phase: "saved", ...this.taught } : { phase: "idle" };
   }
 
@@ -1194,7 +1201,15 @@ export class LiveServer implements BrowserWatch {
 /** Teach mode's state: idle, showing, the review, or the flow it saved last. */
 export type TeachState =
   | { phase: "idle" }
-  | { phase: "teaching" | "review"; name: string; steps: TaughtView[] }
+  | {
+      phase: "teaching" | "review";
+      name: string;
+      steps: TaughtView[];
+      /** Input came after the flow held this many steps (`MAX_FLOW_STEPS`), and was not written down. */
+      full?: number;
+      /** The vault's values could not all be read from the secret store as teach mode started. */
+      vaultUnread?: true;
+    }
   | { phase: "saved"; name: string; steps: number; file: string };
 
 type TeachWords = ReturnType<typeof uiStrings>["live"]["teach"];

@@ -412,16 +412,6 @@ export function vaultSummary(
   }
 }
 
-/** Whether `browser_login` submits the form for this identity: the policy's `"autoSubmit": false` wins over the vault's setting. */
-export function loginSubmits(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (vaultSummary(id, env)?.submit !== "auto") return false;
-  try {
-    return readIdentitySettings(id, env)?.policy?.autoSubmit !== false;
-  } catch {
-    return false;
-  }
-}
-
 /** A password shorter than this is matched only as the whole of what was typed, never inside it. */
 const MIN_INNER = 4;
 

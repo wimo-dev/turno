@@ -5,13 +5,17 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type Browser, chromium } from "patchright-core";
+import type { SecretStore } from "turno-core/secrets";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { flowPath, readFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
 import { Redactor } from "../src/redact.js";
 import { chromeEnv } from "../src/settings.js";
+import { SENSITIVE_MARK } from "../src/sensitive.js";
 import { TeachSession } from "../src/teach.js";
+import { vaultAdd } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -34,6 +38,40 @@ const PAGE = `<!doctype html><title>Order</title>
 </form>
 <p id="out" role="status"></p>`;
 
+const CARD = "4242424242424242";
+const TOKEN = "Tok-3n-value";
+const NOTE = "Secret n0te";
+const TFA = "778899";
+const PINK = "Pink-v4lue";
+
+/** Fields named like secrets, in a text area and an editable element too, and a page that shows one again. */
+const SECRETS = `<!doctype html><title>Pay</title>
+<form id="pay">
+  <label>Notes <textarea name="api_token"></textarea></label>
+  <div contenteditable="true" id="secretNote" role="textbox" aria-label="Note"></div>
+  <label>Second step <input name="tfa"></label>
+  <label>Color <input name="hotPink"></label>
+  <label>Card <input name="cardnumber"></label>
+  <button type="button" id="confirm" onclick="this.textContent = 'Pay with ' + this.form.cardnumber.value">Pay</button>
+</form>`;
+
+/**
+ * A sign-in page with a hidden user name field first, then two named like one: the first in an
+ * open shadow root, where browser_login's locators find it too.
+ */
+const SIGN_IN = `<!doctype html><title>Sign in</title>
+<script>customElements.define("user-box", class extends HTMLElement {
+  constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<label>User <input name="user"></label>'; }
+});</script>
+<form id="login" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'Signed in';">
+  <input name="email" style="display:none">
+  <user-box></user-box>
+  <label>Hint <input name="login_hint"></label>
+  <label>Password <input name="pw" type="password"></label>
+  <button>Sign in</button>
+</form>
+<p id="out" role="status"></p>`;
+
 describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
   let sb: Sandbox;
   let browser: Browser;
@@ -42,9 +80,9 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
   beforeAll(async () => {
     sb = sandbox();
     addIdentity("teach", sb.env);
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
       res.setHeader("content-type", "text/html");
-      res.end(PAGE);
+      res.end(req.url === "/secrets" ? SECRETS : req.url === "/login" ? SIGN_IN : PAGE);
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     url = `http://127.0.0.1:${(server.address() as { port: number }).port}/order`;
@@ -59,11 +97,26 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     }
   });
 
-  /** A teach session on a fresh context, with the person's steps done by `act`. */
-  async function teach(name: string, act: (page: import("patchright-core").Page) => Promise<void>, start = url) {
+  /**
+   * A teach session on a fresh context, with the person's steps done by `act`. `reports` holds
+   * what crossed the binding from the page, as it came.
+   */
+  async function teach(
+    name: string,
+    act: (page: import("patchright-core").Page) => Promise<void>,
+    start = url,
+    store?: SecretStore,
+  ) {
     const context = await browser.newContext();
     const page = await context.newPage();
-    const session = new TeachSession(context, { id: "teach", env: sb.env }, new Redactor(), name, () => {});
+    const session = new TeachSession(context, { id: "teach", env: sb.env }, new Redactor(), name, () => {}, store);
+    const reports: string[] = [];
+    const inner = session as unknown as { report(p: unknown, r: unknown): void };
+    const report = inner.report.bind(session);
+    inner.report = (p, r) => {
+      reports.push(JSON.stringify(r));
+      report(p, r);
+    };
     await session.start(start, page);
     await act(page);
     // The last report crosses the protocol after the input: wait for it.
@@ -73,7 +126,7 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     const views = JSON.stringify(session.views());
     const saved = session.save([]);
     await context.close();
-    return { ...saved, views };
+    return { ...saved, views, reports };
   }
 
   it("saves the person's three steps as a flow that browser_replay runs again", async () => {
@@ -152,5 +205,75 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
       "browser_type",
       "browser_press_key",
     ]);
+  }, 60_000);
+  it("keeps in the page what is typed into a field named like a secret, and what the page shows of it again", async () => {
+    const { flow, file, reports } = await teach(
+      "secrets",
+      async (page) => {
+        await page.getByLabel("Notes").click();
+        await page.keyboard.type(TOKEN);
+        // Enter in a text area is a new line of the typing, not a key step.
+        await page.keyboard.press("Enter");
+        await page.keyboard.type("more");
+        await page.locator("#secretNote").click();
+        await page.keyboard.type(NOTE);
+        await page.getByLabel("Second step").click();
+        await page.keyboard.type(TFA);
+        await page.getByLabel("Color").click();
+        await page.keyboard.type(PINK);
+        await page.getByLabel("Card").click();
+        await page.keyboard.type(CARD);
+        await page.locator("#confirm").click();
+        await expect.poll(() => page.textContent("#confirm")).toBe(`Pay with ${CARD}`);
+        // The page shows it again: the click on it after that is reported without it.
+        await page.locator("#confirm").click();
+      },
+      `${url.replace("/order", "/secrets")}`,
+    );
+    const values = [TOKEN, NOTE, TFA, PINK, CARD];
+    expect(reports.filter((r) => values.some((v) => r.includes(v)))).toEqual([]);
+    expect(flow.steps.map((s) => s.tool)).toEqual([
+      "browser_navigate",
+      "browser_type",
+      "browser_type",
+      "browser_type",
+      "browser_type",
+      "browser_type",
+      "browser_click",
+      "browser_click",
+    ]);
+    expect(flow.params.every((p) => p.sensitive && p.default === undefined)).toBe(true);
+    const shown = flow.steps[7]!.targets!.target!;
+    expect(shown.description).toBe(`Pay with ${SENSITIVE_MARK}`);
+    expect(readFileSync(file, "utf8")).not.toMatch(new RegExp(values.join("|")));
+  }, 60_000);
+
+  it("folds into browser_login only the visible user name field it fills, in a shadow root too", async () => {
+    const store = memorySecretStore();
+    const signIn = url.replace("/order", "/login");
+    await vaultAdd("teach", "local", { urls: [signIn], username: "ada", password: PASSWORD }, { env: sb.env, store });
+    const { flow } = await teach(
+      "fold",
+      async (page) => {
+        await page.getByLabel("User").click();
+        await page.keyboard.type("ada");
+        await page.getByLabel("Hint").click();
+        await page.keyboard.type("work");
+        await page.getByLabel("Password").click();
+        // A value that is also the field's type: what the page reports of the field is unchanged.
+        await page.keyboard.type("password");
+        await page.keyboard.press("Enter");
+        await expect.poll(() => page.textContent("#out")).toBe("Signed in");
+      },
+      signIn,
+      store,
+    );
+    expect(flow.steps.map((s) => `${s.tool}${s.signInSubmit ? " (submit)" : ""}`)).toEqual([
+      "browser_navigate",
+      "browser_type",
+      "browser_login",
+      "browser_press_key (submit)",
+    ]);
+    expect(flow.params.map((p) => p.default)).toEqual(["work"]);
   }, 60_000);
 });

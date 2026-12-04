@@ -14,7 +14,7 @@ import {
   resolveParams,
   setPath,
 } from "./flows.js";
-import { loginTool } from "./login-tool.js";
+import { PRESSED, SUBMITTED, loginTool } from "./login-tool.js";
 import type { Slot } from "./recorder.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
@@ -93,6 +93,9 @@ async function findTarget(
   }
 }
 
+/** What `browser_login` did with Enter: submitted a form (or the page moved), or pressed it in a field of no form. */
+type LoginEnter = "submitted" | "pressed";
+
 interface RunState {
   lines: string[];
   /** The step that failed, its 1-based number, and what to tell the agent. */
@@ -113,13 +116,21 @@ async function runStep(
   secret: ReadonlySet<string>,
   /** The sensitive parameters the agent did not pass: read from the secret store, or typed by the person. */
   trusted: ReadonlySet<string>,
-): Promise<{ ok: true; note?: string } | { ok: false; message: string }> {
+): Promise<{ ok: true; note?: string; enter?: LoginEnter } | { ok: false; message: string }> {
   const { ctx, stock } = run;
   if (step.tool === "browser_login") {
     try {
       const result = await loginTool().handle(ctx, { site: step.args.site });
       if (result.isError) return { ok: false, message: sections(textOf(result)).get("Error") ?? textOf(result) };
-      return { ok: true };
+      // The tool's own lines come first, apart from the page's snapshot that follows them.
+      const own = result.content[0]?.type === "text" ? (result.content[0] as { text: string }).text : "";
+      const lines = own.split("\n");
+      const enter = lines.some((l) => l.startsWith(SUBMITTED))
+        ? "submitted"
+        : lines.some((l) => l.startsWith(PRESSED))
+          ? "pressed"
+          : undefined;
+      return { ok: true, ...(enter ? { enter } : {}) };
     } catch (error) {
       return { ok: false, message: (error as Error).message ?? String(error) };
     }
@@ -218,9 +229,20 @@ async function runSteps(
 ): Promise<RunState> {
   const state: RunState = { lines: [] };
   const total = flow.steps.length;
+  // What the last browser_login of this flow did with Enter: the person's own submit of a taught
+  // sign-in after it is skipped when it submitted the form, and the person's Enter also when it
+  // pressed Enter in a field of no form (`FlowStep.signInSubmit`).
+  let enter: LoginEnter | undefined;
   for (let i = from - 1; i < total; i++) {
     const step = flow.steps[i]!;
+    if (step.signInSubmit && (enter === "submitted" || (enter === "pressed" && step.tool === "browser_press_key"))) {
+      state.lines.push(
+        `${i + 1}. ${describeStep(step)}: skipped (browser_login ${enter === "submitted" ? "submitted the form" : "pressed Enter"})`,
+      );
+      continue;
+    }
     const done = await runStep(run, step, values, secret, trusted);
+    if (step.tool === "browser_login") enter = done.ok ? done.enter : undefined;
     if (!done.ok) {
       state.lines.push(`${i + 1}. ${describeStep(step)}: failed`);
       state.failure = { n: i + 1, total, step, message: done.message };
@@ -353,12 +375,20 @@ export function replayTool(): TurnoTool {
       if (state.failure) {
         const { n, total, step, message } = state.failure;
         const left = total - n;
+        // A sign-in done by hand is submitted by hand too: its taught submit (step n + 1) is skipped.
+        const own = step.tool === "browser_login" && flow.steps[n]?.signInSubmit === true;
+        const next = own ? n + 2 : n + 1;
+        const what = own
+          ? `Do step ${n} yourself on the page below and submit it (step ${n + 1})`
+          : `Do step ${n} yourself on the page below`;
         out.push(
           "### Error",
           `Step ${n} of ${total} (${describeStep(step)}) failed: ${message}`,
-          left
-            ? `Steps ${n + 1} to ${total} did not run. Do step ${n} yourself on the page below, then continue with browser_replay {"flow": "${flow.name}", "from": ${n + 1}} and the same params.`
-            : `It was the last step: do it yourself on the page below.`,
+          next <= total
+            ? `Steps ${n + 1} to ${total} did not run. ${what}, then continue with browser_replay {"flow": "${flow.name}", "from": ${next}} and the same params.`
+            : left
+              ? `Steps ${n + 1} to ${total} did not run. ${what}: it is the end of the flow.`
+              : `It was the last step: do it yourself on the page below.`,
         );
       }
       out.push("### Replay", `Flow "${flow.name}"${from > 1 ? ` from step ${from}` : ""}:`, ...state.lines);

@@ -686,7 +686,12 @@ function onTeach(t) {
     naming = false;
     const review = t.phase === "review";
     $("teach-title").textContent = fill(review ? TT.review : TT.teaching, { name: t.name });
-    $("teach-hint").textContent = review ? TT.reviewHint : TT.teachingHint;
+    // A flow that is full says so: what the person does next is not written down.
+    const full = t.full ? fill(TT.full, { n: t.full }) : "";
+    const unread = t.vaultUnread ? TT.vaultUnread : "";
+    $("teach-hint").textContent = [review ? TT.reviewHint : TT.teachingHint, unread, full].filter(Boolean).join(" ");
+    if (unread && !before.vaultUnread) announce(unread);
+    if (full && !before.full) announce(full);
     $("teach-stop").hidden = review;
     $("teach-acts").hidden = !review;
     // The review keeps what the person changed; new steps redraw the list.
