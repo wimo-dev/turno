@@ -117,6 +117,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [No secret store for the vault](/docs/troubleshooting/browser-vault-no-secret-store) | `the vault has <sites> credential<s> in the secret store, and this machine has none` | failure |
 | [The secret store did not answer for the vault](/docs/troubleshooting/browser-vault-store-no-answer) | `the <label> did not answer for the vault: <first line>` | warning |
 | [A vault credential is missing from the secret store](/docs/troubleshooting/browser-vault-item-missing) | `vault: <label> has no item for the credentials of <site>, so browser_login cannot sign in there` | failure |
+| [The identity's engine cannot use its passkeys](/docs/troubleshooting/browser-vault-passkeys-engine) | `vault: passkeys for <listed>, which <Camoufox\|read mode> cannot use (no virtual authenticator): browser_login signs in with the password there` | warning |
 | [An agent's MCP config cannot be read](/docs/troubleshooting/browser-agent-config-unreadable) | `could not read <label>'s config <file>: <error>` | warning |
 | [An agent still has the server of a deleted identity](/docs/troubleshooting/browser-agent-stale-server) | `<label> still has the MCP server <server> (<file>), and there is no identity "<id>"` | warning |
 | [An agent runs turno-browser-mcp from a path that is gone](/docs/troubleshooting/browser-agent-command-missing) | `<label> runs <server> with <e>, which is not there` | warning |

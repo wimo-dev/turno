@@ -138,7 +138,7 @@ interface ProbeState {
  * Runs in the main world through a handle, so it is self-contained (sent as source) and adds no
  * global: the methods themselves lead to the state, under a symbol only the host knows.
  */
-function armProbe(mark: string): ProbeState | undefined {
+function armProbe({ mark, alg }: { mark: string; alg?: number }): ProbeState | undefined {
   const proto = (globalThis as unknown as { CredentialsContainer?: { prototype: Record<string, unknown> } })
     .CredentialsContainer?.prototype;
   if (!proto) return undefined;
@@ -192,8 +192,27 @@ function armProbe(mark: string): ProbeState | undefined {
         return k === key ? state : Reflect.get(target, k, receiver);
       },
       apply(target, self, args) {
-        const result = Reflect.apply(target, self, args) as Promise<unknown>;
-        const options = args[0] as { publicKey?: unknown; mediation?: unknown } | null | undefined;
+        let call = args;
+        // A registration for the vault offers the authenticator only the algorithm the vault keeps:
+        // Chrome's virtual authenticator takes the relying party's first choice it supports.
+        const asked = args[0] as { publicKey?: { pubKeyCredParams?: unknown } } | null | undefined;
+        if (alg !== undefined && op === "create" && asked && typeof asked.publicKey === "object" && asked.publicKey) {
+          const params = asked.publicKey.pubKeyCredParams;
+          if (Array.isArray(params) && params.length) {
+            const kept = params.filter((p) => p && (p as { alg?: unknown }).alg === alg);
+            if (!kept.length) {
+              const id = `${Date.now().toString(36)}${(++seq).toString(36)}`;
+              report({ id, op, phase: "start", publicKey: true });
+              report({ id, op, phase: "settle", ok: false, error: "UnsupportedAlgorithmError" });
+              return Promise.reject(
+                new DOMException("None of the requested algorithms can be stored.", "NotSupportedError"),
+              );
+            }
+            call = [{ ...asked, publicKey: { ...asked.publicKey, pubKeyCredParams: kept } }, ...args.slice(1)];
+          }
+        }
+        const result = Reflect.apply(target, self, call) as Promise<unknown>;
+        const options = call[0] as { publicKey?: unknown; mediation?: unknown } | null | undefined;
         if (!options || typeof options !== "object" || !result || typeof result.then !== "function") return result;
         const id = `${Date.now().toString(36)}${(++seq).toString(36)}${Math.random().toString(36).slice(2, 8)}`;
         const mediation = typeof options.mediation === "string" ? options.mediation : undefined;
@@ -257,9 +276,15 @@ interface ArmedFrame {
   page: Page;
 }
 
+/**
+ * @param onlyAlgorithm a COSE algorithm (-7, ES256): a `create` in an armed frame offers the
+ *   authenticator only that one, and one that does not accept it is refused with
+ *   `NotSupportedError` (reported as `UnsupportedAlgorithmError`). For a registration into the vault.
+ */
 export function createPasskeyProbe(
   onReport: (report: PasskeyReport, page: Page, frame: Frame) => void,
   graceMs = PASSKEY_GRACE_MS,
+  onlyAlgorithm?: number,
 ): PasskeyProbe {
   // A name no page can guess.
   const mark = `f${randomBytes(16).toString("hex")}`;
@@ -303,7 +328,8 @@ export function createPasskeyProbe(
     if (only ? !only(frame) : !(await frame.evaluate(signInSignal, undefined, undefined, true).catch(() => false)))
       return;
     // The main world (false): the page's own methods.
-    const handle = (await frame.evaluateHandle(armProbe, mark, undefined, false).catch(() => undefined)) as
+    const arg = { mark, ...(onlyAlgorithm !== undefined ? { alg: onlyAlgorithm } : {}) };
+    const handle = (await frame.evaluateHandle(armProbe, arg, undefined, false).catch(() => undefined)) as
       | JSHandle<ProbeState | undefined>
       | undefined;
     if (!handle) return;

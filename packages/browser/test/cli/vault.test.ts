@@ -36,6 +36,7 @@ function fakeModule(added: Added[], removed: string[], cleared: string[], order:
       return {
         site,
         origins: input.urls.map((u) => new URL(u).origin),
+        password: true,
         totp: !!input.totp,
         created: "c",
         updated: "u",
@@ -45,8 +46,24 @@ function fakeModule(added: Added[], removed: string[], cleared: string[], order:
       identity: id,
       submit: "confirm",
       sites: [
-        { site: "github", origins: ["https://github.com"], totp: true, created: "c", updated: "u", stored: true },
-        { site: "mail", origins: ["https://mail.example.com"], totp: false, created: "c", updated: "u", stored: false },
+        {
+          site: "github",
+          origins: ["https://github.com"],
+          password: true,
+          totp: true,
+          created: "c",
+          updated: "u",
+          stored: true,
+        },
+        {
+          site: "mail",
+          origins: ["https://mail.example.com"],
+          password: true,
+          totp: false,
+          created: "c",
+          updated: "u",
+          stored: false,
+        },
       ],
     }),
     vaultRemove: async (_id: string, site: string) => {

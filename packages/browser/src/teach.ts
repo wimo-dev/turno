@@ -17,6 +17,7 @@ import type { SecretStore } from "turno-core/secrets";
 import { Draft, type ElementInfo, type Slot, elementInfoInPage, locatorsOf, plainUrl } from "./recorder.js";
 import type { Redactor } from "./redact.js";
 import { LOGIN_SELECTORS, type LoginField } from "./login-tool.js";
+import { type PasskeyProbe, type PasskeyReport, createPasskeyProbe } from "./passkey.js";
 import { SENSITIVE_MARK, fieldKind } from "./sensitive.js";
 import { readIdentitySettings } from "./settings.js";
 import { VaultValues, type VaultSite, originAllowed, vaultSite, vaultSummary, vaultValues } from "./vault.js";
@@ -45,6 +46,13 @@ import { VaultValues, type VaultSite, originAllowed, vaultSite, vaultSummary, va
  * transition type), not from the page. Only the top document of each tab is listened to: input
  * inside a frame is not recorded. A click with another button (a middle click that opens a link
  * in a new tab) is not recorded either.
+ *
+ * A passkey sign-in on a vault site that holds passkeys is the exception that needs the page's own
+ * world: on the frames of those sites' origins only, the passkey probe (`passkey.ts`) wraps the
+ * credentials methods while teach mode runs, and a passkey request that succeeds there becomes
+ * the step `browser_login` with the site's name and `method: "passkey"`, the click that started it
+ * folded in; a passkey created there (a registration, done once) is no step, and neither is its
+ * click. A page of those origins can see the wrapper while teach mode runs.
  */
 
 /** The isolated world's name and its binding's. */
@@ -493,6 +501,9 @@ export class TeachSession {
   private unread = false;
   private readonly onPage = (page: Page) => void this.watchPage(page, true);
   private readonly unwatch: (() => void)[] = [];
+  /** The vault sites that hold passkeys, whose frames the passkey probe watches. */
+  private passkeySites: VaultSite[] = [];
+  private passkeyProbe: PasskeyProbe | undefined;
 
   constructor(
     private readonly context: BrowserContext,
@@ -514,6 +525,13 @@ export class TeachSession {
       ...(this.store ? { store: this.store } : {}),
     }).catch(() => new VaultValues([], false));
     this.unread = !this.vault.complete;
+    const policy = readIdentitySettings(this.identity.id, this.identity.env)?.policy;
+    if (!policy?.disabled?.includes("passkey") && !policy?.disabled?.includes("login"))
+      this.passkeySites = (vaultSummary(this.identity.id, this.identity.env)?.sites ?? [])
+        .map((s) => vaultSite(this.identity.id, s, this.identity.env)?.site)
+        .filter((s): s is VaultSite => (s?.passkeys ?? 0) > 0);
+    if (this.passkeySites.length)
+      this.passkeyProbe = createPasskeyProbe((r, page, frame) => this.passkeyReport(page, frame.url(), r), 0);
     const pages = this.context.pages().filter((p) => !p.isClosed());
     const first = page ?? pages[pages.length - 1] ?? (await this.context.newPage());
     if (url) {
@@ -663,6 +681,12 @@ export class TeachSession {
       };
       page.on("filechooser", chooser);
       this.unwatch.push(() => page.off("filechooser", chooser));
+      if (this.passkeyProbe) {
+        const arm = () => void this.armPasskeys(page);
+        page.on("domcontentloaded", arm);
+        this.unwatch.push(() => page.off("domcontentloaded", arm));
+        arm();
+      }
       page.once("close", () => {
         this.sessions.delete(page);
         void cdp.detach().catch(() => {});
@@ -673,6 +697,46 @@ export class TeachSession {
     } catch {
       /* a tab that closed meanwhile */
     }
+  }
+
+  /** The passkey probe on the frames of the vault sites that hold passkeys, until teach mode stops. */
+  private async armPasskeys(page: Page): Promise<void> {
+    const probe = this.passkeyProbe;
+    if (!probe || this.stopped || page.isClosed()) return;
+    const disarm = await probe
+      .arm(page, (f) => this.passkeySites.some((s) => originAllowed(s, f.url())))
+      .catch(() => undefined);
+    if (disarm) this.unwatch.push(disarm);
+  }
+
+  /**
+   * A passkey request that settled in a frame of a vault site: one that signed in becomes
+   * `browser_login` with `method: "passkey"`, replacing the click on this page that started it;
+   * one that created a passkey drops that click and is no step.
+   */
+  private passkeyReport(page: Page, frameUrl: string, r: PasskeyReport): void {
+    if (this.stopped || r.phase !== "settle" || !r.ok) return;
+    const site = this.passkeySites.find((s) => originAllowed(s, frameUrl));
+    if (!site) return;
+    const place = this.placeOf(page);
+    const last = this.steps[this.steps.length - 1];
+    if (
+      last?.step.tool === "browser_click" &&
+      last.place?.page === place.page &&
+      last.place.doc === place.doc &&
+      !last.locked
+    ) {
+      this.steps.pop();
+      this.changed();
+    }
+    if (r.op !== "get") return;
+    this.toTab(page);
+    this.add(
+      { tool: "browser_login", args: { site: site.site, method: "passkey" } },
+      [],
+      { detail: `${site.site} (passkey)` },
+      { place },
+    );
   }
 
   /** The teach script in a new isolated world of the tab's top document. */

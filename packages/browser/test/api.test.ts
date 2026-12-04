@@ -72,6 +72,12 @@ const MEMBERS = [
   "profileLastVersion",
   // 1.15: teach mode of a running server.
   "liveTeach",
+  // 1.17: the vault's passkeys.
+  "passkeyLabel",
+  "vaultImportPasskeys",
+  "vaultPasskeyAdd",
+  "vaultPasskeys",
+  "vaultRemovePasskeys",
 ];
 
 describe("the public API object", () => {
@@ -89,8 +95,9 @@ describe("the public API object", () => {
   // 1.14: the browser key, browser detection and install-browser.
   // 1.15: liveTeach, teach mode of a running server.
   // 1.16: the host's serve for cli (no new member).
-  it("is version 1.16, frozen, with integer parts", () => {
-    expect(API_VERSION).toEqual({ major: 1, minor: 16 });
+  // 1.17: the vault's passkeys.
+  it("is version 1.17, frozen, with integer parts", () => {
+    expect(API_VERSION).toEqual({ major: 1, minor: 17 });
     expect(Object.isFrozen(API_VERSION)).toBe(true);
     expect(Number.isInteger(API_VERSION.major) && Number.isInteger(API_VERSION.minor)).toBe(true);
   });

@@ -263,7 +263,8 @@ export function resolveParams(
 export function describeStep(step: FlowStep): string {
   const t = step.targets?.target ?? step.targets?.startTarget;
   const a = step.args;
-  if (step.tool === "browser_login") return `browser_login site "${String(a.site)}"`;
+  if (step.tool === "browser_login")
+    return `browser_login site "${String(a.site)}"${a.method === "passkey" ? " with a passkey" : ""}`;
   if (step.tool === "browser_replay") return `browser_replay flow "${String(a.flow)}"`;
   if (step.tool === "browser_fill_form") {
     const fields = Array.isArray(a.fields) ? (a.fields as { name?: string }[]).map((f) => f.name ?? "?") : [];

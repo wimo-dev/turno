@@ -27,6 +27,8 @@ import { privateRoots } from "turno-core/paths";
  * - `passkey.userVerification`: `simulated` (the default) lets Chrome's virtual authenticator
  *   report user verification for a stored passkey with nobody there; `person` asks for a person,
  *   which `browser_login` cannot do yet, so it then signs in with a password only.
+ * - `passkey.register`: `agent` (the default) lets the agent add a passkey to an account it is
+ *   signed in to (`browser_passkey_register`); `person` leaves that to `vault passkey add`.
  *
  * The server reads the policy when it starts: a change applies from the next start.
  */
@@ -41,8 +43,8 @@ const POLICY_FEATURES = {
   login: { tools: ["browser_login"] },
   /** One-time codes from the vault: browser_login fills the username and password only. */
   totp: { tools: [] },
-  /** Passkeys from the vault: browser_login signs in with a password only. */
-  passkey: { tools: [] },
+  /** Passkeys from the vault: browser_login signs in with a password only, and none is registered. */
+  passkey: { tools: ["browser_passkey_register"] },
   /** Attach mode: the user's own Chrome. */
   attach: { tools: [], setting: "attach" },
   /** Scripts in the page. */
@@ -95,6 +97,11 @@ interface PasskeyPolicy {
    * `person`: a person must approve each use.
    */
   userVerification?: "simulated" | "person";
+  /**
+   * `agent` (the default): the agent may add a passkey to the account (`browser_passkey_register`).
+   * `person`: only the person, with `vault passkey add`.
+   */
+  register?: "agent" | "person";
 }
 
 /** Most patterns `allowedDomains` takes. */
@@ -284,8 +291,11 @@ export function policyProblems(p: unknown, engine: string, settings: Record<stri
       const uv = p.passkey.userVerification;
       if (uv !== undefined && uv !== "simulated" && uv !== "person")
         out.push('policy.passkey.userVerification must be "simulated" or "person"');
+      const register = p.passkey.register;
+      if (register !== undefined && register !== "agent" && register !== "person")
+        out.push('policy.passkey.register must be "agent" or "person"');
       for (const k of Object.keys(p.passkey))
-        if (k !== "userVerification") out.push(`unknown key "policy.passkey.${k}"`);
+        if (k !== "userVerification" && k !== "register") out.push(`unknown key "policy.passkey.${k}"`);
     }
   }
   for (const k of Object.keys(p))

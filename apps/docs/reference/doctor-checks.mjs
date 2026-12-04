@@ -626,6 +626,14 @@ export const DOCTOR_CHECKS = [
     why: "The vault index lists the site, and the secret store has no item for it: it was deleted by hand, or the index was copied from another machine. browser_login then has nothing to fill in. doctor only asks whether the item exists.",
   },
   {
+    id: "browser-vault-passkeys-engine",
+    source: BROWSER,
+    match: "cannot use (no virtual authenticator)",
+    title: "The identity's engine cannot use its passkeys",
+    why: "The vault holds passkeys for these sites, and the identity runs on Camoufox or in read mode, neither of which has Chrome's virtual authenticator. browser_login signs in with the site's password there, and a site with passkeys only cannot be signed in to. doctor reads the vault index only, never a value.",
+    fix: "Switch the identity to the Chrome engine, or remove the passkeys with turno browser vault passkey rm.",
+  },
+  {
     id: "browser-agent-config-unreadable",
     source: BROWSER,
     match: "'s config <file>: <error>",

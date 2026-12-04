@@ -90,6 +90,7 @@
     "browser-vault-no-secret-store",
     "browser-vault-store-no-answer",
     "browser-vault-item-missing",
+    "browser-vault-passkeys-engine",
     "browser-agent-config-unreadable",
     "browser-agent-stale-server",
     "browser-agent-command-missing",

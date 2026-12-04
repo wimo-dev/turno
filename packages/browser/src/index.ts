@@ -139,7 +139,14 @@ export {
   vaultPath,
   vaultRemove,
   vaultSetSubmit,
+  type PasskeyInfo,
+  type PasskeyRemoval,
+  passkeyLabel,
+  vaultPasskeys,
+  vaultRemovePasskeys,
 } from "./vault.js";
+export { type PasskeyByHand, vaultPasskeyAdd } from "./passkey-register.js";
+export { type PasskeyExportFormat, type PasskeyImport, vaultImportPasskeys } from "./passkey-import.js";
 export {
   type Flow,
   FlowError,

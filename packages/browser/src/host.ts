@@ -142,6 +142,7 @@ import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { vaultHasSites } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
+import { PASSKEY_SIGNED_IN } from "./login-passkey.js";
 import {
   type BrowserBackendInstance,
   type ClientInfo,
@@ -514,7 +515,7 @@ const DEVTOOLS_START: ReadonlyMap<string, string> = new Map([
  * A devtools recording asked for while `browser_login` gives a vault passkey to Chrome: refused,
  * since a trace keeps the DevTools calls that carry the key.
  */
-function refuseDuringCeremony(running: Running, name: string): string | undefined {
+export function refuseDuringCeremony(running: Pick<Running, "authenticators">, name: string): string | undefined {
   const what = DEVTOOLS_START.get(name);
   if (!what || !running.authenticators?.active) return undefined;
   return `${name} cannot start while browser_login signs in with a passkey from the vault: start ${what} once it returns`;
@@ -1678,7 +1679,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const result = await tool.handle(context, parsed.params);
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
-        if (!result.isError) await recorder?.record("browser_login", { site: parsed.params.site });
+        if (!result.isError) {
+          const first = result.content[0];
+          const passkey = first?.type === "text" && (first as { text: string }).text.includes(PASSKEY_SIGNED_IN);
+          await recorder?.record("browser_login", {
+            site: parsed.params.site,
+            ...(passkey ? { method: "passkey" } : {}),
+          });
+        }
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
       return unchosenNow ? this.withUserTabNote(result, unchosenNow(), json) : result;

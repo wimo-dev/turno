@@ -14,7 +14,7 @@ import { chromium } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { chromeEnv } from "../src/settings.js";
-import { type PasskeyCredential, readCredential, vaultAddPasskey } from "../src/vault.js";
+import { type PasskeyCredential, readCredential, vaultAdd, vaultAddPasskey } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -70,6 +70,17 @@ const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   // A passkey button that takes the tab to another origin, which asks a moment after it loads.
   "/leave": (_q, other) =>
     `<title>Sign in</title><button onclick="location.href='${other}/signin?auto'">Sign in with a passkey</button>`,
+  // A security page: its button registers a passkey for carol, offering the RP's default algorithms.
+  "/add": () => `<title>Security</title><p id="status">new</p><button onclick="add()">Add a passkey</button><script>
+    async function add() {
+      const json = await (await fetch("/reg-options?name=carol&rk=1&alg=default")).json();
+      try {
+        const credential = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(json) });
+        const res = await fetch("/reg-verify?name=carol", { method: "POST", body: JSON.stringify(credential.toJSON()) });
+        document.getElementById("status").textContent = await res.text();
+      } catch (e) { document.getElementById("status").textContent = "failed: " + e.name; }
+    }
+  </script>`,
   "/register": (q) => `<title>Register</title><p id="status">new</p><script>
     (async () => {
       const json = await (await fetch("/reg-options?${q.toString()}")).json();
@@ -110,8 +121,9 @@ async function relyingParty(): Promise<Rp> {
           rpID: RP_ID,
           userName: url.searchParams.get("name") ?? "",
           attestationType: "none",
-          // ES256 only: Chrome's virtual authenticator otherwise picks ML-DSA-44, which the vault refuses.
-          supportedAlgorithmIDs: [-7],
+          // ES256 only: Chrome's virtual authenticator otherwise picks ML-DSA-44, which the vault
+          // refuses. `alg=default` keeps the library's list, as a real site would.
+          ...(url.searchParams.get("alg") === "default" ? {} : { supportedAlgorithmIDs: [-7] }),
           authenticatorSelection: {
             residentKey: url.searchParams.get("rk") === "1" ? "required" : "discouraged",
             userVerification: "preferred",
@@ -300,6 +312,8 @@ describe.skipIf(reason !== undefined)(
         { ...keys[0]!, rpId: "example.com", label: "turno elsewhere" },
         { env: sb.env, urls: [`${rp.site}/`, "https://login.example.com/"] },
       );
+      // A site the agent adds a passkey to (it signed in with the password before).
+      await vaultAdd("pk", "reg", { urls: [`${rp.site}/`], username: "carol", password: "pw" }, { env: sb.env });
       transport = new StdioClientTransport({
         command: process.execPath,
         args: [bin, "--identity", "pk", "--headless", "--live"],
@@ -386,6 +400,24 @@ describe.skipIf(reason !== undefined)(
       const after = await call("browser_snapshot");
       expect(after.text).toContain(rp.other);
       expect(after.text).not.toMatch(/signed in as/);
+    }, 90_000);
+
+    it("registers a passkey with browser_passkey_register (ES256 only, though the site offers more), then signs in with it", async () => {
+      await call("browser_navigate", { url: `${rp.site}/add` });
+      const ref = await refOf("Add a passkey");
+      const added = await call("browser_passkey_register", { site: "reg", ref });
+      expect(added.error, added.text).toBe(false);
+      expect(added.text).toMatch(/Stored a new passkey for "reg" \(relying party localhost\)/);
+      expect(await statusSoon(/registered|failed/)).toContain("registered");
+      const [made] = (await readCredential("pk", "reg", { env: sb.env })).passkeys!;
+      expect(made).toMatchObject({ rpId: RP_ID, discoverable: true, origin: "registered", userName: "carol" });
+      expect(made!.label).toMatch(/^turno pk@/);
+      keys.push(made!);
+
+      await call("browser_navigate", { url: `${rp.site}/signin` });
+      const login = await call("browser_login", { site: "reg", method: "passkey" });
+      expect(login.error, login.text).toBe(false);
+      expect(await statusSoon(/signed in as carol/)).toMatch(/signed in as carol/);
     }, 90_000);
   },
 );

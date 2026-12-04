@@ -120,7 +120,10 @@ async function runStep(
   const { ctx, stock } = run;
   if (step.tool === "browser_login") {
     try {
-      const result = await loginTool().handle(ctx, { site: step.args.site });
+      const result = await loginTool().handle(ctx, {
+        site: step.args.site,
+        ...(step.args.method === "passkey" ? { method: "passkey" } : {}),
+      });
       if (result.isError) return { ok: false, message: sections(textOf(result)).get("Error") ?? textOf(result) };
       // The tool's own lines come first, apart from the page's snapshot that follows them.
       const own = result.content[0]?.type === "text" ? (result.content[0] as { text: string }).text : "";

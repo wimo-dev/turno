@@ -60,6 +60,23 @@ export interface CeremonyOptions {
   /** Longest the authenticator stays on. */
   timeoutMs?: number;
   events?: Partial<CeremonyEvents>;
+  /**
+   * A registration: the first credential a page creates is kept and handed here, key included,
+   * instead of deleted; any later one is deleted. Its sign-ins are not answered after it.
+   */
+  register?: (credential: CreatedCredential) => void;
+}
+
+/** A credential a page created during a registration, as Chrome reports it. */
+export interface CreatedCredential {
+  credentialId: string;
+  isResidentCredential: boolean;
+  rpId?: string;
+  privateKey: string;
+  userHandle?: string;
+  signCount: number;
+  userName?: string;
+  userDisplayName?: string;
 }
 
 /** Why a ceremony's authenticators went away. */
@@ -166,6 +183,8 @@ export class VaultCeremony {
   private readonly waiters = new Set<() => void>();
   /** The sign-ins seen, in order. */
   readonly assertions: { credentialId: string; signCount: number }[] = [];
+  /** A registration kept its credential (`CeremonyOptions.register`). */
+  registered = false;
   /** Why the authenticators went away, once they did. */
   end: CeremonyEnd | undefined;
 
@@ -242,7 +261,7 @@ export class VaultCeremony {
       const on = this.attached.find((a) => a.page === opened);
       const fits = this.options.allowed(opened.url());
       // After a sign-in the ceremony is over: a popup opened by the redirect gets nothing.
-      if (fits && !on && !this.assertions.length) await this.attach(opened).catch(() => {});
+      if (fits && !on && !this.assertions.length && !this.registered) await this.attach(opened).catch(() => {});
       else if (!fits && on) await this.detach(on);
     };
     const leaving = (request: Request) => {
@@ -283,6 +302,15 @@ export class VaultCeremony {
     return entry.ready;
   }
 
+  /** No request is answered without a person from here on, on any of the ceremony's authenticators. */
+  private presenceOff(): void {
+    for (const a of this.attached)
+      if (a.cdp && a.authenticatorId)
+        void a.cdp
+          .send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: a.authenticatorId, enabled: false })
+          .catch(() => {});
+  }
+
   /** True once the entry was taken away (the ceremony ended, or its page left): stop setting it up. */
   private gone(entry: Attached): boolean {
     return this.end !== undefined || !this.attached.includes(entry);
@@ -298,11 +326,7 @@ export class VaultCeremony {
     cdp.on("WebAuthn.credentialAsserted", (e) => {
       if (!mine(e)) return;
       // One sign-in: no other request is answered without a person from here on.
-      for (const a of this.attached)
-        if (a.cdp && a.authenticatorId)
-          void a.cdp
-            .send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: a.authenticatorId, enabled: false })
-            .catch(() => {});
+      this.presenceOff();
       this.assertions.push({ credentialId: e.credential.credentialId, signCount: e.credential.signCount });
       events.asserted?.(e.credential.credentialId, e.credential.signCount);
       this.wake();
@@ -316,6 +340,14 @@ export class VaultCeremony {
     });
     cdp.on("WebAuthn.credentialAdded", (e) => {
       if (!mine(e) || entry.ids.has(e.credential.credentialId)) return;
+      if (this.options.register && !this.registered) {
+        this.registered = true;
+        entry.ids.add(e.credential.credentialId);
+        this.presenceOff();
+        this.options.register(e.credential);
+        this.wake();
+        return;
+      }
       void cdp
         .send("WebAuthn.removeCredential", {
           authenticatorId: entry.authenticatorId,
