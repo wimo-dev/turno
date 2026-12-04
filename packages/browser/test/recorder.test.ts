@@ -252,6 +252,46 @@ describe("a named recording", () => {
     expect(readFileSync(file, "utf8")).not.toMatch(/Vault-pass-1|"ada"/);
   });
 
+  it("reads the vault when a recording starts, and again at the next step when the store failed", async () => {
+    addIdentity("work", sb.env);
+    const store = memorySecretStore();
+    await vaultAdd(
+      "work",
+      "mail",
+      { urls: ["https://example.com/login"], username: "ada", password: "Vault-pass-1" },
+      { env: sb.env, store },
+    );
+    const reads = { count: 0, fail: 1 };
+    const flaky = {
+      ...store,
+      get: async (item: string) => {
+        reads.count++;
+        if (reads.fail-- > 0) throw new Error("the store timed out");
+        return store.get(item);
+      },
+    };
+    const r = new FlowRecorder({ id: "work", env: sb.env }, new Redactor(), () => false, flaky);
+    r.start("flaky", undefined, false);
+    // The read starts with the recording, before any step.
+    expect(reads.count).toBe(1);
+    await act(r, "browser_type", { target: "e1", text: "Vault-pass-1" });
+    await act(r, "browser_type", { target: "e1", text: "ada" });
+    // The failed read was not kept: the first step read again, and the second used that read.
+    expect(reads.count).toBe(2);
+    const { flow } = r.stop();
+    expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
+      [true, undefined],
+      [true, undefined],
+    ]);
+    // A store that keeps failing is read again at each step, once.
+    reads.fail = 10;
+    r.start("still-flaky", undefined, false);
+    await act(r, "browser_type", { target: "e1", text: "x" });
+    await act(r, "browser_type", { target: "e1", text: "y" });
+    expect(reads.count).toBe(5);
+    r.cancel();
+  });
+
   it("refuses to replace a saved flow unless asked, and keeps auto- names for the identity", async () => {
     const r = recorder();
     r.start("once", undefined, false);

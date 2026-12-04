@@ -38,8 +38,9 @@ import { type ToolSchema, upstream } from "./upstream.js";
  * - Typed text is always a parameter. It keeps what was typed as its default only when the
  *   field is not sensitive: a password field, an `autocomplete` of a password, a one-time code
  *   or a card, a field named like one (`password`, `otp`, `pin`, `cvv`, `token`, `cardnumber`...),
- *   or a value of the identity's vault. The vault's values are read from the secret store before
- *   the first typed step is kept, and held in memory only. The agent can mark more parameters
+ *   or a value of the identity's vault. The vault's values are read from the secret store when a
+ *   named recording starts (for the identity's own recording, before its first typed step is
+ *   kept), again at the next step when a read failed, and held in memory only. The agent can mark more parameters
  *   sensitive when it stops a named recording, which is held in memory until then.
  * - `browser_login` is recorded as its site name; the values are read from the vault again
  *   at replay.
@@ -335,7 +336,10 @@ export class FlowRecorder {
   private overwrite = false;
   private auto: Draft | undefined;
   private suspended = 0;
-  /** The vault's values, read once per named recording (and once for the identity's own). */
+  /**
+   * The vault's values, read once per named recording (and once for the identity's own). A read
+   * that failed is not kept: the next step reads again.
+   */
   private vaultLoad: Promise<VaultValues> | undefined;
 
   /** The fingerprints of what the identity's actions worked on (`fingerprint.ts`). */
@@ -371,17 +375,44 @@ export class FlowRecorder {
       throw new FlowError(`flow "${name}" exists; pass overwrite: true to replace it, or pick another name`);
     this.named = new Draft(name, description);
     this.overwrite = overwrite;
-    // Read again for this recording: a site added to the vault since counts.
+    // Read again for this recording, from its start: a site added to the vault since counts.
     this.vaultLoad = undefined;
+    void this.loadVault();
   }
 
-  /** The vault's values; none when the vault is empty or its store cannot be read. */
-  vaultValues(): Promise<VaultValues> {
-    this.vaultLoad ??= vaultValues(this.identity.id, {
+  /**
+   * The vault's values; none when the vault is empty. When the store could not be read (for
+   * every site or some), what was read is not kept: a step that finds the read it waited on
+   * failed reads again, once, and so does the next step.
+   */
+  async vaultValues(): Promise<VaultValues> {
+    const pending = this.vaultLoad;
+    if (pending) {
+      const values = await pending;
+      if (values.complete) return values;
+    }
+    return await (this.vaultLoad ?? this.loadVault());
+  }
+
+  private loadVault(): Promise<VaultValues> {
+    const forget = () => {
+      if (this.vaultLoad === load) this.vaultLoad = undefined;
+    };
+    const load: Promise<VaultValues> = vaultValues(this.identity.id, {
       env: this.identity.env,
       ...(this.store ? { store: this.store } : {}),
-    }).catch(() => VaultValues.none);
-    return this.vaultLoad;
+    }).then(
+      (values) => {
+        if (!values.complete) forget();
+        return values;
+      },
+      () => {
+        forget();
+        return new VaultValues([], false);
+      },
+    );
+    this.vaultLoad = load;
+    return load;
   }
 
   /** True when a typed value must keep no default: a vault value, or one the redactor hides. */

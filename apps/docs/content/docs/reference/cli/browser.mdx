@@ -333,8 +333,9 @@ What turno-browser records for this identity (turno browser record):
   --record-traces <bool>          a Playwright trace of each browser session (turno browser traces);
                                   off by default: while tracing, Chrome loads no image or
                                   frame of another site
-  --record-screenshots <bool>     a screenshot after each action (on by default, never of a
-                                  page that shows a vault value; not with attach or Lightpanda)
+  --record-screenshots <bool>     a screenshot after each action (on by default; none of a page
+                                  a vault sign-in or a secret went into, until it navigates; not
+                                  with attach or Lightpanda)
   --record-max-size <size>        cap of the traces and screenshots, "10MB" to "10GB" (default 200MB)
 Vault sign-ins and passwords never reach a flow, a trace or a screenshot.
 
