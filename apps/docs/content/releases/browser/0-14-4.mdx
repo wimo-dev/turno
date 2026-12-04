@@ -1,0 +1,46 @@
+---
+title: turno-browser 0.14.4
+description: "What session import checks and export writes, what remove lists as not checked, and when a flow recording reads the vault's values and takes no screenshot."
+product: browser
+version: 0.14.4
+date: 2026-12-04
+---
+
+In **[moving a session](/docs/browser/moving-a-session)**, `turno-browser import` checks the file's header before it derives a key. **[`turno-browser remove`](/docs/browser/reference/cli#turno-browser-remove)** lists what it cannot check under `left` with `"unchecked": true`. In **[flow recording](/docs/browser/flows#flows-record-and-replay)**, a named recording reads the vault's values when it starts, and **[recording screenshots](/docs/browser/flows#recordings-and-traces)** take none of a page a vault sign-in or a secret went into until that page navigates away.
+
+## More
+
+- **Help of `import`**: it states the header check.
+- **Help of `remove`**: it states the exit codes (2 also for `--json` without `--yes`; 1 also for a no and an identity that does not exist) and that on Windows a turno-browser-mcp for the id other than the background server and the one that holds the identity is listed, not stopped.
+- **Docs and help on recording screenshots**: the docs and the `--record-screenshots` help state that no screenshot is taken of a page a vault sign-in or a secret went into, until that page navigates away.
+
+## Fixes
+
+- **Key derivation in `import`**: one `import` run derives the key once.
+- **Mode of a replaced export**: `export --force` writes a new file with mode 600 in place of the old one.
+- **A write that fails in `export`**: a failed write leaves no temporary file.
+- **A record of exports that cannot be read**: export keeps the record as it is and says the new file is not in it; `init` does the same for its record of registrations.
+- **Codex servers in `remove`**: `remove` finds and removes Codex servers written with dotted keys or as inline tables.
+- **A process that does not stop**: when a process does not stop, the final check of `remove` still runs.
+- **When a recording reads the vault**: a named recording reads the vault's values when it starts; the identity's own recording (`record.flows`) reads them before its first typed step is kept.
+- **A read of the secret store that fails**: while a read of the secret store has failed (a locked store, a cancelled prompt), no typed value keeps its default, and the store is asked again at the first step 30 seconds later, so a vault value typed by hand is known once the store answers.
+- **A machine without a secret store**: the store is not asked again.
+
+## Changed behavior
+
+- **What `import` refuses**: `turno-browser import` refuses as damaged, before it derives a key, a file whose IV is not 12 bytes or whose tag is not 16 bytes, and opens a file with a 16-byte tag only.
+- **The error of `import` when decrypting**: any other problem while decrypting gives the one "wrong passphrase, or the file was changed" error.
+- **What `remove` lists as not checked**: `remove` lists under `left` with `"unchecked": true`:
+  - a registrations record (`agents.json`) or an exports record that cannot be read or parsed, each kept, with the state folder that holds it;
+  - a half-written copy of the vault index or a recorded export that cannot be read, kept;
+  - an identities folder that cannot be listed (a secret another identity may use is then kept);
+  - a Codex config.toml that names the server in a form it does not read;
+  - a Codex server whose command or args cannot be read (an array over several lines);
+  - a registration recorded in a file the agent's own command does not change.
+- **The home folder in `remove`**: under `--json`, and in the lines for people, the home folder is written as `~` in `command`, `reason` and `error`.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.4/packages/browser/CHANGELOG.md).
+- [Moving a session](/docs/browser/moving-a-session) and the [`remove` command](/docs/browser/reference/cli#turno-browser-remove).
+- [Flow recording](/docs/browser/flows#flows-record-and-replay) and [recordings and traces](/docs/browser/flows#recordings-and-traces).
