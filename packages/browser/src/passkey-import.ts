@@ -1,7 +1,15 @@
 import { createPrivateKey } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import type { SecretStore } from "turno-core/secrets";
-import { type PasskeyCredential, VaultError, passkeyMachine, rpIdCovers, vaultAddPasskey, vaultSite } from "./vault.js";
+import {
+  type PasskeyCredential,
+  VaultError,
+  passkeyMachine,
+  plainName,
+  rpIdCovers,
+  vaultAddPasskey,
+  vaultSite,
+} from "./vault.js";
 
 /**
  * `vault passkey import`: passkeys from a password manager that exports their private keys, into
@@ -85,7 +93,9 @@ function entry(
 ): void {
   const rpId = fields.rpId?.toLowerCase();
   if (!rpId) return;
-  const named = { rpId, ...(fields.userName ? { userName: fields.userName.slice(0, 256) } : {}) };
+  const userName = plainName(fields.userName);
+  const displayName = plainName(fields.displayName);
+  const named = { rpId, ...(userName ? { userName } : {}) };
   if (!fields.credentialId) {
     out.push({ ...named, problem: "its credential ID is not base64" });
     return;
@@ -100,6 +110,10 @@ function entry(
     return;
   }
   const userHandle = base64(fields.userHandle);
+  if (fields.userHandle !== undefined && (!userHandle || userHandle.length > 100)) {
+    out.push({ ...named, problem: "its user handle is not base64 of at most 64 bytes" });
+    return;
+  }
   out.push({
     ...named,
     passkey: {
@@ -110,7 +124,7 @@ function entry(
       discoverable: fields.discoverable,
       signCount: fields.signCount,
       ...(named.userName ? { userName: named.userName } : {}),
-      ...(fields.displayName ? { displayName: fields.displayName.slice(0, 256) } : {}),
+      ...(displayName ? { displayName } : {}),
       backup: { eligible: false, state: false },
       origin: "imported",
     },
@@ -129,12 +143,13 @@ export function parsePasskeyExport(text: string, format: PasskeyExportFormat): E
   }
   const out: ExportedPasskey[] = [];
   if (format === "bitwarden") {
-    if (!isObject(v) || !Array.isArray(v.items))
-      throw new VaultError("the file is not a Bitwarden JSON export (it has no items)");
-    if (v.encrypted === true)
+    // A password-protected export has `encrypted` and no items, an account-encrypted one both.
+    if (isObject(v) && v.encrypted === true)
       throw new VaultError(
         "the file is an encrypted Bitwarden export, which turno-browser does not read: export it again as unencrypted JSON",
       );
+    if (!isObject(v) || !Array.isArray(v.items))
+      throw new VaultError("the file is not a Bitwarden JSON export (it has no items)");
     for (const item of v.items) {
       const fido = isObject(item) && isObject(item.login) ? item.login.fido2Credentials : undefined;
       if (!Array.isArray(fido)) continue;

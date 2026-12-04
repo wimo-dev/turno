@@ -220,6 +220,7 @@ async function passkeyAdd(c: Ctx, args: string[], io: Io): Promise<number> {
     label,
     force: bool(p, "force"),
     ...(url ? { url } : {}),
+    onProblem: (message) => io.err(message),
   });
   if (!done.stored) return fail(`no passkey was stored: ${done.problem}`);
   io.out(

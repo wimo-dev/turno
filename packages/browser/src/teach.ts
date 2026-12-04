@@ -504,6 +504,10 @@ export class TeachSession {
   /** The vault sites that hold passkeys, whose frames the passkey probe watches. */
   private passkeySites: VaultSite[] = [];
   private passkeyProbe: PasskeyProbe | undefined;
+  /** Each tab's latest arming of the probe: arming again replaces it. */
+  private readonly passkeyDisarms = new Map<Page, () => void>();
+  /** The requests that started with a `publicKey` member: only those are passkey requests. */
+  private readonly passkeyAsked = new Set<string>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -530,8 +534,13 @@ export class TeachSession {
       this.passkeySites = (vaultSummary(this.identity.id, this.identity.env)?.sites ?? [])
         .map((s) => vaultSite(this.identity.id, s, this.identity.env)?.site)
         .filter((s): s is VaultSite => (s?.passkeys ?? 0) > 0);
-    if (this.passkeySites.length)
+    if (this.passkeySites.length) {
       this.passkeyProbe = createPasskeyProbe((r, page, frame) => this.passkeyReport(page, frame.url(), r), 0);
+      this.unwatch.push(() => {
+        for (const disarm of this.passkeyDisarms.values()) disarm();
+        this.passkeyDisarms.clear();
+      });
+    }
     const pages = this.context.pages().filter((p) => !p.isClosed());
     const first = page ?? pages[pages.length - 1] ?? (await this.context.newPage());
     if (url) {
@@ -689,6 +698,7 @@ export class TeachSession {
       }
       page.once("close", () => {
         this.sessions.delete(page);
+        this.passkeyDisarms.delete(page);
         void cdp.detach().catch(() => {});
       });
       await cdp.send("Page.enable");
@@ -706,7 +716,10 @@ export class TeachSession {
     const disarm = await probe
       .arm(page, (f) => this.passkeySites.some((s) => originAllowed(s, f.url())))
       .catch(() => undefined);
-    if (disarm) this.unwatch.push(disarm);
+    if (!disarm) return;
+    this.passkeyDisarms.get(page)?.();
+    if (this.stopped) disarm();
+    else this.passkeyDisarms.set(page, disarm);
   }
 
   /**
@@ -715,7 +728,13 @@ export class TeachSession {
    * one that created a passkey drops that click and is no step.
    */
   private passkeyReport(page: Page, frameUrl: string, r: PasskeyReport): void {
-    if (this.stopped || r.phase !== "settle" || !r.ok) return;
+    if (this.stopped) return;
+    // A password or federated credential request (no publicKey) is no passkey: its settle does not say, its start does.
+    if (r.phase === "start") {
+      if (r.publicKey) this.passkeyAsked.add(r.id);
+      return;
+    }
+    if (!this.passkeyAsked.delete(r.id) || !r.ok) return;
     const site = this.passkeySites.find((s) => originAllowed(s, frameUrl));
     if (!site) return;
     const place = this.placeOf(page);

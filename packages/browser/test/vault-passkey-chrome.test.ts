@@ -70,10 +70,11 @@ const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   // A passkey button that takes the tab to another origin, which asks a moment after it loads.
   "/leave": (_q, other) =>
     `<title>Sign in</title><button onclick="location.href='${other}/signin?auto'">Sign in with a passkey</button>`,
-  // A security page: its button registers a passkey for carol, offering the RP's default algorithms.
-  "/add": () => `<title>Security</title><p id="status">new</p><button onclick="add()">Add a passkey</button><script>
+  // A security page: its button registers a passkey for carol, offering the RP's default
+  // algorithms, or RS256 only with `?alg=rs`.
+  "/add": (q) => `<title>Security</title><p id="status">new</p><button onclick="add()">Add a passkey</button><script>
     async function add() {
-      const json = await (await fetch("/reg-options?name=carol&rk=1&alg=default")).json();
+      const json = await (await fetch("/reg-options?name=carol&rk=1&alg=${q.get("alg") ?? "default"}")).json();
       try {
         const credential = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(json) });
         const res = await fetch("/reg-verify?name=carol", { method: "POST", body: JSON.stringify(credential.toJSON()) });
@@ -123,7 +124,9 @@ async function relyingParty(): Promise<Rp> {
           attestationType: "none",
           // ES256 only: Chrome's virtual authenticator otherwise picks ML-DSA-44, which the vault
           // refuses. `alg=default` keeps the library's list, as a real site would.
-          ...(url.searchParams.get("alg") === "default" ? {} : { supportedAlgorithmIDs: [-7] }),
+          ...(url.searchParams.get("alg") === "default"
+            ? {}
+            : { supportedAlgorithmIDs: url.searchParams.get("alg") === "rs" ? [-257] : [-7] }),
           authenticatorSelection: {
             residentKey: url.searchParams.get("rk") === "1" ? "required" : "discouraged",
             userVerification: "preferred",
@@ -418,6 +421,17 @@ describe.skipIf(reason !== undefined)(
       const login = await call("browser_login", { site: "reg", method: "passkey" });
       expect(login.error, login.text).toBe(false);
       expect(await statusSoon(/signed in as carol/)).toMatch(/signed in as carol/);
+    }, 90_000);
+
+    it("refuses a site that accepts RS256 only, and stores nothing", async () => {
+      const before = (await readCredential("pk", "reg", { env: sb.env })).passkeys!.length;
+      await call("browser_navigate", { url: `${rp.site}/add?alg=rs` });
+      const ref = await refOf("Add a passkey");
+      const refused = await call("browser_passkey_register", { site: "reg", ref, label: "turno rs" });
+      expect(refused.error).toBe(true);
+      expect(refused.text).toMatch(/offers no ES256/);
+      expect(await statusSoon(/failed/)).toContain("failed: NotSupportedError");
+      expect((await readCredential("pk", "reg", { env: sb.env })).passkeys!.length).toBe(before);
     }, 90_000);
   },
 );

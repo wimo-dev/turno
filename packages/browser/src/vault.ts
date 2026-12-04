@@ -145,7 +145,7 @@ export interface VaultOptions {
 const SITE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const MAX_ORIGINS = 10;
 /** Most passkeys one site holds (a parent and a subdomain relying party, one per machine). */
-const MAX_PASSKEYS = 8;
+export const MAX_PASSKEYS = 8;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function assertSiteKey(site: string): void {
@@ -504,9 +504,16 @@ export function rpIdCovers(rpId: string, host: string): boolean {
   return h === rpId || h.endsWith(`.${rpId}`);
 }
 
-/** A user name or display name a site gives a passkey, as stored: one line, at most 256 characters. */
+/** A user name or display name a site gives a passkey, as stored: at most 256 characters, no control characters. */
 function passkeyName(value: unknown): string | undefined {
-  return typeof value === "string" && value.length <= 256 && !/[\0\r\n]/.test(value) ? value : undefined;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+  return typeof value === "string" && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value) ? value : undefined;
+}
+
+/** A name from a site or an export, made storable: control characters removed, cut to 256 characters. */
+export function plainName(value: string | undefined): string | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
+  return passkeyName(value?.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 256)) || undefined;
 }
 
 const isTime = (v: unknown) => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
@@ -530,9 +537,9 @@ function passkeyProblem(p: PasskeyCredential): string | undefined {
   // -1: an authenticator with no counter.
   if (!Number.isInteger(p.signCount) || p.signCount < -1) return "the sign count is not a whole number";
   if (p.userName !== undefined && passkeyName(p.userName) === undefined)
-    return "the user name must be one line of at most 256 characters";
+    return "the user name must be text of at most 256 characters with no control characters";
   if (p.displayName !== undefined && passkeyName(p.displayName) === undefined)
-    return "the display name must be one line of at most 256 characters";
+    return "the display name must be text of at most 256 characters with no control characters";
   if (!isObject(p.backup) || typeof p.backup.eligible !== "boolean" || typeof p.backup.state !== "boolean")
     return "the backup flags must be true or false";
   if (p.origin !== "registered" && p.origin !== "imported") return 'origin must be "registered" or "imported"';

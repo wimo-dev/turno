@@ -1,3 +1,4 @@
+import { registerRefusal } from "../src/passkey-register.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
@@ -173,5 +174,12 @@ describe("the vault under a policy", () => {
         { env: sb.env },
       ),
     ).rejects.toThrow(/"login" in its policy/);
+  });
+
+  it("leaves passkey registration to the person when the policy says so", () => {
+    expect(registerRefusal("shop", "github", { passkey: { register: "person" } })).toMatch(
+      /passkey.register to "person": the person adds the passkey with `turno-browser vault passkey add shop github`/,
+    );
+    expect(registerRefusal("shop", "github", { passkey: { register: "agent" } })).toBeUndefined();
   });
 });

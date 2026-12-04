@@ -15,7 +15,9 @@ import {
   type VaultSite,
   originAllowed,
   passkeyLabel,
+  MAX_PASSKEYS,
   passkeyMachine,
+  plainName,
   readCredential,
   rpIdCovers,
   vaultAddPasskey,
@@ -60,6 +62,8 @@ function passkeyOf(
   now = new Date(),
 ): PasskeyCredential | string {
   const rpId = created.rpId;
+  const userName = plainName(created.userName);
+  const displayName = plainName(created.userDisplayName);
   if (!rpId || !site.origins.some((o) => rpIdCovers(rpId, new URL(o).hostname)))
     return `it is for ${rpId ?? "an unknown relying party"}, which covers none of the site's origins`;
   return {
@@ -69,8 +73,8 @@ function passkeyOf(
     ...(created.userHandle ? { userHandle: created.userHandle } : {}),
     discoverable: created.isResidentCredential,
     signCount: created.signCount,
-    ...(created.userName ? { userName: created.userName.slice(0, 256) } : {}),
-    ...(created.userDisplayName ? { displayName: created.userDisplayName.slice(0, 256) } : {}),
+    ...(userName ? { userName } : {}),
+    ...(displayName ? { displayName } : {}),
     backup: { eligible: false, state: false },
     origin: "registered",
     label,
@@ -87,8 +91,13 @@ function checkLabel(label: string): string {
   return text;
 }
 
-/** Throws when the site holds a passkey with this label already and it is not to be replaced. */
-async function checkReplace(
+/**
+ * Throws, before anything is registered on the site, when the vault could not keep the new
+ * passkey: one with this label is there (revoked ones too) and it is not to be replaced, or the
+ * site holds the most passkeys it keeps and none would be replaced. Otherwise the site would hold
+ * a passkey the vault refused.
+ */
+async function checkRoom(
   id: string,
   site: VaultSite,
   label: string,
@@ -96,16 +105,20 @@ async function checkReplace(
   how: string,
   options: { env: NodeJS.ProcessEnv; store?: SecretStore },
 ): Promise<void> {
-  if (replace || site.passkeys === 0) return;
-  const held = await readCredential(id, site.site, options);
-  if ((held.passkeys ?? []).some((p) => p.label === label && !p.revoked))
+  const held = (await readCredential(id, site.site, options)).passkeys ?? [];
+  const same = held.filter((p) => p.label === label).length;
+  if (same && !replace)
     throw new VaultError(
       `"${site.site}" holds a passkey labelled "${label}" already; ${how} to replace it (the old one stays registered on the site until you remove it on its security page)`,
+    );
+  if (held.length - (replace ? same : 0) >= MAX_PASSKEYS)
+    throw new VaultError(
+      `"${site.site}" holds ${MAX_PASSKEYS} passkeys already (revoked ones count), the most a site keeps: remove one with ${commandNames().browser} vault passkey rm ${id} ${site.site} --label <label> first`,
     );
 }
 
 /** Why the policy or this server keeps the agent from registering, or undefined. */
-function registerRefusal(id: string, site: string, policy: IdentityPolicy | undefined): string | undefined {
+export function registerRefusal(id: string, site: string, policy: IdentityPolicy | undefined): string | undefined {
   const person = `${commandNames().browser} vault passkey add ${id} ${site}`;
   for (const feature of ["login", "passkey"] as const)
     if (policy?.disabled?.includes(feature))
@@ -200,7 +213,7 @@ export function passkeyRegisterTool(): TurnoTool {
       const label = checkLabel((params.label as string | undefined) ?? passkeyLabel(id));
       const replace = params.replace === true;
       const store = { env, ...(vault.store ? { store: vault.store } : {}) };
-      await checkReplace(id, site, label, replace, "pass replace: true", store);
+      await checkRoom(id, site, label, replace, "pass replace: true", store);
       const target = await namedElement(page, params.ref as string, site);
       await vault.beforeFill?.(page);
       const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
@@ -247,11 +260,19 @@ export function passkeyRegisterTool(): TurnoTool {
   };
 }
 
-type Registration = { kind: "created"; credential: CreatedCredential } | { kind: "failed"; message: string };
+type Registration =
+  | { kind: "created"; credential: CreatedCredential }
+  /** `retry`: the site's own registration failed, and the tab is still there to try again. */
+  | { kind: "failed"; message: string; retry?: boolean };
 
 /**
  * One registration on `page`: the authenticator goes on with no passkey, `start` makes the page
  * ask (a click), and the first credential it creates comes back. The key joins the redactor at once.
+ *
+ * The ES256 wrapper goes on every frame of the site's origins the registration can come from: the
+ * tab's frames, frames attached or loaded later, and the popups the tab opens (which get an
+ * authenticator of their own). Only `publicKey` requests count: a password or federated
+ * credential request in between is not a registration.
  */
 async function register(
   page: Page,
@@ -282,22 +303,47 @@ async function register(
     .catch((error: unknown) => {
       throw new VaultError(String((error as Error)?.message ?? error));
     });
-  const reports: PasskeyReport[] = [];
-  const probe = createPasskeyProbe((r) => reports.push(r), 0, ES256);
+  // The creates that are WebAuthn requests: their start says publicKey, their settle does not.
+  const asked = new Set<string>();
+  const creates: PasskeyReport[] = [];
+  const probe = createPasskeyProbe(
+    (r) => {
+      if (r.op !== "create") return;
+      if (r.phase === "start" && r.publicKey) asked.add(r.id);
+      if (asked.has(r.id)) creates.push(r);
+    },
+    0,
+    ES256,
+  );
   const only = (f: Frame) => originAllowed(o.site, f.url());
-  let disarm = await probe.arm(page, only).catch(() => undefined);
-  // A page that loads again (the person moves around the site) is armed again.
-  const rearm = (frame: Frame) => {
-    if (frame === page.mainFrame())
-      void probe.arm(page, only).then(
-        (d) => {
-          disarm?.();
-          disarm = d;
-        },
-        () => {},
-      );
+  let over = false;
+  const disarms = new Map<Page, () => void>();
+  const arm = async (p: Page): Promise<void> => {
+    if (over || p.isClosed()) return;
+    const disarm = await probe.arm(p, only).catch(() => undefined);
+    if (!disarm) return;
+    // The latest arming of a page replaces the one before; none outlives the registration.
+    disarms.get(p)?.();
+    if (over) disarm();
+    else disarms.set(p, disarm);
   };
-  page.on("framenavigated", rearm);
+  const offs: (() => void)[] = [];
+  const track = async (p: Page): Promise<void> => {
+    const frame = (f: Frame) => {
+      if (only(f)) void arm(p);
+    };
+    const popup = (opened: Page) => void track(opened);
+    p.on("framenavigated", frame);
+    p.on("frameattached", frame);
+    p.on("popup", popup);
+    offs.push(() => {
+      p.off("framenavigated", frame);
+      p.off("frameattached", frame);
+      p.off("popup", popup);
+    });
+    await arm(p);
+  };
+  await track(page);
   try {
     if (ceremony.end) return { kind: "failed", message: "The tab left the site before the authenticator was on." };
     await o.start();
@@ -305,12 +351,11 @@ async function register(
     for (;;) {
       if (created) {
         // The page sends the new credential to the site: give it a moment before the authenticator goes.
-        const settled = () => reports.some((r) => r.op === "create" && r.phase === "settle");
+        const settled = () => creates.some((r) => r.phase === "settle");
         const end = Date.now() + GRACE_MS;
         while (!settled() && !ceremony.end && Date.now() < end) await ceremony.next(100);
         return { kind: "created", credential: created };
       }
-      const creates = reports.filter((r) => r.op === "create");
       const failed = creates.find((r) => r.phase === "settle" && !r.ok);
       if (failed?.error === "UnsupportedAlgorithmError")
         return {
@@ -322,12 +367,13 @@ async function register(
         return {
           kind: "failed",
           message: `The site's registration ended with ${/^[A-Z][A-Za-z]{0,60}Error$/.test(failed.error ?? "") ? failed.error : "an error"}: nothing was registered. Take a snapshot.`,
+          retry: true,
         };
       if (ceremony.end === "navigated" || ceremony.end === "closed" || page.isClosed())
         return { kind: "failed", message: "The tab left the site before a passkey was registered." };
       if (ceremony.end)
         return { kind: "failed", message: "No passkey was registered before the authenticator went away." };
-      if (!o.waitForPerson && !creates.some((r) => r.phase === "start") && Date.now() > until)
+      if (!o.waitForPerson && !creates.length && Date.now() > until)
         return {
           kind: "failed",
           message:
@@ -336,8 +382,9 @@ async function register(
       await ceremony.next(150);
     }
   } finally {
-    page.off("framenavigated", rearm);
-    disarm?.();
+    over = true;
+    for (const off of offs) off();
+    for (const disarm of disarms.values()) disarm();
     await ceremony.close("done");
   }
 }
@@ -359,7 +406,15 @@ export interface PasskeyByHand {
 export async function vaultPasskeyAdd(
   id: string,
   siteKey: string,
-  options: { env?: NodeJS.ProcessEnv; store?: SecretStore; url?: string; label?: string; force?: boolean } = {},
+  options: {
+    env?: NodeJS.ProcessEnv;
+    store?: SecretStore;
+    url?: string;
+    label?: string;
+    force?: boolean;
+    /** Told when the site's registration fails while the window stays open (the person can try again). */
+    onProblem?: (message: string) => void;
+  } = {},
 ): Promise<PasskeyByHand> {
   const env = options.env ?? process.env;
   const found = vaultSite(id, siteKey, env);
@@ -378,7 +433,7 @@ export async function vaultPasskeyAdd(
     throw new VaultError(`${options.url} is not on an origin of "${siteKey}" (${site.origins.join(", ")})`);
   const label = checkLabel(options.label ?? passkeyLabel(id));
   const store = { env, ...(options.store ? { store: options.store } : {}) };
-  await checkReplace(id, site, label, options.force === true, "pass --force", store);
+  await checkRoom(id, site, label, options.force === true, "pass --force", store);
   const allowed = allowedFor(site, policy);
   const result: PasskeyByHand = {};
   await loginIdentity(id, {
@@ -398,7 +453,14 @@ export async function vaultPasskeyAdd(
           waitForPerson: true,
         })
           .then(async (outcome) => {
-            if (outcome.kind !== "created" || done) return;
+            if (done) return;
+            if (outcome.kind !== "created") {
+              if (!outcome.retry) return;
+              // The authenticator goes back on at once, so a second try does not reach Chrome's own passkey prompt.
+              options.onProblem?.(outcome.message.replace(/ Take a snapshot\.$/, " Try again in the window."));
+              offer(page);
+              return;
+            }
             done = true;
             const passkey = passkeyOf(outcome.credential, site, label);
             if (typeof passkey === "string") result.problem = passkey;

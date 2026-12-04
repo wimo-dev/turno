@@ -59,8 +59,10 @@ const AFTER_USERNAME_MS = 3_000;
 /** After a sign-in: the redirect that usually follows, before the authenticator goes. */
 const GRACE_MS = 1_500;
 
-/** How the result of a passkey sign-in starts: a recording keeps the step as `method: "passkey"`. */
-export const PASSKEY_SIGNED_IN = "Signed in with the stored passkey";
+const PASSKEY_SIGNED_IN = "Signed in with the stored passkey";
+
+/** The results of sign-ins that used a stored passkey: a recording keeps their step as `method: "passkey"`. */
+export const passkeySignIns = new WeakSet<object>();
 
 /** Why a passkey cannot be used in this server now, or undefined. */
 export function passkeyUnavailable(
@@ -219,6 +221,10 @@ function result(
   snapshot: ToolResult | undefined,
 ): ToolResult {
   const text = lines.join("\n");
+  const done = (r: ToolResult) => {
+    if (passkey === "used" && !isError) passkeySignIns.add(r);
+    return r;
+  };
   const first = json
     ? JSON.stringify(
         isError ? { isError: true, error: text, turno: { passkey } } : { result: text, turno: { passkey } },
@@ -226,10 +232,10 @@ function result(
         2,
       )
     : `${isError ? "### Error" : "### Result"}\n${text}`;
-  return {
+  return done({
     content: [{ type: "text", text: first }, ...(snapshot?.content ?? [])],
     ...(isError ? { isError: true } : {}),
-  };
+  });
 }
 
 /** A sign-in that never reached the authenticator: the stored passkeys are for other relying parties. */

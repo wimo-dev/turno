@@ -142,7 +142,7 @@ import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { vaultHasSites } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
-import { PASSKEY_SIGNED_IN } from "./login-passkey.js";
+import { passkeySignIns } from "./login-passkey.js";
 import {
   type BrowserBackendInstance,
   type ClientInfo,
@@ -512,13 +512,13 @@ const DEVTOOLS_START: ReadonlyMap<string, string> = new Map([
   ["browser_start_recording", "an action recording"],
 ]);
 /**
- * A devtools recording asked for while `browser_login` gives a vault passkey to Chrome: refused,
- * since a trace keeps the DevTools calls that carry the key.
+ * A devtools recording asked for while the vault's authenticator is on (a passkey sign-in or
+ * registration): refused, since a trace keeps the DevTools calls that carry the key.
  */
 export function refuseDuringCeremony(running: Pick<Running, "authenticators">, name: string): string | undefined {
   const what = DEVTOOLS_START.get(name);
   if (!what || !running.authenticators?.active) return undefined;
-  return `${name} cannot start while browser_login signs in with a passkey from the vault: start ${what} once it returns`;
+  return `${name} cannot start while the vault's passkey authenticator is on a tab (a passkey sign-in or registration): start ${what} once it returns`;
 }
 
 const DEVTOOLS_STOP: ReadonlyMap<string, string> = new Map([
@@ -1680,8 +1680,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
-          const first = result.content[0];
-          const passkey = first?.type === "text" && (first as { text: string }).text.includes(PASSKEY_SIGNED_IN);
+          const passkey = passkeySignIns.has(result);
           await recorder?.record("browser_login", {
             site: parsed.params.site,
             ...(passkey ? { method: "passkey" } : {}),
