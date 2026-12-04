@@ -176,6 +176,10 @@ export interface UiStrings {
       /** "typed {n} characters" */
       chars: string;
       noSteps: string;
+      /** The flow holds the most steps a flow can. {n} */
+      full: string;
+      /** The vault's values could not be read as teach mode started. */
+      vaultUnread: string;
       /** {name} {n} */
       saved: string;
       savedHint: string;
@@ -447,6 +451,9 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
         locked: "Never kept: asked at each run",
         chars: "typed {n} characters",
         noSteps: "No steps yet. Click, type or open a page in this window.",
+        full: "The flow holds {n} steps, the most a flow can: nothing more is written down.",
+        vaultUnread:
+          "The vault's values could not be read from the secret store: a vault value you type keeps its text as the default unless you change it in the review.",
         saved: "Saved {name} with {n} steps",
         savedHint: "The agent can run it with browser_replay, and you with turno-browser replay.",
         close: "Close",
@@ -709,6 +716,9 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
         locked: "Nunca se guarda: se pide en cada ejecución",
         chars: "{n} caracteres escritos",
         noSteps: "Aún no hay pasos. Haz clic, escribe o abre una página en esta ventana.",
+        full: "El flujo tiene {n} pasos, el máximo de un flujo: ya no se anota nada más.",
+        vaultUnread:
+          "No se pudieron leer los valores del vault del almacén de secretos: un valor del vault que escribas conserva su texto como valor por defecto, salvo que lo cambies en la revisión.",
         saved: "Se guardó {name} con {n} pasos",
         savedHint: "El agente lo repite con browser_replay, y tú con turno-browser replay.",
         close: "Cerrar",

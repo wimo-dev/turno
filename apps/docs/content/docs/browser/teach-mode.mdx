@@ -13,7 +13,8 @@ recorded itself.
 From the [side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window): press **Teach a
 flow**, give the flow a name (lowercase letters, digits, `-` and `_`) and press **Start**. Then do
 the task in that window. Each step shows in the panel as you go: the kind of step, the element it
-went to, and for typing only how many characters you typed.
+went to, and for typing how many characters you typed (or, for a value that is never kept, that it
+is never kept).
 
 ![The side panel while a person teaches a sign-in: "Teaching saucedemo-sign-in", with Stop, and the steps so far: Type into Username (13 characters), Type into Password (never kept) and Click Login](/browser-teach-steps.png)
 
@@ -39,7 +40,7 @@ Your own input in the window, nothing the page does by itself:
 | You do | The flow's step |
 | --- | --- |
 | Type an address in the address bar, or open one from a bookmark | `browser_navigate` |
-| Click a button, a link or another element | `browser_click` |
+| Click a button, a link or another element (with the main button) | `browser_click` |
 | Type into a field | `browser_type`, with what you typed as a parameter |
 | Pick an option in a list | `browser_select_option` |
 | Check or uncheck a box | `browser_click` on it |
@@ -50,7 +51,9 @@ Your own input in the window, nothing the page does by itself:
 Each element is kept the way a recorded flow keeps it: its role and accessible name, its visible
 text, its CSS path, and the fingerprint replay checks before it acts. Links you follow and forms you
 send are not steps of their own: the click or the Enter that did it is. Input inside a frame is not
-written down.
+written down, and neither is a click with another mouse button (a middle click that opens a link in
+a new tab). A flow holds at most 200 steps: when input comes after that, the panel and
+`turno-browser teach` say that the flow is full, and nothing more is written down.
 
 The rules for values are those of `browser_record`:
 
@@ -59,37 +62,67 @@ The rules for values are those of `browser_record`:
 - A password, a one-time code (also a field named only `code` in a sign-in form), a card number
   or expiry (by its `autocomplete` or by a name such as `cardnumber` or `card_number`), a field
   named like one, or a value of the [vault](/docs/browser/vault) never keeps its value: the flow
-  asks for it at each run, and the review cannot make it fixed. The vault's values are read when
-  teach mode starts and held in memory only, so one you type by hand is known from the first
-  step. A vault user name counts only as the whole of what you typed (case aside); a vault
+  asks for it at each run, and the review cannot make it fixed. The vault's values are read from
+  the secret store when teach mode starts and held in memory only, so one you type by hand is
+  known from the first step. When the store cannot be read (for every site or some), the panel
+  and `turno-browser teach` say so, and a vault value you type keeps its text as the default
+  unless you change it in the review. A vault user name counts only as the whole of what you typed (case aside); a vault
   password also counts inside other text when it has at least 4 characters.
-- A vault value on the page (a signed-in user's name on a button, in any case) is kept in no
-  locator, fingerprint or element name of the flow.
+- A vault value of 4 characters or more on the page (a signed-in user's name on a button, in any
+  case) is kept in no locator, fingerprint or element name of the flow. Neither is a value of 4
+  characters or more that you typed into a password, one-time code or card field (by its type,
+  its `autocomplete`, or a password, code or card word in its name) and that the same document
+  shows again (a button that repeats the card number): in the text the page shows of an element
+  (its name, label, landmark and visible text), `[sensitive field]` takes its place before it
+  leaves the page. Its attributes and CSS path are left as they are. A later page that shows it is not checked, since the
+  value itself never leaves the page it was typed in. A fingerprint with such a mark does not
+  match the page at replay, so that step stops for the agent to do it.
 - A sign-in on a site of the vault is one `browser_login` step with the site's name. It starts
-  when you type into a password or one-time code field on a page of that site. The user name you
-  typed into the same form on that page becomes part of it too, across a box checked, a key (Tab,
-  Escape) or a button that submits nothing (a show-password toggle), and so does typing into the
-  same fields afterwards. Typing before a submit (a click on a submit button, or Enter in that
-  form), another field of the form, and typing on an earlier page stay steps of their own, so a
-  sign-in that asks the user name first replays as you did it. A vault user name typed outside a
-  sign-in (an email at checkout) only loses its default.
-- Your own submit (the click on the sign-in button, or Enter) ends the sign-in. It is dropped
-  when `browser_login` submits the form itself.
-- The sign-in stays open until your submit, a new page, Escape outside its fields, a link, or a
-  step outside its form (without a form: any click, or typing outside its fields). When
-  `browser_login` submits, what you do in the form meanwhile (a box checked, a choice, Tab, a
-  cookie banner's button) goes before the `browser_login` step, which sends the form. A user name
-  field of the form you type into first after the password becomes part of the sign-in too. A
-  click on a button that submits nothing waits: a show-password toggle is dropped, and another one
-  goes before `browser_login` too. When the sign-in ends without your submit, the last such click
-  (the button of a page that signs in from script) goes after it, since it is how you signed in.
+  when you type into the password field `browser_login` fills (the first visible one of the page,
+  or a password field whose text a toggle shows when no other is in sight) on a page of that site, or into the one-time code field it fills when the vault holds a TOTP
+  secret for the site and the identity's policy does not turn TOTP off. A code with no TOTP
+  secret (one sent by text message or mail) stays a step that keeps no value and asks for it at
+  each run. Those settings are read when the code is typed: a TOTP secret added or removed later
+  is not seen by a flow taught before.
+- The sign-in takes in your typing on that page into the fields `browser_login` fills there when
+  you type the password: the user name field (the first visible one it recognizes, by its
+  `autocomplete`, the type `email`, a name or id with `user`, `email` or `login`, or the name
+  `identifier`, open shadow roots included) and, when the vault can fill a code, the code field.
+  That holds whatever you did in between (a box checked, a key, a click on a button that submits
+  nothing), back to the last submit: a click on a submit button of a form, or Enter in that form.
+  Without a form, a click on a button other than a show-password toggle ends the look back too.
+  Typing into those fields afterwards is part of it too. Typing before a submit, typing into any
+  other field (a second field named like a user name, a vault value typed where `browser_login`
+  fills nothing) and typing on an earlier page stay steps of their own, so a sign-in that asks
+  the user name first, or shows one field at a time, replays as you did it. A vault value typed
+  outside the fields `browser_login` fills only loses its default.
+- The sign-in stays open until your submit, a new page, or a step that ends it: a link, a key or
+  typing outside its form (Escape also when no field has the focus), or a click outside its form
+  other than the two kinds below. Without a form, a key or typing outside its fields ends it, and
+  so does any click other than the two kinds below. What you do meanwhile that leaves it open (a
+  box checked, a choice, a key) goes before the `browser_login` step, which may send the form.
+- A cookie banner's button leaves the sign-in open and goes before `browser_login` too. A click on
+  a button that submits nothing (not a switch, a box or a tab; without a form, any button) waits: a show-password toggle is
+  dropped, and the others go before `browser_login` when you submit. Without a form, only the
+  first such button besides a toggle waits, and the next one ends the sign-in. When the sign-in
+  ends without your submit, the last button that waited (the button of a page that signs in from
+  script) goes after `browser_login`, since it is how you signed in, and the others before it.
+- Your own submit (a click on a submit button of its form, or Enter in it; without a form, Enter
+  on one of its fields) ends the sign-in and stays a step after `browser_login`, marked as the
+  sign-in's submit: a replay skips it when `browser_login` submitted the form itself (Enter in a
+  field of a form, or the page moved to another address), skips your Enter also when
+  `browser_login` pressed Enter in a field of no form, and runs it otherwise (the vault's submit
+  setting or the identity's policy says `browser_login` does not submit, or it filled nothing). So
+  the flow follows those settings as they are at replay. A flow with such a step is saved in flow
+  format 2, which an older turno-browser refuses instead of submitting twice.
 - Addresses keep no query string or fragment (they can carry tokens).
 
 ## Review and save
 
-**Stop** ends the listening and shows the review. For each step you can rename its element (the
-name the flow and the agent see), choose how a typed value is kept, and remove the step. The
-values you typed are never shown in the panel, only their length.
+**Stop** ends the listening and shows the review. You can rename the element of a step that has
+one (the name the flow and the agent see), choose how a typed value is kept, and remove any step.
+The values you typed are never shown in the panel, only their length, and not even that for a
+value that is never kept.
 
 ![The side panel's review of a taught sign-in: the Username field (13 characters typed, asked at each run with that value as default), the Password field marked as never kept, and a click on Login, each with a name to edit and a button to remove it, then Save flow and Discard](/browser-teach-review.png)
 
@@ -116,5 +149,7 @@ with teach mode on, the page sees no added element (`page-nodes` 0) and no call 
   the live view must be on.
 - A file dialog does not open in the agent's window (Chrome hands it to the agent's tools): the
   step is written down, and the file is asked for at each run.
-- Input inside a frame, drag and drop, and hovering are not written down. A flow can still be
-  finished by hand: the agent can record the rest with `browser_record`.
+- Input inside a frame, a click with another mouse button, drag and drop, and hovering are not
+  written down. A flow can still be finished by hand: the agent can record the rest with
+  `browser_record`.
+- A flow holds at most 200 steps.

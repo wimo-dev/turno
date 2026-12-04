@@ -23,8 +23,17 @@ import { assertIdentityId } from "./ids.js";
  *   the secret store and are read again at replay.
  */
 
-/** The flow file format this package writes and reads. */
-export const FLOW_FORMAT_VERSION = 1;
+/**
+ * The newest flow file format this package reads. Format 2 adds `FlowStep.signInSubmit`; a flow
+ * is written in it only when a step has one (`flowFormat`), so an older turno-browser, which
+ * would run that step after a `browser_login` that submitted, refuses only those flows.
+ */
+const FLOW_FORMAT_VERSION = 2;
+
+/** The format a flow with these steps is written in: 2 when a step is a sign-in's submit, else 1. */
+export function flowFormat(steps: readonly FlowStep[]): number {
+  return steps.some((s) => s.signInSubmit) ? 2 : 1;
+}
 
 /** Most steps one flow holds. */
 export const MAX_FLOW_STEPS = 200;
@@ -83,6 +92,11 @@ export interface FlowStep {
   targets?: Record<string, FlowTarget>;
   /** The URL of the page when the step ran (no query or fragment). */
   url?: string;
+  /**
+   * The person's own submit of a vault sign-in taught before it (`teach.ts`): a replay skips it
+   * when the `browser_login` step before it submitted the form itself.
+   */
+  signInSubmit?: true;
 }
 
 export interface Flow {
@@ -169,6 +183,7 @@ export function flowProblems(raw: unknown): string[] {
       }
       for (const ref of paramRefs(s.args))
         if (!names.has(ref)) out.push(`steps[${i}] uses parameter "${ref}", which params does not list`);
+      if (s.signInSubmit !== undefined && s.signInSubmit !== true) out.push(`steps[${i}].signInSubmit must be true`);
       if (s.targets !== undefined) {
         if (!isObject(s.targets)) out.push(`steps[${i}].targets must be an object`);
         else
@@ -256,7 +271,8 @@ export function describeStep(step: FlowStep): string {
   }
   const what = t ? (t.description ?? t.locators[0]?.selector) : (a.url ?? a.key ?? a.action ?? a.text ?? a.time);
   const typed = isParamRef(a.text) ? ` with {${a.text.$param}}` : "";
-  return `${step.tool}${what === undefined ? "" : ` ${clip(String(what), 80)}`}${typed}`;
+  const submit = step.signInSubmit ? " (the sign-in's submit)" : "";
+  return `${step.tool}${what === undefined ? "" : ` ${clip(String(what), 80)}`}${typed}${submit}`;
 }
 
 function clip(text: string, max: number): string {
