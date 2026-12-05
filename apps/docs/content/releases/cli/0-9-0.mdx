@@ -1,0 +1,42 @@
+---
+title: turno 0.9.0
+description: "turno browser vault passkey takes add, list, rm and import for the passkeys of a vault site, and turno browser vault list shows a passkeys column."
+product: cli
+version: 0.9.0
+date: 2026-12-05
+with: ["turno-browser@0.15.0"]
+---
+
+**[`turno browser vault passkey`](/docs/reference/cli/browser#turno-browser-vault)** takes `add`, `list`, `rm` and `import`, and `turno browser vault list` has a passkeys column. They go through turno-browser's API 1.17, which this turno requires. It goes with [turno-browser 0.15.0](/releases/browser/0-15-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**: turno 0.9.0 needs turno-browser's API 1.17, which turno-browser 0.15.0 brings. An older turno-browser is refused with a message that says what to update.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="A site's passkeys from turno" href="/docs/reference/cli/browser#turno-browser-vault" more="turno browser vault">
+
+```sh
+turno browser vault list work
+turno browser vault passkey list work github
+```
+
+- **`add`**: opens the identity in a window where you add a passkey.
+- **`list`**: shows a site's passkeys without key material.
+- **`rm --label <label>|--all`**: deletes them.
+- **`import --from <file> --format bitwarden|keepassxc`**: reads an unencrypted Bitwarden JSON or KeePassXC passkey export once, ES256 keys only, and keeps no copy.
+
+What a vault site holds, and how `browser_login` signs in with a passkey, is on the [turno-browser 0.15.0](/releases/browser/0-15-0) page.
+
+</Highlight>
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.9.0/packages/turno/CHANGELOG.md).
+- [`turno browser vault`](/docs/reference/cli/browser#turno-browser-vault) and [passkeys in the vault](/docs/browser/vault#passkeys).
+- [turno-browser 0.15.0](/releases/browser/0-15-0).
