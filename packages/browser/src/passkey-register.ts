@@ -262,8 +262,11 @@ export function passkeyRegisterTool(): TurnoTool {
 
 type Registration =
   | { kind: "created"; credential: CreatedCredential }
-  /** `retry`: the site's own registration failed, and the tab is still there to try again. */
-  | { kind: "failed"; message: string; retry?: boolean };
+  /**
+   * `why`: the site offers no ES256 key (a retry is refused again), the site's own registration
+   * failed, the tab left the site, or the authenticator went (its time ran out, say).
+   */
+  | { kind: "failed"; message: string; why: "unsupported" | "error" | "left" | "gone" };
 
 /**
  * One registration on `page`: the authenticator goes on with no passkey, `start` makes the page
@@ -315,7 +318,16 @@ async function register(
     0,
     ES256,
   );
-  const only = (f: Frame) => originAllowed(o.site, f.url());
+  // A frame of the site's origins, or an about:blank or srcdoc frame inside one (same origin as
+  // its parent, and served by the authenticator too).
+  const only = (f: Frame): boolean => {
+    const url = f.url();
+    if (url === "" || url === "about:blank" || url === "about:srcdoc") {
+      const parent = f.parentFrame();
+      return parent !== null && only(parent);
+    }
+    return originAllowed(o.site, url);
+  };
   let over = false;
   const disarms = new Map<Page, () => void>();
   const arm = async (p: Page): Promise<void> => {
@@ -345,7 +357,8 @@ async function register(
   };
   await track(page);
   try {
-    if (ceremony.end) return { kind: "failed", message: "The tab left the site before the authenticator was on." };
+    if (ceremony.end)
+      return { kind: "failed", message: "The tab left the site before the authenticator was on.", why: "left" };
     await o.start();
     const until = Date.now() + START_MS;
     for (;;) {
@@ -362,22 +375,28 @@ async function register(
           kind: "failed",
           message:
             "The site offers no ES256 (ECDSA P-256) key, the only kind the vault keeps and Chrome can use again: nothing was registered. Use another sign-in method.",
+          why: "unsupported",
         };
       if (failed)
         return {
           kind: "failed",
           message: `The site's registration ended with ${/^[A-Z][A-Za-z]{0,60}Error$/.test(failed.error ?? "") ? failed.error : "an error"}: nothing was registered. Take a snapshot.`,
-          retry: true,
+          why: "error",
         };
       if (ceremony.end === "navigated" || ceremony.end === "closed" || page.isClosed())
-        return { kind: "failed", message: "The tab left the site before a passkey was registered." };
+        return { kind: "failed", message: "The tab left the site before a passkey was registered.", why: "left" };
       if (ceremony.end)
-        return { kind: "failed", message: "No passkey was registered before the authenticator went away." };
+        return {
+          kind: "failed",
+          message: "No passkey was registered before the authenticator went away.",
+          why: "gone",
+        };
       if (!o.waitForPerson && !creates.length && Date.now() > until)
         return {
           kind: "failed",
           message:
             "The page did not ask to create a passkey. Take a snapshot and pass the ref of the button that adds one.",
+          why: "gone",
         };
       await ceremony.next(150);
     }
@@ -455,9 +474,23 @@ export async function vaultPasskeyAdd(
           .then(async (outcome) => {
             if (done) return;
             if (outcome.kind !== "created") {
-              if (!outcome.retry) return;
+              // Leaving the site is the person moving around: the next page of the site gets the
+              // authenticator when it loads, and the terminal is not told about each one.
+              if (outcome.why === "left") return;
+              if (outcome.why === "unsupported") {
+                // A second try would be refused again: say why and close the window.
+                options.onProblem?.(outcome.message);
+                result.problem = "the site offers no ES256 (ECDSA P-256) key, the only kind the vault keeps";
+                done = true;
+                await ctx.close().catch(() => {});
+                return;
+              }
               // The authenticator goes back on at once, so a second try does not reach Chrome's own passkey prompt.
-              options.onProblem?.(outcome.message.replace(/ Take a snapshot\.$/, " Try again in the window."));
+              options.onProblem?.(
+                outcome.message
+                  .replace(/ Take a snapshot\.$/, "")
+                  .concat(" The authenticator is on again: try again in the window."),
+              );
               offer(page);
               return;
             }

@@ -73,7 +73,7 @@ export function passkeyUnavailable(
   if (policy?.disabled?.includes("passkey"))
     return 'the identity\'s policy has "passkey" in its disabled list: sign in with method "password"';
   if (policy?.passkey?.userVerification === "person")
-    return 'the identity\'s policy sets passkey.userVerification to "person", and browser_login cannot ask the person to approve a passkey yet: sign in with method "password", or ask the person (browser_request_human)';
+    return 'the identity\'s policy sets passkey.userVerification to "person", and browser_login does not ask the person to approve a passkey: sign in with method "password", or ask the person (browser_request_human)';
   if (!authenticators)
     return `passkeys need Chrome's virtual authenticator, which ${engine === "camoufox" ? "Camoufox (Firefox)" : engine === "lightpanda" ? "read mode" : "this browser"} does not have: sign in with method "password"`;
   const debug = protocolLogging();
