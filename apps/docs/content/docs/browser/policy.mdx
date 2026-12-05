@@ -3,7 +3,7 @@ title: "Identity policy"
 description: "Keep an identity on its own sites and some features off for good, set from the command line where no agent tool can change it."
 ---
 
-A policy says what one identity may do: which sites its tabs may show, which features do not exist for it, and whether `browser_login` may submit a sign-in form. It is meant for a product or a script that creates an identity for its own sites and hands it to an agent.
+A policy says what one identity may do: which sites its tabs may show, which features do not exist for it, whether `browser_login` may submit a sign-in form, and how it uses and adds passkeys. It is meant for a product or a script that creates an identity for its own sites and hands it to an agent.
 
 It lives in the identity's `identity.json` under `policy`. Only `turno-browser` (and `turno browser`) on the command line writes that file: no MCP tool does, and the server turns off the one tool that could.
 
@@ -103,7 +103,7 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
 
 ## Passkeys
 
-`"passkey": { "userVerification": "simulated" }` is the default: when `browser_login` signs in with a [passkey from the vault](/docs/browser/vault#passkeys), the authenticator tells the site the user was verified, with nobody there. `"person"` asks for a person to approve each use; `browser_login` does not ask the person, so under `"person"` it refuses the passkey method and signs in with the password (method `auto`), or says why it cannot (method `passkey`). `"register": "agent"` (the default) lets the agent add a passkey to an account it is signed in to with `browser_passkey_register`; `"person"` leaves registration to `turno-browser vault passkey add`, where you add it yourself in a window. Set them with `--policy-file`.
+`"passkey": { "userVerification": "simulated" }` is the default: when `browser_login` signs in with a [passkey from the vault](/docs/browser/vault#passkeys), the authenticator tells the site the user was verified, with nobody there. Under `"person"`, `browser_login` refuses the passkey method: it signs in with the password (method `auto`), or says why it cannot (method `passkey`), and [teach mode](/docs/browser/teach-mode) records no passkey sign-in. `"register": "agent"` (the default) lets the agent add a passkey to an account it is signed in to with `browser_passkey_register`; `"person"` leaves registration to `turno-browser vault passkey add`, where you add it yourself in a window. Set them with `--policy-file`.
 
 ## What a policy does not cover
 

@@ -17,7 +17,7 @@ import type { SecretStore } from "turno-core/secrets";
 import { Draft, type ElementInfo, type Slot, elementInfoInPage, locatorsOf, plainUrl } from "./recorder.js";
 import type { Redactor } from "./redact.js";
 import { LOGIN_SELECTORS, type LoginField } from "./login-tool.js";
-import { type PasskeyProbe, type PasskeyReport, createPasskeyProbe } from "./passkey.js";
+import { type PasskeyOp, type PasskeyProbe, type PasskeyReport, createPasskeyProbe, passkeyKind } from "./passkey.js";
 import { SENSITIVE_MARK, fieldKind } from "./sensitive.js";
 import { readIdentitySettings } from "./settings.js";
 import { VaultValues, type VaultSite, originAllowed, vaultSite, vaultSummary, vaultValues } from "./vault.js";
@@ -31,9 +31,9 @@ import { VaultValues, type VaultSite, originAllowed, vaultSite, vaultSummary, va
  * typed into the address bar, and a move to another tab. It goes through the recorder's rules
  * (`recorder.ts`): typed text is a parameter, a sensitive field (a password, a one-time code, a
  * card, a field named like one, a vault value) never keeps its value, and a sign-in on a site of
- * the vault is the step `browser_login` with the site's name only. The vault's values are read
- * once as teach mode starts and held in memory only, so one typed by hand is known before
- * `browser_login` fills it.
+ * the vault is the step `browser_login` with the site's name and `method: "password"`. The
+ * vault's values are read once as teach mode starts and held in memory only, so one typed by hand
+ * is known before `browser_login` fills it.
  *
  * How it listens, without the page seeing it: a script in an isolated world of its own
  * (`Page.createIsolatedWorld`, made again for each new top document when the protocol says it
@@ -50,10 +50,38 @@ import { VaultValues, type VaultSite, originAllowed, vaultSite, vaultSummary, va
  * A passkey sign-in on a vault site that holds passkeys is the exception that needs the page's own
  * world: on the frames of those sites' origins only, the passkey probe (`passkey.ts`) wraps the
  * credentials methods while teach mode runs, and a passkey request that succeeds there becomes
- * the step `browser_login` with the site's name and `method: "passkey"`, the click that started it
- * folded in; a passkey created there (a registration, done once) is no step, and neither is its
- * click. A page of those origins can see the wrapper while teach mode runs.
+ * the step `browser_login` with the site's name and `method: "passkey"`. The click before it is
+ * folded in only when it plausibly started the request (`startedBy`). A passkey created there (a
+ * registration, done once) is no step, and its click stays one. A page of those origins can see
+ * the wrapper while teach mode runs. Under a policy whose `passkey.userVerification` is `person`,
+ * replay refuses the passkey method, so teach mode does not wrap anything and keeps the click.
  */
+
+/** How long after a click a passkey request it started can begin: the page fetches a challenge first. */
+const PASSKEY_CLICK_WINDOW_MS = 3000;
+
+/** How a passkey request started, as teach mode saw it. */
+interface PasskeyStart {
+  /** When its start reached teach mode (ms since the epoch). */
+  at: number;
+  /** It came from the tab's top document, the only one whose clicks teach mode records. */
+  top: boolean;
+  /** `passkeyKind` of the call: only a `modal` one answers a click; `conditional` is autofill. */
+  kind: "modal" | "conditional" | "none";
+}
+
+/**
+ * Whether a passkey sign-in that settled was plausibly started by the click taught just before
+ * it, made at `clickAt` in the same document: a modal `get` from the top document that started
+ * within `PASSKEY_CLICK_WINDOW_MS` after the click. A registration never folds its click in, and
+ * neither does autofill, a request from a frame (whose clicks are not recorded), or one the page
+ * started on its own long after.
+ */
+function startedBy(op: PasskeyOp, start: PasskeyStart, clickAt: number | undefined): boolean {
+  if (op !== "get" || !start.top || start.kind !== "modal" || clickAt === undefined) return false;
+  const after = start.at - clickAt;
+  return after >= 0 && after <= PASSKEY_CLICK_WINDOW_MS;
+}
 
 /** The isolated world's name and its binding's. */
 const WORLD = "turno-teach";
@@ -354,6 +382,8 @@ export interface TaughtStep {
   submit?: boolean;
   /** A click on a button that is no show-password toggle: a formless sign-in takes in no typing before it. */
   button?: boolean;
+  /** For a click: when the page reported it (ms since the epoch), for a passkey request it may start. */
+  at?: number;
   /** What the person sees of it: the tool, the element and a count of characters, never a value. */
   view: TaughtView;
 }
@@ -444,6 +474,7 @@ interface StepExtra {
   field?: string;
   submit?: boolean;
   button?: boolean;
+  at?: number;
   /**
    * Made on the page and in the form of the open sign-in (a key, a box, a choice): it leaves the
    * sign-in open. Any other step ends it first (`settle`).
@@ -506,8 +537,8 @@ export class TeachSession {
   private passkeyProbe: PasskeyProbe | undefined;
   /** Each tab's latest arming of the probe: arming again replaces it. */
   private readonly passkeyDisarms = new Map<Page, () => void>();
-  /** The requests that started with a `publicKey` member: only those are passkey requests. */
-  private readonly passkeyAsked = new Set<string>();
+  /** The requests that started with a `publicKey` member (only those are passkey requests), by id. */
+  private readonly passkeyAsked = new Map<string, PasskeyStart>();
 
   constructor(
     private readonly context: BrowserContext,
@@ -530,12 +561,20 @@ export class TeachSession {
     }).catch(() => new VaultValues([], false));
     this.unread = !this.vault.complete;
     const policy = readIdentitySettings(this.identity.id, this.identity.env)?.policy;
-    if (!policy?.disabled?.includes("passkey") && !policy?.disabled?.includes("login"))
+    // Under `userVerification: "person"` replay refuses the passkey method: the click stays the step.
+    if (
+      !policy?.disabled?.includes("passkey") &&
+      !policy?.disabled?.includes("login") &&
+      policy?.passkey?.userVerification !== "person"
+    )
       this.passkeySites = (vaultSummary(this.identity.id, this.identity.env)?.sites ?? [])
         .map((s) => vaultSite(this.identity.id, s, this.identity.env)?.site)
         .filter((s): s is VaultSite => (s?.passkeys ?? 0) > 0);
     if (this.passkeySites.length) {
-      this.passkeyProbe = createPasskeyProbe((r, page, frame) => this.passkeyReport(page, frame.url(), r), 0);
+      this.passkeyProbe = createPasskeyProbe(
+        (r, page, frame) => this.passkeyReport(page, frame.url(), frame === page.mainFrame(), r),
+        0,
+      );
       this.unwatch.push(() => {
         for (const disarm of this.passkeyDisarms.values()) disarm();
         this.passkeyDisarms.clear();
@@ -724,17 +763,19 @@ export class TeachSession {
 
   /**
    * A passkey request that settled in a frame of a vault site: one that signed in becomes
-   * `browser_login` with `method: "passkey"`, replacing the click on this page that started it;
-   * one that created a passkey drops that click and is no step.
+   * `browser_login` with `method: "passkey"`, replacing the click on this page that started it
+   * (`startedBy`); one that created a passkey is no step.
    */
-  private passkeyReport(page: Page, frameUrl: string, r: PasskeyReport): void {
+  private passkeyReport(page: Page, frameUrl: string, top: boolean, r: PasskeyReport): void {
     if (this.stopped) return;
     // A password or federated credential request (no publicKey) is no passkey: its settle does not say, its start does.
     if (r.phase === "start") {
-      if (r.publicKey) this.passkeyAsked.add(r.id);
+      if (r.publicKey) this.passkeyAsked.set(r.id, { at: Date.now(), top, kind: passkeyKind(r) });
       return;
     }
-    if (!this.passkeyAsked.delete(r.id) || !r.ok) return;
+    const start = this.passkeyAsked.get(r.id);
+    this.passkeyAsked.delete(r.id);
+    if (!start || !r.ok || r.op !== "get") return;
     const site = this.passkeySites.find((s) => originAllowed(s, frameUrl));
     if (!site) return;
     const place = this.placeOf(page);
@@ -743,12 +784,12 @@ export class TeachSession {
       last?.step.tool === "browser_click" &&
       last.place?.page === place.page &&
       last.place.doc === place.doc &&
-      !last.locked
+      !last.locked &&
+      startedBy(r.op, start, last.at)
     ) {
       this.steps.pop();
       this.changed();
     }
-    if (r.op !== "get") return;
     this.toTab(page);
     this.add(
       { tool: "browser_login", args: { site: site.site, method: "passkey" } },
@@ -852,7 +893,7 @@ export class TeachSession {
         this.signIn!.held.push({
           step: { tool: "browser_click", args: {}, targets: { target }, ...at },
           view: { target: label },
-          extra: { place, form: r.el.form },
+          extra: { place, form: r.el.form, at: r.at },
           toggle,
         });
         return;
@@ -866,6 +907,7 @@ export class TeachSession {
           form: r.el.form,
           ...(submit ? { submit } : {}),
           ...(button ? { button } : {}),
+          at: r.at,
         },
       );
       return;
@@ -983,7 +1025,11 @@ export class TeachSession {
       if (!form && t.button) break;
       if (t.step.tool === "browser_type" && t.field !== undefined && fields.has(t.field)) this.steps.splice(i, 1);
     }
-    const login = this.add({ tool: "browser_login", args: { site: site.site } }, [], { detail: site.site });
+    // A password sign-in replays as one: under `auto`, a site that offers passkeys by then would
+    // sign in with one, and the person's submit after it would run on the signed-in page.
+    const login = this.add({ tool: "browser_login", args: { site: site.site, method: "password" } }, [], {
+      detail: site.site,
+    });
     this.signIn = { ...place, form, login, fields, held: [] };
     return true;
   }
