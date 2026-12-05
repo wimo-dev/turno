@@ -276,6 +276,12 @@ describe("passkeys in the vault", () => {
     expect(vaultUpdatePasskey("work", "github", key.credentialId, { revoked: true }, opts())).toBe(true);
     expect((await readCredential("work", "github", opts())).passkeys?.[0]?.revoked).toBe(true);
     expect(vaultSite("work", "github", sb.env)?.site.passkeys).toBe(0);
+    // No passkey left that the site offers: version 1 again, which turno-browser 0.14 reads, the
+    // revocation kept in the index.
+    expect(JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8"))).toMatchObject({
+      version: 1,
+      sites: { github: { passkeyState: { [key.credentialId]: { revoked: true } } } },
+    });
     expect(vaultUpdatePasskey("work", "github", "bm9uZQ==", { signCount: 9 }, opts())).toBe(false);
     // The password changed again: the sign count and the revocation stay.
     await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: "changed" }, opts());

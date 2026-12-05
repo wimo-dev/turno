@@ -71,7 +71,7 @@ store is asked again 30 seconds later, at the next step. A vault user name count
 typed value (case aside), a vault password also inside other text when it has at least 4
 characters. A vault user name typed
 outside a sign-in only loses its default. A vault sign-in is a `browser_login` step with the site
-name only. A `browser_navigate` step keeps its address without query string or fragment (they
+name, and `method: "passkey"` when it signed in with a passkey. A `browser_navigate` step keeps its address without query string or fragment (they
 can carry tokens).
 Replay needs the sensitive values again; a value written `keychain:<item>` is read from the secret
 store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or

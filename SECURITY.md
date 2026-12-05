@@ -265,8 +265,8 @@ What it costs:
 - **User verification without a person.** The authenticator tells the site the user was
   verified, as a fingerprint or a PIN would, with nobody there. Whoever controls the machine and
   its secret store signs in, as with a password and TOTP. A policy with
-  `"passkey": { "userVerification": "person" }` turns the method off until a person can approve
-  each use, and `"disabled": ["passkey"]` removes it.
+  `"passkey": { "userVerification": "person" }` turns the method off (`browser_login` signs in
+  with the password), and `"disabled": ["passkey"]` removes it.
 - **Key material in memory.** The private key is in the secret store, in the server's memory
   while it signs in, and in Chrome's memory during the ceremony only. It joins the redactor as a
   vault value, and `browser_login` refuses to run while traces, sessions or video are recorded,

@@ -212,7 +212,7 @@ async function passkeyAdd(c: Ctx, args: string[], io: Io): Promise<number> {
     return 0;
   }
   io.out(
-    `A window of browser identity "${id}" opens on ${site}: sign in, open the site's security settings and add a passkey (name it "${label}" if the site asks). The window closes once the passkey is stored.`,
+    `A window of browser identity "${id}" opens on ${site}: sign in another way than a passkey (the site's own sign-in with a passkey does nothing in that window), open the site's security settings and add a passkey (name it "${label}" if the site asks). No passkey dialog appears: the passkey is stored when the site creates it, and the window closes then.`,
   );
   const url = str(p, "url");
   const done = await c.api.vaultPasskeyAdd(id!, site!, {

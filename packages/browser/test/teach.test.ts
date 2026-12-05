@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,7 +11,8 @@ import { replayTool } from "../src/replay.js";
 import { SENSITIVE_MARK } from "../src/sensitive.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { TeachSession } from "../src/teach.js";
-import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
+import type { PasskeyReport } from "../src/passkey.js";
+import { vaultAdd, vaultAddPasskey, vaultSetSubmit } from "../src/vault.js";
 import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -250,7 +252,7 @@ describe("a sign-in on a site of the vault", () => {
     t.click(SUBMIT);
     const { flow, text } = t.save();
     expect(stepsOf(flow)).toEqual(["company", "remember", "browser_press_key", "browser_login", "Sign in (submit)"]);
-    expect(flow.steps[3]!.args).toEqual({ site: "shop" });
+    expect(flow.steps[3]!.args).toEqual({ site: "shop", method: "password" });
     expect(flow.params.map((p) => p.default)).toEqual(["Acme"]);
     expect(text).not.toMatch(/"ada2?"/);
   });
@@ -586,6 +588,92 @@ describe("a sign-in on a site of the vault", () => {
     const broken = { ...memorySecretStore(), get: async () => Promise.reject(new Error("locked")) };
     expect((await teach(LOGIN, broken)).session.vaultUnread).toBe(true);
     expect((await teach(LOGIN, await withVault())).session.vaultUnread).toBe(false);
+  });
+});
+
+describe("a passkey sign-in on a site of the vault", () => {
+  /** A teach session on a vault site that holds a passkey, and the passkey requests of its page. */
+  async function withPasskey() {
+    const store = await withVault();
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    await vaultAddPasskey(
+      "teach",
+      "shop",
+      {
+        credentialId: "Y3JlZA==",
+        rpId: "shop.example",
+        privateKey: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
+        discoverable: true,
+        signCount: 0,
+        backup: { eligible: false, state: false },
+        origin: "registered",
+        label: "turno teach@laptop",
+        created: "2026-01-01T00:00:00.000Z",
+      },
+      { env: sb.env, store },
+    );
+    const t = await teach(LOGIN, store);
+    const inner = t.session as unknown as {
+      report(p: Page, r: unknown): void;
+      passkeyReport(p: Page, frameUrl: string, top: boolean, r: PasskeyReport): void;
+    };
+    const page = (t.session as unknown as { lastPage: Page }).lastPage;
+    let n = 0;
+    return {
+      ...t,
+      /** A click on a button outside any form, `ago` ms before now. */
+      clickAt: (label: string, ago = 0) =>
+        inner.report(page, {
+          kind: "click",
+          url: LOGIN,
+          at: Date.now() - ago,
+          el: seen({ tag: "button", type: "button", role: "button", label, id: label.toLowerCase() }, ""),
+        }),
+      /** A passkey request of the page that starts and succeeds. */
+      ask: (op: "get" | "create", { top = true, mediation }: { top?: boolean; mediation?: string } = {}) => {
+        const id = `r${++n}`;
+        const start = { id, op, phase: "start", publicKey: true, ...(mediation ? { mediation } : {}) } as const;
+        inner.passkeyReport(page, LOGIN, top, start);
+        inner.passkeyReport(page, LOGIN, top, { id, op, phase: "settle", ok: true });
+      },
+      steps: () => stepsOf(t.session.save([], { overwrite: true }).flow),
+    };
+  }
+
+  it("folds in only the click that started it, and keeps every other click", async () => {
+    const t = await withPasskey();
+    t.clickAt("Use a passkey");
+    t.ask("get");
+    expect(t.steps()).toEqual(["browser_login"]);
+    expect(t.session.save([], { overwrite: true }).flow.steps[0]!.args).toEqual({ site: "shop", method: "passkey" });
+
+    // Autofill, a click long before, a request from a frame, and a registration keep the click.
+    t.clickAt("Accept cookies");
+    t.ask("get", { mediation: "conditional" });
+    t.clickAt("Remember me", 10_000);
+    t.ask("get");
+    t.clickAt("Continue");
+    t.ask("get", { top: false });
+    t.clickAt("Add a passkey");
+    t.ask("create");
+    expect(t.steps()).toEqual([
+      "browser_login",
+      "Accept cookies",
+      "browser_login",
+      "Remember me",
+      "browser_login",
+      "Continue",
+      "browser_login",
+      "Add a passkey",
+    ]);
+  });
+
+  it("is no step under a policy whose passkey.userVerification is person, which keeps the click", async () => {
+    writeIdentitySettings("teach", { policy: { passkey: { userVerification: "person" } } }, sb.env);
+    const t = await withPasskey();
+    t.clickAt("Use a passkey");
+    t.ask("get");
+    expect(t.steps()).toEqual(["Use a passkey"]);
   });
 });
 

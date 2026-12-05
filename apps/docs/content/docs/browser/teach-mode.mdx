@@ -85,10 +85,17 @@ The rules for values are those of `browser_record`:
   each run. Those settings are read when the code is typed: a TOTP secret added or removed later
   is not seen by a flow taught before.
 - A passkey sign-in on a vault site that holds [passkeys](/docs/browser/vault#passkeys) is one
-  `browser_login` step with the site and `method: "passkey"`, the click that started it folded
-  in; it replays with the stored passkey. A passkey you create while teaching is no step, and
-  neither is its click. To see those requests, teach mode wraps the page's passkey methods on the
-  frames of those sites only, where a page can see the wrapper while you teach.
+  `browser_login` step with the site and `method: "passkey"`; it replays with the stored passkey.
+  The click before it is folded in when it started the request: the page's top document asked
+  for a passkey within 3 seconds of that click, with a passkey dialog (not autofill). Any other
+  click stays a step. A passkey you create while teaching is no step; its click stays one. To see
+  those requests, teach mode wraps the page's passkey methods on the frames of those sites only,
+  where a page can see the wrapper while you teach. Under a policy whose
+  `passkey.userVerification` is `"person"`, replay would refuse the passkey method, so teach mode
+  wraps nothing and records your clicks instead. A flow with a passkey sign-in is saved in flow
+  format 3, which an older turno-browser refuses instead of signing in with the password.
+- A sign-in you teach by typing the password replays with the password (`method: "password"`),
+  even after the site starts offering passkeys, so your own submit after it still fits.
 - The sign-in takes in your typing on that page into the fields `browser_login` fills there when
   you type the password: the user name field (the first visible one it recognizes, by its
   `autocomplete`, the type `email`, a name or id with `user`, `email` or `login`, or the name
@@ -137,16 +144,20 @@ its steps and parameters, and the agent sees it in `browser_flows`.
 
 ## What the page can tell
 
-Nothing that a person using the page would not cause. Teach mode listens from an isolated world of
+Nothing that a person using the page would not cause, with one exception below. Teach mode listens from an isolated world of
 its own in each tab's top document, made over the DevTools protocol (`Page.createIsolatedWorld`):
 it shares the page's elements but none of its JavaScript, so the page's scripts cannot see its
 listeners, its variables or its calls, and it adds nothing to the page. It reports through a
 protocol binding added to that world only, so the page's own world never has the function.
 `Runtime.enable` is never sent. Navigations come from the protocol, not from the page.
 
+One exception: on a site of the vault that holds passkeys, teach mode wraps the page's passkey
+methods in the page's own world, on the frames of that site's origins only, so a page there can
+see the wrapper while you teach (see [what is written down](#what-is-written-down)).
+
 On the [reputation bench](https://github.com/wimo-dev/turno/tree/main/bench/browser)'s probe page,
-with teach mode on, the page sees no added element (`page-nodes` 0) and no call in its main world
-(`main-world-calls` 0), headed and headless.
+which is no site of the vault, with teach mode on, the page sees no added element (`page-nodes` 0)
+and no call in its main world (`main-world-calls` 0), headed and headless.
 
 ## Limits
 

@@ -4,7 +4,7 @@ import { allowedFor, namedElement } from "./login-passkey.js";
 import { recordingReason } from "./login-tool.js";
 import { loginIdentity } from "./login.js";
 import { names as commandNames } from "./names.js";
-import { type PasskeyReport, createPasskeyProbe } from "./passkey.js";
+import { type PasskeyReport, createPasskeyProbe, passkeyKind } from "./passkey.js";
 import type { IdentityPolicy } from "./policy.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
@@ -289,6 +289,11 @@ async function register(
     timeoutMs: number | undefined;
     /** No click: the person starts it, so no start window applies. */
     waitForPerson?: boolean;
+    /**
+     * The page asked to sign in with a passkey (a modal `get` with `publicKey`): the authenticator
+     * holds none, so Chrome shows nothing. The registration goes on.
+     */
+    onSignIn?: () => void;
   },
 ): Promise<Registration> {
   let created: CreatedCredential | undefined;
@@ -311,6 +316,10 @@ async function register(
   const creates: PasskeyReport[] = [];
   const probe = createPasskeyProbe(
     (r) => {
+      if (r.op === "get") {
+        if (r.phase === "start" && passkeyKind(r) === "modal") o.onSignIn?.();
+        return;
+      }
       if (r.op !== "create") return;
       if (r.phase === "start" && r.publicKey) asked.add(r.id);
       if (asked.has(r.id)) creates.push(r);
@@ -408,6 +417,10 @@ async function register(
   }
 }
 
+/** Said once when the page of a `vault passkey add` window asks to sign in with a passkey. */
+const PASSKEY_SIGN_IN_HERE =
+  "The page asked to sign in with a passkey, but this window only adds one: sign in another way (for example with the password), then open the site's security settings and add a passkey there. The window does not show a passkey dialog; the passkey is stored when the site creates it.";
+
 /** What `vault passkey add` did. */
 export interface PasskeyByHand {
   /** The stored passkey's label and relying party, or undefined when none was registered. */
@@ -461,6 +474,12 @@ export async function vaultPasskeyAdd(
     onContext: (ctx: BrowserContext) => {
       const authenticators = new VaultAuthenticators(ctx);
       let done = false;
+      let toldSignIn = false;
+      const signIn = () => {
+        if (toldSignIn) return;
+        toldSignIn = true;
+        options.onProblem?.(PASSKEY_SIGN_IN_HERE);
+      };
       const offer = (page: Page) => {
         if (done || page.isClosed() || !allowed(page.url()) || authenticators.active) return;
         void register(page, `${id}/${siteKey}`, authenticators, {
@@ -470,6 +489,7 @@ export async function vaultPasskeyAdd(
           start: async () => {},
           timeoutMs: BY_HAND_MS,
           waitForPerson: true,
+          onSignIn: signIn,
         })
           .then(async (outcome) => {
             if (done) return;

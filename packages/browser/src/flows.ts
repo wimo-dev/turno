@@ -19,19 +19,23 @@ import { assertIdentityId } from "./ids.js";
  * - Text typed into a field is a parameter (`{ "$param": "email" }`). A non-sensitive one keeps
  *   what was typed as its default; a sensitive one (a password field, a one-time code, a card
  *   number, a value the agent marked) keeps no value at all, so replay needs it again.
- * - A vault sign-in is a `browser_login` step with the site's name only: the values stay in
- *   the secret store and are read again at replay.
+ * - A vault sign-in is a `browser_login` step with the site's name, and the method when it is
+ *   known (`passkey`, or `password` for a sign-in taught by typing): the values stay in the
+ *   secret store and are read again at replay.
  */
 
 /**
- * The newest flow file format this package reads. Format 2 adds `FlowStep.signInSubmit`; a flow
- * is written in it only when a step has one (`flowFormat`), so an older turno-browser, which
- * would run that step after a `browser_login` that submitted, refuses only those flows.
+ * The newest flow file format this package reads. Format 2 adds `FlowStep.signInSubmit`, format 3
+ * a `browser_login` step with `method: "passkey"`. A flow is written in the oldest format that
+ * holds its steps (`flowFormat`), so an older turno-browser refuses only the flows it would run
+ * differently: 0.14.5 reads format 2 but passes no method to `browser_login`, so it would sign in
+ * with the password where the flow signed in with a passkey.
  */
-const FLOW_FORMAT_VERSION = 2;
+const FLOW_FORMAT_VERSION = 3;
 
-/** The format a flow with these steps is written in: 2 when a step is a sign-in's submit, else 1. */
+/** The format a flow with these steps is written in: 3 with a passkey sign-in, 2 with a sign-in's submit, else 1. */
 export function flowFormat(steps: readonly FlowStep[]): number {
+  if (steps.some((s) => s.tool === "browser_login" && s.args.method === "passkey")) return 3;
   return steps.some((s) => s.signInSubmit) ? 2 : 1;
 }
 

@@ -109,6 +109,19 @@ interface RunContext {
   depth: number;
 }
 
+/**
+ * The method a `browser_login` step signs in with: the one it names, else `password` when the
+ * person's own submit of the sign-in follows it (`FlowStep.signInSubmit`, which only a sign-in
+ * taught by typing a password has). Under `auto` a site that offers passkeys by then would sign
+ * in with one, and that submit would then run on the signed-in page. Else none (`auto`).
+ */
+function loginMethod(step: FlowStep, next: readonly FlowStep[]): "passkey" | "password" | undefined {
+  const named = step.args.method;
+  if (named === "passkey" || named === "password") return named;
+  const after = next.find((s) => s.signInSubmit || s.tool === "browser_login");
+  return after?.signInSubmit ? "password" : undefined;
+}
+
 async function runStep(
   run: RunContext,
   step: FlowStep,
@@ -116,14 +129,14 @@ async function runStep(
   secret: ReadonlySet<string>,
   /** The sensitive parameters the agent did not pass: read from the secret store, or typed by the person. */
   trusted: ReadonlySet<string>,
+  /** The steps of the flow after this one. */
+  next: readonly FlowStep[] = [],
 ): Promise<{ ok: true; note?: string; enter?: LoginEnter } | { ok: false; message: string }> {
   const { ctx, stock } = run;
   if (step.tool === "browser_login") {
     try {
-      const result = await loginTool().handle(ctx, {
-        site: step.args.site,
-        ...(step.args.method === "passkey" ? { method: "passkey" } : {}),
-      });
+      const method = loginMethod(step, next);
+      const result = await loginTool().handle(ctx, { site: step.args.site, ...(method ? { method } : {}) });
       if (result.isError) return { ok: false, message: sections(textOf(result)).get("Error") ?? textOf(result) };
       // The tool's own lines come first, apart from the page's snapshot that follows them.
       const own = result.content[0]?.type === "text" ? (result.content[0] as { text: string }).text : "";
@@ -244,7 +257,7 @@ async function runSteps(
       );
       continue;
     }
-    const done = await runStep(run, step, values, secret, trusted);
+    const done = await runStep(run, step, values, secret, trusted, flow.steps.slice(i + 1));
     if (step.tool === "browser_login") enter = done.ok ? done.enter : undefined;
     if (!done.ok) {
       state.lines.push(`${i + 1}. ${describeStep(step)}: failed`);
