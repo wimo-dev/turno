@@ -71,7 +71,10 @@ store is asked again 30 seconds later, at the next step. A vault user name count
 typed value (case aside), a vault password also inside other text when it has at least 4
 characters. A vault user name typed
 outside a sign-in only loses its default. A vault sign-in is a `browser_login` step with the site
-name, and `method: "passkey"` when it signed in with a passkey. A `browser_navigate` step keeps its address without query string or fragment (they
+name and the method it signed in with: `method: "password"` for a recorded or taught password
+sign-in, which replays with the password even after the site starts offering passkeys, and
+`method: "passkey"` for a passkey. A flow with a passkey sign-in is saved in flow format 3, which
+an older turno-browser refuses instead of signing in with the password. A `browser_navigate` step keeps its address without query string or fragment (they
 can carry tokens).
 Replay needs the sensitive values again; a value written `keychain:<item>` is read from the secret
 store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or
@@ -104,7 +107,7 @@ turno-browser set school --record-traces false --record-max-size 500MB
 - `flows` saves every session's actions as a flow named `auto-<time>`; the newest 20 are kept. On
   by default.
 - `traces` records a Playwright trace (DOM snapshots, network, a screencast) of each browser
-  session. Off by default for now: while Playwright traces, Chrome driven through patchright loads
+  session. Off by default: while Playwright traces, Chrome driven through patchright loads
   no image or frame from another site, so a trace would change the pages it records.
   `--record-traces true` turns them on and keeps every one, `false` records none.
 - `screenshots` takes a JPEG after each action. On by default, except in attach mode (your own

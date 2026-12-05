@@ -282,6 +282,11 @@ describe("passkeys in the vault", () => {
       version: 1,
       sites: { github: { passkeyState: { [key.credentialId]: { revoked: true } } } },
     });
+    // A site with no password stays version 2 with its passkeys revoked: 0.14 cannot read its item.
+    const only = passkey({ rpId: "localhost" });
+    await vaultAddPasskey("work", "local", only, { ...opts(), urls: ["http://localhost:3000/"] });
+    vaultUpdatePasskey("work", "local", only.credentialId, { revoked: true }, opts());
+    expect(JSON.parse(readFileSync(vaultPath("work", sb.env), "utf8")).version).toBe(2);
     expect(vaultUpdatePasskey("work", "github", "bm9uZQ==", { signCount: 9 }, opts())).toBe(false);
     // The password changed again: the sign count and the revocation stay.
     await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: "changed" }, opts());
