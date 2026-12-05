@@ -1,3 +1,4 @@
+import { registerRefusal } from "../src/passkey-register.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
@@ -83,12 +84,15 @@ describe("the policy key of identity.json", () => {
       allowedDomains: ["example.com", "*.example.com"],
       disabled: ["captcha" as const, "passkey" as const],
       autoSubmit: false,
-      passkey: { userVerification: "person" as const },
+      passkey: { userVerification: "person" as const, register: "person" as const },
     };
     expect(writeIdentitySettings("shop", { policy }, sb.env).policy).toEqual(policy);
     expect(() =>
       writeIdentitySettings("shop", { policy: { passkey: { userVerification: "always" as never } } }, sb.env),
     ).toThrow(/userVerification must be "simulated" or "person"/);
+    expect(() =>
+      writeIdentitySettings("shop", { policy: { passkey: { register: "anyone" as never } } }, sb.env),
+    ).toThrow(/register must be "agent" or "person"/);
     expect(() => writeIdentitySettings("shop", { policy: { allowedDomains: [] } }, sb.env)).toThrow(
       /policy.allowedDomains must be a list/,
     );
@@ -170,5 +174,12 @@ describe("the vault under a policy", () => {
         { env: sb.env },
       ),
     ).rejects.toThrow(/"login" in its policy/);
+  });
+
+  it("leaves passkey registration to the person when the policy says so", () => {
+    expect(registerRefusal("shop", "github", { passkey: { register: "person" } })).toMatch(
+      /passkey.register to "person": the person adds the passkey with `turno-browser vault passkey add shop github`/,
+    );
+    expect(registerRefusal("shop", "github", { passkey: { register: "agent" } })).toBeUndefined();
   });
 });

@@ -16,8 +16,10 @@ import {
   vaultItem,
   vaultList,
   vaultOrigin,
+  vaultPasskeys,
   vaultPath,
   vaultRemove,
+  vaultRemovePasskeys,
   vaultSetSubmit,
   vaultSite,
   vaultUpdatePasskey,
@@ -279,5 +281,35 @@ describe("passkeys in the vault", () => {
     await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: "changed" }, opts());
     const after = (await readCredential("work", "github", opts())).passkeys?.[0];
     expect([after?.signCount, after?.revoked]).toEqual([7, true]);
+  });
+
+  it("lists passkeys without their keys, replaces one by label, and removes them by label or all", async () => {
+    await vaultAdd("work", "github", { urls: ["https://github.com"], username: "alice", password: PASSWORD }, opts());
+    const old = passkey({ label: "turno work@laptop" });
+    const renewed = passkey({ label: "turno work@laptop" });
+    await vaultAddPasskey("work", "github", old, opts());
+    await vaultAddPasskey("work", "github", renewed, { ...opts(), replaceLabel: true });
+    await vaultAddPasskey("work", "github", passkey({ label: "Bitwarden import", origin: "imported" }), opts());
+    const listed = await vaultPasskeys("work", "github", opts());
+    expect(listed.map((k) => [k.label, k.credentialId === renewed.credentialId])).toEqual([
+      ["turno work@laptop", true],
+      ["Bitwarden import", false],
+    ]);
+    expect(JSON.stringify(listed)).not.toContain(renewed.privateKey);
+    expect(await vaultRemovePasskeys("work", "github", { label: "turno work@laptop" }, opts())).toEqual({
+      removed: ["turno work@laptop"],
+      siteRemoved: false,
+    });
+    expect(vaultSite("work", "github", sb.env)?.site).toMatchObject({ passkeys: 1, password: true });
+
+    // A site with passkeys only goes with its last one.
+    await vaultAddPasskey("work", "local", passkey({ rpId: "localhost" }), {
+      ...opts(),
+      urls: ["http://localhost:3000/"],
+    });
+    expect(vaultSite("work", "local", sb.env)?.site).toMatchObject({ passkeys: 1, password: false });
+    expect((await vaultRemovePasskeys("work", "local", { all: true }, opts())).siteRemoved).toBe(true);
+    expect(vaultSite("work", "local", sb.env)).toBeUndefined();
+    expect(fake.read(vaultItem("work", "local"))).toBeUndefined();
   });
 });

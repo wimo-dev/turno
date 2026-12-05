@@ -64,7 +64,7 @@ import {
   readRegistrations,
   serverName,
 } from "./agent-mcp.js";
-import { vaultItem, vaultSummary } from "./vault.js";
+import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
 
 /**
  * `turno browser doctor`: what a browser identity needs to work, one check per row,
@@ -870,6 +870,40 @@ async function vaultRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptions
   return out;
 }
 
+/**
+ * The vault's passkeys, from the index alone (never a value): which sites hold them, and whether
+ * this identity can use them (its engine has Chrome's virtual authenticator, its policy allows them).
+ */
+function passkeyRows(id: string, env: NodeJS.ProcessEnv): DoctorCheck[] {
+  const sites = (vaultSummary(id, env)?.sites ?? [])
+    .map((s) => vaultSite(id, s, env)?.site)
+    .filter((s) => (s?.passkeys ?? 0) > 0);
+  if (!sites.length) return [];
+  const area = `identity ${id}`;
+  const listed = sites.map((s) => `${s!.site} (${s!.passkeys})`).join(", ");
+  const { settings } = checkIdentitySettings(id, env);
+  const engine = settings?.attach === undefined ? settings?.engine : undefined;
+  const policy = settings?.policy;
+  if (engine === "camoufox" || engine === "lightpanda")
+    return [
+      {
+        area,
+        level: "warn",
+        text: `vault: passkeys for ${listed}, which ${engine === "camoufox" ? "Camoufox" : "read mode"} cannot use (no virtual authenticator): browser_login signs in with the password there`,
+        fix: `turno browser set ${id} --engine chrome`,
+      },
+    ];
+  if (policy?.disabled?.includes("passkey") || policy?.passkey?.userVerification === "person")
+    return [
+      {
+        area,
+        level: "info",
+        text: `vault: passkeys for ${listed}, which the identity's policy keeps browser_login from using (${policy.disabled?.includes("passkey") ? '"passkey" is disabled' : 'passkey.userVerification is "person"'})`,
+      },
+    ];
+  return [{ area, level: "ok", text: `vault: passkeys for ${listed}; browser_login signs in with them` }];
+}
+
 /** Which agents have each identity's server, and the servers that point nowhere. */
 function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNullable<DoctorOptions["agents"]>) {
   const out: DoctorCheck[] = [];
@@ -1017,6 +1051,7 @@ async function collect(
       ...identityChecks(id, env, now, opts.servers, installed),
       ...(await networkRows(id, env, opts)),
       ...(await vaultRows(id, env, opts)),
+      ...passkeyRows(id, env),
     );
   if (opts.agents) checks.push(...agentRows(ids, env, opts.agents));
   return checks;

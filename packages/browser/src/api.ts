@@ -13,7 +13,18 @@ import { listRecordings, openTraceViewer, recordingsDir, traceViewerCommand } fr
 import { replayFlow } from "./replay.js";
 import { liveLink, livePause, liveResume, liveStatus, liveTeach } from "./live-client.js";
 import { parseTotpSecret } from "./totp.js";
-import { vaultAdd, vaultClear, vaultList, vaultRemove, vaultSetSubmit } from "./vault.js";
+import {
+  passkeyLabel,
+  vaultAdd,
+  vaultClear,
+  vaultList,
+  vaultPasskeys,
+  vaultRemove,
+  vaultRemovePasskeys,
+  vaultSetSubmit,
+} from "./vault.js";
+import { vaultPasskeyAdd } from "./passkey-register.js";
+import { vaultImportPasskeys } from "./passkey-import.js";
 import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "./settings.js";
 import { manifestSnippet } from "./snippet.js";
 import { backgroundStatus, openBackgroundSession, startBackground, stopBackground } from "./client.js";
@@ -31,7 +42,7 @@ import { browserCli } from "./cli/commands.js";
  *
  * `test/api.test.ts` lists the members, so a change here cannot ship without the version.
  */
-export const API_VERSION = Object.freeze({ major: 1, minor: 16 } as const);
+export const API_VERSION = Object.freeze({ major: 1, minor: 17 } as const);
 
 /** What `API_VERSION` looks like to a reader that does not know this package's version. */
 export interface ApiVersion {
@@ -59,7 +70,10 @@ export interface ApiVersion {
  * and (1.14) the `browser` key of identity.json: `detectBrowsers`, `browserLabel`, `profileLastVersion`,
  * `browserSwitchProblem` and `installBrowser`,
  * and (1.15) `liveTeach`, teach mode over the live control socket,
- * and (1.16) the host's `serve` for `cli` (`turno browser serve <id>`; no new member).
+ * and (1.16) the host's `serve` for `cli` (`turno browser serve <id>`; no new member),
+ * and (1.17) the vault's passkeys: `vaultPasskeys`, `vaultPasskeyAdd` (a window for the person),
+ * `vaultRemovePasskeys`, `vaultImportPasskeys` and `passkeyLabel`, and `password` and `passkeys`
+ * in each site of `vaultList`.
  */
 const functions = {
   ENGINES,
@@ -89,6 +103,11 @@ const functions = {
   vaultRemove,
   vaultClear,
   vaultSetSubmit,
+  vaultPasskeys,
+  vaultPasskeyAdd,
+  vaultRemovePasskeys,
+  vaultImportPasskeys,
+  passkeyLabel,
   parseTotpSecret,
   exportSession,
   readSessionExport,

@@ -281,6 +281,16 @@ What it costs:
   no person present, like the site's own. Only one assertion is answered per ceremony. While
   the ceremony lasts, any frame's own passkey request reaches the authenticator instead of the
   person, and a credential a page creates then is deleted at once.
+- **Registration.** `browser_passkey_register` lets the agent add a passkey to an account it
+  is signed in to: whoever drives the agent can then sign in with it from this machine, as with
+  a password it already holds. Each passkey records its label (`turno <identity>@<machine>`),
+  machine and date, and `vault passkey list` shows them, so the person can revoke one on the
+  site; `"passkey": { "register": "person" }` limits registration to `vault passkey add`. While
+  the authenticator registers, the page's request is narrowed to ES256, the only key Chrome can
+  load back.
+- **Imports.** `vault passkey import` reads an unencrypted export once and keeps no copy; the
+  file itself holds private keys in the clear until the person deletes it, which the command
+  reminds them to do.
 - **What sites see.** The authenticator gives `none` attestation and a zero AAGUID, like many
   passkey providers; a site that requires attestation of a specific authenticator refuses it.
   The backup flags are false.

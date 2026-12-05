@@ -23,12 +23,14 @@ import {
 } from "./settings.js";
 import { names } from "./names.js";
 import { type UiLocale, fill, uiLocale, uiStrings } from "./ui-strings.js";
-import type { Page } from "patchright-core";
+import type { BrowserContext, Page } from "patchright-core";
 
 export interface LoginOptions {
   env?: NodeJS.ProcessEnv;
   /** Page to open first (default: a short page that says what to do). */
   url?: string;
+  /** Called once Chrome is up, before the first page loads: `vault passkey add` watches its tabs. */
+  onContext?: (ctx: BrowserContext) => void;
 }
 
 /** What a login did: the sites the person opened in the window, by host name. */
@@ -194,6 +196,7 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     };
     ctx.pages().forEach(watch);
     ctx.on("page", watch);
+    options.onContext?.(ctx);
     const stop = () => void ctx.close().catch(() => undefined);
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);

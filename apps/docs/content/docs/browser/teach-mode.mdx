@@ -84,6 +84,11 @@ The rules for values are those of `browser_record`:
   secret (one sent by text message or mail) stays a step that keeps no value and asks for it at
   each run. Those settings are read when the code is typed: a TOTP secret added or removed later
   is not seen by a flow taught before.
+- A passkey sign-in on a vault site that holds [passkeys](/docs/browser/vault#passkeys) is one
+  `browser_login` step with the site and `method: "passkey"`, the click that started it folded
+  in; it replays with the stored passkey. A passkey you create while teaching is no step, and
+  neither is its click. To see those requests, teach mode wraps the page's passkey methods on the
+  frames of those sites only, where a page can see the wrapper while you teach.
 - The sign-in takes in your typing on that page into the fields `browser_login` fills there when
   you type the password: the user name field (the first visible one it recognizes, by its
   `autocomplete`, the type `email`, a name or id with `user`, `email` or `login`, or the name

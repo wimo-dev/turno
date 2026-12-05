@@ -439,6 +439,8 @@ Usage:
     the sites in an identity's vault (never the values)
   turno-browser vault remove <identity> <site> [--dry-run]
     delete a site's credentials
+  turno-browser vault passkey add|list|rm|import <identity> <site> ...
+    a site's passkeys: add (with a window), list, rm, import
   turno-browser vault submit <identity> <confirm|auto> [--dry-run]
     let browser_login submit the form (auto, default) or leave the click to the
     agent (confirm)
@@ -457,6 +459,7 @@ Examples:
   $ turno-browser vault list work --json
   $ turno-browser vault submit work auto
   $ turno-browser vault remove work github --dry-run
+  $ turno-browser vault passkey list work github
 ```
 
 ### turno-browser vault add
@@ -493,6 +496,38 @@ Usage:
 
 Examples:
   $ turno-browser vault remove work github --dry-run
+```
+
+### turno-browser vault passkey
+
+```text
+Usage:
+  turno-browser vault passkey add <identity> <site> [--url <page>] [--label
+      <label>] [--force] [--dry-run]
+    open the identity in a window, where you add a passkey on the site; it is
+    stored in the vault
+  turno-browser vault passkey list <identity> <site> [--json]
+    a site's passkeys: label, relying party, when and where made, last use
+    (never a key)
+  turno-browser vault passkey rm <identity> <site> (--label <label> | --all)
+      [--dry-run]
+    delete passkeys from the vault (the site still lists them)
+  turno-browser vault passkey import <identity> <site> --from <file>
+      --format bitwarden|keepassxc [--dry-run]
+    store a site's passkeys from an unencrypted Bitwarden JSON or KeePassXC
+    passkey export
+
+A site in the vault can hold passkeys (ECDSA P-256 keys) next to its password, or alone.
+browser_login signs in with them through Chrome's virtual authenticator, and the agent can add
+one with browser_passkey_register unless the identity's policy sets passkey.register to
+"person". Each passkey keeps a label (turno <identity>@<machine> by default), the machine and the
+date, so you can find it on the site's security page and revoke it there.
+
+Examples:
+  $ turno-browser vault passkey add work github --url https://github.com/settings/security
+  $ turno-browser vault passkey list work github
+  $ turno-browser vault passkey rm work github --label "turno work@laptop"
+  $ turno-browser vault passkey import work github --from ~/Downloads/bitwarden.json --format bitwarden
 ```
 
 ### turno-browser vault submit

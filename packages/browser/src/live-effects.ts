@@ -160,6 +160,7 @@ export const TOOL_KINDS: Readonly<Record<string, ActionKind>> = Object.freeze({
   browser_keydown: "type",
   browser_keyup: "type",
   browser_login: "type",
+  browser_passkey_register: "click",
   browser_select_option: "select",
   browser_check: "select",
   browser_uncheck: "select",

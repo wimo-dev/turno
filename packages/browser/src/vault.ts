@@ -1,4 +1,5 @@
 import { createPrivateKey } from "node:crypto";
+import { hostname } from "node:os";
 import { readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths, writePrivateFile, replaceFileSync } from "turno-core/paths";
@@ -52,6 +53,8 @@ export interface VaultSite {
   origins: string[];
   /** A TOTP secret is stored with the credentials. */
   totp: boolean;
+  /** A username and password are stored; false on a site that holds passkeys only. */
+  password: boolean;
   /** How many passkeys the site holds that it still offers (not revoked); never a value. */
   passkeys: number;
   created: string;
@@ -71,7 +74,9 @@ interface PasskeyState {
  * A site in the index file: `passkeys` is left out when there are none, and `passkeyState` holds
  * an entry for every passkey of the item, by credential ID.
  */
-type IndexSite = Omit<VaultSite, "site" | "passkeys"> & {
+type IndexSite = Omit<VaultSite, "site" | "passkeys" | "password"> & {
+  /** false on a site that holds passkeys only; left out otherwise. */
+  password?: false;
   passkeys?: number;
   passkeyState?: Record<string, PasskeyState>;
 };
@@ -113,6 +118,8 @@ export interface PasskeyCredential {
   origin: "registered" | "imported";
   /** What the site and the person know it by, for example "turno work@laptop". */
   label: string;
+  /** The machine it was registered or imported on (its host name). */
+  machine?: string;
   created: string;
   lastUsed?: string;
   /** The site said it no longer knows this passkey (`signalUnknownCredential`): it is not offered. */
@@ -138,7 +145,7 @@ export interface VaultOptions {
 const SITE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const MAX_ORIGINS = 10;
 /** Most passkeys one site holds (a parent and a subdomain relying party, one per machine). */
-const MAX_PASSKEYS = 8;
+export const MAX_PASSKEYS = 8;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 function assertSiteKey(site: string): void {
@@ -193,6 +200,7 @@ function isIndex(v: unknown): v is VaultIndex {
       s.origins.every((o) => typeof o === "string") &&
       typeof s.totp === "boolean" &&
       (s.passkeys === undefined || (Number.isInteger(s.passkeys) && (s.passkeys as number) >= 0)) &&
+      (s.password === undefined || s.password === false) &&
       (s.passkeyState === undefined || (isObject(s.passkeyState) && Object.values(s.passkeyState).every(isState))) &&
       typeof s.created === "string" &&
       typeof s.updated === "string",
@@ -260,7 +268,15 @@ function writeIndex(id: string, index: VaultIndex, env: NodeJS.ProcessEnv): void
 
 /** A site of the index as the API gives it. */
 function siteOf(site: string, s: IndexSite): VaultSite {
-  return { site, origins: s.origins, totp: s.totp, passkeys: s.passkeys ?? 0, created: s.created, updated: s.updated };
+  return {
+    site,
+    origins: s.origins,
+    totp: s.totp,
+    password: s.password !== false,
+    passkeys: s.passkeys ?? 0,
+    created: s.created,
+    updated: s.updated,
+  };
 }
 
 function storeOf(options: VaultOptions): SecretStore {
@@ -488,9 +504,16 @@ export function rpIdCovers(rpId: string, host: string): boolean {
   return h === rpId || h.endsWith(`.${rpId}`);
 }
 
-/** A user name or display name a site gives a passkey, as stored: one line, at most 256 characters. */
+/** A user name or display name a site gives a passkey, as stored: at most 256 characters, no control characters. */
 function passkeyName(value: unknown): string | undefined {
-  return typeof value === "string" && value.length <= 256 && !/[\0\r\n]/.test(value) ? value : undefined;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses.
+  return typeof value === "string" && value.length <= 256 && !/[\x00-\x1f\x7f]/.test(value) ? value : undefined;
+}
+
+/** A name from a site or an export, made storable: control characters removed, cut to 256 characters. */
+export function plainName(value: string | undefined): string | undefined {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it removes.
+  return passkeyName(value?.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 256)) || undefined;
 }
 
 const isTime = (v: unknown) => typeof v === "string" && v.length <= 40 && !Number.isNaN(Date.parse(v));
@@ -514,14 +537,19 @@ function passkeyProblem(p: PasskeyCredential): string | undefined {
   // -1: an authenticator with no counter.
   if (!Number.isInteger(p.signCount) || p.signCount < -1) return "the sign count is not a whole number";
   if (p.userName !== undefined && passkeyName(p.userName) === undefined)
-    return "the user name must be one line of at most 256 characters";
+    return "the user name must be text of at most 256 characters with no control characters";
   if (p.displayName !== undefined && passkeyName(p.displayName) === undefined)
-    return "the display name must be one line of at most 256 characters";
+    return "the display name must be text of at most 256 characters with no control characters";
   if (!isObject(p.backup) || typeof p.backup.eligible !== "boolean" || typeof p.backup.state !== "boolean")
     return "the backup flags must be true or false";
   if (p.origin !== "registered" && p.origin !== "imported") return 'origin must be "registered" or "imported"';
   if (typeof p.label !== "string" || !p.label || /[\0\r\n]/.test(p.label) || p.label.length > 100)
     return "the label must be one line of text";
+  if (
+    p.machine !== undefined &&
+    (typeof p.machine !== "string" || /[\0\r\n]/.test(p.machine) || p.machine.length > 100)
+  )
+    return "the machine must be one line of text";
   if (!isTime(p.created) || (p.lastUsed !== undefined && !isTime(p.lastUsed)))
     return "created and lastUsed must be dates";
   if (p.revoked !== undefined && p.revoked !== true) return "revoked must be true or absent";
@@ -543,6 +571,18 @@ function passkeyProblem(p: PasskeyCredential): string | undefined {
 export interface PasskeyAddOptions extends VaultOptions {
   /** The site's sign-in pages, to create a site that holds passkeys only. */
   urls?: string[];
+  /** The site's passkeys with the same label go: a new registration on this machine replaces them. */
+  replaceLabel?: boolean;
+}
+
+/** This machine's name as a passkey records it: the host name without a `.local` suffix. */
+export function passkeyMachine(): string {
+  return (hostname().replace(/\.local$/i, "") || "this machine").slice(0, 60);
+}
+
+/** The label a passkey of this identity made on this machine gets: `turno <identity>@<machine>`. */
+export function passkeyLabel(id: string): string {
+  return `turno ${id}@${passkeyMachine()}`.slice(0, 100);
 }
 
 /**
@@ -589,7 +629,9 @@ export async function vaultAddPasskey(
       throw new VaultError(
         `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
       );
-    const passkeys = (current.passkeys ?? []).filter((p) => p.credentialId !== passkey.credentialId);
+    const passkeys = (current.passkeys ?? []).filter(
+      (p) => p.credentialId !== passkey.credentialId && !(options.replaceLabel && p.label === passkey.label),
+    );
     if (passkeys.length >= MAX_PASSKEYS)
       throw new VaultError(`"${site}" holds ${MAX_PASSKEYS} passkeys already, the most a site keeps`);
     passkeys.push(passkey);
@@ -603,6 +645,7 @@ export async function vaultAddPasskey(
     const entry: IndexSite = {
       origins: before?.origins ?? origins,
       totp: before?.totp ?? false,
+      ...(before ? (before.password === false ? { password: false as const } : {}) : { password: false as const }),
       ...passkeyEntry(passkeys, previous),
       created: before?.created ?? stamp,
       updated: stamp,
@@ -610,6 +653,93 @@ export async function vaultAddPasskey(
     index.sites[site] = entry;
     writeIndex(id, index, env);
     return siteOf(site, entry);
+  });
+}
+
+/** A stored passkey as `vault passkey list` shows it: never its key or user handle. */
+export interface PasskeyInfo {
+  label: string;
+  rpId: string;
+  credentialId: string;
+  discoverable: boolean;
+  userName?: string;
+  origin: PasskeyCredential["origin"];
+  machine?: string;
+  created: string;
+  lastUsed?: string;
+  signCount: number;
+  revoked?: true;
+}
+
+/** The passkeys of a site, with what sign-ins stored since; reads the secret store item. */
+export async function vaultPasskeys(id: string, site: string, options: VaultOptions = {}): Promise<PasskeyInfo[]> {
+  const env = options.env ?? process.env;
+  assertIdentityId(id);
+  assertSiteKey(site);
+  const known = readIndex(id, env).sites[site];
+  if (!known) throw new VaultError(`"${site}" is not in the vault of identity "${id}"`);
+  if (!(known.passkeys ?? 0) && !known.passkeyState) return [];
+  const credential = await readCredential(id, site, options);
+  return (credential.passkeys ?? []).map((p) => ({
+    label: p.label,
+    rpId: p.rpId,
+    credentialId: p.credentialId,
+    discoverable: p.discoverable,
+    ...(p.userName !== undefined ? { userName: p.userName } : {}),
+    origin: p.origin,
+    ...(p.machine ? { machine: p.machine } : {}),
+    created: p.created,
+    ...(p.lastUsed ? { lastUsed: p.lastUsed } : {}),
+    signCount: p.signCount,
+    ...(p.revoked ? { revoked: true as const } : {}),
+  }));
+}
+
+/** Which passkeys `vaultRemovePasskeys` deletes: those with a label, or all of them. */
+export type PasskeyRemoval = { label: string } | { all: true };
+
+/**
+ * Deletes passkeys of a site from the vault (they stay registered on the site, which must forget
+ * them on its own security page). A site left with no password and no passkey is removed whole.
+ */
+export async function vaultRemovePasskeys(
+  id: string,
+  site: string,
+  which: PasskeyRemoval,
+  options: VaultOptions = {},
+): Promise<{ removed: string[]; siteRemoved: boolean }> {
+  const env = options.env ?? process.env;
+  assertIdentityId(id);
+  assertSiteKey(site);
+  if (!readIndex(id, env).sites[site]) throw new VaultError(`"${site}" is not in the vault of identity "${id}"`);
+  const store = storeOf(options);
+  const item = vaultItem(id, site);
+  return await withItemLock(item, async () => {
+    const read = await readItem(store, item, site);
+    const current = read.credential;
+    if (!current)
+      throw new VaultError(
+        `the credentials of "${site}" are missing from the secret store; add them again with ${names().browser} vault add ${id} ${site}`,
+      );
+    const all = current.passkeys ?? [];
+    const gone = all.filter((p) => "all" in which || p.label === which.label);
+    if (!gone.length) return { removed: [], siteRemoved: false };
+    const kept = all.filter((p) => !gone.includes(p));
+    const removed = gone.map((p) => p.label);
+    if (!kept.length && current.password === undefined) {
+      await vaultRemove(id, site, options);
+      return { removed, siteRemoved: true };
+    }
+    const { passkeys: _dropped, ...rest } = current;
+    await writeItem(store, item, site, kept.length ? { ...rest, passkeys: kept } : rest, read.raw);
+    const index = readIndex(id, env);
+    const before = index.sites[site];
+    if (before) {
+      const { passkeys: _count, passkeyState, ...other } = before;
+      index.sites[site] = { ...other, ...passkeyEntry(kept, passkeyState), updated: new Date().toISOString() };
+      writeIndex(id, index, env);
+    }
+    return { removed, siteRemoved: false };
   });
 }
 
@@ -739,6 +869,7 @@ function isPasskey(v: unknown): v is PasskeyCredential {
     typeof v.backup.state === "boolean" &&
     (v.origin === "registered" || v.origin === "imported") &&
     typeof v.label === "string" &&
+    (v.machine === undefined || typeof v.machine === "string") &&
     typeof v.created === "string" &&
     (v.lastUsed === undefined || typeof v.lastUsed === "string") &&
     (v.revoked === undefined || v.revoked === true)

@@ -491,6 +491,8 @@ Usage:
     the sites in an identity's vault (never the values)
   turno browser vault remove <identity> <site> [--dry-run]
     delete a site's credentials
+  turno browser vault passkey add|list|rm|import <identity> <site> ...
+    a site's passkeys: add (with a window), list, rm, import
   turno browser vault submit <identity> <confirm|auto> [--dry-run]
     let browser_login submit the form (auto, default) or leave the click to the
     agent (confirm)
@@ -509,6 +511,7 @@ Examples:
   $ turno browser vault list work --json
   $ turno browser vault submit work auto
   $ turno browser vault remove work github --dry-run
+  $ turno browser vault passkey list work github
 ```
 
 ### turno browser record

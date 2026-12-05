@@ -69,6 +69,7 @@ const TURNO_NAMES = [
   "browser_batch",
   "browser_read",
   "browser_login",
+  "browser_passkey_register",
   "browser_record",
   "browser_replay",
   "browser_flows",

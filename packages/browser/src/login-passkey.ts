@@ -59,6 +59,11 @@ const AFTER_USERNAME_MS = 3_000;
 /** After a sign-in: the redirect that usually follows, before the authenticator goes. */
 const GRACE_MS = 1_500;
 
+const PASSKEY_SIGNED_IN = "Signed in with the stored passkey";
+
+/** The results of sign-ins that used a stored passkey: a recording keeps their step as `method: "passkey"`. */
+export const passkeySignIns = new WeakSet<object>();
+
 /** Why a passkey cannot be used in this server now, or undefined. */
 export function passkeyUnavailable(
   authenticators: VaultAuthenticators | undefined,
@@ -68,7 +73,7 @@ export function passkeyUnavailable(
   if (policy?.disabled?.includes("passkey"))
     return 'the identity\'s policy has "passkey" in its disabled list: sign in with method "password"';
   if (policy?.passkey?.userVerification === "person")
-    return 'the identity\'s policy sets passkey.userVerification to "person", and browser_login cannot ask the person to approve a passkey yet: sign in with method "password", or ask the person (browser_request_human)';
+    return 'the identity\'s policy sets passkey.userVerification to "person", and browser_login does not ask the person to approve a passkey: sign in with method "password", or ask the person (browser_request_human)';
   if (!authenticators)
     return `passkeys need Chrome's virtual authenticator, which ${engine === "camoufox" ? "Camoufox (Firefox)" : engine === "lightpanda" ? "read mode" : "this browser"} does not have: sign in with method "password"`;
   const debug = protocolLogging();
@@ -115,7 +120,7 @@ export function usablePasskeys(
 }
 
 /** True when the authenticator may serve a page at `url`: an origin of the site, allowed by the policy. */
-function allowedFor(site: VaultSite, policy: IdentityPolicy | undefined): (url: string) => boolean {
+export function allowedFor(site: VaultSite, policy: IdentityPolicy | undefined): (url: string) => boolean {
   const patterns = hostPatterns(policy);
   return (url) => originAllowed(site, url) && (!patterns || navigationVerdict(patterns, url).allowed === true);
 }
@@ -170,7 +175,7 @@ function autofillReady(page: Page, usable: readonly PasskeyCredential[], authent
 }
 
 /** An element the model named, on one of the site's origins. */
-async function namedElement(page: Page, target: string, site: VaultSite): Promise<Locator> {
+export async function namedElement(page: Page, target: string, site: VaultSite): Promise<Locator> {
   const locator = (/^(f\d+)?e\d+$/.test(target) ? page.getByRef(target) : page.locator(target)).first();
   const origin = await locator
     .evaluate((el) => el.ownerDocument.location.origin, undefined, { timeout: 2_000 })
@@ -216,6 +221,10 @@ function result(
   snapshot: ToolResult | undefined,
 ): ToolResult {
   const text = lines.join("\n");
+  const done = (r: ToolResult) => {
+    if (passkey === "used" && !isError) passkeySignIns.add(r);
+    return r;
+  };
   const first = json
     ? JSON.stringify(
         isError ? { isError: true, error: text, turno: { passkey } } : { result: text, turno: { passkey } },
@@ -223,10 +232,10 @@ function result(
         2,
       )
     : `${isError ? "### Error" : "### Result"}\n${text}`;
-  return {
+  return done({
     content: [{ type: "text", text: first }, ...(snapshot?.content ?? [])],
     ...(isError ? { isError: true } : {}),
-  };
+  });
 }
 
 /** A sign-in that never reached the authenticator: the stored passkeys are for other relying parties. */
@@ -302,11 +311,14 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   let lostCount = false;
   const record = (id: string, use: Parameters<typeof vaultUpdatePasskey>[3]) => {
     if (!ids.has(id)) return;
+    let kept = false;
     try {
-      vaultUpdatePasskey(o.identity, siteKey, id, use, store);
+      kept = vaultUpdatePasskey(o.identity, siteKey, id, use, store);
     } catch {
-      if (use.signCount !== undefined) lostCount = true;
+      kept = false;
     }
+    // False: the index has no entry for it (changed meanwhile), so the count is not kept either.
+    if (!kept && use.signCount !== undefined) lostCount = true;
   };
   const labelOf = (id: string) => usable.find((p) => p.credentialId === id)?.label ?? "a passkey";
   const ceremony = await o.authenticators
@@ -343,40 +355,45 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   };
   let outcome: Outcome;
   try {
-    await arm();
-    // What the ceremony saw before the trigger: a sign-in may land while the trigger still runs.
-    let mark = { seen: ceremony.assertions.length, from: reports.length };
-    const click = async (target: Locator) => {
-      if (fill && username) await o.human(fill).fill(username, { timeout: 5_000 });
-      await o.human(target).click({ timeout: 5_000 });
-    };
-    if (trigger.kind === "ref" || trigger.kind === "button") await click(trigger.target);
-    else if (trigger.kind === "autofill") {
-      // The page asked on load, before the authenticator: it asks again on a reload.
-      await page.reload({ waitUntil: "domcontentloaded", timeout: 15_000 });
-      await arm();
-      await autofillField(siteFrames(page, site)).then((f) => f?.focus({ timeout: 2_000 }).catch(() => {}));
-    } else {
-      await o.human(trigger.field).fill(username!, { timeout: 5_000 });
-      await o.human(trigger.field).press("Enter", { timeout: 5_000 });
-    }
-    if (trigger.kind !== "username") outcome = await settle(page, ceremony, reports, mark, START_MS);
+    // The tab left the site while the authenticator went on: nothing is clicked or filled on
+    // the page it went to.
+    if (ceremony.end) outcome = { kind: "left" };
     else {
-      outcome = await settle(page, ceremony, reports, mark, AFTER_USERNAME_MS);
-      if (outcome.kind === "failed" && outcome.error === "timeout") {
-        // The next step of the sign-in shows a passkey button instead of asking on its own.
-        const button = await passkeyButton(siteFrames(page, site));
-        if (button) {
-          await arm();
-          mark = { seen: ceremony.assertions.length, from: reports.length };
-          await o.human(button).click({ timeout: 5_000 });
-        }
-        outcome = await settle(page, ceremony, reports, mark, START_MS - (button ? 0 : AFTER_USERNAME_MS));
+      await arm();
+      // What the ceremony saw before the trigger: a sign-in may land while the trigger still runs.
+      let mark = { seen: ceremony.assertions.length, from: reports.length };
+      const click = async (target: Locator) => {
+        if (fill && username) await o.human(fill).fill(username, { timeout: 5_000 });
+        await o.human(target).click({ timeout: 5_000 });
+      };
+      if (trigger.kind === "ref" || trigger.kind === "button") await click(trigger.target);
+      else if (trigger.kind === "autofill") {
+        // The page asked on load, before the authenticator: it asks again on a reload.
+        await page.reload({ waitUntil: "domcontentloaded", timeout: 15_000 });
+        await arm();
+        await autofillField(siteFrames(page, site)).then((f) => f?.focus({ timeout: 2_000 }).catch(() => {}));
+      } else {
+        await o.human(trigger.field).fill(username!, { timeout: 5_000 });
+        await o.human(trigger.field).press("Enter", { timeout: 5_000 });
       }
-    }
-    if (outcome.kind === "used") {
-      await page.waitForLoadState("domcontentloaded", { timeout: GRACE_MS }).catch(() => {});
-      await ceremony.next(GRACE_MS);
+      if (trigger.kind !== "username") outcome = await settle(page, ceremony, reports, mark, START_MS);
+      else {
+        outcome = await settle(page, ceremony, reports, mark, AFTER_USERNAME_MS);
+        if (outcome.kind === "failed" && outcome.error === "timeout") {
+          // The next step of the sign-in shows a passkey button instead of asking on its own.
+          const button = await passkeyButton(siteFrames(page, site));
+          if (button) {
+            await arm();
+            mark = { seen: ceremony.assertions.length, from: reports.length };
+            await o.human(button).click({ timeout: 5_000 });
+          }
+          outcome = await settle(page, ceremony, reports, mark, START_MS - (button ? 0 : AFTER_USERNAME_MS));
+        }
+      }
+      if (outcome.kind === "used") {
+        await page.waitForLoadState("domcontentloaded", { timeout: GRACE_MS }).catch(() => {});
+        await ceremony.next(GRACE_MS);
+      }
     }
   } catch (error) {
     outcome = ceremony.assertions[0]
@@ -394,7 +411,7 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   if (outcome.kind === "used") {
     passkey = "used";
     lines.push(
-      `Signed in with the stored passkey "${labelOf(outcome.credentialId)}" of "${siteKey}" from the vault of identity "${o.identity}"; the tab is on ${at} now. Check the page below for the result.`,
+      `${PASSKEY_SIGNED_IN} "${labelOf(outcome.credentialId)}" of "${siteKey}" from the vault of identity "${o.identity}"; the tab is on ${at} now. Check the page below for the result.`,
     );
   } else if (outcome.kind === "left") {
     passkey = "left";

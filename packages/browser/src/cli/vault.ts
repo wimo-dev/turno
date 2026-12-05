@@ -135,10 +135,18 @@ async function list(c: Ctx, args: string[], io: Io): Promise<number> {
     return 0;
   }
   const width = Math.max(...info.sites.map((s) => s.site.length));
-  for (const s of info.sites) {
+  const kinds = info.sites.map((s) =>
+    [
+      ...(s.password ? ["password"] : []),
+      ...(s.totp ? ["totp"] : []),
+      ...(s.passkeys ? [`${s.passkeys} passkey${s.passkeys === 1 ? "" : "s"}`] : []),
+    ].join("+"),
+  );
+  const kindWidth = Math.max(...kinds.map((k) => k.length));
+  info.sites.forEach((s, i) => {
     const state = s.stored ? "" : "  MISSING from the secret store";
-    io.out(`${s.site.padEnd(width)}  ${s.totp ? "password+totp" : "password     "}  ${s.origins.join(", ")}${state}`);
-  }
+    io.out(`${s.site.padEnd(width)}  ${kinds[i]!.padEnd(kindWidth)}  ${s.origins.join(", ")}${state}`);
+  });
   return info.sites.every((s) => s.stored) ? 0 : 1;
 }
 
@@ -176,6 +184,183 @@ function submit(c: Ctx, args: string[], io: Io): number {
   );
   return 0;
 }
+
+/** `vault passkey list --json`. */
+const PASSKEY_JSON = jsonOutput(["identity", "site", "passkeys"]);
+
+const PASSKEY_ADD_FLAGS = {
+  url: { type: "string" },
+  label: { type: "string" },
+  force: { type: "boolean" },
+  ...DRY_RUN,
+} as const;
+
+async function passkeyAdd(c: Ctx, args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, PASSKEY_ADD_FLAGS, 2);
+  const [id, site] = ids(
+    c,
+    io,
+    p.positionals,
+    2,
+    "passkey add <identity> <site> [--url <page>] [--label <label>] [--force]",
+  );
+  const label = str(p, "label") ?? c.api.passkeyLabel(id!);
+  if (bool(p, "dry-run")) {
+    io.out(
+      `(dry run) would open browser identity "${id}" in a window to add a passkey labelled "${label}" for ${site}`,
+    );
+    return 0;
+  }
+  io.out(
+    `A window of browser identity "${id}" opens on ${site}: sign in, open the site's security settings and add a passkey (name it "${label}" if the site asks). The window closes once the passkey is stored.`,
+  );
+  const url = str(p, "url");
+  const done = await c.api.vaultPasskeyAdd(id!, site!, {
+    env: io.env,
+    label,
+    force: bool(p, "force"),
+    ...(url ? { url } : {}),
+    onProblem: (message) => io.err(message),
+  });
+  if (!done.stored) return fail(`no passkey was stored: ${done.problem}`);
+  io.out(
+    `stored the passkey "${done.stored.label}" for ${site} (relying party ${done.stored.rpId}) in browser identity "${id}"`,
+  );
+  if (bool(p, "force"))
+    io.out("The passkey it replaced stays registered on the site: remove it there, on its security page.");
+  nextStep(io, `an agent on browser-${id} signs in with it: browser_login (site "${site}")`, {
+    enabled: (env) => c.host.hints?.(env) ?? true,
+  });
+  return 0;
+}
+
+async function passkeyList(c: Ctx, args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, JSON_FLAG, 2);
+  const [id, site] = ids(c, io, p.positionals, 2, "passkey list <identity> <site> [--json]");
+  const passkeys = await c.api.vaultPasskeys(id!, site!, { env: io.env });
+  if (bool(p, "json")) {
+    emit(io, p, PASSKEY_JSON, { identity: id, site, passkeys });
+    return 0;
+  }
+  if (!passkeys.length) {
+    io.out(`${site} holds no passkey in browser identity "${id}" (${c.names.browser} vault passkey add ${id} ${site})`);
+    return 0;
+  }
+  const width = Math.max(...passkeys.map((k) => k.label.length));
+  for (const k of passkeys) {
+    const when = `${k.origin} ${k.created.slice(0, 10)}${k.machine ? ` on ${k.machine}` : ""}`;
+    const used = k.lastUsed ? `last used ${k.lastUsed.slice(0, 10)}` : "never used";
+    io.out(
+      `${k.label.padEnd(width)}  ${k.rpId}  ${k.userName ?? ""}${k.userName ? "  " : ""}${when}, ${used}${k.revoked ? "  REVOKED by the site" : ""}`,
+    );
+  }
+  return 0;
+}
+
+const PASSKEY_RM_FLAGS = { label: { type: "string" }, all: { type: "boolean" }, ...DRY_RUN } as const;
+
+async function passkeyRemove(c: Ctx, args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, PASSKEY_RM_FLAGS, 2);
+  const [id, site] = ids(c, io, p.positionals, 2, "passkey rm <identity> <site> (--label <label> | --all)");
+  const label = str(p, "label");
+  const all = bool(p, "all");
+  if (!label === !all) return fail("give either --label <label> (see vault passkey list) or --all");
+  if (bool(p, "dry-run")) {
+    io.out(
+      `(dry run) would delete ${all ? "every passkey" : `the passkey "${label}"`} of ${site} from browser identity "${id}"`,
+    );
+    return 0;
+  }
+  const done = await c.api.vaultRemovePasskeys(id!, site!, all ? { all: true } : { label: label! }, { env: io.env });
+  if (!done.removed.length) {
+    io.out(`${site} holds no passkey ${all ? "" : `labelled "${label}" `}in browser identity "${id}"`);
+    return 1;
+  }
+  io.out(`removed ${done.removed.map((l) => `"${l}"`).join(", ")} from ${site} in browser identity "${id}"`);
+  if (done.siteRemoved) io.out(`${site} held nothing else, so it is no longer in the vault`);
+  io.out("The site still lists the passkey: remove it there too, on its security page.");
+  return 0;
+}
+
+const PASSKEY_IMPORT_FLAGS = { from: { type: "string" }, format: { type: "string" }, ...DRY_RUN } as const;
+
+async function passkeyImport(c: Ctx, args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, PASSKEY_IMPORT_FLAGS, 2);
+  const [id, site] = ids(
+    c,
+    io,
+    p.positionals,
+    2,
+    "passkey import <identity> <site> --from <file> --format bitwarden|keepassxc",
+  );
+  const file = str(p, "from");
+  const format = str(p, "format");
+  if (!file) return fail("give the export file with --from <file>");
+  if (format !== "bitwarden" && format !== "keepassxc") return fail("give --format bitwarden or --format keepassxc");
+  if (bool(p, "dry-run")) {
+    io.out(`(dry run) would import the passkeys of ${site} from ${file} (${format}) into browser identity "${id}"`);
+    return 0;
+  }
+  const done = await c.api.vaultImportPasskeys(id!, site!, { file, format, env: io.env });
+  for (const k of done.stored) io.out(`stored "${k.label}" (relying party ${k.rpId}) for ${site}`);
+  for (const why of done.skipped) io.out(`not stored: ${why}`);
+  if (done.others)
+    io.out(
+      `${done.others} passkey${done.others === 1 ? "" : "s"} of other sites in the file ${done.others === 1 ? "was" : "were"} left out`,
+    );
+  if (!done.stored.length && !done.skipped.length) io.out(`the file holds no passkey for ${site}`);
+  io.out(`${file} holds private keys in the clear: delete it now (turno-browser kept no copy).`);
+  return done.stored.length ? 0 : 1;
+}
+
+/** The `vault passkey` group. */
+function passkeyGroup(c: Ctx, wrap: (run: (c: Ctx, args: string[], io: Io) => Promise<number>) => Sub["run"]): Command {
+  const b = c.names.browser;
+  const subs: Record<string, Sub> = {
+    add: {
+      summary: "open the identity in a window, where you add a passkey on the site; it is stored in the vault",
+      synopsis: "<identity> <site> [--url <page>] [--label <label>] [--force] [--dry-run]",
+      flags: flagsOf(PASSKEY_ADD_FLAGS),
+      run: wrap(passkeyAdd),
+    },
+    list: {
+      summary: "a site's passkeys: label, relying party, when and where made, last use (never a key)",
+      synopsis: "<identity> <site> [--json]",
+      flags: ["--json"],
+      json: PASSKEY_JSON,
+      run: wrap(passkeyList),
+    },
+    rm: {
+      summary: "delete passkeys from the vault (the site still lists them)",
+      synopsis: "<identity> <site> (--label <label> | --all) [--dry-run]",
+      flags: flagsOf(PASSKEY_RM_FLAGS),
+      run: wrap(passkeyRemove),
+    },
+    remove: { summary: "same as rm", hidden: true, run: wrap(passkeyRemove) },
+    import: {
+      summary: "store a site's passkeys from an unencrypted Bitwarden JSON or KeePassXC passkey export",
+      synopsis: "<identity> <site> --from <file> --format bitwarden|keepassxc [--dry-run]",
+      flags: flagsOf(PASSKEY_IMPORT_FLAGS),
+      run: wrap(passkeyImport),
+    },
+  };
+  return group(`${c.names.subject}vault passkey`, "passkeys browser_login signs in with", subs, {
+    footer: PASSKEY_FOOTER,
+    prefix: `${b} vault passkey`,
+    examples: [
+      `${b} vault passkey add work github --url https://github.com/settings/security`,
+      `${b} vault passkey list work github`,
+      `${b} vault passkey rm work github --label "turno work@laptop"`,
+      `${b} vault passkey import work github --from ~/Downloads/bitwarden.json --format bitwarden`,
+    ],
+  });
+}
+
+const PASSKEY_FOOTER = `A site in the vault can hold passkeys (ECDSA P-256 keys) next to its password, or alone.
+browser_login signs in with them through Chrome's virtual authenticator, and the agent can add
+one with browser_passkey_register unless the identity's policy sets passkey.register to
+"person". Each passkey keeps a label (turno <identity>@<machine> by default), the machine and the
+date, so you can find it on the site's security page and revoke it there.`;
 
 const FOOTER = `The vault keeps a username, a password and optionally a TOTP secret per site for one
 browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
@@ -222,6 +407,12 @@ export function vaultCommand(c: Ctx): Command {
       run: withModule(remove),
     },
     rm: { summary: "same as remove", hidden: true, run: withModule(remove) },
+    passkey: {
+      summary: "a site's passkeys: add (with a window), list, rm, import",
+      synopsis: "add|list|rm|import <identity> <site> ...",
+      ownHelp: true,
+      run: (args, io) => passkeyGroup(c, withModule).run(args, io),
+    },
     submit: {
       summary: "let browser_login submit the form (auto, default) or leave the click to the agent (confirm)",
       synopsis: "<identity> <confirm|auto> [--dry-run]",
@@ -240,6 +431,7 @@ export function vaultCommand(c: Ctx): Command {
       `${b} vault list work --json`,
       `${b} vault submit work auto`,
       `${b} vault remove work github --dry-run`,
+      `${b} vault passkey list work github`,
     ],
   });
 }
