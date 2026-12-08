@@ -26,7 +26,7 @@ turno-browser init
 
 | | |
 |---|---|
-| [The agent cursor](/docs/browser/agent-cursor) | when you can see the browser, a named cursor and a badge show where the agent is working |
+| [The agent cursor](/docs/browser/agent-cursor) | when you can see the browser, Chrome itself highlights the element the agent acts on and shows its clicks; `--cursor on` draws a named cursor and a badge in the page |
 | [When the agent asks for you](/docs/browser/live-view#when-the-agent-asks-for-you) | for a password, a captcha or a second factor the agent hands you the step, waits, and never gets what you typed |
 | [Actions and the shell](/docs/browser/actions) | `browser_batch`, errors that say what is in the way, and `turno-browser do` from a terminal |
 | [Flows](/docs/browser/flows) | an agent saves what it did on a site and runs it again |
@@ -35,20 +35,20 @@ turno-browser init
 | [Natural language actions](/docs/browser/natural-language-and-captchas#natural-language-actions) | `browser_act`, `browser_extract` and `browser_observe`, when your client's sampling, an API key or your Claude Code or Codex CLI can answer |
 | [Captcha solving](/docs/browser/natural-language-and-captchas#captcha-solving) | `browser_solve_captcha` when a solver key is configured; otherwise the captcha goes to you |
 
-## Off until you turn it on
+## Per identity
 
-Each of these is a setting of an identity. Whether to turn one on is your call; each page says what it does and what it costs.
+Each of these is a setting of an identity. `turno-browser show <id>` lists each value and where it came from.
 
 | | |
 |---|---|
-| [Identity policy](/docs/browser/policy) | the domains an identity's tabs may show and the features that are off for good |
-| [Several agents, one browser](/docs/browser/sharing) | several sessions in one identity's Chrome, each in its own tabs |
-| [Live view and take-over](/docs/browser/live-view) | watch the agent's tab, pause it and act yourself |
-| [Recordings and traces](/docs/browser/flows#recordings-and-traces) | every session as a flow, a trace and screenshots |
-| [Human-like input](/docs/browser/actions#human-like-input) | the pointer moves along a curve and text is typed key by key |
-| [Blocking and the resource cache](/docs/browser/network#blocking-and-the-resource-cache) | block trackers and resource types, and cache static files on disk |
-| [A coherent user agent and a proxy](/docs/browser/network#network-and-user-agent) | how an identity's browser reaches sites |
-| [Engines](/docs/browser/engines) | read mode on Lightpanda, attach to your own Chrome, or Camoufox |
+| [Live view and take-over](/docs/browser/live-view) | `turno-browser live <id>` opens a view of the agent's tab: watch it, pause it and act yourself |
+| [Several agents, one browser](/docs/browser/sharing) | several agent sessions use one identity's Chrome at once when they reach the same server (turno's gateway, or `turno-browser do`), each in its own tabs; `--sharing session` serves one at a time |
+| [Recordings](/docs/browser/flows#recordings-and-traces) | every session saved as a flow, with a screenshot after each action, under a disk cap |
+| [Human-like input](/docs/browser/actions#human-like-input) | the pointer moves along a curve and text is typed key by key; the level follows the page: off on localhost and for reading, light to act, full on sign-in, payment and support pages and on sites that showed a challenge |
+| [A coherent user agent and a proxy](/docs/browser/network#network-and-user-agent) | a headless Chrome gets a user agent built from your installed Chrome once `login` has read its client hints, and Chrome follows the system's proxy; `--proxy-server <url>` gives an identity a proxy of its own |
+| [Identity policy](/docs/browser/policy) | `turno-browser set <id> --policy-file <file>`: the domains an identity's tabs may show and the features that are off for good |
+| [Blocking and the resource cache](/docs/browser/network#blocking-and-the-resource-cache) | `turno-browser set <id> --block-trackers true --block-types image,media --cache` blocks trackers and resource types and keeps static files on disk |
+| [Engines](/docs/browser/engines) | `--engine lightpanda` for read mode, `--attach auto` for the Chrome you have open, `--engine camoufox` for Camoufox |
 
 ## Reference and help
 
