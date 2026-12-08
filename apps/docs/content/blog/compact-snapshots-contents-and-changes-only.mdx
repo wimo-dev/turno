@@ -1,0 +1,202 @@
+---
+title: Compact snapshots, tables of contents and changes only
+description: turno-browser compacts Playwright's page snapshot, sends a page that is still long as a table of contents, and after an action on the same page sends only what changed. On 0.13.0, Hacker News came to 3,639 tokens against 11,348 as Playwright writes it, and a Wikipedia article to a 462-token table of contents against 34,425.
+date: 2026-12-08
+tags: [performance, benchmarks]
+product: browser
+releases: ["turno-browser@0.11.0", "turno-browser@0.13.0"]
+measured: 2026-11-29
+method: /docs/benchmarks#step-costs
+environment: Apple M3, 16 GB, Node 26.13, Chrome 158 headless, turno-browser 0.13.0
+stat:
+  value: "462"
+  label: token table of contents for a 34,425-token Wikipedia article
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine, with one persistent profile per identity: you sign in to a site once, by hand, and the agent works in that signed-in browser afterwards. Since 0.11.0 it sends the agent a compact snapshot of the page, a table of contents when the page is still long, and after an action on the same page only what changed. In a run of 0.13.0 on 2026-11-29, the Hacker News front page came to 3,639 tokens against 11,348 as Playwright writes it, and a Wikipedia article to a 462-token table of contents against 34,425.
+
+An agent driving a browser through Playwright MCP reads the page, each time it calls `browser_snapshot`, as an accessibility snapshot: YAML with a line per node and a ref (`e16`) on the elements it can name in its next call. As a comment in turno's code puts it, the snapshot is written for completeness: wrappers show as `generic`, `cell` and `rowgroup` lines, a link carries its destination as a `/url` child and `[cursor=pointer]`, and almost every element has a ref.
+
+turno-browser rewrites the YAML a result carries inline before it leaves; the snapshot file an action links to stays uncompacted. The snapshot code is the same from [0.11.0](/releases/browser/0-11-0) to 0.14.0; in that span only comments in `snapshot-delta.ts` changed, in 0.13.1.
+
+## What each rule drops
+
+The rules, in `snapshot-compact.ts`, work on the text alone and never renumber a ref, so a ref from a compact snapshot is Playwright's own and works in any tool.
+
+- **Wrappers without a name.** A `generic`, `group`, `cell`, `rowgroup`, `none`, `presentation`, `subscript` or `superscript` with no name and no attribute besides its ref gives way to its children (or to its text). One with an attribute such as `[active]` stays.
+- **Empty elements.** Those roles, plus `paragraph`, `listitem`, `list`, `row`, `separator`, `strong`, `emphasis` and `code`, go when they have no name, text, children or attribute besides their ref.
+- **The `/url` under a named link.** A link without a name keeps it.
+- **Refs nobody acts on.** A ref stays on the 19 interactive roles (button, link, textbox, option and the rest) and on `[cursor=pointer]` elements, on headings, landmarks, containers such as lists, tables and dialogs, and on named elements outside the wrapper roles. Cells lose theirs, and so do paragraphs, rows and list items without a name.
+- **`[cursor=pointer]` where the role already says it.** A clickable `div` keeps it.
+- **Separators.** Text made only of spaces, `|`, `·` or `•`.
+- **Echoes.** Text next to a control that repeats its name (`radio "Fast"`, then `text: Fast`), and text inside a control that its name already contains.
+- **Repeated rows.** Three or more identical lines without a ref become the first one and `(N more like the line above)`.
+
+No compaction rule removes a line that holds the ref of an interactive or pointer element: unwrapping and dropping skip interactive elements, and echoes and repeats skip any line with a ref.
+
+The excerpts below come from the published 0.13.0 with headless Chrome 158 on 2026-11-30 (UTC), on local pages built from the `/changes` and `/mixed` entries of [the browser tests](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/browser-tools.test.ts#L166-L180). On `/mixed`, `browser_read` with `full: true` came first:
+
+```yaml
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - navigation "Main" [ref=e3]:
+      - link "Home" [ref=e4] [cursor=pointer]:
+        - /url: /a
+      - text: "|"
+      - link "Docs" [ref=e5] [cursor=pointer]:
+        - /url: /b
+  - main [ref=e6]:
+    - heading "Orders" [level=1] [ref=e7]
+    - generic [ref=e8]: "Open orders: 3"
+    - table [ref=e11]:
+      - rowgroup [ref=e12]:
+        - row [ref=e13]:
+          - cell "1." [ref=e14]
+          - cell [ref=e15]:
+            - 'link "Order \"A\": shipped" [ref=e16] [cursor=pointer]':
+              - /url: /a?id=1
+          - cell [ref=e17]:
+            - button "Cancel" [ref=e18]
+# ...
+    - generic [ref=e29]:
+      - text: "Search:"
+      - searchbox "Search:" [ref=e30]
+    - generic [ref=e31]:
+      - radio "Fast" [ref=e32]
+      - text: Fast
+# ...
+```
+
+Then `browser_snapshot`:
+
+```yaml
+- generic [active]:
+  - banner [ref=e2]:
+    - navigation "Main" [ref=e3]:
+      - link "Home" [ref=e4]
+      - link "Docs" [ref=e5]
+  - main [ref=e6]:
+    - heading "Orders" [level=1] [ref=e7]
+    - text: "Open orders: 3"
+    - table [ref=e11]:
+      - row:
+        - cell "1."
+        - 'link "Order \"A\": shipped" [ref=e16]'
+        - button "Cancel" [ref=e18]
+# ...
+    - searchbox "Search:" [ref=e30]
+    - radio "Fast" [ref=e32]
+# ...
+```
+
+## When the dropped part is the part needed
+
+An agent that needs a link's address does not see it, though clicking the link by ref works, and a tool that takes a ref cannot name a cell, or a paragraph or list item without a name, from the compact form. For both, `browser_read` with `full: true` returns the page as Playwright wrote it, and `TURNO_BROWSER_SNAPSHOT=full` in the server's environment turns off compaction and the changes described below for every other tool.
+
+## A long page becomes a table of contents
+
+A compact snapshot longer than 60,000 characters (about 15,000 tokens) goes out as a table of contents: its landmarks and headings, each with its ref and the size of its part, and its text boxes, search boxes and comboboxes. `browser_read` with a heading's ref returns its part, up to the next heading of its level or above. A part past that length comes back as its lead and a table of contents of the rest, and a page with fewer than two entries to list stays whole. Links and buttons are not listed, so to act on a long page the agent reads the part first.
+
+<Bench
+  title="The Python article on English Wikipedia"
+  unit="tokens"
+  better="lower"
+  scale="log"
+  rows={[
+    { label: "Full snapshot", note: "as Playwright writes it", value: 128673, tone: "base" },
+    { label: "Compact", note: "browser_read without a target", value: 72984 },
+    { label: "Table of contents alone", note: "what browser_snapshot returns, before any part", value: 849 },
+  ]}
+  method="pnpm bench:snapshot --public on the branch of pull request 175; tokens are bytes of the snapshot's YAML divided by 4."
+  measured="2026-11-25"
+  reproduce="https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs"
+  caption="The agent reads the table of contents, then the parts it needs, about 2,200 tokens each in the same run."
+/>
+
+## How it was checked
+
+`pnpm bench:snapshot` (`bench/browser/snapshot.mjs`) reads each page three ways on a throwaway identity: `browser_read` with `full: true`, `browser_read` without a target and `browser_snapshot`. It exits with an error unless, on every page:
+
+1. every interactive ref of the full snapshot is among the interactive refs of the compact one;
+2. fixed questions about each page get the same answer from the full snapshot and from what the agent gets, the article's parts read by the heading refs its table of contents shows.
+
+The questions compare names and text, not link destinations. The docs give a run of 2026-11-25 on the branch of [pull request 175](https://github.com/wimo-dev/turno/pull/175), with no machine or Chrome version recorded. Every page kept every interactive ref and gave the same answers:
+
+| Page | Full | Compact | Less |
+|---|---:|---:|---:|
+| Hacker News front page | 12,238 | 3,786 | 69% |
+| GitHub repository page | 18,879 | 7,721 | 59% |
+| Wikipedia search results | 5,842 | 3,040 | 48% |
+
+A run of the published 0.13.0 records its setup: `pnpm bench:steps --public`, started 2026-11-29 at 22:30 UTC on an Apple M3 with 16 GB and Chrome 158 headless ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json); [step costs](/docs/benchmarks#step-costs)). It counts tokens on the first of three `browser_snapshot` calls and on one `browser_read` with `full: true` per page, as bytes of the whole result divided by 4, and checks no refs or answers; six of its eight pages:
+
+| Page | As Playwright writes it | `browser_snapshot` | Less |
+|---|---:|---:|---:|
+| Hacker News front page | 11,348 | 3,639 | 68% |
+| GitHub repository page (microsoft/playwright-mcp) | 21,600 | 9,982 | 54% |
+| BBC News | 12,318 | 6,624 | 46% |
+| Wikipedia article (Web browser) | 34,425 | 462, a table of contents | 99% |
+| 400-row catalog, local | 18,301 | 10,294 | 44% |
+| example.com | 418 | 381 | 9% |
+
+## After an action, only what changed
+
+By default Playwright MCP writes the snapshot after an action that includes one to a file and links it; only `browser_snapshot` without a file name comes back inline ([`response.ts` at v1.64.1](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/response.ts#L289); patchright-core 1.64.3, which turno-browser 0.13.0 runs, has the same line), so seeing what a click did takes the whole page again, from `browser_snapshot` or the linked file.
+
+`snapshot-delta.ts` keeps, per client session, the page the agent holds: the last whole compact snapshot it was given, with the changes sent since, its change sets. Each element with a ref has a signature: its own line and what is inside it down to the next refs, which stand in as `@ref`. An element is changed when its signature differs, added when its ref is new, removed when its ref is gone; text without a ref belongs to the nearest enclosing element with one. A changed element goes out with what is inside it, each ref inside shown as its line alone unless it was added; a removed one goes out as its line. The checks in `SnapshotDeltas.afterAction`, as of 0.13.0:
+
+```ts title="packages/browser/src/snapshot-delta.ts"
+    const held = this.held.get(session);
+    if (!DELTA_TOOLS.has(tool)) return text;
+    const link = LINK.exec(text);
+    const url = PAGE_URL.exec(text)?.[1];
+    if (!held || !link || !url || url !== held.url) {
+      // Another page: what the model holds is stale.
+      if (url && held && url !== held.url) this.held.delete(session);
+      return text;
+    }
+    const now = compactNow(link[1]!);
+    if (now === undefined) return text;
+    const delta = snapshotDelta(held.yaml, now);
+    if (delta && delta.text.length > now.length / 2) return text;
+    this.held.set(session, { url, yaml: now });
+```
+
+The action must work in place, such as a click, a hover, a drag, a selection or Enter, and its result must link a snapshot file and give the same URL as the held page. Typing and keys other than Enter usually get no snapshot from Playwright, so their change comes with the next action's. When the changes take more than half the characters of the compact page, the held page stays as it was, so the next change set is still against the page the agent last saw. Reads keep the held page. Other tools, such as a navigation, a tab switch or a batch without its final snapshot, drop it, and so does a failed call; a batch run with `snapshot: true` makes that snapshot the held page. A table of contents never becomes one, `browser_snapshot` never answers with changes, and `TURNO_BROWSER_SNAPSHOT=compact` turns the changes off.
+
+In the same run on `/changes`, after `browser_snapshot` and typing `Alice` into the field (no snapshot), clicking "Show details" answers with:
+
+```yaml
+# Changes since the last snapshot of this page: refs not listed are unchanged, and a ref shown without what is inside it keeps its content. browser_snapshot returns the whole page.
+# Changed or added (each with what is inside it; refs not listed are unchanged):
+- main [ref=f1e2]:
+  - heading "Changes" [level=1] [ref=f1e3]
+  - textbox "Name" [ref=f1e5]: Alice
+  - button "Show details" [active] [ref=f1e6]
+  - button "Remove item 3" [ref=f1e7]
+  - region "Details" [ref=f1e69]:
+    - heading "Details" [level=2] [ref=f1e70]
+    - link "Read the details" [ref=f1e71]
+  - list [ref=f1e8]
+- textbox "Name" [ref=f1e5]: Alice
+- button "Show details" [active] [ref=f1e6]
+```
+
+The `f1` before these refs is Playwright's: it renumbers the main frame when it navigates away from a page, so a ref read on `/mixed` cannot resolve to an element of `/changes` ([`frames.ts` at v1.64.1](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/server/frames.ts#L273-L277)). The field and button also show on their own, since their lines changed. "Remove item 3" answers with the plain link: its list items have no refs, so the list would go out with its 29 remaining items, over half the page.
+
+A real-Chrome test checks the bench's contract on `/mixed`, clicking a `Cancel` ref from the compact snapshot, and runs this sequence on `/changes`: the change set, applied to the snapshot the agent had, must equal the compact page read right after, character for character, and the removal and a navigation must answer as Playwright does.
+
+On the browser eval's small fixture pages change sets are rare: in a paired run started 2026-11-29 at 23:21 UTC ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), Chrome 158), a build whose package code, as the file's note says, is the 0.13.0 tag's answered 5 of its 165 clicks with changes, each the first click of the `tabs` task and 498 bytes, and none of its 20 typings and form fills. Over the nine scripted tasks, the snapshots the agent read inline came to 1,521 tokens per round on commit 612479e (after 0.10.1 and before 0.11.0, so before compaction; its package version reads 0.10.1) and 1,066 on 0.13.0, change sets included, the same in each of five rounds. Both builds made the same calls, finished every run and acted on no wrong element. Tokens there are bytes of the inline YAML divided by 4, and 612479e differs from 0.13.0 in more than snapshots, the wait after a click among them.
+
+## What Playwright removed
+
+Playwright had an incremental snapshot mode and removed it in [microsoft/playwright#39777](https://github.com/microsoft/playwright/pull/39777), "chore: remove incremental aria snapshots from the api", merged on 2026-03-20. The [test it deleted](https://github.com/microsoft/playwright/blob/597d72175d6fa052022d0870cef254c907b50f33/tests/mcp/snapshot-diff.spec.ts#L75-L78) shows the format: `<changed>` on the changed node and `ref=e4 [unchanged]` for an unchanged subtree. In playwright-mcp#1654, a request for a delta mode, yury-s [replied](https://github.com/microsoft/playwright-mcp/issues/1654#issuecomment-4734260266) on 2026-06-17: "In practice it proved inefficient and added a lot of complexity for little benefit," and "Saving snapshots to a file doesn't consume extra tokens either, so there's no real cost there."
+
+## Sources
+
+- Commits [6a2c0d1](https://github.com/wimo-dev/turno/commit/6a2c0d1) (compaction, table of contents) and [cbed7d4](https://github.com/wimo-dev/turno/commit/cbed7d4) (changes), both in 0.11.0.
+- Code at [turno-browser@0.13.0](https://github.com/wimo-dev/turno/tree/turno-browser%400.13.0/packages/browser/src): `snapshot-compact.ts`, `snapshot-delta.ts`, `read-tool.ts`, `host.ts`, `batch.ts`.
+- Tests and bench: `packages/browser/test/browser-tools.test.ts`, [`bench/browser/snapshot.mjs`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/bench/browser/snapshot.mjs); [Actions and the shell](/docs/browser/actions#snapshots), [step costs](/docs/benchmarks#step-costs).
+- Results at commit 894c6e6: [2026-11-29-m3-16gb-browser-steps.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json), from [`steps.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/steps.mjs); [2026-11-29-m3-16gb-browser-eval-adaptive-wait.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-eval-adaptive-wait.json), from [`eval.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/eval.mjs).
+- Release: [0.11.0](/releases/browser/0-11-0) and the [changelog](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/CHANGELOG.md).
+- Playwright sources above, checked on 2026-11-30.

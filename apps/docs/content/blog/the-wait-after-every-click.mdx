@@ -1,0 +1,121 @@
+---
+title: The wait after every click
+description: Playwright's MCP server sleeps a fixed settle time after a click and some other actions; since turno-browser 0.11.0 that wait ends once the page is done, capped at Playwright's longest wait, one settle longer after a navigation. Against its parent commit the median click went from 842 to 419 ms; on a page that changes every frame, a click that sends a request took 6.1 s and one that follows a link 11.2 s, against 1.1 and 0.6 s.
+date: 2026-12-08
+tags: [performance, benchmarks]
+product: browser
+releases: ["turno-browser@0.11.0", "turno-browser@0.13.0"]
+measured: 2026-11-30
+method: /docs/benchmarks#evaluation-suite
+environment: Apple M3, 16 GB, macOS 27.2.1, Node 26.13, Chrome 158 headless, patchright-core 1.64.3
+stat:
+  value: "419 ms"
+  label: "median click on e2e3b8c; 842 ms on its parent 612479e"
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine, with one persistent profile per identity: you sign in to a site once, by hand, and the agent works in that signed-in browser afterwards. Since 0.11.0 it ends the wait after a click once the page is done instead of sleeping a fixed time; against the commit before that change, the median click went from 842 to 419 ms. The cost is on pages that change on every animation frame: there a click that sends a request or follows a link waits to its ceiling, 6 or 11 s, where the old build took about 1 s or less.
+
+In Playwright's MCP server, `browser_click`, `browser_drag`, Enter in `browser_press_key`, `browser_type` and `browser_press_sequentially` when they submit, `browser_evaluate`, `browser_handle_dialog` and a few others run the action through one function, [`waitForCompletion`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/utils.ts#L20-L57) (v1.64.1). After the action, the function:
+
+1. sleeps `settle`, 500 ms by default;
+2. if the action started a navigation, waits for the `load` event, up to 10 s, and returns;
+3. otherwise waits for the requests the action started, up to 5 s, and if there were any, sleeps `settle` again.
+
+turno-browser runs these tools from patchright-core 1.64.3, whose bundled copy takes the same steps; a contract test checks the function's key lines. [0.3.0](/releases/browser/0-3-0) added a `settle` key to an identity's settings file to set the sleep, and [0.11.0](/releases/browser/0-11-0) made it a ceiling instead of a fixed cost.
+
+## Ending the wait when the page is done
+
+Since 0.11.0, turno-browser replaces `waitForCompletion` on each of Playwright's tabs with its own wait, on every engine but two. It ends when three things hold:
+
+- **Requests.** The requests the action started have finished and none started for 100 ms, or none started at all. A request is the action's when it starts during the action or within `settle` after it, the window Playwright uses, so a page that polls in the background does not hold the wait open. Documents, stylesheets, scripts, XHR and fetch must finish, as in Playwright's wait; other requests need only an answer. A navigation request counts once answered, so a download does not hold the wait.
+- **Navigation.** A navigation of the top document is waited for until `DOMContentLoaded`, not `load`.
+- **Stillness.** A `MutationObserver` watches the document and its open shadow roots in at most eight frames, the top one first, until two animation frames pass with no change. If a request starts or ends, or a navigation of the top document commits, while the check runs, it starts over.
+
+The DOM check starts at the same time as the network wait, so on a page that reacts at once both end within a few frames. A dialog the action opens ends the wait too: as a comment in the code notes, Playwright answers the call at once in that case.
+
+Read mode and the optional engine that runs on stock Playwright instead of patchright keep Playwright's fixed wait. As a comment in `host.ts` explains, the adaptive wait needs patchright's utility world, and read mode renders nothing.
+
+Every other engine, attach mode included, gets the adaptive wait ([engines](/docs/browser/engines)).
+
+## The ceiling
+
+The wait works out, from what the action has started so far, the latest moment it may end:
+
+```ts title="packages/browser/src/action-wait.ts (turno-browser 0.13.0)"
+  /** The time upstream's wait would end by at the latest, from what the action started so far. */
+  private ceiling(): number {
+    if (!this.tracked) return this.actionEnd + this.settle;
+    return this.actionEnd + this.settle + (this.navigated ? NAVIGATION_CAP_MS : REQUEST_CAP_MS) + this.settle;
+  }
+```
+
+With no request, that is Playwright's single sleep. With requests it is `settle`, up to 5 s and `settle` again: the longest Playwright's wait can take, not what it would have taken on the same page. After a navigation it is `settle`, up to 10 s and `settle` again, but Playwright's source [returns once the page reaches `load`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/utils.ts#L38-L42) without the second sleep, so there the ceiling is one `settle` longer than Playwright's longest. A page that changes its DOM on every animation frame never looks still, so there the wait usually runs to the ceiling.
+
+`bench/browser/wait-ceiling.mjs` times three whole `browser_click` calls on each of five local pages; on a busy page the text changes on every frame. Its run started 2026-11-30 at 08:39 UTC ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json); load average 4.24 on 8 cores at the start). It compared 612479e, the commit before the wait, with a build made after the 0.13.0 tag, package version 0.13.0: its `action-wait.ts` is the one released in 0.13.0, while the purchase check that runs before a click and the typing code had changed since. Median and range of three clicks:
+
+| Page | 612479e | After 0.13.0 |
+| --- | ---: | ---: |
+| Busy, button sends no request | 609 ms (604 to 882) | 625 ms (622 to 633) |
+| Busy, button sends one quick request | 1,103 ms (1,098 to 1,111) | 6,108 ms (6,107 to 6,110) |
+| Calm, button sends one quick request | 1,111 ms (1,085 to 1,114) | 242 ms (224 to 250) |
+| Link to a busy page | 634 ms (622 to 790) | 11,171 ms (11,170 to 11,206) |
+| Link to a calm page | 617 ms (615 to 619) | 234 ms (233 to 250) |
+
+On the busy pages with a request or a navigation the wait ran to its ceiling, 6 and 11 s, against one or two of Playwright's sleeps. With no request the ceiling is one sleep and the builds overlap; on the calm pages they do not, and the click returned 0.4 to 0.9 s sooner.
+
+The `settle` key sets this ceiling, and Playwright's own `--timeout-settle` still wins over it, as the [actions page](/docs/browser/actions#actions) says.
+
+## What it does not catch
+
+The judgment that the page is done can come early:
+
+- A change the page makes later on a timer, with no request, may not be in the result yet, as the actions page says.
+- A request that starts more than 100 ms after the action ended or its last request started, once the page is already still, is not waited for.
+- Changes inside a closed shadow root, a shadow root attached during the check, or frames past the eighth are not watched.
+
+Then the result shows the page before the late change; waiting for what the agent expects, with `browser_wait_for` or `expect` on a `browser_batch` step, covers it.
+
+## Measured: the wait against its parent commit
+
+A run started 2026-11-30 at 08:18 UTC ([2026-11-30-m3-16gb-browser-eval-wait-isolated.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-eval-wait-isolated.json)) compares two adjacent commits: 612479e, with Playwright's fixed wait, and e2e3b8c, which added the wait in the `action-wait.ts` released in 0.11.0 and unchanged through 0.13.0.
+
+Both are commits after the 0.10.1 tag whose `package.json` still reads 0.10.1, and both ran on patchright-core 1.64.3 and headless Chrome 158. e2e3b8c also added stable error codes (five tokens on the `overlay` task's expected error), handling of self-closing popups and skips while a dialog is open. `dialog`, the one task where those skips would run, was left out, and on 612479e a click that opens a `confirm()` dialog does not return, which e2e3b8c fixed (its commit message: "A click that opens confirm() and browser_handle_dialog no longer hang"). The other nine tasks of the evaluation suite ran five paired rounds, first build alternating, from a load average of 13.28 on 8 cores; every run succeeded.
+
+| Measure | 612479e | e2e3b8c |
+| --- | ---: | ---: |
+| `browser_click` call, median of 165 (5 fail on `overlay`'s covered button) | 842 ms | 419 ms |
+| `browser_click` call, 95th percentile | 1,424 ms | 618 ms |
+| `browser_click` call, median of each round | 794 to 864 ms | 394 to 458 ms |
+| After the click event, median, no request (45 clicks) | 547 ms | 149 ms |
+| After the click event, median, with a request (115 clicks) | 707 ms | 181 ms |
+
+The suite times each of the 160 clicks that reached the page on the page's own clock: before the press, the press (0 ms at the median, 1 ms at most), and after the click event, which holds the wait and building the result. The part before the press stayed at 230 and 244 ms at the median, round medians overlapping; the part after the click event fell from 601.5 to 178 ms, round medians 588 to 628 against 166.5 to 186 ms.
+
+The `clicks` task presses 8 buttons that only change a counter and 4 that send a request and change nothing. There the ranges do not overlap:
+
+<Bench
+  title="After the click event, in the clicks task"
+  unit="ms"
+  better="lower"
+  rows={[
+    { label: "612479e, no request", note: "40 clicks", value: 547.5, min: 528, max: 654 },
+    { label: "e2e3b8c, no request", note: "40 clicks", value: 151, min: 129, max: 274, tone: "best" },
+    { label: "612479e, with a request", note: "20 clicks", value: 1049, min: 1027, max: 1081 },
+    { label: "e2e3b8c, with a request", note: "20 clicks", value: 167, min: 165, max: 219, tone: "best" },
+  ]}
+  method="Median, fastest and slowest click after the click event over five paired rounds, from the result file's per-click entries."
+  runs="5 rounds"
+  measured="2026-11-30"
+  reproduce="https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/eval.mjs"
+  caption="The slowest click of e2e3b8c spent less time after its click event than the fastest of 612479e."
+/>
+
+From Playwright's code, each of those clicks on 612479e held one 500 ms sleep, two with a request. Calls that never go through the wait did not move beyond the run's spread: `browser_snapshot` 19 and 18.5 ms, `browser_find` 23 and 25 ms at the median.
+
+## Sources
+
+- Commit [e2e3b8c](https://github.com/wimo-dev/turno/commit/e2e3b8c), released in [0.11.0](/releases/browser/0-11-0); `settle` from commit [e806948](https://github.com/wimo-dev/turno/commit/e806948) ([pull request 62](https://github.com/wimo-dev/turno/pull/62)), released in [0.3.0](/releases/browser/0-3-0).
+- Code at [turno-browser@0.13.0](https://github.com/wimo-dev/turno/tree/turno-browser%400.13.0/packages/browser/src): `action-wait.ts`, `host.ts` and the contract test.
+- Docs: [Actions](/docs/browser/actions#actions), [Engines](/docs/browser/engines), [Evaluation suite](/docs/benchmarks#evaluation-suite).
+- Results, added in commit [894c6e6](https://github.com/wimo-dev/turno/commit/894c6e6) ([pull request 220](https://github.com/wimo-dev/turno/pull/220)): [2026-11-30-m3-16gb-browser-eval-wait-isolated.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-eval-wait-isolated.json), from [`eval.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/eval.mjs); [2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json), from [`wait-ceiling.mjs`](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/wait-ceiling.mjs).
+- Playwright v1.64.1, checked on 2026-11-30: [`waitForCompletion`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/utils.ts#L20-L57); its callers in [`snapshot.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/snapshot.ts#L91), [`keyboard.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/keyboard.ts#L38), [`evaluate.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/evaluate.ts#L46), [`dialogs.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/dialogs.ts#L40), [`files.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/files.ts#L48), [`mouse.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/mouse.ts#L138), [`runCode.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/runCode.ts#L73) and [`webmcp.ts`](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/webmcp.ts#L216).

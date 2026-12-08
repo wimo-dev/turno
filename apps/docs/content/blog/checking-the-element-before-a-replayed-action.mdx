@@ -1,0 +1,186 @@
+---
+title: Checking the element before a replayed action
+description: After a page changes, a saved flow or a selector an agent repeats can find a different element and act on it without an error. Since 0.11.0, turno-browser compares the element found with a fingerprint of the recorded one and refuses the action when they differ; on the bench's five versions of a form, 0.13.0 acted on no wrong element and refused 6 of 39 replayed steps and 12 of 45 repeated ones.
+date: 2026-12-08
+tags: [benchmarks]
+product: browser
+releases: ["turno-browser@0.11.0", "turno-browser@0.13.0"]
+measured: 2026-11-29
+method: https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs
+environment: Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0
+stat:
+  value: "0 of 84"
+  label: steps on a wrong element, one test form, 5 versions
+---
+
+turno-browser is an MCP server that lets a coding agent drive Chrome, with one persistent profile per identity. The agent acts on an element by its ref from a page snapshot, or by a selector, and can save what it did as a flow (`browser_record`) to run again later (`browser_replay`).
+
+On replay, a flow finds each element again through up to four locators kept with the step: Playwright's own, role and accessible name, visible text, and a CSS path, in that order. Until [turno-browser 0.11.0](/releases/browser/0-11-0), in the words of [pull request 174](https://github.com/wimo-dev/turno/pull/174), "Replay before this change tried its locators in order and clicked the first one that matched one visible element." An action that names its element by a CSS selector, such as a `browser_batch` step or `turno-browser do click '#save'`, has the same problem. After a page changes, a selector can still find exactly one element, just another one. Nothing fails; the click goes to whatever answers to `#save` now.
+
+## What the fingerprint holds
+
+Since 0.11.0 each flow step that acts on an element also keeps, when the element can be read, what the page showed about it:
+
+```ts title="packages/browser/src/fingerprint.ts (turno-browser 0.13.0)"
+export interface Fingerprint {
+  role: string;
+  /** The accessible name, whitespace collapsed, at most 120 characters. */
+  name: string;
+  /** The text of the field's label, when it has one apart from its name. */
+  label?: string;
+  /** The nearest landmark or dialog around it, as `navigation "Main"`. */
+  landmark?: string;
+  /** The page's origin and path, with ids in the path as `*`. */
+  url: string;
+}
+```
+
+The role, name, label and landmark are read inside the page; the URL comes from the tab's address. The name is the first of `aria-label`, `aria-labelledby`, the label's text, `alt`, the element's text, `title`, `placeholder` and an input button's value; a field's own text is skipped ("A field's text is what was typed into it", says the code comment). The landmark is the nearest ancestor with a landmark role, or a dialog; a `form` or `section` counts only when named. In the URL, query and fragment are dropped and path segments that look like ids become `*`: the unit test turns `https://shop.example.com/orders/12345/edit?tab=2#x` into `https://shop.example.com/orders/*/edit`.
+
+While flows are being recorded for an identity (a named `browser_record`, or `record.flows`, on by default since 0.11.0), the fingerprint of each element that a click, hover, typing, option, check box, drag or form field acts on also goes into an action cache. The cache is a file under turno's data folder (`~/.local/share/turno/browser/action-cache/<id>.json` by default on macOS and Linux) with mode 600 and at most 2,000 entries, the least recently seen dropped first. It is keyed by URL pattern and then by every locator kept for the element, a CSS path also without its `css=` prefix.
+
+## How a mismatch is decided
+
+```ts title="packages/browser/src/fingerprint.ts (turno-browser 0.13.0)"
+export function differences(recorded: Fingerprint, now: Fingerprint): string[] {
+  const out: string[] = [];
+  if (recorded.url !== now.url) out.push(`the page is ${now.url}, not ${recorded.url}`);
+  if (recorded.role !== now.role) out.push(`it is a ${now.role}, not a ${recorded.role}`);
+  if (norm(recorded.name) !== norm(now.name))
+    out.push(`its name is ${JSON.stringify(now.name)}, not ${JSON.stringify(recorded.name)}`);
+  if (recorded.label !== undefined && now.label !== undefined && norm(recorded.label) !== norm(now.label))
+    out.push(`its label is ${JSON.stringify(now.label)}, not ${JSON.stringify(recorded.label)}`);
+  if (recorded.landmark !== undefined && norm(recorded.landmark) !== norm(now.landmark))
+    out.push(`it is in ${now.landmark ?? "no landmark"}, not in ${recorded.landmark}`);
+  return out;
+}
+```
+
+URL pattern and role must be equal. Name, label and landmark compare without case; the name always, the label only when both sides have one, and the landmark only when the recorded element had one. Any difference refuses the action, and the agent gets this text:
+
+```ts title="packages/browser/src/fingerprint.ts (turno-browser 0.13.0)"
+export function refusal(selector: string, diffs: string[]): string {
+  return [
+    `The element ${selector} finds now is not the one this action was recorded on: ${diffs.join("; ")}.`,
+    "The action did not run. Next: take a snapshot (browser_snapshot) and act on the element by its ref.",
+  ].join("\n");
+}
+```
+
+In replay, the check runs on the element of the first locator that finds exactly one visible element. A mismatch stops the replay there, with a fresh snapshot, without trying the next locator. A real-Chrome test gives a sign-in button's id to a "Delete account" button and expects `Step 4 of 4 (browser_click Sign in button) failed: The element css css=#go finds now is not the one this action was recorded on: its name is "Delete account", not "Sign in"`, and a refusal when the agent clicks `#go` itself.
+
+Under the same conditions as the cache, an action that names its element by a selector is checked against the cache once it has seen that selector on a page of the same URL pattern.
+
+## What was decided against
+
+- **One match as proof.** From the flows docs: "A locator that still finds one element is not proof that it is the recorded element: a button can lose its id to its neighbour, or a field can keep its place under a new label."
+- **Choosing for the agent.** As a code comment puts it, the action "is refused and the agent (the model) decides from a fresh snapshot."
+- **Checking refs.** From pull request 174: "Actions by ref are not checked: the model just picked them from a snapshot. Their fingerprints teach the cache, so it heals after a refusal."
+- **Keeping vault values.** One the page shows is stored as its redaction mark, and a locator that holds one is dropped from the cache and from flows; before pull request 174, a flow could keep a signed-in user's name in a role locator.
+
+## Five versions of one form
+
+`pnpm bench:cache` ([`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs)) records a flow on a local form by refs, as an agent does: type an email, type a name, click Save. It replays the flow 3 times on each of five versions of the page and repeats the three actions by CSS selector (`#email`, `#name`, `#save`). One function writes the page:
+
+```js title="bench/browser/cache.mjs (turno-browser 0.13.1)"
+function form(v) {
+  const email = `<label>${v === "relabeled" ? "Work email" : "Email"} <input id="${v === "shuffled" ? "name" : "email"}" data-k="email"></label>`;
+  const name = `<label>Name <input id="${v === "shuffled" ? "email" : "name"}" data-k="name"></label>`;
+  const save =
+    v === "moved"
+      ? `<div class="toolbar"><button type="button" data-k="cancel">Cancel</button><button type="button" data-k="save">Save</button></div>`
+      : v === "swapped"
+        ? `<button type="button" id="save" data-k="cancel">Cancel</button> <button type="button" data-k="save">Submit</button>`
+        : `<button type="button" id="save" data-k="save">Save</button>`;
+  // ...
+```
+
+In `moved`, Save sits in a toolbar after a new Cancel, without its id. In `shuffled`, the fields trade ids. In `relabeled`, the Email label reads "Work email". In `swapped`, Save is "Submit" without an id, and Cancel has `id="save"`. `data-k` tells the bench which element got each event; turno-browser never reads it.
+
+Pull request 174 also ran the bench on the same base without the change (2026-11-26): "the button that took Save's id got Save's click, and a field that took another field's id got its text." Commit 894c6e6 reran both in one run on 2026-11-30, cbed7d4 (the commit before the check) against a build of package version 0.13.0 with five later browser commits that turno-browser 0.13.1 released, none in `fingerprint.ts`, `replay.ts` or `recorder.ts`, with the same counts; its [result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json) keeps every round.
+
+## Measured on 0.13.0
+
+A rerun of `pnpm bench:cache` on 2026-11-29 measured turno-browser 0.13.0 (the release commit 88e8b51), 3 rounds, headless Chrome 158, Apple M3 with 16 GB. Its result file, `bench/results/2026-11-29-m3-16gb-browser-cache.json`, first in a release tag at turno-browser 0.13.1, holds only this build and totals per page version, not per round. Each round loads the same page, so the 84 steps are the same 28 actions run 3 times. Few of them could reach a wrong element: without the check, pull request 174's table counts 3 of 45 replayed steps and 9 of 45 selector actions on another element. That table gives totals only; in the 2026-11-30 rerun, every round of the build before the check put 1 replayed step and 3 selector actions on another element. Its counts with the check equal the file's.
+
+The load average at the start was 77 on 8 cores. Load could turn a step into "not found" (replay waits 1 second for an element) or a late event into a wrong element; the file has no wrong element and no "not found" besides the 3 where Save has no id.
+
+<Bench
+  title="Replay of the recorded flow on five versions of the form"
+  unit="steps"
+  better="none"
+  rows={[
+    { label: "On the recorded element", value: 33 },
+    { label: "Refused", value: 6 },
+    { label: "No element found", value: 0 },
+    { label: "On another element", value: 0 },
+  ]}
+  method="pnpm bench:cache: a flow recorded by refs, replayed 3 times on each of 5 page versions; a step is on target when its element got its event during that replay (bench/browser/cache.mjs)."
+  env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0"
+  runs="3 rounds, 39 steps"
+  measured="2026-11-29"
+  reproduce="https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs"
+/>
+
+<Bench
+  title="The same three actions repeated by CSS selector"
+  unit="steps"
+  better="none"
+  rows={[
+    { label: "On the recorded element", value: 30 },
+    { label: "Refused", value: 12 },
+    { label: "No element found", value: 3 },
+    { label: "On another element", value: 0 },
+  ]}
+  method="pnpm bench:cache: #email, #name and #save typed and clicked 3 times on each of 5 page versions; the page reports which element got each event (bench/browser/cache.mjs)."
+  env="Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, turno-browser 0.13.0"
+  runs="3 rounds, 45 steps"
+  measured="2026-11-29"
+  reproduce="https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs"
+/>
+
+Replay has 39 steps, not 45: on `relabeled` it stops at the email step, so its two later steps never run. Per version, from the file:
+
+| Version | Replay: on target | Replay: refused | Selector: on target | Selector: refused | Selector: not found |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| normal | 9 | 0 | 9 | 0 | 0 |
+| moved | 9 | 0 | 6 | 0 | 3 |
+| shuffled | 9 | 0 | 3 | 6 | 0 |
+| relabeled | 0 | 3 | 6 | 3 | 0 |
+| swapped | 6 | 3 | 6 | 3 | 0 |
+
+On `swapped`, `#save` finds Cancel; on `shuffled`, `#email` and `#name` find each other's field, which replay still reaches. These are the two cases pull request 174 names.
+
+## What it costs
+
+The `relabeled` refusals are false: the right field, refused because its name changed. That is 3 of the 39 counted replay steps (7.7%) and 3 of 45 selector actions (6.7%). Replay does not rewrite the flow's fingerprints, so on that page every replay refuses the step until the flow is recorded again; the agent does the step itself and continues with `from`. The docs weigh it: "A refusal costs the agent one look at the page; a wrong element costs a wrong action."
+
+The pull request's table has the same 3 "not found" steps without the check.
+
+The 0.11.0 entry of the [changelog](https://github.com/wimo-dev/turno/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md) gives the same "before" counts and "15% of steps refused" for replay, which is 6 of 39 steps, not of 45, as the [release page](/releases/browser/0-11-0) now says.
+
+On time, pull request 174 compared medians of 15 calls per build twice and wrote "Every difference is within the run-to-run noise." No file keeps those timings.
+
+## Limits
+
+- Elements with the same role, name (ignoring case), label and nearest landmark, on pages of the same URL pattern, are the same element to the check: identical buttons in the rows of one list, or two records whose URLs differ only in an id in the path or in the query.
+- What an element does is not part of it: a Save button that now sends another request passes.
+- The check needs a fingerprint to compare with and an element it can read within 2 seconds. Actions by ref are not checked, and neither is an action by selector outside the conditions above.
+- A step without a fingerprint of its own, as in a flow saved before 0.11.0, is checked only when the action cache has seen the selector replay found, on that URL pattern.
+- The bench shows what the check does with five kinds of change on one form, not how often they happen on real sites.
+
+## Sources
+
+- Commit [465c6d0](https://github.com/wimo-dev/turno/commit/465c6d09acabccc9792f81307be8a70758c0628a), [pull request 174](https://github.com/wimo-dev/turno/pull/174): the fingerprint, the action cache, the bench and its first table, released in [turno-browser 0.11.0](/releases/browser/0-11-0).
+- The rerun on 0.13.0: its result file, [`bench/results/2026-11-29-m3-16gb-browser-cache.json`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-cache.json), and the script that wrote it, [`bench/browser/cache.mjs`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/browser/cache.mjs), both first in a release tag at [turno-browser 0.13.1](/releases/browser/0-13-1).
+- Commit [894c6e6](https://github.com/wimo-dev/turno/commit/894c6e6): the 2026-11-30 before-and-after rerun and [its result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-cache-before-after.json), which the docs table cites.
+- At the [turno-browser 0.13.0](/releases/browser/0-13-0) tag: [`fingerprint.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/fingerprint.ts), [`replay.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/replay.ts), [`recorder.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/src/recorder.ts), [`fingerprint.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/fingerprint.test.ts) and [`record-replay.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.0/packages/browser/test/record-replay.test.ts).
+- The docs: [The element must be the same one](/docs/browser/flows#the-element-must-be-the-same-one).
+
+To run the bench on a clone, with Chrome installed:
+
+```sh
+pnpm install
+pnpm build
+pnpm bench:cache --json --out results.json
+```
