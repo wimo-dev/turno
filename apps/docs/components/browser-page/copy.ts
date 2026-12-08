@@ -342,7 +342,7 @@ const en: BrowserCopy = {
   measured: {
     label: "measured, with the method public",
     headline: ["Numbers you can ", "check", "."],
-    lead: "Each one compares the same task two ways, on the date shown. The docs say how it was measured: the pages, the machine, the runs, and the result file where there is one.",
+    lead: "Each one compares the same task two ways, on the date shown. The docs say how each was measured, with the result file where there is one.",
     items: [
       {
         before: "875",
@@ -715,7 +715,7 @@ const en: BrowserCopy = {
           {
             id: "sharing",
             title: "Several agents, one browser",
-            text: "Several agent sessions use one identity's Chrome at once. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own.",
+            text: "Several agent sessions use one identity's Chrome at once when they reach the same server: turno's gateway, or `turno-browser do`. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own.",
             run: TOOL.close,
             more: { text: "Sharing a browser", href: `${DOCS}/sharing` },
             words: ["session"],
@@ -839,7 +839,7 @@ const en: BrowserCopy = {
           {
             id: "remove",
             title: "Set up by a script, removed cleanly",
-            text: "`init --yes --json` sets an identity up without a question and prints one report of what it did. `remove` stops what runs, takes the identity out of each agent, deletes its vault credentials, profile, flows and exports, and checks that nothing is left.",
+            text: "`init` with `--identity`, `--agent`, `--yes` and `--json` sets an identity up without a question and prints one report of what it did. `remove` stops what runs, takes the identity out of each agent, deletes its vault credentials, profile, flows and exports, and checks that nothing is left.",
             run: CMD.remove,
             more: { text: "turno-browser remove", href: `${DOCS}/reference/cli#turno-browser-remove` },
           },
@@ -850,7 +850,7 @@ const en: BrowserCopy = {
   layers: {
     label: "where it sits",
     headline: ["The layer ", "above the driver", "."],
-    lead: "A driver moves the browser. turno-browser decides which browser that is, whose session it carries, which secrets reach the page and never a result, which clicks wait for you, and how long it stays open. It works next to browser-use, Stagehand and Browserbase, with Playwright underneath.",
+    lead: "A driver moves the browser. turno-browser decides which browser that is, whose session it carries, which secrets reach the page and never a result, which clicks wait for you, and how long it stays open. Playwright is underneath.",
     figure: "Four layers, top to bottom: your agents, turno-browser, the driver and your Chrome.",
     rows: [
       { name: "your agents", items: ["Claude Code", "Codex", "Cursor", "Copilot CLI", "Gemini CLI"] },
@@ -940,7 +940,7 @@ const es: BrowserCopy = {
   measured: {
     label: "medido, con el método público",
     headline: ["Números que puedes ", "comprobar", "."],
-    lead: "Cada uno compara la misma tarea de dos formas, en la fecha que se indica. La documentación dice cómo se midió: las páginas, la máquina, las corridas y el archivo de resultados cuando lo hay.",
+    lead: "Cada uno compara la misma tarea de dos formas, en la fecha que se indica. La documentación dice cómo se midió cada uno, con el archivo de resultados cuando lo hay.",
     items: [
       {
         before: "875",
@@ -1313,7 +1313,7 @@ const es: BrowserCopy = {
           {
             id: "sharing",
             title: "Varios agentes, un navegador",
-            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas.",
+            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad cuando llegan al mismo servidor: el gateway de turno, o `turno-browser do`. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas.",
             run: TOOL.close,
             more: { text: "Compartir un navegador", href: `${DOCS}/sharing` },
             words: ["sesión"],
@@ -1437,7 +1437,7 @@ const es: BrowserCopy = {
           {
             id: "remove",
             title: "Se configura con un script, se quita limpio",
-            text: "`init --yes --json` configura una identidad sin hacer preguntas e imprime un solo reporte de lo que hizo. `remove` detiene lo que corre, saca la identidad de cada agente, borra sus credenciales de la bóveda, su perfil, sus flujos y sus exportaciones, y revisa que no quede nada.",
+            text: "`init` con `--identity`, `--agent`, `--yes` y `--json` configura una identidad sin hacer preguntas e imprime un solo reporte de lo que hizo. `remove` detiene lo que corre, saca la identidad de cada agente, borra sus credenciales de la bóveda, su perfil, sus flujos y sus exportaciones, y revisa que no quede nada.",
             run: CMD.remove,
             more: { text: "turno-browser remove", href: `${DOCS}/reference/cli#turno-browser-remove` },
           },
@@ -1448,7 +1448,7 @@ const es: BrowserCopy = {
   layers: {
     label: "dónde se ubica",
     headline: ["La capa ", "encima del driver", "."],
-    lead: "Un driver mueve el navegador. turno-browser decide qué navegador es, de quién es la sesión que lleva, qué secretos llegan a la página y nunca a un resultado, qué clics te esperan y cuánto tiempo sigue abierto. Trabaja junto a browser-use, Stagehand y Browserbase, con Playwright debajo.",
+    lead: "Un driver mueve el navegador. turno-browser decide qué navegador es, de quién es la sesión que lleva, qué secretos llegan a la página y nunca a un resultado, qué clics te esperan y cuánto tiempo sigue abierto. Debajo está Playwright.",
     figure: "Cuatro capas, de arriba abajo: tus agentes, turno-browser, el driver y tu Chrome.",
     rows: [
       { name: "tus agentes", items: ["Claude Code", "Codex", "Cursor", "Copilot CLI", "Gemini CLI"] },
