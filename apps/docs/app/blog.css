@@ -1420,6 +1420,17 @@
   }
 }
 
+/* Under 600px the cap of the fixed column is narrower than 16em and would cut an identifier in code in the
+   middle. There the column asks for its 9em, and a word that cannot wrap widens it to fit, up to half
+   the screen less 10px and never past 16em (150px at 320px, which leaves 150px of the next column).
+   From 600px up the cap is 16em and nothing changes. */
+@media (max-width: 599px) {
+  .b-table td:first-child:has(code) {
+    width: 9em;
+    max-width: min(16em, calc(50vw - 10px));
+  }
+}
+
 /* ------------------------------------------------------------------------------------------ */
 /* Figures: a plain Markdown image (components/blog/prose.tsx), and the caption the figure     */
 /* components share                                                                            */
