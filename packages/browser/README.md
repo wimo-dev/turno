@@ -261,11 +261,15 @@ A passkey gets into the vault three ways, ES256 only:
   identity's Chrome on the site; add a passkey on its security page and the window closes once
   it is stored.
 - **You import one.** `turno-browser vault passkey import <id> <site> --from <file> --format
-  bitwarden|keepassxc` reads an unencrypted Bitwarden JSON export or a KeePassXC passkey export
-  once, and keeps no copy of the file.
+  bitwarden|keepassxc` reads a Bitwarden JSON export (password-protected or not) or a KeePassXC
+  passkey export once, and keeps no copy of the file.
 
 `vault passkey list` shows each passkey's label, relying party and last use, never a key, and
 `vault passkey rm` deletes one from the vault (remove it on the site's security page too).
+Passkeys go out only by your hand: `vault passkey export` writes a site's passkeys as a
+password-protected Bitwarden export or as KeePassXC `.passkey` files (in the clear, with
+`--plaintext`); no MCP tool exports one. Both copies then sign in, so delete the file once
+imported, and remove the passkey from the vault when you meant to move it.
 
 The threat model is in
 [SECURITY.md](https://github.com/wimo-dev/turno/blob/main/SECURITY.md#the-credential-vault).
@@ -302,8 +306,10 @@ turno-browser import school.session --as school-laptop
 
 The file holds the identity's cookies, localStorage and IndexedDB and its settings
 (identity.json), encrypted with the passphrase (12 characters or more; scrypt and AES-256-GCM),
-and is refused after its expiry (7 days by default, at most 90). It never holds vault
-credentials. Import lists each setting it changes (old and new value) before it applies them,
+and is refused after its expiry (7 days by default, at most 90). It holds the vault only with
+`--with-vault`: then every value of the vault (passwords, TOTP secrets, passkeys) is in the file,
+which with its passphrase signs in to each of its sites, and once imported both copies of each
+passkey sign in (some sites may flag a clone when their sign counts diverge). Import lists each setting it changes (old and new value) before it applies them,
 leaves out the ones that belong to the machine (`browser`, `attach`, `keychain`, an engine other
 than chrome) or use secret store items, keeps the identity's own policy unless `--take-policy`,
 and asks first when a change sends data elsewhere or lets the agent do more.

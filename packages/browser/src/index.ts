@@ -147,6 +147,7 @@ export {
 } from "./vault.js";
 export { type PasskeyByHand, vaultPasskeyAdd } from "./passkey-register.js";
 export { type PasskeyExportFormat, type PasskeyImport, vaultImportPasskeys } from "./passkey-import.js";
+export { type PasskeyExport, type PasskeyExportOptions, vaultExportPasskeys } from "./passkey-export.js";
 export {
   type Flow,
   FlowError,

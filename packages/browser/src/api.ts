@@ -25,6 +25,7 @@ import {
 } from "./vault.js";
 import { vaultPasskeyAdd } from "./passkey-register.js";
 import { vaultImportPasskeys } from "./passkey-import.js";
+import { vaultExportPasskeys } from "./passkey-export.js";
 import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "./settings.js";
 import { manifestSnippet } from "./snippet.js";
 import { backgroundStatus, openBackgroundSession, startBackground, stopBackground } from "./client.js";
@@ -42,7 +43,7 @@ import { browserCli } from "./cli/commands.js";
  *
  * `test/api.test.ts` lists the members, so a change here cannot ship without the version.
  */
-export const API_VERSION = Object.freeze({ major: 1, minor: 17 } as const);
+export const API_VERSION = Object.freeze({ major: 1, minor: 18 } as const);
 
 /** What `API_VERSION` looks like to a reader that does not know this package's version. */
 export interface ApiVersion {
@@ -73,7 +74,9 @@ export interface ApiVersion {
  * and (1.16) the host's `serve` for `cli` (`turno browser serve <id>`; no new member),
  * and (1.17) the vault's passkeys: `vaultPasskeys`, `vaultPasskeyAdd` (a window for the person),
  * `vaultRemovePasskeys`, `vaultImportPasskeys` and `passkeyLabel`, and `password` and `passkeys`
- * in each site of `vaultList`.
+ * in each site of `vaultList`,
+ * and (1.18) `vaultExportPasskeys` (a password manager's export, for a person), the vault in
+ * `exportSession({ withVault })` and what `importSession` restored of it.
  */
 const functions = {
   ENGINES,
@@ -107,6 +110,7 @@ const functions = {
   vaultPasskeyAdd,
   vaultRemovePasskeys,
   vaultImportPasskeys,
+  vaultExportPasskeys,
   passkeyLabel,
   parseTotpSecret,
   exportSession,
