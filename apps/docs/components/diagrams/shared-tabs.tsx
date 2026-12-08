@@ -1,12 +1,13 @@
 /**
  * Several agent sessions on one identity's Chrome, each holding its own tabs
- * (docs/browser/sharing). A session's color marks its tabs, as on the page itself.
+ * (docs/browser/sharing). A session's color and border style mark its tabs, so color alone
+ * never says which session holds a tab.
  */
 const SESSIONS = [
-  { tone: "var(--tone-work)", soft: "var(--tone-work-soft)" },
-  { tone: "var(--tone-personal)", soft: "var(--tone-personal-soft)" },
-  { tone: "var(--tone-third)", soft: "var(--tone-third-soft)" },
-];
+  { tone: "var(--tone-work)", soft: "var(--tone-work-soft)", line: "solid" },
+  { tone: "var(--tone-personal)", soft: "var(--tone-personal-soft)", line: "dashed" },
+  { tone: "var(--tone-third)", soft: "var(--tone-third-soft)", line: "dotted" },
+] as const;
 
 // Which session holds each tab, left to right; a fixed strip, so the order never changes.
 const HOLDERS = [0, 0, 1, 2, 2, 1];
@@ -29,8 +30,8 @@ export function SharedTabs() {
       className="not-prose my-6 rounded-xl border bg-fd-card p-4"
     >
       <div className="grid grid-cols-3 gap-2">
-        {SESSIONS.map(({ tone, soft }, i) => (
-          <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-medium text-fd-foreground" style={{ borderColor: tone, backgroundColor: soft }}>
+        {SESSIONS.map(({ tone, soft, line }, i) => (
+          <div key={i} className="flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-center text-xs font-medium text-fd-foreground" style={{ borderColor: tone, borderStyle: line, borderWidth: 2, backgroundColor: soft }}>
             <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ backgroundColor: tone }} />
             agent session
           </div>
@@ -54,9 +55,9 @@ export function SharedTabs() {
         </div>
         <div aria-hidden className="mt-3 flex flex-wrap gap-1.5 border-b pb-px">
           {HOLDERS.map((holder, i) => {
-            const { tone, soft } = SESSIONS[holder]!;
+            const { tone, soft, line } = SESSIONS[holder]!;
             return (
-              <span key={i} className="flex h-7 w-12 items-center justify-center rounded-t-md border border-b-0" style={{ borderColor: tone, borderTopWidth: 3, backgroundColor: soft }}>
+              <span key={i} className="flex h-7 w-12 items-center justify-center rounded-t-md border-2 border-b-0" style={{ borderColor: tone, borderStyle: line, backgroundColor: soft }}>
                 <Lock color={tone} />
               </span>
             );

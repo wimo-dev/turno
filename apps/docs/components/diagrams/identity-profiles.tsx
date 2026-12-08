@@ -23,7 +23,7 @@ const note = "font-sans text-xs text-fd-muted-foreground";
 export function IdentityProfiles() {
   return (
     <figure
-      aria-label="Two browser identities, school and another one, each with its own agent session, its own Google Chrome and its own profile folder with cookies and settings, under ~/.local/share/turno/browser/"
+      aria-label="Two browser identities, school and another one, each with its own agent sessions, its own Google Chrome and its own profile folder with cookies and settings, under ~/.local/share/turno/browser/"
       className="@container not-prose my-6 rounded-xl border bg-fd-card p-4"
     >
       <div className="grid gap-4 @md:grid-cols-2">
@@ -34,7 +34,7 @@ export function IdentityProfiles() {
             </span>
             <div className="mt-3">
               <div className={box}>
-                <span className="text-sm font-medium text-fd-foreground">agent session</span>
+                <span className="text-sm font-medium text-fd-foreground">agent sessions</span>
               </div>
               <Down />
               <div className={box} style={{ borderColor: tone }}>

@@ -60,7 +60,7 @@ export function VaultSignIn() {
               <div key={name}>
                 <span className="text-fd-muted-foreground">{name}</span>
                 <div className={field} style={{ backgroundColor: "var(--tone-work-soft)" }}>
-                  {value}
+                  {name === "username" ? value : <span aria-hidden>{value}</span>}
                 </div>
               </div>
             ))}

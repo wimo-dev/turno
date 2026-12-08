@@ -6,7 +6,7 @@
 type Engine = { name: string; flag: string; line: string; picture: "chrome" | "read" | "attach" | "camoufox" };
 
 const ENGINES: Engine[] = [
-  { name: "Chrome (default)", flag: "--engine chrome", line: "everything: the identity's own profile, headed", picture: "chrome" },
+  { name: "Chrome (default)", flag: "nothing, or --engine chrome", line: "everything: the identity's own profile, headed", picture: "chrome" },
   { name: "Read mode", flag: "--engine lightpanda", line: "reading pages fast and with little memory, on Lightpanda", picture: "read" },
   { name: "Attach", flag: "--attach auto", line: "working in the Chrome you already have open and signed in", picture: "attach" },
   { name: "Camoufox", flag: "--engine camoufox", line: "a Firefox build, on its own profile", picture: "camoufox" },

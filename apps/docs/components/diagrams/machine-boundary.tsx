@@ -1,6 +1,7 @@
 /**
  * Your machine as a boundary (docs/browser/what-leaves-your-machine): what never leaves stays
- * inside, and each way out is grouped under the page's own section heading. Words from that page.
+ * inside, and each way out is grouped under the page's own section heading, except the proxy,
+ * which is named by its table row. Words from that page.
  */
 const INSIDE = ["Recordings", "The reputation log", "Session exports", "The live view, on 127.0.0.1 only"];
 
