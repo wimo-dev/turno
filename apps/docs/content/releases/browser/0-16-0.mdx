@@ -46,7 +46,7 @@ turno-browser export school --out school.session --with-vault
 ```
 
 - **What the file holds**: each site's username, password, TOTP secret and passkeys, with the passkeys' sign counts and revoked state.
-- **Before the passphrase**: it warns that the file and its passphrase together sign in to every site in it, and counts the sites and passkeys.
+- **Before the passphrase**: it warns that the file and its passphrase together sign in to every site in it. Its summary afterwards counts the sites and passkeys.
 - **Where it runs**: it refuses to run in an agent session.
 - **`import`**: restores the vault into the target machine's secret store. A site already there takes the export's username, password and TOTP secret, keeps its own origins next to the export's, and keeps its own passkeys that the export does not hold (merged by credential ID).
 - **An import never deletes a passkey**: a site whose merge would hold more than 8 passkeys or 10 origins is left as it is.
