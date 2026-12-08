@@ -57,9 +57,10 @@ jobs:
       # published moments before; so a publish that fails is tried again, for up to 10 minutes.
       - name: Publish server.json
         run: |
-          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          # Signs in on each attempt: the registry's token can expire within the 10 minutes.
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
-            if "$RUNNER_TEMP/mcp-publisher" publish packages/browser/server.json; then exit 0; fi
+            if "$RUNNER_TEMP/mcp-publisher" login github-oidc &&
+              "$RUNNER_TEMP/mcp-publisher" publish packages/browser/server.json; then exit 0; fi
             echo "attempt $attempt failed; trying again in 60 seconds"
             sleep 60
           done
