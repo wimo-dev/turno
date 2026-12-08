@@ -18,6 +18,8 @@ name: release
 #            built from the tarball that was published and uploaded to its GitHub release. It
 #            runs after npm has the version, so a failure here never holds back the npm release.
 #            Its build job runs on macOS, where Harden-Runner can only audit (see standalone.yml).
+#   registry  after a turno-browser release, its MCP Registry entry (registry.yml), signed in with
+#            GitHub Actions OIDC.
 on:
   push:
     branches: [main]
@@ -226,3 +228,12 @@ jobs:
     with:
       version: ${{ needs.tag.outputs.browser-version }}
       release-artifact: release
+
+  registry:
+    name: MCP Registry entry
+    needs: tag
+    if: needs.tag.outputs.browser-version != ''
+    permissions:
+      id-token: write # sign in to the MCP Registry
+      contents: read # check out server.json
+    uses: ./.github/workflows/registry.yml # zizmor: ignore[self-repository]

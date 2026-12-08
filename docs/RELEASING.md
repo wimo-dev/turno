@@ -122,10 +122,12 @@ the deployment on GitHub. The trusted publishers allow `npm publish`, so an appr
 publishes directly (with provenance). Unticking "Allow npm publish" on npmjs.com would make
 every version wait as a staged version for a second approval there, with 2FA.
 
-After a `turno-browser` release, publish its MCP Registry entry by hand from a clean checkout:
-`mcp-publisher login github --token "$(gh auth token)"` (the interactive login cannot read
-organization roles, and the namespace `io.github.wimo-dev` needs an organization owner), then
-`mcp-publisher publish packages/browser/server.json` and `mcp-publisher logout`.
+After a `turno-browser` release, the `registry` job publishes its MCP Registry entry
+(`registry.yml`), signed in with GitHub Actions OIDC, which the registry accepts for the
+namespace `io.github.wimo-dev`. If that job failed, run the `registry` workflow by hand from
+main (`gh workflow run registry.yml`); the registry refuses a version it already has. The
+interactive `mcp-publisher login github` and the token of `gh` do not work for this namespace:
+the first cannot read organization roles, and the registry refuses the second.
 
 After every `turno-cli` release, bump the Homebrew formula by hand; nothing does it
 automatically, and `brew install turno` stays on the old version until it is done. In a clone
