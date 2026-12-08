@@ -70,7 +70,7 @@ jobs:
       # in standalone-node.json and the packages against pnpm-lock.yaml or npm-shrinkwrap.json;
       # the Node.js and pnpm it runs with (setup-node, action-setup) are pinned by action SHA
       # but not checksummed.
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +134,7 @@ jobs:
       contents: read # check out the smoke script
     steps:
       # Block mode on Linux; on GitHub's macOS and Windows runners Harden-Runner can only audit.
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
           allowed-endpoints: >
@@ -188,7 +188,7 @@ jobs:
     steps:
       # Block mode: the release upload (api.github.com, uploads.github.com) and the attestation
       # signing (token.actions.githubusercontent.com and Sigstore), as in release.yml's publish job.
-      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: block
           allowed-endpoints: >
