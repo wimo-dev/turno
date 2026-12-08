@@ -708,6 +708,8 @@
   --b-h3-above: 44px;
   counter-reset: b-fig;
   min-width: 0;
+  /* A word longer than the line, such as a file name in a link, breaks instead of widening the page. */
+  overflow-wrap: break-word;
   margin-top: 56px;
   font-family: var(--b-serif);
   font-size: 19px;
