@@ -19,6 +19,7 @@ export const CMD = {
   /** The same command as it reads under the picture, where the whole line does not fit. */
   vaultAddShort: "turno-browser vault add school campus ...",
   passkeyAdd: "turno-browser vault passkey add school campus",
+  passkeyExport: "turno-browser vault passkey export school campus --all --format bitwarden --to campus-passkeys.json",
   teach: "turno-browser teach school --name submit-timesheet --url https://campus.example.edu/timesheet",
   /** The same command as it reads under the picture. */
   teachShort: "turno-browser teach school --name submit-timesheet ...",
@@ -122,6 +123,7 @@ export const BOX_IDS = [
   "captcha",
   "sharing",
   "storage",
+  "passkeys",
   "policy",
   "health",
   "leaves",
@@ -729,6 +731,13 @@ const en: BrowserCopy = {
             more: { text: "Cookies and stored tokens", href: `${DOCS}/vault#cookies-and-stored-tokens` },
           },
           {
+            id: "passkeys",
+            title: "Passkeys leave when you say so",
+            text: "`vault passkey export` writes a site's passkeys for a password manager: Bitwarden's password-protected export, or KeePassXC `.passkey` files. Only you run it: no tool of the agent exports a passkey, and the command refuses to run in an agent session.",
+            run: CMD.passkeyExport,
+            more: { text: "Getting a passkey out", href: `${DOCS}/vault#getting-a-passkey-out` },
+          },
+          {
             id: "policy",
             title: "A policy no agent can change",
             text: "A policy lists the domains an identity's tabs may show, turns features off for good, and says whether sign-ins submit themselves and who adds passkeys. Only the command line writes it: no tool of the agent can change it.",
@@ -812,7 +821,7 @@ const en: BrowserCopy = {
           {
             id: "export",
             title: "Take a session to another machine",
-            text: "Cookies, site storage and the identity's settings in one file, encrypted with a passphrase you type. It expires after 7 days unless you choose up to 90, and it never holds vault credentials.",
+            text: "Cookies, site storage and the identity's settings in one file, encrypted with a passphrase you type. It expires after 7 days unless you choose up to 90. With `--with-vault` the file also carries the vault (usernames, passwords, one-time code secrets and passkeys), and only you can run it: an agent session is refused.",
             run: CMD.export,
             more: { text: "Moving a session", href: `${DOCS}/moving-a-session` },
           },
@@ -1328,6 +1337,13 @@ const es: BrowserCopy = {
             more: { text: "Cookies y tokens guardados", href: `${DOCS}/vault#cookies-and-stored-tokens` },
           },
           {
+            id: "passkeys",
+            title: "Tus passkeys salen cuando tú lo decides",
+            text: "`vault passkey export` escribe las passkeys de un sitio para un gestor de contraseñas: el export protegido con contraseña de Bitwarden, o archivos `.passkey` de KeePassXC. Solo lo ejecutas tú: ninguna herramienta del agente exporta una passkey, y el comando se niega a correr en una sesión de agente.",
+            run: CMD.passkeyExport,
+            more: { text: "Sacar una passkey", href: `${DOCS}/vault#getting-a-passkey-out` },
+          },
+          {
             id: "policy",
             title: "Una política que ningún agente puede cambiar",
             text: "Una política lista los dominios que pueden mostrar las pestañas de una identidad, apaga funciones de forma definitiva y dice si los inicios de sesión envían el formulario solos y quién agrega passkeys. Solo la línea de comandos la escribe: ninguna herramienta del agente puede cambiarla.",
@@ -1411,7 +1427,7 @@ const es: BrowserCopy = {
           {
             id: "export",
             title: "Lleva una sesión a otra máquina",
-            text: "Cookies, almacenamiento del sitio y los ajustes de la identidad en un archivo cifrado con una frase que tú escribes. Caduca a los 7 días, o hasta 90 si así lo eliges, y nunca lleva las credenciales de la bóveda.",
+            text: "Cookies, almacenamiento del sitio y los ajustes de la identidad en un archivo cifrado con una frase que tú escribes. Caduca a los 7 días, o hasta 90 si así lo eliges. Con `--with-vault` el archivo lleva también la bóveda (usuarios, contraseñas, secretos de códigos de un solo uso y passkeys), y solo lo puedes ejecutar tú: en una sesión de agente se rechaza.",
             run: CMD.export,
             more: { text: "Mover una sesión", href: `${DOCS}/moving-a-session` },
           },
