@@ -431,6 +431,22 @@ function Export() {
   );
 }
 
+/** A passkey leaves the vault as a file for a password manager. */
+function Passkeys() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="21" y="20" width="64" height="52" className={g.ink} />
+      <circle cx="41" cy="46" r="7" className={g.ink} />
+      <path d="M48 46 H71 M63 46 V53 M69 46 V51" className={g.ink} />
+      <path d="M91 46 H155" className={g.dashed} />
+      <path d="M149 40 L155 46 L149 52" className={g.ink} />
+      <path d="M169 20 H207 L219 32 V72 H169 Z M207 20 V32 H219" className={g.ink} />
+      <circle cx="185" cy="52" r="6" className={g.blue} />
+      <path d="M191 52 H209 M202 52 V58 M207 52 V56" className={g.blue} />
+    </svg>
+  );
+}
+
 /** One tool call from a terminal, and the page's tree it prints. */
 function Shell() {
   return (
@@ -510,6 +526,7 @@ const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
   captcha: Captcha,
   sharing: Sharing,
   storage: Storage,
+  passkeys: Passkeys,
   policy: Policy,
   health: Health,
   leaves: Leaves,
