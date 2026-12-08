@@ -198,7 +198,7 @@ when a newer browser than the identity's last opened its profile.
 
 ## One Chrome per identity
 
-While a server drives an identity's Chrome it holds a runtime lock. A second session on the same identity gets an error that names the process holding it and how to stop it, instead of Chrome's "Browser is already in use". Through turno's gateway, the sessions that reach that one server share the browser, each in its own tabs ([Several agents, one browser](/docs/browser/sharing)). An identity with `"sharing": "session"`, or in attach mode, is declared as a `shared`, `exclusive` server instead ([Scopes](/docs/concepts/scopes#exclusive-shared-one-session-at-a-time)): one agent session uses it at a time.
+While a server drives an identity's Chrome it holds a runtime lock. A second server on the same identity (another turno-browser-mcp, started outside the gateway) gets an error that names the process holding it and how to stop it, instead of Chrome's "Browser is already in use". Through turno's gateway, the sessions that reach that one server share the browser, each in its own tabs ([Several agents, one browser](/docs/browser/sharing)). An identity with `"sharing": "session"`, or in attach mode, is declared as a `shared`, `exclusive` server instead ([Scopes](/docs/concepts/scopes#exclusive-shared-one-session-at-a-time)): one agent session uses it at a time.
 
 ## Session health
 
