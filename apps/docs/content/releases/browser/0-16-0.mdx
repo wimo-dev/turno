@@ -1,0 +1,67 @@
+---
+title: turno-browser 0.16.0
+description: "Passkeys leave the vault by your hand only: vault passkey export writes them for Bitwarden or KeePassXC, and export --with-vault puts the vault in the sealed session export."
+product: browser
+version: 0.16.0
+date: 2026-12-08
+with: ["turno-cli@0.10.0"]
+---
+
+Passkeys can leave the vault, by your hand only. **[`vault passkey export`](/docs/browser/vault#getting-a-passkey-out)** writes a site's passkeys for a password manager, as Bitwarden's password-protected JSON export or as KeePassXC `.passkey` files, and **[`export --with-vault`](/docs/browser/moving-a-session#moving-the-vault-too)** puts the identity's vault in the sealed session export. No MCP tool exports a passkey, and both commands refuse to run in an agent session. It came out with [turno 0.10.0](/releases/cli/0-10-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**: turno-browser's API goes to 1.18, and turno 0.10.0 needs it.
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="A site's passkeys, written for a password manager" href="/docs/browser/vault#getting-a-passkey-out" more="Getting a passkey out">
+
+```sh
+turno-browser vault passkey export work github --all --format bitwarden --to github-passkeys.json
+turno-browser vault passkey export work github --label "turno work@laptop" --format keepassxc --to passkeys --plaintext
+```
+
+`vault passkey export <id> <site> (--label <label> | --all) --format bitwarden|keepassxc --to <path>` writes a site's passkeys for a password manager.
+
+- **`bitwarden`**: Bitwarden's password-protected JSON export, one login item per passkey (Bitwarden signs in only with an item's first passkey), with the site's username and origins, and the site's password with `--with-password`.
+- **The password**: asked twice with a hidden prompt, or read from the first line of stdin with `--password-stdin`. A run with neither a terminal nor `--password-stdin` is refused.
+- **`keepassxc`**: one `.passkey` file per passkey, in the clear, so it needs `--plaintext` or a yes on the terminal.
+- **The files**: written with mode 600 (Windows has no file modes) and never over an existing file. The command prints only paths and labels.
+- **Revoked passkeys**: left out unless named with `--label`.
+- **`--dry-run`**: makes every check of the real export.
+
+Only you run it: no MCP tool exports a passkey, the command refuses to run in an agent session whatever its flags say, and a policy with `"passkey"` disabled refuses the export.
+
+</Highlight>
+
+<Highlight area="Browser" title="The vault in the sealed session export" href="/docs/browser/moving-a-session#moving-the-vault-too" more="Moving the vault too">
+
+```sh
+turno-browser export school --out school.session --with-vault
+```
+
+- **What the file holds**: each site's username, password, TOTP secret and passkeys, with the passkeys' sign counts and revoked state.
+- **Before the passphrase**: it warns that the file and its passphrase together sign in to every site in it. Its summary afterwards counts the sites and passkeys.
+- **Where it runs**: it refuses to run in an agent session.
+- **`import`**: restores the vault into the target machine's secret store. A site already there takes the export's username, password and TOTP secret, keeps its own origins next to the export's, and keeps its own passkeys that the export does not hold (merged by credential ID).
+- **An import never deletes a passkey**: a site whose merge would hold more than 8 passkeys or 10 origins is left as it is.
+- **What it lists**: before it asks, and with `--dry-run`, the sites it adds and replaces, with the passkeys that stay, under the policy that will apply; afterwards, the sites restored, replaced and left out.
+
+</Highlight>
+
+## More
+
+- **Bitwarden's password-protected export, in**: `vault passkey import --format bitwarden` reads Bitwarden's password-protected export (`--password-stdin`, or a hidden prompt). An account-restricted export is refused, with what to export instead.
+- **Two copies**: after either export both copies of a passkey sign in. Some sites watch the sign count and may flag a clone when the two copies diverge; the [docs](/docs/browser/vault#getting-a-passkey-out) say to remove the vault's copy once a passkey has moved.
+- **The API goes to 1.18**: `vaultExportPasskeys`, `exportSession({ withVault })`, and what `importSession` restored of the vault.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.0/packages/browser/CHANGELOG.md).
+- [Getting a passkey out](/docs/browser/vault#getting-a-passkey-out), [moving the vault too](/docs/browser/moving-a-session#moving-the-vault-too), and the commands [`vault passkey`](/docs/browser/reference/cli#turno-browser-vault-passkey), [`export`](/docs/browser/reference/cli#turno-browser-export) and [`import`](/docs/browser/reference/cli#turno-browser-import).
+- [turno 0.10.0](/releases/cli/0-10-0).
