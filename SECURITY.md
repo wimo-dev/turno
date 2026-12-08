@@ -297,8 +297,12 @@ What it costs:
   session export leaves the passkeys out). The Bitwarden export is password-protected
   (PBKDF2-SHA256, AES-256-CBC with HMAC-SHA256, as Bitwarden writes it), with the password
   asked twice on a terminal or read from stdin; KeePassXC's `.passkey` format has no encryption,
-  so it needs `--plaintext` or a yes on the terminal. Files are written with mode 600 and never
-  over an existing file, and the command prints only paths and labels. Whoever holds the file
+  so it needs `--plaintext` or a yes on the terminal. Files are written with mode 600 (Windows
+  has no file modes) and never over an existing file, and the command prints only paths and
+  labels. Both commands refuse to run when a coding agent's session variable is set, whatever
+  `--password-stdin`, `--plaintext` or `TURNO_NO_INPUT` say, and the refusal names no flag. That
+  is a guard against an agent that follows instructions, not a sandbox: a process that runs as
+  you and clears those variables, or a terminal the agent drives, is not stopped by it. Whoever holds the file
   (and its password, for Bitwarden or a session export) can sign in with the passkeys in it.
   After an export both copies sign in, and some sites watch the sign count and may flag a clone
   when the two copies diverge, so exporting to move a passkey, then removing it from the vault,

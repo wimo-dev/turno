@@ -705,10 +705,13 @@ lets the agent do more or shows you less of it (lastClick, proxy, act, live, rec
 sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
 shown whole.
 
-An export made with --with-vault restores the vault last, into this machine's secret store: each
-of its sites replaces the same site here, and sites only here stay. The identity's policy with
-"login" in its disabled list restores none, and with "passkey" no passkey. It lists the sites
-restored, replaced and left out, and the dry run lists the sites it holds.
+An export made with --with-vault restores the vault last, into this machine's secret store. A
+site already here takes the export's username, password and TOTP secret, and keeps its own
+passkeys that the export does not hold (merged by credential ID); sites only here stay. The
+identity's policy with "login" in its disabled list restores none, and with "passkey" no
+passkey. Before it asks, and in the dry run, it lists the sites it adds, the ones already here
+with the passkeys of theirs that stay, and what it leaves out, under the policy the identity has
+once the settings apply.
 
 Before it derives the key from the passphrase it checks the file's header: scrypt r 8 and p 1,
 as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16-byte tag. A
