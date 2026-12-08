@@ -25,7 +25,7 @@ The memory is the "total footprint" that macOS `footprint` reports for those pro
 
 Each setting ran five times, one run of each per round. The load averages recorded at the start were 13.86, 87.99 and 91.32 over the last 1, 5 and 15 minutes, about 1.7, 11.0 and 11.4 tasks per core: the machine had been busy well past its 8 cores just before the run. The file has no reading during the run's 41 minutes, and the interleaving spreads that load over all settings. A difference counts as a saving here only when the runs of the two settings do not overlap.
 
-The footprint reading needs macOS (elsewhere the script records only resident memory), and `pnpm build` builds the packages of the checkout: at the turno-browser 0.14.0 tag they are newer than the 0.13.0 code the file measured, with the preset's values in `tuning.ts` unchanged.
+The footprint reading needs macOS (elsewhere the script records only resident memory), and `pnpm build` builds the packages of the checkout: at the turno-browser 0.15.1 tag they are newer than the 0.13.0 code the file measured, with the preset's values in `tuning.ts` unchanged.
 
 ```sh
 pnpm build
@@ -167,7 +167,7 @@ One machine, one Chrome version, headless, five local pages. A session whose tab
 ## Sources
 
 - Result file: [`bench/results/2026-11-29-m3-16gb-browser-memory.json`](https://github.com/wimo-dev/turno/blob/acc16d6/bench/results/2026-11-29-m3-16gb-browser-memory.json), first in a release tag at turno-browser 0.13.1, with the build at the code of `turno-browser@0.13.0` (88e8b51), as its `note` says.
-- Script: [`bench/browser/memory.mjs` at turno-browser 0.13.1](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs), the first release tag that holds it, unchanged at 0.14.0; `pnpm bench:memory` in `package.json`.
+- Script: [`bench/browser/memory.mjs` at turno-browser 0.13.1](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/browser/memory.mjs), the first release tag that holds it, unchanged at 0.15.1; `pnpm bench:memory` in `package.json`.
 - Tab governor: `packages/browser/src/governor.ts`, added in commit 85d9bff, [pull request 60](https://github.com/wimo-dev/turno/pull/60), released in [0.3.0](/releases/browser/0-3-0).
 - Preset: `LOW_RESOURCES` in `packages/browser/src/tuning.ts` at `turno-browser@0.13.0`, added in commit 6bf9b12, [pull request 143](https://github.com/wimo-dev/turno/pull/143) (with the Chrome 157 tables), released in [0.9.0](/releases/browser/0-9-0), whose release page gives this run's figures, rounded, before the Chrome 157 run's.
 - `auto` as the default: commit f717317, released in [0.11.0](/releases/browser/0-11-0), in the [changelog at that tag](https://github.com/wimo-dev/turno/blob/turno-browser%400.11.0/packages/browser/CHANGELOG.md); resolved in `packages/browser/src/defaults.ts` at `turno-browser@0.13.0`.

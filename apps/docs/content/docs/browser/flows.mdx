@@ -33,7 +33,7 @@ With `record.flows` (on by default) the identity also keeps an action cache: the
 every element an action worked on, by page and by the selectors that name it, in
 `~/.local/share/turno/browser/action-cache/<id>.json` (mode 600, at most 2,000 entries). A later
 action that names an element by a selector instead of a ref (a step of `browser_batch`, a
-`turno-browser do click '#save'`) is checked against it the same way and refused when the
+`turno-browser do <id> click '#save'`) is checked against it the same way and refused when the
 element is another one. The cache holds what the page shows about an element, never a value typed
 into it; a vault value the page shows (the signed-in user's name on a button) is stored as its
 mark, and a locator that names an element by one is not kept, in the cache or in a flow.

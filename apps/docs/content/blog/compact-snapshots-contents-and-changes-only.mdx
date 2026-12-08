@@ -17,7 +17,7 @@ turno-browser is an MCP server that lets a coding agent drive the Chrome install
 
 An agent driving a browser through Playwright MCP reads the page, each time it calls `browser_snapshot`, as an accessibility snapshot: YAML with a line per node and a ref (`e16`) on the elements it can name in its next call. As a comment in turno's code puts it, the snapshot is written for completeness: wrappers show as `generic`, `cell` and `rowgroup` lines, a link carries its destination as a `/url` child and `[cursor=pointer]`, and almost every element has a ref.
 
-turno-browser rewrites the YAML a result carries inline before it leaves; the snapshot file an action links to stays uncompacted. The snapshot code is the same from [0.11.0](/releases/browser/0-11-0) to 0.14.0; in that span only comments in `snapshot-delta.ts` changed, in 0.13.1.
+turno-browser rewrites the YAML a result carries inline before it leaves; the snapshot file an action links to stays uncompacted. The snapshot code is the same from [0.11.0](/releases/browser/0-11-0) to 0.15.1; in that span only comments in `snapshot-delta.ts` changed, in 0.13.1.
 
 ## What each rule drops
 
@@ -128,7 +128,7 @@ The questions compare names and text, not link destinations. The docs give a run
 | GitHub repository page | 18,879 | 7,721 | 59% |
 | Wikipedia search results | 5,842 | 3,040 | 48% |
 
-A run of the published 0.13.0 records its setup: `pnpm bench:steps --public`, started 2026-11-29 at 22:30 UTC on an Apple M3 with 16 GB and Chrome 158 headless ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json); [step costs](/docs/benchmarks#step-costs)). It counts tokens on the first of three `browser_snapshot` calls and on one `browser_read` with `full: true` per page, as bytes of the whole result divided by 4, and checks no refs or answers; six of its eight pages:
+A run of the published 0.13.0 with `pnpm bench:steps --public` records its start, 2026-11-29 at 22:30 UTC, on an Apple M3 with 16 GB and Chrome 158 headless ([result file](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-steps.json); [step costs](/docs/benchmarks#step-costs)). It counts tokens on the first of three `browser_snapshot` calls and on one `browser_read` with `full: true` per page, as bytes of the whole result divided by 4, and checks no refs or answers; six of its eight pages:
 
 | Page | As Playwright writes it | `browser_snapshot` | Less |
 |---|---:|---:|---:|
