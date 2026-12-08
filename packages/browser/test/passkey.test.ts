@@ -1,6 +1,7 @@
 import type { Frame, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import type { StepRun, StepSettle } from "../src/human-step.js";
+import { passkeyResult, recordedLoginMethod } from "../src/login-passkey.js";
 import { PasskeyWatch, parseReport, passkeyKind, passkeyOutcome } from "../src/passkey.js";
 
 describe("passkeyKind", () => {
@@ -135,5 +136,14 @@ describe("PasskeyWatch", () => {
     expect(watch.takeNotes().map((n) => n.data)).toEqual([
       { op: "get", origin: "https://example.com", ended: "settled", waitedMs: 1200, outcome: "left" },
     ]);
+  });
+});
+
+describe("recordedLoginMethod", () => {
+  it("keeps passkey for a passkey used, no method when the passkey path used none, and password otherwise", () => {
+    expect(recordedLoginMethod(passkeyResult(["Signed in"], "used", false, false, undefined))).toBe("passkey");
+    // The tab left the site: at replay, `auto` picks again rather than a password the site may not have.
+    expect(recordedLoginMethod(passkeyResult(["Left"], "left", false, true, undefined))).toBeUndefined();
+    expect(recordedLoginMethod({ content: [{ type: "text", text: "### Result\nFilled" }] })).toBe("password");
   });
 });

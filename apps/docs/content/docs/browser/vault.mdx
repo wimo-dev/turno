@@ -34,7 +34,7 @@ A site in the vault can also hold passkeys, in the same secret store item as its
 
 In a recorded or taught flow, a passkey sign-in on a vault site is the step `browser_login` with the site and `method: "passkey"`, which replays with the stored passkey; a passkey created while teaching is not a step. A flow with such a step is saved in flow format 3, which an older turno-browser refuses instead of signing in with the password. A password sign-in, recorded or taught, is saved with `method: "password"` and replays with the password.
 
-A vault whose index counts passkeys (those not revoked), or holds a site with no password, writes it as version 2; once every passkey is revoked and every site has a password, it goes back to version 1. turno-browser 0.14 refuses that index with "update turno-browser" rather than reading those sites as password-only. See what this trades in [SECURITY.md](https://github.com/wimo-dev/turno/blob/main/SECURITY.md#passkeys).
+A vault whose index counts passkeys (those not revoked), or holds a site with no password, writes it as version 2; once every passkey is revoked and every site has a password, it goes back to version 1. turno-browser 0.14 refuses that index with "update turno-browser" rather than reading those sites as password-only, or failing a site that has passkeys only. See what this trades in [SECURITY.md](https://github.com/wimo-dev/turno/blob/main/SECURITY.md#passkeys).
 
 ## Password fields and credentials
 

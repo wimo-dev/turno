@@ -142,7 +142,7 @@ import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { vaultHasSites } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
-import { passkeySignIns } from "./login-passkey.js";
+import { recordedLoginMethod } from "./login-passkey.js";
 import {
   type BrowserBackendInstance,
   type ClientInfo,
@@ -1680,14 +1680,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
-          const passkey = passkeySignIns.has(result);
           // The method it signed in with, as teach mode keeps it: under `auto`, a site that offers
           // passkeys by the replay would sign in with one, and a submit the agent clicked after a
           // password sign-in would then run on the signed-in page.
-          await recorder?.record("browser_login", {
-            site: parsed.params.site,
-            method: passkey ? "passkey" : "password",
-          });
+          const method = recordedLoginMethod(result);
+          await recorder?.record("browser_login", { site: parsed.params.site, ...(method ? { method } : {}) });
         }
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }

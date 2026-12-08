@@ -20,8 +20,8 @@ import { assertIdentityId } from "./ids.js";
  *   what was typed as its default; a sensitive one (a password field, a one-time code, a card
  *   number, a value the agent marked) keeps no value at all, so replay needs it again.
  * - A vault sign-in is a `browser_login` step with the site's name, and the method when it is
- *   known (`passkey`, or `password` for a sign-in taught by typing): the values stay in the
- *   secret store and are read again at replay.
+ *   known (`passkey`, or `password` for a recorded or taught password sign-in; older flows may
+ *   have none): the values stay in the secret store and are read again at replay.
  */
 
 /**
