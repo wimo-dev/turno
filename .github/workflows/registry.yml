@@ -1,0 +1,53 @@
+name: registry
+
+# Publishes the turno-browser entry in the MCP Registry (io.github.wimo-dev/turno-browser) from
+# packages/browser/server.json. It signs in with GitHub Actions OIDC, which the registry accepts
+# for the namespace of the repository's organization, so no token or secret is involved.
+# The registry checks that the npm package of that version exists, so it runs after npm has it.
+# Callers: release.yml after it publishes turno-browser; a maintainer, for the version on main
+# (workflow_dispatch).
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish to the MCP Registry
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # sign in to the MCP Registry with GitHub Actions OIDC
+      contents: read # check out server.json
+    env:
+      PUBLISHER_VERSION: v1.8.23
+      # sha256 of mcp-publisher_linux_amd64.tar.gz, from registry_1.8.23_checksums.txt
+      PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            token.actions.githubusercontent.com:443
+            registry.modelcontextprotocol.io:443
+            static.modelcontextprotocol.io:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packages/browser/server.json
+          sparse-checkout-cone-mode: false
+      - name: Download mcp-publisher
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/$archive"
+          echo "$PUBLISHER_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+      - name: Publish server.json
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish packages/browser/server.json
