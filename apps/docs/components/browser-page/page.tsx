@@ -6,14 +6,15 @@ import { localePath } from "@/lib/layout.shared";
 import { BrowserChapters } from "./chapters";
 import { browserCopy, CMD, type Path } from "./copy";
 import { CopyPrompt } from "./copy-prompt";
-import { Included, OptIns } from "./features";
+import { Box, Measured, Watch } from "./features";
 import { HeroPicture } from "./pictures/hero";
 import s from "./page.module.css";
 
 /**
- * The turno-browser page: the line and the install command, the three problems it starts from
- * (each a chapter with a picture, as on the home page), what else comes with it, where it sits
- * next to other tools, the two ways to set it up, and its acceptable use.
+ * The turno-browser page: the line and the install command, four measured numbers, the five
+ * problems it starts from (each a chapter with a picture, as on the home page), the product in
+ * real screenshots, everything else in the box, where it sits next to other tools, the two ways
+ * to set it up, and its acceptable use.
  */
 export function BrowserPage({ lang: given }: { lang: string }) {
   const lang = asLang(given);
@@ -57,6 +58,17 @@ export function BrowserPage({ lang: given }: { lang: string }) {
         </div>
       </section>
 
+      <section id="measured" className={s.measured} aria-labelledby="measured-title">
+        <div className="t-wrap">
+          <p className="t-label">{t.measured.label}</p>
+          <h2 id="measured-title" className={`t-h2 ${s.h2}`}>
+            <Marked parts={t.measured.headline} />
+          </h2>
+          <p className={`t-lead ${s.lead}`}>{t.measured.lead}</p>
+          <Measured t={t} lang={lang} />
+        </div>
+      </section>
+
       <div className={`t-wrap ${s.start}`}>
         <p className="t-label">{t.pains.title}</p>
         <nav className={s.pains} aria-label={t.pains.title}>
@@ -73,27 +85,31 @@ export function BrowserPage({ lang: given }: { lang: string }) {
 
       <BrowserChapters lang={lang} />
 
-      <section id="included" className={`t-section ${s.section}`} aria-labelledby="included-title">
+      <section id="watch" className={`t-section ${s.section}`} aria-labelledby="watch-title">
         <div className="t-wrap">
-          <p className="t-label">{t.included.label}</p>
-          <h2 id="included-title" className={`t-h2 ${s.h2}`}>
-            <Marked parts={t.included.headline} />
+          <p className="t-label">{t.watch.label}</p>
+          <h2 id="watch-title" className={`t-h2 ${s.h2}`}>
+            <Marked parts={t.watch.headline} />
           </h2>
-          <Included t={t} lang={lang} labels={labels} />
+          <p className={`t-lead ${s.lead}`}>{t.watch.lead}</p>
+          <Watch t={t} lang={lang} />
         </div>
       </section>
 
-      <section id="opt-in" className={`t-section ${s.section}`} aria-labelledby="opt-in-title">
+      <section id="box" className={`t-section ${s.section}`} aria-labelledby="box-title">
+        {/* The ids of the two grids this catalog took the place of, for links made to them. */}
+        <span id="included" aria-hidden />
+        <span id="opt-in" aria-hidden />
         <div className="t-wrap">
-          <p className="t-label">{t.optIn.label}</p>
-          <h2 id="opt-in-title" className={`t-h2 ${s.h2}`}>
-            <Marked parts={t.optIn.headline} />
+          <p className="t-label">{t.box.label}</p>
+          <h2 id="box-title" className={`t-h2 ${s.h2}`}>
+            <Marked parts={t.box.headline} />
           </h2>
-          <p className={`t-lead ${s.lead}`}>{t.optIn.lead}</p>
-          <Link href={localePath(lang, t.optIn.more.href)} className={s.link}>
-            {t.optIn.more.text} <span aria-hidden>→</span>
+          <p className={`t-lead ${s.lead}`}>{t.box.lead}</p>
+          <Link href={localePath(lang, t.box.more.href)} className={s.link}>
+            {t.box.more.text} <span aria-hidden>→</span>
           </Link>
-          <OptIns t={t} lang={lang} labels={labels} />
+          <Box t={t} lang={lang} labels={labels} />
         </div>
       </section>
 
@@ -219,6 +235,18 @@ function Way({ path, lang, labels }: { path: Path; lang: string; labels: { copyL
           </li>
         ))}
       </ol>
+      {path.clients ? (
+        <div className={s.clients}>
+          <span className={s.clientsLabel}>{path.clients.label}</span>
+          <ul className={s.layerItems}>
+            {path.clients.items.map((client) => (
+              <li key={client} className={s.chip}>
+                {client}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {path.more ? (
         <Link href={localePath(lang, path.more.href)} prefetch={false} className={s.link}>
           {path.more.text} <span aria-hidden>→</span>

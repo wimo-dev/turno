@@ -79,7 +79,7 @@
   text-decoration-color: var(--tone-keep);
 }
 
-/* Where to start: the three problems. */
+/* Where to start: the five problems. */
 .start {
   display: grid;
   gap: 14px;
@@ -102,9 +102,9 @@
 .pain + .pain {
   border-top: 1px solid var(--line);
 }
-@media (min-width: 900px) {
+@media (min-width: 1024px) {
   .pains {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
   .pain + .pain {
     border-top: 0;
@@ -202,34 +202,6 @@
   color: var(--dim);
 }
 
-/* The small tag on every feature: on from the start, on by default, on when something is there, or off until turned on. */
-.tag {
-  flex: none;
-  padding: 1px 7px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 1.6;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.tag[data-kind="on"] {
-  border: 1px solid var(--line);
-  color: var(--dim);
-}
-.tag[data-kind="default"] {
-  border: 1px solid var(--tone-keep);
-  color: var(--tone-keep);
-}
-.tag[data-kind="when"] {
-  border: 1px dashed var(--tone-keep);
-  color: var(--tone-keep);
-}
-.tag[data-kind="opt"] {
-  border: 1px dashed var(--dim);
-  color: var(--dim);
-}
-
 .cardTitle {
   font-size: clamp(19px, 1.6vw, 22px);
   font-weight: 500;
@@ -272,75 +244,185 @@
 .tool > span {
   color: var(--dim);
 }
-.itemHead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-/*
- * The title takes what the tag leaves and wraps its own text. Only when its longest word and the
- * tag no longer fit on one line (a very narrow screen) does the tag drop under it.
- */
-.itemHead > h3 {
-  flex: 1 1 0;
-}
 
-/* On from the start: six things in a quiet grid that shares its hairlines. */
-.included {
-  display: grid;
-  margin-top: clamp(28px, 4vw, 48px);
-  border: 1px solid var(--line);
+/* Measured, with the method public: four numbers in cells that share their hairlines. */
+.measured {
+  padding-block: clamp(40px, 6vw, 80px);
+  border-bottom: 1px solid var(--line);
 }
-.item {
+.measures {
+  display: grid;
+  margin: clamp(20px, 3vw, 36px) 0 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.measure {
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
   padding: clamp(18px, 2vw, 26px);
-  border-top: 1px solid var(--line);
-  margin-top: -1px;
 }
-.itemTitle {
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 1.2;
-  letter-spacing: -0.015em;
-  text-wrap: balance;
+.measure + .measure {
+  border-top: 1px solid var(--line);
 }
 @media (min-width: 720px) {
-  .included {
+  .measures {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .item {
+  .measure + .measure {
+    border-top: 0;
+  }
+  .measure:nth-child(even) {
     border-left: 1px solid var(--line);
-    margin-left: -1px;
+  }
+  .measure:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
   }
 }
 @media (min-width: 1100px) {
-  .included {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .measures {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .measure:nth-child(n + 3) {
+    border-top: 0;
+  }
+  .measure + .measure {
+    border-left: 1px solid var(--line);
   }
 }
+.measureFigure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+.before {
+  font-size: clamp(18px, 1.6vw, 22px);
+  color: var(--dim);
+}
+.arrow {
+  font-size: 14px;
+  color: var(--dim);
+}
+.after {
+  font-size: clamp(30px, 3vw, 42px);
+  letter-spacing: -0.03em;
+  color: var(--tone-keep);
+}
+.unit {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.measureWhat {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+.measureFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-top: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--dim);
+}
 
-/* The features of the grid: a picture each, fifteen of them in three even columns. */
-.optIns {
+/* The real thing: screenshots, the one of the site's theme shown, framed by a hairline. */
+.watch {
   display: grid;
-  gap: 16px;
+  gap: 28px 24px;
   margin-top: clamp(28px, 4vw, 48px);
 }
-.optIn {
+@media (min-width: 1024px) {
+  .watch {
+    grid-template-columns: minmax(0, 300px) minmax(0, 300px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .shot[data-id="live"] {
+    grid-column: 1 / -1;
+  }
+}
+.shot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+}
+.shot[data-id="side"],
+.shot[data-id="teach"] {
+  max-width: 370px;
+}
+.shotFrame {
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+.shotFrame > img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+:global(.dark) .shotLight,
+:global(:root:not(.dark)) .shotDark {
+  display: none;
+}
+.shotCaption {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dim);
+  text-wrap: pretty;
+}
+.watchMore {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Everything in the box: groups under a mono label, a picture on every card. */
+.groups {
+  display: grid;
+  gap: clamp(36px, 5vw, 64px);
+  margin-top: clamp(28px, 4vw, 48px);
+}
+.group {
+  display: grid;
+  gap: 16px;
+}
+.groupLabel {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.cards {
+  display: grid;
+  gap: 16px;
+}
+.card {
   display: flex;
   flex-direction: column;
   min-width: 0;
   border: 1px solid var(--line);
   background: var(--paper);
 }
-.optIn:hover {
+.card:hover {
   border-color: var(--dim);
 }
-.optInBody {
+.cardBody {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -348,22 +430,30 @@
   padding: clamp(18px, 2vw, 24px);
 }
 @media (min-width: 720px) {
-  .optIns {
+  .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 /* In two columns, an odd last card takes the whole row. */
 @media (min-width: 720px) and (max-width: 1099.98px) {
-  .optIn:last-child:nth-child(odd) {
+  .card:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 }
 @media (min-width: 1100px) {
-  .optIns {
+  .cards {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
-  .optIn {
+  .card {
     grid-column: span 2;
+  }
+  /* A row left with one or two cards shares it evenly: three cards make a row. */
+  .card:last-child:nth-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+  .card:nth-last-child(2):nth-child(3n + 1),
+  .card:last-child:nth-child(3n + 2) {
+    grid-column: span 3;
   }
 }
 
@@ -468,6 +558,25 @@
   margin: 8px 0 6px;
   padding: 0;
   list-style: none;
+}
+/* The agents it sets itself up for. */
+.clients {
+  display: grid;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.clients > ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.clientsLabel {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
 }
 .stepNote {
   margin-top: 6px;

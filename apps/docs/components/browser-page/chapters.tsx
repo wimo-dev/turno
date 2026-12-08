@@ -4,17 +4,21 @@ import type { ComponentType } from "react";
 import { Chapter, type PictureProps } from "../landing/chapters/section";
 import { type Lang, landingCopy } from "../landing/copy";
 import { browserCopy, CHAPTER_IDS, type ChapterId } from "./copy";
+import ControlPicture from "./pictures/control";
 import IdentitiesPicture from "./pictures/identities";
+import ReplayPicture from "./pictures/replay";
 import TabsPicture from "./pictures/tabs";
 import VaultPicture from "./pictures/vault";
 
 const PICTURES: Record<ChapterId, ComponentType<PictureProps>> = {
   identities: IdentitiesPicture,
-  tabs: TabsPicture,
   vault: VaultPicture,
+  control: ControlPicture,
+  tabs: TabsPicture,
+  replay: ReplayPicture,
 };
 
-/** The three problems the page starts from, each with a picture the reader steps through. */
+/** The five problems the page starts from, each with a picture the reader steps through. */
 export function BrowserChapters({ lang }: { lang: Lang }) {
   const t = browserCopy(lang);
   const rail = landingCopy(lang).rail;

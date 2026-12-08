@@ -60,14 +60,37 @@ export function Field({ name, value }: { name: string; value?: string }) {
 
 /**
  * The agent cursor as turno-browser draws it on a page someone can see: an arrow and a pill
- * with the agent's name and the identity.
+ * with the agent's name and the identity. `on` sits over the element around it, `beside` flows
+ * next to one; `quiet` is an agent that waits.
  */
-export function AgentCursor({ at }: { at: "page" | "field" }) {
+export function AgentCursor({ at, quiet }: { at: "page" | "field" | "on" | "beside"; quiet?: boolean }) {
   return (
-    <span aria-hidden className={s.agentCursor} data-at={at}>
+    <span aria-hidden className={s.agentCursor} data-at={at} data-quiet={quiet || undefined}>
       <i />
       <b>Claude Code · school</b>
     </span>
+  );
+}
+
+/** A person's pointer: an outlined arrow and a pill in the person's tone, so it never reads as the agent's. */
+export function PersonPointer({ label }: { label: string }) {
+  return (
+    <span aria-hidden className={s.personPointer}>
+      <svg viewBox="0 0 12 16">
+        <path d="M1 1 L11 11 L6.5 11 L3.5 15 Z" />
+      </svg>
+      <b>{label}</b>
+    </span>
+  );
+}
+
+/** A passkey, drawn as a small key: a ring, a shaft and two teeth. */
+export function KeyMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 16 8" className={s.keyMark}>
+      <circle cx="3.5" cy="4" r="2.6" />
+      <path d="M6.1 4 H15 M11.5 4 V6.8 M14 4 V6.2" />
+    </svg>
   );
 }
 

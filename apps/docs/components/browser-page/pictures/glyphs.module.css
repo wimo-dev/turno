@@ -326,64 +326,6 @@
   color: var(--tone-keep);
 }
 
-/* The last click */
-.lastClick {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(100%, 300px);
-}
-.agentStop {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  min-width: 24px;
-}
-.agentStop > b {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  background: var(--tone-keep);
-}
-.agentStop > i {
-  flex: 1;
-  border-top: 1px dashed var(--tone-keep);
-}
-/* Where the agent stops: short of the button. */
-.agentStop::after {
-  content: "";
-  flex: none;
-  width: 1.5px;
-  height: 12px;
-  background: var(--tone-keep);
-}
-.final {
-  display: grid;
-  flex: none;
-  justify-items: start;
-  gap: 6px;
-}
-.pay {
-  padding: 6px 10px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
-  font-family: var(--font-sans, inherit);
-  font-size: 12.5px;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-.yours {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--dim);
-}
-.yours > b {
-  width: 8px;
-  height: 8px;
-  border: 1.5px solid var(--ink);
-}
-
 /* Cookies and storage */
 .storage {
   display: grid;
@@ -405,4 +347,101 @@
 }
 .storage > span[data-masked] b {
   color: var(--tone-keep);
+}
+.blueDashed {
+  stroke: var(--tone-keep);
+  stroke-dasharray: 3 4;
+}
+
+/* In Spanish */
+.spanish {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 240px);
+}
+.locale {
+  justify-self: start;
+  padding: 0 6px;
+  border: 1px dashed var(--dim);
+  color: var(--dim);
+}
+.mini {
+  display: grid;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+/* A person step's banner: amber, like the banner on the page. */
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-bottom: 1.5px solid var(--tone);
+  background: var(--tone-third-soft);
+}
+.banner > i {
+  flex: 1;
+  max-width: 110px;
+  height: 5px;
+  background: var(--dim);
+}
+.banner > b {
+  padding: 0 8px;
+  border: 1px solid var(--ink);
+  font-weight: 500;
+}
+.rows {
+  display: grid;
+  gap: 6px;
+  padding: 9px 8px 10px;
+}
+.rows > i {
+  height: 5px;
+  background: var(--line);
+}
+.rows > i:nth-child(1) {
+  width: 68%;
+}
+.rows > i:nth-child(2) {
+  width: 48%;
+}
+
+/* From the shell */
+.shell {
+  display: grid;
+  gap: 7px;
+  width: min(100%, 240px);
+  padding: 9px 10px 11px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+.shell i {
+  font-style: normal;
+  color: var(--dim);
+}
+.out {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+}
+.out > b {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  background: var(--tone-keep);
+}
+.out > i {
+  height: 5px;
+  background: var(--line);
+}
+.out:nth-child(2) > i {
+  width: 64%;
+}
+.out:nth-child(3) > i {
+  width: 46%;
+}
+.out:nth-child(4) > i {
+  width: 56%;
 }

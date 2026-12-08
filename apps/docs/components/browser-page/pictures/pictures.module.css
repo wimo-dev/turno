@@ -516,6 +516,19 @@
   left: min(240px, 58%);
   top: 46%;
 }
+.agentCursor[data-at="on"] {
+  left: 58%;
+  top: 50%;
+  z-index: 1;
+}
+.agentCursor[data-at="beside"] {
+  position: relative;
+  margin-top: 8px;
+}
+/* An agent that waits for the person: still there, out of the way. */
+.agentCursor[data-quiet] {
+  opacity: 0.45;
+}
 .agentCursor > i {
   width: 12px;
   height: 16px;
@@ -531,4 +544,329 @@
   line-height: 1.5;
   color: var(--color-fd-primary-foreground, var(--paper));
   white-space: nowrap;
+}
+
+/* The person: an outlined pointer and a pill in amber, the tone of whatever waits for you. */
+.personPointer {
+  position: absolute;
+  left: 58%;
+  top: 50%;
+  z-index: 1;
+  display: inline-flex;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.personPointer > svg {
+  flex: none;
+  width: 12px;
+  height: 16px;
+  overflow: visible;
+}
+.personPointer path {
+  fill: var(--paper);
+  stroke: var(--tone-third);
+  stroke-width: 1.5;
+}
+.personPointer > b {
+  margin: 12px 0 0 2px;
+  padding: 0 6px;
+  border: 1px solid var(--tone-third);
+  background: var(--paper);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--tone-third);
+  white-space: nowrap;
+}
+.mine {
+  color: var(--tone-third);
+}
+
+/* A passkey: a small key in the color of the text around it. */
+.keyMark {
+  flex: none;
+  width: 16px;
+  height: 8px;
+  overflow: visible;
+}
+.keyMark * {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: square;
+}
+
+/* An element of a page, ringed while someone acts on it: blue for the agent, amber for you. */
+.target {
+  position: relative;
+  display: grid;
+}
+.target[data-fit] {
+  align-self: flex-start;
+  justify-self: start;
+}
+.target[data-ring]::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 1.5px solid var(--tone-keep);
+  pointer-events: none;
+}
+.target[data-ring="you"]::after {
+  border-color: var(--tone-third);
+}
+/* Not the element it was: amber and dashed, and nothing is clicked. */
+.target[data-ring="changed"]::after {
+  border-color: var(--tone-third);
+  border-style: dashed;
+}
+
+/* A choice on a page: a square and a bar that stands for its text. */
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+}
+.option > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  outline: 1px solid var(--dim);
+  outline-offset: -1px;
+}
+.option > b {
+  height: 6px;
+  background: var(--line);
+}
+.option[data-on] {
+  border-color: var(--ink);
+}
+.option[data-on] > i {
+  background: var(--ink);
+  outline-color: var(--ink);
+}
+/* A button whose text the picture does not need: a bar. */
+.blank {
+  display: block;
+  width: 72px;
+  height: 6px;
+  margin: 5px 0;
+  background: var(--ink);
+}
+.button[data-pressed] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* The agent's window with the side panel docked at its right ----------------------------------- */
+
+.dock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dockPage {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 214px;
+  padding-top: 18px;
+  overflow: hidden;
+}
+/* A person step's banner: across the top of the page, with the instruction and Done. */
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: -18px -16px 6px;
+  padding: 8px 16px;
+  border-bottom: 1.5px solid var(--tone-third);
+  background: var(--tone-third-soft);
+}
+.payRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 14px;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--line);
+}
+@container (min-width: 520px) {
+  .dock {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+  .side {
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+.sideHead {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+/* The step it runs now: blue while the agent works, amber when it waits for you. */
+.nowCard {
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px 7px;
+  border: 1px solid var(--tone-keep);
+  overflow-wrap: anywhere;
+}
+.nowHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tone-keep);
+}
+.nowCard[data-you] {
+  border-color: var(--tone-third);
+  background: var(--tone-third-soft);
+}
+.nowCard[data-you] .nowHead {
+  color: var(--tone-third);
+}
+.sideStep {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line);
+  color: var(--dim);
+}
+.sideStep > i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--dim);
+}
+
+/* Flows ---------------------------------------------------------------------------------------- */
+
+.flow {
+  display: flex;
+  flex-direction: column;
+  min-height: 220px;
+  padding: 14px 0 6px;
+}
+@container (min-width: 560px) {
+  .flow {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+/* Who wrote the flow down: blue when the agent's session was recorded, amber when you taught it. */
+.flowTag {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  translate: 0 -50%;
+  padding: 0 6px;
+  border: 1px solid var(--tone-keep);
+  background: var(--paper);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--tone-keep);
+}
+.flowTag[data-by="you"] {
+  border-color: var(--tone-third);
+  color: var(--tone-third);
+}
+.flowStep {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr);
+  gap: 1px 8px;
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+.flowStep + .flowStep {
+  border-top: 1px solid var(--line);
+}
+.flowStep[data-off] {
+  visibility: hidden;
+}
+/* The step on screen: a bar at its edge, in the color of who acts. */
+.flowStep[data-now] {
+  box-shadow: inset 2px 0 0 var(--tone-keep);
+}
+.flowStep[data-now="you"] {
+  box-shadow: inset 2px 0 0 var(--tone-third);
+}
+.flowStep > span:first-child {
+  color: var(--dim);
+}
+.flowMark {
+  grid-column: 2;
+  font-size: 10.5px;
+  color: var(--tone-keep);
+}
+.flowMark[data-mark="changed"] {
+  color: var(--tone-third);
+}
+.flowMark[data-mark="none"] {
+  visibility: hidden;
+}
+/* What you typed, kept as a parameter: its name in braces, never a value. */
+.param {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px dashed var(--dim);
+  font-size: 10.5px;
+  color: var(--ink);
+}
+.link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.signed[data-off] {
+  visibility: hidden;
+}
+
+/* Passkeys ------------------------------------------------------------------------------------- */
+
+.passkeyLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+/* The passkey the tool signs in with. */
+.passkeyLabel[data-lit] {
+  color: var(--tone-keep);
+}
+/* A passkey as the site lists it: a key, and a bar for the name the site gives it. */
+.siteKey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 300px);
+  min-height: 26px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+}
+.siteKey > i {
+  width: 42%;
+  height: 6px;
+  background: var(--line);
+}
+.siteKey[data-off] {
+  visibility: hidden;
+}
+.button > .keyMark {
+  margin: -2px 6px 0 0;
+  vertical-align: middle;
 }
