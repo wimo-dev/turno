@@ -15,6 +15,7 @@ import {
   vaultAddPasskey,
   vaultTransferIn,
   vaultTransferOut,
+  vaultTransferPlan,
   vaultUpdatePasskey,
 } from "../src/vault.js";
 import { memorySecretStore } from "./helpers/memory-secret-store.js";
@@ -184,12 +185,32 @@ describe("passkey export", () => {
         env: other.env,
         store: otherStore,
       });
-      expect(restored).toEqual({ added: ["github"], replaced: [], skipped: [] });
+      expect(restored).toEqual({ added: ["github"], replaced: [], skipped: [], kept: [] });
       const here = await readCredential("work", "github", { env: other.env, store: otherStore });
       expect(here.password === SITE_PASSWORD && here.passkeys?.[0]?.privateKey === a.privateKey).toBe(true);
       expect(here.passkeys?.[0]).toMatchObject({ signCount: 9, lastUsed: "2026-02-01T00:00:00.000Z" });
     } finally {
       other.cleanup();
     }
+  });
+  it("merges a restored site's passkeys by credential ID: the export's values win, this machine's other passkeys stay", async () => {
+    const shared = passkey("turno work@laptop");
+    const local = passkey("turno home@desktop");
+    await github("work", [shared]);
+    await vaultAdd("home", "github", { urls: ["https://github.com/login"], username: "bob", password: "old" }, opts());
+    await vaultAddPasskey("home", "github", shared, opts());
+    await vaultAddPasskey("home", "github", local, opts());
+    const { transfer } = await vaultTransferOut("work", opts());
+
+    expect(await vaultTransferPlan("home", transfer, opts())).toEqual({
+      added: [],
+      replaced: [{ site: "github", keeps: ["turno home@desktop"] }],
+      skipped: [],
+    });
+    const done = await vaultTransferIn("home", transfer, opts());
+    expect(done).toMatchObject({ replaced: ["github"], kept: ['github: "turno home@desktop"'] });
+    const here = await readCredential("home", "github", opts());
+    expect(here.username === "alice" && here.password === SITE_PASSWORD).toBe(true);
+    expect(here.passkeys?.map((p) => p.credentialId)).toEqual([shared.credentialId, local.credentialId]);
   });
 });
