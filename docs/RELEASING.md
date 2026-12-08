@@ -124,10 +124,10 @@ every version wait as a staged version for a second approval there, with 2FA.
 
 After a `turno-browser` release, the `registry` job publishes its MCP Registry entry
 (`registry.yml`), signed in with GitHub Actions OIDC, which the registry accepts for the
-namespace `io.github.wimo-dev`. To publish the version on main again, run the `registry`
-workflow by hand (`gh workflow run registry.yml`). A login from a laptop does not work for
-this namespace: the interactive login cannot read organization roles, and the registry refuses
-the OAuth token of `gh`.
+namespace `io.github.wimo-dev`. If that job failed, run the `registry` workflow by hand from
+main (`gh workflow run registry.yml`); the registry refuses a version it already has. The
+interactive `mcp-publisher login github` and the token of `gh` do not work for this namespace:
+the first cannot read organization roles, and the registry refuses the second.
 
 After every `turno-cli` release, bump the Homebrew formula by hand; nothing does it
 automatically, and `brew install turno` stays on the old version until it is done. In a clone

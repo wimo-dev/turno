@@ -4,17 +4,24 @@ name: registry
 # packages/browser/server.json. It signs in with GitHub Actions OIDC, which the registry accepts
 # for the namespace of the repository's organization, so no token or secret is involved.
 # The registry checks that the npm package of that version exists, so it runs after npm has it.
-# Callers: release.yml after it publishes turno-browser; a maintainer, for the version on main
-# (workflow_dispatch).
+# Callers: release.yml after it publishes turno-browser; a maintainer, from main, when that job
+# failed (workflow_dispatch). The registry refuses a version it already has.
 on:
   workflow_call:
   workflow_dispatch:
 
 permissions: {}
 
+# Its own group: sharing the caller's release group would deadlock the call from release.yml.
+concurrency:
+  group: registry-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     name: publish to the MCP Registry
+    # By hand, only from main: another branch could carry a different server.json.
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       id-token: write # sign in to the MCP Registry with GitHub Actions OIDC
@@ -34,7 +41,6 @@ jobs:
             release-assets.githubusercontent.com:443
             token.actions.githubusercontent.com:443
             registry.modelcontextprotocol.io:443
-            static.modelcontextprotocol.io:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
