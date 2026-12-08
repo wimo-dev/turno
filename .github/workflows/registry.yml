@@ -23,6 +23,7 @@ jobs:
     # By hand, only from main: another branch could carry a different server.json.
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       id-token: write # sign in to the MCP Registry with GitHub Actions OIDC
       contents: read # check out server.json
@@ -53,7 +54,22 @@ jobs:
             "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER_VERSION/$archive"
           echo "$PUBLISHER_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+      # The registry checks the version on npm, which can take a few minutes to show a version
+      # published moments before; so a publish that fails is tried again, for up to 10 minutes.
       - name: Publish server.json
         run: |
-          "$RUNNER_TEMP/mcp-publisher" login github-oidc
-          "$RUNNER_TEMP/mcp-publisher" publish packages/browser/server.json
+          # Signs in on each attempt: the registry's token can expire within the 10 minutes.
+          # A version the registry already has counts as published; other failures are retried.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            out=
+            if "$RUNNER_TEMP/mcp-publisher" login github-oidc &&
+              out=$("$RUNNER_TEMP/mcp-publisher" publish packages/browser/server.json 2>&1); then
+              echo "$out"; exit 0
+            fi
+            echo "$out"
+            if grep -q 'already exists' <<<"$out"; then exit 0; fi
+            [ "$attempt" -lt 10 ] || break
+            echo "attempt $attempt failed; trying again in 60 seconds"
+            sleep 60
+          done
+          exit 1
