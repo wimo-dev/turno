@@ -87,7 +87,7 @@ describe("passkey import", () => {
         format: "bitwarden",
         ...opts(),
       }),
-    ).rejects.toThrow(/encrypted Bitwarden export/);
+    ).rejects.toThrow(/account-restricted Bitwarden export/);
   });
 
   it("reads KeePassXC's passkey export (a PEM key) as a discoverable passkey, and refuses a file that is not one without quoting it", () => {

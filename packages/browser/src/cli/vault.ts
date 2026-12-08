@@ -21,6 +21,7 @@ import {
   str,
 } from "turno-core/cli";
 import type { Ctx, VaultInput } from "./context.js";
+import { PASSKEY_EXPORT_FLAGS, PASSKEY_EXPORT_SYNOPSIS, exportPassword, passkeyExport } from "./vault-export.js";
 
 /**
  * `vault`: the credential vault of a browser identity. Values go
@@ -45,7 +46,7 @@ const ADD_FLAGS = {
   ...DRY_RUN,
 } as const;
 
-function ids(c: Ctx, io: Io, args: string[], count: number, usage: string): string[] {
+export function ids(c: Ctx, io: Io, args: string[], count: number, usage: string): string[] {
   const mod = c.api;
   const words = args.slice(0, count);
   if (words.length < count || words.some((w) => !w)) return fail(`usage: ${c.names.browser} vault ${usage}`);
@@ -282,16 +283,21 @@ async function passkeyRemove(c: Ctx, args: string[], io: Io): Promise<number> {
   return 0;
 }
 
-const PASSKEY_IMPORT_FLAGS = { from: { type: "string" }, format: { type: "string" }, ...DRY_RUN } as const;
+const PASSKEY_IMPORT_FLAGS = {
+  from: { type: "string" },
+  format: { type: "string" },
+  "password-stdin": { type: "boolean" },
+  ...DRY_RUN,
+} as const;
 
-async function passkeyImport(c: Ctx, args: string[], io: Io): Promise<number> {
+async function passkeyImport(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<number> {
   const p = parseFlags(args, PASSKEY_IMPORT_FLAGS, 2);
   const [id, site] = ids(
     c,
     io,
     p.positionals,
     2,
-    "passkey import <identity> <site> --from <file> --format bitwarden|keepassxc",
+    "passkey import <identity> <site> --from <file> --format bitwarden|keepassxc [--password-stdin]",
   );
   const file = str(p, "from");
   const format = str(p, "format");
@@ -301,7 +307,26 @@ async function passkeyImport(c: Ctx, args: string[], io: Io): Promise<number> {
     io.out(`(dry run) would import the passkeys of ${site} from ${file} (${format}) into browser identity "${id}"`);
     return 0;
   }
-  const done = await c.api.vaultImportPasskeys(id!, site!, { file, format, env: io.env });
+  if (format === "keepassxc" && bool(p, "password-stdin"))
+    return fail(
+      "--password-stdin is for a password-protected bitwarden export: a KeePassXC passkey file has no password",
+    );
+  // Asked only when the file is a password-protected Bitwarden export.
+  let asked = false;
+  const password = () => {
+    asked = true;
+    return exportPassword(c, io, input, {
+      fromStdin: bool(p, "password-stdin"),
+      confirm: false,
+      command: "vault passkey import",
+    });
+  };
+  const done = await c.api.vaultImportPasskeys(id!, site!, {
+    file,
+    format,
+    ...(format === "bitwarden" ? { password } : {}),
+    env: io.env,
+  });
   for (const k of done.stored) io.out(`stored "${k.label}" (relying party ${k.rpId}) for ${site}`);
   for (const why of done.skipped) io.out(`not stored: ${why}`);
   if (done.others)
@@ -309,12 +334,20 @@ async function passkeyImport(c: Ctx, args: string[], io: Io): Promise<number> {
       `${done.others} passkey${done.others === 1 ? "" : "s"} of other sites in the file ${done.others === 1 ? "was" : "were"} left out`,
     );
   if (!done.stored.length && !done.skipped.length) io.out(`the file holds no passkey for ${site}`);
-  io.out(`${file} holds private keys in the clear: delete it now (turno-browser kept no copy).`);
+  io.out(
+    asked
+      ? `${file} holds private keys under its password: delete it now that it is imported (${c.names.program} kept no copy).`
+      : `${file} holds private keys in the clear: delete it now (${c.names.program} kept no copy).`,
+  );
   return done.stored.length ? 0 : 1;
 }
 
 /** The `vault passkey` group. */
-function passkeyGroup(c: Ctx, wrap: (run: (c: Ctx, args: string[], io: Io) => Promise<number>) => Sub["run"]): Command {
+function passkeyGroup(
+  c: Ctx,
+  wrap: (run: (c: Ctx, args: string[], io: Io) => Promise<number>) => Sub["run"],
+  input: VaultInput,
+): Command {
   const b = c.names.browser;
   const subs: Record<string, Sub> = {
     add: {
@@ -338,10 +371,19 @@ function passkeyGroup(c: Ctx, wrap: (run: (c: Ctx, args: string[], io: Io) => Pr
     },
     remove: { summary: "same as rm", hidden: true, run: wrap(passkeyRemove) },
     import: {
-      summary: "store a site's passkeys from an unencrypted Bitwarden JSON or KeePassXC passkey export",
-      synopsis: "<identity> <site> --from <file> --format bitwarden|keepassxc [--dry-run]",
+      summary:
+        "store a site's passkeys from a Bitwarden JSON export (password-protected or not) or KeePassXC passkey files",
+      synopsis: "<identity> <site> --from <file> --format bitwarden|keepassxc [--password-stdin] [--dry-run]",
       flags: flagsOf(PASSKEY_IMPORT_FLAGS),
-      run: wrap(passkeyImport),
+      run: wrap((c, args, io) => passkeyImport(c, args, io, input)),
+    },
+    export: {
+      summary:
+        "write a site's passkeys for a password manager: a password-protected Bitwarden export, or KeePassXC passkey files",
+      synopsis: PASSKEY_EXPORT_SYNOPSIS,
+      details: PASSKEY_EXPORT_DETAILS,
+      flags: flagsOf(PASSKEY_EXPORT_FLAGS),
+      run: wrap((c, args, io) => passkeyExport(c, args, io, input)),
     },
   };
   return group(`${c.names.subject}vault passkey`, "passkeys browser_login signs in with", subs, {
@@ -352,6 +394,8 @@ function passkeyGroup(c: Ctx, wrap: (run: (c: Ctx, args: string[], io: Io) => Pr
       `${b} vault passkey list work github`,
       `${b} vault passkey rm work github --label "turno work@laptop"`,
       `${b} vault passkey import work github --from ~/Downloads/bitwarden.json --format bitwarden`,
+      `${b} vault passkey export work github --all --format bitwarden --to github-passkeys.json`,
+      `${b} vault passkey export work github --label "turno work@laptop" --format keepassxc --to passkeys --plaintext`,
     ],
   });
 }
@@ -361,6 +405,21 @@ browser_login signs in with them through Chrome's virtual authenticator, and the
 one with browser_passkey_register unless the identity's policy sets passkey.register to
 "person". Each passkey keeps a label (turno <identity>@<machine> by default), the machine and the
 date, so you can find it on the site's security page and revoke it there.`;
+
+const PASSKEY_EXPORT_DETAILS = `Writes the site's passkeys, private keys included, in a format a password manager imports.
+Revoked passkeys are left out unless named with --label, and an existing file is never replaced.
+  - bitwarden: Bitwarden's password-protected JSON export (--to is the file), one login item per
+    passkey (Bitwarden signs in with the first passkey of an item only), with the site's username
+    and origins, and its password with --with-password. The password of the export is asked
+    twice on the terminal, or read from the first line of stdin with --password-stdin.
+  - keepassxc: one KeePassXC .passkey file per passkey (--to is the folder), mode 600 (Windows
+    has no file modes). The format has no encryption: it needs --plaintext, or a yes on the
+    terminal.
+After the export both copies sign in. Some sites watch a passkey's sign count and may flag a
+clone when the two copies diverge, so to move a passkey, remove it from the vault once the
+other copy works. The identity's policy with "passkey" in its disabled list refuses the export,
+and so does an agent session, whatever the flags say: it runs only in your own terminal.
+--dry-run makes every check of the real export and lists the files it would write.`;
 
 const FOOTER = `The vault keeps a username, a password and optionally a TOTP secret per site for one
 browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
@@ -408,10 +467,10 @@ export function vaultCommand(c: Ctx): Command {
     },
     rm: { summary: "same as remove", hidden: true, run: withModule(remove) },
     passkey: {
-      summary: "a site's passkeys: add (with a window), list, rm, import",
-      synopsis: "add|list|rm|import <identity> <site> ...",
+      summary: "a site's passkeys: add (with a window), list, rm, import, export",
+      synopsis: "add|list|rm|import|export <identity> <site> ...",
       ownHelp: true,
-      run: (args, io) => passkeyGroup(c, withModule).run(args, io),
+      run: (args, io) => passkeyGroup(c, withModule, input).run(args, io),
     },
     submit: {
       summary: "let browser_login submit the form (auto, default) or leave the click to the agent (confirm)",

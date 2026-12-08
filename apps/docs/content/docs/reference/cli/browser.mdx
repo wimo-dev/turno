@@ -94,6 +94,7 @@ Usage:
   turno browser resume <id> [--json]    give the browser back to the agent; each
                                         waiting call is told what changed
   turno browser export <id> --out <file> [--expires 7d] [--force]
+      [--with-vault]
                                         write an identity's cookies, site
                                         storage and settings to a file encrypted
                                         with a passphrase
@@ -491,8 +492,9 @@ Usage:
     the sites in an identity's vault (never the values)
   turno browser vault remove <identity> <site> [--dry-run]
     delete a site's credentials
-  turno browser vault passkey add|list|rm|import <identity> <site> ...
-    a site's passkeys: add (with a window), list, rm, import
+  turno browser vault passkey add|list|rm|import|export <identity> <site>
+      ...
+    a site's passkeys: add (with a window), list, rm, import, export
   turno browser vault submit <identity> <confirm|auto> [--dry-run]
     let browser_login submit the form (auto, default) or leave the click to the
     agent (confirm)
@@ -666,8 +668,17 @@ Examples:
 ```text
 Usage:
   turno browser export <id> --out <file> [--expires 7d] [--force]
+      [--with-vault]
     write an identity's cookies, site storage and settings to a file encrypted
     with a passphrase
+
+Writes the identity's cookies, localStorage, IndexedDB and identity.json settings to one file
+encrypted under a passphrase (asked twice on the terminal, or the first line of stdin), which
+import reads until it expires. The vault stays out unless --with-vault: then the file also holds
+each site's password, TOTP secret and passkeys, with their sign counts, and the file and its
+passphrase together sign in to every site in it. It warns before the passphrase is asked. Once
+imported, both copies of each passkey sign in, and some sites may flag a clone when their sign
+counts diverge; delete the file once it is imported.
 
 Examples:
   $ turno browser export school --out school.session --expires 2d
@@ -693,6 +704,16 @@ It asks first (or needs --yes) when the identity exists, and when a change sends
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
 sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
 shown whole.
+
+An export made with --with-vault restores the vault last, into this machine's secret store. A
+site already here takes the export's username, password and TOTP secret, keeps its own origins
+next to the export's, and keeps its own passkeys that the export does not hold (merged by
+credential ID); a site whose merge would hold more than 8 passkeys or 10 origins is left as it
+is here. Sites only here stay. The
+identity's policy with "login" in its disabled list restores none, and with "passkey" no
+passkey. Before it asks, and in the dry run, it lists the sites it adds, the ones already here
+with the passkeys of theirs that stay, and what it leaves out, under the policy the identity has
+once the settings apply.
 
 Before it derives the key from the passphrase it checks the file's header: scrypt r 8 and p 1,
 as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16-byte tag. A

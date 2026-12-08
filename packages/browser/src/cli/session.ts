@@ -5,21 +5,27 @@ import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, s
 import { replaceFileSync, tildify } from "turno-core/paths";
 import { MIN_PASSPHRASE } from "../sealed.js";
 import { type SettingsPlan, importSettingsPlan, recordExportFile } from "../session-export.js";
+import type { IdentityPolicy } from "../policy.js";
+import { readIdentitySettings } from "../settings.js";
+import { type VaultTransfer, type VaultTransferPlan, vaultTransferPlan } from "../vault.js";
 import { optInNotes } from "./identity.js";
 import type { Ctx, VaultInput } from "./context.js";
 import { terminalInput } from "./vault.js";
+import { refuseInAgentSession } from "./vault-export.js";
 
 /**
  * `export` and `import`: an identity's signed-in session
  * (cookies, localStorage, IndexedDB) and its settings as one file encrypted under a passphrase,
  * with an expiry inside. The passphrase comes from a hidden prompt (asked twice on export) or
- * the first line of stdin, never from a flag.
+ * the first line of stdin, never from a flag. With `--with-vault` the file also carries the
+ * identity's vault, so the file and its passphrase together sign in to each of its sites.
  */
 
 const EXPORT_FLAGS = {
   out: { type: "string", short: "o" },
   expires: { type: "string" },
   force: { type: "boolean" },
+  "with-vault": { type: "boolean" },
 } as const;
 const IMPORT_FLAGS = {
   as: { type: "string" },
@@ -104,15 +110,30 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   const input = c.deps.input ?? terminalInput;
   const p = parseFlags(args, EXPORT_FLAGS, 1);
   const id = p.positionals[0];
-  if (!id) return fail(`usage: ${c.names.browser} export <id> --out <file> [--expires 7d] [--force]`);
+  if (!id) return fail(`usage: ${c.names.browser} export <id> --out <file> [--expires 7d] [--force] [--with-vault]`);
   mod.assertIdentityId(id);
   if (!mod.identityExists(id, io.env)) return fail(`browser identity "${id}" does not exist`);
   const out = str(p, "out");
   if (!out) return fail("give the file to write with --out (for example --out school.session)");
   const expiresInMs = parseExpiry(str(p, "expires") ?? "7d");
   const file = resolve(out);
+  const withVault = bool(p, "with-vault");
+  // Every value of the vault, keys included: never from an agent session, whatever stdin holds.
+  if (withVault) refuseInAgentSession(`${c.names.subject}export --with-vault`, io.env);
+  if (withVault)
+    io.err(
+      style(io).note(
+        "warn",
+        `--with-vault puts every value of the vault of "${id}" in the file (passwords, TOTP secrets, passkeys): the file and its passphrase together sign in to each of its sites. Keep them apart, and delete the file once it is imported.`,
+      ),
+    );
   const secret = await passphrase(io, input, true, c.names);
-  const { sealed, summary } = await mod.exportSession(id, { passphrase: secret, expiresInMs, env: io.env });
+  const { sealed, summary, vaultNotes } = await mod.exportSession(id, {
+    passphrase: secret,
+    expiresInMs,
+    withVault,
+    env: io.env,
+  });
   try {
     writeSealed(file, sealed, bool(p, "force"));
   } catch (err) {
@@ -129,9 +150,25 @@ export async function exportSession(c: Ctx, args: string[], io: Io): Promise<num
   io.out(
     `exported the session of "${id}" (${summary.cookies} cookies, storage of ${summary.origins} sites) to ${tildify(file, io.env)}`,
   );
+  const vault = summary.vault
+    ? `the vault (${summary.vault.sites} site${summary.vault.sites === 1 ? "" : "s"}, ${summary.vault.passkeys} passkey${summary.vault.passkeys === 1 ? "" : "s"})`
+    : "no vault credentials";
   io.out(
-    `it can be imported until ${summary.expiresAt}; it holds ${summary.settings ? "the identity's settings and " : ""}no vault credentials`,
+    `it can be imported until ${summary.expiresAt}; it holds ${summary.settings ? "the identity's settings and " : ""}${vault}`,
   );
+  for (const site of vaultNotes?.missing ?? [])
+    io.out(style(io).note("warn", `left out ${site}: its credentials are missing from the secret store`));
+  for (const site of vaultNotes?.withoutPasskeys ?? [])
+    io.out(
+      style(io).note(
+        "warn",
+        `left out the passkeys of ${site}: the identity's policy has "passkey" in its disabled list`,
+      ),
+    );
+  if (summary.vault)
+    io.out(
+      `Both copies of each passkey now sign in. Delete ${tildify(file, io.env)} once it is imported: with its passphrase it signs in to every site in it.`,
+    );
   return 0;
 }
 
@@ -160,16 +197,33 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   const holds = summary.settings
     ? `${summary.cookies} cookies, the storage of ${summary.origins} sites and its settings`
     : `${summary.cookies} cookies and the storage of ${summary.origins} sites`;
-  const what = `${holds}, exported from "${summary.identity}" on ${summary.createdAt}`;
+  const vault = (payload as { vault?: VaultTransfer }).vault;
+  const vaultSites = Object.keys(vault?.sites ?? {});
+  const withVault = vault !== undefined;
+  const what = `${holds}${withVault ? `, and the vault (${vaultSites.length} site${vaultSites.length === 1 ? "" : "s"})` : ""}, exported from "${summary.identity}" on ${summary.createdAt}`;
   const exported = (payload as { settings?: Record<string, unknown> }).settings;
   const plan = exported ? importSettingsPlan(exported, id, io.env, { takePolicy }) : undefined;
   const dryRun = bool(p, "dry-run");
+  // What the vault does here, under the policy the identity has once the settings apply: the
+  // same filter and merge as the import itself.
+  let vaultPlan: VaultTransferPlan | undefined;
+  if (vault) {
+    const patch = plan?.patch as Record<string, unknown> | undefined;
+    const policy =
+      patch && "policy" in patch
+        ? ((patch.policy ?? undefined) as IdentityPolicy | undefined)
+        : exists
+          ? readIdentitySettings(id, io.env)?.policy
+          : undefined;
+    vaultPlan = await vaultTransferPlan(id, vault, { env: io.env, policy });
+  }
   if (dryRun)
     io.out(`(dry run) would ${exists ? "replace the session of" : "create"} browser identity "${id}" with ${what}`);
   if (plan) {
     for (const line of planLines(plan, dryRun ? "would change" : "changes")) io.out(line);
     for (const note of optInNotes(c, id, plan.patch)) io.out(style(io).note("warn", note));
   }
+  if (vaultPlan) for (const line of vaultPlanLines(vaultPlan, dryRun ? "would" : "will")) io.out(line);
   if (dryRun) return 0;
   // A person says yes before an import replaces sign-ins, or changes a setting that sends data
   // elsewhere or lets the agent do more, even on a new identity.
@@ -181,8 +235,9 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
         env: io.env,
         program: c.names.program,
       });
+    const replaced = [plan ? "settings" : "", withVault ? "the vault sites it holds" : ""].filter(Boolean);
     const question = exists
-      ? `Replace the cookies, site storage${plan ? " and settings" : ""} of "${id}"? Its current sign-ins are lost. [y/N] `
+      ? `Replace the cookies, site storage${replaced.length ? `, ${replaced.join(" and ")}` : ""} of "${id}"? Its current sign-ins are lost. [y/N] `
       : `Create "${id}" with these settings${why}? [y/N] `;
     if (!(await deps.confirm(question, io))) {
       io.out("nothing imported");
@@ -198,6 +253,16 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
     env: io.env,
   });
   io.out(`${done.created ? "created" : "replaced the session of"} browser identity "${done.identity}" with ${what}`);
+  const restored = done.vaultRestored;
+  if (restored) {
+    if (restored.added.length) io.out(`vault sites restored: ${restored.added.join(", ")}`);
+    if (restored.replaced.length) io.out(`vault sites replaced: ${restored.replaced.join(", ")}`);
+    if (restored.kept.length) io.out(`passkeys kept here, which the export does not hold: ${restored.kept.join(", ")}`);
+    for (const why of restored.skipped) io.out(style(io).note("warn", `not restored: ${why}`));
+    io.out(
+      `${path} holds the vault's values: delete it now that it is imported. Both copies of each passkey now sign in.`,
+    );
+  }
   const applied = done.settingsPlan;
   if (!applied) {
     io.out(
@@ -208,6 +273,23 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   if (!applied.changes.length) return 0;
   io.out(`updated identity.json of "${done.identity}"; the next Chrome start of browser-${done.identity} uses it`);
   return 0;
+}
+
+/**
+ * What an import does to the vault here: the sites it adds, the ones it replaces (the export's
+ * username, password and TOTP secret win; this machine's passkeys that the export does not hold
+ * stay, by label) and what it leaves out. Never a value.
+ */
+function vaultPlanLines(plan: VaultTransferPlan, verb: string): string[] {
+  const lines: string[] = [];
+  if (plan.added.length) lines.push(`vault sites it ${verb} add: ${plan.added.join(", ")}`);
+  for (const r of plan.replaced)
+    lines.push(
+      `vault site ${r.site} is here already: the export's username, password and TOTP secret ${verb} replace this machine's, the origins of both are kept${r.keeps.length ? `, and its passkeys here that the export does not hold stay (${r.keeps.map((l) => `"${l}"`).join(", ")})` : ""}`,
+    );
+  for (const why of plan.skipped) lines.push(`it ${verb} not restore ${why}`);
+  if (!lines.length) lines.push("the vault it holds has no sites");
+  return lines;
 }
 
 /**

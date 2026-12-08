@@ -53,7 +53,7 @@ is what it stores, what it trusts, and what it does not protect against.
 | Master gateway token | `~/.local/state/turno/mcpd.token` | file mode 600; used by turno only, for mcpd's own endpoints; never written into an agent config |
 | Per-profile gateway tokens | nowhere for Claude Code and Codex (their configs run `turno mcp headers`, which derives the token when the agent connects); `~/.local/state/turno/mcpd-tokens/<profile>.token` for Copilot CLI and Cursor CLI profiles and for agents set up by hand from `turno mcp config` | file mode 600; each one holds that profile's own token, derived from the master token |
 | Browser identities | `~/.local/share/turno/browser/<identity>` | live cookies of the sites you signed into: treat as credentials. By default Chrome encrypts them with a fixed public key (`--use-mock-keychain`), so anyone who can read the folder can read them; `"keychain": "system"` in identity.json uses the OS keychain's key instead, so a copy of the folder (a backup, a synced disk) does not hand over the sessions; changing it signs the identity out, so export first and import after |
-| Session exports (`turno-browser export`, or `turno browser export`) | the file you name, mode 600 (a file replaced with `--force` too) | cookies, localStorage and IndexedDB of an identity, and its settings (identity.json, which names secret store items but never holds them), encrypted with your passphrase (scrypt, AES-256-GCM); import refuses one past its expiry (default 7 days) and, before it derives a key, one whose header asks for other key derivation settings, IV or tag length than export writes; never the vault |
+| Session exports (`turno-browser export`, or `turno browser export`) | the file you name, mode 600 (a file replaced with `--force` too) | cookies, localStorage and IndexedDB of an identity, and its settings (identity.json, which names secret store items but never holds them), encrypted with your passphrase (scrypt, AES-256-GCM); import refuses one past its expiry (default 7 days) and, before it derives a key, one whose header asks for other key derivation settings, IV or tag length than export writes; the vault only with `--with-vault`, which puts every value of the identity's vault in the file (passwords, TOTP secrets, passkeys and their sign counts), so the file and its passphrase together sign in to each of its sites, and import writes them into the target machine's secret store |
 | Browser vault credentials (username, password, TOTP secret per site) | the same secret store (on Windows, DPAPI-encrypted files in `%LOCALAPPDATA%\turno\secrets`), items `turno-browser/vault/<identity>/<site>` | never in a file, a log, a tool result or a snapshot; the index `<identity>.vault.json` (mode 600) holds only site names, origins and the submit policy |
 | Chrome profiles for `turno open` | `~/.local/share/turno/chrome/<profile>` | the claude.ai session of each profile |
 | Installed MCP servers | `~/.local/share/turno/servers/<name>/` | folders mode 700; exact versions, no install scripts unless `--allow-scripts` |
@@ -288,9 +288,25 @@ What it costs:
   site; `"passkey": { "register": "person" }` limits registration to `vault passkey add`. While
   the authenticator registers, the page's request is narrowed to ES256, the only key Chrome can
   load back.
-- **Imports.** `vault passkey import` reads an unencrypted export once and keeps no copy; the
-  file itself holds private keys in the clear until the person deletes it, which the command
-  reminds them to do.
+- **Imports.** `vault passkey import` reads an export once and keeps no copy: an unencrypted
+  one, or Bitwarden's password-protected export, whose password comes from a hidden prompt or
+  the first line of stdin, never a flag. The file holds private keys until the person deletes
+  it, which the command reminds them to do.
+- **Exports.** `vault passkey export` and `export --with-vault` are commands for a person: no
+  MCP tool exports a passkey, and a policy with `"disabled": ["passkey"]` refuses both (the
+  session export leaves the passkeys out). The Bitwarden export is password-protected
+  (PBKDF2-SHA256, AES-256-CBC with HMAC-SHA256, as Bitwarden writes it), with the password
+  asked twice on a terminal or read from stdin; KeePassXC's `.passkey` format has no encryption,
+  so it needs `--plaintext` or a yes on the terminal. Files are written with mode 600 (Windows
+  has no file modes) and never over an existing file, and the command prints only paths and
+  labels. Both commands refuse to run when a coding agent's session variable is set, whatever
+  `--password-stdin`, `--plaintext` or `TURNO_NO_INPUT` say, and the refusal names no flag. That
+  is a guard against an agent that follows instructions, not a sandbox: a process that runs as
+  you and clears those variables, or a terminal the agent drives, is not stopped by it. Whoever holds the file
+  (and its password, for Bitwarden or a session export) can sign in with the passkeys in it.
+  After an export both copies sign in, and some sites watch the sign count and may flag a clone
+  when the two copies diverge, so exporting to move a passkey, then removing it from the vault,
+  is better than keeping both.
 - **What sites see.** The authenticator gives `none` attestation and a zero AAGUID, like many
   passkey providers; a site that requires attestation of a specific authenticator refuses it.
   The backup flags are false.

@@ -8,6 +8,7 @@ import { IdentityError, assertIdentityId, identityDir } from "./ids.js";
 import { type TotpParams, parseTotpSecret } from "./totp.js";
 import { names } from "./names.js";
 import { Redactor, variantsOf } from "./redact.js";
+import type { IdentityPolicy } from "./policy.js";
 import { readIdentitySettings } from "./settings.js";
 
 /**
@@ -1092,4 +1093,252 @@ export async function vaultValues(id: string, options: VaultOptions = {}): Promi
       });
   }
   return new VaultValues(values, complete);
+}
+
+/**
+ * A vault as `export --with-vault` carries it to another machine: each site's index entry (its
+ * origins, its TOTP and password flags, and its passkeys' state: sign counts, last use, revoked,
+ * names) and its secret store item, and the submit policy when the person chose one. It holds
+ * every value of the vault, so it lives only inside a sealed export.
+ */
+export interface VaultTransfer {
+  submit?: SubmitPolicy;
+  sites: Record<string, { entry: IndexSite; credential: Credential }>;
+}
+
+/** What `vaultTransferOut` left out, by site, and why; never a value. */
+export interface VaultTransferNotes {
+  missing: string[];
+  withoutPasskeys: string[];
+}
+
+/**
+ * The identity's vault for a sealed export, read from the secret store. A site whose item is
+ * missing is left out (`missing`); with "passkey" in the policy's `disabled` list the passkeys
+ * are (`withoutPasskeys`), and a site that holds nothing else goes with them.
+ */
+export async function vaultTransferOut(
+  id: string,
+  options: VaultOptions = {},
+): Promise<{ transfer: VaultTransfer; notes: VaultTransferNotes }> {
+  const env = options.env ?? process.env;
+  assertIdentityId(id);
+  const index = readIndex(id, env);
+  const noPasskeys = readIdentitySettings(id, env)?.policy?.disabled?.includes("passkey") ?? false;
+  const transfer: VaultTransfer = { ...(index.submitChosen ? { submit: index.submit } : {}), sites: {} };
+  const notes: VaultTransferNotes = { missing: [], withoutPasskeys: [] };
+  const entries = Object.entries(index.sites);
+  const store = entries.length ? storeOf(options) : undefined;
+  for (const [site, entry] of entries) {
+    const credential = (await readItem(store!, vaultItem(id, site), site)).credential;
+    if (!credential) {
+      notes.missing.push(site);
+      continue;
+    }
+    if (noPasskeys && credential.passkeys?.length) {
+      notes.withoutPasskeys.push(site);
+      if (credential.password === undefined) continue;
+      const { passkeys: _left, ...rest } = credential;
+      const { passkeys: _count, passkeyState: _state, ...kept } = entry;
+      transfer.sites[site] = { entry: kept, credential: rest };
+      continue;
+    }
+    transfer.sites[site] = { entry, credential };
+  }
+  return { transfer, notes };
+}
+
+/** Why a vault read from an export cannot be restored, or undefined; never names a value. */
+export function vaultTransferProblem(v: unknown): string | undefined {
+  if (!isObject(v) || !isObject(v.sites)) return "it is not a vault";
+  if (v.submit !== undefined && v.submit !== "confirm" && v.submit !== "auto") return "its submit policy is not valid";
+  for (const [site, s] of Object.entries(v.sites)) {
+    if (!SITE.test(site)) return `"${site}" is not a site key`;
+    if (!isObject(s) || !isIndex({ version: 2, submit: "auto", sites: { [site]: s.entry } }))
+      return `the index entry of ${site} is not valid`;
+    const entry = s.entry as IndexSite;
+    try {
+      entry.origins.forEach(vaultOrigin);
+    } catch (error) {
+      return `an origin of ${site}: ${(error as Error).message}`;
+    }
+    if (!isObject(s.credential) || !isCredential({ ...s.credential, v: 1 }))
+      return `the credentials of ${site} are not valid`;
+    for (const p of (s.credential as Credential).passkeys ?? []) {
+      const problem = passkeyProblem(p);
+      if (problem) return `a passkey of ${site}: ${problem}`;
+      if (!entry.origins.some((o) => rpIdCovers(p.rpId, new URL(o).hostname)))
+        return `a passkey of ${site} is for ${p.rpId}, which covers none of its origins`;
+    }
+    if (((s.credential as Credential).passkeys?.length ?? 0) > MAX_PASSKEYS)
+      return `${site} holds more than ${MAX_PASSKEYS} passkeys`;
+  }
+  return undefined;
+}
+
+/** What a policy leaves of an exported site: the credential to restore (none to skip it), and why. */
+function transferSite(
+  id: string,
+  site: string,
+  given: Credential,
+  policy: IdentityPolicy | undefined,
+): { credential?: Credential; notes: string[] } {
+  if (policy?.disabled?.includes("login"))
+    return { notes: [`${site}: identity "${id}" has "login" in its policy's disabled list`] };
+  if (!policy?.disabled?.includes("passkey") || !given.passkeys?.length) return { credential: given, notes: [] };
+  if (given.password === undefined)
+    return {
+      notes: [`${site}: identity "${id}" has "passkey" in its policy's disabled list, and it holds only passkeys`],
+    };
+  const { passkeys: _left, ...rest } = given;
+  return {
+    credential: rest,
+    notes: [`the passkeys of ${site}: identity "${id}" has "passkey" in its policy's disabled list`],
+  };
+}
+
+/**
+ * How a restored site merges with the same site here: the export's origins and this machine's
+ * (each checked, no repeats), and the export's passkeys, then this machine's that the export does
+ * not hold (by credential ID). Nothing of this machine's is dropped: a merge that would hold more
+ * than MAX_PASSKEYS passkeys, or more than MAX_ORIGINS origins, leaves the site as it is here
+ * (`keep` says why). `kept` names this machine's passkeys that stay, by label; never a key.
+ */
+function mergeSite(
+  site: string,
+  exportedOrigins: readonly string[],
+  localOrigins: readonly string[],
+  exported: readonly PasskeyCredential[],
+  local: readonly PasskeyCredential[],
+): { keep: string } | { origins: string[]; passkeys: PasskeyCredential[]; kept: string[] } {
+  const origins = [...new Set([...exportedOrigins, ...localOrigins].map(vaultOrigin))];
+  const ids = new Set(exported.map((p) => p.credentialId));
+  const mine = local.filter((p) => !ids.has(p.credentialId));
+  const passkeys = [...exported, ...mine];
+  if (passkeys.length > MAX_PASSKEYS)
+    return { keep: `${site}: kept as it is here, the merge would hold more than ${MAX_PASSKEYS} passkeys` };
+  if (origins.length > MAX_ORIGINS)
+    return { keep: `${site}: kept as it is here, the merge would hold more than ${MAX_ORIGINS} origins` };
+  return { origins, passkeys, kept: mine.map((p) => p.label) };
+}
+
+/** What `vaultTransferIn` would do, site by site; never a value. */
+export interface VaultTransferPlan {
+  /** Sites the vault here does not hold yet. */
+  added: string[];
+  /**
+   * Sites it holds: the export's username, password and TOTP secret replace this machine's, the
+   * origins are both sides', and `keeps` names this machine's passkeys that the export does not
+   * hold, which stay.
+   */
+  replaced: { site: string; keeps: string[] }[];
+  /** Sites and passkeys not restored, and why (a site kept as it is here among them). */
+  skipped: string[];
+}
+
+function checkTransfer(id: string, transfer: VaultTransfer, env: NodeJS.ProcessEnv, mustExist = true): void {
+  assertIdentityId(id);
+  if (mustExist && !existsDir(identityDir(id, env)))
+    throw new VaultError(`identity "${id}" does not exist (${names().browser} add ${id})`);
+  const problem = vaultTransferProblem(transfer);
+  if (problem) throw new VaultError(`the vault in the export is damaged: ${problem}`);
+}
+
+/**
+ * What restoring an exported vault would do here, without changing anything: the same policy
+ * filter and merge as `vaultTransferIn`. `policy` stands for the identity's own (the one an
+ * import's settings would bring, say); without it the identity's current policy applies. The
+ * identity need not exist yet: then every site is added.
+ */
+export async function vaultTransferPlan(
+  id: string,
+  transfer: VaultTransfer,
+  options: VaultOptions & { policy?: IdentityPolicy } = {},
+): Promise<VaultTransferPlan> {
+  const env = options.env ?? process.env;
+  checkTransfer(id, transfer, env, false);
+  const policy = "policy" in options ? options.policy : readIdentitySettings(id, env)?.policy;
+  const plan: VaultTransferPlan = { added: [], replaced: [], skipped: [] };
+  const index = readIndex(id, env);
+  const sites = Object.entries(transfer.sites);
+  const store = sites.some(([site]) => Object.hasOwn(index.sites, site)) ? storeOf(options) : undefined;
+  for (const [site, { entry, credential: given }] of sites) {
+    const { credential, notes } = transferSite(id, site, given, policy);
+    plan.skipped.push(...notes);
+    if (!credential) continue;
+    if (!Object.hasOwn(index.sites, site)) {
+      plan.added.push(site);
+      continue;
+    }
+    const local = (await readItem(store!, vaultItem(id, site), site)).credential?.passkeys ?? [];
+    const merged = mergeSite(site, entry.origins, index.sites[site]!.origins, credential.passkeys ?? [], local);
+    if ("keep" in merged) plan.skipped.push(merged.keep);
+    else plan.replaced.push({ site, keeps: merged.kept });
+  }
+  return plan;
+}
+
+/**
+ * Restores an exported vault into the identity: each site's item goes to this machine's secret
+ * store and its index entry keeps the export's state. A site the vault holds already takes the
+ * export's username, password and TOTP secret, both sides' origins, and its passkeys merged by
+ * credential ID: the export's, then this machine's that the export does not hold (with their own
+ * state). A merge that would hold too many passkeys or origins leaves that site as it is here,
+ * so nothing of this machine's is ever dropped. Sites only here stay. The export's submit policy
+ * applies only when the person did not choose one here. A policy with "login" disabled restores
+ * nothing, and one with "passkey" disabled restores no passkey. `kept` names this machine's passkeys that stayed, as `<site>: "<label>"`.
+ */
+export async function vaultTransferIn(
+  id: string,
+  transfer: VaultTransfer,
+  options: VaultOptions = {},
+): Promise<{ added: string[]; replaced: string[]; skipped: string[]; kept: string[] }> {
+  const env = options.env ?? process.env;
+  checkTransfer(id, transfer, env);
+  const done = { added: [] as string[], replaced: [] as string[], skipped: [] as string[], kept: [] as string[] };
+  const sites = Object.entries(transfer.sites);
+  const policy = readIdentitySettings(id, env)?.policy;
+  const store = sites.length ? storeOf(options) : undefined;
+  for (const [site, { entry, credential: given }] of sites) {
+    const { credential, notes } = transferSite(id, site, given, policy);
+    done.skipped.push(...notes);
+    if (!credential) continue;
+    const item = vaultItem(id, site);
+    await withItemLock(item, async () => {
+      const read = await readItem(store!, item, site);
+      const index = readIndex(id, env);
+      const known = Object.hasOwn(index.sites, site);
+      const local = known ? (read.credential?.passkeys ?? []) : [];
+      const localOrigins = known ? index.sites[site]!.origins : [];
+      const merged = mergeSite(site, entry.origins, localOrigins, credential.passkeys ?? [], local);
+      if ("keep" in merged) {
+        done.skipped.push(merged.keep);
+        return;
+      }
+      const { passkeys: _given, ...values } = credential;
+      await writeItem(
+        store!,
+        item,
+        site,
+        { ...values, ...(merged.passkeys.length ? { passkeys: merged.passkeys } : {}) },
+        read.raw,
+      );
+      const { passkeys: _count, passkeyState, ...rest } = entry;
+      const state = { ...(known ? index.sites[site]?.passkeyState : undefined), ...passkeyState };
+      index.sites[site] = { ...rest, origins: merged.origins, ...passkeyEntry(merged.passkeys, state) };
+      writeIndex(id, index, env);
+      (known ? done.replaced : done.added).push(site);
+      done.kept.push(...merged.kept.map((label) => `${site}: "${label}"`));
+    });
+  }
+  // With "login" disabled nothing was restored, and the export's submit policy does not apply either.
+  if (transfer.submit && !policy?.disabled?.includes("login")) {
+    const index = readIndex(id, env);
+    if (!index.submitChosen && !(transfer.submit === "auto" && policy?.autoSubmit === false)) {
+      index.submit = transfer.submit;
+      index.submitChosen = true;
+      writeIndex(id, index, env);
+    }
+  }
+  return done;
 }
