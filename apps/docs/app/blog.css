@@ -1418,6 +1418,13 @@
   .b-table td:first-child {
     min-width: 9em;
   }
+  /* An identifier in code is not cut in the middle in the fixed column. The cap above becomes the width
+     that long text wraps at, and a word that cannot wrap widens the column to fit instead, up to half
+     the screen less 10px (150px at 320px, which leaves 150px of the next column). */
+  .b-table td:first-child:has(code) {
+    width: max(9em, min(16em, 37vw));
+    max-width: min(16em, calc(50vw - 10px));
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */

@@ -51,7 +51,7 @@ export async function blogCard({ headline, stat, foot }: { headline: string; sta
           <div style={{ display: "flex", flexGrow: 1, flexBasis: 0, fontSize: size, fontWeight: 600, lineHeight: 1.08, letterSpacing: "-0.025em", textWrap: "balance" }}>{headline}</div>
           {stat ? (
             <div style={{ display: "flex", flexDirection: "column", width: 300, paddingTop: 20, borderTop: `2px solid ${INK}` }}>
-              <div style={{ display: "flex", fontFamily: "Geist Mono", fontSize: stat.value.length > 5 ? 80 : 104, lineHeight: 1, letterSpacing: "-0.04em", color: BLUE }}>{stat.value}</div>
+              <div style={{ display: "flex", fontFamily: "Geist Mono", fontSize: stat.value.length > 6 ? 64 : stat.value.length > 5 ? 80 : 104, whiteSpace: "nowrap", lineHeight: 1, letterSpacing: "-0.04em", color: BLUE }}>{stat.value}</div>
               <div style={{ display: "flex", marginTop: 16, fontSize: 22, lineHeight: 1.3, color: DIM }}>{stat.label}</div>
             </div>
           ) : null}
