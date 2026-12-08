@@ -241,6 +241,14 @@ const REMOVE_JSON = jsonOutput(["identity", "dryRun", "complete", "planned", "de
 
 const REMOVE_FLAGS: FlagSpec = { ...DRY_RUN, ...JSON_FLAG, yes: { type: "boolean", short: "y" } };
 
+const EXPORT_DETAILS = `Writes the identity's cookies, localStorage, IndexedDB and identity.json settings to one file
+encrypted under a passphrase (asked twice on the terminal, or the first line of stdin), which
+import reads until it expires. The vault stays out unless --with-vault: then the file also holds
+each site's password, TOTP secret and passkeys, with their sign counts, and the file and its
+passphrase together sign in to every site in it. It warns before the passphrase is asked. Once
+imported, both copies of each passkey sign in, and some sites may flag a clone when their sign
+counts diverge; delete the file once it is imported.`;
+
 const IMPORT_DETAILS = `Replaces the identity's cookies, localStorage and IndexedDB with the export's, then its
 identity.json settings. Before anything changes it lists each setting it changes, old value and
 new, and what it leaves out and why:
@@ -252,6 +260,11 @@ It asks first (or needs --yes) when the identity exists, and when a change sends
 lets the agent do more or shows you less of it (lastClick, proxy, act, live, record, policy,
 sharing, and sidePanel or notify false, cursor off), even for a new identity; those values are
 shown whole.
+
+An export made with --with-vault restores the vault last, into this machine's secret store: each
+of its sites replaces the same site here, and sites only here stay. The identity's policy with
+"login" in its disabled list restores none, and with "passkey" no passkey. It lists the sites
+restored, replaced and left out, and the dry run lists the sites it holds.
 
 Before it derives the key from the passphrase it checks the file's header: scrypt r 8 and p 1,
 as export writes them, N a power of 2 up to export's 2^17, a 12-byte IV and a 16-byte tag. A
@@ -791,8 +804,9 @@ The live view's Hand back button does the same.`,
     },
     export: {
       summary: "write an identity's cookies, site storage and settings to a file encrypted with a passphrase",
-      synopsis: "<id> --out <file> [--expires 7d] [--force]",
-      flags: ["--out", "--expires", "--force"],
+      synopsis: "<id> --out <file> [--expires 7d] [--force] [--with-vault]",
+      details: EXPORT_DETAILS,
+      flags: ["--out", "--expires", "--force", "--with-vault"],
       run: run("export"),
     },
     import: {

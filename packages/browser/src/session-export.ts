@@ -18,6 +18,14 @@ import { startedChromePid } from "./lifecycle.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { SEALED_FORMAT, SealError, seal, unseal } from "./sealed.js";
 import { names } from "./names.js";
+import type { SecretStore } from "turno-core/secrets";
+import {
+  type VaultTransfer,
+  type VaultTransferNotes,
+  vaultTransferIn,
+  vaultTransferOut,
+  vaultTransferProblem,
+} from "./vault.js";
 import {
   IDENTITY_FORMAT_VERSION,
   type IdentitySettings,
@@ -36,9 +44,11 @@ import {
  * Session export and import: an identity's cookies, localStorage and IndexedDB, as
  * Playwright's storageState, and its identity.json settings, sealed under a passphrase
  * (sealed.ts) with an expiry inside the encrypted payload. For moving a signed-in identity to
- * another machine or account, or keeping a short-lived backup. The vault is never part of it:
- * its values live in the secret store, which the export does not read. Exports made before the
- * settings were part of it hold only the session, and still import.
+ * another machine or account, or keeping a short-lived backup. The vault is part of it only
+ * with `withVault` (`export --with-vault`): each site's secret store item and index entry
+ * (`VaultTransfer`), which import writes into the target's secret store. Without it the export
+ * does not read the secret store. Exports made before the settings were part of it hold only the
+ * session, and still import.
  */
 
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
@@ -51,13 +61,19 @@ interface Payload {
   storageState: StorageState;
   /** identity.json as it was on export; absent in exports from older turno-browser releases. */
   settings?: Record<string, unknown>;
+  /** The vault, only from `export --with-vault`. */
+  vault?: VaultTransfer;
 }
 
 export interface ExportOptions {
   passphrase: string;
   /** How long the export can be imported, in milliseconds (default 7 days, at most 90). */
   expiresInMs?: number;
+  /** Carry the identity's vault: every value it holds, which file and passphrase then sign in with. */
+  withVault?: boolean;
   env?: NodeJS.ProcessEnv;
+  /** The secret store the vault is read from (tests pass a fake); default: this machine's. */
+  store?: SecretStore;
   now?: Date;
 }
 
@@ -69,6 +85,8 @@ export interface SessionSummary {
   origins: number;
   /** True when the export carries the identity's settings (identity.json). */
   settings: boolean;
+  /** What the export carries of the vault (`--with-vault`): counts only. */
+  vault?: { sites: number; passkeys: number };
 }
 
 const DEFAULT_EXPIRY_MS = 7 * 24 * 3600_000;
@@ -201,6 +219,14 @@ function summary(p: Payload): SessionSummary {
     cookies: p.storageState.cookies.length,
     origins: p.storageState.origins.length,
     settings: p.settings !== undefined,
+    ...(p.vault
+      ? {
+          vault: {
+            sites: Object.keys(p.vault.sites).length,
+            passkeys: Object.values(p.vault.sites).reduce((n, s) => n + (s.credential.passkeys?.length ?? 0), 0),
+          },
+        }
+      : {}),
   };
 }
 
@@ -208,7 +234,7 @@ function summary(p: Payload): SessionSummary {
 export async function exportSession(
   id: string,
   options: ExportOptions,
-): Promise<{ sealed: string; summary: SessionSummary }> {
+): Promise<{ sealed: string; summary: SessionSummary; vaultNotes?: VaultTransferNotes }> {
   const env = options.env ?? process.env;
   assertIdentityId(id);
   if (!identityExists(id, env)) throw new IdentityError(`identity "${id}" does not exist`);
@@ -216,6 +242,10 @@ export async function exportSession(
   if (!(expiresIn > 0 && expiresIn <= MAX_EXPIRY_MS))
     throw new SealError("the expiry must be more than 0 and at most 90 days");
   const settings = readIdentitySettings(id, env);
+  // Before Chrome opens: a secret store that cannot be read stops the export first.
+  const vault = options.withVault
+    ? await vaultTransferOut(id, { env, ...(options.store ? { store: options.store } : {}) })
+    : undefined;
   const storageState = await withProfile(id, env, "export", async (ctx) => {
     await visitOrigins(ctx, profileOrigins(identityDir(id, env), await ctx.cookies()));
     return await ctx.storageState({ indexedDB: true });
@@ -228,8 +258,13 @@ export async function exportSession(
     expiresAt: new Date(now.getTime() + expiresIn).toISOString(),
     storageState,
     ...(settings ? { settings: { ...settings } } : {}),
+    ...(vault ? { vault: vault.transfer } : {}),
   };
-  return { sealed: await seal(payload, options.passphrase), summary: summary(payload) };
+  return {
+    sealed: await seal(payload, options.passphrase),
+    summary: summary(payload),
+    ...(vault ? { vaultNotes: vault.notes } : {}),
+  };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -245,6 +280,8 @@ function isPayload(v: unknown): v is Payload {
 
 function checkPayload(v: unknown, now: Date): Payload {
   if (!isPayload(v)) throw new SealError("this session export is damaged (its content is not a session)");
+  const problem = v.vault === undefined ? undefined : vaultTransferProblem(v.vault);
+  if (problem) throw new SealError(`this session export is damaged (its vault: ${problem})`);
   if (now.getTime() > Date.parse(v.expiresAt))
     throw new SealError(`this session export expired on ${v.expiresAt}; export it again`);
   return v;
@@ -282,6 +319,8 @@ export interface ImportOptions {
    */
   opened?: Awaited<ReturnType<typeof readSessionExport>>;
   env?: NodeJS.ProcessEnv;
+  /** The secret store an exported vault goes to (tests pass a fake); default: this machine's. */
+  store?: SecretStore;
   now?: Date;
 }
 
@@ -416,12 +455,19 @@ export function importSettingsPlan(
  * Replace an identity's cookies, localStorage and IndexedDB with an export's (creating the
  * identity when it does not exist), then apply its settings plan (`planSettings`, worked out
  * before anything changes) when the export has settings. The caller shows the plan and confirms
- * first when the identity exists or the plan is risky: what it had is gone afterwards.
+ * first when the identity exists or the plan is risky: what it had is gone afterwards. An export
+ * with the vault restores it last (`vaultTransferIn`): its sites replace the same sites here.
  */
 export async function importSession(
   text: string,
   options: ImportOptions,
-): Promise<SessionSummary & { created: boolean; settingsPlan?: SettingsPlan }> {
+): Promise<
+  SessionSummary & {
+    created: boolean;
+    settingsPlan?: SettingsPlan;
+    vaultRestored?: Awaited<ReturnType<typeof vaultTransferIn>>;
+  }
+> {
   const env = options.env ?? process.env;
   const reuse = options.opened !== undefined && opened.get(options.opened) === text ? options.opened : undefined;
   const payload = reuse
@@ -443,7 +489,17 @@ export async function importSession(
   clearHealth(id, env);
   // After the session: the settings left out are the ones that change how the profile opens.
   if (settingsPlan && Object.keys(settingsPlan.patch).length) writeIdentitySettings(id, settingsPlan.patch, env);
-  return { ...s, identity: id, created, ...(settingsPlan ? { settingsPlan } : {}) };
+  // Last: the policy it checks may be the one the settings just brought.
+  const vaultRestored = payload.vault
+    ? await vaultTransferIn(id, payload.vault, { env, ...(options.store ? { store: options.store } : {}) })
+    : undefined;
+  return {
+    ...s,
+    identity: id,
+    created,
+    ...(settingsPlan ? { settingsPlan } : {}),
+    ...(vaultRestored ? { vaultRestored } : {}),
+  };
 }
 
 /** `<state>/browser/identities/<id>/exports.json`: the files `export` wrote, for `remove`. */
