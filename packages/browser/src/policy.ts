@@ -350,7 +350,7 @@ function fileArgs(args: Record<string, unknown>): string[] {
 export interface PolicyCall {
   id: string;
   policy: IdentityPolicy;
-  /** The client's workspace, which upstream resolves relative file names against. */
+  /** The client's workspace, which upstream resolves relative file names against unless the call names its own folder. */
   cwd: string;
   env: NodeJS.ProcessEnv;
 }
@@ -385,8 +385,12 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
   const files = fileArgs(args);
   if (files.length) {
     const roots = privateRoots(call.env).map(realPath);
+    // Upstream resolves a relative name against the call's `_meta.cwd` whenever it is a string
+    // (an empty one is the server's own folder, as `resolve` reads it), else the workspace.
+    const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
+    const base = typeof metaCwd === "string" ? metaCwd : call.cwd;
     for (const f of files) {
-      const path = realPath(resolve(call.cwd, f));
+      const path = realPath(resolve(base, f));
       if (roots.some((r) => within(path, r)))
         return `${name} cannot use ${f}: files inside turno's own folders are off limits under the policy of browser identity "${id}".`;
     }

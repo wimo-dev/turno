@@ -1,4 +1,5 @@
 import { registerRefusal } from "../src/passkey-register.js";
+import { dirname } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
@@ -157,6 +158,9 @@ describe("policyRefusal", () => {
       policyRefusal({ ...call(), cwd: `${sb.home}/.local` }, "browser_snapshot", { filename: "share/turno/x.md" }),
     ).toContain("turno's own folders");
     expect(policyRefusal(call(), "browser_snapshot", { filename: "page.md" })).toBeUndefined();
+    expect(
+      policyRefusal(call(), "browser_snapshot", { filename: "identity.json", _meta: { cwd: dirname(file) } }),
+    ).toContain("turno's own folders");
   });
 });
 
