@@ -126,51 +126,84 @@ Los detalles de cada agente están en [docs/agents.md](docs/agents.md), los del 
 ```sh
 # paquete aparte, no se instala con turno
 npm install --global turno-browser
-# una identidad y su entrada en mcp.toml
+# una identidad; imprime su bloque de mcp.toml
 turno identity add browser:escuela
+# sírvela a tus agentes: escribe el bloque en mcp.toml y sincroniza
+turno browser serve escuela
 # inicia sesión a mano una vez; las cookies se conservan
 turno identity login browser:escuela
 ```
 
-`turno-browser` es su propio servidor MCP. Maneja el Chrome que ya tienes instalado, con
-ventana y con un perfil persistente por identidad, así que un agente trabaja dentro de las
-sesiones que tú iniciaste a mano.
+`turno-browser` es su propio servidor MCP. Maneja Google Chrome, o Brave o Edge, con ventana y
+con un perfil persistente por identidad, así que un agente trabaja dentro de las sesiones que tú
+iniciaste a mano. Cada identidad mantiene fijos su zona horaria, sus idiomas y su configuración
+regional (`turno browser show|set <id>`).
 
-- **Limpia lo que deja.** Mantiene 8 pestañas como máximo, pausa una pestaña sin uso a los 5
-  minutos y la cierra a los 15. Chrome se cierra tras 15 minutos sin llamadas y vuelve a abrir en
-  la siguiente; cuando el agente termina, Chrome se cierra con él.
-- **Menos idas y vueltas.** `browser_batch` corre hasta 20 acciones en una sola llamada, y una
-  acción que falla dice qué elemento tapa el objetivo, o si está oculto, deshabilitado o ya no
-  existe.
-- **Snapshots más chicos.** El snapshot de la página conserva cada elemento con el que el agente
-  actúa y deja fuera el resto del marcado: entre 40 y 70% menos tokens, y un índice para una
-  página muy larga, que se lee por partes.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://turno.wimo.dev/browser-side-panel-dark.png">
+  <img src="https://turno.wimo.dev/browser-side-panel.png" alt="El panel lateral en la ventana de Chrome del propio agente, con el paso que el agente hace o el que espera que hagas tú" width="300">
+</picture>
+
+El panel lateral en la ventana del propio agente: el paso que hace ahora, los anteriores y una
+tarjeta ámbar cuando te espera.
+
 - **Credenciales que el agente nunca ve.** `turno browser vault add` guarda usuario, contraseña
-  y un secreto TOTP opcional por sitio en el almacén de secretos del sistema, y la herramienta
-  `browser_login` los escribe en la página de inicio de sesión de ese sitio. Una contraseña o
-  un código de un solo uso nunca regresa al agente, lo escriba quien lo escriba.
+  y un secreto TOTP opcional por sitio en el almacén de secretos del sistema, y
+  `turno browser vault passkey add` agrega las passkeys del sitio. La herramienta
+  `browser_login` inicia sesión con ellas solo en las direcciones de ese sitio, y los valores
+  quedan ocultos en todos los resultados. Una contraseña o un código de un solo uso nunca
+  regresa al agente, lo escriba quien lo escriba.
 - **El último clic es tuyo.** El agente no hace clic en un botón que hace un pedido, paga, envía,
-  publica o confirma un borrado: te lo pide a ti, y tu sistema muestra una notificación cada vez
-  que el agente te espera.
+  publica o confirma un borrado: te lo pide a ti. Una contraseña, un captcha, un segundo factor o
+  una passkey que la bóveda no puede responder te llegan con un aviso en la página, el agente
+  nunca recibe lo que escribiste, y tu sistema muestra una notificación cada vez que el agente te
+  espera.
 - **Ves lo que hace, y puedes enseñarle una tarea.** En un Chrome con ventana, el panel lateral
-  de la propia ventana del agente lista sus pasos, con Pausar y Devolver el control.
-  `turno browser teach <id> --name <flujo>` guarda como flujo una tarea que haces una vez en
-  esa ventana, y el agente la repite.
+  de la propia ventana del agente lista sus pasos, con Pausar y Devolver el control, y
+  `turno browser live <id>` abre la vista completa. `turno browser teach <id> --name <flujo>`
+  guarda como flujo una tarea que haces una vez en esa ventana, y el agente la repite.
+- **Limpia lo que deja.** Mantiene 8 pestañas como máximo por navegador de sesión, pone en espera
+  una pestaña sin uso a los 5 minutos y la cierra a los 15, y cierra las ventanas emergentes que
+  nadie pidió. Chrome se cierra tras 15 minutos sin llamadas y vuelve a abrir en la siguiente, y
+  mcpd detiene el servidor a los 30 (ver [Browsers](docs/mcp.md#browsers)). Cuando el agente
+  termina, Chrome se cierra con él, y un Chrome que dejó abierto una ejecución interrumpida se
+  cierra en el siguiente arranque. Cuando el sistema reporta poca memoria, un modo de bajos
+  recursos se activa solo: una sesión de cinco pestañas pasó de unos 875 MB a unos 385 MB
+  mientras el agente trabajaba (medido el 2026-11-30).
+- **Menos tokens y menos idas y vueltas.** El snapshot conserva cada elemento con el que el
+  agente actúa y deja fuera el resto (la portada de Hacker News pasó de 12,238 a 3,786 tokens,
+  medido el 2026-11-25), una página muy larga llega como un índice que se lee por partes, y
+  `browser_batch` corre hasta 20 acciones en una sola llamada. La espera después de un clic
+  termina cuando la página acaba: de 842 a 419 ms en la mediana (medido el 2026-11-30).
+- **Repeticiones que revisan el elemento.** Cada sesión se guarda como un flujo que el agente
+  vuelve a correr con `browser_replay`, y cada paso revisa que actúa sobre el mismo elemento con
+  el que se grabó: en cinco versiones cambiadas de un formulario, las repeticiones pasaron de 3
+  clics en el elemento equivocado en 45 pasos a ninguno, y un paso cuyo elemento cambió se
+  rechaza (medido el 2026-11-30).
 - **Sesiones que se pueden mover.** `turno browser export <id> --out <archivo>` escribe las
-  cookies y el almacenamiento de una identidad en un archivo cifrado con una frase, con
-  vencimiento, y `turno browser import <archivo>` lo lee en otra máquina. La bóveda de
-  credenciales nunca sale.
-- **Páginas más ligeras, si quieres.** Por identidad y apagado por defecto: bloquear
-  rastreadores, imágenes, video o fuentes, y guardar recursos estáticos en una caché en disco.
+  cookies, el almacenamiento de los sitios y la configuración de una identidad en un archivo
+  cifrado con una frase, con vencimiento, y `turno browser import <archivo>` lo lee en otra
+  máquina. La bóveda de credenciales nunca sale.
+- **Varios agentes, un navegador.** Varias sesiones de agente usan a la vez el Chrome de una
+  identidad, cada una en sus propias pestañas.
+- **Páginas más ligeras.**
+  `turno browser set <id> --block-trackers true --block-types image,media --cache` bloquea
+  rastreadores, imágenes, audio, video o fuentes, y guarda recursos estáticos en una caché en
+  disco.
+- **Salud que puedes revisar.** `turno browser doctor [--fix]` revisa Chrome y cada identidad, y
+  `turno browser reputation` muestra cuántas veces cada sitio le puso un desafío.
 
-Úsalo con tus propias cuentas, en sitios cuyos términos te permitan el acceso automatizado, y a
+Más detalle en [Identidades del navegador](https://turno.wimo.dev/es/docs/browser/identities) y
+[`turno browser`](https://turno.wimo.dev/es/docs/reference/cli/browser), y el recorrido completo
+en [turno.wimo.dev/es/browser](https://turno.wimo.dev/es/browser).
+
+**Uso aceptable.** Úsalo con tus propias cuentas, en sitios cuyos términos te permitan el acceso automatizado, y a
 ritmo humano. No lo uses para sortear controles de acceso, muros de pago o límites, para extraer
 datos a gran escala, ni para entrar a cuentas que no son tuyas. Las acciones en lenguaje natural
 se activan cuando un modelo puede responderlas (el de tu cliente, una API key en el entorno o una
 CLI con tu sesión), y la resolución de captchas cuando configuras la clave de un servicio; las
 dos envían contenido de la página a un tercero, y resolver captchas puede incumplir los términos
-de un sitio. Más detalle en
-[Identidades del navegador](https://turno.wimo.dev/es/docs/browser/identities).
+de un sitio.
 
 ## Preguntas frecuentes
 
