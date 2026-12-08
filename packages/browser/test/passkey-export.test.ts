@@ -13,6 +13,7 @@ import {
   readCredential,
   vaultAdd,
   vaultAddPasskey,
+  vaultList,
   vaultTransferIn,
   vaultTransferOut,
   vaultTransferPlan,
@@ -193,24 +194,53 @@ describe("passkey export", () => {
       other.cleanup();
     }
   });
-  it("merges a restored site's passkeys by credential ID: the export's values win, this machine's other passkeys stay", async () => {
+  it("merges a restored site by credential ID and origins, and leaves a site that would hold too many passkeys as it is", async () => {
     const shared = passkey("turno work@laptop");
     const local = passkey("turno home@desktop");
+    // Covered only by an origin the export does not have.
+    const gist = { ...passkey("turno home@gist"), rpId: "gist.github.com" };
     await github("work", [shared]);
-    await vaultAdd("home", "github", { urls: ["https://github.com/login"], username: "bob", password: "old" }, opts());
-    await vaultAddPasskey("home", "github", shared, opts());
-    await vaultAddPasskey("home", "github", local, opts());
+    await vaultAdd(
+      "home",
+      "github",
+      { urls: ["https://github.com/login", "https://gist.github.com"], username: "bob", password: "old" },
+      opts(),
+    );
+    for (const p of [shared, local, gist]) await vaultAddPasskey("home", "github", p, opts());
+    // Five exported and four here: nine, over the eight a site keeps.
+    const many = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...passkey(`${prefix} ${i}`), rpId: "gitlab.com" }));
+    const urls = ["https://gitlab.com/users/sign_in"];
+    await vaultAdd("work", "gitlab", { urls, username: "alice", password: "new" }, opts());
+    for (const p of many("work", 5)) await vaultAddPasskey("work", "gitlab", p, opts());
+    await vaultAdd("home", "gitlab", { urls, username: "bob", password: "old" }, opts());
+    for (const p of many("home", 4)) await vaultAddPasskey("home", "gitlab", p, opts());
+    const before = await readCredential("home", "gitlab", opts());
     const { transfer } = await vaultTransferOut("work", opts());
 
+    const untouched = "gitlab: kept as it is here, the merge would hold more than 8 passkeys";
     expect(await vaultTransferPlan("home", transfer, opts())).toEqual({
       added: [],
-      replaced: [{ site: "github", keeps: ["turno home@desktop"] }],
-      skipped: [],
+      replaced: [{ site: "github", keeps: ["turno home@desktop", "turno home@gist"] }],
+      skipped: [untouched],
     });
     const done = await vaultTransferIn("home", transfer, opts());
-    expect(done).toMatchObject({ replaced: ["github"], kept: ['github: "turno home@desktop"'] });
+    expect(done).toMatchObject({
+      replaced: ["github"],
+      skipped: [untouched],
+      kept: ['github: "turno home@desktop"', 'github: "turno home@gist"'],
+    });
     const here = await readCredential("home", "github", opts());
     expect(here.username === "alice" && here.password === SITE_PASSWORD).toBe(true);
-    expect(here.passkeys?.map((p) => p.credentialId)).toEqual([shared.credentialId, local.credentialId]);
+    expect(here.passkeys?.map((p) => p.credentialId)).toEqual([
+      shared.credentialId,
+      local.credentialId,
+      gist.credentialId,
+    ]);
+    expect((await vaultList("home", opts())).sites.find((x) => x.site === "github")?.origins).toEqual([
+      "https://github.com",
+      "https://gist.github.com",
+    ]);
+    expect(await readCredential("home", "gitlab", opts())).toEqual(before);
   });
 });

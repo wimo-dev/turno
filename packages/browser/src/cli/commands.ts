@@ -262,8 +262,10 @@ sharing, and sidePanel or notify false, cursor off), even for a new identity; th
 shown whole.
 
 An export made with --with-vault restores the vault last, into this machine's secret store. A
-site already here takes the export's username, password and TOTP secret, and keeps its own
-passkeys that the export does not hold (merged by credential ID); sites only here stay. The
+site already here takes the export's username, password and TOTP secret, keeps its own origins
+next to the export's, and keeps its own passkeys that the export does not hold (merged by
+credential ID); a site whose merge would hold more than 8 passkeys or 10 origins is left as it
+is here. Sites only here stay. The
 identity's policy with "login" in its disabled list restores none, and with "passkey" no
 passkey. Before it asks, and in the dry run, it lists the sites it adds, the ones already here
 with the passkeys of theirs that stay, and what it leaves out, under the policy the identity has

@@ -285,9 +285,9 @@ function vaultPlanLines(plan: VaultTransferPlan, verb: string): string[] {
   if (plan.added.length) lines.push(`vault sites it ${verb} add: ${plan.added.join(", ")}`);
   for (const r of plan.replaced)
     lines.push(
-      `vault site ${r.site} is here already: the export's username, password and TOTP secret ${verb} replace this machine's${r.keeps.length ? `, and its passkeys here that the export does not hold stay (${r.keeps.map((l) => `"${l}"`).join(", ")})` : ""}`,
+      `vault site ${r.site} is here already: the export's username, password and TOTP secret ${verb} replace this machine's, the origins of both are kept${r.keeps.length ? `, and its passkeys here that the export does not hold stay (${r.keeps.map((l) => `"${l}"`).join(", ")})` : ""}`,
     );
-  for (const why of plan.skipped) lines.push(`it ${verb} leave out ${why}`);
+  for (const why of plan.skipped) lines.push(`it ${verb} not restore ${why}`);
   if (!lines.length) lines.push("the vault it holds has no sites");
   return lines;
 }

@@ -1198,34 +1198,28 @@ function transferSite(
 }
 
 /**
- * The passkeys a restored site ends with: the export's, then this machine's that the export does
- * not hold (by credential ID), as long as the exported origins cover them and the site keeps at
- * most MAX_PASSKEYS. `kept` and `dropped` name this machine's by label; never a key.
+ * How a restored site merges with the same site here: the export's origins and this machine's
+ * (each checked, no repeats), and the export's passkeys, then this machine's that the export does
+ * not hold (by credential ID). Nothing of this machine's is dropped: a merge that would hold more
+ * than MAX_PASSKEYS passkeys, or more than MAX_ORIGINS origins, leaves the site as it is here
+ * (`keep` says why). `kept` names this machine's passkeys that stay, by label; never a key.
  */
-function mergePasskeys(
+function mergeSite(
   site: string,
+  exportedOrigins: readonly string[],
+  localOrigins: readonly string[],
   exported: readonly PasskeyCredential[],
   local: readonly PasskeyCredential[],
-  origins: readonly string[],
-): { passkeys: PasskeyCredential[]; kept: string[]; dropped: string[] } {
+): { keep: string } | { origins: string[]; passkeys: PasskeyCredential[]; kept: string[] } {
+  const origins = [...new Set([...exportedOrigins, ...localOrigins].map(vaultOrigin))];
   const ids = new Set(exported.map((p) => p.credentialId));
-  const passkeys = [...exported];
-  const kept: string[] = [];
-  const dropped: string[] = [];
-  for (const p of local) {
-    if (ids.has(p.credentialId)) continue;
-    if (!origins.some((o) => rpIdCovers(p.rpId, new URL(o).hostname)))
-      dropped.push(
-        `the passkey "${p.label}" of ${site} here: it is for ${p.rpId}, which the exported origins do not cover`,
-      );
-    else if (passkeys.length >= MAX_PASSKEYS)
-      dropped.push(`the passkey "${p.label}" of ${site} here: the site would hold more than ${MAX_PASSKEYS} passkeys`);
-    else {
-      passkeys.push(p);
-      kept.push(p.label);
-    }
-  }
-  return { passkeys, kept, dropped };
+  const mine = local.filter((p) => !ids.has(p.credentialId));
+  const passkeys = [...exported, ...mine];
+  if (passkeys.length > MAX_PASSKEYS)
+    return { keep: `${site}: kept as it is here, the merge would hold more than ${MAX_PASSKEYS} passkeys` };
+  if (origins.length > MAX_ORIGINS)
+    return { keep: `${site}: kept as it is here, the merge would hold more than ${MAX_ORIGINS} origins` };
+  return { origins, passkeys, kept: mine.map((p) => p.label) };
 }
 
 /** What `vaultTransferIn` would do, site by site; never a value. */
@@ -1233,11 +1227,12 @@ export interface VaultTransferPlan {
   /** Sites the vault here does not hold yet. */
   added: string[];
   /**
-   * Sites it holds: the export's username, password and TOTP secret replace this machine's, and
-   * `keeps` names this machine's passkeys that the export does not hold, which stay.
+   * Sites it holds: the export's username, password and TOTP secret replace this machine's, the
+   * origins are both sides', and `keeps` names this machine's passkeys that the export does not
+   * hold, which stay.
    */
   replaced: { site: string; keeps: string[] }[];
-  /** Sites, passkeys and local passkeys left out, and why. */
+  /** Sites and passkeys not restored, and why (a site kept as it is here among them). */
   skipped: string[];
 }
 
@@ -1276,9 +1271,9 @@ export async function vaultTransferPlan(
       continue;
     }
     const local = (await readItem(store!, vaultItem(id, site), site)).credential?.passkeys ?? [];
-    const merged = mergePasskeys(site, credential.passkeys ?? [], local, entry.origins);
-    plan.replaced.push({ site, keeps: merged.kept });
-    plan.skipped.push(...merged.dropped);
+    const merged = mergeSite(site, entry.origins, index.sites[site]!.origins, credential.passkeys ?? [], local);
+    if ("keep" in merged) plan.skipped.push(merged.keep);
+    else plan.replaced.push({ site, keeps: merged.kept });
   }
   return plan;
 }
@@ -1286,11 +1281,12 @@ export async function vaultTransferPlan(
 /**
  * Restores an exported vault into the identity: each site's item goes to this machine's secret
  * store and its index entry keeps the export's state. A site the vault holds already takes the
- * export's username, password and TOTP secret, and its passkeys are merged by credential ID: the
- * export's, then this machine's that the export does not hold (with their own state). Sites only
- * here stay. The export's submit policy applies only when the person did not choose one here. A
- * policy with "login" disabled restores nothing, and one with "passkey" disabled restores no
- * passkey. `kept` names this machine's passkeys that stayed, as `<site>: "<label>"`.
+ * export's username, password and TOTP secret, both sides' origins, and its passkeys merged by
+ * credential ID: the export's, then this machine's that the export does not hold (with their own
+ * state). A merge that would hold too many passkeys or origins leaves that site as it is here,
+ * so nothing of this machine's is ever dropped. Sites only here stay. The export's submit policy
+ * applies only when the person did not choose one here. A policy with "login" disabled restores
+ * nothing, and one with "passkey" disabled restores no passkey. `kept` names this machine's passkeys that stayed, as `<site>: "<label>"`.
  */
 export async function vaultTransferIn(
   id: string,
@@ -1313,7 +1309,12 @@ export async function vaultTransferIn(
       const index = readIndex(id, env);
       const known = Object.hasOwn(index.sites, site);
       const local = known ? (read.credential?.passkeys ?? []) : [];
-      const merged = mergePasskeys(site, credential.passkeys ?? [], local, entry.origins);
+      const localOrigins = known ? index.sites[site]!.origins : [];
+      const merged = mergeSite(site, entry.origins, localOrigins, credential.passkeys ?? [], local);
+      if ("keep" in merged) {
+        done.skipped.push(merged.keep);
+        return;
+      }
       const { passkeys: _given, ...values } = credential;
       await writeItem(
         store!,
@@ -1324,11 +1325,10 @@ export async function vaultTransferIn(
       );
       const { passkeys: _count, passkeyState, ...rest } = entry;
       const state = { ...(known ? index.sites[site]?.passkeyState : undefined), ...passkeyState };
-      index.sites[site] = { ...rest, ...passkeyEntry(merged.passkeys, state) };
+      index.sites[site] = { ...rest, origins: merged.origins, ...passkeyEntry(merged.passkeys, state) };
       writeIndex(id, index, env);
       (known ? done.replaced : done.added).push(site);
       done.kept.push(...merged.kept.map((label) => `${site}: "${label}"`));
-      done.skipped.push(...merged.dropped);
     });
   }
   // With "login" disabled nothing was restored, and the export's submit policy does not apply either.
