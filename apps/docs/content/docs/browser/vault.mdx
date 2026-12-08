@@ -30,9 +30,27 @@ A site in the vault can also hold passkeys, in the same secret store item as its
 
 - **The agent registers one.** Signed in to the site (with its password, say) and on the page where it adds passkeys, the agent calls `browser_passkey_register` with the site and the ref of the add-a-passkey button. The authenticator goes on that tab with no passkey in it, the page creates one, and it is stored with the site's credentials; the key never reaches the agent. The page's request is narrowed to ES256 (Chrome's virtual authenticator would otherwise take a site's first choice, which can be a key Chrome cannot load again), and a site that does not accept ES256 registers nothing. The passkey gets the label `turno <identity>@<machine>` (or `label`), which the result tells the agent to type if the site asks for a name. A policy with `"passkey": { "register": "person" }` leaves this to you.
 - **You register one.** `turno-browser vault passkey add <id> <site> [--url <page>]` opens the identity's Chrome in a window on the site: sign in another way than a passkey, add a passkey on the site's security page, and the window closes once it is stored. No passkey dialog appears in that window, and the site's own sign-in with a passkey does nothing there: the terminal says so if the page asks for one. `--force` replaces a passkey with the same label (the old one stays registered on the site until you remove it there).
-- **You import one.** `turno-browser vault passkey import <id> <site> --from <file> --format bitwarden|keepassxc` reads an unencrypted Bitwarden JSON export or a KeePassXC passkey export once, stores the passkeys whose relying party covers the site (ES256 only; the others are named), and keeps no copy of the file: delete it afterwards.
+- **You import one.** `turno-browser vault passkey import <id> <site> --from <file> --format bitwarden|keepassxc` reads a Bitwarden JSON export (unencrypted, or password-protected: the password is asked with a hidden prompt, or read from the first line of stdin with `--password-stdin`) or a KeePassXC passkey export once, stores the passkeys whose relying party covers the site (ES256 only; the others are named), and keeps no copy of the file: delete it afterwards.
 
 `turno-browser vault passkey list <id> <site>` shows each passkey's label, relying party, user, where and when it was made and its last use, never a key; `vault passkey rm <id> <site> --label <label>` (or `--all`) deletes them from the vault, and a site left with no password goes with its last one. The site still lists a removed passkey: remove it on its security page too. `vault list` counts each site's passkeys, and `doctor` says which sites hold some and whether the identity's engine and policy let `browser_login` use them.
+
+### Getting a passkey out
+
+```sh
+turno-browser vault passkey export work github --all --format bitwarden --to github-passkeys.json
+turno-browser vault passkey export work github --label "turno work@laptop" --format keepassxc --to passkeys --plaintext
+```
+
+`vault passkey export <id> <site> (--label <label> | --all) --format bitwarden|keepassxc --to <path>` writes a site's passkeys, private keys included, in the formats `vault passkey import` reads, for a password manager:
+
+- **bitwarden.** Bitwarden's password-protected JSON export, which Bitwarden imports with its password (format "Bitwarden (json)"). `--to` is the file. The password is asked twice with a hidden prompt (12 characters or more), or read from the first line of stdin with `--password-stdin`; it is never a flag or an environment variable, and a run with no terminal and no `--password-stdin` is refused. Each passkey becomes its own login item, with the site's username and origins, because Bitwarden signs in only with the first passkey of an item; `--with-password` adds the site's password to the items.
+- **keepassxc.** One KeePassXC `.passkey` file per passkey, named after its label, in the folder `--to` names. The format has no encryption, so the command needs `--plaintext`, or a yes on the terminal.
+
+Revoked passkeys are left out unless you name one with `--label`. The files are written with mode 600, an existing file is never replaced, and the command prints only paths and labels. A policy with `"passkey"` in `disabled` refuses the export, and no MCP tool exports a passkey: only you run it. `--dry-run` says what it would write.
+
+Whoever holds the file (and its password, for Bitwarden) can sign in with the passkeys in it: delete it once imported. Both copies then sign in, the vault's and the password manager's. Some sites watch a passkey's sign count and may flag a clone when the two copies diverge, so to move a passkey, export it, check that the other copy signs in, then remove it from the vault with `vault passkey rm`.
+
+To take the whole vault to another machine with turno, use [`export --with-vault`](/docs/browser/moving-a-session#moving-the-vault-too).
 
 In a recorded or taught flow, a passkey sign-in on a vault site is the step `browser_login` with the site and `method: "passkey"`, which replays with the stored passkey; a passkey created while teaching is not a step. A flow with such a step is saved in flow format 3, which an older turno-browser refuses instead of signing in with the password. A password sign-in, recorded or taught, is saved with `method: "password"` and replays with the password.
 

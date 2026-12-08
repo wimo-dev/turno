@@ -47,7 +47,8 @@ Cookies and stored tokens the agent reads through the storage tools never leave:
 
 - **Recordings**: flows, traces and screenshots stay in the identity's state folder. Flows and screenshots are on by default, under a disk cap, and no screenshot is taken of a page a vault sign-in or a secret went into, until it navigates away; traces are off unless identity.json turns them on.
 - **The reputation log**: challenges and captcha attempts are written locally, with the host name, never a token or a key.
-- **Session exports**: `turno-browser export` writes an encrypted file on your disk; it goes wherever you copy it, and never holds vault credentials.
+- **Session exports**: `turno-browser export` writes an encrypted file on your disk; it goes wherever you copy it. It holds vault credentials only with `--with-vault`: then the file and its passphrase together sign in to every site in the vault, and after the import both copies of each passkey sign in.
+- **Passkey exports**: `turno-browser vault passkey export` writes a site's passkeys, private keys included, to a file you name: a password-protected Bitwarden export, or KeePassXC `.passkey` files in the clear. Only you run it; no MCP tool exports a passkey. Whoever holds the file (and its password) can sign in with them, and both copies sign in until you remove one; some sites may flag a clone when the two sign counts diverge.
 - **The live view**, on by default for a server with an identity, is served on `127.0.0.1` only, on a random port, to a browser that holds a random per-process cookie. The background server listens on a Unix socket in a folder only your user can enter, or on `127.0.0.1` with a per-server token. See [Security and privacy](/docs/security#the-browser-package).
 
 ## Chrome's own traffic
