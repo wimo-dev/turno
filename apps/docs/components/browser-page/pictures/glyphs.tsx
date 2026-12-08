@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
-import type { OptIn, OptInId } from "../copy";
+import type { BoxId, BoxItem } from "../copy";
 import g from "./glyphs.module.css";
 
 /*
- * One small picture per feature of the grid: hairlines and squares, the identity in its tone,
+ * One small picture per card of the catalog: hairlines and squares, the identity in its tone,
  * turno and the agent in blue. A picture shows the idea in one glance; the card's text says the rest.
+ * A new card whose own picture is not drawn yet can show Pending, a plain hairline square.
  */
 
-/** The picture of a feature of the grid. `words` are the few it shows, in the page's language. */
-export function Glyph({ feature }: { feature: OptIn }) {
+/** The picture of a card of the catalog. `words` are the few it shows, in the page's language. */
+export function Glyph({ feature }: { feature: BoxItem }) {
   const Picture = GLYPHS[feature.id];
   return (
     <div aria-hidden className={g.glyph} data-id={feature.id}>
@@ -47,24 +48,6 @@ function Live({ words }: GlyphProps) {
         </span>
         <span className={g.key}>{words[2]}</span>
       </div>
-    </div>
-  );
-}
-
-/** The agent's pointer stops short of a button that pays, and the click is the person's. */
-function LastClick({ words }: GlyphProps) {
-  return (
-    <div className={g.lastClick}>
-      <span className={g.agentStop}>
-        <b />
-        <i />
-      </span>
-      <span className={g.final}>
-        <span className={g.pay}>{words[0]}</span>
-        <span className={g.yours}>
-          <b /> {words[1]}
-        </span>
-      </span>
     </div>
   );
 }
@@ -296,20 +279,250 @@ function Lighter() {
   );
 }
 
-const GLYPHS: Record<OptInId, (props: GlyphProps) => ReactNode> = {
+/** An element on a page, ringed while the agent acts on it, with the ripple of its click. */
+function Cursor() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="10" width="204" height="76" className={g.line} />
+      <path d="M30 26 H132 M30 36 H108" className={g.line} />
+      <rect x="30" y="54" width="72" height="20" className={g.ink} />
+      <rect x="25" y="49" width="82" height="30" className={g.blue} />
+      <rect x="124" y="54" width="86" height="20" className={g.line} />
+      <circle cx="84" cy="64" r="4" className={g.blue} />
+      <circle cx="84" cy="64" r="10" className={g.blueDashed} />
+    </svg>
+  );
+}
+
+/** The screen of your machine: the agent's window waits on you, and a notification says so. */
+function Notify() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="8" width="204" height="80" className={g.line} />
+      <rect x="30" y="34" width="96" height="44" className={g.line} />
+      <rect x="30" y="34" width="96" height="5" className={g.toneFill} />
+      <path d="M40 50 H108 M40 60 H90" className={g.line} />
+      <rect x="136" y="16" width="78" height="30" className={g.ink} />
+      <rect x="144" y="24" width="6" height="6" className={g.toneFill} />
+      <path d="M158 27 H204" className={g.ink} />
+      <path d="M144 38 H190" className={g.line} />
+    </svg>
+  );
+}
+
+/** A Spanish identity's page: the banner of a person step, its button in Spanish. */
+function Spanish() {
+  return (
+    <div className={g.spanish}>
+      <span className={g.locale}>es-MX</span>
+      <span className={g.mini}>
+        <span className={g.banner}>
+          <i />
+          <b>Listo</b>
+        </span>
+        <span className={g.rows}>
+          <i />
+          <i />
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/** Where each action of the batch ends (all different). */
+const BATCH_ENDS = [78, 66, 84, 60, 74, 70];
+
+/** Several actions, each with its check, held in one call. */
+function Batch() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      {BATCH_ENDS.map((end, index) => (
+        <g key={end}>
+          <rect x="18" y={13 + index * 13} width="6" height="6" className={g.line} />
+          <path d={`M32 ${16 + index * 13} H${end}`} className={g.ink} />
+        </g>
+      ))}
+      <path d="M98 10 H106 V86 H98" className={g.blue} />
+      <path d="M116 48 H136 M130 42 L136 48 L130 54" className={g.blue} />
+      <rect x="146" y="34" width="76" height="28" className={g.ink} />
+      <rect x="155" y="45" width="6" height="6" className={g.blueFill} />
+      <path d="M168 48 H210" className={g.ink} />
+    </svg>
+  );
+}
+
+/** The wait after an action: it ends at the page's two quiet frames, well before its cap. */
+function Wait() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="52" width="178" height="10" className={g.faint} />
+      <rect x="18" y="30" width="96" height="10" className={g.fill} />
+      {[120, 132].map((x) => (
+        <rect key={x} x={x} y="30" width="8" height="10" className={g.blueFill} />
+      ))}
+      <path d="M196 14 V82" className={g.dashed} />
+      <path d="M18 76 H222" className={g.line} />
+    </svg>
+  );
+}
+
+/** A session that checks out, then breaks, and asks you to sign in again. */
+function Health() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <path d="M18 54 H108" className={g.ink} />
+      <rect x="44" y="26" width="16" height="16" className={g.blue} />
+      <path d="M48 34 L51 37 L57 31" className={g.blue} />
+      <path d="M52 42 V54" className={g.line} />
+      <path d="M120 44 L114 64 M130 44 L124 64" className={g.ink} />
+      <path d="M136 54 H186" className={g.dashed} />
+      <rect x="190" y="42" width="32" height="24" className={g.tone} />
+      <path d="M198 54 H214" className={g.tone} />
+    </svg>
+  );
+}
+
+/** Your machine: one way out, to the site a credential belongs to; another that goes nowhere. */
+function Leaves() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="12" width="92" height="62" className={g.ink} />
+      <path d="M10 80 H118" className={g.ink} />
+      <path d="M30 26 H86 M30 36 H72" className={g.line} />
+      <rect x="30" y="52" width="10" height="10" className={g.toneFill} />
+      <path d="M110 30 H182 M176 24 L182 30 L176 36" className={g.blue} />
+      <rect x="190" y="18" width="32" height="24" className={g.ink} />
+      <path d="M110 57 H154" className={g.dashed} />
+      <path d="M162 50 L176 64 M176 50 L162 64" className={g.ink} />
+    </svg>
+  );
+}
+
+/** Three browsers to pick from; the identity opens in one. */
+function Browsers() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      {[18, 92, 166].map((x, index) => (
+        <g key={x}>
+          <rect x={x} y="22" width="56" height="52" className={index === 0 ? g.ink : g.line} />
+          <path d={`M${x} 34 H${x + 56}`} className={index === 0 ? g.ink : g.line} />
+          <rect x={x + 6} y="26" width="4" height="4" className={index === 0 ? g.toneFill : g.faint} />
+          <path d={`M${x + 8} 46 H${x + 44} M${x + 8} 56 H${x + 34}`} className={g.line} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** A session in one locked file, carried from one machine to another. */
+function Export() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="14" y="24" width="52" height="38" className={g.ink} />
+      <path d="M8 68 H72" className={g.ink} />
+      <rect x="174" y="24" width="52" height="38" className={g.ink} />
+      <path d="M168 68 H232" className={g.ink} />
+      <path d="M72 44 H98 M142 44 H166" className={g.dashed} />
+      <path d="M160 38 L166 44 L160 50" className={g.ink} />
+      <path d="M104 24 H126 L136 34 V66 H104 Z M126 24 V34 H136" className={g.ink} />
+      <path d="M115 48 V43 A5 5 0 0 1 125 43 V48" className={g.blue} />
+      <rect x="112" y="48" width="16" height="11" className={g.blueFill} />
+    </svg>
+  );
+}
+
+/** One tool call from a terminal, and the page's tree it prints. */
+function Shell() {
+  return (
+    <div className={g.shell}>
+      <span>
+        <i>$</i> turno-browser do
+      </span>
+      <span className={g.out}>
+        <b />
+        <i />
+      </span>
+      <span className={g.out}>
+        <b />
+        <i />
+      </span>
+      <span className={g.out}>
+        <b />
+        <i />
+      </span>
+    </div>
+  );
+}
+
+/** Where each checked line ends (all different). */
+const CHECK_ENDS = [170, 150, 186];
+
+/** A list of checks, each ticked; the last one is an identity. */
+function Checks() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      {CHECK_ENDS.map((end, index) => {
+        const y = 14 + index * 26;
+        return (
+          <g key={end}>
+            <rect x="52" y={y} width="14" height="14" className={g.ink} />
+            <path d={`M55 ${y + 7} L58 ${y + 10} L63 ${y + 4}`} className={g.blue} />
+            {index === 2 ? <rect x="78" y={y + 4} width="6" height="6" className={g.toneFill} /> : null}
+            <path d={`M${index === 2 ? 92 : 78} ${y + 7} H${end}`} className={g.ink} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** An identity's folder, then only its dashed outline, checked empty. */
+function Remove() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <path d="M22 26 H48 L54 32 H94 V74 H22 Z" className={g.ink} />
+      <path d="M32 46 H80 M32 56 H66" className={g.line} />
+      <path d="M106 50 H126 M120 44 L126 50 L120 56" className={g.blue} />
+      <path d="M138 26 H164 L170 32 H210 V74 H138 Z" className={g.dashed} />
+      <path d="M214 20 L219 25 L228 14" className={g.blue} />
+    </svg>
+  );
+}
+
+/** A card whose own picture is not drawn yet: one hairline square, the same for each. Exported, so it stays at hand for the next new card. */
+export function Pending() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="102" y="30" width="36" height="36" className={g.line} />
+    </svg>
+  );
+}
+
+const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
+  cursor: Cursor,
   live: Live,
-  lastClick: LastClick,
+  notify: Notify,
+  spanish: Spanish,
   snapshot: Snapshot,
-  storage: Storage,
-  sharing: Sharing,
-  policy: Policy,
+  batch: Batch,
+  wait: Wait,
   act: Act,
   captcha: Captcha,
-  humanize: Humanize,
-  read: Read,
+  sharing: Sharing,
+  storage: Storage,
+  policy: Policy,
+  health: Health,
+  leaves: Leaves,
+  browsers: Browsers,
   attach: Attach,
+  read: Read,
   camoufox: Camoufox,
-  record: Record,
   network: Network,
   lighter: Lighter,
+  humanize: Humanize,
+  export: Export,
+  shell: Shell,
+  checks: Checks,
+  record: Record,
+  remove: Remove,
 };
