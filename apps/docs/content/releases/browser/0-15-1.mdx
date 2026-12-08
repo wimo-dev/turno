@@ -1,0 +1,26 @@
+---
+title: turno-browser 0.15.1
+description: "Flow format 3 for flows with a passkey sign-in, password sign-ins saved with their method, which click teach mode folds into a passkey sign-in, the vault index version, and what vault passkey add says."
+product: browser
+version: 0.15.1
+date: 2026-12-08
+---
+
+A **[flow](/docs/browser/flows#flows-record-and-replay)** with a passkey sign-in is saved in flow format 3, and a recorded or taught password sign-in is saved with `method: "password"`. **[Teach mode](/docs/browser/teach-mode#what-is-written-down)** folds a click into a passkey sign-in only when that click started it, and **[`vault passkey add`](/docs/browser/vault#getting-a-passkey-in)** says that its window only adds a passkey.
+
+## Fixes
+
+- **The click teach mode folds in**: a click is folded into a passkey sign-in only when that click started it: a passkey dialog (not autofill) asked for by the tab's top document within 3 seconds of the click. Autofill, a request from a frame, a request the page made on its own later, and a passkey registration keep the click as a step.
+- **Teach mode under `"person"`**: when the identity's [policy](/docs/browser/policy#passkeys) sets `passkey.userVerification` to `"person"`, teach mode records no passkey sign-in and wraps nothing on the page, since replay refuses the passkey method there; the click stays a step.
+- **`vault passkey add`**: when the page in its window asks to sign in with a passkey, the terminal says once that the window only adds one (no passkey dialog appears there) and to sign in another way first. The window stays open, and the opening line says so too.
+
+## Changed behavior
+
+- **Flow format 3**: a flow with a passkey sign-in (`browser_login` with `method: "passkey"`) is saved in flow format 3, which an older turno-browser refuses with "update turno-browser". Flows without one keep format 1 or 2, and this release reads all three.
+- **Password sign-ins**: a password sign-in, taught by typing the password or recorded from the agent's `browser_login`, is saved with `method: "password"`. A replay signs in with the password whenever the person's own submit of the sign-in follows the step, in flows taught before this release too.
+- **The vault index**: the index is written as version 2 only while some site holds a passkey that is not revoked, or has no password. A vault whose passkeys are all revoked, and whose sites all have a password, goes back to version 1, which turno-browser 0.14 reads; the revocations stay in the index.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/CHANGELOG.md).
+- [Flows and replay](/docs/browser/flows#flows-record-and-replay), [teach mode](/docs/browser/teach-mode#what-is-written-down), [passkeys in the vault](/docs/browser/vault#passkeys) and the [policy's passkey settings](/docs/browser/policy#passkeys).
