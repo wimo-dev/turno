@@ -27,6 +27,8 @@ its locator found must match it (names compare without case); otherwise the step
 and the replay stops with what differs (`its name is "Delete account", not "Sign in"`) and a fresh
 snapshot, so the agent decides from what the page shows now.
 
+<FlowReplay />
+
 With `record.flows` (on by default) the identity also keeps an action cache: the fingerprint of
 every element an action worked on, by page and by the selectors that name it, in
 `~/.local/share/turno/browser/action-cache/<id>.json` (mode 600, at most 2,000 entries). A later

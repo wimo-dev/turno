@@ -12,6 +12,8 @@ turno-browser vault list school
 
 The password and the TOTP secret are asked with hidden prompts (or read from stdin). An agent then calls `browser_login` with the site name on that sign-in page: the tool fills the username, the password and the current one-time code without the agent seeing them, only on the origins given with `--url`, and hides the values from every later result. It then submits the form by default (Enter in the last field it filled), and the result says so without the values; when that field is in no form and the page stays at its address, the result says that Enter was pressed and that the agent clicks sign in itself if the page did not sign in. `turno-browser vault submit school confirm` makes it stop after filling, so the agent clicks sign in itself; an identity policy with `"autoSubmit": false` does the same and wins. A vault created before submitting became the default reads as `auto` too, even though its index says `confirm`: that was the old default, not a choice, so run `vault submit <id> confirm` again to keep it. See the threat model in [SECURITY.md](https://github.com/wimo-dev/turno/blob/main/SECURITY.md#the-credential-vault).
 
+<VaultSignIn />
+
 ## Passkeys
 
 A site in the vault can also hold passkeys, in the same secret store item as its password, or alone on a site with no password. They are ECDSA P-256 (ES256) keys, the kind Chrome's virtual authenticator takes, and a site keeps up to 8 (one for a parent domain and one for a subdomain, say). `browser_login` signs in with one on Chrome, and in attach mode:
