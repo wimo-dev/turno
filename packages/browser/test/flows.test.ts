@@ -6,6 +6,7 @@ import {
   describeStep,
   fillParams,
   flowPath,
+  flowFormat,
   flowProblems,
   flowsDir,
   listFlows,
@@ -78,11 +79,25 @@ describe("flow files", () => {
     );
     expect(() => flowPath("work", "../escape", sb.env)).toThrow(/invalid flow name/);
     expect(flowProblems({ ...flow("z"), version: 9 })).toEqual([
-      "is format 9, from a newer turno-browser (this one reads 2); update it",
+      "is format 9, from a newer turno-browser (this one reads 3); update it",
     ]);
     const z = flow("z");
     const marked = { ...z, steps: z.steps.map((step) => ({ ...step, signInSubmit: "yes" })) };
     expect(flowProblems(marked).join("; ")).toMatch(/steps\[0\]\.signInSubmit must be true/);
+  });
+
+  it("is written in format 3 with a passkey sign-in, which turno-browser 0.14.5 would replay with the password", () => {
+    const login = (method?: string) => ({
+      tool: "browser_login",
+      args: { site: "shop", ...(method ? { method } : {}) },
+    });
+    const submit = { tool: "browser_click", args: {}, signInSubmit: true as const };
+    expect(flowFormat(flow("a").steps)).toBe(1);
+    expect(flowFormat([login("password")])).toBe(1);
+    expect(flowFormat([login(), submit])).toBe(2);
+    expect(flowFormat([login("passkey")])).toBe(3);
+    expect(flowFormat([login("passkey"), login("password"), submit])).toBe(3);
+    for (const version of [1, 2, 3]) expect(flowProblems(flow("v", { version }))).toEqual([]);
   });
 
   it("says which flows exist when one is missing, and lists them newest first", () => {

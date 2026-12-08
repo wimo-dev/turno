@@ -29,8 +29,9 @@ import { readIdentitySettings } from "./settings.js";
  *   origins, never into whatever page the model happens to be on.
  * - A site may hold passkeys too (`PasskeyCredential`), in the same item: `browser_login` gives
  *   them to Chrome's virtual authenticator for one ceremony (`virtual-authenticator.ts`). The
- *   index counts them (`passkeys`) and is then written as version 2, which turno-browser 0.14
- *   refuses ("update turno-browser") instead of reading the site as one with a password only.
+ *   index counts those not revoked (`passkeys`) and is then written as version 2 (also while a
+ *   site has no password), which turno-browser 0.14 refuses ("update turno-browser") instead of
+ *   reading the site as one with a password only.
  * - What a sign-in changes about a passkey (its sign count, when it was last used, the site
  *   dropping it, the user name the site gives it) goes to the index (`passkeyState`), written to
  *   a temporary file and renamed over it, never to the secret store: only `vault add` and adding
@@ -81,7 +82,7 @@ type IndexSite = Omit<VaultSite, "site" | "passkeys" | "password"> & {
   passkeyState?: Record<string, PasskeyState>;
 };
 
-/** The index versions this turno-browser reads; it writes 2 only when a site holds a passkey. */
+/** The index versions this turno-browser reads; it writes 2 only when a site holds a passkey not revoked, or no password. */
 type IndexVersion = 1 | 2;
 
 interface VaultIndex {
@@ -259,9 +260,13 @@ function writeIndex(id: string, index: VaultIndex, env: NodeJS.ProcessEnv): void
   );
   const tmp = `${file}.${process.pid}.tmp`;
   const chosen = index.submitChosen ? { submitChosen: true } : {};
-  // Version 2 only when a site holds a passkey: turno-browser 0.14 refuses it, so it never takes
-  // such a site for one with a password only, and reads every other vault as before.
-  const version = Object.values(sites).some((s) => (s.passkeys ?? 0) > 0 || s.passkeyState) ? 2 : 1;
+  // Version 2 only when a site holds a passkey it still offers, or has no password: turno-browser
+  // 0.14 refuses it, so it never takes such a site for one with a password only (or fails a
+  // passkey-only site as "not a turno-browser credential"), and reads every other vault as
+  // before. A site with a password whose passkeys are all revoked goes back to version 1: 0.14
+  // keeps the `passkeyState` it does not know when it rewrites the index, and drops it only with
+  // the site's item (`vault add`, `vault rm`), which then holds no passkey either.
+  const version = Object.values(sites).some((s) => (s.passkeys ?? 0) > 0 || s.password === false) ? 2 : 1;
   writePrivateFile(tmp, `${JSON.stringify({ version, submit: index.submit, ...chosen, sites }, null, 2)}\n`, env);
   replaceFileSync(tmp, file);
 }

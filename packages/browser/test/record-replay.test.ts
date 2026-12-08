@@ -372,7 +372,7 @@ describe.skipIf(reason !== undefined)(
 
       const [auto] = listFlows("rec", sb.env);
       const steps = readFlow("rec", auto!.name, sb.env).steps;
-      expect(steps.find((s) => s.tool === "browser_login")?.args).toEqual({ site: "local" });
+      expect(steps.find((s) => s.tool === "browser_login")?.args).toEqual({ site: "local", method: "password" });
       expect(steps.some((s) => s.tool === "browser_type")).toBe(false);
       await client.close();
     }, 120_000);

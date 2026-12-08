@@ -61,8 +61,20 @@ const GRACE_MS = 1_500;
 
 const PASSKEY_SIGNED_IN = "Signed in with the stored passkey";
 
-/** The results of sign-ins that used a stored passkey: a recording keeps their step as `method: "passkey"`. */
-export const passkeySignIns = new WeakSet<object>();
+/** The results of sign-ins that used a stored passkey. */
+const passkeySignIns = new WeakSet<object>();
+/** Every result of the passkey path (`signInWithPasskey`, `rpMismatch`), whatever its outcome. */
+const passkeyResults = new WeakSet<object>();
+
+/**
+ * The method a recording keeps for a `browser_login` that succeeded: `passkey` when it signed in
+ * with a stored passkey, none when it went down the passkey path without using one (the person
+ * or the page went elsewhere: `auto` at replay), and `password` otherwise.
+ */
+export function recordedLoginMethod(result: object): "passkey" | "password" | undefined {
+  if (passkeySignIns.has(result)) return "passkey";
+  return passkeyResults.has(result) ? undefined : "password";
+}
 
 /** Why a passkey cannot be used in this server now, or undefined. */
 export function passkeyUnavailable(
@@ -212,8 +224,11 @@ function origin(url: string): string {
   }
 }
 
-/** The tool's result: text, or JSON with `turno.passkey` (`used`, `failed: <name>` or `left`). */
-function result(
+/**
+ * The tool's result on the passkey path: text, or JSON with `turno.passkey` (`used`,
+ * `failed: <name>` or `left`). Marked for `recordedLoginMethod`.
+ */
+export function passkeyResult(
   lines: string[],
   passkey: string,
   isError: boolean,
@@ -222,6 +237,7 @@ function result(
 ): ToolResult {
   const text = lines.join("\n");
   const done = (r: ToolResult) => {
+    passkeyResults.add(r);
     if (passkey === "used" && !isError) passkeySignIns.add(r);
     return r;
   };
@@ -248,7 +264,13 @@ export function rpMismatch(o: Pick<PasskeySignIn, "page" | "siteKey" | "credenti
         'Navigate to the sign-in page of that relying party, or sign in with method "password".',
       ]
     : [`"${o.siteKey}" holds no passkey it still offers. Sign in with method "password", or ask the person.`];
-  return result(lines, rps.length ? "failed: rp mismatch" : "failed: no matching credential", true, o.json, undefined);
+  return passkeyResult(
+    lines,
+    rps.length ? "failed: rp mismatch" : "failed: no matching credential",
+    true,
+    o.json,
+    undefined,
+  );
 }
 
 /** Signs in with a stored passkey; throws a VaultError when it cannot start. */
@@ -434,7 +456,7 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
     );
   if (lostCount) lines.push("The new sign count could not be stored in the vault; the next sign-in may be refused.");
   const snapshot = page.isClosed() ? undefined : await o.snapshot();
-  return result(lines, passkey, isError, o.json, snapshot);
+  return passkeyResult(lines, passkey, isError, o.json, snapshot);
 }
 
 /**

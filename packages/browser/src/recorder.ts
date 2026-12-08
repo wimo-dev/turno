@@ -43,8 +43,8 @@ import { type ToolSchema, upstream } from "./upstream.js";
  *   kept), and held in memory only. While a read that failed stands (30 seconds, then the next
  *   step reads again), every typed value keeps no default. The agent can mark more parameters
  *   sensitive when it stops a named recording, which is held in memory until then.
- * - `browser_login` is recorded as its site name; the values are read from the vault again
- *   at replay.
+ * - `browser_login` is recorded as its site name and the method it signed in with (`password`
+ *   or `passkey`); the values are read from the vault again at replay.
  * - Nothing else of a page (snapshots, results, values of other fields) is stored.
  */
 
@@ -596,7 +596,7 @@ export class FlowRecorder {
     if (this.autoFlows()) this.commitAuto(pending);
   }
 
-  /** A turno tool as a step: `browser_login` (site only) or `browser_replay` (its flow and parameters). */
+  /** A turno tool as a step: `browser_login` (site and method) or `browser_replay` (its flow and parameters). */
   async record(
     tool: "browser_login" | "browser_replay",
     args: Record<string, unknown>,
@@ -630,7 +630,7 @@ function recordSchema(): ToolSchema {
     title: "Record browser actions as a flow",
     description: [
       "Record the browser actions of this session as a named flow that browser_replay can run again later without working the page out.",
-      "action start begins recording (name required); every browser action that works from then on is kept: navigate, click, type, fill_form, select_option, press_key, hover, drag, tabs, wait_for, browser_login (the site only) and browser_replay.",
+      "action start begins recording (name required); every browser action that works from then on is kept: navigate, click, type, fill_form, select_option, press_key, hover, drag, tabs, wait_for, browser_login (the site and the method it signed in with) and browser_replay.",
       "action stop saves the flow; list in sensitive the parameters whose values must not be kept (password fields, one-time codes and vault sign-ins are never kept anyway). action cancel drops it; action status says what is recording.",
       "Typed text becomes a parameter of the flow, with what you typed as its default unless it is sensitive.",
     ].join(" "),

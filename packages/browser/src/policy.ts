@@ -25,8 +25,9 @@ import { privateRoots } from "turno-core/paths";
  * - `autoSubmit: false`: `browser_login` never submits the form, whatever the vault's submit
  *   setting says (`turno-browser vault submit`), and `vault submit auto` is refused.
  * - `passkey.userVerification`: `simulated` (the default) lets Chrome's virtual authenticator
- *   report user verification for a stored passkey with nobody there; `person` asks for a person,
- *   which `browser_login` cannot do yet, so it then signs in with a password only.
+ *   report user verification for a stored passkey with nobody there; under `person`,
+ *   `browser_login` refuses the passkey method and `auto` signs in with the password, and teach
+ *   mode records no passkey sign-in.
  * - `passkey.register`: `agent` (the default) lets the agent add a passkey to an account it is
  *   signed in to (`browser_passkey_register`); `person` leaves that to `vault passkey add`.
  *
