@@ -1,4 +1,15 @@
-import { DRY_RUN, type Io, bool, fail, needsAnswer, noInputReason, parseFlags, str, style } from "turno-core/cli";
+import {
+  AGENT_SESSION_ENV,
+  DRY_RUN,
+  type Io,
+  bool,
+  fail,
+  needsAnswer,
+  noInputReason,
+  parseFlags,
+  str,
+  style,
+} from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import { MIN_PASSPHRASE } from "../sealed.js";
 import type { Ctx, VaultInput } from "./context.js";
@@ -9,7 +20,32 @@ import { ids } from "./vault.js";
  * for a person only: no MCP tool reaches it. The password of a Bitwarden export comes from a
  * hidden prompt or the first line of stdin (`--password-stdin`), never from a flag or the
  * environment, and nothing here prints a key or a password: only paths and labels.
+ *
+ * Inside an agent session the export is refused outright, whatever `--password-stdin` or
+ * `--plaintext` say, and TURNO_NO_INPUT=0 does not change that: an agent that follows
+ * instructions does not take keys out. It is a guard, not a sandbox: a process that hides the
+ * agent's variables is not stopped by it.
  */
+
+const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+
+/** True when a coding agent's own variable is set (AGENT_SESSION_ENV); TURNO_NO_INPUT has no say. */
+function inAgentSession(env: NodeJS.ProcessEnv): boolean {
+  return Object.values(AGENT_SESSION_ENV)
+    .flat()
+    .some((name) => on(env[name]));
+}
+
+/**
+ * Refuses a command that takes keys out (`vault passkey export`, `export --with-vault`) in an
+ * agent session. The message names no flag: there is none that lets it run there.
+ */
+export function refuseInAgentSession(command: string, env: NodeJS.ProcessEnv): void {
+  if (inAgentSession(env))
+    fail(
+      `${command} takes private keys out of the vault, so it runs only in your own terminal, not in an agent session`,
+    );
+}
 
 /** How many times export asks for the password on a terminal before it gives up. */
 const PASSWORD_TRIES = 3;
@@ -26,10 +62,13 @@ interface PasswordSource {
 /**
  * Refuses before anything is read when the password cannot be asked: no terminal without
  * `--password-stdin`, and a terminal where nobody may answer (--no-input, an agent session).
+ * Export's refusals name no flag; import's name `--password-stdin`.
  */
 function checkPasswordInput(c: Ctx, io: Io, input: VaultInput, source: PasswordSource): void {
   if (source.fromStdin) return;
   const command = `${c.names.subject}${source.command}`;
+  if (source.confirm && (!input.isTty() || noInputReason(io.env)))
+    fail(`${command} asks for the export password on a terminal: run it in your own terminal`);
   if (!input.isTty())
     fail(
       `${command} asks for the password on a terminal; without one, give it on the first line of stdin with --password-stdin`,
@@ -85,6 +124,7 @@ export const PASSKEY_EXPORT_SYNOPSIS =
   "<identity> <site> (--label <label> | --all) --format bitwarden|keepassxc --to <path> [--with-password] [--password-stdin] [--plaintext] [--dry-run]";
 
 export async function passkeyExport(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<number> {
+  refuseInAgentSession(`${c.names.subject}vault passkey export`, io.env);
   const p = parseFlags(args, PASSKEY_EXPORT_FLAGS, 2);
   const [id, site] = ids(c, io, p.positionals, 2, `passkey export ${PASSKEY_EXPORT_SYNOPSIS}`);
   const label = str(p, "label");
@@ -109,9 +149,21 @@ export async function passkeyExport(c: Ctx, args: string[], io: Io, input: Vault
   const which = all ? { all: true as const } : { label: label! };
   const what = all ? "the passkeys" : `the passkey "${label}"`;
   if (bool(p, "dry-run")) {
+    // The same checks as the real run (policy, site, passkeys, files there), then nothing written.
+    const plan = await c.api.vaultExportPasskeys(id!, site!, {
+      which,
+      format,
+      to,
+      withPassword: bool(p, "with-password"),
+      dryRun: true,
+      env: io.env,
+    });
     io.out(
-      `(dry run) would export ${what} of ${site} in browser identity "${id}" to ${to} (${format === "bitwarden" ? "a password-protected Bitwarden export" : "KeePassXC .passkey files, in the clear"})`,
+      `(dry run) would export ${plan.exported.map((k) => `"${k.label}"`).join(", ")} of ${site} in browser identity "${id}" (${format === "bitwarden" ? "a password-protected Bitwarden export" : "KeePassXC .passkey files, in the clear"}) to:`,
     );
+    for (const f of plan.files) io.out(`  ${tildify(f, io.env)}`);
+    if (plan.revoked.length)
+      io.out(`it would leave out ${plan.revoked.map((l) => `"${l}"`).join(", ")}: revoked by the site`);
     return 0;
   }
   const source: PasswordSource = { fromStdin, confirm: true, command: "vault passkey export" };
@@ -119,13 +171,8 @@ export async function passkeyExport(c: Ctx, args: string[], io: Io, input: Vault
   else if (!bool(p, "plaintext")) {
     // KeePassXC's format has no encryption: a person agrees to keys in the clear first.
     if (!c.deps.interactive(io))
-      needsAnswer(
-        `${c.names.subject}vault passkey export --format keepassxc (private keys in the clear)`,
-        "--plaintext",
-        {
-          env: io.env,
-          program: c.names.program,
-        },
+      fail(
+        `${c.names.subject}vault passkey export --format keepassxc writes the private keys in the clear and needs your yes: run it in your own terminal`,
       );
     const question = `KeePassXC's .passkey files hold the private keys in the clear. Write ${what} of ${site} to ${to}? [y/N] `;
     if (!(await c.deps.confirm(question, io))) {

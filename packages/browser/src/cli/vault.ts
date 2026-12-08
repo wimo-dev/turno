@@ -412,11 +412,14 @@ Revoked passkeys are left out unless named with --label, and an existing file is
     passkey (Bitwarden signs in with the first passkey of an item only), with the site's username
     and origins, and its password with --with-password. The password of the export is asked
     twice on the terminal, or read from the first line of stdin with --password-stdin.
-  - keepassxc: one KeePassXC .passkey file per passkey (--to is the folder), mode 600. The format
-    has no encryption: it needs --plaintext, or a yes on the terminal.
+  - keepassxc: one KeePassXC .passkey file per passkey (--to is the folder), mode 600 (Windows
+    has no file modes). The format has no encryption: it needs --plaintext, or a yes on the
+    terminal.
 After the export both copies sign in. Some sites watch a passkey's sign count and may flag a
 clone when the two copies diverge, so to move a passkey, remove it from the vault once the
-other copy works. The identity's policy with "passkey" in its disabled list refuses the export.`;
+other copy works. The identity's policy with "passkey" in its disabled list refuses the export,
+and so does an agent session, whatever the flags say: it runs only in your own terminal.
+--dry-run makes every check of the real export and lists the files it would write.`;
 
 const FOOTER = `The vault keeps a username, a password and optionally a TOTP secret per site for one
 browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).

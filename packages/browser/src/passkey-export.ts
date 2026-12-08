@@ -38,6 +38,8 @@ export interface PasskeyExportOptions {
   password?: () => Promise<string>;
   /** bitwarden: put the site's password in the login items too. */
   withPassword?: boolean;
+  /** Every check of a real export (policy, site, passkeys, files there), then nothing written or asked. */
+  dryRun?: boolean;
   env?: NodeJS.ProcessEnv;
   store?: SecretStore;
   now?: Date;
@@ -137,13 +139,20 @@ function keepassxcJson(p: PasskeyCredential, origins: readonly string[], usernam
   )}\n`;
 }
 
-/** A file name from a label: letters, digits and a few marks, the rest as "-". */
+/** Names Windows keeps for devices, with any extension: a file cannot have one. */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * A file name from a label: letters, digits and a few marks, the rest as "-", and a "_" before a
+ * name Windows keeps for a device (`con`, `nul`, `com1` and the like).
+ */
 function passkeyFileName(label: string, taken: ReadonlySet<string>): string {
-  const base =
+  const cleaned =
     label
       .replace(/[^A-Za-z0-9 ._@()-]+/g, "-")
       .replace(/^[.\s-]+|[.\s]+$/g, "")
       .slice(0, 80) || "passkey";
+  const base = WINDOWS_RESERVED.test(cleaned.split(".")[0]!.trim()) ? `_${cleaned}` : cleaned;
   let name = `${base}.passkey`;
   for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base} (${n}).passkey`;
   return name;
@@ -158,17 +167,25 @@ function exists(path: string): boolean {
   }
 }
 
-/** Writes each file with mode 600, never over one; when one fails, the ones written go again. */
+/**
+ * Writes each file with mode 600, never over one. When one fails, the ones written go again, and
+ * so does the one being written, unless it failed because a file was there (EEXIST): that one is
+ * someone else's.
+ */
 function writeNew(files: { path: string; text: string }[]): void {
   const written: string[] = [];
+  let current: string | undefined;
   try {
     for (const f of files) {
+      current = f.path;
       writeFileSync(f.path, f.text, { mode: 0o600, flag: "wx" });
       written.push(f.path);
+      current = undefined;
     }
   } catch (error) {
-    for (const path of written) rmSync(path, { force: true });
     const code = (error as NodeJS.ErrnoException).code;
+    for (const path of written) rmSync(path, { force: true });
+    if (current && code !== "EEXIST") rmSync(current, { force: true });
     throw new VaultError(
       code === "EEXIST"
         ? "a file appeared where the export writes; nothing was written"
@@ -208,6 +225,13 @@ export async function vaultExportPasskeys(
   const exported = named.map((p) => ({ label: p.label, rpId: p.rpId }));
   if (options.format === "bitwarden") {
     if (exists(to)) throw new VaultError(`${options.to} exists; export never replaces a file`);
+    if (options.dryRun)
+      return {
+        files: [to],
+        exported,
+        revoked,
+        ...(options.withPassword ? { password: credential.password !== undefined } : {}),
+      };
     const password = options.password ? await options.password() : "";
     if (password.length < MIN_PASSPHRASE)
       throw new VaultError(`the export password needs at least ${MIN_PASSPHRASE} characters; nothing was written`);
@@ -232,17 +256,18 @@ export async function vaultExportPasskeys(
   if (exists(to) && !statSync(to).isDirectory())
     throw new VaultError(`${options.to} is not a folder: --to names the folder the .passkey files go to`);
   const taken = new Set<string>();
-  const files = named.map((p) => {
+  const paths = named.map((p) => {
     const name = passkeyFileName(p.label, taken);
     taken.add(name.toLowerCase());
-    return { path: join(to, name), text: keepassxcJson(p, origins, credential.username) };
+    return join(to, name);
   });
-  const there = files.filter((f) => exists(f.path));
+  const there = paths.filter(exists);
   if (there.length)
     throw new VaultError(
-      `${there.map((f) => f.path).join(", ")} ${there.length === 1 ? "exists" : "exist"}; export never replaces a file, and wrote nothing`,
+      `${there.join(", ")} ${there.length === 1 ? "exists" : "exist"}; export never replaces a file, and wrote nothing`,
     );
+  if (options.dryRun) return { files: paths, exported, revoked };
   mkdirSync(to, { recursive: true, mode: 0o700 });
-  writeNew(files);
-  return { files: files.map((f) => f.path), exported, revoked };
+  writeNew(named.map((p, i) => ({ path: paths[i]!, text: keepassxcJson(p, origins, credential.username) })));
+  return { files: paths, exported, revoked };
 }

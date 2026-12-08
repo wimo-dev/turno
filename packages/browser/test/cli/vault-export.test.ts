@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { VaultInput } from "../../src/cli/context.js";
+import { exportSession } from "../../src/cli/session.js";
 import { vaultCommand } from "../../src/cli/vault.js";
 import { addIdentity } from "../../src/identities.js";
 import { writeIdentitySettings } from "../../src/settings.js";
@@ -68,19 +69,52 @@ async function run(args: string[], input: Partial<VaultInput> = {}, env = sb.env
 }
 
 describe("vault passkey export", () => {
-  it("refuses a Bitwarden export without a terminal or --password-stdin, and in an agent session", async () => {
+  it("refuses a Bitwarden export without a terminal, naming no flag", async () => {
     const to = join(sb.home, "out.json");
-    const args = ["--all", "--format", "bitwarden", "--to", to];
-    expect((await run(args)).result).toMatch(/--password-stdin/);
-    const agent = await run(args, { isTty: () => true }, { ...sb.env, TURNO_NO_INPUT: "", CLAUDECODE: "1" });
-    expect(agent.result).toMatch(/needs an answer.*--password-stdin/);
+    const { result } = await run(["--all", "--format", "bitwarden", "--to", to]);
+    expect(result).toMatch(/run it in your own terminal/);
+    expect(result).not.toMatch(/--/);
     expect(existsSync(to)).toBe(false);
   });
 
-  it("refuses KeePassXC files without --plaintext when nobody can say yes", async () => {
+  it("refuses KeePassXC files without --plaintext when nobody can say yes, naming no flag", async () => {
     const to = join(sb.home, "passkeys");
-    expect((await run(["--all", "--format", "keepassxc", "--to", to])).result).toMatch(/needs an answer.*--plaintext/);
+    const { result } = await run(["--all", "--format", "keepassxc", "--to", to]);
+    expect(result).toMatch(/needs your yes: run it in your own terminal/);
+    expect(result).not.toMatch(/--plaintext/);
     expect(existsSync(to)).toBe(false);
+  });
+
+  it("refuses every export in an agent session, whatever --password-stdin, --plaintext or TURNO_NO_INPUT say", async () => {
+    const agent = { ...sb.env, TURNO_NO_INPUT: "0", CLAUDECODE: "1" };
+    const json = join(sb.home, "out.json");
+    const folder = join(sb.home, "passkeys");
+    for (const args of [
+      ["--all", "--format", "bitwarden", "--to", json, "--password-stdin"],
+      ["--all", "--format", "keepassxc", "--to", folder, "--plaintext"],
+      ["--all", "--format", "keepassxc", "--to", folder, "--plaintext", "--dry-run"],
+    ]) {
+      const { result } = await run(args, { isTty: () => true }, agent);
+      expect(result).toMatch(/runs only in your own terminal, not in an agent session/);
+      expect(result).not.toMatch(/--/);
+    }
+    const io = fakeIo(agent);
+    const session = await exportSession(
+      ctx(await real(), {
+        input: {
+          isTty: () => false,
+          hidden: async () => "",
+          visible: async () => "",
+          stdin: async () => `${PASSWORD}\n`,
+        },
+      }),
+      ["work", "--out", join(sb.home, "w.session"), "--with-vault"],
+      io,
+    ).then(String, (e: Error) => e.message);
+    expect(session).toMatch(
+      /export --with-vault takes private keys out of the vault, so it runs only in your own terminal/,
+    );
+    expect(existsSync(json) || existsSync(folder) || existsSync(join(sb.home, "w.session"))).toBe(false);
   });
 
   it("refuses when the identity's policy disables passkeys", async () => {
