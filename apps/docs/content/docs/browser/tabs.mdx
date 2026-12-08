@@ -26,6 +26,8 @@ While the agent works, turno keeps the identity's Chrome from piling up pages:
 | A page unused for `park` | 5 minutes | it goes to about:blank and stops running; it loads its page again when the agent uses it |
 | A page unused for `close` | 15 minutes | it closes |
 
+<TabLifecycle />
+
 Change them in `identity.json` (format 2), with `turno-browser set`, or with the server's flags,
 which win over the file:
 
@@ -110,6 +112,8 @@ shared memory counted once: what the machine is charged), the median of five run
 | Low, while the agent works (2 tabs) | about 385 MB |
 | Low, 2 minutes later (the other tab parked) | about 315 MB |
 | Low, 5 minutes without a call | Chrome closed: 0 MB until the next call |
+
+<TabMemory />
 
 An earlier run (Chrome 157, the middle of two or three runs) measured about 1,040, 1,000 (3 tabs
 parked), 800, 445 and 315 MB for the same rows.

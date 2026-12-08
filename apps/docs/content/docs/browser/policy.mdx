@@ -37,6 +37,8 @@ turno-browser set shop --no-policy
 
 `init --policy-file` checks the file before it creates anything, so a bad file leaves nothing behind. `turno-browser show shop --json` and `turno-browser status shop --json` include the policy as written. The server reads the policy when it starts: after a change, start a new agent session.
 
+<PolicyEffect />
+
 ## Allowed domains
 
 `allowedDomains` lists the hosts a tab of the identity may show:
