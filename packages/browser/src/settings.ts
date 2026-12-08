@@ -39,10 +39,10 @@ import { parseDuration, parseSize } from "./units.js";
  *   `"mock"` (the default, also when the key is missing) keeps Playwright's
  *   `--use-mock-keychain` and `--password-store=basic`, a fixed public key; `"system"` drops
  *   them, so Chrome uses the macOS Keychain or the Linux Secret Service.
- * - `humanize` (format 4): human-like pointer, typing and scrolling (`humanize.ts`), off by default.
- * - `sharing` (format 5): `"session"` (the default) serves one agent session at a time;
- *   `"tabs"` lets several sessions use the browser at once, each in its own locked tabs
- *   (`sharing.ts`; mcp.toml then runs the server with `exclusive = false`).
+ * - `humanize` (format 4): human-like pointer, typing and scrolling (`humanize.ts`); `auto` when unset.
+ * - `sharing` (format 5): `"tabs"` (the default, except in attach mode) lets several sessions use
+ *   the browser at once, each in its own locked tabs (`sharing.ts`; mcp.toml then runs the server
+ *   with `exclusive = false`); `"session"` serves one agent session at a time.
  * - `engine`, `attach` (format 6): which engine runs the identity (`engine.ts`). `engine:
  *   "lightpanda"` is read mode; `attach` connects to a Chrome the user already has open
  *   (`"auto"`, a user data dir, or a loopback endpoint). Both off by default.
