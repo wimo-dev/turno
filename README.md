@@ -363,8 +363,10 @@ then npx runs it, with a warning in the server's log. Details: [docs/mcp.md](doc
 ```sh
 # separate package, not installed with turno
 npm install --global turno-browser
-# an identity and its mcp.toml entry
+# an identity; it prints its mcp.toml block
 turno identity add browser:school
+# serve it to your agents: writes the block into mcp.toml and syncs
+turno browser serve school
 # sign in by hand once; cookies persist
 turno identity login browser:school
 ```

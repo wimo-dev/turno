@@ -126,8 +126,10 @@ Los detalles de cada agente están en [docs/agents.md](docs/agents.md), los del 
 ```sh
 # paquete aparte, no se instala con turno
 npm install --global turno-browser
-# una identidad y su entrada en mcp.toml
+# una identidad; imprime su bloque de mcp.toml
 turno identity add browser:escuela
+# sírvela a tus agentes: escribe el bloque en mcp.toml y sincroniza
+turno browser serve escuela
 # inicia sesión a mano una vez; las cookies se conservan
 turno identity login browser:escuela
 ```
