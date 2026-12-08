@@ -369,42 +369,61 @@ turno identity add browser:school
 turno identity login browser:school
 ```
 
-`turno-browser` is its own MCP server. It drives the installed Google Chrome, headed, with a
-persistent profile per identity; each identity keeps its time zone,
-languages and locale fixed (`turno browser show|set <id>`).
+`turno-browser` is its own MCP server. It drives Google Chrome, or Brave or Edge, headed, with a
+persistent profile per identity; each identity keeps its time zone, languages and locale fixed
+(`turno browser show|set <id>`).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://turno.wimo.dev/browser-side-panel-dark.png">
+  <img src="https://turno.wimo.dev/browser-side-panel.png" alt="The side panel in the agent's own Chrome window, showing the step the agent runs or the step it waits for you to do" width="300">
+</picture>
+
+The side panel in the agent's own window: the step it runs now, the ones before it, and an amber
+card when it waits for you.
+
+- **Sign-ins the agent never sees.** `turno browser vault add` keeps a username, a password and
+  an optional TOTP secret per site in the OS secret store, and `turno browser vault passkey add`
+  adds the site's passkeys. The `browser_login` tool signs in with them only on that site's own
+  addresses, and the values are hidden from every result. A password or a one-time code never
+  comes back to the agent, whoever typed it.
+- **The last click is yours.** The agent does not click a button that places an order, pays,
+  sends, publishes or confirms a deletion: it asks you. A password, a captcha, a second factor
+  or a passkey the vault cannot answer is handed to you with a banner, the agent never gets what
+  you typed, and your system shows a notification whenever the agent waits for you.
+- **You see what it does, and can show it a task.** In a Chrome with a window, the side panel
+  of the agent's own window lists its steps, with Pause and Hand back, and
+  `turno browser live <id>` opens the full view. `turno browser teach <id> --name <flow>` saves
+  a task you do once in that window as a flow the agent runs again.
 - **It cleans up after itself.** At most 8 tabs per session's browser, an unused tab is parked
   after 5 minutes and closed after 15, and popups nobody asked for are closed. Chrome closes
   after 15 minutes without a tool call and opens again on the next one, and mcpd stops the
   server after 30 (see [Browsers](docs/mcp.md#browsers)). When the agent ends, Chrome closes with
-  it, and a Chrome that a killed run left open is closed on the next start.
-- **Fewer round trips.** `browser_batch` runs up to 20 actions in one call, and an action that
-  fails says which element covers the target, or that it is hidden, disabled or gone.
-- **Smaller snapshots.** Page snapshots keep every element the agent acts on and drop the rest of
-  the markup (48 to 69% fewer tokens on three public pages, measured on 2026-11-25 in
-  [#175](https://github.com/wimo-dev/turno/pull/175)), and a table of contents for a very long page,
-  read by part.
-- **Sign-ins the agent never sees.** `turno browser vault add` keeps a username, a password and
-  an optional TOTP secret per site in the OS secret store, and the `browser_login` tool fills
-  them into that site's sign-in page; results are redacted and values are bound to the site.
-  A password or a one-time code never comes back to the agent, whoever typed it.
-- **The last click is yours.** The agent does not click a button that places an order, pays,
-  sends, publishes or confirms a deletion: it asks you, and your system shows a notification
-  whenever the agent waits for you.
-- **You see what it does, and can show it a task.** In a Chrome with a window, the side panel
-  of the agent's own window lists its steps, with Pause and Hand back.
-  `turno browser teach <id> --name <flow>` saves a task you do once in that window as a flow
-  the agent runs again.
+  it, and a Chrome that a killed run left open is closed on the next start. Under memory
+  pressure a low-resource mode turns on by itself: a five-tab session went from about 875 MB to
+  about 385 MB while the agent worked (measured 2026-11-30).
+- **Fewer tokens and round trips.** Snapshots keep every element the agent acts on and drop the
+  rest (the Hacker News front page went from 12,238 to 3,786 tokens, measured 2026-11-25), a
+  very long page comes back as a table of contents read by part, and `browser_batch` runs up to
+  20 actions in one call. The wait after a click ends when the page is done: 842 to 419 ms at
+  the median (measured 2026-11-30).
+- **Replays that check the element.** Every session is saved as a flow the agent runs again with
+  `browser_replay`, and each step checks that it acts on the element it was recorded on: on five
+  changed versions of a form, replays went from 3 wrong-element clicks in 45 steps to none, and
+  a step whose element changed is refused (measured 2026-11-30).
 - **Sessions you can move.** `turno browser export <id> --out <file>` writes an identity's
-  cookies and storage as one file encrypted with a passphrase, with an expiry, and
-  `turno browser import <file>` reads it on another machine. The vault never leaves.
-- **Lighter pages, when you want them.** Per identity and off by default: block trackers,
-  images, media or fonts, and keep static resources in a cache on disk.
+  cookies, site storage and settings as one file encrypted with a passphrase, with an expiry,
+  and `turno browser import <file>` reads it on another machine. The vault never leaves.
+- **Several agents, one browser.** Several agent sessions use one identity's Chrome at once, each
+  in its own tabs.
+- **Lighter pages.**
+  `turno browser set <id> --block-trackers true --block-types image,media --cache` blocks
+  trackers, images, media or fonts and keeps static resources in a cache on disk.
 - **Health you can read.** `turno browser doctor [--fix]` checks Chrome and every identity, and
   `turno browser reputation` shows how often each site challenged it.
 
 More in [Browser identities](https://turno.wimo.dev/docs/browser/identities) and
-[`turno browser`](https://turno.wimo.dev/docs/reference/cli/browser).
+[`turno browser`](https://turno.wimo.dev/docs/reference/cli/browser), and the whole tour at
+[turno.wimo.dev/browser](https://turno.wimo.dev/browser).
 
 **Acceptable use.** Use it with your own accounts, on sites whose terms allow automated access
 by you, and at a human pace. Do not use it to get around access controls, paywalls or rate
