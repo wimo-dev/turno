@@ -1,22 +1,41 @@
 ---
 title: turno 0.10.0
-description: "turno 0.10.0 goes with turno-browser 0.16.0."
+description: "turno browser vault passkey export and turno browser export --with-vault, from turno-browser 0.16.0."
 product: cli
 version: 0.10.0
 date: 2026-12-08
 with: ["turno-browser@0.16.0"]
 ---
 
-It goes with [turno-browser 0.16.0](/releases/browser/0-16-0).
+**[`turno browser vault passkey`](/docs/reference/cli/browser#turno-browser-vault)** takes `export`, and **[`turno browser export`](/docs/reference/cli/browser#turno-browser-export)** takes `--with-vault`, both from turno-browser 0.16.0. They go through turno-browser's API 1.18, which this turno requires. It goes with [turno-browser 0.16.0](/releases/browser/0-16-0).
 
 ## Upgrade
 
 <Upgrade>
 
-**Update `turno-cli` and `turno-browser` together**, as with every release.
+**Update `turno-cli` and `turno-browser` together**: turno 0.10.0 needs turno-browser's API 1.18 or a later 1.x, which turno-browser 0.16.0 brings.
 
 </Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="Passkey export and the vault in a session export, from turno" href="/docs/reference/cli/browser#turno-browser-vault" more="turno browser vault">
+
+```sh
+turno browser vault passkey export work github --all --format bitwarden --to github-passkeys.json
+turno browser export school --out school.session --with-vault
+```
+
+- **`turno browser vault passkey export`**: writes a site's passkeys for a password manager.
+- **`turno browser export --with-vault`**: puts the identity's vault in the sealed session export.
+- **The password prompt**: runs in the terminal's own process.
+
+What each command writes, asks and refuses is on the [turno-browser 0.16.0](/releases/browser/0-16-0) page.
+
+</Highlight>
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/CHANGELOG.md).
+- [`turno browser vault`](/docs/reference/cli/browser#turno-browser-vault), [`turno browser export`](/docs/reference/cli/browser#turno-browser-export), [getting a passkey out](/docs/browser/vault#getting-a-passkey-out) and [moving the vault too](/docs/browser/moving-a-session#moving-the-vault-too).
+- [turno-browser 0.16.0](/releases/browser/0-16-0).
