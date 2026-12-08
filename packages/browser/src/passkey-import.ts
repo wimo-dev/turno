@@ -1,6 +1,7 @@
 import { createPrivateKey } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import type { SecretStore } from "turno-core/secrets";
+import { BitwardenCryptoError, isPasswordProtected, openBitwardenExport } from "./bitwarden-crypto.js";
 import {
   type PasskeyCredential,
   VaultError,
@@ -14,10 +15,12 @@ import {
 /**
  * `vault passkey import`: passkeys from a password manager that exports their private keys, into
  * the vault. The file is read once, here, and never copied, logged or named in an error with its
- * content; the command reminds the person to delete it. Only unencrypted exports:
+ * content; the command reminds the person to delete it:
  *
- * - Bitwarden's JSON export: each login's `fido2Credentials` (`keyValue` is the PKCS#8 key in
- *   base64url, `credentialId` a GUID or `b64.` and base64url, `counter` and `discoverable` strings).
+ * - Bitwarden's JSON export, unencrypted or password-protected (`bitwarden-crypto.ts`; the
+ *   password comes from `password`, asked only for such a file): each login's `fido2Credentials`
+ *   (`keyValue` is the PKCS#8 key in base64url, `credentialId` a GUID or `b64.` and base64url,
+ *   `counter` and `discoverable` strings). An account-restricted export only Bitwarden reads.
  * - KeePassXC's passkey export (`.passkey`): `credentialId`, `privateKey` (PEM), `relyingParty`,
  *   `userHandle`, `username`; one object, or a list of them.
  *
@@ -143,10 +146,13 @@ export function parsePasskeyExport(text: string, format: PasskeyExportFormat): E
   }
   const out: ExportedPasskey[] = [];
   if (format === "bitwarden") {
-    // A password-protected export has `encrypted` and no items, an account-encrypted one both.
+    // A password-protected export has `encrypted` and no items (vaultImportPasskeys opens it
+    // first), an account-restricted one both, encrypted under the account's key.
     if (isObject(v) && v.encrypted === true)
       throw new VaultError(
-        "the file is an encrypted Bitwarden export, which turno-browser does not read: export it again as unencrypted JSON",
+        isPasswordProtected(v)
+          ? "the file is a password-protected Bitwarden export: give its password"
+          : "the file is an account-restricted Bitwarden export, which only that Bitwarden account reads: export it again password-protected, or as unencrypted JSON",
       );
     if (!isObject(v) || !Array.isArray(v.items))
       throw new VaultError("the file is not a Bitwarden JSON export (it has no items)");
@@ -196,6 +202,26 @@ export function parsePasskeyExport(text: string, format: PasskeyExportFormat): E
   return out;
 }
 
+/**
+ * The unencrypted export inside a password-protected Bitwarden export, with the password
+ * `password` gives; any other text as it is (parsePasskeyExport says what it is not).
+ */
+async function openProtected(text: string, password: (() => Promise<string>) | undefined): Promise<string> {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!isPasswordProtected(v) || !password) return text;
+  try {
+    return await openBitwardenExport(v as Record<string, unknown>, await password());
+  } catch (error) {
+    if (error instanceof BitwardenCryptoError) throw new VaultError(error.message);
+    throw error;
+  }
+}
+
 /** What an import did: the passkeys stored and, for the others, why not (never a value). */
 export interface PasskeyImport {
   stored: { label: string; rpId: string }[];
@@ -211,6 +237,8 @@ export async function vaultImportPasskeys(
   options: {
     file: string;
     format: PasskeyExportFormat;
+    /** The password of a password-protected Bitwarden export: called only for one. */
+    password?: () => Promise<string>;
     env?: NodeJS.ProcessEnv;
     store?: SecretStore;
     now?: Date;
@@ -231,7 +259,9 @@ export async function vaultImportPasskeys(
     throw new VaultError(`cannot read ${options.file}: ${(error as NodeJS.ErrnoException).code ?? "error"}`);
   }
   if (size > MAX_FILE) throw new VaultError(`${options.file} is larger than an export of passkeys can be`);
-  const entries = parsePasskeyExport(readFileSync(options.file, "utf8"), options.format);
+  let text = readFileSync(options.file, "utf8");
+  if (options.format === "bitwarden") text = await openProtected(text, options.password);
+  const entries = parsePasskeyExport(text, options.format);
   const hosts = found.site.origins.map((o) => new URL(o).hostname);
   const mine = entries.filter((e) => hosts.some((h) => rpIdCovers(e.rpId, h)));
   const result: PasskeyImport = { stored: [], skipped: [], others: entries.length - mine.length };
