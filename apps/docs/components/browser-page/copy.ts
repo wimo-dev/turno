@@ -47,6 +47,7 @@ export const CMD = {
   policy: "turno-browser set shop --policy-file shop-policy.json",
   withTurnoInstall: "npm install --global turno-cli turno-browser",
   withTurnoAdd: "turno identity add browser:school",
+  withTurnoServe: "turno browser serve school",
 } as const;
 
 /** The tools an agent calls, by their MCP names. */
@@ -897,7 +898,8 @@ const en: BrowserCopy = {
       text: "turno's gateway runs one browser server for every session of every agent, and stops it when nobody uses it.",
       commands: [
         { run: CMD.withTurnoInstall, note: "Both packages." },
-        { run: CMD.withTurnoAdd, note: "The identity and its entry in the gateway." },
+        { run: CMD.withTurnoAdd, note: "The identity. It prints its mcp.toml block." },
+        { run: CMD.withTurnoServe, note: "Writes the block into mcp.toml and syncs, so every session reaches it." },
       ],
       more: { text: "What turno does", href: "/" },
     },
@@ -1495,7 +1497,8 @@ const es: BrowserCopy = {
       text: "El gateway de turno corre un solo servidor de navegador para todas las sesiones de todos los agentes, y lo detiene cuando nadie lo usa.",
       commands: [
         { run: CMD.withTurnoInstall, note: "Los dos paquetes." },
-        { run: CMD.withTurnoAdd, note: "La identidad y su entrada en el gateway." },
+        { run: CMD.withTurnoAdd, note: "La identidad. Imprime su bloque de mcp.toml." },
+        { run: CMD.withTurnoServe, note: "Escribe el bloque en mcp.toml y sincroniza, para que cada sesión llegue a ella." },
       ],
       more: { text: "Qué hace turno", href: "/" },
     },
