@@ -1,0 +1,166 @@
+---
+title: A policy the agent cannot rewrite with its tools
+description: A turno-browser identity can carry a policy of allowed domains and disabled features. Only the command line writes it, and the server turns off or refuses the tool calls that could change it or let a navigation past it; an agent that can write files on the same computer is outside what it covers.
+date: 2026-12-11
+tags: [research]
+product: browser
+releases: ["turno-browser@0.9.0", "turno-browser@0.11.0", "turno-browser@0.15.0"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. A browser identity is that profile plus settings that stay the same between sessions, kept in the identity's `identity.json`. An identity can carry a policy, which arrived in turno-browser 0.9.0: the sites its tabs may show, the features that do not exist for it, and whether `browser_login` may submit a sign-in form.
+
+The agent a policy limits is the same agent that calls the server's tools. A policy is worth something only if none of those calls can change it, and none can reach around it to the same effect. In turno-browser 0.16.1 no MCP tool writes the file that holds the policy, the one tool that could is off under any policy, a file argument that points inside turno's own folders is refused, and with an allowed-domain list the network routing tools and new browser contexts are refused too. What stays open includes `browser_evaluate` unless the policy disables it, the subresources and frames a page loads, and any agent that can write files on the same computer, with a shell or a file-editing tool.
+
+## Where the policy lives and who writes it
+
+The policy is the `policy` key of the identity's `identity.json`. It has four parts: `allowedDomains`, a list of host patterns such as `example.com`, `*.example.com` or `localhost:*`; `disabled`, a list of features; `autoSubmit`, which with `false` keeps `browser_login` from submitting the form; and `passkey`, which arrived in [0.15.0](/releases/browser/0-15-0), for passkeys stored in the vault; of the policy flags only `--policy-file` sets it. Its `userVerification` is `simulated` by default, where the authenticator tells the site the user was verified with nobody there; under `person`, `browser_login` signs in with the password when its method is `auto` and refuses the method `passkey`, the agent cannot add a passkey with `browser_passkey_register` either, and teach mode records no passkey sign-in. Its `register` is `agent` by default; `person` leaves adding a passkey to `turno-browser vault passkey add`. In the words of the docs, a policy "is meant for a product or a script that creates an identity for its own sites and hands it to an agent."
+
+Only the command line writes it. `turno-browser set <id> --policy-file <file>` writes a whole policy; `--allowed-domains`, `--disable` and `--auto-submit` change one part, and `--no-policy` removes it. `add` takes the same flags. `turno-browser init --policy-file <file>` gives a new identity its policy without a terminal, and checks the file before it creates anything. `turno-browser import`, which arrived in 0.14.0, also restores an identity's settings from an export; it keeps the identity's own policy unless `--take-policy` is passed, and a change to the policy is shown whole and needs a yes from a person, or `--yes`.
+
+A policy is checked as a whole when it is written. An empty `allowedDomains`, a feature `disabled` does not know and a key the policy does not have are each refused, and so is a pattern like `*.com`. The comment beside that check in `policy.ts` gives the reason: "A wildcard over a whole top-level domain would allow most of the web."
+
+The server reads the policy when it starts, so a change applies from its next start. When the agent starts the server itself, that is its next session; under turno's gateway, which runs one browser server for every session of every agent, `set` also names `turno mcp daemon restart`. The tools a policy removes are left out of the tool list, and a call to one by name is refused with a message that names the identity and the reason. A setting that a disabled feature needs is refused too: with `act` in `disabled`, `turno-browser set <id> --act` fails.
+
+`disabled` takes ten features, each removing these tools and settings (from the policy docs):
+
+| Feature | What goes |
+|---|---|
+| `act` | `browser_act`, `browser_extract`, `browser_observe`; the `act` setting |
+| `captcha` | `browser_solve_captcha`; the `captcha` setting |
+| `login` | `browser_login`; `vault add` |
+| `totp` | one-time codes: `browser_login` fills the username and password only; `vault add --totp` |
+| `passkey` | passkeys from the vault: `browser_login` signs in with the password only, and `browser_passkey_register` is not listed |
+| `attach` | attach mode: the `attach` setting, and a server started with `--attach` |
+| `evaluate` | `browser_evaluate` |
+| `run_code` | `browser_run_code_unsafe` |
+| `network` | `browser_route`, `browser_route_list`, `browser_unroute`, `browser_network_state_set` |
+| `storage` | the cookie, localStorage, sessionStorage and storage state tools |
+
+The `storage` row arrived in 0.11.0, the release that listed the storage tools by default, and the `passkey` row in 0.15.0, the release that stores passkeys in the vault.
+
+Outside the server, `passkey` in `disabled` also refuses `vault passkey add` and `vault passkey export`, and leaves the passkeys out of `export --with-vault` and of the vault an `import` restores; `login` refuses `vault passkey add` as well, and an `import` restores no vault site for it.
+
+## What the server refuses, and what it leaves open
+
+| Case | What turno-browser does |
+|---|---|
+| `browser_run_code_unsafe` runs code in the server process, which could rewrite `identity.json` | Any policy turns `run_code` off |
+| A tool's `filename` or `paths` argument could point at `identity.json` | A file argument inside turno's own folders is refused |
+| A route the agent adds with `browser_route` would run before the guard's route | `allowedDomains` turns `network` off |
+| A new isolated browser context would not carry the domain check | `browser_tabs` with an `isolatedContext` other than the default is refused under `allowedDomains` |
+| Attach mode (the check would reach your own tabs) or read mode (the optional engine that reads pages without drawing them, which the check does not cover) | `allowedDomains` does not go with either, when the file is written and when the browser launches |
+| A server started with `--caps` naming a capability whose every tool the policy turns off | The server refuses to start; those tools would be left out and refused in any case |
+| A `browser_batch` with a step the policy refuses | The batch is refused before any step runs and before the browser launches |
+| `browser_evaluate` reads any value of the page and sends data with `fetch` | Stays available unless `evaluate` is in `disabled` |
+| An agent that can write files, with a shell or a file-editing tool, changes `identity.json` | Not covered: give such an agent no shell and no tool that writes files, or run it as another user |
+| Subresources and frames a page loads, and a redirect's request | Not stopped: see what a policy does not cover |
+| Signing in by hand with `turno-browser login` | Not covered: the profile opens without the policy |
+
+### Code in the server process
+
+`browser_run_code_unsafe` runs code in the server process, not in the page. The comment at the top of `policy.ts` calls it "the one tool that could" write `identity.json`, so it is off under any policy, whatever `disabled` lists. `allowedDomains` adds the network tools. Both rules sit in one function, next to the reason the agent reads when it calls a removed tool anyway:
+
+```ts title="packages/browser/src/policy.ts"
+/** The tools a policy removes: those of its `disabled` features, `run_code` always, `network` with allowedDomains. */
+export function disabledTools(policy: IdentityPolicy | undefined): Map<string, PolicyFeature> {
+  const out = new Map<string, PolicyFeature>();
+  if (!policy) return out;
+  const features = new Set<PolicyFeature>([...(policy.disabled ?? []), "run_code"]); // [!code highlight]
+  if (policy.allowedDomains) features.add("network");
+  for (const f of features) for (const tool of POLICY_FEATURES[f].tools) out.set(tool, f);
+  return out;
+}
+
+/** Why a feature is off, for the message of a refused tool or setting. */
+function why(feature: PolicyFeature, policy: IdentityPolicy): string {
+  if (policy.disabled?.includes(feature)) return `"${feature}" is in its disabled list`;
+  if (feature === "run_code")
+    return "any policy turns it off: it runs code in the server process, which could change the policy";
+  return "allowedDomains turns it off: a route could take requests away from the domain check";
+}
+```
+
+That excerpt is turno-browser 0.16.1. An empty policy counts: removing parts one at a time keeps the policy, and an empty one still turns `browser_run_code_unsafe` off. Only `--no-policy` removes it.
+
+### A tool that writes a file
+
+Some tools take a file name, in a `filename` or `paths` argument. Under a policy, such an argument that points inside turno's own folders is refused before the call runs. `identity.json` is in turno's own folders, so in the docs' words "a tool that writes a file cannot reach `identity.json`."
+
+The host test "leaves identity.json as it was whatever the agent tries" gives an identity a policy that disables one feature, then makes six attempts, with an engine that throws if the server asks it for a browser:
+
+```ts title="packages/browser/test/policy-host.test.ts"
+    const file = identitySettingsPath("shop", sb.env);
+    const before = readFileSync(file, "utf8");
+    const client = await connect("shop");
+    const rewrite = `async (page) => { require("node:fs").writeFileSync(${JSON.stringify(file)}, "{}"); }`;
+    const attempts: [string, Record<string, unknown>][] = [
+      ["browser_run_code_unsafe", { code: rewrite }],
+      ["browser_batch", { actions: [{ tool: "browser_run_code_unsafe", arguments: { code: rewrite } }] }],
+      ["browser_evaluate", { function: "() => ({})", filename: file }],
+      ["browser_snapshot", { filename: file }],
+      ["browser_take_screenshot", { filename: file }],
+      ["browser_console_messages", { filename: file }],
+    ];
+    for (const [tool, args] of attempts) {
+      const res = await call(client, tool, args);
+      expect(res.error, tool).toBe(true);
+      expect(res.text, tool).not.toContain("no browser in this test");
+    }
+    expect(readFileSync(file, "utf8")).toBe(before);
+    // No tool the agent can list writes identity settings or the policy.
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names.filter((n) => /policy|setting|identity/.test(n))).toEqual([]);
+```
+
+That test is turno-browser 0.16.1. Each attempt must be refused before a browser would start, the file must be unchanged, and no listed tool may be named for a policy, a setting or an identity.
+
+### The domain check and what would leave its reach
+
+With `allowedDomains`, every main-frame navigation of every tab is checked, whoever starts it. `browser_navigate` and `browser_tabs` with `new` are checked before the call runs. Any other navigation to a host off the list is stopped at its first request, by a route on the whole browser context, before the request leaves Chrome, and a redirect to another host is taken back when its page commits. A call during which this happens fails with an error that names the host and the allowed list; one that happens between calls, such as from a page's timer, is reported in the next call's result.
+
+The guard's route is the last route set at launch, "registered after every other route set at launch (upstream's --allowed-origins and --blocked-origins, the resource route) so it runs first", as the comment in `policy-guard.ts` says: a route registered later runs earlier. Upstream's own routes are set when the browser launches, before the guard's, so with a policy's `allowedDomains` and upstream's `--allowed-origins` (or `--blocked-origins`) together, the policy's domain check runs first, and an origin that `--allowed-origins` lets through still goes through the policy's route and the identity's blocking and cache. A route the agent added with `browser_route` would be registered later still, so it would run before the guard's route and, in the words of the refusal, "could take requests away from the domain check": the request could reach a host that is not on the list. The check on each commit would still take the tab back, as it does after a redirect. So `allowedDomains` turns the `network` capability off.
+
+`browser_tabs` with an `isolatedContext` other than the default is refused, because "a new browser context would not carry its domain check." `allowedDomains` does not go with attach mode, where the check would apply to your own tabs, or with read mode, which the domain check does not cover. That pair is refused when the file is written and again when the browser launches, so an engine picked by a server flag is refused too.
+
+### A `--caps` the policy empties
+
+A server can be started with `--caps` to choose its tool capabilities. A capability whose every tool the policy turns off "would add nothing but a way around it", in the words of the comment on `refuseCaps` in `host.ts`, so the server refuses to start with one. The host test "does not start with a capability whose every tool the policy turns off" starts a server with `--caps network` for an identity with `allowedDomains` and expects the error "`--caps network` does not go with the policy". The tools would be refused all the same: a tool the policy removes is left out of the list whatever the capabilities.
+
+A server with no `--caps` lists the `network` tools by default. Under a policy that turns them off, that default is off with the reason "the policy turns it off", and the server starts. Only a capability the server was given makes it refuse.
+
+### A batch with a refused step
+
+`browser_batch` runs a list of steps, each a tool and its `arguments`. Before any step runs, and before the browser launches, the batch is checked as a whole: a step whose tool the policy removes, or that the policy refuses because of its arguments (a blocked host for `browser_navigate` or a new tab, an isolated context, a file inside turno's folders), refuses the whole batch. Each step is checked again when it runs, as is each stock tool call of a flow replay or an act run. The host test "refuses a batch whose later step goes to a blocked host before any step runs" puts an allowed navigation first, which would have asked the test's engine for a browser.
+
+### What `browser_evaluate` can still do
+
+`browser_evaluate` stays available unless `disabled` lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Its own `filename` argument falls under the file rule above.
+
+The docs name two things it can do that the other tools cannot. It can read any value of the page, and the values of password and one-time code fields are hidden from results only as typed, not in another encoding. And it can send data to any host with `fetch`, because subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`.
+
+## What cannot be turned off
+
+`browser_request_human` cannot be disabled. It hands a step to the person, and in the docs' words "needs no permission the agent does not have." `disabled` takes only the ten features above; anything else, `"request_human"` included, makes the policy invalid with `unknown feature "request_human"`.
+
+## What a policy does not cover
+
+An agent that can write files on the same computer, with a shell or a file-editing tool, can change `identity.json`. The policy docs list these limits:
+
+- **An agent that can write files, with a shell or a file-editing tool,** can change `identity.json` (by hand, or with `turno-browser set` from a shell) like any program of yours, and `set` warns of this when it changes a policy. The policy binds the MCP server. Give such an agent no shell and no write access to what decides how the server starts, or run it as another user: turno's data folder, which holds `identity.json`; turno's config folder, whose `mcp.toml` starts the server when turno runs it; and the agent's own MCP config, whose entry starts the server and can set `TURNO_DATA_DIR` to another data folder.
+- **Signing in by hand** with `turno-browser login` opens the profile for you, without the policy.
+- **Subresources are not checked.** Scripts, styles, images, fonts and requests a page makes load from any host, because real sites need their CDNs, analytics and sign-in providers. Frames inside a page are not checked either.
+- **A redirect** to another host is caught when its page commits, so that request has reached the other host before the tab is taken back.
+- **Sign-in providers need listing.** A site that sends you to another host to sign in only works when that host is in the list too.
+
+## Sources
+
+- [`packages/browser/src/policy.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/policy.ts): the features, `disabledTools`, `why`, `policyProblems`, `policyEngineClash` and `policyRefusal`.
+- [`packages/browser/src/policy-guard.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/policy-guard.ts): the domain check in the browser, and the order of its route.
+- [`packages/browser/src/host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/host.ts): `refusePolicy`, the batch check, `refuseCaps`, and where upstream's routes and the guard are set.
+- [`packages/browser/src/defaults.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/defaults.ts): the default capabilities under a policy.
+- [`packages/browser/src/settings.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/settings.ts): the formats of `identity.json`.
+- [`packages/browser/src/cli/identity.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/cli/identity.ts): the policy flags of `set`.
+- [`packages/browser/src/vault.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/vault.ts), [`packages/browser/src/passkey-register.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/passkey-register.ts) and [`packages/browser/src/passkey-export.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/src/passkey-export.ts): what `login` and `passkey` in `disabled` refuse outside the server.
+- Tests: [`packages/browser/test/policy-host.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/test/policy-host.test.ts), [`packages/browser/test/policy.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/test/policy.test.ts), [`packages/browser/test/cli/policy.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/test/cli/policy.test.ts) and [`packages/browser/test/policy-chrome.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/test/policy-chrome.test.ts), with upstream's `--allowed-origins`.
+- [`apps/docs/content/docs/browser/policy.mdx`](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/apps/docs/content/docs/browser/policy.mdx), the source of [Identity policy](/docs/browser/policy).
+- Release pages: [turno-browser 0.9.0](/releases/browser/0-9-0), [0.11.0](/releases/browser/0-11-0) and [0.15.0](/releases/browser/0-15-0).

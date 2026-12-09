@@ -1,0 +1,193 @@
+---
+title: "Questions nobody can answer: how turno runs under a coding agent"
+description: A coding agent runs commands with nobody at the terminal, so a question can wait for an answer that never comes. turno decides whether someone can answer from --no-input, TURNO_NO_INPUT, the variables it lists for five coding agents and the terminals, and where nobody can, a command that needs an answer exits 2 and, outside the commands that take passkeys out of turno-browser's vault, names what would answer it; programs also get a versioned JSON contract and exit codes with one meaning each.
+date: 2026-12-11
+tags: [research]
+product: cli
+releases: ["turno-cli@0.2.0", "turno-cli@0.3.0", "turno-cli@0.7.0", "turno-cli@0.10.0", "turno-cli@0.10.1", "turno-browser@0.14.0", "turno-browser@0.16.0", "turno-browser@0.16.1"]
+---
+
+A coding agent runs shell commands with nobody at the terminal. A command that stops to ask "are you sure?" waits for an answer nobody will type, and an error written for a person tells the agent little about what to run next. turno is a CLI that sets up coding agents for more than one account, such as a work and a personal one, each as a [profile](/docs/concepts/profiles): one account of one agent, as a folder and a launcher. People run turno at a terminal and agents run it through their shell tools, so it has to tell the two apart.
+
+It decides from its command line and environment: its own flag and variable, the variables it lists for the sessions of five coding agents, and whether stdin and stderr are terminals. Where it decides that nobody can answer, a command that needs an answer exits with code 2 and names the flag, the input or the values that would answer it; the two turno-browser commands that take passkeys out of its vault also exit 2, but name no way around a person. A program that calls turno gets `--json` output under a versioned contract and exit codes with one meaning each. The cost falls on a person typing in a terminal that inherited an agent's variable: there too a command that needs an answer exits 2, until they run it with `TURNO_NO_INPUT=0`, which the message names since turno-cli 0.7.0 (turno-browser's `vault passkey export` and `export --with-vault` refuse there even then). What follows is the code at turno-cli 0.10.1 (with turno-core 0.5.3 and turno-browser 0.16.1), with the release that brought each part.
+
+## How turno decides that nobody can answer
+
+turno passes each command an `Io` object, and `ask` on it is the function that reads an answer. The commands that ask a yes/no question or show the list of profiles do so only when `ask` is set. `defaultIo` in turno-core sets it only when stdin and stderr are both terminals and `noInputReason` returns nothing. The question goes to stderr, so stdout carries only the command's output. Two prompts of turno's own are not gated by `ask` and read stdin themselves (the hidden prompt of `turno secret set` and the pasted address of `turno mcp login`), and each checks the terminal and `noInputReason` itself; so do turno-browser's hidden prompts. `noInputReason` reads the environment:
+
+```ts title="packages/core/src/cli/io.ts"
+export const AGENT_SESSION_ENV: Readonly<Record<string, readonly string[]>> = {
+  claude: ["CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"],
+  codex: ["CODEX_THREAD_ID", "CODEX_SANDBOX"],
+  copilot: ["COPILOT_CLI", "COPILOT_AGENT_SESSION_ID"],
+  cursor: ["CURSOR_AGENT"],
+};
+
+/**
+ * Agents turno-browser sets up (`init --agent`) that have no turno profile adapter, with the
+ * variable each sets for the commands it runs.
+ */
+export const OTHER_AGENT_SESSION_ENV: Readonly<Record<string, readonly string[]>> = {
+  gemini: ["GEMINI_CLI"],
+};
+
+/** Every variable that marks an agent session: AGENT_SESSION_ENV's and OTHER_AGENT_SESSION_ENV's. */
+export const AGENT_SESSION_VARIABLES: readonly string[] = [
+  ...Object.values(AGENT_SESSION_ENV).flat(),
+  ...Object.values(OTHER_AGENT_SESSION_ENV).flat(),
+];
+
+const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+
+/**
+ * The variable that keeps turno from asking anything here (TURNO_NO_INPUT, or an agent's), or
+ * undefined when a person may answer on a terminal. TURNO_NO_INPUT=1 (or --no-input) turns
+ * questions off; TURNO_NO_INPUT=0 allows them inside an agent session, for a person in an
+ * editor terminal that sets an agent variable.
+ */
+export function noInputReason(env: NodeJS.ProcessEnv): string | undefined {
+  const own = env.TURNO_NO_INPUT;
+  if (own !== undefined && own !== "") return on(own) ? "TURNO_NO_INPUT" : undefined; // [!code highlight]
+  return AGENT_SESSION_VARIABLES.find((name) => on(env[name]));
+}
+```
+
+Put together with `defaultIo` and `main`, the order is:
+
+1. `--no-input`, before the command or among its own flags. `main` removes `ask` and sets `TURNO_NO_INPUT=1` in the environment the command runs with. After `--`, and among the arguments of `turno run`, `turno auto` or a profile, the flag belongs to the agent and is left in place.
+2. `TURNO_NO_INPUT`, when it is set and not empty. `0` or `false` allows questions, even inside an agent session (the two turno-browser commands that take passkeys out refuse in an agent session whatever it says); any other value turns them off.
+3. The agents' session variables, those of `AGENT_SESSION_ENV` and then `OTHER_AGENT_SESSION_ENV`. One counts when it holds anything but an empty string, `0` or `false` (in any case), and the first that counts is the one turno names.
+4. The terminals. If stdin or stderr is not a terminal, `ask` is not set, whatever the variables say.
+
+[turno-cli 0.2.0](/releases/cli/0-2-0) brought the flag, `TURNO_NO_INPUT` and the agent variables. Its changelog adds: "Without a terminal there were no questions already." [turno-cli 0.10.1](/releases/cli/0-10-1) added Gemini CLI's. A test checks that `AGENT_SESSION_ENV` has an entry for every agent turno supports, and another that each variable of both lists keeps turno from asking.
+
+Which variables an agent sets is up to that agent. Where its makers publish it, the row points there:
+
+| Agent, as turno names it | Variables turno reads | What the agent's docs or source say (read 2026-12-03) |
+| --- | --- | --- |
+| Claude Code | `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION` | The [environment variables page](https://code.claude.com/docs/en/env-vars): `CLAUDECODE` is set to `1` in subprocesses Claude Code spawns (the Bash and PowerShell tools, tmux sessions, hooks, status line commands, stdio MCP servers), and "IDE extensions also set this in their integrated terminals"; `CLAUDE_CODE_CHILD_SESSION` is set to `1` for the Bash, PowerShell and Monitor tools, hooks and status line commands, and not for stdio MCP server subprocesses (Claude Code 2.1.172 or later). |
+| Codex CLI | `CODEX_THREAD_ID`, `CODEX_SANDBOX` | Codex's source at `rust-v0.173.0`: [`exec_env.rs`](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/core/src/exec_env.rs) says `CODEX_THREAD_ID` "is injected when a thread id is provided"; [`spawn.rs`](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/core/src/spawn.rs) says `CODEX_SANDBOX` "Should be set when the process is spawned under a sandbox", with the value `seatbelt` on macOS. |
+| GitHub Copilot CLI | `COPILOT_CLI`, `COPILOT_AGENT_SESSION_ID` | Its [changelog at v1.0.119](https://github.com/github/copilot-cli/blob/v1.0.119/changelog.md): 0.0.421, "Git hooks can detect Copilot CLI subprocesses via the COPILOT_CLI=1 environment variable to skip interactive prompts"; 1.0.29, "Shell commands and MCP servers now receive COPILOT_AGENT_SESSION_ID as an environment variable". |
+| Cursor CLI | `CURSOR_AGENT` | Named in turno's list. |
+| Gemini CLI | `GEMINI_CLI` | Named in turno's list. |
+
+The two lists hold five agents: in `AGENT_SESSION_ENV`, the four that turno sets up profiles for; in `OTHER_AGENT_SESSION_ENV`, Gemini CLI, which turno-browser sets up with `init --agent` and which has no turno profile adapter. An agent that is in neither is seen only through the terminal check, so where it gives a command a terminal, turno may ask. Such an agent, or a script, can pass `--no-input` to each turno command it runs.
+
+## What a command does instead of asking
+
+The commands that need an answer and cannot get one call one function, `needsAnswer`, apart from turno-browser's `vault passkey export` and `vault passkey import` without a terminal, which refuse with a message of their own:
+
+```ts title="packages/core/src/cli/io.ts"
+export function needsAnswer(
+  what: string,
+  flag = "--yes",
+  here?: { env: NodeJS.ProcessEnv; tty?: boolean; program?: string },
+): never {
+  const note = here ? agentTerminalNote(here.env, here.tty, here.program) : undefined;
+  throw new UsageError(
+    note
+      ? `${what} needs an answer: ${note}, or pass ${flag}`
+      : `${what} needs an answer; pass ${flag} (or run it in a terminal)`, // [!code highlight]
+  );
+}
+```
+
+`main` turns a `UsageError` into exit code 2 and prints the message on stderr after `turno: `. At turno-cli 0.10.1 these are the places that call it, in turno and in turno-browser 0.16.1, whose commands turno runs as `turno browser <command>`:
+
+| Command | What answers it |
+| --- | --- |
+| `turno init` (its final confirmation) | `--yes` |
+| `turno uninstall` | `--yes` |
+| `turno profile add` and `turno profile repair`, before moving a person's own files aside | `--yes` |
+| `turno secret set` with stdin on a terminal, where it would show a hidden prompt | the value on stdin |
+| `turno profile assign`, `profile remove`, `run`, `session handoff`, `limit set` and `limit clear` without a profile | a profile name, from the list in the message |
+| turno-browser `bench` | `--yes` |
+| turno-browser `remove` | `--yes` |
+| turno-browser `init` without `--identity` or `--agent`, where it cannot ask or with `--json` | `--identity` and `--agent` |
+| turno-browser `import` into an identity that exists, or with settings it marks as risky | `--yes` |
+| turno-browser `export` and `import` with stdin on a terminal | the passphrase on stdin |
+| turno-browser `secret set` with stdin on a terminal | the value on stdin |
+| turno-browser `vault add` with stdin on a terminal | the password on stdin (and `--username`) |
+| turno-browser `vault passkey import` of a password-protected Bitwarden export, with stdin on a terminal | `--password-stdin` (the password on the first line of stdin) |
+| turno-browser `replay` with a sensitive parameter that was not given | `--param <name>=keychain:<item>` |
+
+The code prints these lines, which the tests check (the third by its start), the last one with two profiles named `personal` and `work`:
+
+```text
+turno: init needs an answer; pass --yes (or run it in a terminal)
+turno: secret set needs an answer; pass the value on stdin (or run it in a terminal)
+turno: run needs an answer; pass a profile: personal, work, auto (or run it in a terminal)
+```
+
+For each of these three, the test also checks that nothing was written. Before 0.2.0, `init`, `uninstall` and `profile add` exited 1 here; the changelog of 0.2.0 says they now exit with 2 and name the flag "in one format". Exit code 2 is the code for a wrong command line, and the help text counts "a question nobody can answer" among its causes. In each case the run can be fixed without a person: with a flag, a value on stdin or a profile name.
+
+Some commands go on without the answer. When the agent configs need a `turno mcp sync`, `turno upgrade --finish` asks whether to run it; where it may not ask, it prints the reason followed by `run: turno mcp sync` and exits 0. `turno open` with a claude.ai link shows a list of profiles only to a person; a script or an agent keeps the default.
+
+`turno demo` builds a throwaway HOME and, in a terminal, opens a shell there until the person exits it. The 0.2.0 changelog says that without a terminal it "prints what it set up and ends instead of waiting for Ctrl-C forever". The message, as the code holds it, names the two other ways to use the demo:
+
+```text
+No terminal here (a pipe, --no-input or an agent), so the demo ends now. Run a command in it with turno demo -- turno status, or pass --keep to keep it until Ctrl-C.
+```
+
+`--yes` answers a question. It does not lift a refusal that is not one. `turno profile add`, `profile repair`, and `turno init` when its plan creates profiles, refuse to run from a temporary copy (npx, pnpm dlx or bunx). That check comes before the confirmation, so a run with `--yes` still ends with exit 1 and the message "turno is running from a temporary copy (npx, pnpm dlx or bunx). Install it first, for example: npm install --global turno-cli".
+
+`--json` is not a yes either. turno-browser's `bench` opens Chrome on third-party test pages; the comment in front of its question reads "Opening a browser on outside pages needs a yes from a person: --json is not consent", and the 0.2.0 changelog says "`--json` alone no longer runs it". turno-browser's `remove` goes further: with `--json` and without `--yes`, it refuses even on a terminal, under the comment "Deleting needs a yes from a person: --json is not one."
+
+turno-browser 0.16.0 adds two refusals of another kind. `vault passkey export` and `export --with-vault` take private keys out of the vault, and in an agent session they refuse whatever `--password-stdin`, `--plaintext` or `TURNO_NO_INPUT` say, with exit 2 and a message that names no flag that would answer it ("runs only in your own terminal, not in an agent session"). Outside an agent session, `vault passkey export` with `--no-input` or without a terminal also refuses unless the password comes with `--password-stdin` (Bitwarden) or the files are written with `--plaintext` (KeePassXC), and its message names no flag that would answer it either. Tests of `vault passkey export` check these messages and that nothing is written.
+
+## A terminal an agent opened
+
+Claude Code's docs say IDE extensions set `CLAUDECODE` in their integrated terminals. A person typing in such a terminal could answer, but turno sees an agent's variable and does not ask. The comment on `noInputReason` covers that person: `TURNO_NO_INPUT=0` allows questions again, except in the two passkey exports above.
+
+Since [turno-cli 0.7.0](/releases/cli/0-7-0) and [turno-browser 0.14.0](/releases/browser/0-14-0), the message says so. Both release pages put it this way: "where only an agent's session variable (inherited by a terminal an agent opened) keeps turno from asking, the message names that variable and the way out: a person at that terminal can run the command with `TURNO_NO_INPUT=0`. When turno asks, and when it does not, is unchanged." The [FAQ](/docs/faq#can-scripts-and-agents-run-turno) shows it for `init`:
+
+```text
+turno: init needs an answer: CLAUDECODE is set (an agent session), so turno will not ask; a person at this terminal can run it with TURNO_NO_INPUT=0, or pass --yes
+```
+
+The longer form appears only on a terminal, and only when an agent's variable is the reason: in turno's own commands stdin and stderr must both be terminals, and turno-browser's hidden prompts need only stdin. Otherwise the message keeps the short form shown earlier, as a test in turno-core checks.
+
+turno-browser's own command, `turno-browser`, takes `noInputReason` and `needsAnswer` from the same turno-core module and treats `--no-input` as `TURNO_NO_INPUT=1`, "as in turno", says its comment. Run on its own, its longer message says `turno-browser will not ask`.
+
+`turno mcp login`, which logs in to a remote MCP server, checks the same variables before it reads stdin from a terminal. Since 0.7.0, when it prints the link instead of opening a browser (`--no-browser`, or no display), it reads a pasted address from stdin, and only then. It reads a pipe, and reads a terminal unless `--no-input`, `TURNO_NO_INPUT=1` or an agent's variable keeps turno from asking; then it says "Pasting the address here is off" with the variable, and waits for the browser to reach its callback.
+
+## Output for programs
+
+[turno-cli 0.3.0](/releases/cli/0-3-0) wrote down a contract for `--json`. In the words of `turno help json`: "Every object carries schemaVersion, and so does each element of a list." The comment on the schema's `version` says adding a field keeps it, and removing or renaming one, or changing what it means, raises it. The one exception is `turno config get`, which prints a value as `config.toml` holds it.
+
+For a command that declares its fields, `--json=fields` prints the field names before the command starts, so nothing else runs. `--json=a,b` keeps those fields, and an unknown field is exit 2 with the list of known ones. `--watch --json` prints one compact record per line. JSON is colored only on a terminal, never in a pipe, even with `FORCE_COLOR` set.
+
+Under `--json`, `main` prints an error that the command throws as one line of JSON on stderr, instead of the `turno: ` line. For `turno profile list --json extra`, `main` prints this line on stderr and exits 2; `jsonError` in `output.ts` builds it, and a test checks the exit code and the parsed object:
+
+```json
+{"schemaVersion":1,"error":{"code":"usage","exitCode":2,"message":"unexpected argument 'extra'"}}
+```
+
+`code` is the stable name of the exit code. An unknown field adds `fields` with the known ones, and an error turno did not expect adds `stack`.
+
+stdout holds the result: text, JSON or NDJSON. stderr holds questions, the profile list, errors and warnings; under `--json`, `turno mcp login` moves its progress lines to stderr too. The update notice appears only when stdout and stderr are both terminals.
+
+## Exit codes
+
+`turno help exit-codes` prints this list; the meanings below are its text without the commands it names in parentheses, which the [exit codes page](/docs/reference/exit-codes) keeps. The gateway in code 5 is `mcpd`, the local process through which agent sessions reach their MCP servers.
+
+| Code | Name | Meaning |
+| --- | --- | --- |
+| 0 | `ok` | done |
+| 1 | `failure` | it did not work; the message on stderr says why |
+| 2 | `usage` | the command line was wrong: an unknown command or flag, a missing argument, or a question nobody can answer (no terminal, --no-input) |
+| 3 | `no_profile` | no profile for this folder: no rule and no default, or a rule naming a profile that does not exist |
+| 4 | `not_signed_in` | the folder's profile exists but its account is not signed in |
+| 5 | `gateway_down` | the gateway (mcpd) does not answer |
+| 127 | `not_installed` | the agent's own command is not installed |
+| 130 | `cancelled` | cancelled by you: Ctrl-C, or Esc in a profile list |
+
+0.3.0 set codes 0 to 5. It moved `turno auto` from 1 to 3 when the folder has no profile, and `turno mcp daemon status`, `turno mcp top` and `turno mcp savings` from 1 to 5 when mcpd is down. A code is not always an error: with mcpd down, `turno mcp top --json` exits 5 and still prints an object with `schemaVersion` 1 and `running` false on stdout. A person who answers no to the confirmation of `init`, `uninstall` or `profile add` gets exit 1 and "Nothing changed."
+
+## Sources
+
+- At turno-cli 0.10.1 (turno-core 0.5.3 for `packages/core`): [`packages/core/src/cli/io.ts`](https://github.com/wimo-dev/turno/blob/turno-core%400.5.3/packages/core/src/cli/io.ts), [`exit.ts`](https://github.com/wimo-dev/turno/blob/turno-core%400.5.3/packages/core/src/cli/exit.ts), [`output.ts`](https://github.com/wimo-dev/turno/blob/turno-core%400.5.3/packages/core/src/cli/output.ts), [`packages/turno/src/cli/main.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/src/cli/main.ts), [`topics.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/src/cli/topics.ts), [`picker.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/src/cli/picker.ts), [`demo.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/src/cli/commands/demo.ts), [`mcp-oauth.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/src/cli/commands/mcp-oauth.ts), [`packages/browser/src/cli/main.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/browser/src/cli/main.ts), [`commands.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/browser/src/cli/commands.ts) and [`packages/browser/src/cli/vault-export.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/browser/src/cli/vault-export.ts).
+- Tests at turno-cli 0.10.1 (turno-core 0.5.3 for `packages/core`): [`no-input.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/no-input.test.ts), [`init.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/init.test.ts), [`cli-ux.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/cli-ux.test.ts), [`picker.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/picker.test.ts), [`follow-ups.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/follow-ups.test.ts), [`cli-output.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/test/cli-output.test.ts), [`packages/core/test/io.test.ts`](https://github.com/wimo-dev/turno/blob/turno-core%400.5.3/packages/core/test/io.test.ts) and [`packages/browser/test/cli/vault-export.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/browser/test/cli/vault-export.test.ts).
+- Changelogs at turno-cli 0.10.1 and turno-core 0.5.3: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.1/packages/turno/CHANGELOG.md) and [turno-core](https://github.com/wimo-dev/turno/blob/turno-core%400.5.3/packages/core/CHANGELOG.md). Release pages: [turno 0.2.0](/releases/cli/0-2-0), [turno 0.3.0](/releases/cli/0-3-0), [turno 0.7.0](/releases/cli/0-7-0), [turno 0.10.1](/releases/cli/0-10-1), [turno-browser 0.14.0](/releases/browser/0-14-0), [turno-browser 0.16.0](/releases/browser/0-16-0) and [turno-browser 0.16.1](/releases/browser/0-16-1).
+- Docs: [Exit codes](/docs/reference/exit-codes), [JSON output](/docs/reference/json-output), [Environment variables](/docs/reference/environment) and the [FAQ](/docs/faq#can-scripts-and-agents-run-turno).
+- Outside sources, read 2026-12-03: Claude Code's [environment variables](https://code.claude.com/docs/en/env-vars); Codex at `rust-v0.173.0`, [`codex-rs/core/src/exec_env.rs`](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/core/src/exec_env.rs), [`codex-rs/protocol/src/shell_environment.rs`](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/protocol/src/shell_environment.rs) and [`codex-rs/core/src/spawn.rs`](https://github.com/openai/codex/blob/rust-v0.173.0/codex-rs/core/src/spawn.rs); the [GitHub Copilot CLI changelog at v1.0.119](https://github.com/github/copilot-cli/blob/v1.0.119/changelog.md).
