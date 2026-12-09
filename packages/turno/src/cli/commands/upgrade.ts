@@ -22,6 +22,7 @@ import { findOnPath, launcherPath } from "../launch.js";
 import {
   HEADERS_SHIM,
   turnoCommand,
+  isClaudioLauncher,
   isGenerated,
   writeHeadersShim,
   writeHelperLaunchers,
@@ -85,7 +86,10 @@ export function changesSince(from: string | undefined, changelog: string, to = p
  * agent configs need `turno mcp sync`: ask (in a terminal; elsewhere only say so), run it, or
  * only say so (doctor, which offers the sync as a fix of its own).
  */
-export async function finishUpgrade(io: Io, opts: { sync?: "ask" | "yes" | "no" } = {}): Promise<number> {
+export async function finishUpgrade(
+  io: Io,
+  opts: { sync?: "ask" | "yes" | "no"; keepClaudio?: boolean } = {},
+): Promise<number> {
   const env = io.env;
   const before = recordedVersion(env);
   const now = packageInfo().version;
@@ -101,14 +105,14 @@ export async function finishUpgrade(io: Io, opts: { sync?: "ask" | "yes" | "no" 
   let rewritten = 0;
   for (const name of config ? listProfiles(config, env) : []) {
     const file = launcherPath(name, env);
-    if (file && isGenerated(file)) {
+    if (file && isGenerated(file) && !(opts.keepClaudio && isClaudioLauncher(file))) {
       writeLauncher(name, env, undefined, journal);
       rewritten++;
     }
   }
   const bin = paths(env).bin;
   if (["turno-auto", "turno-open"].some((f) => existsSync(join(bin, f)) && isGenerated(join(bin, f)))) {
-    rewritten += writeHelperLaunchers(env, turnoCommand(), journal).length;
+    rewritten += writeHelperLaunchers(env, turnoCommand(), journal, opts.keepClaudio).length;
   }
   // Synced agent configs run this script, so it follows the turno that runs now.
   if (existsSync(join(bin, HEADERS_SHIM)) && isGenerated(join(bin, HEADERS_SHIM))) {
