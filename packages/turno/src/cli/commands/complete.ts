@@ -16,6 +16,8 @@ const FLAG_VALUES: Record<string, ArgKind | string[]> = {
   "--profile": "profile",
   "--channel": ["latest", "next"],
   "--color": Object.keys(NAMED_COLORS).filter((c) => /^[a-z]+$/.test(c)),
+  "--on": "host",
+  "--via": ["orca", "tmux"],
 };
 
 function safe<T>(f: () => T, fallback: T): T {

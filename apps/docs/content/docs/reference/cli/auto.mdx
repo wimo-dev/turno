@@ -7,6 +7,9 @@ description: "Open the agent with the account assigned to this folder (turno-aut
 
 ```text title="turno auto --help"
 Usage: turno auto [--agent <agent>] [--no-gateway] [agent args]
+       turno auto --on <host> [--cwd <path>] [--name <name>]
+             [--prompt-file <file>] [--via orca|tmux] [--agent <agent>]
+             [--no-gateway] [-- agent args]
 
 <agent> is claude (the default), codex, copilot or cursor.
 
@@ -26,9 +29,13 @@ system = "" in config.toml makes folders without a rule an error too.
 entries and no status line, to tell whether a problem comes from turno (turno
 run --help).
 
+--on <host> runs turno auto on that host, so the folder's assignment there picks
+the profile; it takes the same flags as turno run --on (turno run --help).
+
 Examples:
   $ turno auto
   $ turno auto --resume
   $ turno auto --agent codex
   $ turno auto --no-gateway
+  $ turno auto --on devbox
 ```

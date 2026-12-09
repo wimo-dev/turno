@@ -1,0 +1,217 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mapPath, takeOnFlags } from "../src/cli/launch-on.js";
+import { main } from "../src/cli/main.js";
+import { quoteSh } from "../src/core/shquote.js";
+import { fakeCommand, fakeIo } from "./helpers/cli.js";
+import { installFakeRemote, installFakeTmux } from "./helpers/hosts.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+const CONFIG = ".config/turno/config.toml";
+
+let sb: Sandbox;
+/** The fake host's home, and its turno as the probe finds it. */
+let remote: string;
+let turno: string;
+beforeEach(() => {
+  sb = sandbox();
+  installFakeRemote(sb);
+  installFakeTmux(sb);
+  sb.env.FAKE_SSH = "healthy";
+  remote = join(sb.home, "remote");
+  turno = join(remote, ".local/bin/turno");
+  sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
+});
+afterEach(() => sb.cleanup());
+
+async function run(...args: string[]): Promise<{ code: number; out: string; err: string }> {
+  const io = fakeIo(sb.env);
+  const code = await main(args, io);
+  return { code, out: io.lines.join("\n"), err: io.errors.join("\n") };
+}
+
+/** A folder on the fake host, and the same path under the local home. */
+function remoteFolder(rel: string): string {
+  mkdirSync(join(remote, rel), { recursive: true });
+  return join(sb.home, rel);
+}
+
+/** The words a fake program on the host wrote, one a line. */
+const argvOf = (file: string): string[] => readFileSync(join(remote, file), "utf8").replace(/\n$/, "").split("\n");
+
+/** The /bin/sh script inside a `remoteCommand` string. */
+function decode(command: string): string {
+  const b64 = /printf %s ([A-Za-z0-9+/=]+) \| base64 -d/.exec(command)?.[1];
+  expect(b64).toBeDefined();
+  return Buffer.from(b64!, "base64").toString("utf8");
+}
+
+describe("takeOnFlags", () => {
+  it("takes turno's own flags before -- and leaves the rest, -- included, to the agent", () => {
+    expect(takeOnFlags(["--on", "dev", "--cwd", "a b", "-x", "--", "--on", "y"])).toEqual({
+      on: "dev",
+      cwd: "a b",
+      rest: ["-x", "--", "--on", "y"],
+      noGateway: false,
+    });
+    expect(takeOnFlags(["--on=dev", "--no-gateway", "--via=tmux", "--model", "x"])).toEqual({
+      on: "dev",
+      via: "tmux",
+      rest: ["--model", "x"],
+      noGateway: true,
+    });
+  });
+
+  it("changes nothing without --on before --", () => {
+    expect(takeOnFlags(["-x"])).toBeUndefined();
+    expect(takeOnFlags(["--cwd", "a", "--", "--on", "dev"])).toBeUndefined();
+  });
+});
+
+describe("mapPath", () => {
+  it("moves a path under the local home to the host's home and keeps any other", () => {
+    expect(mapPath("/Users/me/code/app", "/Users/me", "/home/me")).toBe("/home/me/code/app");
+    expect(mapPath("/Users/me", "/Users/me", "/home/me")).toBe("/home/me");
+    expect(mapPath("/Users/meow/x", "/Users/me", "/home/me")).toBe("/Users/meow/x");
+    expect(mapPath("/opt/x", "/Users/me", "/home/me")).toBe("/opt/x");
+  });
+});
+
+describe("turno <profile> --on <host> over tmux", () => {
+  it("starts a detached session in the mapped folder without a terminal and says how to attach", async () => {
+    const cwd = remoteFolder("code/it's here");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd, "--", "--model", "x");
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const dir = join(remote, "code/it's here");
+    const argv = argvOf("tmux-argv");
+    expect(argv.slice(0, -1)).toEqual(["new-session", "-d", "-A", "-s", "turno-work-it-s-here", "-c", dir]);
+    expect(decode(argv.at(-1)!)).toBe(`cd ${quoteSh(dir)} && exec ${quoteSh(turno)} 'work' '--' '--model' 'x'`);
+    expect(argvOf("turno-argv")).toEqual(["work", "--", "--model", "x"]);
+    expect(r.out).toContain("ssh -t devbox tmux attach -t turno-work-it-s-here");
+  });
+
+  it.each([
+    [["work"], "work"],
+    [["run", "work"], "work"],
+    [["auto"], "auto"],
+    [["run", "auto"], "auto"],
+  ])("%j --on opens %s there, with auto chosen on the host", async (words, opened) => {
+    const cwd = remoteFolder("code/app");
+    const r = await run(...words, "--on", "devbox", "--cwd", cwd, "--no-gateway");
+    expect(r.code).toBe(0);
+    expect(decode(argvOf("tmux-argv").at(-1)!)).toBe(
+      `cd ${quoteSh(join(remote, "code/app"))} && exec ${quoteSh(turno)} '${opened}' '--no-gateway'`,
+    );
+    expect(r.out).toContain(`tmux attach -t turno-${opened}-app`);
+  });
+
+  it("hands the prompt file to the agent as its first argument and leaves no copy on the host", async () => {
+    const cwd = remoteFolder("code/app");
+    const prompt = sb.write("p.md", 'hola "mundo" $HOME');
+    const r = await run("work", "--on", "devbox", "--cwd", cwd, "--prompt-file", prompt, "--", "--model", "x");
+    expect(r.code).toBe(0);
+    expect(argvOf("turno-argv")).toEqual(["work", 'hola "mundo" $HOME', "--", "--model", "x"]);
+    expect(readdirSync(join(remote, ".local/state/turno/prompts"))).toEqual([]);
+  });
+
+  it("refuses a prompt for a tmux session that already runs, which would never get it", async () => {
+    const cwd = remoteFolder("code/app");
+    sb.write("remote/tmux-session", "");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd, "--prompt-file", sb.write("p.md", "hola"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("tmux attach -t turno-work-app");
+    expect(existsSync(join(remote, ".local/state/turno/prompts"))).toBe(false);
+  });
+});
+
+describe("turno <profile> --on <host> in Orca", () => {
+  /** A local Orca that knows the given folder workspaces of devbox and records `terminal create`. */
+  function fakeOrca(folders: Record<string, string>): void {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\norca = "devbox"\n');
+    const rows = Object.entries(folders).map(([rel, id]) => ({
+      kind: "folder",
+      path: rel ? join(remote, rel) : remote,
+      address: {
+        environment: "devbox",
+        worktree: `folder:${id}`,
+        line: `--environment devbox --worktree folder:${id}`,
+      },
+    }));
+    sb.write("orca-ps.json", JSON.stringify({ id: "req-1", ok: true, result: { worktrees: rows, truncated: false } }));
+    sb.env.ORCA_CLI_COMMAND = fakeCommand(
+      sb,
+      "orca-fake",
+      `case "$1" in
+  --version) echo 1.5.0 ;;
+  worktree) [ "$*" = "worktree ps --environment devbox --json" ] || exit 2; cat "$HOME/orca-ps.json" ;;
+  terminal) printf '%s\\n' "$@" > "$HOME/orca-argv"; echo '{"ok":true}' ;;
+  *) exit 2 ;;
+esac`,
+    );
+  }
+
+  it("opens a terminal in the innermost workspace that holds the folder, cd'ing into it first", async () => {
+    fakeOrca({ "": "home-1", code: "code-1", "code/application": "application-1" });
+    const cwd = remoteFolder("code/app");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    const argv = readFileSync(join(sb.home, "orca-argv"), "utf8").replace(/\n$/, "").split("\n");
+    const value = (flag: string) => argv[argv.indexOf(flag) + 1];
+    expect(argv.slice(0, 2)).toEqual(["terminal", "create"]);
+    expect(value("--environment")).toBe("devbox");
+    expect(value("--worktree")).toBe("folder:code-1");
+    const cd = `cd ${quoteSh(join(remote, "code/app"))} && `;
+    expect(decode(value("--command")!).slice(0, cd.length)).toBe(cd);
+    expect(r.out).toContain("opened work on devbox in Orca (app)");
+  });
+
+  it("names the folder workspace to add, or tmux, when no workspace holds the folder", async () => {
+    fakeOrca({ code: "code-1" });
+    const cwd = remoteFolder("other");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`repo add --environment devbox --kind folder --path ${join(remote, "other")}`);
+    expect(r.err).toContain("--via tmux");
+  });
+});
+
+describe("turno <profile> --on <host> refuses", () => {
+  it("an authorization step with exit 7, never the link", async () => {
+    sb.env.FAKE_SSH = "auth";
+    const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"));
+    expect(r.code).toBe(7);
+    expect(r.err).toContain("turno host doctor devbox --open");
+    expect(`${r.out}\n${r.err}`).not.toMatch(/https?:/);
+  });
+
+  it("a host key it does not know with exit 6", async () => {
+    sb.env.FAKE_SSH = "key";
+    expect((await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"))).code).toBe(6);
+  });
+
+  it("a profile the host lacks with exit 2, naming the host's profiles", async () => {
+    const r = await run("nope", "--on", "devbox", "--cwd", remoteFolder("code/app"));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("work, personal");
+  });
+
+  it("a folder the host lacks with exit 2, naming the mapped path", async () => {
+    const r = await run("work", "--on", "devbox", "--cwd", join(sb.home, "code/missing"));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(join(remote, "code/missing"));
+  });
+
+  it.each([
+    ["home", '"-x"'],
+    ["home", '"/home/me\\nx"'],
+    ["orca", '"-x"'],
+  ])("a %s of %s in config.toml with exit 2, naming the key", async (key, value) => {
+    sb.write(CONFIG, `[hosts.devbox]\nssh = "devbox"\n${key} = ${value}\n`);
+    const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(`hosts.devbox.${key}`);
+  });
+});

@@ -114,6 +114,9 @@ export const command: Command = {
   summary: "open the agent with the account assigned to this folder (turno-auto)",
   usage: [
     "Usage: turno auto [--agent <agent>] [--no-gateway] [agent args]",
+    "       turno auto --on <host> [--cwd <path>] [--name <name>]",
+    "             [--prompt-file <file>] [--via orca|tmux] [--agent <agent>]",
+    "             [--no-gateway] [-- agent args]",
     "",
     "<agent> is claude (the default), codex, copilot or cursor.",
     "",
@@ -133,13 +136,21 @@ export const command: Command = {
     "entries and no status line, to tell whether a problem comes from turno (turno",
     "run --help).",
     "",
+    "--on <host> runs turno auto on that host, so the folder's assignment there picks",
+    "the profile; it takes the same flags as turno run --on (turno run --help).",
+    "",
     "Examples:",
     "  $ turno auto",
     "  $ turno auto --resume",
     "  $ turno auto --agent codex",
     "  $ turno auto --no-gateway",
+    "  $ turno auto --on devbox",
   ].join("\n"),
   async run(argv, io) {
+    // On another host, the folder's assignment there picks the profile.
+    const { launchOn, takeOnFlags } = await import("../launch-on.js");
+    const on = takeOnFlags(argv);
+    if (on) return launchOn({ auto: true }, on, io);
     const safe = wantsSafe(argv, io.env);
     const plan = planAuto(safe ? (await import("../safe.js")).takeSafeFlag(argv).args : argv, io);
     const quiet = plan.args[0] === "--version" || plan.args[0] === "-v";

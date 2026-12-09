@@ -46,6 +46,15 @@ export async function execLauncher(
   if (typeof process.execve === "function") {
     process.execve(file, [file, ...args], env);
   }
+  return runInherited(file, args, env);
+}
+
+/**
+ * Run `file args...` as a child with inherited stdio and pass on its exit code or signal. turno
+ * ignores SIGINT and SIGQUIT meanwhile (the terminal sends them to the child too) and forwards
+ * SIGTERM and SIGHUP.
+ */
+export function runInherited(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return new Promise<number>((resolve, reject) => {
     const child = spawn(file, args, { stdio: "inherit", env });
     const forward = (sig: NodeJS.Signals) => {

@@ -55,7 +55,8 @@ exec env -i HOME="$remote" PATH="$remote/bin:$HOME/sysbin" SHELL= /bin/sh -c "$l
 /**
  * A turno on a fake host: its version, the profiles it lists (with an email, which no command may
  * show), and `mcp daemon status --json` as turno prints it: the gateway's status when mcpd runs, or
- * `{running: false, problems}` with exit 5 when $HOME/mcpd-down exists on the host.
+ * `{running: false, problems}` with exit 5 when $HOME/mcpd-down exists on the host. Any other
+ * command (a profile it opens) writes its argv, one word a line, to $HOME/turno-argv on the host.
  */
 export const FAKE_TURNO = (version: string) => `#!/bin/sh
 case "$*" in
@@ -67,12 +68,12 @@ case "$*" in
       echo '{"running":false,"problems":["no mcpd process"]}'; exit 5
     fi
     echo '{"pid":4242,"version":"${version}","port":47000,"startedAt":"2026-01-01T00:00:00.000Z","sessions":[],"agents":[],"memoryPressure":"normal","instances":[]}' ;;
-  *) exit 2 ;;
+  *) printf '%s\\n' "$@" > "$HOME/turno-argv"; exit 2 ;;
 esac
 `;
 
 /** The system tools a remote script may run on a fake host; nothing that reaches a secret store or the network. */
-const SYSTEM_TOOLS = ["base64", "sleep", "touch", "uname", "tail", "cat"];
+const SYSTEM_TOOLS = ["base64", "sleep", "touch", "uname", "tail", "cat", "mkdir", "mktemp", "rm"];
 
 /**
  * The fake ssh on PATH, the system tools the fake hosts may use in $HOME/sysbin, and in the fake
@@ -90,4 +91,23 @@ export function installFakeRemote(sb: Sandbox): void {
   sb.write("remote/bin/secret-tool", "#!/bin/sh\nexit 1\n", 0o755);
   sb.write("remote/.local/bin/turno", FAKE_TURNO("9.8.7"), 0o755);
   sb.write("remote/.local/bin/turno-browser", "#!/bin/sh\necho 'turno-browser 1.2.3'\n", 0o755);
+}
+
+/**
+ * A tmux on the fake host: `has-session` finds a session only when $HOME/tmux-session exists on the
+ * host; anything else writes its argv, one word a line, to $HOME/tmux-argv on the host and runs its
+ * last argument with /bin/sh at once, as a detached session's command.
+ */
+export function installFakeTmux(sb: Sandbox): void {
+  sb.write(
+    "remote/bin/tmux",
+    `#!/bin/sh
+if [ "$1" = has-session ]; then [ -e "$HOME/tmux-session" ]; exit $?; fi
+printf '%s\\n' "$@" > "$HOME/tmux-argv"
+for a; do last=$a; done
+/bin/sh -c "$last" </dev/null >/dev/null 2>&1
+exit 0
+`,
+    0o755,
+  );
 }

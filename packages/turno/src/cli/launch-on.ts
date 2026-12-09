@@ -1,0 +1,369 @@
+/**
+ * `turno <profile> --on <host>` (and `turno run|auto --on`): open a profile on another machine from
+ * `[hosts]` in config.toml, in Orca or in tmux. One scrubbed call checks the host first, so no
+ * terminal is ever opened on a host that would print an authorization link.
+ */
+import { basename, resolve } from "node:path";
+import type { Host, HostProbe, Reach } from "../core/remote.js";
+import { Exit } from "./exit.js";
+import { CliError, type Io, UsageError } from "./io.js";
+
+export interface OnFlags {
+  on: string;
+  cwd?: string;
+  name?: string;
+  promptFile?: string;
+  via?: "orca" | "tmux";
+  noGateway: boolean;
+  /** What goes to the remote turno after the profile: the other words, then `--` and what follows it. */
+  rest: string[];
+}
+
+type ValueKey = "on" | "cwd" | "name" | "promptFile" | "via";
+const VALUE_FLAGS = new Map<string, ValueKey>([
+  ["--on", "on"],
+  ["--cwd", "cwd"],
+  ["--name", "name"],
+  ["--prompt-file", "promptFile"],
+  ["--via", "via"],
+]);
+
+/**
+ * turno's own flags for a launch on another host, taken from the words before the first `--`:
+ * `--on`, `--cwd`, `--name`, `--prompt-file`, `--via` (each as `--flag value` or `--flag=value`)
+ * and `--no-gateway`. Undefined, with nothing taken, when there is no `--on` before `--`.
+ */
+export function takeOnFlags(args: readonly string[]): OnFlags | undefined {
+  const end = args.indexOf("--");
+  const own = end < 0 ? args : args.slice(0, end);
+  if (!own.some((a) => a === "--on" || a.startsWith("--on="))) return undefined;
+  const values: Partial<Record<ValueKey, string>> = {};
+  const rest: string[] = [];
+  let noGateway = false;
+  for (let i = 0; i < own.length; i++) {
+    const a = own[i]!;
+    if (a === "--no-gateway") {
+      noGateway = true;
+      continue;
+    }
+    const eq = a.indexOf("=");
+    const flag = a.startsWith("--") && eq > 0 ? a.slice(0, eq) : a;
+    const key = VALUE_FLAGS.get(flag);
+    if (!key) {
+      rest.push(a);
+      continue;
+    }
+    const value = flag === a ? own[++i] : a.slice(eq + 1);
+    if (!value) throw new UsageError(`${flag} needs a value`);
+    values[key] = value;
+  }
+  const { via, on, ...other } = values;
+  if (via !== undefined && via !== "orca" && via !== "tmux") throw new UsageError(`--via ${via}: use orca or tmux`);
+  return {
+    on: on!,
+    ...other,
+    ...(via ? { via } : {}),
+    noGateway,
+    rest: end < 0 ? rest : [...rest, ...args.slice(end)],
+  };
+}
+
+/** `local` on the host: a path under the local home moves under the host's home; any other stays as it is. */
+export function mapPath(local: string, localHome: string, remoteHome: string): string {
+  if (local === localHome) return remoteHome;
+  if (local.startsWith(`${localHome}/`)) return remoteHome + local.slice(localHome.length);
+  return local;
+}
+
+/** A word to show in a command the person copies: as it is when the shell keeps it so, else quoted. */
+function shWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * The error for a host turno could not use: 7 with `notice` (authNotice, never the link) when it
+ * asks to authorize, 6 when it cannot be reached.
+ */
+function reachError(host: Host, reach: Reach, detail: string | undefined, notice: string): CliError {
+  if (reach === "auth") return new CliError(`${notice}; run: turno host doctor ${host.name} --open`, Exit.hostAuth);
+  if (reach === "key")
+    return new CliError(
+      `the host key of ${host.name} (${host.ssh}) is unknown or has changed; turno host doctor ${host.name} says what to do`,
+      Exit.hostUnreachable,
+    );
+  return new CliError(
+    `${host.name} did not answer${detail ? ` (${detail})` : ""}; turno host doctor ${host.name} says why`,
+    Exit.hostUnreachable,
+  );
+}
+
+/** Values of config.toml that go on a command line: refused when a program could read them as an option. */
+function checkHostValues(host: Host): void {
+  const refuse = (key: string, what: string): never => {
+    throw new UsageError(`hosts.${host.name}.${key} in config.toml ${what} (turno config edit)`);
+  };
+  const { home, orca } = host;
+  if (home !== undefined && !/^\/[^\r\n]*$/.test(home)) refuse("home", "must be an absolute path on one line");
+  if (orca !== undefined && (orca.startsWith("-") || /[\r\n]/.test(orca)))
+    refuse("orca", 'must be one line that does not start with "-"');
+}
+
+/** The tmux session for a profile and a name: `turno-<profile>-<name>`, lowercased, reduced to [a-z0-9_-]. */
+function sessionName(profile: string, name: string): string {
+  return `turno-${profile}-${name}`.toLowerCase().replace(/[^a-z0-9_-]/g, "-");
+}
+
+/**
+ * Open `target` (a profile, or `turno auto` on the host) on the host `f.on`. The host is probed
+ * first (reach, turno, profiles), then the folder; only then is the prompt sent and a terminal
+ * opened, in Orca or in tmux.
+ */
+export async function launchOn(target: { profile: string } | { auto: true }, f: OnFlags, io: Io): Promise<number> {
+  if (process.platform === "win32") throw new UsageError("turno --on runs from macOS or Linux");
+  const [{ readFileSync }, { homedir }, { isValidProfileName, loadConfig }, remote, { authNotice }, sh] =
+    await Promise.all([
+      import("node:fs"),
+      import("node:os"),
+      import("../core/config.js"),
+      import("../core/remote.js"),
+      import("../core/scrub.js"),
+      import("../core/shquote.js"),
+    ]);
+  const { quoteSh, shLine } = sh;
+  const env = io.env;
+  const profile = "profile" in target ? target.profile : undefined;
+  if (profile !== undefined && !isValidProfileName(profile))
+    throw new UsageError(`unknown command '${profile}' (turno --help)`);
+
+  let config;
+  try {
+    config = loadConfig(env);
+  } catch (err) {
+    throw new CliError((err as Error).message);
+  }
+  const host = remote.resolveHost(f.on, config);
+  checkHostValues(host);
+
+  let prompt: string | undefined;
+  if (f.promptFile !== undefined) {
+    try {
+      prompt = readFileSync(resolve(f.promptFile), "utf8");
+    } catch (err) {
+      throw new UsageError(`cannot read --prompt-file ${f.promptFile}: ${(err as Error).message}`);
+    }
+  }
+
+  const probe: HostProbe = await remote.probeHost(host, env, { profiles: true });
+  if (probe.reach === "no-turno")
+    throw new CliError(
+      `turno is not installed on ${host.name}; install it there (npm install --global turno-cli), then run: turno host doctor ${host.name}`,
+    );
+  const notice = authNotice(host.name);
+  if (probe.reach !== "yes") throw reachError(host, probe.reach, probe.detail, notice);
+  const turno = probe.turno!;
+  if (profile !== undefined && !probe.profiles?.includes(profile)) {
+    const known = probe.profiles?.length ? `its profiles: ${probe.profiles.join(", ")}` : "it lists no profiles";
+    throw new UsageError(`no profile '${profile}' on ${host.name}; ${known}`);
+  }
+
+  const remoteHome = host.home ?? (probe.home && /^\/[^\r\n]*$/.test(probe.home) ? probe.home : undefined);
+  const local = resolve(f.cwd ?? process.cwd());
+  const localHome = env.HOME || homedir();
+  const underHome = local === localHome || local.startsWith(`${localHome}/`);
+  if (underHome && !remoteHome)
+    throw new CliError(`the home folder of ${host.name} is unknown; turno host doctor ${host.name} --fix records it`);
+  const dir = remoteHome ? mapPath(local, localHome, remoteHome) : local;
+
+  /** One bounded, scrubbed call; a host that stopped answering since the probe is the same error. */
+  const call = async (script: string, stdin?: string) => {
+    const r = await remote.runRemote(host, script, { env, ...(stdin !== undefined ? { stdin } : {}) });
+    if (r.reach === "yes") return r;
+    const detail = r.stderr
+      .split("\n")
+      .find((l) => l.trim())
+      ?.trim()
+      .slice(0, 200);
+    throw reachError(host, r.reach, r.reach === "auth" ? undefined : detail, notice);
+  };
+  const shown = profile ?? "auto";
+  const name = f.name ?? basename(dir);
+  const session = sessionName(shown, name);
+  const attach = `ssh -t ${shWord(host.ssh)} tmux attach -t ${session}`;
+  // With a prompt, a tmux session of that name that already runs would be attached to and never get it.
+  const folder = await call(
+    `turno_section dir; if [ -d ${quoteSh(dir)} ]; then echo yes; fi${
+      prompt === undefined
+        ? ""
+        : `\nturno_section session; if command -v tmux >/dev/null 2>&1 && tmux has-session -t ${quoteSh(`=${session}`)} 2>/dev/null; then echo yes; fi`
+    }`,
+  );
+  if (folder.sections.dir?.trim() !== "yes") throw new UsageError(`${dir} does not exist on ${host.name}`);
+
+  let via = f.via;
+  const orcaEnv = host.orca ?? host.name;
+  if (!via) {
+    const { localVersion } = await import("./host-checks.js");
+    via = host.orca !== undefined && (await localVersion(remote.orcaCommand(env), env)) ? "orca" : "tmux";
+  }
+  if (via === "tmux" && !probe.tmux) throw new CliError(`tmux is not installed on ${host.name}`);
+  if (via === "tmux" && folder.sections.session?.trim() === "yes")
+    throw new CliError(
+      `the tmux session ${session} already runs on ${host.name}, so it would not get the prompt; attach with: ${attach}, or choose another --name`,
+    );
+
+  // Orca: the workspace that holds the folder is found before anything is written on the host.
+  let worktree: string | undefined;
+  if (via === "orca") worktree = await orcaWorkspace(host, orcaEnv, dir, env);
+
+  // The prompt goes over ssh's stdin to a private file the wrapper reads and deletes.
+  let promptPath: string | undefined;
+  if (prompt !== undefined) {
+    const sent = await call(
+      `umask 077
+mkdir -p "$HOME/.local/state/turno/prompts" || exit 1
+turno_f=$(mktemp "$HOME/.local/state/turno/prompts/p.XXXXXX") || exit 1
+if ! cat > "$turno_f"; then rm -f "$turno_f"; exit 1; fi
+turno_section path; printf '%s\\n' "$turno_f"`,
+      prompt,
+    );
+    promptPath = sent.sections.path?.trim();
+    if (sent.code !== 0 || !promptPath || !/^\/[^\r\n]*$/.test(promptPath))
+      throw new CliError(`could not send the prompt to ${host.name}`);
+  }
+  const forget = async (): Promise<void> => {
+    if (promptPath) await remote.runRemote(host, `rm -f ${quoteSh(promptPath)}`, { env }).catch(() => undefined);
+  };
+
+  // The one sh line the terminal runs: no prelude there, so turno is named by the path the probe found.
+  let rest = f.rest;
+  const head = [turno, profile ?? "auto"];
+  if (profile === undefined && (rest[0] === "--agent" || rest[0]?.startsWith("--agent="))) {
+    // `turno auto` reads --agent only as its first word.
+    const n = rest[0] === "--agent" ? 2 : 1;
+    head.push(...rest.slice(0, n));
+    rest = rest.slice(n);
+  }
+  if (f.noGateway) head.push("--no-gateway");
+  const start = `exec ${shLine(head)}${promptPath ? ' "$p"' : ""}${rest.length ? ` ${shLine(rest)}` : ""}`;
+  const cd = `cd ${quoteSh(dir)} && ${start}`;
+  const wrapper = promptPath ? `p=$(cat ${quoteSh(promptPath)}) && rm -f ${quoteSh(promptPath)} && ${cd}` : cd;
+  // Orca types it into the host's login shell and tmux hands it to the default shell: either may be fish.
+  const command = remote.remoteCommand(wrapper);
+
+  if (via === "orca") {
+    const { firstLine, runLocal } = await import("./host-checks.js");
+    const cmd = remote.orcaCommand(env);
+    const run = await runLocal(
+      cmd,
+      [
+        "terminal",
+        "create",
+        "--environment",
+        orcaEnv,
+        "--worktree",
+        worktree!,
+        "--title",
+        name,
+        "--command",
+        command,
+        "--json",
+      ],
+      env,
+    );
+    if (run.error || run.code !== 0) {
+      await forget();
+      const why = run.error ? run.error.message : (firstLine(run.stderr) ?? firstLine(run.stdout));
+      throw new CliError(`${cmd} terminal create failed${why ? `: ${why}` : ""}; or open it with --via tmux`);
+    }
+    io.out(`opened ${shown} on ${host.name} in Orca (${name})`);
+    return 0;
+  }
+
+  const tmux = (detached: boolean) =>
+    `tmux new-session ${detached ? "-d " : ""}-A -s ${quoteSh(session)} -c ${quoteSh(dir)} ${quoteSh(command)}`;
+
+  if (io.isTty && process.stdin.isTTY) {
+    // Every runRemote call is over, so no handler of theirs stops turno while the session runs.
+    const { runInherited } = await import("./launch.js");
+    const code = await runInherited(
+      "ssh",
+      [...remote.sshArgs(host.ssh, { tty: true, stdin: true }), remote.remoteCommand(`exec ${tmux(false)}`)],
+      env,
+    );
+    if (code === 255) await forget();
+    return code;
+  }
+
+  // Without a terminal the session starts detached: tmux puts its server in a session of its own,
+  // outside the call's process group, so the call's watchdog does not stop the agent.
+  const started = await call(`turno_section out; ${tmux(true)} 2>&1`);
+  if (started.code !== 0) {
+    await forget();
+    const why = started.sections.out?.split("\n").find((l) => l.trim());
+    throw new CliError(`tmux on ${host.name} did not start the session${why ? `: ${why.trim()}` : ""}`);
+  }
+  io.out(`started ${shown} on ${host.name} in tmux session ${session}; attach with:`);
+  io.out(`  ${attach}`);
+  return 0;
+}
+
+/** The rows of `orca worktree ps --json`, read from wherever the answer keeps them. */
+function workspaceRows(stdout: string): { rows: Record<string, unknown>[]; truncated: boolean } | undefined {
+  const find = (v: unknown, depth = 0): { rows: unknown[]; truncated: boolean } | undefined => {
+    if (Array.isArray(v)) return { rows: v, truncated: false };
+    if (typeof v !== "object" || v === null || depth > 3) return undefined;
+    const o = v as Record<string, unknown>;
+    for (const key of ["worktrees", "workspaces", "rows", "items", "result", "data"]) {
+      const found = find(o[key], depth + 1);
+      if (found) return { rows: found.rows, truncated: found.truncated || o.truncated === true };
+    }
+    return undefined;
+  };
+  try {
+    const found = find(JSON.parse(stdout));
+    if (!found) return undefined;
+    const rows = found.rows.filter((r): r is Record<string, unknown> => typeof r === "object" && r !== null);
+    return { rows, truncated: found.truncated };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The `--worktree` selector of the innermost Orca workspace on `orcaEnv` that holds `dir`, from
+ * each row's own address (a row without one has no route and is skipped). Fails with the command
+ * that adds a folder workspace, or `--via tmux`.
+ */
+async function orcaWorkspace(host: Host, orcaEnv: string, dir: string, env: NodeJS.ProcessEnv): Promise<string> {
+  const [{ firstLine, runLocal }, { orcaCommand }] = await Promise.all([
+    import("./host-checks.js"),
+    import("../core/remote.js"),
+  ]);
+  const cmd = orcaCommand(env);
+  const run = await runLocal(cmd, ["worktree", "ps", "--environment", orcaEnv, "--json"], env);
+  if (run.error?.code === "ENOENT")
+    throw new CliError(`Orca was not found (${cmd}); install Orca, set ORCA_CLI_COMMAND, or open it with --via tmux`);
+  if (run.error || run.code !== 0) {
+    const why = run.error ? run.error.message : firstLine(run.stderr);
+    throw new CliError(
+      `${cmd} worktree ps ${run.code === null && !run.error ? "did not answer in time" : "failed"}${why ? `: ${why}` : ""}; or open it with --via tmux`,
+    );
+  }
+  const list = workspaceRows(run.stdout);
+  if (!list)
+    throw new CliError(`could not read the workspaces from ${cmd} worktree ps --json; or open it with --via tmux`);
+  let best: { path: string; worktree: string } | undefined;
+  for (const row of list.rows) {
+    const path = typeof row.path === "string" ? row.path.replace(/(.)\/+$/, "$1") : undefined;
+    const address = row.address as { worktree?: unknown } | null | undefined;
+    const worktree = typeof address?.worktree === "string" ? address.worktree : undefined;
+    if (!path || !worktree || !path.startsWith("/")) continue;
+    const holds = dir === path || dir.startsWith(path === "/" ? "/" : `${path}/`);
+    if (holds && (!best || path.length > best.path.length)) best = { path, worktree };
+  }
+  if (best) return best.worktree;
+  const more = list.truncated ? ` (${cmd} listed only part of them)` : "";
+  throw new CliError(
+    `no Orca workspace on ${host.name} holds ${dir}${more}; add one with: ${shWord(cmd)} repo add --environment ${shWord(orcaEnv)} --kind folder --path ${shWord(dir)}, or open it with --via tmux`,
+  );
+}
