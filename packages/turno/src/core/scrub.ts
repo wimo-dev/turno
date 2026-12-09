@@ -22,7 +22,8 @@ const ESC = /\x1b[ -/]*[0-~]?/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 /** Words that make a path, query, fragment or non-web URL a credential or a pairing step. */
-const KEYWORD = /code|state|token|key|auth|pair|device|secret|sig|otp/i;
+const KEYWORDS = ["code", "state", "token", "key", "auth", "pair", "device", "secret", "sig", "otp"] as const;
+const KEYWORD = new RegExp(KEYWORDS.join("|"), "i");
 const PAIR = /pair/i;
 const PAIRING_TEXT = /pair(ing)?[\s_.-]*(code|token|key|secret|pin)/i;
 /** A JSON (or Python repr) field whose name says the value is a secret. */
@@ -72,22 +73,32 @@ function urlParts(s: string): { scheme: string; rest: string }[] {
   return found;
 }
 
+/** The part of a URL that is tested for keywords: the whole rest of a non-web URL, the path onward of a web one. */
+function regionOf(scheme: string, rest: string): string | undefined {
+  if (scheme !== "http" && scheme !== "https") return rest;
+  const cut = rest.search(/[/?#]/);
+  return cut < 0 ? undefined : rest.slice(cut);
+}
+
 /** What kind of secret a URL carries, or undefined when it is an ordinary link. */
 function urlKind({ scheme, rest }: { scheme: string; rest: string }): Dropped | undefined {
-  let region = rest;
-  if (scheme === "http" || scheme === "https") {
-    const cut = rest.search(/[/?#]/);
-    region = cut < 0 ? "" : rest.slice(cut);
-  }
+  const region = regionOf(scheme, rest);
+  if (region === undefined) return undefined;
   const once = percentDecode(region);
   const variants = [region, once, percentDecode(once)];
   if (!variants.some((v) => KEYWORD.test(v))) return undefined;
   return variants.some((v) => PAIR.test(v)) ? "pairing" : "auth-link";
 }
 
+/** Whether the host of the private-network check link is in `s`, spelled out or percent-encoded. */
+function hasAuthHost(s: string): boolean {
+  const once = percentDecode(s);
+  return [s, once, percentDecode(once)].some((v) => v.toLowerCase().includes(AUTH_HOST));
+}
+
 function urlKinds(s: string): Dropped[] {
   const kinds = new Set<Dropped>();
-  if (s.toLowerCase().includes(AUTH_HOST)) kinds.add("auth-link");
+  if (hasAuthHost(s)) kinds.add("auth-link");
   for (const part of urlParts(s)) {
     const kind = urlKind(part);
     if (kind !== undefined) kinds.add(kind);
@@ -103,15 +114,39 @@ function lineKinds(line: string): Dropped[] {
   return [...kinds];
 }
 
+/** A keyword that starts in `before` and ends in `after`, so it needs characters from both. */
+function straddling(before: string, after: string): (typeof KEYWORDS)[number] | undefined {
+  const b = before.toLowerCase();
+  const joined = b + after.toLowerCase();
+  for (const word of KEYWORDS) {
+    for (let at = Math.max(0, b.length - word.length + 1); at < b.length; at++) {
+      if (joined.startsWith(word, at)) return word;
+    }
+  }
+  return undefined;
+}
+
 /**
- * A URL that ends one line and goes on at the start of the next: the kinds the two lines carry
- * together, when neither carries them alone.
+ * A URL that ends one line and goes on at the start of the next: the kind the two lines carry
+ * together, when neither carries it alone. A keyword counts only when it straddles the break, so an
+ * ordinary line after a finished link is never taken for the rest of that link; the host of the
+ * check link counts wherever the break falls in it.
  */
 function joinedKinds(prev: string, line: string): Dropped[] {
   const tail = lastWord(prev);
-  const head = line.split(/\s/, 1)[0] ?? "";
-  if (!tail.includes("://") || head === "" || head.includes("://") || urlKinds(tail).length > 0) return [];
-  return urlKinds(tail + head);
+  const head = line.replace(/^[\s#]+/, "").split(/\s/, 1)[0] ?? "";
+  const part = urlParts(tail)[0];
+  if (part === undefined || head === "" || head.includes("://") || urlKinds(tail).length > 0) return [];
+  if (hasAuthHost(tail + head)) return ["auth-link"];
+  let before = regionOf(part.scheme, part.rest);
+  let after = head;
+  for (let round = 0; before !== undefined && round < 3; round++) {
+    const word = straddling(before, after);
+    if (word !== undefined) return [word === "pair" ? "pairing" : "auth-link"];
+    before = percentDecode(before);
+    after = percentDecode(after);
+  }
+  return [];
 }
 
 /** Whether the secret a dropped line announces or starts may continue on the next non-blank line. */

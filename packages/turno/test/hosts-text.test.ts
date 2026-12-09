@@ -39,12 +39,19 @@ describe("scrubRemote", () => {
     expect(out).toEqual({ text: "before\nafter\n", dropped: ["auth-link"] });
   });
 
-  it.each(["error: no such file /home/me/app", "https://github.com/wimo-dev/turno", "Usage:\n  turno host list"])(
-    "keeps %j untouched",
-    (input) => {
-      expect(scrubRemote(input)).toEqual({ text: input, dropped: [] });
-    },
-  );
+  it.each([
+    "error: no such file /home/me/app",
+    "https://github.com/wimo-dev/turno",
+    "Usage:\n  turno host list",
+    "https://github.com/wimo-dev/turno\nKeys loaded: 3",
+    "https://github.com/wimo-dev/turno\nToken expires in 5m",
+    "https://github.com/wimo-dev/turno\nCode of conduct applies",
+    "https://github.com/wimo-dev/turno\nSigned off by me",
+    "Docs: https://example.com/docs\nAuthentication is required",
+    "Dashboard: https://example.com/dash\nState: running",
+  ])("keeps %j untouched", (input) => {
+    expect(scrubRemote(input)).toEqual({ text: input, dropped: [] });
+  });
 
   describe("drops every line that carries a secret", () => {
     const dropsAll = (input: string, kind: string) => {
@@ -57,6 +64,11 @@ describe("scrubRemote", () => {
       ["a host wrapped across two lines", "https://login.tailscale\n.com/a/abc123SECRET", "auth-link"],
       ["a pairing code under its label", "Pairing code:\n  4F7Q-9KZ2", "pairing"],
       ["a code after a blank line", "Scan the QR or enter this code on your phone:\n\n  4F7Q-9KZ2", "pairing"],
+      ["a host continued after indentation", "https://login.tailscale\n   .com/a/abc123SECRET", "auth-link"],
+      ["a host continued after a comment marker", "# https://login.tailscale\n# .com/a/abc123SECRET", "auth-link"],
+      ["a keyword split across the break", "https://x.example/pa\nir/AbC", "pairing"],
+      ["an encoded keyword split across the break", "https://x.example/cb?%63o\nde=XYZ", "auth-link"],
+      ["a non-web keyword split across the break", "orca://pa\nir/AbC", "pairing"],
     ])("a secret that continues on the next line: %s", (_what, input, kind) => dropsAll(input, kind));
 
     it.each([
@@ -92,6 +104,7 @@ describe("scrubRemote", () => {
       ["an encoded separator", "https://x.example/pair%2FAbC", "pairing"],
       ["a nested URL", "https://x.example/go?u=https%3A%2F%2Fy.example%2Fcb%3Fcode%3DXYZ", "auth-link"],
       ["an encoded key with a stray percent", "https://x.example/cb?%63ode=XYZ&p=100%", "auth-link"],
+      ["an encoded check-link host", "https://login%2Etailscale%2Ecom/a/abc", "auth-link"],
     ])("an encoded URL: %s", (_what, input, kind) => dropsAll(input, kind));
 
     it.each([
