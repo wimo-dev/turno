@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { privateRoots } from "turno-core/paths";
 
@@ -318,24 +318,41 @@ export function policyEngineClash(engine: string, policy: IdentityPolicy | undef
   return undefined;
 }
 
+/** Whether file names on this system are compared without case, as macOS and Windows do by default. */
+const CASELESS = process.platform === "darwin" || process.platform === "win32";
+
 function within(file: string, root: string): boolean {
-  const rel = relative(root, file);
+  const rel = CASELESS ? relative(root.toLowerCase(), file.toLowerCase()) : relative(root, file);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** A path with its symbolic links resolved as far as it exists. */
-function realPath(path: string): string {
+/**
+ * A path with its symbolic links resolved as far as it exists, in the case the disk keeps. A link
+ * whose target does not exist yet is followed to that target, where a write through it would land.
+ */
+function realPath(path: string, depth = 0): string {
   let head = path;
   const rest: string[] = [];
   for (;;) {
     try {
-      return resolve(realpathSync(head), ...rest.reverse());
+      return resolve(realpathSync.native(head), ...rest.reverse());
     } catch {
+      const link = depth < 40 ? linkTarget(head) : undefined;
+      if (link !== undefined) return resolve(realPath(resolve(dirname(head), link), depth + 1), ...rest.reverse());
       const parent = dirname(head);
       if (parent === head) return path;
       rest.push(head.slice(parent.length).replace(/^[/\\]/, ""));
       head = parent;
     }
+  }
+}
+
+/** The target of a symbolic link, or undefined when the path is not one. */
+function linkTarget(path: string): string | undefined {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -1,5 +1,6 @@
 import { registerRefusal } from "../src/passkey-register.js";
-import { dirname } from "node:path";
+import { symlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
@@ -161,6 +162,14 @@ describe("policyRefusal", () => {
     expect(
       policyRefusal(call(), "browser_snapshot", { filename: "identity.json", _meta: { cwd: dirname(file) } }),
     ).toContain("turno's own folders");
+    if (process.platform !== "linux")
+      expect(policyRefusal(call(), "browser_snapshot", { filename: file.toUpperCase() })).toContain(
+        "turno's own folders",
+      );
+    if (process.platform !== "win32") {
+      symlinkSync(join(dirname(file), "later.md"), join(sb.home, "link.md"));
+      expect(policyRefusal(call(), "browser_snapshot", { filename: "link.md" })).toContain("turno's own folders");
+    }
   });
 });
 
