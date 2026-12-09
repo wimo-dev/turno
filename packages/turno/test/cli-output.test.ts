@@ -216,13 +216,15 @@ describe("--json on the commands", () => {
 
 describe("exit codes", () => {
   it("have stable names", () => {
-    expect([0, 1, 2, 3, 4, 5, 127, 130].map(exitName)).toEqual([
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 127, 130].map(exitName)).toEqual([
       "ok",
       "failure",
       "usage",
       "no_profile",
       "not_signed_in",
       "gateway_down",
+      "host_unreachable",
+      "host_auth",
       "not_installed",
       "cancelled",
     ]);
@@ -277,7 +279,16 @@ describe("help topics", () => {
   it("turno help exit-codes lists every code", async () => {
     const r = await run(["help", "exit-codes"]);
     expect(r.code).toBe(0);
-    for (const n of ["0  ok", "1  failure", "2  usage", "3  no_profile", "4  not_signed_in", "5  gateway_down"])
+    for (const n of [
+      "0  ok",
+      "1  failure",
+      "2  usage",
+      "3  no_profile",
+      "4  not_signed_in",
+      "5  gateway_down",
+      "6  host_unreachable",
+      "7  host_auth",
+    ])
       expect(r.out).toContain(n);
     expect(r.out).toContain("Examples:");
   });

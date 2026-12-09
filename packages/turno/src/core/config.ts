@@ -34,6 +34,18 @@ export interface ProjectRule {
   mcpDeny?: string[];
 }
 
+/** A machine turno can reach over SSH (`[hosts.<name>]`). */
+export interface HostConfig {
+  /** The name `ssh` resolves, from ~/.ssh/config; the host's own name when unset. */
+  ssh: string;
+  /** The name of the machine in Orca, when it differs from the host's name. */
+  orca?: string;
+  /** The home folder on the host. */
+  home?: string;
+  /** Whose machine it is: yours, or someone else's that you were given access to. */
+  owner: "me" | "other";
+}
+
 export interface Config {
   /**
    * Profile that the plain `claude` command (hub config dir) is logged into. An empty string
@@ -55,6 +67,8 @@ export interface Config {
   /** `[agents.codex]` and friends; Claude Code uses the top-level default and fallback. */
   agents: Partial<Record<AgentId, AgentRoles>>;
   projects: ProjectRule[];
+  /** `[hosts.<name>]`: machines reachable over SSH, by name. */
+  hosts: Record<string, HostConfig>;
   open: { chromeDir: string };
   /**
    * `port` of the gateway; whether mcpd keeps the call log; `maxRequestBody`, the
@@ -79,12 +93,14 @@ const KNOWN_KEYS: Record<string, readonly string[]> = {
     "profiles",
     "agents",
     "projects",
+    "hosts",
     "open",
     "mcpd",
   ],
   "profiles.*": ["agent", "browser", "color"],
   "agents.*": ["default", "fallback"],
   "projects[]": ["path", "profile", "mcp", "mcp_deny"],
+  "hosts.*": ["ssh", "orca", "home", "owner"],
   open: ["chrome_dir"],
   mcpd: ["port", "call_log", "max_request_body", "idle_under_pressure"],
 };
@@ -194,6 +210,14 @@ export function isValidProfileName(name: string): boolean {
   return NAME.test(name);
 }
 
+/** The name of this machine in host lists, so no `[hosts.<name>]` may take it. */
+const LOCAL_HOST = "local";
+
+/** A host name: the profile name rule, and not the one reserved for this machine. */
+export function isValidHostName(name: string): boolean {
+  return NAME.test(name) && name !== LOCAL_HOST;
+}
+
 function str(v: unknown, file: string, key: string): string | undefined {
   if (v === undefined) return undefined;
   if (typeof v !== "string") throw new ConfigError(file, `${key} must be a string`);
@@ -233,6 +257,7 @@ export function parseConfig(text: string, path = "config.toml", env: NodeJS.Proc
     profiles: {},
     agents: {},
     projects: [],
+    hosts: {},
     open: { chromeDir: p.chromeProfilesDir },
     mcpd: { port: 47821, callLog: true, idleUnderPressure: DEFAULT_IDLE_UNDER_PRESSURE },
     warnings,
@@ -317,6 +342,23 @@ export function parseConfig(text: string, path = "config.toml", env: NodeJS.Proc
       ...(mcp ? { mcp } : {}),
       ...(mcpDeny ? { mcpDeny } : {}),
     });
+  }
+
+  const hosts = table(raw.hosts, file, "hosts");
+  for (const [name, value] of Object.entries(hosts)) {
+    if (name === LOCAL_HOST) throw new ConfigError(file, `[hosts.${name}]: ${LOCAL_HOST} is reserved for this machine`);
+    if (!isValidHostName(name)) throw new ConfigError(file, `invalid host name "${name}"`);
+    const v = table(value, file, `hosts.${name}`);
+    unknownKeys(v, KNOWN_KEYS["hosts.*"]!, `hosts.${name}.`, warnings);
+    // An empty value is unset, as in [agents.*].
+    const ssh = str(v.ssh, file, `hosts.${name}.ssh`) || name;
+    // ssh would read a leading "-" as an option (-oProxyCommand=... runs a command).
+    if (ssh.startsWith("-")) throw new ConfigError(file, `hosts.${name}.ssh must not start with "-"`);
+    const orca = str(v.orca, file, `hosts.${name}.orca`);
+    const home = str(v.home, file, `hosts.${name}.home`);
+    const owner = v.owner ?? "me";
+    if (owner !== "me" && owner !== "other") throw new ConfigError(file, `hosts.${name}.owner is "me" or "other"`);
+    cfg.hosts[name] = { ssh, ...(orca ? { orca } : {}), ...(home ? { home } : {}), owner };
   }
 
   const open = table(raw.open, file, "open");

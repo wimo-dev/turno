@@ -15,6 +15,10 @@ export const Exit = {
   notSignedIn: 4,
   /** The gateway (mcpd) does not answer. */
   gatewayDown: 5,
+  /** A host from `[hosts]` in config.toml does not answer (no route, timeout, connection refused). */
+  hostUnreachable: 6,
+  /** A host answers but refuses the login (key not accepted, host key changed or unknown). */
+  hostAuth: 7,
   /** The agent's own command is not installed (the shell's "command not found"). */
   notInstalled: 127,
   /** Cancelled by the person (Ctrl-C or Esc in a picker), as shells report SIGINT. */
@@ -29,6 +33,8 @@ const NAMES: Readonly<Record<number, string>> = {
   3: "no_profile",
   4: "not_signed_in",
   5: "gateway_down",
+  6: "host_unreachable",
+  7: "host_auth",
   127: "not_installed",
   130: "cancelled",
 };
@@ -61,6 +67,16 @@ export const EXIT_ROWS: readonly (readonly [number, string, string])[] = [
     Exit.gatewayDown,
     "gateway_down",
     "the gateway (mcpd) does not answer (turno mcp daemon status, turno mcp top, turno mcp savings)",
+  ],
+  [
+    Exit.hostUnreachable,
+    "host_unreachable",
+    "a host from [hosts] in config.toml does not answer: no route, a timeout or a refused connection",
+  ],
+  [
+    Exit.hostAuth,
+    "host_auth",
+    "a host answers but does not let turno in: the key is not accepted, or the host key is unknown or changed",
   ],
   [Exit.notInstalled, "not_installed", "the agent's own command is not installed (turno auto with no profile to open)"],
   [Exit.cancelled, "cancelled", "cancelled by you: Ctrl-C, or Esc in a profile list"],

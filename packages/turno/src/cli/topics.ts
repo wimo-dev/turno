@@ -158,7 +158,7 @@ function exitCodes(): string[] {
     columns(
       EXIT_ROWS.map(([code, name, what]) => [`${code}  ${name}`, what] as const),
       2,
-      18,
+      20,
     ),
     "",
     "With --json, an error is one JSON line on stderr with the same code:",
