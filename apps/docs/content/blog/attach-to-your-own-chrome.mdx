@@ -1,0 +1,117 @@
+---
+title: "Attach to your own Chrome: which tabs are the agent's"
+description: turno-browser's attach mode works in the Chrome you already have open, once you allow it in Chrome. A tab is the agent's only on evidence, turno closes only those, and since 0.14.0 the tools that act on every tab are off.
+date: 2026-12-09
+tags: [debugging]
+product: browser
+releases: ["turno-browser@0.4.0", "turno-browser@0.9.0", "turno-browser@0.13.1", "turno-browser@0.14.0", "turno-browser@0.14.2"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge). [Attach mode](/docs/browser/engines#attach-to-your-chrome), added in [0.4.0](/releases/browser/0-4-0), connects to the Chrome you already have open instead of launching one. There the hard question is which tabs belong to the agent. Through 0.13.0 the answer came from timing. [0.13.1](/releases/browser/0-13-1) decides by evidence, and [0.14.0](/releases/browser/0-14-0) turns off the tools that act on every tab. The cost: the agent works in one of your tabs only after selecting it, a request to close one is refused, and tracing, video and request routing are not available in attach mode.
+
+## The way in
+
+A [Chrome for Developers post of March 17, 2025](https://developer.chrome.com/blog/remote-debugging-port) says that from Chrome 136, `--remote-debugging-port` and `--remote-debugging-pipe` "will no longer be respected if attempting to debug the default Chrome data directory".
+
+The way into the default profile is Chrome's own switch. A [post of December 11, 2025](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session) says remote debugging connections are disabled by default, that in Chrome 144 you turn them on at `chrome://inspect/#remote-debugging`, and that Chrome shows a dialog asking for permission every time chrome-devtools-mcp requests a session. turno connects with Playwright's `connectOverCDP` and waits up to 60 seconds, your answer included; a comment in its code calls that dialog "the consent step", which turno cannot answer.
+
+`--attach` takes `auto` (Google Chrome's default profile), the absolute path of a Chrome user data folder (Chrome Beta or Canary, for example), or an endpoint URL. A URL on another host is refused with `attach "<url>" must be on this computer (127.0.0.1, localhost or [::1])`. For `auto` and a folder, turno reads the port from the `DevToolsActivePort` file Chrome writes there and always dials it on 127.0.0.1; since [0.9.0](/releases/browser/0-9-0) it reads the file again for up to 5 seconds while it is missing, empty or partial.
+
+## Whose tab is whose
+
+At connect turno opens a tab of its own and makes it the agent's current tab, so a first `browser_navigate` never replaces one of your pages. Every tab that opens after that goes to the tab governor, the part of turno that caps, parks (sends to about:blank) and closes tabs. In attach mode it governs only the agent's tabs, and since 0.13.1 a tab is the agent's, besides the one opened at connect, in two cases.
+
+The first is a tab the agent's call created: `browser_tabs` new, or a navigation with no tab open. turno wraps the browser context's `newPage`, through which, a comment in `host.ts` says, upstream creates each of those tabs; a tab you open never comes through it. The second is a popup, judged when Chrome reports it:
+
+```ts title="packages/browser/src/governor.ts"
+  private async adopt(page: Page): Promise<void> {
+    const now = this.now();
+    const inCall = this.calls > 0 || now - this.lastCallEnd < POPUP_GRACE_MS;
+    if (this.options.ownedOnly) {
+      // Read when the page opened: a pause that starts while the opener is looked up changes nothing.
+      if (!inCall || this.pauses > 0) return;
+      const opener = await page.opener().catch(() => null);
+      // A tab without an opener is the agent's only when its call created it (`ownCreated`).
+      if (!opener || !this.pages.has(opener) || page.isClosed() || this.pages.has(page)) return;
+      this.own(page);
+      // ...
+```
+
+`ownedOnly` is set only in attach mode. The calls counted are those to the stock browser tools from Playwright MCP (`browser_click`, `browser_navigate` and the like), each step of a `browser_batch` included; one of turno's own tools, such as `browser_login`, counts only through the stock calls it makes.
+
+So a popup is the agent's when one of the agent's own tabs opened it while a stock call ran or in the 2 seconds (`POPUP_GRACE_MS`) after one ended. Every other tab stays yours: tabs open before turno connected, a new tab you open (even right after a call), a tab opened from one of yours, and anything that opens while you have the browser, for example during a pause you started or a step where the agent waits for you (`browser_request_human`).
+
+## What the agent can do in your tabs
+
+The agent can list your tabs and select one with `browser_tabs` select, whose result carries a note:
+
+```text
+Tab <index> is one of the person's own tabs, not one the agent opened: navigating or acting here changes their page, and turno will not close it.
+```
+
+In your tabs the agent has not selected, since 0.14.0, a "Choose file" dialog opens for you as usual, and their console messages stay out of the agent's console log.
+
+`browser_tabs` close on one of your tabs is refused, by index or as the current tab:
+
+```text
+browser_tabs close is refused: Tab <index> (<url>) is one of the person's own tabs, not one the agent opened, and in attach mode turno never closes those. Ask the person to close it if it should go.
+```
+
+Without an index, `Tab <index>` reads `The current tab`. In a `browser_batch`, such a step is refused when reached: the steps before it have run, and the batch stops there.
+
+When the agent's own tab closes, the current tab moves to a neighbouring one, which can be yours. Until the agent opens a tab with `browser_tabs` new or selects a tab, every tool that needs the browser is refused except `browser_tabs` and `browser_close`, turno's own such as `browser_login` included (`browser_record` and `browser_flows` do not need it). Since 0.14.0, when this happens during a call, the result leaves out the page section, snapshot, dialog and events of your unselected tab; a tab list in the result still names it by title and address. A stock tool's result carries this note (once per tab, and again after a tab of the agent's has been current). Since [0.14.2](/releases/browser/0-14-2), when this happens during a step of `browser_batch` or of another of turno's tools (`browser_replay`, `browser_act`), the tool's result says so too, and the batch result shows it under Note. The note:
+
+```text
+The agent's tab closed, and the tab now current (tab <index>) is one of the person's own tabs, which the agent has not selected: this result shows nothing of it. Open a tab of your own with browser_tabs new, or, if the person wants you to work in that tab, select it with browser_tabs select.
+```
+
+## What attach refuses or turns off
+
+Attach mode refuses these settings and one tool; the reasons, verbatim at 0.14.0:
+
+- `"sharing": "tabs"`: "in your own Chrome turno keeps one agent's tabs apart from yours, not several sessions apart".
+- `browser_run_code_unsafe`: "it would run arbitrary code against your own Chrome and every site it is signed in to".
+- `record.traces` or `record.screenshots`: "a trace or screenshot could show your own tabs".
+- `proxy` or `userAgent: "coherent"`: "that is your own Chrome, and turno does not change its user agent or network".
+- `policy.allowedDomains`: "the domain check would apply to your own tabs".
+
+The live view shows no picture ("a view would stream your own tabs, so it is off"), and the side panel is off. Teach mode is refused with a message that it needs turno's own Chrome.
+
+Three groups of tools are left out of the agent's tool list in attach mode, each with its reason when the server has no `--caps`:
+
+- `storage` (cookies and web storage), off by default: "attach mode: the cookies are your own Chrome's".
+- `devtools` (`browser_start_tracing`, `browser_start_video`, `browser_start_recording` and the rest of that capability): "attach mode: traces and recordings would cover every tab of your own Chrome".
+- `network` (`browser_route`, `browser_route_list`, `browser_unroute`, `browser_network_state_set`): "attach mode: routes and the network state would apply to every tab of your own Chrome".
+
+`devtools` and `network` are off since 0.14.0. A call to any of these tools is refused before it reaches the browser, with a message that it `is not available` and why; a `browser_batch` that holds one is refused before any of its steps runs. With `attach` set in `identity.json`, `show`, `status` and `doctor` say why each is off; they read `identity.json`, so they do not reflect a server started with the `--attach` flag alone, as the [engines docs](/docs/browser/engines#attach-to-your-chrome) say since [0.14.2](/releases/browser/0-14-2).
+
+`--caps storage` still lists the storage tools. A server started with `--caps` that names `devtools` or `network` does not start in attach mode, and one that lists them because it started before attach was set refuses to connect until it starts again.
+
+Since 0.14.0 turno also connects without Playwright's own download and media settings. Your downloads and the agent's go where Chrome saves them (your download folder, or where Chrome asks), under their own names; the tool result that started one gives its address, and its file name when known, and says that `chrome://downloads` lists it. Your tabs keep their color scheme and other media settings, unless the agent changes them in a tab it selected.
+
+## What turno closes
+
+`browser_close`, the end of the session, the idle limit and the server's exit close the agent's tabs, then disconnect. During the session, the governor's tab cap and its sweep for unused tabs can park or close only the agent's own tabs, never the current tab.
+
+`attach.test.ts` starts a real Chrome on a throwaway profile with a page standing in for yours. It finds only that page left after `browser_close` and after the idle limit, one tab left after the server exits, and Chrome still running. Another opens, right after a call, a tab with no opener and a popup from your page: `browser_close` leaves both and closes the agent's two tabs and the popup one of them opened.
+
+## Limits
+
+- It is a big grant: the agent can see and act on every window and signed-in site of that Chrome profile.
+- While turno is connected, every tab of that Chrome, yours included, reports that it has focus, even in the background, so a chat or mail site may treat new messages there as seen; the docs say this ends when turno disconnects.
+- In a tab it selected, the agent can run a page script with `browser_evaluate`; the docs say a script that calls `window.close()` closes the tab where Chrome allows that, and turno does not stop it.
+- Ownership looks at where a tab came from and when, not at who clicked: a popup that one of the agent's tabs opens during or just after a stock call is the agent's, and closes with its tabs, even when your click opened it; one that opens later is yours.
+
+## How others connect to an open Chrome
+
+chrome-devtools-mcp's [advanced usage](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/main/docs/advanced-usage.md) says `--autoConnect` connects to a running Chrome 144 or newer after a permission dialog, and that the MCP server "has access to all open windows for the selected profile". The [Playwright MCP README](https://github.com/microsoft/playwright-mcp) says its extension "allows you to connect to existing browser tabs" in Edge or Chrome. Both pages were read on 2026-12-02.
+
+## Sources
+
+- Attach mode: commit [dcc2b97](https://github.com/wimo-dev/turno/commit/dcc2b972915218523e377d5928a22e5a390b88d0), [pull request 95](https://github.com/wimo-dev/turno/pull/95), in [0.4.0](/releases/browser/0-4-0).
+- The port file fix: commit [f42408b](https://github.com/wimo-dev/turno/commit/f42408b341ce6a1c273cbbd2003afa1dba9fcd12), [pull request 149](https://github.com/wimo-dev/turno/pull/149), in [0.9.0](/releases/browser/0-9-0).
+- Tab ownership by evidence: commit [06b54ae](https://github.com/wimo-dev/turno/commit/06b54ae951d671c931925f05168d40d0ee174561), [pull request 217](https://github.com/wimo-dev/turno/pull/217), in [0.13.1](/releases/browser/0-13-1).
+- Whole-browser tools off, and nothing of your tab after the agent's tab closes: commit [f825ff9](https://github.com/wimo-dev/turno/commit/f825ff90b715c7d5baab886bcaef0f3cb645778e), [pull request 236](https://github.com/wimo-dev/turno/pull/236). Downloads, file dialogs, console logs and media settings: commit [5fd628c](https://github.com/wimo-dev/turno/commit/5fd628c3d23d8ea364f3751086859cf418583a31), [pull request 237](https://github.com/wimo-dev/turno/pull/237). Both in [0.14.0](/releases/browser/0-14-0).
+- The note in the result of a batch and of turno's other tools: commit [400e850](https://github.com/wimo-dev/turno/commit/400e850f0c244a1b904faa7c27cda08b65dcfcb8), [pull request 245](https://github.com/wimo-dev/turno/pull/245), in [0.14.2](/releases/browser/0-14-2).
+- Code and tests at `turno-browser@0.14.2`, in `packages/browser/src/`: [`governor.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/governor.ts), [`host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/host.ts), [`attach-tabs.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/attach-tabs.ts), [`batch.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/batch.ts), [`engine-attach.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/engine-attach.ts), [`engine.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/engine.ts), [`defaults.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/defaults.ts), [`settings.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/settings.ts), [`network.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/network.ts), [`policy.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/policy.ts), [`live.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/live.ts), [`ui-strings.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/src/ui-strings.ts); in `packages/browser/test/`: [`attach.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/test/attach.test.ts), [`engine-host.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/test/engine-host.test.ts), [`governor-owned.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.14.2/packages/browser/test/governor-owned.test.ts).
+- Docs: [Engines, attach to your Chrome](/docs/browser/engines#attach-to-your-chrome); [Vault](/docs/browser/vault) (storage tools in attach mode).

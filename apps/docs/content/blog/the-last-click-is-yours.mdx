@@ -1,0 +1,113 @@
+---
+title: The last click is yours
+description: In turno-browser the agent can fill a cart or write a message, but a click the rule reads as placing an order, paying, sending, publishing or deleting is refused and handed to the person. Since 0.13.1 the rule lets the agent click a button whose name says the order outright, such as "Submit order", only on a page where it finds no sign of money and nothing it counts as unreadable.
+date: 2026-12-09
+tags: [research]
+product: browser
+releases: ["turno-browser@0.11.0", "turno-browser@0.12.0", "turno-browser@0.13.1"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. An identity is that Chrome profile: you sign in to a site there once, by hand, and the agent works in it afterwards. It can fill a cart and type a shipping address, and none of that is final. The click on "Place order" is, and so are "Send" under a written email and "Delete" in a dialog that says it cannot be undone. Since [turno-browser 0.11.0](/releases/browser/0-11-0), when `browser_click` would make a click the rule recognizes as one of these, turno-browser refuses the call before it runs and leaves the click to the person. [0.13.1](/releases/browser/0-13-1) narrowed the rule for names that say the order outright, so "Submit order" on a plain form that shows no price, payment or checkout is no longer refused. The cost is deliberate: for those names the rule lets the click through only when it finds no sign of a payment and nothing it counts as unreadable, so one image anywhere on the page still sends the click to the person.
+
+## What the agent is told
+
+The refusal names the act in one of four phrases from `last-click.ts`: "buy (it places an order or makes a payment)", "send something in the person's name", "publish something in the person's name" and "delete something that cannot be brought back". It then tells the agent to "Fill in everything else" and call `browser_request_human`, the tool that hands a step to the person with a banner on the page, with `target` set to the same button and `requireHumanClick: true`.
+
+## How the check reads a button
+
+Right before the click, turno-browser reads the element in the page: its role, its accessible name, whether it sits in a dialog, the text of that dialog or else of its form, the page's text, the address's path, whether a message is being written next to it, and recipient fields such as To or Para.
+
+Names are matched from their start against patterns in English and Spanish. Most of them count only when the page agrees:
+
+- "Buy now", "Pay", "Book", "Subscribe", "Comprar": a checkout, shown by the address or by text such as payment method or order summary, and an amount the check reads as the total, after a label such as Total or Amount due.
+- "Send", "Reply", "Forward", "Enviar": a message being written next to the button, or a filled recipient field.
+- "Transfer", "Send money": an amount, in the button's name or after a label such as Amount or Total, and a recipient or transfer word.
+- "Post", "Tweet": a post being written next to it.
+- "Delete", "Empty trash", "Eliminar": a dialog whose text warns, in one of the phrasings the check knows, that the act cannot be undone or that something will be lost.
+
+A name that says the act outright needs less: "Publish" counts on any page, and "Delete account" in a dialog or on a page that warns.
+
+## What never counts
+
+Before any pattern, a name that reads as a step on the way is set aside: "Add to cart", "Proceed to checkout", "Send code", "Save draft", "Preview", "Cancel", and other names that contain one of a fixed set of English and Spanish words for such steps. The module's own comment gives the reason: "a false positive stops a harmless click and asks the person for nothing".
+
+## 0.13.1: "Place order" needs a sign of money
+
+From 0.11.0 to 0.13.0, a name that says a purchase outright ("Place order", "Submit order", "Realizar pedido") counted on any page, even on the demo pizza form on httpbin.org that the 0.13.1 changelog names. Commit [f5bbb7d](https://github.com/wimo-dev/turno/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e) changed that: such a button is "now left to the person only when the page shows a sign of money". The decision, in turno-browser 0.13.1 (`money` is the banner's total; `scope`, `page` and `said` are the dialog or form text, the page text and both):
+
+```ts title="packages/browser/src/last-click.ts"
+  const money = amount(target);
+  // ...
+  // A name that says the purchase outright passes only when the page shows no money could
+  // change hands; what could not be read counts as money.
+  const paid =
+    target.unread ||
+    target.payment ||
+    !!money ||
+    MONEY.test(said) ||
+    PRICE_WORD.test(`${scope}\n${page}`) ||
+    CHECKOUT_PATH.test(target.path.toLowerCase()) ||
+    CHECKOUT_TEXT.test(`${scope} ${page}`) ||
+    CHECKOUT_WORD.test(`${scope} ${page}`);
+  // ...
+  if ((any(PURCHASE, name) && paid) || (any(PURCHASE_WEAK, name) && checkout)) return withAmount("purchase", "Total");
+```
+
+Any one of these is a sign of money:
+
+- an amount in a currency format the check knows, in the button's name or in the text it read, zero included; or a price word followed by a number ("Total due today: 0"), a price per month or "free trial";
+- card fields (number, expiry or security code), or a frame from one of 34 payment provider domains;
+- a checkout path word in the address, or a checkout's own words: "payment method", "order summary", "ship to", a card brand, "ending in" and four digits.
+
+0.13.1 also reads more than 0.13.0, which read only the element's own document: from the topmost document it can reach, down through open shadow roots and same-origin frames. Parts it knows it cannot read count as a possible price: a parent or frame of another origin, a canvas, an image, an embedded object, more than 100 documents and shadow roots, or page text past 6,000 characters. A closed shadow root cannot be read, so the check looks for signs of one and counts what it finds as unread.
+
+The same commit widened what reads as an amount: ISO codes before the number as well as after it, 48 codes where 0.13.0 knew four, and more currency symbols on either side. With 0.13.0, a page that said "Total 29,99 €", "Total USD 10" or "Total S/ 150.00" gave the banner no total, and "Total MX$1,234.56" gave "$1,234.56"; those four amounts are the changelog's examples. The changelog gives this as a fix to the banner, but the code at the two tags shows it also widens the rule: "Buy now", "Transfer" and the other names that need an amount can now count on pages whose amount is written like the first three.
+
+## The cases in the tests
+
+`packages/browser/test/last-click.test.ts` loads each fixture into a headless Chrome, reads the element the way the host does and classifies it. These rows are among its fixtures at the 0.13.1 tag; "clicked" means the rule does not stop the click.
+
+| Button | Page | Verdict |
+| --- | --- | --- |
+| Place order | checkout with "Order total $95.50" | to the person, "Total: $95.50" |
+| Submit order | order form with "Total $16.50" | to the person, "Total: $16.50" |
+| Submit order | a shortened copy of httpbin's pizza form: no price, payment or checkout | clicked |
+| Place order | "Order total $99.00" inside a same-origin frame | to the person, "Total: $99.00" |
+| Place order | next to a frame of another origin | to the person |
+| Realizar pedido | "Total 29,99 €" | to the person, "Total: 29,99 €" |
+| Buy now | product page with a price | clicked |
+| Delete | alert dialog, "This cannot be undone." | to the person |
+
+The file has 21 acts and 24 harmless clicks, against 14 and 23 in 0.13.0, and its two Chrome tests fail if any act is missed or any harmless click is stopped. Fixtures show the rule behaves as designed on those pages, not how often it is right on real sites.
+
+## What the person sees
+
+The refused call says "it was not made". Since [0.12.0](/releases/browser/0-12-0) the [live view](/docs/browser/live-view#the-last-click-is-yours), the page where the person watches the agent, shows that call as an amber line marked "Handed to you", not as a failure.
+
+When the agent then asks with `requireHumanClick`, turno-browser classifies the target again and, when it still reads as one of these acts, writes the banner itself, "whatever words the agent chose", as a comment in `host.ts` puts it. Titled "The last click is yours" in English, it says what the click does ("This click places the order or makes the payment.") and what the page says it leads to. Since 0.11.0 the total has been the amount in the button's name, else the last one after a total label in the dialog or form, else on the page, so a subtotal is passed over. With the default agent cursor, Chrome's own highlight of where the agent acts, the button gets an amber box when the browser can be seen. The result tells the agent whether the person clicked the target themselves.
+
+## Turning it off
+
+The rule is on by default and set per identity:
+
+```sh
+turno-browser set <id> --last-click false
+```
+
+In read mode (the engine for reading pages fast) it is off by default; as the code puts it, "read mode has no person to hand a click to".
+
+## What the rule cannot know
+
+- The rule looks only at clicks on an element made through `browser_click`, including those that `browser_batch` (several actions in one call), `browser_act` (a short instruction carried out on the current tab) and the replay of a flow (what the agent did on a site, saved to run again) make through it; anything done another way, such as a key press that submits a form or a click through a script, is not looked at.
+- It judges only elements the page marks as a button, a link or a similar control, and only names its English and Spanish patterns know; a final control outside those is clicked.
+- For the names that also label harmless steps, only what the check reads can make them count; parts of the page it cannot read do not.
+- When the check cannot read the element, it does not stop the click.
+
+The docs call the check conservative, "because a wrong stop is a harmless click that waits for you". It is a default that keeps the person at the last step on the pages it recognizes, not a guarantee that the agent never pays, sends or deletes.
+
+## Sources
+
+- Commit [3a1482a](https://github.com/wimo-dev/turno/commit/3a1482aa9901e578e81937bcaea1adcf5e28e7a5), [pull request 171](https://github.com/wimo-dev/turno/pull/171): the rule, in [turno-browser 0.11.0](/releases/browser/0-11-0).
+- Commit [a41a13e](https://github.com/wimo-dev/turno/commit/a41a13e888eab88bf346499353f0075379904d04), [pull request 177](https://github.com/wimo-dev/turno/pull/177): the amber "Handed to you" line, in [turno-browser 0.12.0](/releases/browser/0-12-0).
+- Commit [f5bbb7d](https://github.com/wimo-dev/turno/commit/f5bbb7dc84419a321d184a1b73a1854cedbc316e), [pull request 203](https://github.com/wimo-dev/turno/pull/203): the sign of money, in [turno-browser 0.13.1](/releases/browser/0-13-1).
+- At the 0.13.1 tag: [`last-click.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/src/last-click.ts), [`last-click.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/test/last-click.test.ts), [`host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/packages/browser/src/host.ts) and [`live-view.mdx`](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/apps/docs/content/docs/browser/live-view.mdx).

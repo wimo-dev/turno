@@ -1339,7 +1339,7 @@ const es: BrowserCopy = {
           {
             id: "passkeys",
             title: "Tus passkeys salen cuando tú lo decides",
-            text: "`vault passkey export` escribe las passkeys de un sitio para un gestor de contraseñas: el export protegido con contraseña de Bitwarden, o archivos `.passkey` de KeePassXC. Solo lo ejecutas tú: ninguna herramienta del agente exporta una passkey, y el comando se niega a correr en una sesión de agente.",
+            text: "`vault passkey export` escribe las passkeys de un sitio para un gestor de contraseñas: la exportación protegida con contraseña de Bitwarden, o archivos `.passkey` de KeePassXC. Solo lo ejecutas tú: ninguna herramienta del agente exporta una passkey, y el comando se niega a correr en una sesión de agente.",
             run: CMD.passkeyExport,
             more: { text: "Sacar una passkey", href: `${DOCS}/vault#getting-a-passkey-out` },
           },
