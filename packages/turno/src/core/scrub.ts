@@ -23,12 +23,11 @@ const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 /** Words that make a path, query, fragment or non-web URL a credential or a pairing step. */
 const KEYWORDS = ["code", "state", "token", "key", "auth", "pair", "device", "secret", "sig", "otp"] as const;
-const KEYWORD_ALTERNATIVES = KEYWORDS.join("|");
-const KEYWORD = new RegExp(KEYWORD_ALTERNATIVES, "i");
-/** A segment that starts a word or follows a query separator, is named for a keyword, and ends in "=" or "/". */
-const SECRET_SEGMENT = new RegExp(`(?:^|[&?#;])[\\w.%-]*?(${KEYWORD_ALTERNATIVES})[\\w.%-]*(?:=|/)`, "i");
-/** The same name at the start of a word, followed by ":" as a label. */
-const SECRET_LABEL = new RegExp(`^[\\w.%-]*?(${KEYWORD_ALTERNATIVES})[\\w.%-]*:`, "i");
+const KEYWORD = new RegExp(KEYWORDS.join("|"), "i");
+/** The name that starts a parameter or path segment: a run of word characters, dots, percent signs and dashes. */
+const NAME = /^[\w.%-]*/;
+/** What separates the parameters of a query or fragment; a name may start right after one. */
+const PARAM_SEPARATOR = /[&?#;]/;
 const PAIR = /pair/i;
 const PAIRING_TEXT = /pair(ing)?[\s_.-]*(code|token|key|secret|pin)/i;
 /** A JSON (or Python repr) field whose name says the value is a secret. */
@@ -142,8 +141,31 @@ function startsSecret(tail: string, head: string): Dropped | undefined {
   const inQuery = !tail.endsWith("/");
   const once = percentDecode(head);
   for (const word of [head, once, percentDecode(once)]) {
-    const found = SECRET_SEGMENT.exec(word) ?? (inQuery ? SECRET_LABEL.exec(word) : null);
-    if (found) return PAIR.test(found[1] ?? "") ? "pairing" : "auth-link";
+    const found = secretParam(word) ?? (inQuery ? secretName(word, ":") : undefined);
+    if (found !== undefined) return PAIR.test(found) ? "pairing" : "auth-link";
+  }
+  return undefined;
+}
+
+/**
+ * The keyword in the name that starts `segment`, when that name ends right before one of `enders`.
+ * Each step is a single forward scan with nothing to backtrack, so a long name stays linear.
+ */
+function secretName(segment: string, enders: string): string | undefined {
+  const name = NAME.exec(segment)?.[0] ?? "";
+  const next = segment.charAt(name.length);
+  if (next === "" || !enders.includes(next)) return undefined;
+  return KEYWORD.exec(name)?.[0];
+}
+
+/**
+ * The keyword of the first parameter or path segment of `word` that is named for one and ends in "="
+ * or "/"; a name starts the word or follows `& ? # ;`.
+ */
+function secretParam(word: string): string | undefined {
+  for (const segment of word.split(PARAM_SEPARATOR)) {
+    const found = secretName(segment, "=/");
+    if (found !== undefined) return found;
   }
   return undefined;
 }

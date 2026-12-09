@@ -142,6 +142,23 @@ describe("scrubRemote", () => {
       "\x1b[31merror\x1b[0m: boom\r\n\x1b]0;title\x07done\x00\x1b]8;;https://x.example/pair/AbC\x1b\\link\x1b]8;;\x1b\\\ttab";
     expect(scrubRemote(raw)).toEqual({ text: "error: boom\ndonelink\ttab", dropped: [] });
   });
+
+  describe("stays linear on a long keyword-bearing word after an open URL", () => {
+    const open = "https://x.example/cb?\n";
+    it.each([
+      ["a run of code with no ender", `${open}${"code".repeat(50000)}`, []],
+      ["a run of aKey with no ender", `${open}${"aKey".repeat(50000)}`, []],
+      ["a run of separated code names", `${open}${"&code".repeat(40000)}`, []],
+      ["a run of code ending in =", `${open}${"code".repeat(50000)}=XYZ`, ["auth-link"]],
+      ["a run of aKey ending in :", `${open}${"aKey".repeat(50000)}: XYZ`, ["auth-link"]],
+    ])("%s", (_what, input, dropped) => {
+      const start = performance.now();
+      const out = scrubRemote(input);
+      const elapsed = performance.now() - start;
+      expect(out).toEqual({ text: dropped.length === 0 ? input : "", dropped });
+      expect(elapsed).toBeLessThan(500);
+    });
+  });
 });
 
 describe("authNotice", () => {
