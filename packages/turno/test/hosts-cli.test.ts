@@ -10,9 +10,29 @@ import { installFakeRemote } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const CONFIG = ".config/turno/config.toml";
+/** `orca environment list --json` as Orca prints it, with fake values. */
+const ORCA_ENVELOPE = JSON.stringify({
+  id: "req-1",
+  ok: true,
+  result: {
+    environments: ["build", "desk-env"].map((name, i) => ({
+      id: `env-${i}`,
+      name,
+      createdAt: 1700000000000,
+      endpoints: [],
+      lastUsedAt: 1700000000000,
+      pairedDeviceId: `device-${i}`,
+      pairingRevision: 1,
+      preferredEndpointId: `endpoint-${i}`,
+      runtimeId: `runtime-${i}`,
+      updatedAt: 1700000000000,
+    })),
+  },
+  _meta: { runtimeId: "runtime-0" },
+});
 const ORCA = `case "$*" in
   "--version") echo "1.4.2" ;;
-  "environment list --json") echo '{"ok":true,"result":{"environments":[{"name":"build"},{"name":"desk-env"}]}}' ;;
+  "environment list --json") echo '${ORCA_ENVELOPE}' ;;
   *) echo "unexpected: $*" >&2; exit 2 ;;
 esac`;
 
@@ -133,9 +153,11 @@ describe("host add", () => {
       expect(existsSync(sshArgv())).toBe(false);
     });
 
-    it("writes orca when the environment exists", async () => {
+    it("writes orca when the environment exists, by name or by id", async () => {
       expect((await run("host", "add", "devbox", "--orca", "build")).code).toBe(0);
       expect(config()).toContain('orca = "build"');
+      expect((await run("host", "add", "desk", "--orca", "env-1")).code).toBe(0);
+      expect(config()).toContain('orca = "env-1"');
     });
 
     it("exits 1 when Orca is not installed here", async () => {
@@ -200,6 +222,23 @@ describe("host list", () => {
     const r = await run("host", "list", "--json");
     expect(Date.now() - started).toBeLessThan(3500);
     expect((JSON.parse(r.out) as { reach: string }[]).map((row) => row.reach)).toEqual(["local", "yes", "yes", "yes"]);
+  });
+
+  it("shows a host whose probe breaks as down and still lists the others", async () => {
+    // The turno path cache cannot be written: the probe of the host that answers throws.
+    sb.write(".local/state/turno/hosts", "not a folder");
+    const r = await run("host", "list", "--json");
+    expect(r.code).toBe(0);
+    expect((JSON.parse(r.out) as { reach: string }[]).map((row) => row.reach)).toEqual(["local", "down", "key"]);
+  });
+
+  it("does not wait for a child a local program leaves holding its output", async () => {
+    sb.write(CONFIG, "");
+    fakeCommand(sb, "turno-browser", "echo 'turno-browser 0.17.0'; sleep 8 &");
+    const started = Date.now();
+    const r = await run("host", "list", "--json");
+    expect(Date.now() - started).toBeLessThan(3000);
+    expect((JSON.parse(r.out) as { browser?: string }[])[0]?.browser).toBe("0.17.0");
   });
 
   it("lists only local, with no ssh, when there are no hosts", async () => {

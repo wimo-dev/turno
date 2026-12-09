@@ -51,17 +51,22 @@ const LIST_JSON = jsonOutput(["host", "reach", "turno", "browser", "orca", "prof
 const OFFLINE_HINT = "or add --offline to write the entry without asking the host";
 const LOCAL_TIMEOUT_MS = 10_000;
 const MAX_LOCAL_OUTPUT = 1024 * 1024;
+/** How long a local program that exited may still take to hand over what it printed. */
+const EXIT_GRACE_MS = 200;
 
 interface LocalRun {
   /** Set when the program could not start. */
   error?: NodeJS.ErrnoException;
-  /** Its exit status; null when it was stopped by a signal, as at the timeout. */
+  /** Its exit status; null when it was stopped at the time limit or by a signal. */
   code: number | null;
   stdout: string;
   stderr: string;
 }
 
-/** Run a program of this machine with no stdin and a time limit. */
+/**
+ * Run a program of this machine with no stdin and a time limit. It answers at the limit, or soon
+ * after the program exits, even when a child the program left still holds its output open.
+ */
 function runLocal(
   cmd: string,
   args: string[],
@@ -72,17 +77,21 @@ function runLocal(
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let grace: NodeJS.Timeout | undefined;
+    const child = spawn(cmd, args, { env, stdio: ["ignore", "pipe", "pipe"] });
     const settle = (run: Pick<LocalRun, "error" | "code">): void => {
       if (settled) return;
       settled = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      child.stdout.destroy();
+      child.stderr.destroy();
       resolve({ ...run, stdout, stderr });
     };
-    const child = spawn(cmd, args, {
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: timeoutMs,
-      killSignal: "SIGKILL",
-    });
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      settle({ code: null });
+    }, timeoutMs);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       if (stdout.length < MAX_LOCAL_OUTPUT) stdout += chunk;
@@ -92,6 +101,9 @@ function runLocal(
       if (stderr.length < MAX_LOCAL_OUTPUT) stderr += chunk;
     });
     child.on("error", (error: NodeJS.ErrnoException) => settle({ error, code: null }));
+    child.on("exit", (code) => {
+      grace = setTimeout(() => settle({ code }), EXIT_GRACE_MS);
+    });
     child.on("close", (code) => settle({ code }));
   });
 }
@@ -158,6 +170,16 @@ async function checkOrcaEnvironment(name: string, env: NodeJS.ProcessEnv): Promi
   );
 }
 
+/** `probeHost` that never rejects: a probe that breaks is a host that did not answer, with what broke. */
+async function safeProbe(host: Host, env: NodeJS.ProcessEnv, o: { profiles?: boolean } = {}): Promise<HostProbe> {
+  try {
+    return await probeHost(host, env, o);
+  } catch (e) {
+    const detail = firstLine(e instanceof Error ? e.message : String(e));
+    return { reach: "down", ...(detail ? { detail } : {}) };
+  }
+}
+
 /** This machine's row: turno here, the tools it can see, its profiles. No ssh. */
 async function localRow(config: Config, env: NodeJS.ProcessEnv): Promise<HostRow> {
   const [browser, orca] = await Promise.all([localVersion("turno-browser", env), localVersion(orcaCommand(env), env)]);
@@ -187,12 +209,13 @@ function remoteRow(host: Host, probe: HostProbe): HostRow {
 
 /**
  * Every host as it answers now, `local` first. Hosts are asked at the same time, each with its own
- * time limit, so a slow one never holds up the others. All calls are done when this returns.
+ * time limit, so a slow one never holds up the others, and one whose probe breaks shows as down.
+ * All calls are done when this returns.
  */
 export async function hostList(config: Config, env: NodeJS.ProcessEnv): Promise<HostRow[]> {
   const remote = Object.keys(config.hosts).map(async (name) => {
     const host = resolveHost(name, config);
-    return remoteRow(host, await probeHost(host, env, { profiles: true }));
+    return remoteRow(host, await safeProbe(host, env, { profiles: true }));
   });
   const [local, others] = await Promise.all([localRow(config, env), Promise.all(remote)]);
   return [local, ...others];
@@ -400,7 +423,7 @@ export const command = group(
     fallback: "list",
     examples: [
       "turno host add devbox",
-      "turno host add desk --ssh desk-lan --orca build",
+      "turno host add laptop --orca laptop",
       "turno host list --json=host,reach",
       "turno host remove devbox",
     ],
