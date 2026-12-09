@@ -68,11 +68,24 @@ export function takeOnFlags(args: readonly string[]): OnFlags | undefined {
   };
 }
 
+/** `path` without trailing slashes; `/` stays `/`. */
+function trimSlashes(path: string): string {
+  return path.replace(/(.)\/+$/, "$1");
+}
+
+/** Whether `path` is `home` or a path under it (trailing slashes of `home` do not count). */
+function isUnder(path: string, home: string): boolean {
+  const h = trimSlashes(home);
+  return path === h || path.startsWith(h === "/" ? "/" : `${h}/`);
+}
+
 /** `local` on the host: a path under the local home moves under the host's home; any other stays as it is. */
 export function mapPath(local: string, localHome: string, remoteHome: string): string {
-  if (local === localHome) return remoteHome;
-  if (local.startsWith(`${localHome}/`)) return remoteHome + local.slice(localHome.length);
-  return local;
+  if (!isUnder(local, localHome)) return local;
+  const home = trimSlashes(localHome);
+  const there = trimSlashes(remoteHome);
+  const tail = local.slice(home === "/" ? 0 : home.length);
+  return tail ? (there === "/" ? tail : there + tail) : there;
 }
 
 /** A word to show in a command the person copies: as it is when the shell keeps it so, else quoted. */
@@ -169,8 +182,7 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
   const remoteHome = host.home ?? (probe.home && /^\/[^\r\n]*$/.test(probe.home) ? probe.home : undefined);
   const local = resolve(f.cwd ?? process.cwd());
   const localHome = env.HOME || homedir();
-  const underHome = local === localHome || local.startsWith(`${localHome}/`);
-  if (underHome && !remoteHome)
+  if (isUnder(local, localHome) && !remoteHome)
     throw new CliError(`the home folder of ${host.name} is unknown; turno host doctor ${host.name} --fix records it`);
   const dir = remoteHome ? mapPath(local, localHome, remoteHome) : local;
 
@@ -187,17 +199,18 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
   };
   const shown = profile ?? "auto";
   const name = f.name ?? basename(dir);
+  // It goes on Orca's command line as the title: a leading "-" would read as an option there.
+  if (name.startsWith("-"))
+    throw new UsageError(`the name "${name}" starts with "-"; pass another one with --name <name>`);
   const session = sessionName(shown, name);
   const attach = `ssh -t ${shWord(host.ssh)} tmux attach -t ${session}`;
-  // With a prompt, a tmux session of that name that already runs would be attached to and never get it.
+  // Whether that tmux session already runs: it is attached to, never replaced, and gets no prompt.
   const folder = await call(
-    `turno_section dir; if [ -d ${quoteSh(dir)} ]; then echo yes; fi${
-      prompt === undefined
-        ? ""
-        : `\nturno_section session; if command -v tmux >/dev/null 2>&1 && tmux has-session -t ${quoteSh(`=${session}`)} 2>/dev/null; then echo yes; fi`
-    }`,
+    `turno_section dir; if [ -d ${quoteSh(dir)} ]; then echo yes; fi
+turno_section session; if command -v tmux >/dev/null 2>&1 && tmux has-session -t ${quoteSh(`=${session}`)} 2>/dev/null; then echo yes; fi`,
   );
   if (folder.sections.dir?.trim() !== "yes") throw new UsageError(`${dir} does not exist on ${host.name}`);
+  const running = folder.sections.session?.trim() === "yes";
 
   let via = f.via;
   const orcaEnv = host.orca ?? host.name;
@@ -206,10 +219,16 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
     via = host.orca !== undefined && (await localVersion(remote.orcaCommand(env), env)) ? "orca" : "tmux";
   }
   if (via === "tmux" && !probe.tmux) throw new CliError(`tmux is not installed on ${host.name}`);
-  if (via === "tmux" && folder.sections.session?.trim() === "yes")
+  const terminal = io.isTty && Boolean(process.stdin.isTTY);
+  if (via === "tmux" && running && prompt !== undefined)
     throw new CliError(
       `the tmux session ${session} already runs on ${host.name}, so it would not get the prompt; attach with: ${attach}, or choose another --name`,
     );
+  if (via === "tmux" && running && !terminal) {
+    io.out(`the tmux session ${session} already runs on ${host.name}; attach with:`);
+    io.out(`  ${attach}`);
+    return 0;
+  }
 
   // Orca: the workspace that holds the folder is found before anything is written on the host.
   let worktree: string | undefined;
@@ -243,7 +262,9 @@ turno_section path; printf '%s\\n' "$turno_f"`,
     head.push(...rest.slice(0, n));
     rest = rest.slice(n);
   }
-  if (f.noGateway) head.push("--no-gateway");
+  // TURNO_SAFE=1 here means safe mode there too: the host's turno does not see this environment.
+  const { wantsSafe } = await import("./launch.js");
+  if (f.noGateway || wantsSafe([], env)) head.push("--no-gateway");
   const start = `exec ${shLine(head)}${promptPath ? ' "$p"' : ""}${rest.length ? ` ${shLine(rest)}` : ""}`;
   const cd = `cd ${quoteSh(dir)} && ${start}`;
   const wrapper = promptPath ? `p=$(cat ${quoteSh(promptPath)}) && rm -f ${quoteSh(promptPath)} && ${cd}` : cd;
@@ -279,24 +300,35 @@ turno_section path; printf '%s\\n' "$turno_f"`,
     return 0;
   }
 
-  const tmux = (detached: boolean) =>
-    `tmux new-session ${detached ? "-d " : ""}-A -s ${quoteSh(session)} -c ${quoteSh(dir)} ${quoteSh(command)}`;
+  const where = `-s ${quoteSh(session)} -c ${quoteSh(dir)} ${quoteSh(command)}`;
 
-  if (io.isTty && process.stdin.isTTY) {
-    // Every runRemote call is over, so no handler of theirs stops turno while the session runs.
+  if (terminal) {
+    // -A attaches to the session when it already runs. Every runRemote call is over, so no
+    // handler of theirs stops turno while the session runs.
     const { runInherited } = await import("./launch.js");
     const code = await runInherited(
       "ssh",
-      [...remote.sshArgs(host.ssh, { tty: true, stdin: true }), remote.remoteCommand(`exec ${tmux(false)}`)],
+      [
+        ...remote.sshArgs(host.ssh, { tty: true, stdin: true }),
+        remote.remoteCommand(`exec tmux new-session -A ${where}`),
+      ],
       env,
     );
-    if (code === 255) await forget();
+    // The wrapper removes the prompt file once it runs; after a failure it may still be there.
+    if (code !== 0) await forget();
     return code;
   }
 
-  // Without a terminal the session starts detached: tmux puts its server in a session of its own,
-  // outside the call's process group, so the call's watchdog does not stop the agent.
-  const started = await call(`turno_section out; ${tmux(true)} 2>&1`);
+  // Without a terminal the session starts detached (-A would attach, which needs one): tmux puts its
+  // server in a session of its own, outside the call's process group, so the call's watchdog does
+  // not stop the agent.
+  let started: Awaited<ReturnType<typeof call>>;
+  try {
+    started = await call(`turno_section out; tmux new-session -d ${where} 2>&1`);
+  } catch (err) {
+    await forget();
+    throw err;
+  }
   if (started.code !== 0) {
     await forget();
     const why = started.sections.out?.split("\n").find((l) => l.trim());
@@ -307,26 +339,38 @@ turno_section path; printf '%s\\n' "$turno_f"`,
   return 0;
 }
 
-/** The rows of `orca worktree ps --json`, read from wherever the answer keeps them. */
-function workspaceRows(stdout: string): { rows: Record<string, unknown>[]; truncated: boolean } | undefined {
-  const find = (v: unknown, depth = 0): { rows: unknown[]; truncated: boolean } | undefined => {
-    if (Array.isArray(v)) return { rows: v, truncated: false };
-    if (typeof v !== "object" || v === null || depth > 3) return undefined;
-    const o = v as Record<string, unknown>;
-    for (const key of ["worktrees", "workspaces", "rows", "items", "result", "data"]) {
-      const found = find(o[key], depth + 1);
-      if (found) return { rows: found.rows, truncated: found.truncated || o.truncated === true };
-    }
-    return undefined;
-  };
+interface WorkspaceRow {
+  path: string;
+  /** The row's own `--worktree` selector; undefined when Orca gives the row no route (`address: null`). */
+  worktree?: string;
+}
+
+/**
+ * The rows of `orca worktree ps --json`: `result.worktrees[]`, each with a `path` and an `address`
+ * whose `worktree` is the selector (or null). Undefined when the answer has another shape.
+ */
+function workspaceRows(stdout: string): { rows: WorkspaceRow[]; truncated: boolean } | undefined {
+  let result: unknown;
   try {
-    const found = find(JSON.parse(stdout));
-    if (!found) return undefined;
-    const rows = found.rows.filter((r): r is Record<string, unknown> => typeof r === "object" && r !== null);
-    return { rows, truncated: found.truncated };
+    result = (JSON.parse(stdout) as { result?: unknown } | null)?.result;
   } catch {
     return undefined;
   }
+  const list = (result as { worktrees?: unknown } | null | undefined)?.worktrees;
+  if (!Array.isArray(list)) return undefined;
+  const rows: WorkspaceRow[] = [];
+  for (const row of list) {
+    const { path, address } = (row ?? {}) as { path?: unknown; address?: unknown };
+    if (typeof path !== "string") return undefined;
+    if (address === null || address === undefined) {
+      rows.push({ path });
+      continue;
+    }
+    const worktree = (address as { worktree?: unknown }).worktree;
+    if (typeof worktree !== "string") return undefined;
+    rows.push({ path, worktree });
+  }
+  return { rows, truncated: (result as { truncated?: unknown }).truncated === true };
 }
 
 /**
@@ -351,15 +395,15 @@ async function orcaWorkspace(host: Host, orcaEnv: string, dir: string, env: Node
   }
   const list = workspaceRows(run.stdout);
   if (!list)
-    throw new CliError(`could not read the workspaces from ${cmd} worktree ps --json; or open it with --via tmux`);
+    throw new CliError(
+      `could not read the workspaces from ${cmd} worktree ps --environment ${orcaEnv} --json (no result.worktrees with path and address); or open it with --via tmux`,
+    );
   let best: { path: string; worktree: string } | undefined;
   for (const row of list.rows) {
-    const path = typeof row.path === "string" ? row.path.replace(/(.)\/+$/, "$1") : undefined;
-    const address = row.address as { worktree?: unknown } | null | undefined;
-    const worktree = typeof address?.worktree === "string" ? address.worktree : undefined;
-    if (!path || !worktree || !path.startsWith("/")) continue;
-    const holds = dir === path || dir.startsWith(path === "/" ? "/" : `${path}/`);
-    if (holds && (!best || path.length > best.path.length)) best = { path, worktree };
+    // A row without an address has no route from here, and none is made up for it.
+    const path = trimSlashes(row.path);
+    if (!row.worktree || !path.startsWith("/") || !isUnder(dir, path)) continue;
+    if (!best || path.length > best.path.length) best = { path, worktree: row.worktree };
   }
   if (best) return best.worktree;
   const more = list.truncated ? ` (${cmd} listed only part of them)` : "";

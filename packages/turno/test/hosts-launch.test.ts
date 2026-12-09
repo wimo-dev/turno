@@ -75,6 +75,8 @@ describe("mapPath", () => {
     expect(mapPath("/Users/me", "/Users/me", "/home/me")).toBe("/home/me");
     expect(mapPath("/Users/meow/x", "/Users/me", "/home/me")).toBe("/Users/meow/x");
     expect(mapPath("/opt/x", "/Users/me", "/home/me")).toBe("/opt/x");
+    expect(mapPath("/Users/me/code", "/Users/me/", "/home/me/")).toBe("/home/me/code");
+    expect(mapPath("/Users/me", "/Users/me/", "/home/me/")).toBe("/home/me");
   });
 });
 
@@ -86,7 +88,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(r.code).toBe(0);
     const dir = join(remote, "code/it's here");
     const argv = argvOf("tmux-argv");
-    expect(argv.slice(0, -1)).toEqual(["new-session", "-d", "-A", "-s", "turno-work-it-s-here", "-c", dir]);
+    expect(argv.slice(0, -1)).toEqual(["new-session", "-d", "-s", "turno-work-it-s-here", "-c", dir]);
     expect(decode(argv.at(-1)!)).toBe(`cd ${quoteSh(dir)} && exec ${quoteSh(turno)} 'work' '--' '--model' 'x'`);
     expect(argvOf("turno-argv")).toEqual(["work", "--", "--model", "x"]);
     expect(r.out).toContain("ssh -t devbox tmux attach -t turno-work-it-s-here");
@@ -116,9 +118,44 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(readdirSync(join(remote, ".local/state/turno/prompts"))).toEqual([]);
   });
 
+  it("leaves a session that already runs as it is without a terminal, and prints how to attach", async () => {
+    const cwd = remoteFolder("code/app");
+    expect((await run("work", "--on", "devbox", "--cwd", cwd)).code).toBe(0);
+    const first = readFileSync(join(remote, "turno-argv"), "utf8");
+    sb.write("remote/turno-argv", "");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("turno-work-app already runs on devbox");
+    expect(r.out).toContain("ssh -t devbox tmux attach -t turno-work-app");
+    expect(readdirSync(join(remote, "tmux-sessions"))).toEqual(["turno-work-app"]);
+    expect(first).not.toBe("");
+    expect(readFileSync(join(remote, "turno-argv"), "utf8")).toBe("");
+  });
+
+  it("passes TURNO_SAFE=1 on as --no-gateway", async () => {
+    sb.env.TURNO_SAFE = "1";
+    expect((await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"))).code).toBe(0);
+    expect(argvOf("turno-argv")).toEqual(["work", "--no-gateway"]);
+  });
+
+  it("keeps --agent first for turno auto on the host, before the prompt", async () => {
+    const cwd = remoteFolder("code/app");
+    const prompt = sb.write("p.md", "hola");
+    const r = await run("auto", "--on", "devbox", "--cwd", cwd, "--prompt-file", prompt, "--agent", "codex", "-m", "x");
+    expect(r.code).toBe(0);
+    expect(argvOf("turno-argv")).toEqual(["auto", "--agent", "codex", "hola", "-m", "x"]);
+  });
+
+  it("refuses a name that starts with - with exit 2", async () => {
+    const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"), "--name", "-x");
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('"-x"');
+  });
+
   it("refuses a prompt for a tmux session that already runs, which would never get it", async () => {
     const cwd = remoteFolder("code/app");
-    sb.write("remote/tmux-session", "");
+    sb.write("remote/tmux-sessions/turno-work-app", "");
     const r = await run("work", "--on", "devbox", "--cwd", cwd, "--prompt-file", sb.write("p.md", "hola"));
     expect(r.code).toBe(1);
     expect(r.err).toContain("tmux attach -t turno-work-app");
@@ -166,6 +203,14 @@ esac`,
     const cd = `cd ${quoteSh(join(remote, "code/app"))} && `;
     expect(decode(value("--command")!).slice(0, cd.length)).toBe(cd);
     expect(r.out).toContain("opened work on devbox in Orca (app)");
+  });
+
+  it("names the command when its answer has another shape", async () => {
+    fakeOrca({ code: "code-1" });
+    sb.write("orca-ps.json", JSON.stringify({ id: "req-1", ok: true, result: { rows: [] } }));
+    const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("worktree ps --environment devbox --json");
   });
 
   it("names the folder workspace to add, or tmux, when no workspace holds the folder", async () => {

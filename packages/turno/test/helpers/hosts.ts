@@ -94,17 +94,35 @@ export function installFakeRemote(sb: Sandbox): void {
 }
 
 /**
- * A tmux on the fake host: `has-session` finds a session only when $HOME/tmux-session exists on the
- * host; anything else writes its argv, one word a line, to $HOME/tmux-argv on the host and runs its
- * last argument with /bin/sh at once, as a detached session's command.
+ * A tmux on the fake host that keeps its sessions as files in $HOME/tmux-sessions on the host.
+ * `has-session -t =<name>` answers from them. `new-session [-d] [-A] -s <name> ...` writes its argv,
+ * one word a line, to $HOME/tmux-argv, records the session and runs its last argument with /bin/sh
+ * at once, as the session's command; for a session that exists it fails as tmux does: `-A` attaches,
+ * which needs a terminal on stdin, and without `-A` the name is taken.
  */
 export function installFakeTmux(sb: Sandbox): void {
   sb.write(
     "remote/bin/tmux",
     `#!/bin/sh
-if [ "$1" = has-session ]; then [ -e "$HOME/tmux-session" ]; exit $?; fi
+sessions="$HOME/tmux-sessions"
+if [ "$1" = has-session ]; then [ -e "$sessions/\${3#=}" ]; exit $?; fi
+[ "$1" = new-session ] || exit 1
+attach=; name=; prev=
+for a; do
+  [ "$a" = -A ] && attach=1
+  [ "$prev" = -s ] && name=$a
+  prev=$a
+  last=$a
+done
+if [ -e "$sessions/$name" ]; then
+  if [ -n "$attach" ]; then
+    [ -t 0 ] || { echo 'open terminal failed: not a terminal' >&2; exit 1; }
+    exit 0
+  fi
+  echo "duplicate session: $name" >&2; exit 1
+fi
+mkdir -p "$sessions" && : > "$sessions/$name"
 printf '%s\\n' "$@" > "$HOME/tmux-argv"
-for a; do last=$a; done
 /bin/sh -c "$last" </dev/null >/dev/null 2>&1
 exit 0
 `,
