@@ -23,7 +23,12 @@ const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 
 /** Words that make a path, query, fragment or non-web URL a credential or a pairing step. */
 const KEYWORDS = ["code", "state", "token", "key", "auth", "pair", "device", "secret", "sig", "otp"] as const;
-const KEYWORD = new RegExp(KEYWORDS.join("|"), "i");
+const KEYWORD_ALTERNATIVES = KEYWORDS.join("|");
+const KEYWORD = new RegExp(KEYWORD_ALTERNATIVES, "i");
+/** A segment that starts a word or follows a query separator, is named for a keyword, and ends in "=" or "/". */
+const SECRET_SEGMENT = new RegExp(`(?:^|[&?#;])[\\w.%-]*?(${KEYWORD_ALTERNATIVES})[\\w.%-]*(?:=|/)`, "i");
+/** The same name at the start of a word, followed by ":" as a label. */
+const SECRET_LABEL = new RegExp(`^[\\w.%-]*?(${KEYWORD_ALTERNATIVES})[\\w.%-]*:`, "i");
 const PAIR = /pair/i;
 const PAIRING_TEXT = /pair(ing)?[\s_.-]*(code|token|key|secret|pin)/i;
 /** A JSON (or Python repr) field whose name says the value is a secret. */
@@ -127,6 +132,23 @@ function straddling(before: string, after: string): (typeof KEYWORDS)[number] | 
 }
 
 /**
+ * A URL cut right before its secret: the line ends where more of the URL is expected (`? & # = /`)
+ * and the next line starts with a parameter or path segment named for a keyword, so the keyword is
+ * wholly on the second line. A name followed by ":" counts only after a query separator, never
+ * after a trailing slash, where it is an ordinary label such as `State: running`.
+ */
+function startsSecret(tail: string, head: string): Dropped | undefined {
+  if (!/[?&#=/]$/.test(tail)) return undefined;
+  const inQuery = !tail.endsWith("/");
+  const once = percentDecode(head);
+  for (const word of [head, once, percentDecode(once)]) {
+    const found = SECRET_SEGMENT.exec(word) ?? (inQuery ? SECRET_LABEL.exec(word) : null);
+    if (found) return PAIR.test(found[1] ?? "") ? "pairing" : "auth-link";
+  }
+  return undefined;
+}
+
+/**
  * A URL that ends one line and goes on at the start of the next: the kind the two lines carry
  * together, when neither carries it alone. A keyword counts only when it straddles the break, so an
  * ordinary line after a finished link is never taken for the rest of that link; the host of the
@@ -138,6 +160,8 @@ function joinedKinds(prev: string, line: string): Dropped[] {
   const part = urlParts(tail)[0];
   if (part === undefined || head === "" || head.includes("://") || urlKinds(tail).length > 0) return [];
   if (hasAuthHost(tail + head)) return ["auth-link"];
+  const open = startsSecret(tail, head);
+  if (open !== undefined) return [open];
   let before = regionOf(part.scheme, part.rest);
   let after = head;
   for (let round = 0; before !== undefined && round < 3; round++) {

@@ -49,6 +49,7 @@ describe("scrubRemote", () => {
     "https://github.com/wimo-dev/turno\nSigned off by me",
     "Docs: https://example.com/docs\nAuthentication is required",
     "Dashboard: https://example.com/dash\nState: running",
+    "Dashboard: https://example.com/\nState: running",
   ])("keeps %j untouched", (input) => {
     expect(scrubRemote(input)).toEqual({ text: input, dropped: [] });
   });
@@ -70,6 +71,18 @@ describe("scrubRemote", () => {
       ["an encoded keyword split across the break", "https://x.example/cb?%63o\nde=XYZ", "auth-link"],
       ["a non-web keyword split across the break", "orca://pa\nir/AbC", "pairing"],
     ])("a secret that continues on the next line: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["a code parameter", "https://x.example/cb?\ncode=XYZ", "auth-link"],
+      ["a token after another parameter's separator", "https://x.example/cb?a=1&\ntoken=XYZ", "auth-link"],
+      ["a state in the fragment", "https://x.example/cb#\nstate=XYZ", "auth-link"],
+      ["a longer parameter name", "https://x.example/cb?\naccess_token=XYZ", "auth-link"],
+      ["a label with a colon", "https://x.example/cb?\ncode: XYZ", "auth-link"],
+      ["a secret after an ordinary parameter", "https://x.example/cb?\nfoo=1&code=XYZ", "auth-link"],
+      ["a pairing path segment", "https://x.example/\npair/AbC", "pairing"],
+      ["an encoded parameter name", "https://x.example/cb?\n%63ode=XYZ", "auth-link"],
+      ["a signature", "https://x.example/cb?\nid=7&sig=abc", "auth-link"],
+    ])("a URL cut right before the secret: %s", (_what, input, kind) => dropsAll(input, kind));
 
     it.each([
       ["orca", "orca://pair/AbC123", "pairing"],
