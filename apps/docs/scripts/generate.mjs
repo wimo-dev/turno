@@ -234,7 +234,7 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
         "",
         "## Keys turno writes for you",
         "",
-        "Profiles and folder rules have their own commands (`turno profile add`, `turno profile assign`), and a rule's server set and the `[hosts.<name>]` tables are edited in the file.",
+        "Profiles, folder rules and hosts have their own commands (`turno profile add`, `turno profile assign`, `turno host add`), and a rule's server set is edited in the file.",
         "",
         table(
           ["Key", "What it does"],

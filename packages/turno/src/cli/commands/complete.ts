@@ -34,6 +34,8 @@ async function values(kind: ArgKind | string[], env: NodeJS.ProcessEnv): Promise
       return profiles();
     case "profile-or-auto":
       return [...profiles(), "auto"];
+    case "host":
+      return safe(() => Object.keys(loadConfig(env).hosts), []);
     case "identity": {
       const services = safe(() => Object.keys(loadRegistry(env).accounts), []);
       let browsers: string[] = [];

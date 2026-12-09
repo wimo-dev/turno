@@ -14,8 +14,8 @@ Usage:
   turno undo --prune [--older-than 30d] [--keep 10] [--dry-run] [--json]
                                        delete old backups
 
-Every command that writes your files (ui install, profile, config, mcp sync,
-mcp daemon, identity, uninstall) keeps a copy under
+Every command that writes your files (ui install, profile, host, config, mcp
+sync, mcp daemon, identity, uninstall) keeps a copy under
 ~/.local/state/turno/backups/<stamp>/ first. A file that changed again after
 that command is left alone unless --force. An undo is itself recorded, so it can
 be undone.

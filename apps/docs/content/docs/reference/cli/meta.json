@@ -14,6 +14,8 @@
     "limit",
     "session",
     "open",
+    "---Other machines---",
+    "host",
     "---MCP servers and outside services---",
     "mcp",
     "identity",

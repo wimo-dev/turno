@@ -574,7 +574,10 @@ export const command = group(
       summary: "each profile, its account and roles",
       synopsis: "[--json] [--no-auth-check]",
       flags: flagsOf(LIST_SPEC),
-      details: "--no-auth-check lists the profiles without asking each account who is signed in (no email or plan).",
+      details: [
+        "--no-auth-check lists the profiles without asking each account who is signed in",
+        "(no email or plan).",
+      ].join("\n"),
       json: LIST_JSON,
       run: list,
     },

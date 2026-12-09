@@ -5,7 +5,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { UsageError } from "../cli/io.js";
 import type { Config, HostConfig } from "./config.js";
@@ -180,6 +180,11 @@ function cacheFile(name: string, env: NodeJS.ProcessEnv): string {
   return join(paths(env).state, "hosts", `${name}.json`);
 }
 
+/** Forget the turno path cached for `name`, when the host leaves config.toml. */
+export function forgetHost(name: string, env: NodeJS.ProcessEnv): void {
+  rmSync(cacheFile(name, env), { force: true });
+}
+
 function cachedTurno(name: string, env: NodeJS.ProcessEnv): string | undefined {
   try {
     const v = JSON.parse(readFileSync(cacheFile(name, env), "utf8")) as { turno?: unknown };
@@ -312,6 +317,8 @@ export function runRemote(
 
 export interface HostProbe {
   reach: Reach;
+  /** When the host was not reached: the first line of what ssh said, scrubbed. */
+  detail?: string;
   home?: string;
   turno?: string;
   turnoVersion?: string;
@@ -322,7 +329,7 @@ export interface HostProbe {
 }
 
 /** The version number in a `--version` line, or the trimmed first line when there is none. */
-function versionOf(text: string | undefined): string | undefined {
+export function versionOf(text: string | undefined): string | undefined {
   const line = text?.trim().split("\n", 1)[0]?.trim();
   if (!line) return undefined;
   return /\d+\.\d+\.\d+[\w.+-]*/.exec(line)?.[0] ?? line;
@@ -335,6 +342,8 @@ function parseJson(text: string | undefined): unknown {
     return undefined;
   }
 }
+
+const MAX_DETAIL = 200;
 
 /** The probe: home, turno and its version, turno-browser, Orca, tmux and (on request) profile names. */
 function probeScript(profiles: boolean): string {
@@ -359,7 +368,18 @@ export async function probeHost(
   o: { profiles?: boolean } = {},
 ): Promise<HostProbe> {
   const r = await runRemote(host, probeScript(o.profiles === true), { env });
-  if (r.reach !== "yes") return { reach: r.reach };
+  if (r.reach !== "yes") {
+    // An authorization step has nothing to add: its notice is `authNotice`, never ssh's own words.
+    const detail =
+      r.reach === "auth"
+        ? undefined
+        : r.stderr
+            .split("\n")
+            .find((l) => l.trim())
+            ?.trim()
+            .slice(0, MAX_DETAIL);
+    return { reach: r.reach, ...(detail ? { detail } : {}) };
+  }
   const s = r.sections;
   const home = s.home?.trim() || undefined;
   const turno = s.turno?.trim() || undefined;
