@@ -19,7 +19,11 @@ describe("quoteSh and shLine", () => {
 
 describe("scrubRemote", () => {
   it.each([
-    ["a Tailscale check link", "# To authenticate, visit:\n#   https://login.tailscale.com/a/abc123", "auth-link"],
+    [
+      "a private-network check link",
+      "# To authenticate, visit:\n#   https://login.tailscale.com/a/abc123",
+      "auth-link",
+    ],
     ["a callback URL with a code", "open https://example.com/cb?code=XYZ&state=1", "auth-link"],
     ["the notice that announces the link", "Tailscale SSH requires an additional check.", "auth-link"],
     ["a pairing URL", "https://x.example/pair/AbC", "pairing"],
@@ -35,8 +39,82 @@ describe("scrubRemote", () => {
     expect(out).toEqual({ text: "before\nafter\n", dropped: ["auth-link"] });
   });
 
-  it.each(["error: no such file /home/me/app", "https://github.com/wimo-dev/turno"])("keeps %j untouched", (input) => {
-    expect(scrubRemote(input)).toEqual({ text: input, dropped: [] });
+  it.each(["error: no such file /home/me/app", "https://github.com/wimo-dev/turno", "Usage:\n  turno host list"])(
+    "keeps %j untouched",
+    (input) => {
+      expect(scrubRemote(input)).toEqual({ text: input, dropped: [] });
+    },
+  );
+
+  describe("drops every line that carries a secret", () => {
+    const dropsAll = (input: string, kind: string) => {
+      expect(scrubRemote(input)).toEqual({ text: "", dropped: [kind] });
+    };
+
+    it.each([
+      ["a value on the next line", "https://example.com/cb?code=\nXYZ123", "auth-link"],
+      ["a path continued on the next line", "https://login.tailscale.com/a/\nabc123SECRET", "auth-link"],
+      ["a host wrapped across two lines", "https://login.tailscale\n.com/a/abc123SECRET", "auth-link"],
+      ["a pairing code under its label", "Pairing code:\n  4F7Q-9KZ2", "pairing"],
+      ["a code after a blank line", "Scan the QR or enter this code on your phone:\n\n  4F7Q-9KZ2", "pairing"],
+    ])("a secret that continues on the next line: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["orca", "orca://pair/AbC123", "pairing"],
+      ["orca with a query", "orca://pair?code=XYZ", "pairing"],
+      ["orca with a fragment", "orca://pair#AbC123", "pairing"],
+      ["a socket", "wss://x.example/pair/AbC", "pairing"],
+    ])("a URL of any scheme: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["a code in the fragment", "https://x.example/cb#code=XYZ", "auth-link"],
+      ["a token in the fragment", "https://x.example/cb#token=XYZ", "auth-link"],
+    ])("a secret in the URL fragment: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["a pairing_code field", "pairing_code: 4F7Q-9KZ2"],
+      ["a spaced label", "pairing  code: 4F7Q-9KZ2"],
+      ["a pair token", "pair token = 4F7Q-9KZ2"],
+      ["a JSON pairing_code", '{"pairing_code":"4F7Q-9KZ2"}'],
+      ["a JSON code", '{"code":"4F7Q-9KZ2","url":"x"}'],
+      ["a JSON secret", '{"ok":true,"secret":"s3"}'],
+    ])("pairing text and JSON secrets: %s", (_what, input) => dropsAll(input, "pairing"));
+
+    it.each([
+      ["a bracket", "https://x.example/a)b?code=XYZ", "auth-link"],
+      ["an apostrophe", "https://x.example/it's/pair/AbC", "pairing"],
+      ["an angle bracket", "<https://x.example/a>b?code=XYZ>", "auth-link"],
+    ])("a URL is read to the next space: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["an encoded key name", "https://x.example/cb?%63ode=XYZ", "auth-link"],
+      ["a doubly encoded key name", "https://x.example/cb?%2563ode=XYZ", "auth-link"],
+      ["an encoded separator", "https://x.example/pair%2FAbC", "pairing"],
+      ["a nested URL", "https://x.example/go?u=https%3A%2F%2Fy.example%2Fcb%3Fcode%3DXYZ", "auth-link"],
+      ["an encoded key with a stray percent", "https://x.example/cb?%63ode=XYZ&p=100%", "auth-link"],
+    ])("an encoded URL: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["authToken", "https://x.example/cb?authToken=XYZ"],
+      ["apiKey", "https://x.example/cb?apiKey=XYZ"],
+      ["an authorize path", "https://accounts.example/authorize?client_id=abc"],
+      ["an oauth path", "https://accounts.example/oauth/start/AbC123"],
+      ["a devicelogin path", "go to https://microsoft.example/devicelogin and enter ABCD1234"],
+      ["a signature", "https://x.example/file?X-Amz-Signature=abc"],
+    ])("a keyword inside a longer word: %s", (_what, input) => dropsAll(input, "auth-link"));
+
+    it.each([
+      ["a colored keyword", "https://x.example/cb?\x1b[1mcode\x1b[0m=XYZ", "auth-link"],
+      ["a colored URL", "\x1b[36mhttps://x.example/pair/AbC\x1b[0m", "pairing"],
+      ["a split host", "https://login.\x1b[0mtailscale.com/a/abc", "auth-link"],
+      ["a carriage-return redraw", "https://x.example/pair/AbC\rstatus ok", "pairing"],
+    ])("terminal escapes do not hide it: %s", (_what, input, kind) => dropsAll(input, kind));
+  });
+
+  it("strips terminal escapes and control characters from the lines it keeps", () => {
+    const raw =
+      "\x1b[31merror\x1b[0m: boom\r\n\x1b]0;title\x07done\x00\x1b]8;;https://x.example/pair/AbC\x1b\\link\x1b]8;;\x1b\\\ttab";
+    expect(scrubRemote(raw)).toEqual({ text: "error: boom\ndonelink\ttab", dropped: [] });
   });
 });
 
