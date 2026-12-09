@@ -1,0 +1,216 @@
+---
+title: "Teach mode: what a flow keeps from a person's demonstration"
+description: "In turno-browser's teach mode a person does a task once in the agent's Chrome window and it is saved as a flow the agent replays. Typed text becomes a parameter; a field recognized as a password, a one-time code or a card keeps no value, nor does a field's whole value recognized as a vault user name or password, and a password typed into the field browser_login fills on a vault site, or a passkey sign-in there, becomes one browser_login step, with the person's own submit of a password sign-in kept after it for a replay to skip or run."
+date: 2026-12-10
+tags: [research]
+product: browser
+releases: ["turno-browser@0.14.5", "turno-browser@0.15.0", "turno-browser@0.15.1"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine, with one persistent profile per [identity](/docs/browser/identities): a Chrome profile that an agent drives, where you sign in to a site once by hand. Its teach mode, which came with [turno-browser 0.12.0](/releases/browser/0-12-0), turns a task a person does once in that Chrome window into a [flow](/docs/browser/flows): a saved list of browser steps that the agent runs again with `browser_replay`. This post describes teach mode in [turno-browser 0.15.1](/releases/browser/0-15-1); turno-browser 0.16.0 leaves it as it is.
+
+A person at work in a browser types passwords, one-time codes and card numbers, and visits addresses whose query strings can carry tokens. A flow that an agent replays needs the steps, not those values. Teach mode writes the person's own input down as steps and makes each typed value a parameter. A field it recognizes as a password, a one-time code or a card, by its markup or its name, keeps no value, and neither does a value typed by hand that it recognizes as a user name or password of the identity's [vault](/docs/browser/vault) (credentials per site that `browser_login` fills without the agent seeing them). A value of 4 characters or more typed into a field that the page's own check knows as a password, one-time code or card field (by its type, its `autocomplete`, or such a word in its name or id) is replaced by `[sensitive field]` in the text the same page later reports of its elements. A password typed into the field `browser_login` fills on a page of a vault site, or a one-time code the vault can fill, turns that sign-in into one `browser_login` step, with the person's own submit kept after it for a replay to skip or run; every address a taught step keeps has only its origin and path, and the step records the review is built from have no field for a typed value. The cost: these checks read the field's markup and compare the text with values teach mode knows, so any other secret keeps its text as the parameter's default unless the person changes that in the review.
+
+## What a person does
+
+Teach mode starts from the [side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window), the panel in the agent's own Chrome window that shows what the agent does. The person presses **Teach a flow**, gives the flow a name (lowercase letters, digits, `-` and `_`) and presses **Start**, then does the task in that window. Each step shows in the panel as it is written down.
+
+<Figure
+  src="/browser-teach-steps.png"
+  alt="The side panel while a person teaches a sign-in named saucedemo-sign-in, with Stop, and the steps so far: Type into Username (13 characters), Type into Password (never kept) and Click Login"
+  width={370}
+  height={600}
+  caption="Teaching a sign-in on a demo shop. The Username step shows only that 13 characters were typed; the Password step says its value is never kept and is asked at each run."
+/>
+
+From the shell, the docs give this form:
+
+```sh
+turno-browser teach school --name submit-timesheet --url https://portal.example.edu/timesheet
+```
+
+It starts the identity's browser first when nothing serves it, and opens `--url` as the first step. Enter in the terminal saves every step as shown and Ctrl-C drops them. With turno installed, the same command is `turno browser teach`.
+
+The agent waits meanwhile: each call it makes is held as during a pause, for at most the live view's wait (2 minutes unless the identity sets another), and a call still held then is not run. When the flow is saved or dropped, the agent has the browser again, unless a pause that was running before teach mode started still holds it.
+
+## What becomes a step
+
+Only the person's own input is written down, nothing the page does by itself. A script that teach mode puts into an isolated world of each tab's top document, over the DevTools protocol, listens to the window, ignores every event whose `isTrusted` is false, and reports each input to turno-browser's process through a protocol binding. A passkey sign-in on a vault site is seen another way, described below.
+
+| You do | The flow's step |
+| --- | --- |
+| Type an address in the address bar, or open one from a bookmark | `browser_navigate` |
+| Click a button, a link or another element, with the main button | `browser_click` |
+| Type into a field | `browser_type`, with what you typed as a parameter |
+| Pick an option in a list | `browser_select_option` |
+| Check or uncheck a box | `browser_click` on it |
+| Press Enter, Escape, Tab or Shift+Tab | `browser_press_key` |
+| Choose a file to upload | `browser_file_upload`, whose file is a parameter given at each run |
+| Open a new tab, or move to another one | `browser_tabs` |
+
+The table hides a few decisions. A click into a field, a list or a box is not a step of its own: what the element then gets (the typing, the choice, the check) is. A typing step is written when the person moves on from the field, so it holds the field's value at that moment, not each key; Enter in a text area or an editable element is a new line, part of that typing. Links followed and forms sent are not steps either; the click or the Enter that caused them is. When Enter submits a form, the click the browser then makes on the form's submit button is not written down a second time. An address counts as typed when the tab's navigation history, read over the DevTools protocol, gives it a transition type such as `typed`, `address_bar` or `auto_bookmark`, so a page reached through a link adds no `browser_navigate` step.
+
+Each element is kept the way an agent's recording keeps it: its role and accessible name, its visible text, a CSS path, and a fingerprint that replay compares with the element it finds before it acts, as [the flows page](/docs/browser/flows#the-element-must-be-the-same-one) explains. A field's name is not read from what it holds, and a field or an editable element gets no text locator, since what it shows is what was typed into it.
+
+## Typed text is a parameter
+
+The text of each typing step becomes a parameter of the flow, named after the field, with what was typed as its default. In the saved step the text is a reference to it, such as `{ "$param": "email" }`. At replay a value given for the parameter is typed; without one, the default is.
+
+The test that drives a real Chrome shows the whole loop. Input sent over the protocol, as a person's would be, types "Ada" into a Name field, checks Gift wrap and clicks Order. The test expects a parameter whose default is `Ada`, replays the flow through the MCP server with `Grace` for it, and finds "Ordered Grace as a gift" on the page.
+
+## Fields that keep no value
+
+`sensitive.ts`, the classifier turno-browser's other tools use too, gives a field a kind from its type, `autocomplete`, name and id. For a password, a one-time code or a card, a name or id is read word by word, so `newPassword`, `new-password` and `new_password` read alike; a name like a secret is matched anywhere in it. A typed value keeps no default when its field has one of these kinds:
+
+| Field | How the code tells it |
+| --- | --- |
+| Password | `type="password"`; an `autocomplete` of `current-password` or `new-password`; a name or id with a word such as `password`, `passwd`, `passcode` or `pwd` |
+| One-time code | an `autocomplete` of `one-time-code`; a name or id with a word such as `otp`, `totp`, `2fa` or `mfa`, or the words "one time" |
+| Card | an `autocomplete` of `cc-number`, `cc-csc`, `cc-exp`, `cc-exp-month` or `cc-exp-year`; a name or id that reads as a card number or expiry, such as `cardnumber`, `card_number`, `ccNum` or `cardExpiry` |
+| Named like a secret | a name or id that contains `pass`, `pwd`, `otp`, `totp`, `2fa`, `mfa`, `cvv`, `cvc`, `csc`, `secret`, `token` or `ssn`, or `pin` with no letter next to it |
+
+The unit tests of `sensitive.ts` pin these down: `confirmPassword` and `otp-1` are recognized, `card_number`, `credit-card-number` and an id `creditcard` are cards, `api_token` and `user_pin` are secrets, and `cardholder`, `gift_card_message`, `account_number`, `spinner` and `city` are none of these.
+
+Teach mode adds one case of its own. An input whose whole name or id is `code`, `verification-code` or the like counts as a one-time code when it is in a form whose CSS path, or the page's path, reads like a sign-in (`login`, `sign-in`, `auth`, `verify`, `2fa` and similar). Its unit test types `123456` into such a field of `form#login-form`, which keeps no value, and `SPRING` into a field named `code` of `form#coupon` and `SUMMER` into `promo_code` of the sign-in form, which keep their defaults.
+
+### The check in the page
+
+The listening script makes a check of its own before a value leaves the page. For an input of type password, or an input, a text area or an editable element whose `autocomplete` holds `password`, `one-time-code` or `cc-`, or whose name or id holds a secret word or reads as a card number or expiry, it sends the number of characters and no value. It reads a name or id word by word and also whole, as `sensitive.ts` does. The code at turno-browser 0.15.1:
+
+```ts title="packages/browser/src/teach.ts"
+  const secret = (el: Element) =>
+    (el.localName === "input" && ((el as HTMLInputElement).type || "").toLowerCase() === "password") ||
+    /password|one-time-code|cc-/i.test(el.getAttribute("autocomplete") || "") ||
+    secretName(el.getAttribute("name") || "") ||
+    secretName(el.id || "") ||
+    SECRET_RAW.test(`${el.getAttribute("name") || ""} ${el.id || ""}`);
+  // ...
+  const hides = (text: string) => typed.some((t) => text.includes(t));
+  const scrubText = (text: string) => typed.reduce((s, t) => s.split(t).join(mark), text);
+  // ...
+  const flush = () => {
+    const el = typing;
+    if (!el) return;
+    typing = null;
+    const value = (el as HTMLElement).isContentEditable ? el.textContent || "" : (el as HTMLInputElement).value || "";
+    const input = el.localName === "input" ? { fills: fills() } : {};
+    if (secret(el) || hides(value)) {
+      if (strong(el) && value.length >= 4 && !typed.includes(value)) {
+        typed.push(value);
+        typed.sort((a, b) => b.length - a.length);
+      }
+      post({ kind: "type", el: describe(el, true), sensitive: true, chars: value.length, ...input }); // [!code highlight]
+    } else post({ kind: "type", el: describe(el), value, chars: value.length, ...input });
+  };
+```
+
+When the field is a password, one-time code or card field (by its type, its `autocomplete`, or a password, one-time code or card word in its name or id, such as `pwd`, `otp` or `cardnumber`; a field named only `code` is not one) and the value has 4 characters or more, the script also holds that value, in its own world and for that document only. In the text it reports of the elements that document shows later (their name, label, landmark and visible text), the value is replaced by `[sensitive field]`, and a value typed into another field that contains it is sent as a count of characters too. In turno-browser's process a locator that holds the mark is dropped. An element's attributes and CSS path are sent as they are, and a later page that shows the value is not checked; a fingerprint that holds the mark does not match the page at replay, so that step stops for the agent to do it.
+
+The Chrome test types into a text area named `api_token` (with Enter for a new line), an editable element with the id `secretNote`, and inputs named `tfa`, `hotPink` and `cardnumber`, then clicks a button whose text the page sets to "Pay with" and the card number, and clicks it again. None of the five values crosses the binding, every parameter keeps no value, and the second click's element is named `Pay with [sensitive field]`.
+
+### The decision in turno-browser's process
+
+Every other typed value reaches turno-browser's process with its field's attributes, and the code below decides there. A value is sensitive when the page's script said so, when `sensitive.ts` gives the field a kind, when it is typed into an input named only `code` in a sign-in form, as above, when it is one of the vault's values that teach mode holds, or when the server already hides it from its results. The code at turno-browser 0.15.1:
+
+```ts title="packages/browser/src/teach.ts"
+    const kind = fieldKind(info);
+    const input = info.tag === "input";
+    const code = input && (kind === "one-time code" || oneTimeCode(info, form, url));
+    // ...
+    // A vault value typed by hand (the user name) keeps no value; it starts no sign-in.
+    const vaultValue = value !== "" && this.vault.holds(value);
+    const sensitive =
+      r.sensitive === true || kind !== undefined || code || vaultValue || (value !== "" && this.redactor.covers(value));
+```
+
+A sensitive value becomes a parameter marked `sensitive` with no `default`, and the review cannot keep its value. The function that writes flow files also refuses a sensitive parameter that keeps a default, and a unit test checks that refusal.
+
+## The vault's own values
+
+The vault can keep a user name, a password, a TOTP secret and, since 0.15.0, passkeys per site, only in the OS secret store. When teach mode starts, before it listens to any input, it asks the secret store for the vault's user names and passwords. It holds what it gets in memory only, and lets go of it when the listening stops. When a read from the store fails, for every site or some, the side panel and `turno-browser teach` say that the vault's values could not be read from the secret store, and that a vault value typed by hand keeps its text as the default unless the review changes it.
+
+A typed value counts as one of them in the way `VaultValues.holds` spells out. The code at turno-browser 0.15.1:
+
+```ts title="packages/browser/src/vault.ts"
+  holds(typed: string): boolean {
+    if (!typed) return false;
+    const trimmed = typed.trim();
+    if (this.usernames.includes(trimmed.toLowerCase())) return true;
+    return this.passwords.some((v) => v === typed || v === trimmed || (v.length >= MIN_INNER && typed.includes(v)));
+  }
+```
+
+A vault user name that teach mode holds counts only as the whole of what was typed, surrounding spaces and case aside. A vault password it holds counts as the whole value or, when it has at least 4 characters (`MIN_INNER`), inside other text. Either keeps no value whether or not `browser_login` has run. The unit test of teach mode, with a vault whose user name is `ada@example.com`, types it in capitals with spaces around into a checkout's email field, and a support message that contains the password: neither keeps a value. A note that reads `write to ada@example.com` keeps its default, since the user name is only part of it. A vault user name typed outside a sign-in, as at that checkout, starts no sign-in.
+
+A page can also show a vault value: the signed-in user's name on a button or a link. When teach mode finds one of the vault's user names or passwords in what a step keeps of its element, a user name in any case, the locator that holds it is dropped, the fingerprint keeps a mark such as `[vault: shop username]` in its place, and the element's name comes from that fingerprint, or from the field's name attribute only when it finds none there. The unit test clicks two links labelled with the account's email, the second in capitals, and the saved file holds the email in neither form.
+
+## A vault sign-in is one `browser_login` step
+
+The listening script reads `browser_login`'s own selectors in the page: with each typing into an input, it reports which field each of them finds first among the visible inputs, open shadow roots included. A sign-in starts when the person types, on a page whose origin is one the vault stores a site for, into the field `browser_login` fills there: the password field, or, when no password field is in sight, an input whose `autocomplete`, name or id reads as a password (such as a password field whose text a toggle shows), or the one-time code field when the vault holds a TOTP secret for the site and the identity's policy does not turn TOTP off. Teach mode turns the sign-in into one `browser_login` step with the site's name and `method: "password"`. At replay, the step runs `browser_login` for that site on the page the flow has reached, and signs in with the password even when the site offers passkeys by then, so the person's own submit after it still fits. In the panel the step reads "Sign in to" and the site's name.
+
+Nothing else typed starts a sign-in: a vault user name typed on its own, a second password field, a card number or a text area does not. A one-time code the vault cannot fill, such as one sent by text message or mail, stays a typing step when it is typed into a field teach mode recognizes as a one-time code (by its markup or its name, as above), and that step keeps no value and is asked for at each run; the TOTP secret and the policy are read when the code is typed.
+
+Since [turno-browser 0.15.0](/releases/browser/0-15-0) a vault site can also hold [passkeys](/docs/browser/vault#passkeys), and on such a site a passkey sign-in is the one that does not start from typing. When a passkey request in a frame of that site succeeds (the page gets the passkey's answer; teach mode does not check whether the site then accepts it), teach mode writes one `browser_login` step with the site's name and `method: "passkey"`; at replay the step signs in with the stored passkey. The click before it is folded into the step when that click started the request: the tab's top document asked for a passkey within 3 seconds of the click (`PASSKEY_CLICK_WINDOW_MS`), with a passkey dialog and not autofill. Any other click stays a step: one before autofill, before a request from a frame, or before a request the page made on its own later. A passkey the person creates while teaching is no step, and its click stays one. To see those requests, teach mode wraps the page's passkey methods on the frames of those sites' origins only, while it listens. It wraps nothing when the identity's policy disables `passkey` or `login`, or sets `passkey.userVerification` to `"person"`: replay refuses the passkey method under that policy, so teach mode records the person's clicks.
+
+When the sign-in starts, teach mode takes in the fields `browser_login` fills on that page: the one typed into, the first user name field it finds (by its `autocomplete`, the type `email`, a name or id with `user`, `email` or `login`, or the name `identifier`) and, when the vault can fill a code, the code field. It looks back over the steps written on the same page (the same tab and document), newest first, as far as the last submit: a click on a submit button of a form, or Enter in the sign-in's form. In a form it goes across any other step, such as a box checked, a key or a click on a button that submits nothing; without a form, a click on a button other than a show-password toggle stops it too. Each typing step into one of those fields is taken into the sign-in and removed. Typing into any other field stays a step of its own: a second field named like a user name, or a field `browser_login` does not fill that got a vault value, which keeps no value. So does typing before a submit, as on the first page of a sign-in that asks for the user name first, and typing on an earlier page. While the sign-in is open, typing into those fields again, or into the user name field for the first time after the password, is part of it.
+
+What the person does in the form while the sign-in is open goes before the `browser_login` step, which may send the form: other typing in the form, a box checked, a choice in a list, a key in the form (Escape included), a click in the form that is not on a button or a link, or a click on a cookie banner's button anywhere on that page. A click on a button that submits nothing waits until the sign-in ends, unless it is a switch, a box or a tab, which goes before `browser_login` like any other click in the form. A show-password toggle (a button whose name or text speaks of showing, hiding, revealing, visibility or the password, and not of forgetting, resetting, recovering or changing it) is dropped. When the person's submit ends the sign-in, the other waiting buttons go before `browser_login`; when the sign-in ends some other way, the last of them stays after `browser_login` and the others go before it, since on a page that signs in from script that click is how the person signed in. Without a form, keys and typing are part of the sign-in only on its own fields, any button counts as one that submits nothing, and only the first such button besides a toggle waits: the next one ends the sign-in.
+
+The person's own submit ends the sign-in: a click on a submit button of its form, or Enter in it (without a form, Enter on one of its fields). It stays a step after `browser_login`, marked as the sign-in's submit (`"signInSubmit": true` in the file). Any other step outside the sign-in also ends it, as a step after `browser_login`: a link, a key or typing outside its form, Escape when no field has the focus, or a click outside its form other than a cookie banner's button or a button that waits. So does a new page in that tab.
+
+At replay, what happens to the sign-in's submit follows what `browser_login` did at that run. When `browser_login` says "Submitted the form" (it pressed Enter in a field of a form, or the page moved to another address), the replay skips the sign-in's submit. When it pressed Enter in a field of no form and the page stayed at its address, the replay skips the person's Enter and runs a click. Otherwise, when the setting or the policy says `browser_login` does not submit, or it filled nothing, the replay runs the submit. A unit test replays a flow laid out as teach mode lays out a sign-in, on a stand-in page, both ways: with the vault's default submit setting its Enter is skipped, and with the setting at `confirm` it runs. When `browser_login` fails at replay and the next step is its submit, the replay's error says to do the sign-in on the page, submit it, and continue `browser_replay` from the step after that submit.
+
+The unit tests of teach mode spell this out on a sign-in page of a vault site. "Submit" marks the step kept as the sign-in's submit.
+
+| The person | The saved flow |
+| --- | --- |
+| types the user name and a company name, checks a box, presses Tab, types the password, types the user name again, clicks Sign in | `browser_type` (company, with its default), `browser_click` (the box), `browser_press_key` (Tab), `browser_login`, `browser_click` (Sign in, submit) |
+| types into a `user` field and a `login_hint` field, types the vault user name into `email_confirm`, types the password, clicks Sign in | `browser_type` (`login_hint`, with its default), `browser_type` (`email_confirm`, no value kept), `browser_login`, `browser_click` (Sign in, submit) |
+| types the user name, clicks Next, types the password | `browser_type` (user name, with its default), `browser_click` (Next), `browser_login` |
+| types the user name and the password, clicks Show password, clicks Sign in | `browser_login`, `browser_click` (Sign in, submit) |
+| types the user name and the password, clicks a Remember me switch and a cookie banner's Accept all cookies, clicks Sign in | `browser_click` (Remember me), `browser_click` (Accept all cookies), `browser_login`, `browser_click` (Sign in, submit) |
+| types the user name and the password, clicks a Log in button that submits nothing, and a new page loads, with a form or without | `browser_login`, `browser_click` (Log in) |
+| without a form: types the user name, clicks Continue, types the password, presses Enter | `browser_type` (user name, with its default), `browser_click` (Continue), `browser_login`, `browser_press_key` (Enter, submit) |
+| types a one-time code into an `otp` field and clicks Verify, with no TOTP secret in the vault | `browser_type` (`otp`, no value kept), `browser_click` (Verify) |
+| the same, with a TOTP secret in the vault | `browser_login`, `browser_click` (Verify, submit) |
+
+## Taught addresses keep no query string or fragment
+
+Every address a taught step keeps is cut to its origin and path by one function of the recorder, `plainUrl`: the `browser_navigate` steps, the one for `--url` included, the address of the page each step was taken on, and the address the panel shows. Its comment gives the reason: the query and the fragment can carry tokens. The address inside an element's fingerprint goes further: path segments that look like ids, such as numbers or long hex strings, become `*`.
+
+The Chrome test starts a teach session on its order page with a code in the query string and a token in the fragment. It expects the first step to be `browser_navigate` to the bare page address, and the saved file to hold neither value.
+
+## The review and the save
+
+**Stop** ends the listening and opens the review. A step on an element can be renamed (the name the flow and the agent see), and any step can be removed. A typing step that keeps its value shows how many characters were typed and offers three ways to keep it: "Ask each run, typed value as default", "Always this value" and "Ask each run, keep no value". A step that keeps no value, a sensitive field or a file, shows "Never kept: asked at each run" and offers no choice.
+
+<Figure
+  src="/browser-teach-review.png"
+  alt="The side panel's review of a taught sign-in: the Username field (13 characters typed, asked at each run with that value as default), the Password field marked as never kept, and a click on Login, each with a name to edit and a button to remove it, then Save flow and Discard"
+  width={370}
+  height={620}
+  caption="The review after Stop. Username keeps the typed value as its default unless the menu says otherwise; Password is never kept and has no menu. Each step can be renamed or removed before Save flow."
+/>
+
+The panel is sent each step as a small record: the tool, the element's name, the count of characters, a detail such as a key, a site's name or an address without its query, and for a parameter its name and whether it keeps a value. The record has no field for a typed value. The Chrome test types a password, presses Enter, and checks that neither the saved file nor the step records contain it, as typed or URL-encoded.
+
+**Save flow** writes the flow to `~/.local/share/turno/browser/flows/<id>/<name>.json`, as the docs give the path, and gives the browser back to the agent (unless a pause that was running before teach mode started still holds it); **Discard** drops it. The file is written with mode 600. A name already taken is refused unless an overwrite was asked for, and a flow with no steps is not saved. In the file each parameter has its name, whether it is sensitive and, when it keeps one, its `default`. A flow is saved in the oldest format that holds its steps: format 3 with a passkey sign-in, format 2 with a sign-in's submit, and format 1 otherwise. An older turno-browser refuses a flow in a format it does not read. `turno-browser flows` and `browser_flows` show which step is a sign-in's submit.
+
+## Replay asks for the parameters that keep no value
+
+A parameter with no default (a sensitive value, or the file of an upload) must be given at each run. `browser_replay` checks that before the first step: when one is missing, it answers "Nothing ran" and names the parameters that are missing. A value written `keychain:<item>` is read from the secret store, so the agent does not pass it. `turno-browser replay` asks for a missing sensitive parameter at a hidden prompt on a terminal, and refuses one written as a plain value on the command line. A `browser_login` step reads the site's values from the vault again when it runs.
+
+## Limits
+
+- Teach mode needs turno's own Chrome with the live view on. It is not available in attach mode, where the agent works in your own Chrome, or with the other engines turno-browser can run.
+- Input inside a frame is not written down, since only the top document of each tab is listened to (a passkey sign-in in a frame of a vault site is the exception), and neither are a click with another mouse button, drag and drop or hovering. The agent can record the rest of a flow with `browser_record`.
+- The keys written down are Enter, Escape, Tab and Shift+Tab.
+- A file dialog does not open in the agent's window, since Chrome hands it to the agent's tools. The step is written down and the file is asked for at each run.
+- A flow holds at most 200 steps. When input comes after that, the side panel and `turno-browser teach` say that the flow is full, and nothing more is written down.
+
+## Sources
+
+- Code at turno-browser 0.15.1: [`teach.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/teach.ts), [`sensitive.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/sensitive.ts), [`vault.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/vault.ts), [`recorder.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/recorder.ts), [`redact.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/redact.ts), [`fingerprint.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/fingerprint.ts), [`login-tool.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/login-tool.ts), [`flows.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/flows.ts), [`replay.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/replay.ts), [`live-server.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/live-server.ts), [`cli/teach.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/cli/teach.ts), [`cli/flows.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/src/cli/flows.ts) and the side panel's [`panel.js`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/extension/panel.js).
+- Tests at the same tag: [`teach.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/test/teach.test.ts), [`teach-chrome.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/test/teach-chrome.test.ts), [`sensitive.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/test/sensitive.test.ts) and [`flows.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.15.1/packages/browser/test/flows.test.ts).
+- Release pages [turno-browser 0.12.0](/releases/browser/0-12-0), [turno-browser 0.14.5](/releases/browser/0-14-5), [turno-browser 0.15.0](/releases/browser/0-15-0) and [turno-browser 0.15.1](/releases/browser/0-15-1).
+- Docs: [Teach mode](/docs/browser/teach-mode#what-is-written-down), [Flows, recordings and traces](/docs/browser/flows#flows-record-and-replay), [the side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window), [the vault](/docs/browser/vault), [`turno-browser teach`](/docs/browser/reference/cli#turno-browser-teach) and [`turno-browser flows`](/docs/browser/reference/cli#turno-browser-flows).

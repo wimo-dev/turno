@@ -1,0 +1,153 @@
+---
+title: "What turno undo takes back, and what it leaves alone"
+description: Commands such as turno profile add, turno mcp add and turno uninstall copy each agent config, launcher and turno config file into a journal before they rewrite or delete it, and a profile setup also records the links it makes, the files it moves aside and the profile folder, each with its inverse. turno undo takes back everything in one command's journal, in reverse order, and leaves alone a file whose SHA-256 no longer matches the one the command recorded; pruning keeps a journal that is still the only way back for a file.
+date: 2026-12-10
+tags: [research]
+product: cli
+releases: ["turno-cli@0.1.1", "turno-cli@0.2.0", "turno-cli@0.7.0", "turno-cli@0.8.0"]
+---
+
+turno is a command-line tool for keeping the work and personal accounts of coding agents apart. It writes into the home folder: a folder per account, such as `~/.claude-work` (a profile: that folder plus the environment variable its launcher sets to point the agent at it), launchers, links to the files that profiles share, `config.toml` and `mcp.toml`, and the MCP entries in each agent's own config that point it at `mcpd`, the local gateway process that every agent session reaches.
+
+A tool that edits other programs' configs needs a way back, and restoring yesterday's copy of a file would also erase whatever the person changed in it since. turno-cli keeps a journal for this: commands such as `turno profile add`, `turno init`, `turno mcp add` and `turno uninstall` copy each agent config, launcher and turno config file before they rewrite or delete it and store the SHA-256 of what they left, and a profile setup also records the links it makes, the files it moves aside and the profile folder, each with its inverse. `turno undo <stamp>` puts back everything in one command's journal and leaves alone a file whose SHA-256 no longer matches the one the command recorded, unless `--force`. This post describes turno-cli 0.10.0 (the journal and `turno undo` work as they did in 0.8.0) and the release in which each part arrived.
+
+## What a journal holds
+
+A command that writes through the journal opens one, a folder under `~/.local/state/turno/backups/<stamp>/`. The stamp is the local time the journal was opened, `YYYYMMDD-HHMMSS`, with `-2`, `-3` added when a folder with that stamp already exists. In the folder, `journal.json` holds the command's name, the time and the list of entries; `files/` holds the copies.
+
+A file entry holds a copy of what the file held and its mode, or the fact that there was no file. `wrote` is the SHA-256 of what the command left there, or `absent` when it deleted the file. `save()` resolves the path through links, so a file reached through a profile's link is recorded at its real place, and it records each path once: a command that writes the same file twice keeps the copy from before its first write.
+
+The other entries carry what is needed to reverse the change:
+
+| Entry | The command | `turno undo` | Left alone when |
+| --- | --- | --- | --- |
+| `file` | wrote, created or deleted a file | writes the copy back with its old mode, or deletes a file the command created | its SHA-256 is no longer `wrote` (skipped unless `--force`) |
+| `symlink` | made a link to `target` | removes the link | it is no longer that link (skipped) |
+| `unlink` | removed a link | makes the link again | something else is at the path (skipped) |
+| `move` | renamed a file or folder to `to` | renames it back | something is at the old path, or `to` is gone (skipped) |
+| `mkdir` | made an empty folder | removes it | it is not an empty folder any more (kept) |
+| `rmdir` | removed an empty folder | makes it again | something is at the path already (nothing to do) |
+| `chmod` | changed a mode from `mode` to `newMode` | sets `mode` again | the mode is no longer `newMode` (skipped) |
+
+turno-cli 0.1.1, the first tagged release, already had file entries, the SHA-256 check and `--force`. The other six kinds came in [0.2.0](/releases/cli/0-2-0): links, moves and folders with the journaled `turno profile add`, `turno profile repair` and `turno uninstall`, and `chmod` so that undoing `profile add` puts back the mode of a profile folder it made private.
+
+`turno mcp sync` plans each config first and records only one that would change, and a launcher whose text is already right is neither rewritten nor recorded. Dry runs record nothing.
+
+## One command, one journal
+
+The unit of undo is the command, not the file. These commands hand the steps they call their own journal instead of letting each step open one:
+
+- `turno profile add` writes `config.toml` and sets up the profile (its folder, the links, files moved aside to `.aside-<time>/`, the launcher) in the same journal, so one `turno undo` takes back both. The shared folders the setup creates in the agent's own folder (such as `~/.claude/skills`) are made outside the journal and stay.
+- `turno init` writes `config.toml`, `mcp.toml` when it imports the MCP servers it found, and each profile it sets up, and when it starts the gateway also its service file and the sync of every config, through one journal. Its Done line says `Undo all of it with: turno undo <stamp>`.
+- `turno mcp add` ([0.7.0](/releases/cli/0-7-0)) writes `mcp.toml` and runs the sync in the same journal, so one `turno undo` takes back `mcp.toml` and the agent configs the sync changed. When the sync fails, it still prints `~/.config/turno/mcp.toml written; sync failed: <reason>` and its `undo with:` line before the error ends the command.
+- `turno uninstall` removes the service file, the MCP entries sync added, the status line turno set (the one there before comes back), the launchers and (unless `--keep-config`) `~/.config/turno` through one journal, and prints `Changed your mind? turno undo <stamp> puts it all back while turno is still installed (then turno mcp daemon start).`
+
+Since [0.8.0](/releases/cli/0-8-0), `turno mcp sync` writes its `turno-mcp-headers` script through the same journal as the agent configs, before any of them.
+
+## What turno undo does
+
+`turno undo <stamp>` (or `last`, the newest journal not undone) opens a journal of its own and walks the entries from last to first, so a link made into a folder is removed before the folder. Every reversal goes through that new journal: before it restores a file, it copies what the file holds now. That is why an undo can be undone, and why, when it changed something, the output ends with `Redo with: turno undo <stamp>`. When the undo is done, the original journal is marked `undoneBy` with the undo's stamp, and a second undo of it stops unless `--force`.
+
+For files, the whole decision is a few lines (turno-cli 0.10.0; the same since 0.2.0):
+
+```ts title="packages/turno/src/core/journal.ts"
+  for (const e of [...m.entries].reverse()) {
+    if (e.kind && e.kind !== "file") {
+      const step = dryRun ? planTreeEntry(e) : undoTreeEntry(e, journal);
+      if (step) steps.push(step);
+      continue;
+    }
+    if (!opts.force && e.wrote && digest(e.path) !== e.wrote) { // [!code highlight]
+      steps.push({ path: e.path, action: "skip", reason: "changed since; --force puts the old copy back anyway" });
+      continue;
+    }
+    if (e.existed && e.backup) {
+      steps.push({ path: e.path, action: "restore" });
+      journal.write(e.path, readFileSync(join(info.dir, e.backup)), e.mode);
+    } else {
+      steps.push({ path: e.path, action: "delete" });
+      if (existsSync(e.path)) journal.remove(e.path);
+    }
+  }
+```
+
+The highlighted line is the check against later edits: when the file no longer hashes to the `wrote` its entry recorded, it changed since, and the old copy would erase that change, so the file is skipped. A file that another program rewrote after turno fails the same check: the journal cannot tell who changed it, only that it changed.
+
+The other entries follow the same rule with their own test, and their own messages:
+
+- a link turno made that now points elsewhere: `no longer the link turno made; left as it is`
+- a link turno removed, where something now sits: `something else is there now; it linked to <target>`
+- a move whose old path is taken: `something is there now; the moved copy stays at <path>`, or, when the moved copy is gone, `<path> is gone`
+- a folder turno made that now holds files: kept, `not empty (it holds files made since)`
+- a mode that changed again: `its mode changed since (now 750); left as it is`, with the current mode in octal
+
+The folder rule keeps a login: undoing `turno profile add` moves the person's files back from `.aside-*` and removes the profile folder only when it is empty again, so a folder the agent was signed in to meanwhile stays. `--dry-run` changes nothing.
+
+Without a stamp, or with `--list`, `turno undo` lists the newest ten journals with their command and, where it applies, `undone by <stamp>`, and exits 0. With a stamp it prints, since 0.2.0, the stamp and the command, one line per folder (`23 links removed, folder removed` for `~/.claude-lab` in turno's tests), and then each skipped or kept path on a line of its own with its reason; `-v` lists every step on a line of its own instead, each skipped or kept one with its reason.
+
+The exit code says whether everything went back: 0 when no step was skipped (a folder kept because it holds a login still counts as 0), 1 when at least one was. Errors in the command line exit 2, and so do the refusals before any step and an error that stops the undo: `nothing to undo`, `no change <stamp> (turno undo --list)`, and `<stamp> was already undone by <stamp> (turno undo <stamp> redoes it)`.
+
+## A later edit survives the undo
+
+Here `turno mcp add` adds a server and syncs one Claude Code profile, with the `turno-mcp-headers` script already in place and unchanged. The person then adds a server to `mcp.toml` by hand. The output of `turno undo` below is its plain form (in a pipe or with `NO_COLOR`), put together from the messages in the code and abridged:
+
+```text
+1  turno mcp add calc -- calc-mcp
+     journal 20261117-101500, "mcp add calc"
+     ~/.config/turno/mcp.toml       copy of the old file; wrote = SHA-256 of the new one
+     ~/.claude-work/.claude.json    copy of the old file; wrote = SHA-256 of the new one
+     prints, among other lines: undo with: turno undo 20261117-101500
+
+2  the person adds a [server.docs] block to ~/.config/turno/mcp.toml
+     SHA-256 of mcp.toml is no longer its wrote
+
+3  turno undo 20261117-101500
+     undo 20261117-101500  mcp add calc
+       ok  ~/.claude-work   .claude.json restored
+       !   ~/.config/turno  mcp.toml skipped
+       !  skipped ~/.config/turno/mcp.toml: changed since; --force puts the old copy back anyway
+     ...
+     Redo with: turno undo 20261117-102000
+     exit code 1; the docs block is still in mcp.toml
+```
+
+`--force` would restore the old `mcp.toml` and drop the block, but that undo copies the file before it restores it, so `turno undo` of the undo brings the block back.
+
+## Pruning and private copies
+
+Backups can hold secrets: a config with a literal secret in it is copied as it is. Since 0.2.0, the first entry a command records also prunes old journals: those older than 30 days go, the newest 10 always stay, and so do the journal being written and, during an undo, the journal it reads from. Pruning is wrapped so that a failure never stops the command that writes. `turno undo --prune [--older-than 30d] [--keep 10] [--dry-run]` does the same by hand.
+
+One more rule keeps a journal past its age, when it is still the only way back for a file (turno-cli 0.10.0):
+
+```ts title="packages/turno/src/core/journal.ts"
+/**
+ * The first file a journal can still put back cleanly: not undone, and the file holds exactly
+ * what the command left there. Its backup is then the only copy of what was there before.
+ */
+function liveEntry(info: JournalInfo): JournalEntry | undefined {
+  const m = info.manifest;
+  if (!m || m.undoneBy) return undefined;
+  return m.entries.find((e) => (e.kind ?? "file") === "file" && e.wrote !== undefined && digest(e.path) === e.wrote); // [!code highlight]
+}
+```
+
+A journal with such a file is kept whatever its age, and `turno undo --prune` says so: `kept <stamp>: still undoable (<path> is unchanged since)`.
+
+Since 0.2.0, journal folders are created 0700 inside turno's state folder, which turno keeps at 0700, and the copies and `journal.json` are 0600, whatever mode the original had. A file written through the journal keeps its mode unless the command sets one, and a command writes turno's own files under its config, state and data folders 0600; an undo writes each file back with the mode it had before. For backups that hold literal secrets, `turno doctor --security` warns and names the fix, `turno undo --prune --older-than 1d`.
+
+## Where it stops
+
+- **The secret store.** `turno mcp add --move-secrets` stores a value in the secret store (the macOS Keychain, or the Secret Service on Linux) before it writes `mcp.toml`. `turno undo` takes back `mcp.toml` but does not reach the secret store, so an item that already holds another value is replaced only with `--force`, after the warning `turno undo cannot put the old one back`.
+- **Processes.** The journal holds files, links, folders and modes. Undo puts those back and starts or stops no program, which is why the line after `turno uninstall` ends with `then turno mcp daemon start`.
+- **`turno uninstall --purge`.** It removes turno's state folder whole, the backups and the uninstall's own journal included, and says so: `--purge removed turno's backups too, so turno undo cannot put this back.`
+- **Pruned journals.** Once a journal is pruned, that command cannot be undone.
+
+## Sources
+
+- [`packages/turno/src/core/journal.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/core/journal.ts), [`packages/turno/src/cli/commands/undo.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/undo.ts) and [`packages/core/src/cli/exit.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/core/src/cli/exit.ts) at turno-cli@0.10.0.
+- Callers at turno-cli@0.10.0: [`setup.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/setup.ts), [`profile.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/profile.ts), [`init.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/init.ts), [`mcp.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/mcp.ts), [`mcp-add.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/mcp-add.ts), [`uninstall.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/commands/uninstall.ts), [`launchers.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/launchers.ts), [`service.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/mcpd/service.ts).
+- Tests at turno-cli@0.10.0: [`cli-v2.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/cli-v2.test.ts), [`undo-uninstall.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/undo-uninstall.test.ts), [`private-state.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/private-state.test.ts), [`follow-ups.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/follow-ups.test.ts), [`mcp-add.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/mcp-add.test.ts), [`init.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/test/init.test.ts). They run under a throwaway HOME that fails the run if anything lands in it ([an earlier post](/blog/swapped-arguments-and-a-guard-home)).
+- The first tagged journal: [`journal.ts` at turno-cli@0.1.1](https://github.com/wimo-dev/turno/blob/turno-cli%400.1.1/packages/turno/src/core/journal.ts).
+- [`CHANGELOG.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/CHANGELOG.md) at turno-cli@0.10.0; release pages [0.1.1](/releases/cli/0-1-1), [0.2.0](/releases/cli/0-2-0), [0.7.0](/releases/cli/0-7-0) and [0.8.0](/releases/cli/0-8-0).
+- The backup check of `turno doctor --security`: [`packages/turno/src/cli/security.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.10.0/packages/turno/src/cli/security.ts) at turno-cli@0.10.0.
+- Docs: [`turno undo`](/docs/reference/cli/undo) and [`turno uninstall`](/docs/reference/cli/uninstall).
