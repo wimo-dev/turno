@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { privateRoots } from "turno-core/paths";
 
@@ -318,24 +318,42 @@ export function policyEngineClash(engine: string, policy: IdentityPolicy | undef
   return undefined;
 }
 
+/** Whether file names on this system are compared without case, as macOS and Windows do by default. */
+const CASELESS = process.platform === "darwin" || process.platform === "win32";
+
 function within(file: string, root: string): boolean {
-  const rel = relative(root, file);
+  const rel = CASELESS ? relative(root.toLowerCase(), file.toLowerCase()) : relative(root, file);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** A path with its symbolic links resolved as far as it exists. */
-function realPath(path: string): string {
+/**
+ * A path with its symbolic links resolved as far as it exists, in the case the disk keeps. A link
+ * whose target does not exist yet is followed to that target, where a write through it would land.
+ */
+function realPath(path: string, depth = 0): string {
   let head = path;
   const rest: string[] = [];
   for (;;) {
     try {
-      return resolve(realpathSync(head), ...rest.reverse());
+      return resolve(realpathSync.native(head), ...rest.reverse());
     } catch {
+      const link = depth < 40 ? linkTarget(head) : undefined;
+      if (link !== undefined)
+        return resolve(realPath(resolve(realPath(dirname(head), depth + 1), link), depth + 1), ...rest.reverse());
       const parent = dirname(head);
       if (parent === head) return path;
       rest.push(head.slice(parent.length).replace(/^[/\\]/, ""));
       head = parent;
     }
+  }
+}
+
+/** The target of a symbolic link, or undefined when the path is not one. */
+function linkTarget(path: string): string | undefined {
+  try {
+    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -350,7 +368,7 @@ function fileArgs(args: Record<string, unknown>): string[] {
 export interface PolicyCall {
   id: string;
   policy: IdentityPolicy;
-  /** The client's workspace, which upstream resolves relative file names against. */
+  /** The client's workspace, which upstream resolves relative file names against unless the call names its own folder. */
   cwd: string;
   env: NodeJS.ProcessEnv;
 }
@@ -384,9 +402,13 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
   }
   const files = fileArgs(args);
   if (files.length) {
-    const roots = privateRoots(call.env).map(realPath);
+    const roots = privateRoots(call.env).map((r) => realPath(r));
+    // Upstream resolves a relative name against the call's `_meta.cwd` whenever it is a string
+    // (an empty one is the server's own folder, as `resolve` reads it), else the workspace.
+    const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
+    const base = typeof metaCwd === "string" ? metaCwd : call.cwd;
     for (const f of files) {
-      const path = realPath(resolve(call.cwd, f));
+      const path = realPath(resolve(base, f));
       if (roots.some((r) => within(path, r)))
         return `${name} cannot use ${f}: files inside turno's own folders are off limits under the policy of browser identity "${id}".`;
     }
