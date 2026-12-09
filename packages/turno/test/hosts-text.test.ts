@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { quoteSh, shLine } from "../src/core/shquote.js";
-import { authNotice, scrubRemote } from "../src/core/scrub.js";
+import { authNotice, firstAuthUrl, scrubRemote } from "../src/core/scrub.js";
 
 /** What /bin/sh prints for `printf %s <script>`: the shell's own reading of the quoting. */
 const shPrint = (script: string): string => execFileSync("/bin/sh", ["-c", `printf %s ${script}`]).toString();
@@ -20,12 +20,12 @@ describe("quoteSh and shLine", () => {
 describe("scrubRemote", () => {
   it.each([
     [
-      "a private-network check link",
-      "# To authenticate, visit:\n#   https://login.tailscale.com/a/abc123",
+      "a sign-in check link under its notice",
+      "# To authenticate, visit:\n#   https://login.example.com/a/abc123",
       "auth-link",
     ],
     ["a callback URL with a code", "open https://example.com/cb?code=XYZ&state=1", "auth-link"],
-    ["the notice that announces the link", "Tailscale SSH requires an additional check.", "auth-link"],
+    ["the notice that announces the link", "SSH requires an additional check.", "auth-link"],
     ["a pairing URL", "https://x.example/pair/AbC", "pairing"],
     ["a pairing code", "pairing code: 4F7Q-9KZ2", "pairing"],
   ])("drops the whole line for %s", (_what, input, kind) => {
@@ -35,11 +35,14 @@ describe("scrubRemote", () => {
   });
 
   it("removes the secret line and nothing around it", () => {
-    const out = scrubRemote("before\nhttps://login.tailscale.com/a/abc123\nafter\n");
+    const out = scrubRemote("before\nhttps://login.example.com/a/abc123\nafter\n");
     expect(out).toEqual({ text: "before\nafter\n", dropped: ["auth-link"] });
   });
 
   it.each([
+    "https://login.example.com/",
+    "https://login.example.com/a/b",
+    "https://www.example.com/a/abc123",
     "error: no such file /home/me/app",
     "https://github.com/wimo-dev/turno",
     "Usage:\n  turno host list",
@@ -61,12 +64,13 @@ describe("scrubRemote", () => {
 
     it.each([
       ["a value on the next line", "https://example.com/cb?code=\nXYZ123", "auth-link"],
-      ["a path continued on the next line", "https://login.tailscale.com/a/\nabc123SECRET", "auth-link"],
-      ["a host wrapped across two lines", "https://login.tailscale\n.com/a/abc123SECRET", "auth-link"],
+      ["a path continued on the next line", "https://login.example.com/a/\nabc123SECRET", "auth-link"],
+      ["a host wrapped across two lines", "https://login.example\n.com/a/abc123SECRET", "auth-link"],
+      ["a check-link id cut after its path", "https://login.example.com/a\n/abc123SECRET", "auth-link"],
       ["a pairing code under its label", "Pairing code:\n  4F7Q-9KZ2", "pairing"],
       ["a code after a blank line", "Scan the QR or enter this code on your phone:\n\n  4F7Q-9KZ2", "pairing"],
-      ["a host continued after indentation", "https://login.tailscale\n   .com/a/abc123SECRET", "auth-link"],
-      ["a host continued after a comment marker", "# https://login.tailscale\n# .com/a/abc123SECRET", "auth-link"],
+      ["a host continued after indentation", "https://login.example\n   .com/a/abc123SECRET", "auth-link"],
+      ["a host continued after a comment marker", "# https://login.example\n# .com/a/abc123SECRET", "auth-link"],
       ["a keyword split across the break", "https://x.example/pa\nir/AbC", "pairing"],
       ["an encoded keyword split across the break", "https://x.example/cb?%63o\nde=XYZ", "auth-link"],
       ["a non-web keyword split across the break", "orca://pa\nir/AbC", "pairing"],
@@ -117,8 +121,31 @@ describe("scrubRemote", () => {
       ["an encoded separator", "https://x.example/pair%2FAbC", "pairing"],
       ["a nested URL", "https://x.example/go?u=https%3A%2F%2Fy.example%2Fcb%3Fcode%3DXYZ", "auth-link"],
       ["an encoded key with a stray percent", "https://x.example/cb?%63ode=XYZ&p=100%", "auth-link"],
-      ["an encoded check-link host", "https://login%2Etailscale%2Ecom/a/abc", "auth-link"],
+      ["an encoded check-link host", "https://login%2Eexample%2Ecom/a/abc123", "auth-link"],
+      ["an encoded check-link path", "https://login.example.com%2Fa%2Fabc123", "auth-link"],
+      [
+        "a check link nested in another",
+        "https://x.example/go?u=https%3A%2F%2Flogin.example.com%2Fa%2Fabc123",
+        "auth-link",
+      ],
     ])("an encoded URL: %s", (_what, input, kind) => dropsAll(input, kind));
+
+    it.each([
+      ["a bare check link", "https://login.example.com/a/abc123"],
+      ["a check link with a port", "visit https://login.example.net:8443/a/Q7ZK2M9"],
+    ])("a link in the shape of a sign-in check link, with no keyword: %s", (_what, input) =>
+      dropsAll(input, "auth-link"),
+    );
+
+    it.each([
+      ["#", "# To authenticate, visit:\n#\n#   https://example.net/s/Q7ZK2M"],
+      ["//", "// To authenticate, visit:\n//\n//   https://example.net/s/Q7ZK2M"],
+      [";", "; To authenticate, visit:\n; ;\n;   https://example.net/s/Q7ZK2M"],
+    ])("the link after a notice and a line of only %j markers", (_what, input) => {
+      const out = scrubRemote(input);
+      expect(out.dropped).toEqual(["auth-link"]);
+      expect(out.text).not.toContain("example.net");
+    });
 
     it.each([
       ["authToken", "https://x.example/cb?authToken=XYZ"],
@@ -132,7 +159,7 @@ describe("scrubRemote", () => {
     it.each([
       ["a colored keyword", "https://x.example/cb?\x1b[1mcode\x1b[0m=XYZ", "auth-link"],
       ["a colored URL", "\x1b[36mhttps://x.example/pair/AbC\x1b[0m", "pairing"],
-      ["a split host", "https://login.\x1b[0mtailscale.com/a/abc", "auth-link"],
+      ["a split host", "https://login.\x1b[0mexample.com/a/abc123", "auth-link"],
       ["a carriage-return redraw", "https://x.example/pair/AbC\rstatus ok", "pairing"],
     ])("terminal escapes do not hide it: %s", (_what, input, kind) => dropsAll(input, kind));
   });
@@ -158,6 +185,19 @@ describe("scrubRemote", () => {
       expect(out).toEqual({ text: dropped.length === 0 ? input : "", dropped });
       expect(elapsed).toBeLessThan(500);
     });
+  });
+});
+
+describe("firstAuthUrl", () => {
+  it.each([
+    ["alone on a line", "https://login.example.com/a/abc123", "https://login.example.com/a/abc123"],
+    [
+      "under its notice",
+      "# To authenticate, visit:\n#   https://login.example.com/a/abc123.",
+      "https://login.example.com/a/abc123",
+    ],
+  ])("finds a check link %s, for --open", (_what, input, url) => {
+    expect(firstAuthUrl(input)).toBe(url);
   });
 });
 

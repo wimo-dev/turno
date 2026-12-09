@@ -36,7 +36,13 @@ const SECRET_FIELD = /["'](?:code|token|secret|key)["']\s*:/i;
 const VALUE_LABEL = /\b(?:code|token|secret|passcode|pin)\b/i;
 /** Text that announces an authorization link, so the line goes even when the link is on the next one. */
 const LINK_NOTICE = /requires an additional check|to authenticate,? visit/i;
-const AUTH_HOST = "login.tailscale.com";
+/**
+ * The shape of a sign-in check link: a host that starts with `login.` and a path `/a/<id>`, the id at
+ * least four letters and digits. It carries no keyword, so it is told by its shape alone.
+ */
+const AUTH_SHAPE = /:\/\/(?:[^\s/@]*@)?login\.[a-z0-9.-]+(?::\d+)?\/a\/[a-z0-9]{4}/i;
+/** A line with nothing but comment markers (`#`, `//`, `;`) and spaces: blank for what may continue. */
+const MARKERS_ONLY = /^\s*(?:(?:#|\/\/|;)\s*)*$/;
 
 const SCHEME_CHAR = /[a-z0-9+.-]/i;
 const LETTER = /[a-z]/i;
@@ -94,15 +100,15 @@ function urlKind({ scheme, rest }: { scheme: string; rest: string }): Dropped | 
   return variants.some((v) => PAIR.test(v)) ? "pairing" : "auth-link";
 }
 
-/** Whether the host of the private-network check link is in `s`, spelled out or percent-encoded. */
-function hasAuthHost(s: string): boolean {
+/** Whether `s` holds a link in the shape of a sign-in check link, spelled out or percent-encoded. */
+function hasAuthShape(s: string): boolean {
   const once = percentDecode(s);
-  return [s, once, percentDecode(once)].some((v) => v.toLowerCase().includes(AUTH_HOST));
+  return [s, once, percentDecode(once)].some((v) => AUTH_SHAPE.test(v));
 }
 
 function urlKinds(s: string): Dropped[] {
   const kinds = new Set<Dropped>();
-  if (hasAuthHost(s)) kinds.add("auth-link");
+  if (hasAuthShape(s)) kinds.add("auth-link");
   for (const part of urlParts(s)) {
     const kind = urlKind(part);
     if (kind !== undefined) kinds.add(kind);
@@ -173,15 +179,15 @@ function secretParam(word: string): string | undefined {
 /**
  * A URL that ends one line and goes on at the start of the next: the kind the two lines carry
  * together, when neither carries it alone. A keyword counts only when it straddles the break, so an
- * ordinary line after a finished link is never taken for the rest of that link; the host of the
- * check link counts wherever the break falls in it.
+ * ordinary line after a finished link is never taken for the rest of that link; a link in the shape
+ * of a sign-in check link counts wherever the break falls in it.
  */
 function joinedKinds(prev: string, line: string): Dropped[] {
   const tail = lastWord(prev);
   const head = line.replace(/^[\s#]+/, "").split(/\s/, 1)[0] ?? "";
   const part = urlParts(tail)[0];
   if (part === undefined || head === "" || head.includes("://") || urlKinds(tail).length > 0) return [];
-  if (hasAuthHost(tail + head)) return ["auth-link"];
+  if (hasAuthShape(tail + head)) return ["auth-link"];
   const open = startsSecret(tail, head);
   if (open !== undefined) return [open];
   let before = regionOf(part.scheme, part.rest);
@@ -230,7 +236,7 @@ function scan(text: string): { lines: string[]; hits: (Set<Dropped> | undefined)
     const kinds = hits[i];
     if (kinds === undefined || !mayContinue(line)) return;
     let next = i + 1;
-    while (next < lines.length && lines[next]?.trim() === "") next++;
+    while (next < lines.length && MARKERS_ONLY.test(lines[next] ?? "")) next++;
     if (next < lines.length) mark(next, kinds);
   });
   return { lines, hits };
@@ -257,6 +263,15 @@ export function firstAuthUrl(text: string): string | undefined {
     if (url) return url;
   }
   return undefined;
+}
+
+/** The first non-empty line of `text`, scrubbed and cut: enough to say what a program complained about. */
+export function firstLine(text: string): string | undefined {
+  return scrubRemote(text)
+    .text.split("\n")
+    .find((l) => l.trim())
+    ?.trim()
+    .slice(0, 200);
 }
 
 /** The one line shown instead of an authorization link; it names the host and never the link. */
