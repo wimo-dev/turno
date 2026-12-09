@@ -7,10 +7,11 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { Exit } from "../cli/exit.js";
 import { UsageError } from "../cli/io.js";
-import type { Config, HostConfig } from "./config.js";
+import { type Config, type HostConfig, isValidProfileName } from "./config.js";
 import { paths, writePrivateFile } from "./paths.js";
-import { type Dropped, firstAuthUrl, scrubRemote } from "./scrub.js";
+import { type Dropped, authNotice, firstAuthUrl, firstLine, scrubRemote } from "./scrub.js";
 import { quoteSh } from "./shquote.js";
 
 /** How a host answered: in, asks to authorize in a browser, host key problem, no answer, or no turno there. */
@@ -30,6 +31,22 @@ export function resolveHost(name: string, config: Config): Host {
       ? `unknown host "${name}"; known hosts: ${known.join(", ")}`
       : `unknown host "${name}"; there are no hosts yet, add one with: turno host add <name>`,
   );
+}
+
+/**
+ * What a host turno did not get into says, and the exit status: 7 (`host_auth`) with `authNotice`,
+ * never the link, when it asks to authorize; 6 (`host_unreachable`) for an unknown or changed host
+ * key or no answer, with what ssh said when there is a `detail`. Each command adds its own next step.
+ */
+export function unreached(
+  host: { name: string; ssh: string },
+  reach: Reach,
+  detail?: string,
+): { text: string; exit: number } {
+  if (reach === "auth") return { text: authNotice(host.name), exit: Exit.hostAuth };
+  if (reach === "key")
+    return { text: `the host key of ${host.name} (${host.ssh}) is unknown or has changed`, exit: Exit.hostUnreachable };
+  return { text: `${host.name} did not answer${detail ? ` (${detail})` : ""}`, exit: Exit.hostUnreachable };
 }
 
 /**
@@ -344,7 +361,8 @@ export function versionOf(text: string | undefined): string | undefined {
   return /\d+\.\d+\.\d+[\w.+-]*/.exec(line)?.[0] ?? line;
 }
 
-function parseJson(text: string | undefined): unknown {
+/** `text` as JSON; undefined when it is empty or does not parse. */
+export function parseJson(text: string | undefined): unknown {
   try {
     return text?.trim() ? JSON.parse(text) : undefined;
   } catch {
@@ -352,7 +370,16 @@ function parseJson(text: string | undefined): unknown {
   }
 }
 
-const MAX_DETAIL = 200;
+/** Whether `path` is absolute and on one line: the only form a home or a file path from a host is used in. */
+export function isAbsoluteLine(path: string): boolean {
+  return /^\/[^\r\n]*$/.test(path);
+}
+
+/**
+ * A version number and nothing else. JSON a host sends is scrubbed as text, and decoding it can turn
+ * `\/` and `\u` escapes back into a link or a terminal escape, so a decoded value is kept only in this shape.
+ */
+const VERSION = /^\d+\.\d+\.\d+[\w.+-]*$/;
 
 /** The probe: home, turno and its version, turno-browser, Orca, tmux and (on request) profile names. */
 function probeScript(profiles: boolean): string {
@@ -379,18 +406,13 @@ export async function probeHost(
   const r = await runRemote(host, probeScript(o.profiles === true), { env });
   if (r.reach !== "yes") {
     // An authorization step has nothing to add: its notice is `authNotice`, never ssh's own words.
-    const detail =
-      r.reach === "auth"
-        ? undefined
-        : r.stderr
-            .split("\n")
-            .find((l) => l.trim())
-            ?.trim()
-            .slice(0, MAX_DETAIL);
+    const detail = r.reach === "auth" ? undefined : firstLine(r.stderr);
     return { reach: r.reach, ...(detail ? { detail } : {}) };
   }
   const s = r.sections;
-  const home = s.home?.trim() || undefined;
+  // An absolute path on one line only: a home is written to config.toml and maps folders as it is read.
+  const reported = s.home?.trim();
+  const home = reported && isAbsoluteLine(reported) ? reported : undefined;
   const turno = s.turno?.trim() || undefined;
   if (!turno) return { reach: "no-turno", ...(home ? { home } : {}) };
   if (cachedTurno(host.name, env) !== turno) {
@@ -404,17 +426,17 @@ export async function probeHost(
     turno,
     tmux: s.tmux?.trim() === "yes",
   };
-  if (typeof version?.version === "string") probe.turnoVersion = version.version;
+  if (typeof version?.version === "string" && VERSION.test(version.version)) probe.turnoVersion = version.version;
   const browserVersion = versionOf(s.browser);
   if (browserVersion) probe.browserVersion = browserVersion;
   const orcaVersion = versionOf(s.orca);
   if (orcaVersion) probe.orcaVersion = orcaVersion;
   if (Array.isArray(list)) {
-    probe.profiles = list.flatMap((p: unknown) =>
-      typeof p === "object" && p !== null && typeof (p as { name?: unknown }).name === "string"
-        ? [(p as { name: string }).name]
-        : [],
-    );
+    // Names turno itself would accept: what a host sends is used only in that shape.
+    probe.profiles = list.flatMap((p: unknown) => {
+      const name = typeof p === "object" && p !== null ? (p as { name?: unknown }).name : undefined;
+      return typeof name === "string" && isValidProfileName(name) ? [name] : [];
+    });
   }
   return probe;
 }

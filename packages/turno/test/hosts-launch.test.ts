@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mapPath, takeOnFlags } from "../src/cli/launch-on.js";
 import { main } from "../src/cli/main.js";
 import { quoteSh } from "../src/core/shquote.js";
@@ -9,6 +10,16 @@ import { installFakeRemote, installFakeTmux } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const CONFIG = ".config/turno/config.toml";
+
+/**
+ * The terminal path hands ssh the terminal through runInherited. Here it runs the fake ssh with no
+ * stdio of the test runner's, so nothing takes over the terminal, and passes on its exit status.
+ */
+vi.mock("../src/cli/launch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/cli/launch.js")>()),
+  runInherited: async (file: string, args: string[], env: NodeJS.ProcessEnv) =>
+    spawnSync(file, args, { env, stdio: "ignore" }).status ?? 1,
+}));
 
 let sb: Sandbox;
 /** The fake host's home, and its turno as the probe finds it. */
@@ -91,7 +102,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(argv.slice(0, -1)).toEqual(["new-session", "-d", "-s", "turno-work-it-s-here", "-c", dir]);
     expect(decode(argv.at(-1)!)).toBe(`cd ${quoteSh(dir)} && exec ${quoteSh(turno)} 'work' '--' '--model' 'x'`);
     expect(argvOf("turno-argv")).toEqual(["work", "--", "--model", "x"]);
-    expect(r.out).toContain("ssh -t devbox tmux attach -t turno-work-it-s-here");
+    expect(r.out).toContain("ssh -t 'devbox' tmux attach -t turno-work-it-s-here");
   });
 
   it.each([
@@ -127,7 +138,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("turno-work-app already runs on devbox");
-    expect(r.out).toContain("ssh -t devbox tmux attach -t turno-work-app");
+    expect(r.out).toContain("ssh -t 'devbox' tmux attach -t turno-work-app");
     expect(readdirSync(join(remote, "tmux-sessions"))).toEqual(["turno-work-app"]);
     expect(first).not.toBe("");
     expect(readFileSync(join(remote, "turno-argv"), "utf8")).toBe("");
@@ -151,6 +162,34 @@ describe("turno <profile> --on <host> over tmux", () => {
     const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"), "--name", "-x");
     expect(r.code).toBe(2);
     expect(r.err).toContain('"-x"');
+  });
+
+  describe("in a terminal", () => {
+    const stdinTty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    beforeEach(() => {
+      Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+    });
+    afterEach(() => {
+      if (stdinTty) Object.defineProperty(process.stdin, "isTTY", stdinTty);
+      else delete (process.stdin as { isTTY?: boolean }).isTTY;
+    });
+
+    it("attaches over ssh with a forced terminal and stdin, running tmux new-session -A in the mapped folder", async () => {
+      const cwd = remoteFolder("code/app");
+      const io = { ...fakeIo(sb.env), isTty: true };
+      const code = await main(["work", "--on", "devbox", "--cwd", cwd], io);
+      expect(io.errors.join("\n")).toBe("");
+      expect(code).toBe(0);
+      const argv = readFileSync(join(sb.home, "ssh-argv"), "utf8").trimEnd().split("\n");
+      expect(argv).toContain("RequestTTY=force");
+      expect(argv).not.toContain("-n");
+      expect(argv.slice(-3, -1)).toEqual(["--", "devbox"]);
+      const dir = join(remote, "code/app");
+      const head = `exec tmux new-session -A -s 'turno-work-app' -c ${quoteSh(dir)} '`;
+      expect(decode(argv.at(-1)!).slice(0, head.length)).toBe(head);
+      expect(argvOf("tmux-argv").slice(0, 6)).toEqual(["new-session", "-A", "-s", "turno-work-app", "-c", dir]);
+      expect(argvOf("turno-argv")).toEqual(["work"]);
+    });
   });
 
   it("refuses a prompt for a tmux session that already runs, which would never get it", async () => {
@@ -218,7 +257,7 @@ esac`,
     const cwd = remoteFolder("other");
     const r = await run("work", "--on", "devbox", "--cwd", cwd);
     expect(r.code).toBe(1);
-    expect(r.err).toContain(`repo add --environment devbox --kind folder --path ${join(remote, "other")}`);
+    expect(r.err).toContain(`repo add --environment 'devbox' --kind folder --path ${quoteSh(join(remote, "other"))}`);
     expect(r.err).toContain("--via tmux");
   });
 });
@@ -240,7 +279,7 @@ describe("turno <profile> --on <host> refuses", () => {
   it("a profile the host lacks with exit 2, naming the host's profiles", async () => {
     const r = await run("nope", "--on", "devbox", "--cwd", remoteFolder("code/app"));
     expect(r.code).toBe(2);
-    expect(r.err).toContain("work, personal");
+    expect(r.err).toContain("its profiles: personal, work");
   });
 
   it("a folder the host lacks with exit 2, naming the mapped path", async () => {
@@ -253,10 +292,10 @@ describe("turno <profile> --on <host> refuses", () => {
     ["home", '"-x"'],
     ["home", '"/home/me\\nx"'],
     ["orca", '"-x"'],
-  ])("a %s of %s in config.toml with exit 2, naming the key", async (key, value) => {
+  ])("a %s of %s in config.toml with exit 1, as a config that does not load, naming the key", async (key, value) => {
     sb.write(CONFIG, `[hosts.devbox]\nssh = "devbox"\n${key} = ${value}\n`);
     const r = await run("work", "--on", "devbox", "--cwd", remoteFolder("code/app"));
-    expect(r.code).toBe(2);
+    expect(r.code).toBe(1);
     expect(r.err).toContain(`hosts.devbox.${key}`);
   });
 });

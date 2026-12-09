@@ -232,6 +232,24 @@ describe("turno doctor names the fix for every finding", () => {
       expect(readFileSync(launcher(), "utf8")).toContain(MARKER);
     });
 
+    it("--json names --cutover as a command in next, with the reason in the text", async () => {
+      const io = fakeIo(sb.env);
+      await main(["doctor", "--json"], io);
+      const out = JSON.parse(io.lines.join("\n")) as { next: string[]; checks: { text: string; fix: string | null }[] };
+      expect(out.next).toContain("turno doctor --fix --cutover");
+      for (const cmd of out.next) expect(cmd).toMatch(/^(turno|npm) [\w@/.<> -]+$/);
+      const row = out.checks.find((c) => c.fix === "turno doctor --fix --cutover");
+      expect(row?.text).toMatch(/claudio wrote it/);
+    });
+
+    it("--fix leaves a helper launcher claudio wrote, and --fix --cutover rewrites it", async () => {
+      const helper = sb.write(".local/bin/claudio-auto", claudio, 0o755);
+      await main(["doctor", "--fix"], fakeIo(sb.env));
+      expect(readFileSync(helper, "utf8")).toBe(claudio);
+      await main(["doctor", "--fix", "--cutover"], fakeIo(sb.env));
+      expect(readFileSync(helper, "utf8")).toContain(MARKER);
+    });
+
     it("--cutover without --fix is a usage error", async () => {
       const io = fakeIo(sb.env);
       expect(await main(["doctor", "--cutover"], io)).toBe(2);

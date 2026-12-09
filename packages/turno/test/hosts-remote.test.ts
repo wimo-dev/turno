@@ -101,7 +101,7 @@ describe("probeHost", () => {
       turno: join(sb.home, "remote/.local/bin/turno"),
       turnoVersion: "9.8.7",
       browserVersion: "1.2.3",
-      profiles: ["work", "personal"],
+      profiles: ["personal", "work"],
     });
     const argv = readFileSync(join(sb.home, "ssh-argv"), "utf8").trimEnd().split("\n");
     expect(argv.slice(0, -1)).toEqual(sshArgs("devbox", {}));
@@ -127,10 +127,28 @@ describe("probeHost", () => {
     const probe = await probeHost(host, useFixture("auth"));
     expect(Date.now() - started).toBeLessThan(5000);
     expect(probe.reach).toBe("auth");
-    expect(JSON.stringify(probe)).not.toContain("login.tailscale.com");
+    expect(JSON.stringify(probe)).not.toContain("login.example.com");
     for (const file of filesUnder(join(sb.home, ".local/state"))) {
-      expect(readFileSync(file, "utf8")).not.toContain("login.tailscale.com");
+      expect(readFileSync(file, "utf8")).not.toContain("login.example.com");
     }
+  });
+
+  it.each([
+    ["a link spelled with \\/", String.raw`https:\/\/example.com\/cb?code=XYZ`],
+    ["a terminal escape spelled with \\u", String.raw`\u001b]0;title\u0007`],
+  ])("keeps a version or a profile name that decodes from JSON to %s out of the probe", async (_what, escaped) => {
+    const odd = `#!/bin/sh
+case "$*" in
+  "version --json") printf '%s\\n' '{"version":"${escaped}"}' ;;
+  "profile list --json --no-auth-check") printf '%s\\n' '[{"name":"${escaped}"},{"name":"work"}]' ;;
+esac
+`;
+    sb.write("remote/.local/bin/turno", odd, 0o755);
+    const probe = await probeHost(host, useFixture("healthy"), { profiles: true });
+    expect(probe.reach).toBe("yes");
+    expect(probe).not.toHaveProperty("turnoVersion");
+    expect(probe.profiles).toEqual(["work"]);
+    expect(JSON.stringify(probe)).not.toMatch(/example\.com|\\u001b/);
   });
 
   it("reports an unknown or changed host key", async () => {

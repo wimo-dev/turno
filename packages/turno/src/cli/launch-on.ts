@@ -5,7 +5,6 @@
  */
 import { basename, resolve } from "node:path";
 import type { Host, HostProbe, Reach } from "../core/remote.js";
-import { Exit } from "./exit.js";
 import { CliError, type Io, UsageError } from "./io.js";
 
 export interface OnFlags {
@@ -88,35 +87,16 @@ export function mapPath(local: string, localHome: string, remoteHome: string): s
   return tail ? (there === "/" ? tail : there + tail) : there;
 }
 
-/** A word to show in a command the person copies: as it is when the shell keeps it so, else quoted. */
-function shWord(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
-}
-
 /**
- * The error for a host turno could not use: 7 with `notice` (authNotice, never the link) when it
- * asks to authorize, 6 when it cannot be reached.
+ * Values of config.toml that go on a command line: refused, as a config.toml that does not load is,
+ * when a program could read them as an option.
  */
-function reachError(host: Host, reach: Reach, detail: string | undefined, notice: string): CliError {
-  if (reach === "auth") return new CliError(`${notice}; run: turno host doctor ${host.name} --open`, Exit.hostAuth);
-  if (reach === "key")
-    return new CliError(
-      `the host key of ${host.name} (${host.ssh}) is unknown or has changed; turno host doctor ${host.name} says what to do`,
-      Exit.hostUnreachable,
-    );
-  return new CliError(
-    `${host.name} did not answer${detail ? ` (${detail})` : ""}; turno host doctor ${host.name} says why`,
-    Exit.hostUnreachable,
-  );
-}
-
-/** Values of config.toml that go on a command line: refused when a program could read them as an option. */
-function checkHostValues(host: Host): void {
+function checkHostValues(host: Host, isAbsoluteLine: (path: string) => boolean): void {
   const refuse = (key: string, what: string): never => {
-    throw new UsageError(`hosts.${host.name}.${key} in config.toml ${what} (turno config edit)`);
+    throw new CliError(`hosts.${host.name}.${key} in config.toml ${what} (turno config edit)`);
   };
   const { home, orca } = host;
-  if (home !== undefined && !/^\/[^\r\n]*$/.test(home)) refuse("home", "must be an absolute path on one line");
+  if (home !== undefined && !isAbsoluteLine(home)) refuse("home", "must be an absolute path on one line");
   if (orca !== undefined && (orca.startsWith("-") || /[\r\n]/.test(orca)))
     refuse("orca", 'must be one line that does not start with "-"');
 }
@@ -133,7 +113,7 @@ function sessionName(profile: string, name: string): string {
  */
 export async function launchOn(target: { profile: string } | { auto: true }, f: OnFlags, io: Io): Promise<number> {
   if (process.platform === "win32") throw new UsageError("turno --on runs from macOS or Linux");
-  const [{ readFileSync }, { homedir }, { isValidProfileName, loadConfig }, remote, { authNotice }, sh] =
+  const [{ readFileSync }, { homedir }, { isValidProfileName, loadConfig }, remote, { firstLine }, sh] =
     await Promise.all([
       import("node:fs"),
       import("node:os"),
@@ -143,6 +123,18 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
       import("../core/shquote.js"),
     ]);
   const { quoteSh, shLine } = sh;
+  /**
+   * The error for a host turno could not use (7 when it asks to authorize, 6 when it cannot be
+   * reached), with the doctor command that goes on from there.
+   */
+  const reachError = (host: Host, reach: Reach, detail: string | undefined): CliError => {
+    const { text, exit } = remote.unreached(host, reach, detail);
+    const next =
+      reach === "auth"
+        ? `run: turno host doctor ${host.name} --open`
+        : `turno host doctor ${host.name} ${reach === "key" ? "says what to do" : "says why"}`;
+    return new CliError(`${text}; ${next}`, exit);
+  };
   const env = io.env;
   const profile = "profile" in target ? target.profile : undefined;
   if (profile !== undefined && !isValidProfileName(profile))
@@ -155,7 +147,7 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
     throw new CliError((err as Error).message);
   }
   const host = remote.resolveHost(f.on, config);
-  checkHostValues(host);
+  checkHostValues(host, remote.isAbsoluteLine);
 
   let prompt: string | undefined;
   if (f.promptFile !== undefined) {
@@ -171,15 +163,14 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
     throw new CliError(
       `turno is not installed on ${host.name}; install it there (npm install --global turno-cli), then run: turno host doctor ${host.name}`,
     );
-  const notice = authNotice(host.name);
-  if (probe.reach !== "yes") throw reachError(host, probe.reach, probe.detail, notice);
+  if (probe.reach !== "yes") throw reachError(host, probe.reach, probe.detail);
   const turno = probe.turno!;
   if (profile !== undefined && !probe.profiles?.includes(profile)) {
     const known = probe.profiles?.length ? `its profiles: ${probe.profiles.join(", ")}` : "it lists no profiles";
     throw new UsageError(`no profile '${profile}' on ${host.name}; ${known}`);
   }
 
-  const remoteHome = host.home ?? (probe.home && /^\/[^\r\n]*$/.test(probe.home) ? probe.home : undefined);
+  const remoteHome = host.home ?? probe.home;
   const local = resolve(f.cwd ?? process.cwd());
   const localHome = env.HOME || homedir();
   if (isUnder(local, localHome) && !remoteHome)
@@ -190,12 +181,7 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
   const call = async (script: string, stdin?: string) => {
     const r = await remote.runRemote(host, script, { env, ...(stdin !== undefined ? { stdin } : {}) });
     if (r.reach === "yes") return r;
-    const detail = r.stderr
-      .split("\n")
-      .find((l) => l.trim())
-      ?.trim()
-      .slice(0, 200);
-    throw reachError(host, r.reach, r.reach === "auth" ? undefined : detail, notice);
+    throw reachError(host, r.reach, r.reach === "auth" ? undefined : firstLine(r.stderr));
   };
   const shown = profile ?? "auto";
   const name = f.name ?? basename(dir);
@@ -203,7 +189,7 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
   if (name.startsWith("-"))
     throw new UsageError(`the name "${name}" starts with "-"; pass another one with --name <name>`);
   const session = sessionName(shown, name);
-  const attach = `ssh -t ${shWord(host.ssh)} tmux attach -t ${session}`;
+  const attach = `ssh -t ${quoteSh(host.ssh)} tmux attach -t ${session}`;
   // Whether that tmux session already runs: it is attached to, never replaced, and gets no prompt.
   const folder = await call(
     `turno_section dir; if [ -d ${quoteSh(dir)} ]; then echo yes; fi
@@ -246,7 +232,7 @@ turno_section path; printf '%s\\n' "$turno_f"`,
       prompt,
     );
     promptPath = sent.sections.path?.trim();
-    if (sent.code !== 0 || !promptPath || !/^\/[^\r\n]*$/.test(promptPath))
+    if (sent.code !== 0 || !promptPath || !remote.isAbsoluteLine(promptPath))
       throw new CliError(`could not send the prompt to ${host.name}`);
   }
   const forget = async (): Promise<void> => {
@@ -272,7 +258,7 @@ turno_section path; printf '%s\\n' "$turno_f"`,
   const command = remote.remoteCommand(wrapper);
 
   if (via === "orca") {
-    const { firstLine, runLocal } = await import("./host-checks.js");
+    const { runLocal } = await import("./host-checks.js");
     const cmd = remote.orcaCommand(env);
     const run = await runLocal(
       cmd,
@@ -331,8 +317,8 @@ turno_section path; printf '%s\\n' "$turno_f"`,
   }
   if (started.code !== 0) {
     await forget();
-    const why = started.sections.out?.split("\n").find((l) => l.trim());
-    throw new CliError(`tmux on ${host.name} did not start the session${why ? `: ${why.trim()}` : ""}`);
+    const why = firstLine(started.sections.out ?? "");
+    throw new CliError(`tmux on ${host.name} did not start the session${why ? `: ${why}` : ""}`);
   }
   io.out(`started ${shown} on ${host.name} in tmux session ${session}; attach with:`);
   io.out(`  ${attach}`);
@@ -379,9 +365,11 @@ function workspaceRows(stdout: string): { rows: WorkspaceRow[]; truncated: boole
  * that adds a folder workspace, or `--via tmux`.
  */
 async function orcaWorkspace(host: Host, orcaEnv: string, dir: string, env: NodeJS.ProcessEnv): Promise<string> {
-  const [{ firstLine, runLocal }, { orcaCommand }] = await Promise.all([
+  const [{ runLocal }, { orcaCommand }, { firstLine }, { quoteSh }] = await Promise.all([
     import("./host-checks.js"),
     import("../core/remote.js"),
+    import("../core/scrub.js"),
+    import("../core/shquote.js"),
   ]);
   const cmd = orcaCommand(env);
   const run = await runLocal(cmd, ["worktree", "ps", "--environment", orcaEnv, "--json"], env);
@@ -408,6 +396,6 @@ async function orcaWorkspace(host: Host, orcaEnv: string, dir: string, env: Node
   if (best) return best.worktree;
   const more = list.truncated ? ` (${cmd} listed only part of them)` : "";
   throw new CliError(
-    `no Orca workspace on ${host.name} holds ${dir}${more}; add one with: ${shWord(cmd)} repo add --environment ${shWord(orcaEnv)} --kind folder --path ${shWord(dir)}, or open it with --via tmux`,
+    `no Orca workspace on ${host.name} holds ${dir}${more}; add one with: ${quoteSh(cmd)} repo add --environment ${quoteSh(orcaEnv)} --kind folder --path ${quoteSh(dir)}, or open it with --via tmux`,
   );
 }

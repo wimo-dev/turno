@@ -8,7 +8,7 @@ import { installFakeRemote } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const CONFIG = ".config/turno/config.toml";
-const LINK = "https://login.tailscale.com/a/abc123";
+const LINK = "https://login.example.com/a/abc123";
 const KEY_LINE = "devbox ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests";
 /** `orca environment list --json` as Orca prints it, with fake values. */
 const ORCA_ENVELOPE = JSON.stringify({
@@ -134,14 +134,18 @@ describe("host doctor", () => {
     expect(r.checks.find((c) => c.status === "fail")?.manual).toMatch(/fingerprint/);
   });
 
-  it("does not offer a line another host trusts for every name, such as a wildcard", async () => {
+  it.each([
+    ["a wildcard", "* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWildcardKey"],
+    ["a pattern next to the name", "*.corp,devbox ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPatternKey"],
+    ["a revoked key", "@revoked devbox ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRevokedKey"],
+    ["a certificate authority", "@cert-authority devbox ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICaKey"],
+  ])("does not offer a line another host trusts that says more than this host's key: %s", async (_what, line) => {
     sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n\n[hosts.desk]\nssh = "desk"\n');
     sb.env.FAKE_SSH_HOSTS = "devbox=key";
-    const wildcard = "* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWildcardKey";
-    sb.write("remote/bin/ssh-keygen", `#!/bin/sh\necho '${wildcard}'\n`, 0o755);
+    sb.write("remote/bin/ssh-keygen", `#!/bin/sh\necho '${line}'\n`, 0o755);
     const manual = (await checks("devbox")).checks.find((c) => c.status === "fail")?.manual;
     expect(manual).toMatch(/fingerprint/);
-    expect(manual).not.toContain(wildcard);
+    expect(manual).not.toContain(line.split(" ").at(-1));
   });
 
   it("warns that the host asks to authorize in a browser, exits 7, and shows the link nowhere", async () => {
@@ -150,7 +154,7 @@ describe("host doctor", () => {
     for (const args of [["devbox"], ["devbox", "--json"], ["devbox", "--fix"]]) {
       const r = await run("host", "doctor", ...args);
       expect(r.code, args.join(" ")).toBe(7);
-      expect(r.out + r.err).not.toContain("tailscale.com");
+      expect(r.out + r.err).not.toContain("login.example.com");
       expect(r.out + r.err).not.toContain("abc123");
       if (args.includes("--json")) expect((JSON.parse(r.out) as { ok: boolean }).ok).toBe(false);
     }
@@ -197,8 +201,32 @@ describe("host doctor", () => {
     sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
     const r = await checks("devbox");
     expect(r.checks.find((c) => c.text.includes("profiles"))).toMatchObject({ status: "skip" });
-    expect(r.checks.find((c) => c.text.includes("profiles"))?.text).toMatch(/work \(signed in\), personal/);
+    expect(r.checks.find((c) => c.text.includes("profiles"))?.text).toBe(
+      "profiles on devbox: personal, work (signed in)",
+    );
     expect(r.out).not.toContain("example.com");
+  });
+
+  it("shows no profile name that decodes from the host's JSON to a link or a terminal escape", async () => {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
+    const link = String.raw`https:\/\/example.com\/cb?code=XYZ`;
+    const termEscape = String.raw`\u001b]0;title\u0007`;
+    sb.write(
+      "remote/.local/bin/turno",
+      `#!/bin/sh
+case "$*" in
+  "version --json") printf '%s\\n' '{"version":"${termEscape}"}' ;;
+  "profile list --json") printf '%s\\n' '[{"name":"${termEscape}"},{"name":"${link}","email":"x"},{"name":"work"}]' ;;
+  *) exit 5 ;;
+esac
+`,
+      0o755,
+    );
+    const r = await run("host", "doctor", "devbox");
+    expect(r.out).toContain("profiles on devbox: work");
+    expect(r.out).toContain("turno on devbox did not say its version");
+    expect(r.out).not.toContain("example.com");
+    expect(r.out).not.toContain("\x1b");
   });
 
   it("reads mcpd as turno mcp daemon status reports it, running and down", async () => {

@@ -210,6 +210,17 @@ export function isValidProfileName(name: string): boolean {
   return NAME.test(name);
 }
 
+/**
+ * What is wrong with `value` as one word on a command line (an ssh alias, an Orca environment):
+ * empty, spaces or control characters, or a leading "-" a program would read as an option
+ * (`ssh -oProxyCommand=...` runs a command). Undefined when it is fine.
+ */
+export function wordProblem(value: string): string | undefined {
+  if (!value.trim() || /[\s\p{Cc}]/u.test(value)) return "needs one word with no spaces";
+  if (value.startsWith("-")) return 'must not start with "-"';
+  return undefined;
+}
+
 /** The name of this machine in host lists, so no `[hosts.<name>]` may take it. */
 const LOCAL_HOST = "local";
 
@@ -352,8 +363,8 @@ export function parseConfig(text: string, path = "config.toml", env: NodeJS.Proc
     unknownKeys(v, KNOWN_KEYS["hosts.*"]!, `hosts.${name}.`, warnings);
     // An empty value is unset, as in [agents.*].
     const ssh = str(v.ssh, file, `hosts.${name}.ssh`) || name;
-    // ssh would read a leading "-" as an option (-oProxyCommand=... runs a command).
-    if (ssh.startsWith("-")) throw new ConfigError(file, `hosts.${name}.ssh must not start with "-"`);
+    const sshProblem = wordProblem(ssh);
+    if (sshProblem) throw new ConfigError(file, `hosts.${name}.ssh ${sshProblem}`);
     const orca = str(v.orca, file, `hosts.${name}.orca`);
     const home = str(v.home, file, `hosts.${name}.home`);
     const owner = v.owner ?? "me";

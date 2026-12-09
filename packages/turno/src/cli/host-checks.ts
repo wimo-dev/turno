@@ -12,12 +12,14 @@ import {
   type Host,
   type HostProbe,
   orcaCommand,
+  parseJson,
   probeHost,
   resolveHost,
   runRemote,
+  unreached,
   versionOf,
 } from "../core/remote.js";
-import { authNotice, scrubRemote } from "../core/scrub.js";
+import { authNotice, firstLine } from "../core/scrub.js";
 import { quoteSh } from "../core/shquote.js";
 import { hasTable, setValue } from "../core/toml-edit.js";
 import { packageInfo } from "../core/version.js";
@@ -93,15 +95,6 @@ export async function localVersion(cmd: string, env: NodeJS.ProcessEnv): Promise
   return run.error || run.code !== 0 ? undefined : versionOf(run.stdout);
 }
 
-/** The first non-empty line of `text`, scrubbed and cut: enough to say what a program complained about. */
-export function firstLine(text: string): string | undefined {
-  return scrubRemote(text)
-    .text.split("\n")
-    .find((l) => l.trim())
-    ?.trim()
-    .slice(0, 200);
-}
-
 /** The environments in `orca environment list --json`: the list is read from wherever the answer keeps it. */
 function orcaEnvironments(stdout: string): { shown: string; names: string[] }[] | undefined {
   const find = (v: unknown, depth = 0): unknown[] | undefined => {
@@ -172,11 +165,15 @@ export function hostExit(checks: readonly Check[]): number {
 const KNOWN_HOSTS_LINE = /^(?:@[\w-]+\s+)?\S+\s+(?:ssh|ecdsa|sk)-[\w@.-]+\s+[A-Za-z0-9+/]+={0,3}(?:\s.*)?$/;
 
 /**
- * Whether the host field of a known_hosts line is for `name` itself: hashed (it was found by that
- * name), or a list of names that holds it. A pattern such as `*` trusts more than this host.
+ * Whether a known_hosts line can be offered as the key of `name` itself: its host field is hashed
+ * (it was found by that name) or a list of names that holds it. A marker line (`@revoked`,
+ * `@cert-authority`) says something else than "trust this key", and a pattern (`*`, `?`, `!`)
+ * trusts more hosts than this one, so neither is offered.
  */
 function namesHost(line: string, name: string): boolean {
-  const field = line.replace(/^@[\w-]+\s+/, "").split(/\s/, 1)[0] ?? "";
+  if (line.startsWith("@")) return false;
+  const field = line.split(/\s/, 1)[0] ?? "";
+  if (/[*?!]/.test(field)) return false;
   return field.startsWith("|1|") || field.split(",").includes(name);
 }
 
@@ -264,7 +261,7 @@ async function keyCheck(host: Host, env: NodeJS.ProcessEnv, area: string): Promi
     area,
     level: "fail",
     text,
-    manual: `no configured host trusts it yet. Compare the fingerprint ssh shows with the one the host prints on its own console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub), then accept it with: ssh -o StrictHostKeyChecking=ask ${host.ssh}`,
+    manual: `no configured host trusts it yet. Compare the fingerprint ssh shows with the one the host prints on its own console (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub), then accept it with: ssh -o StrictHostKeyChecking=ask ${quoteSh(host.ssh)}`,
   };
 }
 
@@ -343,14 +340,6 @@ fi
 `;
 }
 
-function parseJson(text: string | undefined): unknown {
-  try {
-    return text?.trim() ? JSON.parse(text) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** The profiles, mcpd and secret store rows of a host that answered with turno. */
 async function detailChecks(host: Host, env: NodeJS.ProcessEnv, area: string): Promise<Check[]> {
   const r = await runRemote(host, detailsScript(), { env, timeoutMs: DETAILS_TIMEOUT_MS });
@@ -422,7 +411,7 @@ async function detailChecks(host: Host, env: NodeJS.ProcessEnv, area: string): P
 
 /** The home row: ok when config.toml has the home the host reports, else a warning with the one safe fix. */
 function homeCheck(host: Host, probe: HostProbe, env: NodeJS.ProcessEnv, area: string): Check | undefined {
-  const home = probe.home && /^\/[^\r\n]*$/.test(probe.home) ? probe.home : undefined;
+  const home = probe.home;
   if (!home) return undefined;
   if (home === host.home) return { area, level: "ok", text: `home on ${host.name} matches config.toml (${home})` };
   const table = `hosts.${host.name}`;
@@ -520,27 +509,19 @@ export async function safeHostChecks(host: Host, env: NodeJS.ProcessEnv, o: { op
 export async function hostChecks(host: Host, env: NodeJS.ProcessEnv, o: { open?: boolean } = {}): Promise<Check[]> {
   const area = `host ${host.name}`;
   const probe = await safeProbe(host, env);
-  if (probe.reach === "auth") {
-    const check: Check = {
-      area,
-      level: "warn",
-      text: `${authNotice(host.name)}; the link is not shown`,
-      ...(o.open ? { manual: await openAuthLink(host, env) } : { hint: `turno host doctor ${host.name} --open` }),
-    };
-    EXIT_OF.set(check, Exit.hostAuth);
-    return [check];
-  }
-  if (probe.reach === "key" || probe.reach === "down") {
-    const check: Check =
-      probe.reach === "key"
-        ? await keyCheck(host, env, area)
-        : {
-            area,
-            level: "fail",
-            text: `${host.name} did not answer${probe.detail ? ` (${probe.detail})` : ""}`,
-            manual: `run ssh ${host.ssh} by hand to see why`,
-          };
-    EXIT_OF.set(check, Exit.hostUnreachable);
+  if (probe.reach === "auth" || probe.reach === "key" || probe.reach === "down") {
+    const { text, exit } = unreached(host, probe.reach, probe.detail);
+    let check: Check;
+    if (probe.reach === "auth")
+      check = {
+        area,
+        level: "warn",
+        text: `${text}; the link is not shown`,
+        ...(o.open ? { manual: await openAuthLink(host, env) } : { hint: `turno host doctor ${host.name} --open` }),
+      };
+    else if (probe.reach === "key") check = await keyCheck(host, env, area);
+    else check = { area, level: "fail", text, manual: `run ssh ${quoteSh(host.ssh)} by hand to see why` };
+    EXIT_OF.set(check, exit);
     return [check];
   }
 

@@ -3,9 +3,9 @@ import {
   type Config,
   type HostConfig,
   isValidHostName,
-  isValidProfileName,
   loadConfig,
   parseConfig,
+  wordProblem,
 } from "../../core/config.js";
 import { Journal } from "../../core/journal.js";
 import { paths, tildify } from "../../core/paths.js";
@@ -18,12 +18,12 @@ import {
   orcaCommand,
   probeHost,
   resolveHost,
+  unreached,
 } from "../../core/remote.js";
-import { authNotice } from "../../core/scrub.js";
+import { quoteSh } from "../../core/shquote.js";
 import { ensureTable, hasTable, removeTable, setValue } from "../../core/toml-edit.js";
 import { packageInfo } from "../../core/version.js";
 import { type FlagSpec, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
-import { Exit } from "../exit.js";
 import { group } from "../group.js";
 import { hostExit, localVersion, orcaEnvironmentProblem, safeHostChecks, safeProbe } from "../host-checks.js";
 import { nextStep } from "../hints.js";
@@ -75,8 +75,7 @@ function remoteRow(host: Host, probe: HostProbe): HostRow {
     ...(probe.turnoVersion ? { turno: probe.turnoVersion } : {}),
     ...(probe.browserVersion ? { browser: probe.browserVersion } : {}),
     ...(probe.orcaVersion ? { orca: probe.orcaVersion } : {}),
-    // Names turno itself would accept: what a host sends is shown only in that shape.
-    ...(probe.profiles ? { profiles: probe.profiles.filter(isValidProfileName) } : {}),
+    ...(probe.profiles ? { profiles: probe.profiles } : {}),
     owner: host.owner,
   };
 }
@@ -136,8 +135,8 @@ const ADD_USAGE = "usage: turno host add <name> [--ssh <alias>] [--orca <env>] [
 
 /** What `value` of `--<flag>` may not be: empty, a word with spaces or controls, or an ssh option in disguise. */
 function checkWord(flag: string, value: string): void {
-  if (!value.trim() || /[\s\p{Cc}]/u.test(value)) fail(`--${flag} needs one word with no spaces`);
-  if (value.startsWith("-")) fail(`--${flag} must not start with "-"`);
+  const problem = wordProblem(value);
+  if (problem) fail(`--${flag} ${problem}`);
 }
 
 /** The host `name` in a form `host add` and `host remove` cannot edit, or one already there: a CliError either way. */
@@ -165,17 +164,12 @@ function answered(name: string, probe: HostProbe, home: string | undefined): str
 
 /** The error for a probe that did not reach the host (exit 7 for an authorization step, 6 otherwise). */
 function unreachable(name: string, ssh: string, probe: HostProbe): CliError {
+  const { text, exit } = unreached({ name, ssh }, probe.reach, probe.detail);
   if (probe.reach === "auth")
-    return new CliError(
-      `${authNotice(name)}. Nothing was written; authorize it and run the command again, ${OFFLINE_HINT}`,
-      Exit.hostAuth,
-    );
-  const how = `nothing was written; run ssh ${ssh} by hand to look at it, ${OFFLINE_HINT}`;
-  if (probe.reach === "key")
-    return new CliError(`the host key of ${name} (${ssh}) is unknown or has changed; ${how}`, Exit.hostUnreachable);
+    return new CliError(`${text}. Nothing was written; authorize it and run the command again, ${OFFLINE_HINT}`, exit);
   return new CliError(
-    `${name} did not answer${probe.detail ? ` (${probe.detail})` : ""}; ${how}`,
-    Exit.hostUnreachable,
+    `${text}; nothing was written; run ssh ${quoteSh(ssh)} by hand to look at it, ${OFFLINE_HINT}`,
+    exit,
   );
 }
 
@@ -203,8 +197,7 @@ async function add(args: string[], io: Io): Promise<number> {
     if (probe.reach !== "yes" && probe.reach !== "no-turno") throw unreachable(name, ssh, probe);
   }
 
-  // An absolute path only: the host's home is written as it is read, and a map of paths relies on it.
-  const home = probe?.home && /^\/[^\r\n]*$/.test(probe.home) ? probe.home : undefined;
+  const home = probe?.home;
   const entry: HostConfig = { ssh, ...(orca !== undefined ? { orca } : {}), ...(home ? { home } : {}), owner };
   const journal = new Journal(io.env, `host add ${name}`);
   const table = `hosts.${name}`;

@@ -39,8 +39,8 @@ case "$mode" in
   no-turno) remote="$HOME/bare"; mkdir -p "$remote" ;;
   slow) sleep 1.5 ;;
   auth)
-    echo '# Tailscale SSH requires an additional check.' >&2
-    echo '# To authenticate, visit: https://login.tailscale.com/a/abc123' >&2
+    echo '# SSH requires an additional check.' >&2
+    echo '# To authenticate, visit: https://login.example.com/a/abc123' >&2
     exec sleep 60 ;;
   hang) exec sleep 60 ;;
   linger) sleep 3 >&2 & exit 0 ;;
@@ -53,16 +53,16 @@ exec env -i HOME="$remote" PATH="$remote/bin:$HOME/sysbin" SHELL= /bin/sh -c "$l
 `;
 
 /**
- * A turno on a fake host: its version, the profiles it lists (with an email, which no command may
- * show), and `mcp daemon status --json` as turno prints it: the gateway's status when mcpd runs, or
+ * A turno on a fake host: its version, the profiles it lists in sorted order as turno does (with an
+ * email, which no command may show), and `mcp daemon status --json` as turno prints it: the gateway's status when mcpd runs, or
  * `{running: false, problems}` with exit 5 when $HOME/mcpd-down exists on the host. Any other
  * command (a profile it opens) writes its argv, one word a line, to $HOME/turno-argv on the host.
  */
 export const FAKE_TURNO = (version: string) => `#!/bin/sh
 case "$*" in
   "version --json") echo '{"name":"turno","version":"${version}","node":"v24.0.0"}' ;;
-  "profile list --json --no-auth-check") echo '[{"name":"work","email":"me@example.com"},{"name":"personal"}]' ;;
-  "profile list --json") echo '[{"name":"work","email":"me@example.com"},{"name":"personal","email":null}]' ;;
+  "profile list --json --no-auth-check") echo '[{"name":"personal"},{"name":"work","email":"me@example.com"}]' ;;
+  "profile list --json") echo '[{"name":"personal","email":null},{"name":"work","email":"me@example.com"}]' ;;
   "mcp daemon status --json")
     if [ -e "$HOME/mcpd-down" ]; then
       echo '{"running":false,"problems":["no mcpd process"]}'; exit 5

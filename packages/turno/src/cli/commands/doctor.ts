@@ -187,7 +187,7 @@ function lexists(path: string): boolean {
 }
 
 /** What doctor offers for a launcher claudio wrote: rewriting it is a deliberate step, never part of a plain --fix. */
-const CUTOVER_HINT = "turno doctor --fix --cutover rewrites it for turno (it was written by claudio)";
+const CUTOVER_HINT = "turno doctor --fix --cutover";
 
 /** Launcher, folder, hub links and agent checks of one profile. */
 function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv, cutover: boolean): Check[] {
@@ -218,7 +218,13 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv, cut
     if (stale) {
       const row: Check = { area, level: "warn", text: `profile ${name}: ${stale}`, fix: repair(name, cutover) };
       // A launcher claudio wrote keeps its row but not the repair: only --cutover rewrites it.
-      if (isClaudioLauncher(launcher) && !cutover) out.push({ ...row, fix: undefined, hint: CUTOVER_HINT });
+      if (isClaudioLauncher(launcher) && !cutover)
+        out.push({
+          ...row,
+          text: `${row.text}; claudio wrote it, so a plain --fix leaves it and --cutover rewrites it for turno`,
+          fix: undefined,
+          hint: CUTOVER_HINT,
+        });
       else out.push(row);
     } else
       out.push({

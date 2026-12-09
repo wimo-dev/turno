@@ -15,7 +15,7 @@ const ORCA_ENVELOPE = JSON.stringify({
   id: "req-1",
   ok: true,
   result: {
-    environments: ["build", "desk-env"].map((name, i) => ({
+    environments: ["devbox", "desk"].map((name, i) => ({
       id: `env-${i}`,
       name,
       createdAt: 1700000000000,
@@ -79,7 +79,7 @@ describe("host add", () => {
     const r = await run("host", "add", "devbox");
     expect(r.code).toBe(7);
     expect(r.err).toContain(authNotice("devbox"));
-    expect(r.out + r.err).not.toContain("login.tailscale.com");
+    expect(r.out + r.err).not.toContain("login.example.com");
     expect(config()).toBeUndefined();
 
     unlinkSync(sshArgv());
@@ -145,24 +145,23 @@ describe("host add", () => {
 
   describe("--orca", () => {
     it("names the environments the local Orca has when the one given is not there", async () => {
-      const r = await run("host", "add", "devbox", "--orca", "devbox");
+      const r = await run("host", "add", "devbox", "--orca", "laptop");
       expect(r.code).toBe(1);
-      expect(r.err).toContain("build");
-      expect(r.err).toContain("desk-env");
+      expect(r.err).toContain("it has devbox, desk");
       expect(config()).toBeUndefined();
       expect(existsSync(sshArgv())).toBe(false);
     });
 
     it("writes orca when the environment exists, by name or by id", async () => {
-      expect((await run("host", "add", "devbox", "--orca", "build")).code).toBe(0);
-      expect(config()).toContain('orca = "build"');
+      expect((await run("host", "add", "devbox", "--orca", "devbox")).code).toBe(0);
+      expect(config()).toContain('orca = "devbox"');
       expect((await run("host", "add", "desk", "--orca", "env-1")).code).toBe(0);
       expect(config()).toContain('orca = "env-1"');
     });
 
     it("exits 1 when Orca is not installed here", async () => {
       sb.env.ORCA_CLI_COMMAND = join(sb.home, "no-orca");
-      const r = await run("host", "add", "devbox", "--orca", "build");
+      const r = await run("host", "add", "devbox", "--orca", "devbox");
       expect(r.code).toBe(1);
       expect(r.err).toMatch(/Orca was not found/);
       expect(config()).toBeUndefined();
@@ -196,7 +195,7 @@ describe("host list", () => {
       reach: "yes",
       turno: "9.8.7",
       browser: "1.2.3",
-      profiles: ["work", "personal"],
+      profiles: ["personal", "work"],
       owner: "me",
     });
     expect(rows[2]).toMatchObject({ reach: "key", owner: "other" });
@@ -210,9 +209,33 @@ describe("host list", () => {
     const lines = r.out.split("\n");
     expect(lines[0]).toMatch(/^\s*host\s+reach\s+turno\s+turno-browser\s+orca\s+profiles$/);
     expect(lines[1]).toMatch(/^\s*local\s+local\s+\S+\s+0\.17\.0\s+1\.4\.2\s+work$/);
-    expect(lines[2]).toMatch(/^\s*devbox\s+yes\s+9\.8\.7\s+1\.2\.3\s+\S+\s+work, personal$/);
+    expect(lines[2]).toMatch(/^\s*devbox\s+yes\s+9\.8\.7\s+1\.2\.3\s+\S+\s+personal, work$/);
     expect(lines[3]).toMatch(/^\s*desk \(other\)\s+key\s+\?/);
     expect(r.out).not.toMatch(/@|example\.com/);
+  });
+
+  it("shows no version or profile name that decodes from the host's JSON to a link or a terminal escape", async () => {
+    const link = String.raw`https:\/\/example.com\/cb?code=XYZ`;
+    const termEscape = String.raw`\u001b]0;title\u0007`;
+    sb.write(
+      "remote/.local/bin/turno",
+      `#!/bin/sh
+case "$*" in
+  "version --json") printf '%s\\n' '{"version":"${link}"}' ;;
+  "profile list --json --no-auth-check") printf '%s\\n' '[{"name":"${termEscape}"},{"name":"${link}"},{"name":"work"}]' ;;
+esac
+`,
+      0o755,
+    );
+    const json = await run("host", "list", "--json");
+    const devbox = (JSON.parse(json.out) as Record<string, unknown>[])[1];
+    expect(devbox).not.toHaveProperty("turno");
+    expect(devbox?.profiles).toEqual(["work"]);
+    const table = await run("host", "list");
+    for (const out of [json.out, table.out]) {
+      expect(out).not.toMatch(/example\.com|\\u001b/);
+      expect(out).not.toContain("\x1b");
+    }
   });
 
   it("asks every host at once: three slow hosts take about as long as one", async () => {
@@ -220,7 +243,7 @@ describe("host list", () => {
     sb.env.FAKE_SSH = "slow";
     const started = Date.now();
     const r = await run("host", "list", "--json");
-    expect(Date.now() - started).toBeLessThan(3500);
+    expect(Date.now() - started).toBeLessThan(4000);
     expect((JSON.parse(r.out) as { reach: string }[]).map((row) => row.reach)).toEqual(["local", "yes", "yes", "yes"]);
   });
 

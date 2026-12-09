@@ -57,6 +57,10 @@ describe("hosts config", () => {
     expect(() => parseConfig(`[hosts.devbox]\nssh = "-oProxyCommand=x"`, "x", sb.env)).toThrow(
       /must not start with "-"/,
     );
+    for (const ssh of ["dev box", "dev\\tbox", "dev\\u0007"])
+      expect(() => parseConfig(`[hosts.devbox]\nssh = "${ssh}"`, "x", sb.env), ssh).toThrow(
+        /hosts\.devbox\.ssh needs one word with no spaces/,
+      );
     expect(() => parseConfig(`[hosts.local]`, "x", sb.env)).toThrow(/local is reserved/);
     expect(() => parseConfig(`[hosts.Dev]`, "x", sb.env)).toThrow(/invalid host name/);
     expect(() => parseConfig(`[hosts.devbox]\nowner = "someone"`, "x", sb.env)).toThrow(/owner is "me" or "other"/);
