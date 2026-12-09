@@ -59,7 +59,7 @@ Any one of these is a sign of money:
 - card fields (number, expiry or security code), or a frame from one of 34 payment provider domains;
 - a checkout path word in the address, or a checkout's own words: "payment method", "order summary", "ship to", a card brand, "ending in" and four digits.
 
-0.13.1 also reads more than 0.13.0, which read only the element's own document: from the topmost document it can reach, down through open shadow roots and same-origin frames. Parts it knows it cannot read count as a possible price: a parent or frame of another origin, a canvas, an image, an embedded object, more than 100 documents and shadow roots, or page text past 6,000 characters. A closed shadow root cannot be read; the check guesses from the page's shape where one may be, and one it misses is not counted.
+0.13.1 also reads more than 0.13.0, which read only the element's own document: from the topmost document it can reach, down through open shadow roots and same-origin frames. Parts it knows it cannot read count as a possible price: a parent or frame of another origin, a canvas, an image, an embedded object, more than 100 documents and shadow roots, or page text past 6,000 characters. A closed shadow root cannot be read, so the check looks for signs of one and counts what it finds as unread.
 
 The same commit widened what reads as an amount: ISO codes before the number as well as after it, 48 codes where 0.13.0 knew four, and more currency symbols on either side. With 0.13.0, a page that said "Total 29,99 €", "Total USD 10" or "Total S/ 150.00" gave the banner no total, and "Total MX$1,234.56" gave "$1,234.56"; those four amounts are the changelog's examples. The changelog gives this as a fix to the banner, but the code at the two tags shows it also widens the rule: "Buy now", "Transfer" and the other names that need an amount can now count on pages whose amount is written like the first three.
 
@@ -98,10 +98,10 @@ In read mode (the engine for reading pages fast) it is off by default; as the co
 
 ## What the rule cannot know
 
-- The rule looks only at clicks on an element made through `browser_click`, including those that `browser_batch` (several actions in one call), `browser_act` (a short instruction carried out on the current tab) and the replay of a flow (what the agent did on a site, saved to run again) make through it; anything done another way, such as a key press, a script, a click at a point on the page or the answer to a dialog the browser itself shows, is not looked at.
-- It judges only elements the page marks as a button, a link or a similar control. A final control the page does not mark that way, or one whose name is very long, does not say what it does, says it in words outside its English and Spanish patterns, or contains one of the words kept for steps on the way, is clicked.
+- The rule looks only at clicks on an element made through `browser_click`, including those that `browser_batch` (several actions in one call), `browser_act` (a short instruction carried out on the current tab) and the replay of a flow (what the agent did on a site, saved to run again) make through it; anything done another way, such as a key press that submits a form or a click through a script, is not looked at.
+- It judges only elements the page marks as a button, a link or a similar control, and only names its English and Spanish patterns know; a final control outside those is clicked.
 - For the names that also label harmless steps, only what the check reads can make them count; parts of the page it cannot read do not.
-- When the check cannot read the element, because the read fails or does not finish in time, it does not stop the click.
+- When the check cannot read the element, it does not stop the click.
 
 The docs call the check conservative, "because a wrong stop is a harmless click that waits for you". It is a default that keeps the person at the last step on the pages it recognizes, not a guarantee that the agent never pays, sends or deletes.
 

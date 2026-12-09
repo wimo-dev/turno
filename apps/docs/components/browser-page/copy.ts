@@ -821,7 +821,7 @@ const en: BrowserCopy = {
           {
             id: "export",
             title: "Take a session to another machine",
-            text: "Cookies, site storage and the identity's settings in one file, encrypted with a passphrase you type. It expires after 7 days unless you choose up to 90. With `--with-vault` the file also carries the vault (usernames, passwords, one-time code secrets and passkeys), and that export runs only in your own terminal: an agent session is refused.",
+            text: "Cookies, site storage and the identity's settings in one file, encrypted with a passphrase you type. It expires after 7 days unless you choose up to 90. With `--with-vault` the file also carries the vault (usernames, passwords, one-time code secrets and passkeys), and only you can run it: an agent session is refused.",
             run: CMD.export,
             more: { text: "Moving a session", href: `${DOCS}/moving-a-session` },
           },
@@ -1427,7 +1427,7 @@ const es: BrowserCopy = {
           {
             id: "export",
             title: "Lleva una sesión a otra máquina",
-            text: "Cookies, almacenamiento del sitio y los ajustes de la identidad en un archivo cifrado con una frase que tú escribes. Caduca a los 7 días, o hasta 90 si así lo eliges. Con `--with-vault` el archivo lleva también la bóveda (usuarios, contraseñas, secretos de códigos de un solo uso y passkeys), y esa exportación solo corre en tu propia terminal: en una sesión de agente se rechaza.",
+            text: "Cookies, almacenamiento del sitio y los ajustes de la identidad en un archivo cifrado con una frase que tú escribes. Caduca a los 7 días, o hasta 90 si así lo eliges. Con `--with-vault` el archivo lleva también la bóveda (usuarios, contraseñas, secretos de códigos de un solo uso y passkeys), y solo lo puedes ejecutar tú: en una sesión de agente se rechaza.",
             run: CMD.export,
             more: { text: "Mover una sesión", href: `${DOCS}/moving-a-session` },
           },
