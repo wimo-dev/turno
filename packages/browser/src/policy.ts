@@ -338,7 +338,8 @@ function realPath(path: string, depth = 0): string {
       return resolve(realpathSync.native(head), ...rest.reverse());
     } catch {
       const link = depth < 40 ? linkTarget(head) : undefined;
-      if (link !== undefined) return resolve(realPath(resolve(dirname(head), link), depth + 1), ...rest.reverse());
+      if (link !== undefined)
+        return resolve(realPath(resolve(realPath(dirname(head), depth + 1), link), depth + 1), ...rest.reverse());
       const parent = dirname(head);
       if (parent === head) return path;
       rest.push(head.slice(parent.length).replace(/^[/\\]/, ""));
@@ -401,7 +402,7 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
   }
   const files = fileArgs(args);
   if (files.length) {
-    const roots = privateRoots(call.env).map(realPath);
+    const roots = privateRoots(call.env).map((r) => realPath(r));
     // Upstream resolves a relative name against the call's `_meta.cwd` whenever it is a string
     // (an empty one is the server's own folder, as `resolve` reads it), else the workspace.
     const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
