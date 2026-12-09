@@ -1,17 +1,21 @@
+import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
 import { fakeCommand } from "./cli.js";
 import type { Sandbox } from "./sandbox.js";
 
 /**
  * A fake `ssh`: it writes its argv to $HOME/ssh-argv and, like sshd with a POSIX login shell, runs
- * its last argument with `/bin/sh -c` in a fake remote home, with the programs of $HOME/remote/bin
- * first on its PATH. FAKE_SSH picks what every host does; FAKE_SSH_HOSTS ("desk=key devbox=slow")
- * overrides it for the aliases it names. `ssh -G -- <alias>` prints the alias as its own HostName
- * on port 22, with the sandbox's known_hosts.
+ * its last argument with `/bin/sh -c` in a fake remote home. Its PATH holds only $HOME/remote/bin
+ * and $HOME/sysbin (the few system tools the scripts need), so no real secret store, Orca or
+ * network tool can run. FAKE_SSH picks what every host does; FAKE_SSH_HOSTS ("desk=key
+ * devbox=slow") overrides it for the aliases it names; `auth-later` answers the first call and asks
+ * to authorize from then on. `ssh -G -- <alias>` prints the alias (or FAKE_SSH_HOSTNAME, read as
+ * printf %b) as its HostName on port 22, with the sandbox's known_hosts.
  */
 export const FAKE_SSH = `
 if [ "$1" = "-G" ]; then
   for a; do alias=$a; done
-  printf 'hostname %s\nport 22\nuserknownhostsfile ~/.ssh/known_hosts\n' "$alias"
+  printf 'hostname %b\nport 22\nuserknownhostsfile ~/.ssh/known_hosts\n' "\${FAKE_SSH_HOSTNAME:-$alias}"
   exit 0
 fi
 printf '%s\\n' "$@" > "$HOME/ssh-argv"
@@ -26,6 +30,9 @@ mode=$FAKE_SSH
 for pair in $FAKE_SSH_HOSTS; do
   case $pair in "$alias"=*) mode=\${pair#*=} ;; esac
 done
+if [ "$mode" = auth-later ]; then
+  if [ -e "$HOME/ssh-seen-$alias" ]; then mode=auth; else : > "$HOME/ssh-seen-$alias"; mode=healthy; fi
+fi
 remote="$HOME/remote"
 case "$mode" in
   banner) echo 'Welcome to devbox' ;;
@@ -42,23 +49,45 @@ case "$mode" in
   key) echo 'Host key verification failed.' >&2; exit 255 ;;
   no-route) echo "ssh: Could not resolve hostname $alias: Name or service not known" >&2; exit 255 ;;
 esac
-exec env -i HOME="$remote" PATH="$remote/bin:/usr/bin:/bin" SHELL= /bin/sh -c "$last"
+exec env -i HOME="$remote" PATH="$remote/bin:$HOME/sysbin" SHELL= /bin/sh -c "$last"
 `;
 
-/** A turno on a fake host: its version, the profiles it lists (with an email, which no command may show) and a running mcpd. */
+/**
+ * A turno on a fake host: its version, the profiles it lists (with an email, which no command may
+ * show), and `mcp daemon status --json` as turno prints it: the gateway's status when mcpd runs, or
+ * `{running: false, problems}` with exit 5 when $HOME/mcpd-down exists on the host.
+ */
 export const FAKE_TURNO = (version: string) => `#!/bin/sh
 case "$*" in
   "version --json") echo '{"name":"turno","version":"${version}","node":"v24.0.0"}' ;;
   "profile list --json --no-auth-check") echo '[{"name":"work","email":"me@example.com"},{"name":"personal"}]' ;;
   "profile list --json") echo '[{"name":"work","email":"me@example.com"},{"name":"personal","email":null}]' ;;
-  "mcp daemon status --json") echo '{"running":true}' ;;
+  "mcp daemon status --json")
+    if [ -e "$HOME/mcpd-down" ]; then
+      echo '{"running":false,"problems":["no mcpd process"]}'; exit 5
+    fi
+    echo '{"pid":4242,"version":"${version}","port":47000,"startedAt":"2026-01-01T00:00:00.000Z","sessions":[],"agents":[],"memoryPressure":"normal","instances":[]}' ;;
   *) exit 2 ;;
 esac
 `;
 
-/** The fake ssh on PATH, and in the fake remote home ($HOME/remote) a turno 9.8.7 and a turno-browser 1.2.3. */
+/** The system tools a remote script may run on a fake host; nothing that reaches a secret store or the network. */
+const SYSTEM_TOOLS = ["base64", "sleep", "touch", "uname", "tail", "cat"];
+
+/**
+ * The fake ssh on PATH, the system tools the fake hosts may use in $HOME/sysbin, and in the fake
+ * remote home ($HOME/remote) a turno 9.8.7, a turno-browser 1.2.3 and a secret-tool that answers
+ * at once with nothing found.
+ */
 export function installFakeRemote(sb: Sandbox): void {
   fakeCommand(sb, "ssh", FAKE_SSH);
+  const sysbin = join(sb.home, "sysbin");
+  mkdirSync(sysbin, { recursive: true });
+  for (const tool of SYSTEM_TOOLS) {
+    const found = ["/usr/bin", "/bin"].map((dir) => join(dir, tool)).find((file) => existsSync(file));
+    if (found) symlinkSync(found, join(sysbin, tool));
+  }
+  sb.write("remote/bin/secret-tool", "#!/bin/sh\nexit 1\n", 0o755);
   sb.write("remote/.local/bin/turno", FAKE_TURNO("9.8.7"), 0o755);
   sb.write("remote/.local/bin/turno-browser", "#!/bin/sh\necho 'turno-browser 1.2.3'\n", 0o755);
 }

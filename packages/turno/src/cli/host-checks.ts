@@ -171,6 +171,15 @@ export function hostExit(checks: readonly Check[]): number {
 /** A known_hosts line: an optional marker, the host names, the key type and the key. */
 const KNOWN_HOSTS_LINE = /^(?:@[\w-]+\s+)?\S+\s+(?:ssh|ecdsa|sk)-[\w@.-]+\s+[A-Za-z0-9+/]+={0,3}(?:\s.*)?$/;
 
+/**
+ * Whether the host field of a known_hosts line is for `name` itself: hashed (it was found by that
+ * name), or a list of names that holds it. A pattern such as `*` trusts more than this host.
+ */
+function namesHost(line: string, name: string): boolean {
+  const field = line.replace(/^@[\w-]+\s+/, "").split(/\s/, 1)[0] ?? "";
+  return field.startsWith("|1|") || field.split(",").includes(name);
+}
+
 /** The name ssh looks a host key up by (`ssh -G`: HostKeyAlias, else HostName with its port) and the files it reads. */
 async function keyLookup(host: Host, env: NodeJS.ProcessEnv): Promise<{ name: string; files: string[] }> {
   const run = await runLocal("ssh", ["-G", "--", host.ssh], env, 5000);
@@ -221,7 +230,7 @@ async function trustedElsewhere(
         const line = r.sections.key
           ?.split("\n")
           .map((l) => l.trim())
-          .find((l) => KNOWN_HOSTS_LINE.test(l));
+          .find((l) => KNOWN_HOSTS_LINE.test(l) && namesHost(l, name));
         return line ? { other: other.name, line } : undefined;
       } catch {
         return undefined;
@@ -318,7 +327,7 @@ function detailsScript(): string {
 turno_section os; uname -s
 if [ -n "$TURNO" ]; then
   turno_section profiles; "$TURNO" profile list --json 2>/dev/null
-  turno_section mcpd; "$TURNO" mcp daemon status --json 2>/dev/null
+  turno_section mcpd; "$TURNO" mcp daemon status --json >/dev/null 2>&1; printf 'turno:rc %s\n' "$?"
 fi
 if command -v secret-tool >/dev/null 2>&1; then
   turno_section secret
@@ -345,7 +354,22 @@ function parseJson(text: string | undefined): unknown {
 /** The profiles, mcpd and secret store rows of a host that answered with turno. */
 async function detailChecks(host: Host, env: NodeJS.ProcessEnv, area: string): Promise<Check[]> {
   const r = await runRemote(host, detailsScript(), { env, timeoutMs: DETAILS_TIMEOUT_MS });
-  if (r.reach !== "yes") return [];
+  if (r.reach !== "yes") {
+    const why = {
+      auth: authNotice(host.name),
+      key: "its host key was not accepted",
+      down: "it did not answer",
+      "no-turno": "turno was not found there",
+    }[r.reach];
+    const check: Check = {
+      area,
+      level: "warn",
+      text: `could not read profiles, mcpd and secret store on ${host.name}: ${why}`,
+      ...(r.reach === "auth" ? { hint: `turno host doctor ${host.name} --open` } : {}),
+    };
+    if (r.reach === "auth") EXIT_OF.set(check, Exit.hostAuth);
+    return [check];
+  }
   const out: Check[] = [];
   const add = (level: Level, text: string, extra: Partial<Check> = {}) => out.push({ area, level, text, ...extra });
 
@@ -360,11 +384,16 @@ async function detailChecks(host: Host, env: NodeJS.ProcessEnv, area: string): P
     add("info", rows.length ? `profiles on ${host.name}: ${rows.join(", ")}` : `no profiles on ${host.name} yet`);
   } else add("info", `the profiles on ${host.name} could not be read`);
 
-  const mcpd = parseJson(r.sections.mcpd) as { running?: unknown } | undefined;
-  if (mcpd?.running === true) add("ok", `mcpd is running on ${host.name}`);
-  else
+  // `turno mcp daemon status` exits 0 when mcpd answers and 5 (gateway_down) when it does not.
+  const mcpd = /turno:rc (\d+)/.exec(r.sections.mcpd ?? "")?.[1];
+  if (mcpd === String(Exit.ok)) add("ok", `mcpd is running on ${host.name}`);
+  else if (mcpd === String(Exit.gatewayDown))
     add("warn", `mcpd is not running on ${host.name}`, {
       manual: `start it there: turno mcp daemon start (on ${host.name})`,
+    });
+  else
+    add("warn", `mcpd on ${host.name} did not say whether it runs`, {
+      manual: `run turno mcp daemon status on ${host.name}`,
     });
 
   const secret = r.sections.secret;
@@ -468,6 +497,18 @@ async function orcaChecks(host: Host & { orca: string }, probe: HostProbe, env: 
     });
   else out.push({ area, level: "ok", text: `Orca ${there} on ${host.name}, the same as here` });
   return out;
+}
+
+/** `hostChecks` that never rejects: checks that break are one failed row, and the other hosts go on. */
+export async function safeHostChecks(host: Host, env: NodeJS.ProcessEnv, o: { open?: boolean } = {}): Promise<Check[]> {
+  try {
+    return await hostChecks(host, env, o);
+  } catch (e) {
+    const why = firstLine(e instanceof Error ? e.message : String(e));
+    return [
+      { area: `host ${host.name}`, level: "fail", text: `the checks of ${host.name} stopped${why ? `: ${why}` : ""}` },
+    ];
+  }
 }
 
 /**

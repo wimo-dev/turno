@@ -786,7 +786,8 @@ export async function doctor(
   const ms = Date.now() - start;
   if (opts.json) {
     emit(io, opts.parsed, DOCTOR_JSON, {
-      ok: !failed,
+      // With its own exit status, a run is ok only when it exits 0 (a host asking to authorize exits 7).
+      ok: opts.exitCode ? code === 0 : !failed,
       counts: countChecks(checks),
       ms,
       next: nextCommands(checks),

@@ -25,7 +25,7 @@ import { packageInfo } from "../../core/version.js";
 import { type FlagSpec, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
 import { Exit } from "../exit.js";
 import { group } from "../group.js";
-import { hostChecks, hostExit, localVersion, orcaEnvironmentProblem, safeProbe } from "../host-checks.js";
+import { hostExit, localVersion, orcaEnvironmentProblem, safeHostChecks, safeProbe } from "../host-checks.js";
 import { nextStep } from "../hints.js";
 import { CliError, type Io, fail } from "../io.js";
 import { emit, jsonOutput } from "../output.js";
@@ -286,7 +286,7 @@ async function doctorHost(args: string[], io: Io): Promise<number> {
       const o = { open };
       open = false;
       // config.toml is read again on each pass, so a fixed home shows as fixed.
-      return (await Promise.all(doctorHosts(name, env).map((h) => hostChecks(h, env, o)))).flat();
+      return (await Promise.all(doctorHosts(name, env).map((h) => safeHostChecks(h, env, o)))).flat();
     },
     exitCode: hostExit,
   });

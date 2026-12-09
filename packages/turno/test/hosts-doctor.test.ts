@@ -134,6 +134,16 @@ describe("host doctor", () => {
     expect(r.checks.find((c) => c.status === "fail")?.manual).toMatch(/fingerprint/);
   });
 
+  it("does not offer a line another host trusts for every name, such as a wildcard", async () => {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n\n[hosts.desk]\nssh = "desk"\n');
+    sb.env.FAKE_SSH_HOSTS = "devbox=key";
+    const wildcard = "* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIWildcardKey";
+    sb.write("remote/bin/ssh-keygen", `#!/bin/sh\necho '${wildcard}'\n`, 0o755);
+    const manual = (await checks("devbox")).checks.find((c) => c.status === "fail")?.manual;
+    expect(manual).toMatch(/fingerprint/);
+    expect(manual).not.toContain(wildcard);
+  });
+
   it("warns that the host asks to authorize in a browser, exits 7, and shows the link nowhere", async () => {
     sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
     sb.env.FAKE_SSH = "auth";
@@ -142,6 +152,7 @@ describe("host doctor", () => {
       expect(r.code, args.join(" ")).toBe(7);
       expect(r.out + r.err).not.toContain("tailscale.com");
       expect(r.out + r.err).not.toContain("abc123");
+      if (args.includes("--json")) expect((JSON.parse(r.out) as { ok: boolean }).ok).toBe(false);
     }
     const r = await run("host", "doctor", "devbox");
     expect(r.out).toContain(authNotice("devbox"));
@@ -188,6 +199,42 @@ describe("host doctor", () => {
     expect(r.checks.find((c) => c.text.includes("profiles"))).toMatchObject({ status: "skip" });
     expect(r.checks.find((c) => c.text.includes("profiles"))?.text).toMatch(/work \(signed in\), personal/);
     expect(r.out).not.toContain("example.com");
+  });
+
+  it("reads mcpd as turno mcp daemon status reports it, running and down", async () => {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
+    expect((await checks("devbox")).checks.find((c) => c.text.includes("mcpd"))).toMatchObject({
+      status: "ok",
+      text: "mcpd is running on devbox",
+    });
+    sb.write("remote/mcpd-down", "");
+    expect((await checks("devbox")).checks.find((c) => c.text.includes("mcpd"))).toMatchObject({
+      status: "warn",
+      text: "mcpd is not running on devbox",
+    });
+  });
+
+  it("says so, with exit 7, when the host asks to authorize before its details are read", async () => {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n');
+    sb.env.FAKE_SSH = "auth-later";
+    const r = await checks("devbox");
+    expect(r.code).toBe(7);
+    expect(r.checks.find((c) => c.text.includes("could not read profiles, mcpd and secret store"))?.status).toBe(
+      "warn",
+    );
+    expect(r.out).not.toContain("abc123");
+  });
+
+  it("keeps checking the other hosts when the checks of one break", async () => {
+    sb.write(CONFIG, '[hosts.devbox]\nssh = "devbox"\n\n[hosts.desk]\nssh = "desk"\n');
+    sb.env.FAKE_SSH_HOSTS = "devbox=key";
+    // A host name no program can be given as an argument: the host key lookup throws.
+    sb.env.FAKE_SSH_HOSTNAME = "bad\\000name";
+    sb.write(".ssh/known_hosts", "laptop ssh-ed25519 AAAAother\n");
+    const r = await checks();
+    expect(r.code).toBe(1);
+    expect(r.checks.find((c) => c.area === "host devbox")).toMatchObject({ status: "fail" });
+    expect(r.checks.find((c) => c.area === "host desk")?.text).toBe("desk answers over SSH without prompting");
   });
 
   it("checks every host without a name and exits 6 when one cannot be reached, even if its probe breaks", async () => {
