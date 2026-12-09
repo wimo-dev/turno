@@ -1,0 +1,19 @@
+---
+title: turno-browser 0.16.1
+description: "A command run by Gemini CLI (GEMINI_CLI) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor."
+product: browser
+version: 0.16.1
+date: 2026-12-09
+with: ["turno-core@0.5.3","turno-cli@0.10.1"]
+---
+
+A command run by Gemini CLI (GEMINI_CLI) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor.
+
+## Fixes
+
+- A command run by Gemini CLI (`GEMINI_CLI`) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor: turno and turno-browser ask it no question, and `vault passkey export` and `export --with-vault` refuse to run there.
+- The policy's check of a tool's file argument resolves a relative file name against the same folder the tool writes to, compares paths without case where the file system does, and follows a link whose target does not exist yet.
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/CHANGELOG.md).
