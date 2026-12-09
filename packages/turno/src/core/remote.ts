@@ -67,7 +67,10 @@ export interface RemoteResult {
   stderr: string;
   /** What the scrubber removed from stderr and from the sections. */
   dropped: Dropped[];
-  /** The remote script's own exit status, as ssh passes it on; 255 when ssh failed or turno stopped it. */
+  /**
+   * The remote script's own exit status, as ssh passes it on; meaningful only when `reach` is "yes".
+   * 255 when ssh failed or turno stopped it.
+   */
   code: number;
 }
 
@@ -84,12 +87,11 @@ function remoteSeconds(timeoutMs: number): number {
 /**
  * What runs before every script. A watchdog kills the whole remote process group (the /bin/sh that
  * sshd started leads it) after `seconds`, since killing the ssh client does not stop a session
- * without a terminal. On exit, whatever the script's status, the watchdog is stopped, the end
+ * without a terminal; commands the script runs stay in that group, so it bounds them too. On exit, whatever the script's status, the watchdog is stopped, the end
  * marker closes the open section, and the script's status is kept. Scripts must not set their own
  * EXIT trap. Helpers every script can use:
  * - `turno_section <name>` starts a section: what the script prints next, up to the next section,
  *   is `sections[<name>]`. Anything printed before the first section is discarded.
- * - `turno_run <command...>` runs a command under `timeout <seconds>`, when the host has it.
  * - `turno_find` sets `TURNO` to the host's turno: the cached path, `command -v turno`, the usual
  *   install folders, and last the login shell (only asked for the path); returns 1 when none.
  */
@@ -106,11 +108,6 @@ turno_watch=$!
 turno_nonce=${nonce}
 turno_section() { printf '\\n<<<turno:%s:%s>>>\\n' "$turno_nonce" "$1"; }
 trap 'turno_rc=$?; kill $turno_watch 2>/dev/null; turno_section end; exit $turno_rc' EXIT
-if command -v timeout >/dev/null 2>&1; then
-  turno_run() { timeout ${seconds} "$@"; }
-else
-  turno_run() { "$@"; }
-fi
 turno_is_exec() { case $1 in /*) [ -f "$1" ] && [ -x "$1" ] ;; *) return 1 ;; esac; }
 turno_find() {
   TURNO=
@@ -118,7 +115,7 @@ turno_find() {
     if turno_is_exec "$turno_p"; then TURNO=$turno_p; return 0; fi
   done
   if [ -n "\${SHELL:-}" ]; then
-    turno_p=$(turno_run "$SHELL" -lc 'command -v turno' </dev/null 2>/dev/null | tail -n 1)
+    turno_p=$("$SHELL" -lc 'command -v turno' </dev/null 2>/dev/null | tail -n 1)
     if turno_is_exec "$turno_p"; then TURNO=$turno_p; return 0; fi
   fi
   return 1
@@ -136,6 +133,46 @@ function parseSections(stdout: string, nonce: string): { sections: Record<string
     open = { name: m[1] ?? "", from: m.index + m[0].length };
   }
   return { sections, ended: open?.name === "end" };
+}
+
+/** Process groups of the ssh calls still running: they end when turno exits or is stopped. */
+const liveGroups = new Set<number>();
+/** The status turno exits with when a signal stops it during a call, as shells report it. */
+const SIGNAL_STATUS: Readonly<Record<string, number>> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+function killGroup(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL");
+  } catch {
+    // The group is already gone.
+  }
+}
+
+function killLiveGroups(): void {
+  for (const pid of liveGroups) killGroup(pid);
+}
+
+function stopOnSignal(signal: NodeJS.Signals): void {
+  killLiveGroups();
+  process.exit(SIGNAL_STATUS[signal] ?? 1);
+}
+
+/**
+ * Track a running ssh. The exit hook and the signal handlers are there only while a call runs, so
+ * turno behaves as it always does when none is live.
+ */
+function trackGroup(pid: number): void {
+  if (liveGroups.size === 0) {
+    process.on("exit", killLiveGroups);
+    for (const signal of Object.keys(SIGNAL_STATUS)) process.on(signal, stopOnSignal);
+  }
+  liveGroups.add(pid);
+}
+
+function untrackGroup(pid: number): void {
+  if (!liveGroups.delete(pid) || liveGroups.size > 0) return;
+  process.off("exit", killLiveGroups);
+  for (const signal of Object.keys(SIGNAL_STATUS)) process.off(signal, stopOnSignal);
 }
 
 /** Where the turno path found on a host is kept between probes. */
@@ -182,31 +219,29 @@ export function runRemote(
     let spawnError: string | undefined;
     let done = false;
 
-    // Its own process group, so a kill reaches a ProxyCommand ssh started too.
+    // Its own process group, so a kill reaches a ProxyCommand ssh started too. A terminal's Ctrl-C
+    // no longer reaches it, so turno kills the group when it exits or is stopped (trackGroup).
     const child = spawn("ssh", argv, {
       env: o.env,
       detached: true,
       stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"],
     });
-    const killGroup = (): void => {
-      if (child.pid === undefined) return;
-      try {
-        process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // The group is already gone.
-      }
+    const pid = child.pid;
+    if (pid !== undefined) trackGroup(pid);
+    const killSsh = (): void => {
+      if (pid !== undefined) killGroup(pid);
     };
     const kill = (): void => {
       if (killed || exited !== undefined) return;
       killed = true;
-      killGroup();
+      killSsh();
     };
 
     const timer = setTimeout(() => {
       timedOut = true;
       kill();
       // ssh may be gone already while a child it left holds the pipes: stop that group and answer now.
-      killGroup();
+      killSsh();
       finish();
     }, timeoutMs);
 
@@ -214,6 +249,7 @@ export function runRemote(
       if (done) return;
       done = true;
       clearTimeout(timer);
+      if (pid !== undefined) untrackGroup(pid);
       child.stdout?.destroy();
       child.stderr?.destroy();
       const err = scrubRemote(spawnError ?? stderr);
@@ -249,7 +285,7 @@ export function runRemote(
         kill();
         // ssh is gone and a child it left still writes: answer now.
         if (exited !== undefined) {
-          killGroup();
+          killSsh();
           finish();
         }
       }
@@ -305,15 +341,15 @@ function probeScript(profiles: boolean): string {
   return `turno_section home; printf '%s\\n' "$HOME"
 turno_find
 turno_section turno; if [ -n "$TURNO" ]; then printf '%s\\n' "$TURNO"; fi
-if [ -n "$TURNO" ]; then turno_section version; turno_run "$TURNO" version --json 2>/dev/null; fi
+if [ -n "$TURNO" ]; then turno_section version; "$TURNO" version --json 2>/dev/null; fi
 turno_b=$(command -v turno-browser 2>/dev/null) || turno_b=
 if [ -z "$turno_b" ] && [ -n "$TURNO" ] && turno_is_exec "\${TURNO%/*}/turno-browser"; then turno_b=\${TURNO%/*}/turno-browser; fi
-turno_section browser; if [ -n "$turno_b" ]; then turno_run "$turno_b" --version 2>/dev/null; fi
+turno_section browser; if [ -n "$turno_b" ]; then "$turno_b" --version 2>/dev/null; fi
 case $(uname -s) in Linux) turno_o=orca-ide ;; *) turno_o=orca ;; esac
 turno_o=\${ORCA_CLI_COMMAND:-$turno_o}
-turno_section orca; if command -v "$turno_o" >/dev/null 2>&1; then turno_run "$turno_o" --version 2>/dev/null; fi
+turno_section orca; if command -v "$turno_o" >/dev/null 2>&1; then "$turno_o" --version 2>/dev/null; fi
 turno_section tmux; if command -v tmux >/dev/null 2>&1; then echo yes; fi
-${profiles ? 'if [ -n "$TURNO" ]; then turno_section profiles; turno_run "$TURNO" profile list --json --no-auth-check 2>/dev/null; fi\n' : ""}`;
+${profiles ? 'if [ -n "$TURNO" ]; then turno_section profiles; "$TURNO" profile list --json --no-auth-check 2>/dev/null; fi\n' : ""}`;
 }
 
 /** What is on `host`, in one ssh. A found turno path is cached for the next call. */

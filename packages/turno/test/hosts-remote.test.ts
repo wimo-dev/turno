@@ -1,6 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import module from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UsageError } from "../src/cli/io.js";
 import { parseConfig } from "../src/core/config.js";
@@ -34,6 +36,7 @@ case "$FAKE_SSH" in
     exec sleep 60 ;;
   hang) exec sleep 60 ;;
   linger) sleep 3 >&2 & exit 0 ;;
+  wait) echo $$ > "$HOME/ssh-pid"; exec sleep 30 ;;
   no-base64) exec env -i HOME="$remote" PATH=/nonexistent SHELL= /bin/sh -c "$last" ;;
   key) echo 'Host key verification failed.' >&2; exit 255 ;;
 esac
@@ -209,7 +212,6 @@ describe("runRemote", () => {
     const script = sentScript();
     expect(script).toContain(`sleep ${seconds} & `);
     expect(script).toMatch(/kill -KILL 0/);
-    expect(script).toContain(`timeout ${seconds} "$@"`);
   });
 
   it("kills everything the script started on the host when the remote bound passes", async () => {
@@ -232,6 +234,70 @@ describe("runRemote", () => {
     const result = await runRemote(host, "true", { env: useFixture("no-base64") });
     expect(result.reach).toBe("down");
     expect(result.stderr).toMatch(/did not finish/);
+  });
+});
+
+const REMOTE_TS = join(dirname(fileURLToPath(import.meta.url)), "../src/core/remote.ts");
+// The child runs the TypeScript source: it needs type stripping and module.registerHooks.
+const CAN_RUN_TS =
+  typeof (module as { registerHooks?: unknown }).registerHooks === "function" &&
+  Boolean((process.features as { typescript?: unknown }).typescript);
+
+/** A node process that calls runRemote and waits; imports of `./x.js` load `./x.ts`. */
+const CHILD = `import { registerHooks } from "node:module";
+registerHooks({
+  resolve(specifier, context, next) {
+    try {
+      return next(specifier, context);
+    } catch (e) {
+      if (specifier.startsWith(".") && specifier.endsWith(".js")) return next(specifier.slice(0, -3) + ".ts", context);
+      throw e;
+    }
+  },
+});
+const { runRemote } = await import(process.env.REMOTE_TS);
+await runRemote({ name: "devbox", ssh: "devbox", owner: "me" }, "true", { env: process.env, timeoutMs: 60000 });
+`;
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const until = async (check: () => boolean, ms: number): Promise<boolean> => {
+  for (const end = Date.now() + ms; Date.now() < end; ) {
+    if (check()) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return check();
+};
+
+describe.skipIf(!CAN_RUN_TS)("a live ssh call when turno is stopped", () => {
+  let sshPid: number | undefined;
+  afterEach(() => {
+    if (sshPid !== undefined && alive(sshPid)) process.kill(sshPid, "SIGKILL");
+  });
+
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+  ] as const)("ends with turno on %s", async (signal, status) => {
+    const script = sb.write("child.mjs", CHILD);
+    const pidFile = join(sb.home, "ssh-pid");
+    const child = spawn(process.execPath, [script], {
+      env: { ...useFixture("wait"), REMOTE_TS, NODE_NO_WARNINGS: "1" },
+      stdio: "ignore",
+    });
+    const exited = new Promise<number | null>((r) => child.on("exit", (code) => r(code)));
+    expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim() !== "", 10_000)).toBe(true);
+    sshPid = Number(readFileSync(pidFile, "utf8").trim());
+    child.kill(signal);
+    expect(await exited).toBe(status);
+    expect(await until(() => !alive(sshPid ?? 0), 1000)).toBe(true);
   });
 });
 
