@@ -16,11 +16,15 @@ Usage:
                             turno, turno-browser and Orca versions, its profiles
   turno host remove <name>  drop a host from config.toml (nothing on the host
                             changes); turno undo reverts it
+  turno host doctor [<name>] [--fix] [--open] [--json]
+                            check each host (or the one named): reach, host key,
+                            versions, Orca, profiles, mcpd, secret store, home
 
 Examples:
   $ turno host add devbox
   $ turno host add laptop --orca laptop
   $ turno host list --json=host,reach
+  $ turno host doctor devbox --fix
   $ turno host remove devbox
 ```
 
@@ -69,4 +73,24 @@ Usage:
 
 Examples:
   $ turno host remove devbox
+```
+
+### turno host doctor
+
+```text
+Usage:
+  turno host doctor [<name>] [--fix] [--open] [--json]
+    check each host (or the one named): reach, host key, versions, Orca,
+    profiles, mcpd, secret store, home
+
+A host that cannot be reached, or whose host key is not known here, exits 6;
+one that asks to authorize the connection in a browser exits 7. A missing host
+key gets the exact line from another host that already trusts it, to add by hand.
+--fix only updates home in config.toml when the host reports another one; turno
+undo reverts it. Nothing on the host changes, and known_hosts is never written.
+--open opens the authorization link in this machine's default browser; the link
+is never printed. --json has the shape of turno doctor --json.
+
+Examples:
+  $ turno host doctor devbox --fix
 ```

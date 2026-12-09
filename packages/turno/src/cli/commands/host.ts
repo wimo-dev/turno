@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { editConfig, readConfigText } from "../../core/config-edit.js";
 import {
   type Config,
@@ -19,14 +18,14 @@ import {
   orcaCommand,
   probeHost,
   resolveHost,
-  versionOf,
 } from "../../core/remote.js";
-import { authNotice, scrubRemote } from "../../core/scrub.js";
+import { authNotice } from "../../core/scrub.js";
 import { ensureTable, hasTable, removeTable, setValue } from "../../core/toml-edit.js";
 import { packageInfo } from "../../core/version.js";
 import { type FlagSpec, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
 import { Exit } from "../exit.js";
 import { group } from "../group.js";
+import { hostChecks, hostExit, localVersion, orcaEnvironmentProblem, safeProbe } from "../host-checks.js";
 import { nextStep } from "../hints.js";
 import { CliError, type Io, fail } from "../io.js";
 import { emit, jsonOutput } from "../output.js";
@@ -49,135 +48,10 @@ export interface HostRow {
 const LIST_JSON = jsonOutput(["host", "reach", "turno", "browser", "orca", "profiles", "owner"]);
 
 const OFFLINE_HINT = "or add --offline to write the entry without asking the host";
-const LOCAL_TIMEOUT_MS = 10_000;
-const MAX_LOCAL_OUTPUT = 1024 * 1024;
-/** How long a local program that exited may still take to hand over what it printed. */
-const EXIT_GRACE_MS = 200;
-
-interface LocalRun {
-  /** Set when the program could not start. */
-  error?: NodeJS.ErrnoException;
-  /** Its exit status; null when it was stopped at the time limit or by a signal. */
-  code: number | null;
-  stdout: string;
-  stderr: string;
-}
-
-/**
- * Run a program of this machine with no stdin and a time limit. It answers at the limit, or soon
- * after the program exits, even when a child the program left still holds its output open.
- */
-function runLocal(
-  cmd: string,
-  args: string[],
-  env: NodeJS.ProcessEnv,
-  timeoutMs = LOCAL_TIMEOUT_MS,
-): Promise<LocalRun> {
-  return new Promise((resolve) => {
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-    let grace: NodeJS.Timeout | undefined;
-    const child = spawn(cmd, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-    const settle = (run: Pick<LocalRun, "error" | "code">): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      clearTimeout(grace);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      resolve({ ...run, stdout, stderr });
-    };
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      settle({ code: null });
-    }, timeoutMs);
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      if (stdout.length < MAX_LOCAL_OUTPUT) stdout += chunk;
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      if (stderr.length < MAX_LOCAL_OUTPUT) stderr += chunk;
-    });
-    child.on("error", (error: NodeJS.ErrnoException) => settle({ error, code: null }));
-    child.on("exit", (code) => {
-      grace = setTimeout(() => settle({ code }), EXIT_GRACE_MS);
-    });
-    child.on("close", (code) => settle({ code }));
-  });
-}
-
-/** The version a program of this machine prints for `--version`, when it is there and answers. */
-async function localVersion(cmd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
-  const run = await runLocal(cmd, ["--version"], env, 5000);
-  return run.error || run.code !== 0 ? undefined : versionOf(run.stdout);
-}
-
-/** The first non-empty line of `text`, scrubbed and cut: enough to say what a program complained about. */
-function firstLine(text: string): string | undefined {
-  return scrubRemote(text)
-    .text.split("\n")
-    .find((l) => l.trim())
-    ?.trim()
-    .slice(0, 200);
-}
-
-/** The environments in `orca environment list --json`: the list is read from wherever the answer keeps it. */
-function orcaEnvironments(stdout: string): { shown: string; names: string[] }[] | undefined {
-  const find = (v: unknown, depth = 0): unknown[] | undefined => {
-    if (Array.isArray(v)) return v;
-    if (typeof v !== "object" || v === null || depth > 3) return undefined;
-    for (const key of ["environments", "result", "items", "data"]) {
-      const found = find((v as Record<string, unknown>)[key], depth + 1);
-      if (found) return found;
-    }
-    return undefined;
-  };
-  let list: unknown[] | undefined;
-  try {
-    list = find(JSON.parse(stdout));
-  } catch {
-    return undefined;
-  }
-  return list?.flatMap((e) => {
-    const o = typeof e === "object" && e !== null ? (e as Record<string, unknown>) : { name: e };
-    const names = [o.name, o.id].filter((n): n is string => typeof n === "string" && n !== "");
-    return names.length ? [{ shown: names[0]!, names }] : [];
-  });
-}
-
 /** The environment `name` must exist in this machine's Orca: a CliError that says what is wrong when it does not. */
 async function checkOrcaEnvironment(name: string, env: NodeJS.ProcessEnv): Promise<void> {
-  const cmd = orcaCommand(env);
-  const run = await runLocal(cmd, ["environment", "list", "--json"], env);
-  if (run.error?.code === "ENOENT")
-    throw new CliError(
-      `Orca was not found (${cmd}); install Orca or set ORCA_CLI_COMMAND to its executable, ${OFFLINE_HINT}`,
-    );
-  if (run.error) throw new CliError(`${cmd} cannot run: ${run.error.message}`);
-  if (run.code !== 0) {
-    const why = firstLine(run.stderr);
-    throw new CliError(
-      `${cmd} environment list ${run.code === null ? "did not answer in time" : `failed (exit ${run.code})`}${why ? `: ${why}` : ""}`,
-    );
-  }
-  const environments = orcaEnvironments(run.stdout);
-  if (!environments) throw new CliError(`could not read the list of environments from ${cmd} environment list --json`);
-  if (environments.some((e) => e.names.includes(name))) return;
-  throw new CliError(
-    `Orca has no environment named "${name}"; it has ${environments.length ? environments.map((e) => e.shown).join(", ") : "none"}`,
-  );
-}
-
-/** `probeHost` that never rejects: a probe that breaks is a host that did not answer, with what broke. */
-async function safeProbe(host: Host, env: NodeJS.ProcessEnv, o: { profiles?: boolean } = {}): Promise<HostProbe> {
-  try {
-    return await probeHost(host, env, o);
-  } catch (e) {
-    const detail = firstLine(e instanceof Error ? e.message : String(e));
-    return { reach: "down", ...(detail ? { detail } : {}) };
-  }
+  const problem = await orcaEnvironmentProblem(name, env);
+  if (problem) throw new CliError(`${problem}; ${OFFLINE_HINT}`);
 }
 
 /** This machine's row: turno here, the tools it can see, its profiles. No ssh. */
@@ -382,6 +256,42 @@ async function remove(args: string[], io: Io): Promise<number> {
   return 0;
 }
 
+const DOCTOR_SPEC: FlagSpec = { fix: { type: "boolean" }, open: { type: "boolean" }, ...JSON_FLAG };
+/** `turno host doctor --json`: the shape of `turno doctor --json`. */
+const DOCTOR_JSON = jsonOutput(["ok", "counts", "ms", "next", "checks"]);
+
+/** The hosts `host doctor` checks: the one named, or every host in config.toml. */
+function doctorHosts(name: string | undefined, env: NodeJS.ProcessEnv): Host[] {
+  const config = loadConfig(env);
+  return name ? [resolveHost(name, config)] : Object.keys(config.hosts).map((n) => resolveHost(n, config));
+}
+
+async function doctorHost(args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, DOCTOR_SPEC, 1);
+  const name = p.positionals[0];
+  const hosts = doctorHosts(name, io.env);
+  if (!hosts.length && !bool(p, "json")) {
+    io.out("No hosts yet. Add one with: turno host add <name>");
+    return 0;
+  }
+  // The link opens once, on the first pass: after --fix the checks run again.
+  let open = bool(p, "open");
+  const { doctor } = await import("./doctor.js");
+  return doctor(io, {
+    fix: bool(p, "fix"),
+    json: bool(p, "json"),
+    parsed: p,
+    command: name ? `turno host doctor ${name}` : "turno host doctor",
+    collect: async (env) => {
+      const o = { open };
+      open = false;
+      // config.toml is read again on each pass, so a fixed home shows as fixed.
+      return (await Promise.all(doctorHosts(name, env).map((h) => hostChecks(h, env, o)))).flat();
+    },
+    exitCode: hostExit,
+  });
+}
+
 export const command = group(
   "host",
   "other machines turno reaches over SSH or Orca: add, list, remove, doctor",
@@ -418,6 +328,24 @@ export const command = group(
       args: ["host"],
       run: remove,
     },
+    doctor: {
+      summary:
+        "check each host (or the one named): reach, host key, versions, Orca, profiles, mcpd, secret store, home",
+      synopsis: "[<name>] [--fix] [--open] [--json]",
+      args: ["host"],
+      flags: flagsOf(DOCTOR_SPEC),
+      details: [
+        "A host that cannot be reached, or whose host key is not known here, exits 6;",
+        "one that asks to authorize the connection in a browser exits 7. A missing host",
+        "key gets the exact line from another host that already trusts it, to add by hand.",
+        "--fix only updates home in config.toml when the host reports another one; turno",
+        "undo reverts it. Nothing on the host changes, and known_hosts is never written.",
+        "--open opens the authorization link in this machine's default browser; the link",
+        "is never printed. --json has the shape of turno doctor --json.",
+      ].join("\n"),
+      json: DOCTOR_JSON,
+      run: doctorHost,
+    },
   },
   {
     fallback: "list",
@@ -425,6 +353,7 @@ export const command = group(
       "turno host add devbox",
       "turno host add laptop --orca laptop",
       "turno host list --json=host,reach",
+      "turno host doctor devbox --fix",
       "turno host remove devbox",
     ],
   },

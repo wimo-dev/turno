@@ -632,6 +632,8 @@ function renderDoctor(
   opts: {
     ms: number;
     security?: boolean;
+    /** The command that runs these checks, for the `--fix` line (default `turno doctor`). */
+    command?: string;
     fixed?: boolean;
     nerd?: boolean;
     colors?: Record<string, { color?: string | number }>;
@@ -648,7 +650,7 @@ function renderDoctor(
   // Fix lines start under the text, after the icon column.
   const iconWidth = Math.max(...(["ok", "warn", "err", "skip"] as const).map((n) => visibleWidth(s.icon(n))));
   const under = " ".repeat(2 + iconWidth + 1);
-  const fixFlag = `turno doctor${opts.security ? " --security" : ""} --fix`;
+  const fixFlag = `${opts.command ?? `turno doctor${opts.security ? " --security" : ""}`} --fix`;
 
   for (const section of order) {
     const rows = checks.filter((c) => sectionOf(c.area) === section);
@@ -754,10 +756,15 @@ export async function doctor(
     report?: boolean;
     cutover?: boolean;
     parsed?: Parsed;
+    /** Other checks in the same shape (`turno host doctor`), with the command that runs them. */
+    collect?: (env: NodeJS.ProcessEnv) => Promise<Check[]>;
+    command?: string;
+    /** The exit status for the final checks; by default 1 when one fails, else 0. */
+    exitCode?: (checks: readonly Check[]) => number;
   } = {},
 ): Promise<number> {
   const start = Date.now();
-  const collect = opts.security ? securitySection : collectChecks;
+  const collect = opts.collect ?? (opts.security ? securitySection : collectChecks);
   const quiet = opts.json || opts.summary;
   let checks = await collect(io.env, { cutover: opts.cutover });
   if (opts.report) return report(io, checks, Boolean(opts.security));
@@ -775,6 +782,7 @@ export async function doctor(
     } else if (s) io.out(`Nothing to fix automatically.\n`);
   }
   const failed = checks.some((c) => c.level === "fail");
+  const code = opts.exitCode ? opts.exitCode(checks) : failed ? 1 : 0;
   const ms = Date.now() - start;
   if (opts.json) {
     emit(io, opts.parsed, DOCTOR_JSON, {
@@ -794,15 +802,16 @@ export async function doctor(
         };
       }),
     });
-    return failed ? 1 : 0;
+    return code;
   }
   if (opts.summary) {
     io.out(summaryLine(checks, { security: opts.security }));
-    return failed ? 1 : 0;
+    return code;
   }
   const look = lookOf(io.env);
-  for (const line of renderDoctor(checks, io, { ms, security: opts.security, fixed: opts.fix, ...look })) io.out(line);
-  return failed ? 1 : 0;
+  const render = { ms, security: opts.security, command: opts.command, fixed: opts.fix, ...look };
+  for (const line of renderDoctor(checks, io, render)) io.out(line);
+  return code;
 }
 
 /** Icons and profile colors from config.toml, as `turno status` uses them; defaults when it does not parse. */

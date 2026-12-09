@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { UsageError } from "../cli/io.js";
 import type { Config, HostConfig } from "./config.js";
 import { paths, writePrivateFile } from "./paths.js";
-import { type Dropped, scrubRemote } from "./scrub.js";
+import { type Dropped, firstAuthUrl, scrubRemote } from "./scrub.js";
 import { quoteSh } from "./shquote.js";
 
 /** How a host answered: in, asks to authorize in a browser, host key problem, no answer, or no turno there. */
@@ -200,11 +200,15 @@ function cachedTurno(name: string, env: NodeJS.ProcessEnv): string | undefined {
  * the local timeout kills ssh's process group (a ProxyCommand with it) and resolves without waiting
  * for pipes a leftover child may hold. stderr is read as it arrives and ssh is killed at the first
  * authorization link. Nothing remote is returned unscrubbed.
+ *
+ * `onAuthUrl` is only for `turno host doctor --open`: it receives the first authorization link
+ * whole, once, before ssh is stopped; with it, ssh is stopped only once a complete line carries
+ * that link. The link reaches nothing else: the result holds it no more than without the option.
  */
 export function runRemote(
   host: Host,
   script: string,
-  o: { env: NodeJS.ProcessEnv; stdin?: string; timeoutMs?: number },
+  o: { env: NodeJS.ProcessEnv; stdin?: string; timeoutMs?: number; onAuthUrl?: (url: string) => void },
 ): Promise<RemoteResult> {
   const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const nonce = randomBytes(6).toString("hex");
@@ -285,8 +289,13 @@ export function runRemote(
     child.stderr?.on("data", (chunk: string) => {
       stderr += chunk;
       // Scan the last complete line and the partial one, so a link split across chunks is still seen.
-      if (!sawAuth && scrubRemote(stderr.slice(scanFrom)).dropped.includes("auth-link")) {
+      // To hand the link on, wait for the line that ends it: a cut link would open the wrong page.
+      const found = o.onAuthUrl
+        ? !sawAuth && firstAuthUrl(stderr.slice(0, stderr.lastIndexOf("\n") + 1))
+        : !sawAuth && scrubRemote(stderr.slice(scanFrom)).dropped.includes("auth-link");
+      if (found) {
         sawAuth = true;
+        if (typeof found === "string") o.onAuthUrl?.(found);
         kill();
         // ssh is gone and a child it left still writes: answer now.
         if (exited !== undefined) {

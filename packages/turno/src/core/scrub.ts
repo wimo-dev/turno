@@ -204,8 +204,8 @@ function mayContinue(line: string): boolean {
   );
 }
 
-/** `text` without the lines that carry an authorization link or a pairing code, and the kinds removed. */
-export function scrubRemote(text: string): { text: string; dropped: Dropped[] } {
+/** The lines of `text` without controls, and what each one carries (undefined for a line that is kept). */
+function scan(text: string): { lines: string[]; hits: (Set<Dropped> | undefined)[] } {
   const lines = stripControls(text).split("\n");
   const hits: (Set<Dropped> | undefined)[] = lines.map(() => undefined);
   const mark = (i: number, kinds: Iterable<Dropped>): void => {
@@ -233,10 +233,30 @@ export function scrubRemote(text: string): { text: string; dropped: Dropped[] } 
     while (next < lines.length && lines[next]?.trim() === "") next++;
     if (next < lines.length) mark(next, kinds);
   });
+  return { lines, hits };
+}
 
+/** `text` without the lines that carry an authorization link or a pairing code, and the kinds removed. */
+export function scrubRemote(text: string): { text: string; dropped: Dropped[] } {
+  const { lines, hits } = scan(text);
   const dropped = new Set<Dropped>();
   for (const kinds of hits) for (const kind of kinds ?? []) dropped.add(kind);
   return { text: lines.filter((_, i) => hits[i] === undefined).join("\n"), dropped: [...dropped] };
+}
+
+/**
+ * The first web link on a line `scrubRemote` drops as an authorization link, whole, for
+ * `turno host doctor --open` to hand to a browser. The caller passes it on as an argument and
+ * keeps it nowhere: never in output, errors, the journal, state or logs.
+ */
+export function firstAuthUrl(text: string): string | undefined {
+  const { lines, hits } = scan(text);
+  for (const [i, line] of lines.entries()) {
+    if (!hits[i]?.has("auth-link")) continue;
+    const url = /https?:\/\/[^\s"'<>]+/i.exec(line)?.[0]?.replace(/[.,;:]+$/, "");
+    if (url) return url;
+  }
+  return undefined;
 }
 
 /** The one line shown instead of an authorization link; it names the host and never the link. */
