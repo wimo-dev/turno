@@ -15,9 +15,9 @@ export const Exit = {
   notSignedIn: 4,
   /** The gateway (mcpd) does not answer. */
   gatewayDown: 5,
-  /** A host from `[hosts]` in config.toml does not answer (no route, timeout, connection refused). */
+  /** A host from `[hosts]` in config.toml cannot be reached (no route, timeout, refused, host key unknown or changed). */
   hostUnreachable: 6,
-  /** A host answers but refuses the login (key not accepted, host key changed or unknown). */
+  /** The host asks to authorize the connection in a browser. */
   hostAuth: 7,
   /** The agent's own command is not installed (the shell's "command not found"). */
   notInstalled: 127,
@@ -71,13 +71,9 @@ export const EXIT_ROWS: readonly (readonly [number, string, string])[] = [
   [
     Exit.hostUnreachable,
     "host_unreachable",
-    "a host from [hosts] in config.toml does not answer: no route, a timeout or a refused connection",
+    "a host from [hosts] in config.toml cannot be reached: no route, a timeout, a refused connection, or a host key that is unknown or changed",
   ],
-  [
-    Exit.hostAuth,
-    "host_auth",
-    "a host answers but does not let turno in: the key is not accepted, or the host key is unknown or changed",
-  ],
+  [Exit.hostAuth, "host_auth", "the host asks to authorize the connection in a browser"],
   [Exit.notInstalled, "not_installed", "the agent's own command is not installed (turno auto with no profile to open)"],
   [Exit.cancelled, "cancelled", "cancelled by you: Ctrl-C, or Esc in a profile list"],
 ];

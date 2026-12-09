@@ -15,8 +15,8 @@ This page lists the exit codes turno promises, so scripts, hooks and status line
 | `3` | `no_profile` | No profile for this folder: no rule and no default, or a rule naming a profile that does not exist (turno auto, turno profile which --check) |
 | `4` | `not_signed_in` | The folder's profile exists but its account is not signed in (turno profile which --check) |
 | `5` | `gateway_down` | The gateway (mcpd) does not answer (turno mcp daemon status, turno mcp top, turno mcp savings) |
-| `6` | `host_unreachable` | A host from [hosts] in config.toml does not answer: no route, a timeout or a refused connection. |
-| `7` | `host_auth` | A host answers but does not let turno in: the key is not accepted, or the host key is unknown or changed. |
+| `6` | `host_unreachable` | A host from [hosts] in config.toml cannot be reached: no route, a timeout, a refused connection, or a host key that is unknown or changed. |
+| `7` | `host_auth` | The host asks to authorize the connection in a browser. |
 | `127` | `not_installed` | The agent's own command is not installed (turno auto with no profile to open) |
 | `130` | `cancelled` | Cancelled by you: Ctrl-C, or Esc in a profile list. |
 
@@ -37,10 +37,10 @@ Exit codes. Scripts, hooks and status lines can rely on these.
                        in (turno profile which --check)
   5  gateway_down      the gateway (mcpd) does not answer (turno mcp daemon
                        status, turno mcp top, turno mcp savings)
-  6  host_unreachable  a host from [hosts] in config.toml does not answer: no
-                       route, a timeout or a refused connection
-  7  host_auth         a host answers but does not let turno in: the key is not
-                       accepted, or the host key is unknown or changed
+  6  host_unreachable  a host from [hosts] in config.toml cannot be reached: no
+                       route, a timeout, a refused connection, or a host key
+                       that is unknown or changed
+  7  host_auth         the host asks to authorize the connection in a browser
   127  not_installed   the agent's own command is not installed (turno auto with
                        no profile to open)
   130  cancelled       cancelled by you: Ctrl-C, or Esc in a profile list

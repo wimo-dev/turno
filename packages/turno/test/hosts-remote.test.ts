@@ -1,0 +1,192 @@
+import { execFileSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UsageError } from "../src/cli/io.js";
+import { parseConfig } from "../src/core/config.js";
+import {
+  type Host,
+  orcaCommand,
+  probeHost,
+  remoteCommand,
+  resolveHost,
+  runRemote,
+  sshArgs,
+} from "../src/core/remote.js";
+import { quoteSh } from "../src/core/shquote.js";
+import { fakeCommand } from "./helpers/cli.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+/**
+ * A fake `ssh`: it writes its argv to $HOME/ssh-argv and, like sshd with a POSIX login shell, runs
+ * its last argument with `/bin/sh -c` in a fake remote home. FAKE_SSH picks what the host does.
+ */
+const FAKE_SSH = `
+printf '%s\\n' "$@" > "$HOME/ssh-argv"
+for a; do last=$a; done
+remote="$HOME/remote"
+case "$FAKE_SSH" in
+  banner) echo 'Welcome to devbox' ;;
+  no-turno) remote="$HOME/bare"; mkdir -p "$remote" ;;
+  auth)
+    echo '# Tailscale SSH requires an additional check.' >&2
+    echo '# To authenticate, visit: https://login.tailscale.com/a/abc123' >&2
+    exec sleep 60 ;;
+  hang) exec sleep 60 ;;
+  key) echo 'Host key verification failed.' >&2; exit 255 ;;
+esac
+exec env -i HOME="$remote" PATH=/usr/bin:/bin SHELL= /bin/sh -c "$last"
+`;
+
+const FAKE_TURNO = (version: string) => `#!/bin/sh
+case "$*" in
+  "version --json") echo '{"name":"turno","version":"${version}","node":"v24.0.0"}' ;;
+  "profile list --json --no-auth-check") echo '[{"name":"work","email":"me@example.com"},{"name":"personal"}]' ;;
+  *) exit 2 ;;
+esac
+`;
+
+let sb: Sandbox;
+let host: Host;
+beforeEach(() => {
+  sb = sandbox();
+  fakeCommand(sb, "ssh", FAKE_SSH);
+  sb.write("remote/.local/bin/turno", FAKE_TURNO("9.8.7"), 0o755);
+  sb.write("remote/.local/bin/turno-browser", "#!/bin/sh\necho 'turno-browser 1.2.3'\n", 0o755);
+  host = resolveHost("devbox", parseConfig('[hosts.devbox]\nssh = "devbox"\n', "config.toml", sb.env));
+});
+afterEach(() => sb.cleanup());
+
+const useFixture = (name: string): NodeJS.ProcessEnv => {
+  sb.env.FAKE_SSH = name;
+  return sb.env;
+};
+
+/** Every file under `dir`, recursively. */
+function filesUnder(dir: string): string[] {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  return entries.flatMap((name) => {
+    const path = join(dir, name);
+    return statSync(path).isDirectory() ? filesUnder(path) : [path];
+  });
+}
+
+describe("sshArgs", () => {
+  it("puts the fixed options first and the alias after --", () => {
+    expect(sshArgs("dev", {})).toEqual([
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "StrictHostKeyChecking=yes",
+      "-o",
+      "UpdateHostKeys=no",
+      "-o",
+      "RemoteCommand=none",
+      "-o",
+      "ConnectTimeout=10",
+      "-o",
+      "RequestTTY=no",
+      "-n",
+      "--",
+      "dev",
+    ]);
+  });
+});
+
+describe("remoteCommand", () => {
+  const script = `printf '%s' ${quoteSh(`it's "q" \\ back $HOME \`x\`\nnext line ñandú 日本`)}`;
+
+  it("hands the login shell only fixed words and base64", () => {
+    expect(remoteCommand(script)).toMatch(
+      /^exec \/bin\/sh -c 'eval "\$\(printf %s [A-Za-z0-9+/=]+ \| base64 -d 2>\/dev\/null \|\| printf %s [A-Za-z0-9+/=]+ \| base64 -D\)"'$/,
+    );
+  });
+
+  it("runs the script unchanged when /bin/sh -c reads the string", () => {
+    const out = execFileSync("/bin/sh", ["-c", remoteCommand(script)]).toString();
+    expect(out).toBe(`it's "q" \\ back $HOME \`x\`\nnext line ñandú 日本`);
+  });
+});
+
+describe("resolveHost", () => {
+  it("refuses an unknown name and lists the known ones", () => {
+    const config = parseConfig('[hosts.devbox]\n[hosts.desk]\nssh = "desk"\n', "config.toml", sb.env);
+    expect(() => resolveHost("laptop", config)).toThrow(UsageError);
+    expect(() => resolveHost("laptop", config)).toThrow(/devbox.*desk|desk.*devbox/);
+  });
+});
+
+describe("probeHost", () => {
+  it("reads home, turno and its versions from a healthy host, in one ssh with one command string", async () => {
+    const probe = await probeHost(host, useFixture("healthy"), { profiles: true });
+    expect(probe).toMatchObject({
+      reach: "yes",
+      home: join(sb.home, "remote"),
+      turno: join(sb.home, "remote/.local/bin/turno"),
+      turnoVersion: "9.8.7",
+      browserVersion: "1.2.3",
+      profiles: ["work", "personal"],
+    });
+    const argv = readFileSync(join(sb.home, "ssh-argv"), "utf8").trimEnd().split("\n");
+    expect(argv.slice(0, -1)).toEqual(sshArgs("devbox", {}));
+    expect(argv.at(-1)).toMatch(/^exec \/bin\/sh -c /);
+  });
+
+  it("ignores what the login prints before the script", async () => {
+    const probe = await probeHost(host, useFixture("banner"));
+    expect(probe).toMatchObject({ reach: "yes", home: join(sb.home, "remote"), turnoVersion: "9.8.7" });
+  });
+
+  it("tries the turno path cached by the last successful probe first", async () => {
+    await probeHost(host, useFixture("healthy"));
+    const cache = join(sb.home, ".local/state/turno/hosts/devbox.json");
+    expect(JSON.parse(readFileSync(cache, "utf8"))).toEqual({ turno: join(sb.home, "remote/.local/bin/turno") });
+    const other = sb.write("remote/opt/turno", FAKE_TURNO("1.0.0"), 0o755);
+    sb.write(".local/state/turno/hosts/devbox.json", JSON.stringify({ turno: other }));
+    expect(await probeHost(host, sb.env)).toMatchObject({ reach: "yes", turno: other, turnoVersion: "1.0.0" });
+  });
+
+  it("stops at the first authorization link and keeps it nowhere", async () => {
+    const started = Date.now();
+    const probe = await probeHost(host, useFixture("auth"));
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(probe.reach).toBe("auth");
+    expect(JSON.stringify(probe)).not.toContain("login.tailscale.com");
+    for (const file of filesUnder(join(sb.home, ".local/state"))) {
+      expect(readFileSync(file, "utf8")).not.toContain("login.tailscale.com");
+    }
+  });
+
+  it("reports an unknown or changed host key", async () => {
+    expect((await probeHost(host, useFixture("key"))).reach).toBe("key");
+  });
+
+  it("reports a host without turno", async () => {
+    expect(await probeHost(host, useFixture("no-turno"))).toMatchObject({
+      reach: "no-turno",
+      home: join(sb.home, "bare"),
+    });
+  });
+});
+
+describe("runRemote", () => {
+  it("kills ssh at the local timeout and reports the host down", async () => {
+    const started = Date.now();
+    const result = await runRemote(host, "true", { env: useFixture("hang"), timeoutMs: 300 });
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(result.reach).toBe("down");
+  });
+});
+
+describe("orcaCommand", () => {
+  it("is orca-ide on Linux, orca elsewhere, and ORCA_CLI_COMMAND when set", () => {
+    expect(orcaCommand({}, "linux")).toBe("orca-ide");
+    expect(orcaCommand({}, "darwin")).toBe("orca");
+    expect(orcaCommand({ ORCA_CLI_COMMAND: "/x/orca" }, "linux")).toBe("/x/orca");
+  });
+});
