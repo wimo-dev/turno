@@ -222,9 +222,9 @@ herramientas MCP pasan por `mcpd`, en `127.0.0.1` y con un token por perfil.
 
 **¿Pueden usar turno los scripts y los agentes?** Sí. turno solo pregunta cuando hay una
 persona en una terminal: con `--no-input` (o `TURNO_NO_INPUT=1`), cuando stdin no es una
-terminal y dentro de una sesión de agente de Claude Code, Codex, Copilot CLI o Cursor nunca
-pregunta. Un comando que necesitaría preguntar termina con código 2 y nombra la opción que lo
-responde, por ejemplo `turno: init needs an answer; pass --yes (or run it in a terminal)`.
+terminal y dentro de una sesión de agente de Claude Code, Codex, Copilot CLI, Cursor o
+Gemini CLI nunca pregunta. Un comando que necesitaría preguntar termina con código 2 y nombra la
+opción que lo responde, por ejemplo `turno: init needs an answer; pass --yes (or run it in a terminal)`.
 `TURNO_NO_INPUT=0` te deja responder en la terminal de un editor que define la variable de un
 agente. Un comando que necesita un perfil y no lo recibe (`turno profile assign`, `turno run`,
 `turno session handoff`, `turno limit set`) muestra una lista para elegir en una terminal

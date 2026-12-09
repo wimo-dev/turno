@@ -4,7 +4,7 @@
  * real home. That HOME is also a guard: when the run ends, anything found in it means a test or
  * the code under test ignored its sandbox, and the run fails with the list of paths.
  *
- * Variables of a live session (TURNO_*, CLAUDE*, CODEX_*, COPILOT_*, CURSOR_*, ANTHROPIC_*) are cleared too,
+ * Variables of a live session (TURNO_*, CLAUDE*, CODEX_*, COPILOT_*, CURSOR_*, GEMINI_*, ANTHROPIC_*) are cleared too,
  * except the switches that select tests (TURNO_SKIP_E2E, TURNO_E2E_NETWORK, TURNO_SKIP_CHROME).
  */
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const KEEP = new Set(["TURNO_SKIP_E2E", "TURNO_E2E_NETWORK", "TURNO_SKIP_CHROME"]);
-const LIVE = /^(TURNO_|CLAUDE|CODEX_|COPILOT_|CURSOR_|ANTHROPIC_|XDG_)/;
+const LIVE = /^(TURNO_|CLAUDE|CODEX_|COPILOT_|CURSOR_|GEMINI_|ANTHROPIC_|XDG_)/;
 
 /** Paths written under the guard HOME, relative to it. */
 export function guardFindings(home: string): string[] {

@@ -219,8 +219,8 @@ but turno-browser does, on its own: `npm install --global turno-browser` (see
 
 **Can scripts and agents run turno?** Yes. turno asks only when a person is at a terminal: with
 `--no-input` (or `TURNO_NO_INPUT=1`), when stdin is not a terminal, and inside a Claude Code,
-Codex, Copilot CLI or Cursor agent session it never asks. A command that would ask exits with
-code 2 and names the flag that answers it, for example `turno: init needs an answer; pass --yes
+Codex, Copilot CLI, Cursor or Gemini CLI agent session it never asks. A command that would ask
+exits with code 2 and names the flag that answers it, for example `turno: init needs an answer; pass --yes
 (or run it in a terminal)`. `TURNO_NO_INPUT=0` lets you answer in an editor terminal that sets
 an agent's variable. A command that needs a profile and gets none (`turno profile assign`,
 `turno run`, `turno session handoff`, `turno limit set`) shows a list to choose from on a
