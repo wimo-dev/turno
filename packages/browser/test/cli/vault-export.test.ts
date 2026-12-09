@@ -98,6 +98,15 @@ describe("vault passkey export", () => {
       expect(result).toMatch(/runs only in your own terminal, not in an agent session/);
       expect(result).not.toMatch(/--/);
     }
+    const gemini = await run(
+      ["--all", "--format", "bitwarden", "--to", json, "--password-stdin"],
+      { isTty: () => true },
+      {
+        ...sb.env,
+        GEMINI_CLI: "1",
+      },
+    );
+    expect(gemini.result).toMatch(/runs only in your own terminal, not in an agent session/);
     const io = fakeIo(agent);
     const session = await exportSession(
       ctx(await real(), {

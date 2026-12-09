@@ -1,5 +1,5 @@
 import {
-  AGENT_SESSION_ENV,
+  AGENT_SESSION_VARIABLES,
   DRY_RUN,
   type Io,
   bool,
@@ -29,11 +29,9 @@ import { ids } from "./vault.js";
 
 const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
 
-/** True when a coding agent's own variable is set (AGENT_SESSION_ENV); TURNO_NO_INPUT has no say. */
+/** True when a coding agent's own variable is set (AGENT_SESSION_VARIABLES); TURNO_NO_INPUT has no say. */
 function inAgentSession(env: NodeJS.ProcessEnv): boolean {
-  return Object.values(AGENT_SESSION_ENV)
-    .flat()
-    .some((name) => on(env[name]));
+  return AGENT_SESSION_VARIABLES.some((name) => on(env[name]));
 }
 
 /**

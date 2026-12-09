@@ -83,6 +83,20 @@ export const AGENT_SESSION_ENV: Readonly<Record<string, readonly string[]>> = {
   cursor: ["CURSOR_AGENT"],
 };
 
+/**
+ * Agents turno-browser sets up (`init --agent`) that have no turno profile adapter, with the
+ * variable each sets for the commands it runs.
+ */
+export const OTHER_AGENT_SESSION_ENV: Readonly<Record<string, readonly string[]>> = {
+  gemini: ["GEMINI_CLI"],
+};
+
+/** Every variable that marks an agent session: AGENT_SESSION_ENV's and OTHER_AGENT_SESSION_ENV's. */
+export const AGENT_SESSION_VARIABLES: readonly string[] = [
+  ...Object.values(AGENT_SESSION_ENV).flat(),
+  ...Object.values(OTHER_AGENT_SESSION_ENV).flat(),
+];
+
 const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
 
 /**
@@ -94,9 +108,7 @@ const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v 
 export function noInputReason(env: NodeJS.ProcessEnv): string | undefined {
   const own = env.TURNO_NO_INPUT;
   if (own !== undefined && own !== "") return on(own) ? "TURNO_NO_INPUT" : undefined;
-  return Object.values(AGENT_SESSION_ENV)
-    .flat()
-    .find((name) => on(env[name]));
+  return AGENT_SESSION_VARIABLES.find((name) => on(env[name]));
 }
 
 /** The same Io without a way to ask. */
