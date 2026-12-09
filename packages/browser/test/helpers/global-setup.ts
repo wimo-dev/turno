@@ -4,7 +4,7 @@
  * real home. That HOME is also a guard: when the run ends, anything found in it means a test or
  * the code under test ignored its sandbox, and the run fails with the list of paths.
  *
- * Variables of a live session (TURNO_*, CLAUDE*, CODEX_*, CURSOR_*, ANTHROPIC_*) are cleared too,
+ * Variables of a live session (TURNO_*, CLAUDE*, CODEX_*, COPILOT_*, CURSOR_*, GEMINI_*, ANTHROPIC_*) are cleared too,
  * except the switches that select tests (TURNO_SKIP_E2E, TURNO_E2E_NETWORK, TURNO_SKIP_CHROME,
  * TURNO_SKIP_LIGHTPANDA), TURNO_LIGHTPANDA_PATH, which points the read mode tests at a Lightpanda,
  * and TURNO_CAMOUFOX_PATH and TURNO_PLAYWRIGHT_CORE, which turn on the Camoufox tests.
@@ -22,7 +22,7 @@ const KEEP = new Set([
   "TURNO_CAMOUFOX_PATH",
   "TURNO_PLAYWRIGHT_CORE",
 ]);
-const LIVE = /^(TURNO_|CLAUDE|CODEX_|CURSOR_|ANTHROPIC_|XDG_)/;
+const LIVE = /^(TURNO_|CLAUDE|CODEX_|COPILOT_|CURSOR_|GEMINI_|ANTHROPIC_|XDG_)/;
 
 /**
  * What may appear under the guard HOME on Windows: the folders the setup itself makes (above),

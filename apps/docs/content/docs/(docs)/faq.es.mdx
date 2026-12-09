@@ -23,7 +23,7 @@ En Linux también funciona: los secretos van al Secret Service (`secret-tool`), 
 
 ## ¿Pueden usar turno los scripts y los agentes?
 
-Sí. turno solo pregunta cuando hay una persona en una terminal: con `--no-input` (o `TURNO_NO_INPUT=1`), cuando stdin no es una terminal y dentro de una sesión de agente de Claude Code, Codex, Copilot CLI o Cursor nunca pregunta. Un comando que necesitaría preguntar termina con código 2 y nombra la opción que lo responde:
+Sí. turno solo pregunta cuando hay una persona en una terminal: con `--no-input` (o `TURNO_NO_INPUT=1`), cuando stdin no es una terminal y dentro de una sesión de agente de Claude Code, Codex, Copilot CLI, Cursor o Gemini CLI nunca pregunta. Un comando que necesitaría preguntar termina con código 2 y nombra la opción que lo responde:
 
 ```text
 turno: init needs an answer; pass --yes (or run it in a terminal)

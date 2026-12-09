@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AGENT_IDS } from "../src/agents/index.js";
-import { AGENT_SESSION_ENV, noInputReason } from "../src/cli/io.js";
+import { AGENT_SESSION_ENV, AGENT_SESSION_VARIABLES, noInputReason } from "../src/cli/io.js";
 import { main, takeNoInput } from "../src/cli/main.js";
 import { fakeIo } from "./helpers/cli.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
@@ -25,9 +25,10 @@ describe("when turno may ask", () => {
       ["COPILOT_CLI", "1"],
       ["COPILOT_AGENT_SESSION_ID", "s-1"],
       ["CURSOR_AGENT", "1"],
+      ["GEMINI_CLI", "1"],
     ];
     for (const [name, value] of sessions) expect(noInputReason({ [name]: value })).toBe(name);
-    expect(Object.values(AGENT_SESSION_ENV).flat().sort()).toEqual(sessions.map(([n]) => n).sort());
+    expect([...AGENT_SESSION_VARIABLES].sort()).toEqual(sessions.map(([n]) => n).sort());
   });
 
   it("knows the session variables of every agent turno supports", () => {
