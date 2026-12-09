@@ -197,7 +197,7 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
     "projects[].mcp": "keep only these MCP servers for sessions in that folder, by their name in mcp.toml",
     "projects[].mcp_deny": "hide these MCP servers from sessions in that folder",
     "hosts.<name>.ssh": "the name ssh resolves for this host, from ~/.ssh/config (default: the host's own name)",
-    "hosts.<name>.orca": "the name of this host in Orca, when it differs from the host's name",
+    "hosts.<name>.orca": "this machine's Orca environment for the host; with it set, --on opens in Orca by default, without it in tmux",
     "hosts.<name>.home": "the home folder on this host",
     "hosts.<name>.owner": 'whose machine it is: "me" (default) or "other"',
   };

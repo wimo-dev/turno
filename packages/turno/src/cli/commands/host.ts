@@ -315,9 +315,9 @@ export const command = group(
       synopsis: "[--json]",
       flags: flagsOf(JSON_FLAG),
       details: [
-        "reach is yes, auth (the host asks to authorize the connection in a browser),",
-        "key (host key unknown or changed), down, or no-turno. Profiles show as names",
-        "only, never as accounts.",
+        "reach is local (this machine), yes, auth (the host asks to authorize the",
+        "connection in a browser), key (host key unknown or changed), down, or",
+        "no-turno. Profiles show as names only, never as accounts.",
       ].join("\n"),
       json: LIST_JSON,
       run: list,

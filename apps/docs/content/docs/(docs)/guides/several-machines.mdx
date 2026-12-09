@@ -70,7 +70,7 @@ turno host list
 
 ```text
 host          reach  turno   turno-browser  orca   profiles
-local         local  0.10.0  0.17.0         1.4.2  personal, work
+local         local  0.10.0  0.17.0         1.4.2  work, personal
 devbox        yes    0.10.0  0.17.0         1.4.2  work, personal
 desk (other)  yes    0.10.0  0.17.0         1.4.2  work, personal
 ```
@@ -79,6 +79,7 @@ This machine comes first, then each host as it answers now. The hosts are asked 
 
 `reach` is one of:
 
+- `local`: this machine, which never runs ssh.
 - `yes`: the host answers.
 - `auth`: the host asks to authorize the connection in a browser.
 - `key`: its host key is unknown here or has changed.
@@ -104,7 +105,7 @@ turno checks the host before it opens anything: it has to answer, have turno, ha
 
 ```text
 turno: no profile 'nope' on devbox; its profiles: work, personal
-turno: unknown host "desk"; known hosts: devbox
+turno: unknown host "laptop"; known hosts: devbox, desk
 ```
 
 Both exit 2. The profile signs in on the host with that machine's own login. If it is not signed in there, run `/login` in the agent's tab: the host's own link shows in that tab like on any terminal.
@@ -150,7 +151,7 @@ The prompt travels over ssh into a private file on the host, which is read and d
 
 ## When the host asks to authorize
 
-Some hosts ask to authorize the SSH connection in a browser before they let it in. turno does not wait for it. It stops and says so:
+A host can ask to authorize the connection in a browser. turno does not wait for it. It stops and says so:
 
 ```text
 turno: devbox asks to authorize the connection in a browser; run: turno host doctor devbox --open

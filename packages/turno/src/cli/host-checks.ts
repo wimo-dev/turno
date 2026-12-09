@@ -524,7 +524,7 @@ export async function hostChecks(host: Host, env: NodeJS.ProcessEnv, o: { open?:
     const check: Check = {
       area,
       level: "warn",
-      text: `${authNotice(host.name)}: the network's SSH rule is in check mode, which asks again every few hours; the link is not shown`,
+      text: `${authNotice(host.name)}; the link is not shown`,
       ...(o.open ? { manual: await openAuthLink(host, env) } : { hint: `turno host doctor ${host.name} --open` }),
     };
     EXIT_OF.set(check, Exit.hostAuth);
