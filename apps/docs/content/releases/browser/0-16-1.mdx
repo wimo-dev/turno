@@ -1,19 +1,20 @@
 ---
 title: turno-browser 0.16.1
-description: "A command run by Gemini CLI (GEMINI_CLI) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor."
+description: "A command run by Gemini CLI counts as an agent session, and the policy checks a tool's file argument the way the tool and the file system read it."
 product: browser
 version: 0.16.1
 date: 2026-12-09
 with: ["turno-core@0.5.3","turno-cli@0.10.1"]
 ---
 
-A command run by Gemini CLI (GEMINI_CLI) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor.
+A command run by **Gemini CLI** counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor. The **[policy](/docs/browser/policy#disabled-features)** checks a tool's file argument the way the tool and the file system read it.
 
 ## Fixes
 
-- A command run by Gemini CLI (`GEMINI_CLI`) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor: turno and turno-browser ask it no question, and `vault passkey export` and `export --with-vault` refuse to run there.
-- The policy's check of a tool's file argument resolves a relative file name against the same folder the tool writes to, compares paths without case where the file system does, and follows a link whose target does not exist yet.
+- **Gemini CLI as an agent session**: a command run by Gemini CLI (`GEMINI_CLI`) counts as an agent session, like one run by Claude Code, Codex, Copilot CLI or Cursor. turno-browser asks it no question, and [`vault passkey export`](/docs/browser/vault#getting-a-passkey-out) and [`export --with-vault`](/docs/browser/moving-a-session#moving-the-vault-too) refuse to run there.
+- **A tool's file argument under a policy**: the policy's check of a tool's file argument resolves a relative file name against the same folder the tool writes to, compares paths without case where the file system does, and follows a link whose target does not exist yet.
 
 ## Links
 
 - Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.16.1/packages/browser/CHANGELOG.md).
+- [Getting a passkey out](/docs/browser/vault#getting-a-passkey-out), [moving the vault too](/docs/browser/moving-a-session#moving-the-vault-too) and [what a policy turns off](/docs/browser/policy#disabled-features).
