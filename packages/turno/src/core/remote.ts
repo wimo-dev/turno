@@ -63,29 +63,37 @@ export interface RemoteResult {
   reach: Reach;
   /** The scrubbed text of each section the script printed, by name. */
   sections: Record<string, string>;
-  /** ssh's stderr, scrubbed. */
+  /** ssh's stderr, scrubbed, plus turno's own line when the script did not finish. */
   stderr: string;
   /** What the scrubber removed from stderr and from the sections. */
   dropped: Dropped[];
-  /** ssh's exit code (the remote script's when it ran); 255 when turno stopped ssh. */
+  /** The remote script's own exit status, as ssh passes it on; 255 when ssh failed or turno stopped it. */
   code: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
-/** Seconds each remote command may run, when the host has `timeout`. */
-const REMOTE_TIMEOUT_S = 20;
 const SSH_FAILED = 255;
 const HOST_KEY = /Host key verification failed|host key is known/;
+const NOT_FINISHED = "turno: the script on the host did not finish (it stopped early, or the host has no base64)";
+
+/** Seconds the remote side may run: two less than the local timeout, so it ends before turno gives up. */
+function remoteSeconds(timeoutMs: number): number {
+  return Math.max(1, Math.floor(timeoutMs / 1000) - 2);
+}
 
 /**
- * Helpers every script can use, defined before it runs:
+ * What runs before every script. A watchdog kills the whole remote process group (the /bin/sh that
+ * sshd started leads it) after `seconds`, since killing the ssh client does not stop a session
+ * without a terminal. On exit, whatever the script's status, the watchdog is stopped, the end
+ * marker closes the open section, and the script's status is kept. Scripts must not set their own
+ * EXIT trap. Helpers every script can use:
  * - `turno_section <name>` starts a section: what the script prints next, up to the next section,
  *   is `sections[<name>]`. Anything printed before the first section is discarded.
- * - `turno_run <command...>` runs a command under `timeout`, when the host has it.
+ * - `turno_run <command...>` runs a command under `timeout <seconds>`, when the host has it.
  * - `turno_find` sets `TURNO` to the host's turno: the cached path, `command -v turno`, the usual
  *   install folders, and last the login shell (only asked for the path); returns 1 when none.
  */
-function prelude(nonce: string, cachedTurno: string | undefined): string {
+function prelude(nonce: string, seconds: number, cachedTurno: string | undefined): string {
   const candidates = [
     ...(cachedTurno ? [quoteSh(cachedTurno)] : []),
     '"$(command -v turno 2>/dev/null)"',
@@ -93,10 +101,13 @@ function prelude(nonce: string, cachedTurno: string | undefined): string {
     '"$HOME/.local/share/pnpm/turno"',
     '"$HOME/.npm-global/bin/turno"',
   ].join(" ");
-  return `turno_nonce=${nonce}
+  return `(trap 'kill $turno_s 2>/dev/null; exit 0' TERM; sleep ${seconds} & turno_s=$!; wait $turno_s; kill -KILL 0) </dev/null >/dev/null 2>&1 &
+turno_watch=$!
+turno_nonce=${nonce}
 turno_section() { printf '\\n<<<turno:%s:%s>>>\\n' "$turno_nonce" "$1"; }
+trap 'turno_rc=$?; kill $turno_watch 2>/dev/null; turno_section end; exit $turno_rc' EXIT
 if command -v timeout >/dev/null 2>&1; then
-  turno_run() { timeout ${REMOTE_TIMEOUT_S} "$@"; }
+  turno_run() { timeout ${seconds} "$@"; }
 else
   turno_run() { "$@"; }
 fi
@@ -116,7 +127,7 @@ turno_find() {
 }
 
 /** The sections between `<<<turno:<nonce>:<name>>>>` lines; text outside them and an unclosed last one are dropped. */
-function parseSections(stdout: string, nonce: string): Record<string, string> {
+function parseSections(stdout: string, nonce: string): { sections: Record<string, string>; ended: boolean } {
   const marker = new RegExp(`(?:^|\\n)<<<turno:${nonce}:([\\w-]+)>>>\\n`, "g");
   const sections: Record<string, string> = {};
   let open: { name: string; from: number } | undefined;
@@ -124,7 +135,7 @@ function parseSections(stdout: string, nonce: string): Record<string, string> {
     if (open && open.name !== "end") sections[open.name] = stdout.slice(open.from, m.index);
     open = { name: m[1] ?? "", from: m.index + m[0].length };
   }
-  return sections;
+  return { sections, ended: open?.name === "end" };
 }
 
 /** Where the turno path found on a host is kept between probes. */
@@ -142,17 +153,20 @@ function cachedTurno(name: string, env: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
- * Run `script` (a /bin/sh script, see `prelude` for its helpers) on `host` with one ssh. stderr is
- * read as it arrives and ssh is killed at the first authorization link; a local timeout kills it
- * too. Nothing remote is returned unscrubbed.
+ * Run `script` (a /bin/sh script, see `prelude` for its helpers) on `host` with one ssh, bounded on
+ * both ends: the remote side kills its own process group two seconds before the local timeout, and
+ * the local timeout kills ssh's process group (a ProxyCommand with it) and resolves without waiting
+ * for pipes a leftover child may hold. stderr is read as it arrives and ssh is killed at the first
+ * authorization link. Nothing remote is returned unscrubbed.
  */
 export function runRemote(
   host: Host,
   script: string,
   o: { env: NodeJS.ProcessEnv; stdin?: string; timeoutMs?: number },
 ): Promise<RemoteResult> {
+  const timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const nonce = randomBytes(6).toString("hex");
-  const full = `${prelude(nonce, cachedTurno(host.name, o.env))}${script}\nturno_section end\n`;
+  const full = `${prelude(nonce, remoteSeconds(timeoutMs), cachedTurno(host.name, o.env))}${script}\n`;
   const piped = o.stdin !== undefined;
   const argv = [...sshArgs(host.ssh, { stdin: piped }), remoteCommand(full)];
 
@@ -163,40 +177,63 @@ export function runRemote(
     let sawAuth = false;
     let timedOut = false;
     let killed = false;
+    /** ssh's own exit: undefined while it runs, null when a signal ended it. */
+    let exited: number | null | undefined;
     let spawnError: string | undefined;
     let done = false;
 
-    const child = spawn("ssh", argv, { env: o.env, stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"] });
-    const kill = (): void => {
-      if (killed) return;
-      killed = true;
-      child.kill("SIGKILL");
+    // Its own process group, so a kill reaches a ProxyCommand ssh started too.
+    const child = spawn("ssh", argv, {
+      env: o.env,
+      detached: true,
+      stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"],
+    });
+    const killGroup = (): void => {
+      if (child.pid === undefined) return;
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group is already gone.
+      }
     };
+    const kill = (): void => {
+      if (killed || exited !== undefined) return;
+      killed = true;
+      killGroup();
+    };
+
     const timer = setTimeout(() => {
       timedOut = true;
       kill();
-    }, o.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+      // ssh may be gone already while a child it left holds the pipes: stop that group and answer now.
+      killGroup();
+      finish();
+    }, timeoutMs);
 
-    const finish = (exit: number | null): void => {
+    const finish = (): void => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       child.stdout?.destroy();
       child.stderr?.destroy();
       const err = scrubRemote(spawnError ?? stderr);
+      const parsed = parseSections(stdout, nonce);
       const sections: Record<string, string> = {};
       const dropped = new Set<Dropped>(err.dropped);
-      for (const [name, text] of Object.entries(parseSections(stdout, nonce))) {
+      for (const [name, text] of Object.entries(parsed.sections)) {
         const clean = scrubRemote(text);
         sections[name] = clean.text;
         for (const kind of clean.dropped) dropped.add(kind);
       }
-      const code = killed || exit === null ? SSH_FAILED : exit;
-      let reach: Reach = "yes";
+      const code = killed || exited === null || exited === undefined ? SSH_FAILED : exited;
+      let reach: Reach = "down";
+      let note = "";
       if (sawAuth || err.dropped.includes("auth-link")) reach = "auth";
-      else if (timedOut || spawnError !== undefined) reach = "down";
-      else if (code === SSH_FAILED) reach = HOST_KEY.test(err.text) ? "key" : "down";
-      resolve({ reach, sections, stderr: err.text, dropped: [...dropped], code });
+      else if (parsed.ended) reach = "yes";
+      else if (code === SSH_FAILED && !timedOut && spawnError === undefined && HOST_KEY.test(err.text)) reach = "key";
+      else if (code !== SSH_FAILED) note = NOT_FINISHED;
+      const text = note ? (err.text.trimEnd() ? `${err.text.trimEnd()}\n${note}` : note) : err.text;
+      resolve({ reach, sections, stderr: text, dropped: [...dropped], code });
     };
 
     child.stdout?.setEncoding("utf8");
@@ -210,19 +247,25 @@ export function runRemote(
       if (!sawAuth && scrubRemote(stderr.slice(scanFrom)).dropped.includes("auth-link")) {
         sawAuth = true;
         kill();
+        // ssh is gone and a child it left still writes: answer now.
+        if (exited !== undefined) {
+          killGroup();
+          finish();
+        }
       }
       const last = stderr.lastIndexOf("\n");
       if (last > 0) scanFrom = stderr.lastIndexOf("\n", last - 1) + 1;
     });
     child.on("error", (e) => {
       spawnError = `ssh: ${e.message}`;
-      finish(null);
+      finish();
     });
-    // After turno kills ssh, a child it left (a ProxyCommand) may hold the pipes open: do not wait for them.
-    child.on("exit", (exit) => {
-      if (killed) finish(exit);
+    child.on("exit", (code) => {
+      exited = code;
+      // After turno kills ssh, a child it left may hold the pipes open: do not wait for them.
+      if (killed) finish();
     });
-    child.on("close", (exit) => finish(exit));
+    child.on("close", () => finish());
 
     if (piped && child.stdin) {
       child.stdin.on("error", () => {});

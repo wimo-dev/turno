@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UsageError } from "../src/cli/io.js";
@@ -33,6 +33,8 @@ case "$FAKE_SSH" in
     echo '# To authenticate, visit: https://login.tailscale.com/a/abc123' >&2
     exec sleep 60 ;;
   hang) exec sleep 60 ;;
+  linger) sleep 3 >&2 & exit 0 ;;
+  no-base64) exec env -i HOME="$remote" PATH=/nonexistent SHELL= /bin/sh -c "$last" ;;
   key) echo 'Host key verification failed.' >&2; exit 255 ;;
 esac
 exec env -i HOME="$remote" PATH=/usr/bin:/bin SHELL= /bin/sh -c "$last"
@@ -166,6 +168,10 @@ describe("probeHost", () => {
     expect((await probeHost(host, useFixture("key"))).reach).toBe("key");
   });
 
+  it("reports a host where the script did not finish as down, not as missing turno", async () => {
+    expect((await probeHost(host, useFixture("no-base64"))).reach).toBe("down");
+  });
+
   it("reports a host without turno", async () => {
     expect(await probeHost(host, useFixture("no-turno"))).toMatchObject({
       reach: "no-turno",
@@ -180,6 +186,52 @@ describe("runRemote", () => {
     const result = await runRemote(host, "true", { env: useFixture("hang"), timeoutMs: 300 });
     expect(Date.now() - started).toBeLessThan(5000);
     expect(result.reach).toBe("down");
+  });
+
+  it("resolves at the local timeout when ssh exits but a child it left keeps the pipes open", async () => {
+    const started = Date.now();
+    const result = await runRemote(host, "true", { env: useFixture("linger"), timeoutMs: 300 });
+    expect(Date.now() - started).toBeLessThan(1300);
+    expect(result.reach).toBe("down");
+  });
+
+  /** The script runRemote sent, decoded from the one command string the fake ssh received. */
+  const sentScript = (): string => {
+    const command = readFileSync(join(sb.home, "ssh-argv"), "utf8").trimEnd().split("\n").at(-1) ?? "";
+    return Buffer.from(/printf %s (\S+) \|/.exec(command)?.[1] ?? "", "base64").toString("utf8");
+  };
+
+  it.each([
+    [15_000, 13],
+    [3_000, 1],
+  ])("bounds the remote side two seconds inside a %i ms timeout", async (timeoutMs, seconds) => {
+    await runRemote(host, "true", { env: useFixture("healthy"), timeoutMs });
+    const script = sentScript();
+    expect(script).toContain(`sleep ${seconds} & `);
+    expect(script).toMatch(/kill -KILL 0/);
+    expect(script).toContain(`timeout ${seconds} "$@"`);
+  });
+
+  it("kills everything the script started on the host when the remote bound passes", async () => {
+    const started = Date.now();
+    const late = join(sb.home, "remote/late");
+    const script = `(sleep 2; touch ${quoteSh(late)}) </dev/null >/dev/null 2>&1 &\nsleep 3`;
+    const result = await runRemote(host, script, { env: useFixture("healthy"), timeoutMs: 3000 });
+    expect(Date.now() - started).toBeLessThan(2500);
+    expect(result.reach).toBe("down");
+    await new Promise((r) => setTimeout(r, Math.max(0, 2600 - (Date.now() - started))));
+    expect(existsSync(late)).toBe(false);
+  });
+
+  it("returns the script's own exit status and the section it left open", async () => {
+    const result = await runRemote(host, "turno_section a; echo hi; exit 3", { env: useFixture("healthy") });
+    expect(result).toMatchObject({ reach: "yes", code: 3, sections: { a: "hi\n" } });
+  });
+
+  it("names a script that did not finish in stderr", async () => {
+    const result = await runRemote(host, "true", { env: useFixture("no-base64") });
+    expect(result.reach).toBe("down");
+    expect(result.stderr).toMatch(/did not finish/);
   });
 });
 
