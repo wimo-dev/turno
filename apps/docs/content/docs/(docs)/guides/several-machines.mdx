@@ -24,7 +24,7 @@ turno asks the host over SSH and writes what it found:
 
 ```text
 + [hosts.devbox] in ~/.config/turno/config.toml
-devbox answers: turno 0.10.0, turno-browser 0.17.0, Orca 1.4.2, home /home/me
+devbox answers: turno 0.11.0, turno-browser 0.17.0, Orca 1.4.2, home /home/me
 undo with: turno undo <stamp>
 Next: turno host list shows how every host answers
 ```
@@ -70,9 +70,9 @@ turno host list
 
 ```text
 host          reach  turno   turno-browser  orca   profiles
-local         local  0.10.0  0.17.0         1.4.2  work, personal
-devbox        yes    0.10.0  0.17.0         1.4.2  work, personal
-desk (other)  yes    0.10.0  0.17.0         1.4.2  work, personal
+local         local  0.11.0  0.17.0         1.4.2  personal, work
+devbox        yes    0.11.0  0.17.0         1.4.2  personal, work
+desk (other)  yes    0.11.0  0.17.0         1.4.2  personal, work
 ```
 
 This machine comes first, then each host as it answers now. The hosts are asked at the same time, each with its own time limit, so a slow one does not hold up the others. A `?` means the host did not answer, so turno does not know, and a `-` means the host answered and has none of that. Profiles show as names only, never as accounts.
@@ -104,7 +104,7 @@ opened work on devbox in Orca (app)
 turno checks the host before it opens anything: it has to answer, have turno, have the profile and have the folder. Only then does it open a terminal. A host that fails a check says which:
 
 ```text
-turno: no profile 'nope' on devbox; its profiles: work, personal
+turno: no profile 'nope' on devbox; its profiles: personal, work
 turno: unknown host "laptop"; known hosts: devbox, desk
 ```
 
@@ -117,7 +117,7 @@ Both exit 2. The profile signs in on the host with that machine's own login. If 
 **Orca.** turno opens a terminal, titled with the name, in the innermost Orca workspace of the host's environment that holds the folder. When no workspace holds it, turno names the command that adds one:
 
 ```text
-turno: no Orca workspace on devbox holds /home/me/other; add one with: orca repo add --environment devbox --kind folder --path /home/me/other, or open it with --via tmux
+turno: no Orca workspace on devbox holds /home/me/other; add one with: 'orca' repo add --environment 'devbox' --kind folder --path '/home/me/other', or open it with --via tmux
 ```
 
 turno runs `orca` (`orca-ide` on Linux, or the command in `ORCA_CLI_COMMAND`). Orca only talks to the same version on both machines, and `turno host doctor` checks that.
@@ -126,14 +126,14 @@ turno runs `orca` (`orca-ide` on Linux, or the command in `ORCA_CLI_COMMAND`). O
 
 ```text
 started work on devbox in tmux session turno-work-app; attach with:
-  ssh -t devbox tmux attach -t turno-work-app
+  ssh -t 'devbox' tmux attach -t turno-work-app
 ```
 
 A session that already runs is attached to, never replaced. Without a terminal, turno prints how to attach to it:
 
 ```text
 the tmux session turno-work-app already runs on devbox; attach with:
-  ssh -t devbox tmux attach -t turno-work-app
+  ssh -t 'devbox' tmux attach -t turno-work-app
 ```
 
 ### Options
@@ -203,10 +203,10 @@ turno host doctor devbox
 ```text
 Host devbox
   ok devbox answers over SSH without prompting
-  ok turno 0.10.0 on devbox, the same as here
+  ok turno 0.11.0 on devbox, the same as here
   ok turno-browser 0.17.0 on devbox, the same as here
   ok Orca 1.4.2 on devbox, the same as here
-  -  profiles on devbox: work (signed in), personal
+  -  profiles on devbox: personal, work (signed in)
   ok mcpd is running on devbox
   ok the secret store opens on devbox
   ok home on devbox matches config.toml (/home/me)
