@@ -1,0 +1,28 @@
+---
+title: turno 0.11.0
+description: "turno knows other machines: turno host, and turno <profile> --on <host> opens a profile there through Orca or tmux."
+product: cli
+version: 0.11.0
+date: 2026-12-10
+with: ["turno-browser@0.16.2","turno-core@0.6.0"]
+---
+
+turno knows other machines: [`turno host`](/docs/reference/cli/host) adds, lists, removes and checks them, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. The [Several machines](/docs/guides/several-machines) guide walks through it. It goes with [turno-browser 0.16.2](/releases/browser/0-16-2).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Changes
+
+- turno knows other machines: `turno host add|list|remove|doctor`, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. Nothing it reads from a host is printed when it looks like an authorization link or a pairing code.
+- New guide: [Several machines](/docs/guides/several-machines).
+- `turno doctor --fix` no longer rewrites a launcher written by claudio, the earlier bash tool; `turno doctor --fix --cutover` does.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.11.0/packages/turno/CHANGELOG.md).
