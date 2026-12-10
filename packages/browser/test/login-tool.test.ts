@@ -205,6 +205,20 @@ describe.skipIf(reason !== undefined)(
       const snapshot = await call(client, "browser_snapshot");
       expect(snapshot.text).toContain("Signed in as [vault: local username]");
       assertClean(snapshot.text);
+
+      // Right after an escape (a path in a parameter, a JSON line break) it is still a whole word.
+      const next = `${web.url}/welcome?next=%2Fusers%2F${encodeURIComponent(USERNAME)}`;
+      const escaped = await call(client, "browser_navigate", { url: next });
+      assertClean(escaped.text);
+      expect(escaped.text).toContain("%2Fusers%2F[vault: local username]");
+      const escapedFile = /\[Snapshot\]\(([^)]+)\)/.exec(escaped.text)?.[1];
+      assertClean(readFileSync(join(sb.home, escapedFile!), "utf8"));
+      assertClean((await call(client, "browser_network_requests", { static: true })).text);
+      const json = await call(client, "browser_evaluate", {
+        function: '() => JSON.stringify("hello\\n" + document.querySelector("p").textContent.slice(13))',
+      });
+      assertClean(json.text);
+      expect(json.text).toContain("[vault: local username]");
     }, 120_000);
 
     it("hides the vault's values from a server's first call, before browser_login runs", async () => {

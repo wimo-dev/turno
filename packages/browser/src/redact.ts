@@ -41,6 +41,16 @@ function htmlEscape(v: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Where a name starts: after the start of the text, a character that is not a letter or a digit,
+ * or an escape that ends in one: a percent escape (`%2F`, and `%252F` encoded twice, as in
+ * `?next=%2Fusers%2Fjsmith`), or a JSON or JavaScript escape (`\n`, `\u0022`). Without the
+ * escapes, the name right after one would read as the end of a longer word and stay in clear.
+ */
+const WORD_START = String.raw`(?<=^|[^\p{L}\p{N}]|%(?:25)?[0-9A-Fa-f]{2}|\\[bfnrtv0]|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2})`;
+/** Where a name ends: an escape after it starts with `%` or `\`, which this already takes. */
+const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+
 function escapeRegExp(v: string): string {
   return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -95,7 +105,7 @@ export class Redactor {
     this.entries.set(value, {
       label,
       variants,
-      words: variants.map((v) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(v)}(?![\\p{L}\\p{N}])`, "giu")),
+      words: variants.map((v) => new RegExp(`${WORD_START}${escapeRegExp(v)}${WORD_END}`, "giu")),
     });
   }
 

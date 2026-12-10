@@ -289,6 +289,16 @@ describe("passkeys in the vault", () => {
     expect(redactor.text("Contact the Admin team or the administrator; signed in as admin.")).toBe(
       "Contact the [vault: intranet username] team or the administrator; signed in as [vault: intranet username].",
     );
+    // An escape right before it ends in a letter or a digit, and is a boundary all the same.
+    for (const [text, hidden] of [
+      ["?next=%2Fusers%2Fadmin", "?next=%2Fusers%2F[vault: intranet username]"],
+      ["?next=%252Fusers%252Fadmin", "?next=%252Fusers%252F[vault: intranet username]"],
+      ["q=%22admin%22&x=%20admin", "q=%22[vault: intranet username]%22&x=%20[vault: intranet username]"],
+      ['{"note":"hello\\nadmin"}', '{"note":"hello\\n[vault: intranet username]"}'],
+      ['{"note":"\\u0022admin\\tadmin"}', '{"note":"\\u0022[vault: intranet username]\\t[vault: intranet username]"}'],
+      ["%2Fadministrator xadmin admin2", "%2Fadministrator xadmin admin2"],
+    ] as const)
+      expect(redactor.text(text), text).toBe(hidden);
     // browser_act refuses an instruction that holds a value: a longer word is not one.
     expect(redactor.covers("click the administrator link")).toBe(false);
     expect(redactor.covers("type ADMIN in the box")).toBe(true);
