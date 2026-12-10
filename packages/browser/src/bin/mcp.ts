@@ -10,6 +10,14 @@ import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
 import { readIdentitySettings } from "../settings.js";
 import { backgroundIdleMs } from "../tuning.js";
+import {
+  XVFB_INSTALL_HINT,
+  findXvfb,
+  startVirtualDisplay,
+  sweepOrphanXvfbs,
+  virtualDisplaySkip,
+  virtualDisplayWanted,
+} from "../virtual-display.js";
 
 /**
  * turno-browser-mcp [--identity <id>] [playwright-mcp flags]
@@ -101,6 +109,13 @@ Live view (on by default with an identity; identity.json "live": {"enabled": fal
   --live-wait <duration>   how long a call waits while you have the agent paused (default 2m,
                            "5s" to "30m"); then it fails and tells the agent you still have it
 
+Display (Linux without a desktop; off by default):
+  --virtual-display        where DISPLAY and WAYLAND_DISPLAY are unset and the server is not
+                           --headless, start an Xvfb of this server's own for a headed Chrome
+                           (some sites refuse a headless one), and stop it when the server
+                           exits; also TURNO_BROWSER_VIRTUAL_DISPLAY=on. Needs Xvfb (or
+                           TURNO_XVFB_PATH); turno-browser doctor checks it
+
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a
                            folder only you can enter (<state>/browser/identities/<id>/background),
@@ -125,6 +140,7 @@ Examples:
   turno-browser-mcp --attach auto
   turno-browser-mcp --identity work --live
   turno-browser-mcp --identity work --background --background-idle 30m
+  turno-browser-mcp --identity work --virtual-display
 
 Every other flag is a Playwright MCP flag:
 `;
@@ -180,11 +196,54 @@ if (!help && readMode(built)) {
 
 /** True when this server runs on Lightpanda (`--engine lightpanda`, or the identity's engine). */
 function readMode(argv: BuiltArgv): boolean {
+  return engineKind(argv) === "lightpanda";
+}
+
+/** The engine this server's launches use, or undefined when identity.json or a flag is bad. */
+function engineKind(argv: BuiltArgv): string | undefined {
   try {
     const settings = argv.identity !== undefined ? readIdentitySettings(argv.identity, process.env) : undefined;
-    return engineChoice(argv.engineFlags ?? {}, settings).kind === "lightpanda";
+    return engineChoice(argv.engineFlags ?? {}, settings).kind;
   } catch {
-    return false; // the launch reports a bad identity.json or flag
+    return undefined; // the launch reports a bad identity.json or flag
+  }
+}
+
+// A virtual display of the server's own (`virtual-display.ts`), before anything reads DISPLAY:
+// Playwright's default turns headed once DISPLAY is set. Read and attach mode need no display.
+if (!help && virtualDisplayWanted(process.env, built.virtualDisplay)) {
+  const kind = engineKind(built);
+  const headless = built.args.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? "");
+  const skip =
+    kind === "lightpanda" || kind === "attach"
+      ? undefined
+      : virtualDisplaySkip(process.platform, process.env, headless);
+  if (kind !== "lightpanda" && kind !== "attach" && skip === undefined) {
+    const xvfb = findXvfb(process.env);
+    if (!xvfb) {
+      process.stderr.write(
+        `turno-browser-mcp: a virtual display was asked for (--virtual-display or TURNO_BROWSER_VIRTUAL_DISPLAY), and there is no Xvfb: ${XVFB_INSTALL_HINT}, or set TURNO_XVFB_PATH\n`,
+      );
+      process.exit(2);
+    }
+    for (const swept of await sweepOrphanXvfbs())
+      process.stderr.write(
+        swept.action === "survived"
+          ? `turno-browser-mcp: an Xvfb an earlier run left open (pid ${swept.pid}) did not stop\n`
+          : `turno-browser-mcp: stopped an Xvfb an earlier run left open (pid ${swept.pid})\n`,
+      );
+    try {
+      const vd = await startVirtualDisplay({ xvfb });
+      process.on("exit", () => vd.stop());
+      process.env.DISPLAY = vd.display;
+      process.env.XAUTHORITY = vd.xauthority;
+      process.stderr.write(
+        `turno-browser-mcp: started a virtual display ${vd.display} (Xvfb pid ${vd.pid}) for a headed Chrome\n`,
+      );
+    } catch (err) {
+      process.stderr.write(`turno-browser-mcp: could not start a virtual display: ${(err as Error).message}\n`);
+      process.exit(2);
+    }
   }
 }
 

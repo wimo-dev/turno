@@ -139,6 +139,14 @@ describe("buildArgv", () => {
     expect(local.args.filter((a) => a === "--host")).toHaveLength(1);
   });
 
+  it("takes --virtual-display as turno's flag, never Playwright's", () => {
+    const b = buildArgv(["--identity", "school", "--virtual-display"], { env: sb.env });
+    expect(b.virtualDisplay).toBe(true);
+    expect(b.args).not.toContain("--virtual-display");
+    expect(buildArgv(["--identity", "school"], { env: sb.env }).virtualDisplay).toBeUndefined();
+    expect(() => buildArgv(["--virtual-display=on"], { env: sb.env })).toThrow(/--virtual-display takes no value/);
+  });
+
   it("never serves an identity on a public address or with the host check off", () => {
     const opt = ["--identity", "school", "--port", "8931", "--allow-http-identity"];
     expect(() => buildArgv([...opt, "--host", "0.0.0.0"], { env: sb.env })).toThrow(/loopback/);

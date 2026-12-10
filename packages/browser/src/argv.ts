@@ -62,6 +62,8 @@ export interface BuiltArgv {
   engineFlags?: EngineFlags;
   /** `--live` and `--live-wait`, when given. */
   live?: LiveFlags;
+  /** `--virtual-display`: start an Xvfb of the server's own where there is no display (`virtual-display.ts`). */
+  virtualDisplay?: boolean;
 }
 
 /** The keys of the Playwright MCP config file that turno sets (pinned by the contract test). */
@@ -296,6 +298,9 @@ export function extractIdentity(args: string[]): { identity?: string; rest: stri
   return identity === undefined ? { rest } : { identity, rest };
 }
 
+/** turno's flag for a virtual display of the server's own (`virtual-display.ts`). */
+const VIRTUAL_DISPLAY = "--virtual-display";
+
 function defaultTempDir(): string {
   return mkdtempSync(join(tmpdir(), "turno-browser-"));
 }
@@ -309,7 +314,9 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   // The live view's control socket and live.json belong to the identity's state folder.
   if (live && identity === undefined) throw new Error("--live and --live-wait apply only with --identity");
   const allowHttp = rest.includes(ALLOW_HTTP_IDENTITY);
-  const args = rest.filter((a) => a !== ALLOW_HTTP_IDENTITY);
+  if (rest.some((a) => a.startsWith(`${VIRTUAL_DISPLAY}=`))) throw new Error(`${VIRTUAL_DISPLAY} takes no value`);
+  const virtualDisplay = rest.includes(VIRTUAL_DISPLAY);
+  const args = rest.filter((a) => a !== ALLOW_HTTP_IDENTITY && a !== VIRTUAL_DISPLAY);
   guardHttp(args, identity, allowHttp);
   const external = hasAny(args, EXTERNAL_BROWSER);
   const out: BuiltArgv = {
@@ -317,6 +324,7 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
     ...(tuning ? { tuning } : {}),
     ...(engineFlags ? { engineFlags } : {}),
     ...(live ? { live } : {}),
+    ...(virtualDisplay ? { virtualDisplay } : {}),
   };
   const otherEngine =
     engineFlags?.engine === "lightpanda" || engineFlags?.engine === "camoufox" || engineFlags?.attach !== undefined;

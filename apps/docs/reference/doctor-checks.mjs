@@ -462,6 +462,20 @@ export const DOCTOR_CHECKS = [
     why: "turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset and no X server is running. On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.",
   },
   {
+    id: "browser-virtual-display-no-xvfb",
+    source: BROWSER,
+    match: "TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed",
+    title: "The virtual display is on, and Xvfb is not installed",
+    why: "TURNO_BROWSER_VIRTUAL_DISPLAY=on asks each turno-browser server that has no display and is not headless to start an Xvfb of its own, so Chrome runs headed. Xvfb is not on PATH (nor at TURNO_XVFB_PATH), so such a server stops with the install command instead of falling back to a headless Chrome.",
+  },
+  {
+    id: "browser-stray-xvfb",
+    source: BROWSER,
+    match: "Xvfb pid <stray> was left running by a server that is gone",
+    title: "An Xvfb was left running",
+    why: "A turno-browser-mcp with the virtual display on was killed before it could stop the Xvfb it started. The next server that starts a virtual display stops it too.",
+  },
+  {
     id: "browser-display-not-set",
     source: BROWSER,
     match: "DISPLAY is not set, but an X server is running here",
@@ -680,7 +694,7 @@ export const DOCTOR_CHECKS = [
   {
     id: "browser-stray-lightpanda",
     source: BROWSER,
-    match: "was left running by a server that is gone",
+    match: "Lightpanda pid <stray> was left running by a server that is gone",
     title: "A Lightpanda was left running",
     why: "A turno-browser-mcp in read mode was killed before it could stop the Lightpanda it started. The next read mode server for the same identity (or, without an identity, the next one started with --engine lightpanda) stops it too.",
   },

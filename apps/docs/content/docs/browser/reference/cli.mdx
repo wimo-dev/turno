@@ -1097,6 +1097,13 @@ Live view (on by default with an identity; identity.json "live": {"enabled": fal
   --live-wait <duration>   how long a call waits while you have the agent paused (default 2m,
                            "5s" to "30m"); then it fails and tells the agent you still have it
 
+Display (Linux without a desktop; off by default):
+  --virtual-display        where DISPLAY and WAYLAND_DISPLAY are unset and the server is not
+                           --headless, start an Xvfb of this server's own for a headed Chrome
+                           (some sites refuse a headless one), and stop it when the server
+                           exits; also TURNO_BROWSER_VIRTUAL_DISPLAY=on. Needs Xvfb (or
+                           TURNO_XVFB_PATH); turno-browser doctor checks it
+
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a
                            folder only you can enter (<state>/browser/identities/<id>/background),
@@ -1121,4 +1128,5 @@ Examples:
   turno-browser-mcp --attach auto
   turno-browser-mcp --identity work --live
   turno-browser-mcp --identity work --background --background-idle 30m
+  turno-browser-mcp --identity work --virtual-display
 ```
