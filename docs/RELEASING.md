@@ -12,10 +12,10 @@ and the workflow run that built it. What users can check is in
   least one minor release before it goes away, and old command names stay as aliases.
 - **1.0** comes when the command tree, the config format (`config.toml`, `mcp.toml`) and the
   agent adapter interface are stable. From then on, breaking changes need a major version.
-- **Node**: every line that is LTS (active or maintenance) when a release ships. Today that
-  is 22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on main tests all
-  three on macOS and Linux; a pull request runs macOS on Node 24 only. A Node line leaves the matrix, and `engines`, in the first minor release
-  after its end of life.
+- **Node**: every line that is LTS (active or maintenance) when a release ships. Today that is
+  22, 24 and 26; `engines` says `>=22.11` (the floor of Changesets 3). CI on main tests all
+  three on macOS and Linux; a pull request runs macOS on Node 24 only. A Node line leaves the
+  matrix, and `engines`, in the first minor release after its end of life.
 
 ## Every change
 
@@ -117,11 +117,12 @@ Browser highlights and changes go on the turno-browser page, the rest on the tur
 Merge the pages just before merging the version pull request, so the site and the GitHub
 releases go live together.
 
-The gate is the `npm` environment: the publish job waits until a required reviewer approves
-the deployment on GitHub. Approve it only once the `ci` run of the same commit on main is green
-on every Node line and both systems, since pull requests run macOS on Node 24 only. The trusted publishers allow `npm publish`, so an approved run
-publishes directly (with provenance). Unticking "Allow npm publish" on npmjs.com would make
-every version wait as a staged version for a second approval there, with 2FA.
+The gate is the `npm` environment: the publish job waits until a required reviewer approves the
+deployment on GitHub. Approve it only once the `ci` run of the same commit on main is green
+(not cancelled) on every Node line and both systems, since pull requests run macOS on Node 24
+only. The trusted publishers allow `npm publish`, so an approved run publishes directly (with
+provenance). Unticking "Allow npm publish" on npmjs.com would make every version wait as a
+staged version for a second approval there, with 2FA.
 
 After a `turno-browser` release, the `registry` job publishes its MCP Registry entry
 (`registry.yml`), signed in with GitHub Actions OIDC, which the registry accepts for the
