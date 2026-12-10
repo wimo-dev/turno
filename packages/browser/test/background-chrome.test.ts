@@ -8,6 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BackgroundSession, openBackgroundSession, startBackground, stopBackground } from "../src/client.js";
 import { startedChromePid } from "../src/lifecycle.js";
+import { serverViews } from "../src/runtime-stats.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { alive, chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -105,6 +106,28 @@ describe.skipIf(reason !== undefined)(
 
       expect(await stopBackground(ID, { env })).toBe(true);
       expect(await waitFor(() => !alive(chrome!), 10_000), "Chrome closed with the server").toBe(true);
+    }, 90_000);
+
+    it("reports its browser, pages, last navigation and memory for status", async () => {
+      const session = await openBackgroundSession(ID, { env, start: { bin, args: ["--headless"] } });
+      await go(session, "first");
+      const [view] = serverViews(ID, env);
+      expect(view).toMatchObject({ pid: session.state.pid });
+      const chrome = startedChromePid(profileDir());
+      expect(view!.browsers).toEqual([
+        expect.objectContaining({ engine: "chrome", pid: chrome, pages: { open: 1, parked: 0 } }),
+      ]);
+      expect(view!.browsers[0]!.launchMs).toBeGreaterThan(0);
+      expect(Date.parse(view!.browsers[0]!.lastNavigationAt!)).toBeGreaterThanOrEqual(
+        Date.parse(view!.browsers[0]!.launchedAt),
+      );
+      if (process.platform !== "win32") {
+        expect(view!.memory!.processes).toBeGreaterThan(2);
+        expect(view!.memory!.browserBytes).toBeGreaterThan(view!.memory!.serverBytes / 10);
+      }
+      await session.close();
+      expect(await stopBackground(ID, { env })).toBe(true);
+      expect(serverViews(ID, env)).toEqual([]);
     }, 90_000);
 
     it('gives each session its own tab with "sharing": "tabs"', async () => {

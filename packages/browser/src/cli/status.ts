@@ -4,6 +4,7 @@ import { Exit, type Io, JSON_FLAG, bool, emit, fail, jsonOutput, parseFlags, sty
 import { tildify } from "turno-core/paths";
 import { AGENTS, browserEntries, entryIdentity } from "../agent-mcp.js";
 import { liveBackground } from "../background-state.js";
+import { serverViews } from "../runtime-stats.js";
 import { cookieHosts } from "../cookie-hosts.js";
 import { readLastUsed } from "../last-used.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
@@ -13,13 +14,15 @@ import { type ActKey, describeAct } from "../act-chain.js";
 import { type Effective, type EffectiveSettings, SAID_APART, defaultLines } from "../defaults.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { type SystemProxy, systemProxy } from "../system-proxy.js";
-import { captchaJson, describePolicy, localTime } from "./identity.js";
+import { captchaJson, describePolicy, localTime, serverLine } from "./identity.js";
 
 /**
  * `status [<id>] [--json]`: one look at what turno-browser has on this machine. For each
  * identity: its profile, a summary of its settings and policies, who holds it, the sites it is
  * signed in to (the last sign-in by hand, and the host names of the profile's cookies, never
- * their values), when it last served a call, and which agents have it. It only reads.
+ * their values), when it last served a call, which agents have it, and each running server's
+ * browser, pages and memory (`runtime-stats.ts`). It changes nothing the user set: the only
+ * files it touches are the reports of servers that are gone, which it removes.
  */
 
 /** `status --json`: the version and one element per identity. */
@@ -151,6 +154,7 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
       inUse,
       holder: holder ?? null,
       background: background ? { pid: background.pid, startedAt: background.startedAt } : null,
+      servers: serverViews(id, env).map((v) => ({ ...v, background: v.pid === background?.pid })),
       vault: vault ? { sites: vault.sites, submit: vault.submit } : null,
       signedIn: login ? { at: login.at, sites: login.sites } : null,
       cookieHosts: "hosts" in cookies ? cookies.hosts : null,
@@ -205,6 +209,7 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
     ]);
     if (i.background)
       rows.push(["background", `server pid ${i.background.pid} since ${localTime(i.background.startedAt)}`]);
+    for (const v of i.servers) rows.push(["running", serverLine(v)]);
     rows.push([
       "vault",
       i.vault

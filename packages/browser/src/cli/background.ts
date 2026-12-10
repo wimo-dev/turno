@@ -13,7 +13,9 @@ import {
   str,
 } from "turno-core/cli";
 import type { BackgroundState } from "../background-state.js";
+import { type ServerView, serverViews } from "../runtime-stats.js";
 import type { Ctx } from "./context.js";
+import { serverLine } from "./identity.js";
 
 /**
  * `turno-browser background`: the background server of each identity, the turno-browser-mcp
@@ -22,7 +24,16 @@ import type { Ctx } from "./context.js";
  */
 
 /** `background status --json`: one element per running server. */
-export const BACKGROUND_JSON = jsonOutput(["identity", "pid", "startedAt", "idleMs", "transport", "version"]);
+export const BACKGROUND_JSON = jsonOutput([
+  "identity",
+  "pid",
+  "startedAt",
+  "idleMs",
+  "transport",
+  "version",
+  "browsers",
+  "memory",
+]);
 
 function duration(ms: number): string {
   if (ms <= 0) return "never";
@@ -31,7 +42,7 @@ function duration(ms: number): string {
   return `${Math.round(ms / 1000)}s`;
 }
 
-function row(s: BackgroundState) {
+function row(s: BackgroundState, view: ServerView | undefined) {
   return {
     identity: s.identity,
     pid: s.pid,
@@ -39,7 +50,15 @@ function row(s: BackgroundState) {
     idleMs: s.idleMs,
     transport: s.transport ?? null,
     version: s.version,
+    /** The open browser (none before the first call and after the idle limit), as `status` shows it. */
+    browsers: view?.browsers ?? [],
+    memory: view?.memory ?? null,
   };
+}
+
+/** The runtime report of the background server, measured now. */
+function viewOf(s: BackgroundState, env: NodeJS.ProcessEnv): ServerView | undefined {
+  return serverViews(s.identity, env).find((v) => v.pid === s.pid);
 }
 
 function checkId(c: Ctx, id: string | undefined, sub: string): string {
@@ -62,7 +81,12 @@ function status(c: Ctx, args: string[], io: Io): number {
     return s ? [s] : [];
   });
   if (bool(p, "json")) {
-    emit(io, p, BACKGROUND_JSON, running.map(row));
+    emit(
+      io,
+      p,
+      BACKGROUND_JSON,
+      running.map((s) => row(s, viewOf(s, io.env))),
+    );
     return 0;
   }
   if (!running.length) {
@@ -74,10 +98,13 @@ function status(c: Ctx, args: string[], io: Io): number {
     return 0;
   }
   const width = Math.max(...running.map((s) => s.identity.length));
-  for (const s of running)
+  for (const s of running) {
     io.out(
       `${s.identity.padEnd(width)}  pid ${s.pid}  since ${s.startedAt}  idle exit ${duration(s.idleMs)}  ${s.transport ?? "starting"}`,
     );
+    const view = viewOf(s, io.env);
+    if (view) io.out(`${" ".repeat(width)}  ${serverLine(view)}`);
+  }
   return 0;
 }
 

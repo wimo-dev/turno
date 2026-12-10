@@ -202,6 +202,39 @@ when a newer browser than the identity's last opened its profile.
 
 While a server drives an identity's Chrome it holds a runtime lock. A second server on the same identity (another turno-browser-mcp, started outside the gateway) gets an error that names the process holding it and how to stop it, instead of Chrome's "Browser is already in use". Through turno's gateway, the sessions that reach that one server share the browser, each in its own tabs ([Several agents, one browser](/docs/browser/sharing)). An identity with `"sharing": "session"`, or in attach mode, is declared as a `shared`, `exclusive` server instead ([Scopes](/docs/concepts/scopes#exclusive-shared-one-session-at-a-time)): one agent session uses it at a time.
 
+## What a running browser costs
+
+`status`, `show` and `background status` say, for each server that runs the identity, what its
+browser is doing and what it costs, so you can tell how many identities fit on a machine:
+
+```sh
+turno-browser status school
+#   running  pid 4182 since 2026-12-01 10:02; chrome pid 4190 launched 2026-12-01 10:02 in 1.4s,
+#            3 pages (1 parked), last navigation 2026-12-01 10:31; 462 MB PSS in 11 processes
+#            (browser 290 MB, server 172 MB)
+turno-browser background status --json
+```
+
+| Field (JSON) | What it is |
+|---|---|
+| `browsers[].engine`, `pid` | the engine and the browser process turno started (no pid in attach mode) |
+| `browsers[].launchedAt`, `launchMs` | when the browser launched, and how long the launch took, from the first call to a browser ready for it |
+| `browsers[].pages.open`, `pages.parked` | the pages the [tab governor](/docs/browser/tabs) counts (in attach mode, the agent's), and how many of them are parked on about:blank |
+| `browsers[].lastNavigationAt` | when a page last navigated, the governor's own parking left out |
+| `memory` | the server and every process under it, measured when you ask: `totalBytes`, `serverBytes`, `browserBytes` (the difference) and `processes` |
+
+`browsers` is empty while the server runs with no browser open (before its first call, and
+after the idle limit closes it). Each server keeps its part in its identity's state folder
+(`servers/<pid>.json`, mode 600) and removes it when it exits; a file whose server is gone is
+removed by the next `status`. Memory is never read inside a tool call.
+
+Memory is PSS on Linux (`/proc/<pid>/smaps_rollup`: each page shared between processes is split
+among them, so the sum is what the tree costs) and RSS on macOS (from `ps`; pages Chrome's
+processes share count once per process, so the sum runs high). When a process does not give PSS
+(another user's), the whole tree falls back to RSS, and `metric` says which one it is. On Windows
+memory is not measured (`null`). In attach mode the browser is yours, not a child of the server,
+so `memory` covers the server alone.
+
 ## Session health
 
 A health check names a page and what it shows only when signed in:
