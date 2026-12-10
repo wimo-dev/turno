@@ -250,9 +250,22 @@ function isInteractive(node: { role: string; attrs: readonly string[] }): boolea
   return INTERACTIVE.has(node.role) || node.attrs.includes(CURSOR_ATTR);
 }
 
+/**
+ * True when a control below this node has no ref of its own and no element with a ref sits between
+ * them. The snapshot leaves out the ref of a control that does not take pointer events (a native
+ * radio or checkbox hidden under a styled one), so the nearest ancestor with a ref is the only
+ * handle an action has on it.
+ */
+function holdsReflessControl(node: SnapNode): boolean {
+  return node.children.some(
+    (c) => c.parsed && refOf(c) === undefined && (INTERACTIVE.has(c.role) || holdsReflessControl(c)),
+  );
+}
+
 function keepsRef(node: SnapNode): boolean {
   return (
     isInteractive(node) ||
+    (refOf(node) !== undefined && holdsReflessControl(node)) ||
     node.role === "heading" ||
     LANDMARKS.has(node.role) ||
     CONTAINERS.has(node.role) ||
@@ -313,7 +326,9 @@ function compactNodes(nodes: readonly SnapNode[], parent: SnapNode | undefined):
     const other = attrs.some((a) => !REF_ATTR.test(a));
     if (!interactive && !named && node.value === undefined && !children.length && !other && DROP_EMPTY.has(node.role))
       continue;
-    if (!interactive && !named && !other && UNWRAP.has(node.role)) {
+    // A wrapper that is the only handle on a control keeps its line, and so its ref.
+    const handle = keepRef && refOf(node) !== undefined && holdsReflessControl(node);
+    if (!interactive && !named && !other && !handle && UNWRAP.has(node.role)) {
       if (node.value !== undefined)
         out.push({ raw: "", parsed: true, role: "text", attrs: [], value: node.value, children: [] });
       else out.push(...children);
