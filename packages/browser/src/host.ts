@@ -1234,7 +1234,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             on: (listener) => {
               wake = listener;
               const own = (page: Page) => {
-                if (callPage && this.family(page, callPage)) listener();
+                if (callPage) {
+                  if (this.family(page, callPage)) listener();
+                  return;
+                }
+                // The call began before its tab existed (the first call launches the browser and
+                // opens it): the tab is the current one now, when the dialog shows.
+                void this.currentPageOf(key)
+                  .then((now) => {
+                    callPage ??= now;
+                    if (callPage && this.family(page, callPage)) listener();
+                  })
+                  .catch(() => {});
               };
               this.dialogListeners.add(own);
               return () => this.dialogListeners.delete(own);
@@ -1509,7 +1520,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async readFields(page: Page): Promise<void> {
     // Behind an open dialog the read would wait until someone answers it; the next call reads them.
     if (page.isClosed() || this.dialogIn(page)) return;
-    this.noteFields(page, await sensitiveFields(page).catch(() => []));
+    // A dialog that opens while the read is on its way holds it the same way: it ends the read.
+    let stop: ((p: Page) => void) | undefined;
+    const fields = await Promise.race([
+      sensitiveFields(page).catch(() => []),
+      new Promise<undefined>((resolve) => {
+        stop = (p) => {
+          if (this.family(p, page)) resolve(undefined);
+        };
+        this.dialogListeners.add(stop);
+      }),
+    ]).finally(() => {
+      if (stop) this.dialogListeners.delete(stop);
+    });
+    if (fields) this.noteFields(page, fields);
   }
 
   /**

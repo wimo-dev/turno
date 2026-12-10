@@ -97,6 +97,13 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       setTimeout(() => res.end("<title>slow</title><p>Slow page</p>"), 2500);
       return;
     }
+    if (req.url?.startsWith("/early?after=")) {
+      // While the call that opens the page, and starts Chrome, still runs: during the navigation,
+      // or during the checks turno runs after it.
+      const after = Number(req.url.slice("/early?after=".length));
+      res.end(`<title>early</title><p>Home</p><script>setTimeout(() => alert("Pick a profile"), ${after})</script>`);
+      return;
+    }
     if (req.url === "/later") {
       // Just after the load: the call that follows is still reading the page when it opens.
       res.end(`<title>later</title><p>Home</p><script>setTimeout(() => alert("Session about to end"), 110)</script>`);
@@ -244,6 +251,25 @@ describe.skipIf(reason !== undefined)(
       expect(snap.isError, snap.text).toBe(false);
       expect(snap.ms).toBeLessThan(10_000);
     }, 120_000);
+
+    // The first call starts Chrome, so its tab does not exist yet when it begins: the watchdog
+    // finds the tab when the dialog opens, or the call waits out the whole limit.
+    it.each([0, 1])(
+      "answers the first call, the one that starts Chrome, with a dialog its page opens (%i ms)",
+      async (after) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start();
+        const nav = await timed(client, "browser_navigate", { url: `${web.url}/early?after=${after}` });
+        // Upstream reports it when the navigation itself meets it; the watchdog, when turno's checks
+        // after the navigation do.
+        expect(nav.text).toContain('"alert" dialog with message "Pick a profile"');
+        expect(nav.ms).toBeLessThan(10_000);
+        const answered = await timed(client, "browser_handle_dialog", { accept: true });
+        expect(answered.isError, answered.text).toBe(false);
+      },
+      120_000,
+    );
 
     it("reports an alert a timer opens after the page loaded", async () => {
       const web = await site();
