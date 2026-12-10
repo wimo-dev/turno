@@ -1246,15 +1246,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /**
    * Points `backend` at the tab of its current tab's family that shows a dialog, when that is
    * another tab: upstream answers the dialog of the current tab only, and a popup's dialog would
-   * otherwise stay open while the opener waits on it.
+   * otherwise stay open while the opener waits on it. Returns the note for the result: the
+   * session works in that tab from then on, and the note says how to go back.
    */
-  private toDialogTab(backend: Parameters<typeof backendContext>[0]): void {
+  private toDialogTab(backend: Parameters<typeof backendContext>[0]): string | undefined {
     const ctx = backendContext(backend);
     const page = ctx?.currentTab()?.page;
     const shown = page ? this.dialogIn(page) : undefined;
-    if (!ctx || !shown || shown === page) return;
-    const tab = ctx.tabs().find((t) => t.page === shown);
-    if (tab) ctx._setCurrentTab(tab);
+    if (!ctx || !shown || shown === page) return undefined;
+    const tabs = ctx.tabs();
+    const to = tabs.findIndex((t) => t.page === shown);
+    const from = tabs.findIndex((t) => t.page === page);
+    if (to < 0) return undefined;
+    ctx._setCurrentTab(tabs[to]!);
+    return `The dialog showed in tab ${to}, ${shown.isClosed() ? "a popup" : `a popup (${shown.url()})`} of the tab this session was on, or the tab that opened it, so it was answered there and this session now works in tab ${to}.${from >= 0 ? ` browser_tabs select ${from} goes back to tab ${from}.` : ""}`;
   }
 
   /**
@@ -2053,7 +2058,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // A parked tab loads again first, so the field a call would type into is the one it reaches.
       await governor.prepare(name, args);
       // A dialog in a popup of the call's tab (or in its opener) is answered where it shows.
-      if (name === "browser_handle_dialog") this.toDialogTab(backend);
+      const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
       const refusedField =
         refuseDuringCeremony(running, name) ??
         (await this.refuseSensitive(name, args, backendContext(backend)?.currentTab()?.page, options));
@@ -2078,6 +2083,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
           (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json)) ??
           (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
+        if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
         if (launched.userBrowser) {
           // A select of one of the person's tabs makes it one the agent works in, before the check below.
           result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
@@ -2157,7 +2163,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             };
           }
           // A dialog in a popup of the session's tab (or in its opener) is answered where it shows.
-          if (name === "browser_handle_dialog") this.toDialogTab(backend);
+          const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
           const tabs = sharing.tabView(view);
           await governor.prepare(name, args, tabs);
           const refusedField =
@@ -2178,6 +2184,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ? undefined
                 : await coveredBeforeCall(acted, name, args, json)) ??
               (await this.withCursor(running, name, acted, () => backend.callTool(name, args, signal)));
+            if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());

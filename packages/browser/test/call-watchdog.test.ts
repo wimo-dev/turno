@@ -217,6 +217,9 @@ describe.skipIf(reason !== undefined)(
       const answered = await timed(client, "browser_handle_dialog", { accept: true });
       expect(answered.isError, answered.text).toBe(false);
       expect(answered.ms).toBeLessThan(10_000);
+      // It says it answered on the popup, and how to go back.
+      expect(answered.text).toContain("this session now works in tab 1");
+      expect(answered.text).toContain("browser_tabs select 0 goes back");
       const tabs = await timed(client, "browser_tabs", { action: "list" });
       expect(tabs.isError, tabs.text).toBe(false);
       expect(tabs.ms).toBeLessThan(10_000);
