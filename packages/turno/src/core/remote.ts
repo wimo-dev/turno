@@ -177,20 +177,25 @@ function stopOnSignal(signal: NodeJS.Signals): void {
   process.exit(SIGNAL_STATUS[signal] ?? 1);
 }
 
+/** ssh calls started and not finished yet, one still spawning included. */
+let liveCalls = 0;
+
 /**
- * Track a running ssh. The exit hook and the signal handlers are there only while a call runs, so
- * turno behaves as it always does when none is live.
+ * Start a call. The exit hook and the signal handlers are there only while a call runs, so turno
+ * behaves as it always does when none is live. They go in before ssh is spawned: a signal that
+ * landed between the spawn and the handlers would end turno by its default action and leave the
+ * detached ssh running. Node runs a handler only after the synchronous code under way, so the
+ * group added right after the spawn is always there for it to kill.
  */
-function trackGroup(pid: number): void {
-  if (liveGroups.size === 0) {
-    process.on("exit", killLiveGroups);
-    for (const signal of Object.keys(SIGNAL_STATUS)) process.on(signal, stopOnSignal);
-  }
-  liveGroups.add(pid);
+function startCall(): void {
+  if (liveCalls++ > 0) return;
+  process.on("exit", killLiveGroups);
+  for (const signal of Object.keys(SIGNAL_STATUS)) process.on(signal, stopOnSignal);
 }
 
-function untrackGroup(pid: number): void {
-  if (!liveGroups.delete(pid) || liveGroups.size > 0) return;
+function endCall(pid: number | undefined): void {
+  if (pid !== undefined) liveGroups.delete(pid);
+  if (--liveCalls > 0) return;
   process.off("exit", killLiveGroups);
   for (const signal of Object.keys(SIGNAL_STATUS)) process.off(signal, stopOnSignal);
 }
@@ -249,14 +254,21 @@ export function runRemote(
     let done = false;
 
     // Its own process group, so a kill reaches a ProxyCommand ssh started too. A terminal's Ctrl-C
-    // no longer reaches it, so turno kills the group when it exits or is stopped (trackGroup).
-    const child = spawn("ssh", argv, {
-      env: o.env,
-      detached: true,
-      stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"],
-    });
+    // no longer reaches it, so turno kills the group when it exits or is stopped (startCall).
+    startCall();
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn("ssh", argv, {
+        env: o.env,
+        detached: true,
+        stdio: [piped ? "pipe" : "ignore", "pipe", "pipe"],
+      });
+    } catch (e) {
+      endCall(undefined);
+      throw e;
+    }
     const pid = child.pid;
-    if (pid !== undefined) trackGroup(pid);
+    if (pid !== undefined) liveGroups.add(pid);
     const killSsh = (): void => {
       if (pid !== undefined) killGroup(pid);
     };
@@ -278,7 +290,7 @@ export function runRemote(
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (pid !== undefined) untrackGroup(pid);
+      endCall(pid);
       child.stdout?.destroy();
       child.stderr?.destroy();
       const err = scrubRemote(spawnError ?? stderr);
