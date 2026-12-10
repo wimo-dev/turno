@@ -42,6 +42,7 @@ export const READ_MODE_TOOLS: ReadonlySet<string> = new Set([
   "browser_navigate",
   "browser_navigate_back",
   "browser_snapshot",
+  "browser_read",
   "browser_find",
   "browser_click",
   "browser_hover",
