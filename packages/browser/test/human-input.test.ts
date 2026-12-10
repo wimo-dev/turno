@@ -8,7 +8,9 @@ import {
   HumanInput,
   adaptiveSites,
   budgetWatched,
+  callHumanizeLevel,
   humanizeTools,
+  withHumanizeLevel,
 } from "../src/human-input.js";
 import type { FieldHints, HumanizeLevel } from "../src/humanize.js";
 import { recordChallenge, reputationPath } from "../src/reputation.js";
@@ -483,6 +485,38 @@ describe("drag, check and the mouse tools", () => {
       expect(page.moves().length).toBeGreaterThan(3);
       expect(page.log.at(-1)?.[0]).toBe("mouse.click");
     }
+  });
+});
+
+describe("a call's own level", () => {
+  it("wins over the identity's for the call it wraps only, also between calls that overlap", async () => {
+    const page = { url: () => "https://shop.example/" } as unknown as Page;
+    const input = new HumanInput({ level: "off", seed: 1 });
+    expect(input.levelFor(page)).toBe("off");
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const full = withHumanizeLevel("full", async () => {
+      await held;
+      return input.levelFor(page);
+    });
+    const light = withHumanizeLevel("light", async () => input.levelFor(page));
+    expect(await light).toBe("light");
+    release();
+    expect(await full).toBe("full");
+    expect(input.levelFor(page)).toBe("off");
+    // adaptive and auto keep their own rules, under the call's level.
+    expect(await withHumanizeLevel("adaptive", async () => input.levelFor(page))).toBe("light");
+  });
+
+  it("reads the level from a call's _meta and refuses one that is not a level", () => {
+    expect(callHumanizeLevel({ _meta: { humanize: "off" } })).toEqual({ level: "off" });
+    expect(callHumanizeLevel({ url: "x" })).toEqual({});
+    expect(callHumanizeLevel({ _meta: { json: true } })).toEqual({});
+    expect(callHumanizeLevel({ _meta: { humanize: "slow" } }).error).toMatch(
+      /_meta.humanize must be off, light, full, adaptive or auto, not "slow"/,
+    );
   });
 });
 

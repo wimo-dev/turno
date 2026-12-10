@@ -1,9 +1,12 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomInt } from "node:crypto";
 import type { Frame, Locator, Page } from "patchright-core";
 import {
   type ActionLevel,
   type Box,
   type FieldHints,
+  HUMANIZE_LEVELS,
+  type HumanizeLevel,
   type HumanizeSettings,
   MAX_TYPED,
   type Persona,
@@ -271,6 +274,34 @@ interface Deadline {
   rest<T extends Record<string, unknown> | undefined>(options: T): T;
 }
 
+/**
+ * The level one tool call asked for in its `_meta.humanize`, for everything that call does: the
+ * identity's level (or the server's `--humanize`) stays the default, and a call that overlaps it
+ * keeps its own. No restart: the setting of the identity is read once, as the server starts.
+ */
+const callLevel = new AsyncLocalStorage<HumanizeLevel>();
+
+/** Runs `fn` with humanize at `level` for every action it takes, whatever the identity says. */
+export function withHumanizeLevel<T>(level: HumanizeLevel, fn: () => Promise<T>): Promise<T> {
+  return callLevel.run(level, fn);
+}
+
+/** The level a call runs at now, when it asked for one. */
+export function currentCallLevel(): HumanizeLevel | undefined {
+  return callLevel.getStore();
+}
+
+/** The level in a call's `_meta.humanize`; `error` when it names none of the levels. */
+export function callHumanizeLevel(args: Record<string, unknown>): { level?: HumanizeLevel; error?: string } {
+  const meta = args._meta as { humanize?: unknown } | undefined;
+  const value = meta?.humanize;
+  if (value === undefined) return {};
+  if (typeof value === "string" && (HUMANIZE_LEVELS as readonly string[]).includes(value))
+    return { level: value as HumanizeLevel };
+  const names = `${HUMANIZE_LEVELS.slice(0, -1).join(", ")} or ${HUMANIZE_LEVELS.at(-1)}`;
+  return { error: `_meta.humanize must be ${names}, not ${JSON.stringify(value)}` };
+}
+
 export class HumanInput {
   readonly persona: Persona;
   private readonly rng: Rng;
@@ -320,7 +351,7 @@ export class HumanInput {
    * challenge ever and no saved sign-in, and in a plain search box.
    */
   private budgeted(page: Page, state: { hints?: FieldHints; frame?: string }): boolean {
-    if (this.settings.level !== "auto" || !this.watched || !state.hints || !isSearchField(state.hints)) return false;
+    if (this.level() !== "auto" || !this.watched || !state.hints || !isSearchField(state.hints)) return false;
     const listed = this.watched();
     if (!listed) return false;
     const sites = new Set([...listed].map(siteOf));
@@ -338,9 +369,14 @@ export class HumanInput {
     return true;
   }
 
+  /** The level the current call asked for, else the one this input was made with. */
+  private level(): HumanizeLevel {
+    return callLevel.getStore() ?? this.settings.level;
+  }
+
   /** The level of an action on this page; `readOnly` for a step that only looks (`auto`). */
   levelFor(page: Page, readOnly = false): ActionLevel {
-    const { level } = this.settings;
+    const level = this.level();
     if (level === "auto") return autoLevel(page.url(), this.challenged, readOnly);
     if (level !== "adaptive") return level;
     try {

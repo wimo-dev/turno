@@ -39,7 +39,15 @@ import {
 } from "./health.js";
 import { AgentCursor, CursorInput, agentName, cursorTools, resolveCursor } from "./agent-cursor.js";
 import { BrowserDrawnCursor } from "./agent-cursor-cdp.js";
-import { HumanInput, adaptiveSites, budgetWatched, humanizeTools } from "./human-input.js";
+import {
+  HumanInput,
+  adaptiveSites,
+  budgetWatched,
+  callHumanizeLevel,
+  currentCallLevel,
+  humanizeTools,
+  withHumanizeLevel,
+} from "./human-input.js";
 import { identityStateDir } from "./ids.js";
 import { idleMs } from "./idle-timer.js";
 import {
@@ -765,18 +773,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         process.stderr.write(`turno-browser-mcp: ${readModeNote}\n`);
       }
       // Human-like input (`auto` by default): the input tools of this browser run on humanized tabs.
+      const humanOptions = identity
+        ? {
+            persona: identity.id,
+            challenged: adaptiveSites(identity.id, identity.env),
+            watched: () => budgetWatched(identity.id, identity.env, settings?.health),
+          }
+        : {};
       const input =
         tuning.humanize.level === "off" || launched.engine === "lightpanda"
           ? undefined
-          : new HumanInput(tuning.humanize, {
-              ...(identity
-                ? {
-                    persona: identity.id,
-                    challenged: adaptiveSites(identity.id, identity.env),
-                    watched: () => budgetWatched(identity.id, identity.env, settings?.health),
-                  }
-                : {}),
-            });
+          : new HumanInput(tuning.humanize, humanOptions);
+      // With humanize off too, a click lands inside its element rather than on its exact center,
+      // at no cost (`HumanInput.offCenter`); read mode lays out no page to aim in. It also takes
+      // the level a call asks for, so it gets the identity's persona and sites too.
+      const aim =
+        input ??
+        (launched.engine === "lightpanda"
+          ? undefined
+          : new HumanInput({ ...tuning.humanize, level: "off" }, humanOptions));
       // Read mode and attach mode never use the identity's Chrome profile, so the profile's
       // health check, challenge log and resource rules do not apply to them. Camoufox keeps a
       // profile of its own, so they do.
@@ -786,7 +801,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           await afterIdentityLaunch(
             identity,
             launched,
-            (event) => input?.noteChallenge(event.site),
+            (event) => aim?.noteChallenge(event.site),
             (page, found) => this.challenges.set(page, found),
           );
         } catch (error) {
@@ -833,13 +848,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
           })
         : undefined;
-      // With humanize off too, a click lands inside its element rather than on its exact center,
-      // at no cost (`HumanInput.offCenter`); read mode lays out no page to aim in.
-      const aim =
-        input ?? (launched.engine === "lightpanda" ? undefined : new HumanInput({ ...tuning.humanize, level: "off" }));
       const humanized = aim ? humanizeTools(stock, aim) : stock;
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
-      const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, input !== undefined)) : humanized;
+      const pathsOn = () => (currentCallLevel() ?? tuning.humanize.level) !== "off";
+      const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, pathsOn)) : humanized;
       const backend = new BrowserBackend(sessionConfig, launched.context, tools, {
         ...(idle ? { idleTimer: idle } : {}),
         dispose: async () => {
@@ -1028,7 +1040,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(idle ? { idle } : {}),
         ...(sharing ? { sharing } : {}),
         ...(recording ? { recording } : {}),
-        ...(input ? { input } : {}),
+        // browser_login types through it too, at the level of the call.
+        ...(aim ? { input: aim } : {}),
         ...(cursor ? { cursor } : {}),
         locale,
         ...(guard ? { guard } : {}),
@@ -1105,6 +1118,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     client?: string,
     progress?: Progress,
   ): Promise<ToolResult> {
+    // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
+    const asked = callHumanizeLevel(args);
+    if (asked.error)
+      return this.host.redactor.result(
+        errorResult(asked.error, !!(args._meta as { json?: boolean } | undefined)?.json),
+      );
+    if (asked.level && currentCallLevel() !== asked.level)
+      return await withHumanizeLevel(asked.level, () =>
+        this.callTool(name, args, signal, session, sample, client, progress),
+      );
     if (client && session) this.clients.set(session, client);
     const started = performance.now();
     const at = Date.now();

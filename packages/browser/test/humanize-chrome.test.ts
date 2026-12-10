@@ -241,6 +241,50 @@ describe.skipIf(reason !== undefined)(
       }
     }, 90_000);
 
+    it("takes a level for one call in its _meta, without a restart: full on an identity that is off, and off on one that is full", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      writeIdentitySettings("percall", { humanize: { level: "off" } }, sb.env);
+      const client = await start("percall");
+      await call(client, "browser_navigate", { url: web.url });
+      await call(client, "browser_click", { target: "#btn", element: "Press", _meta: { humanize: "full" } });
+      let log = await pageLog(client);
+      expect(log.movesBeforeDown[0]).toBeGreaterThan(10);
+      await call(client, "browser_type", {
+        target: "#name",
+        element: "Name",
+        text: "hello",
+        _meta: { humanize: "full" },
+      });
+      log = await pageLog(client);
+      expect(log.keys).toHaveLength(5);
+      // The next call without one is back at the identity's level.
+      await call(client, "browser_type", { target: "#name", element: "Name", text: "bye" });
+      log = await pageLog(client);
+      expect(log.value).toBe("bye");
+      expect(log.keys).toHaveLength(5);
+
+      writeIdentitySettings("full", { humanize: { level: "full", seed: 5 } }, sb.env);
+      const human = await start("full");
+      await call(human, "browser_navigate", { url: web.url });
+      await call(human, "browser_type", {
+        target: "#name",
+        element: "Name",
+        text: "hello",
+        _meta: { humanize: "off" },
+      });
+      log = await pageLog(human);
+      expect(log.value).toBe("hello");
+      expect(log.keys).toHaveLength(0);
+
+      const bad = await human.callTool({
+        name: "browser_click",
+        arguments: { target: "#btn", element: "Press", _meta: { humanize: "slow" } },
+      });
+      expect(bad.isError).toBe(true);
+      expect(textOf(bad)).toMatch(/_meta.humanize must be off, light, full, adaptive or auto/);
+    }, 90_000);
+
     it("turns on with the server's --humanize flag, which wins over identity.json", async () => {
       const web = await site();
       onTestFinished(() => web.close());
