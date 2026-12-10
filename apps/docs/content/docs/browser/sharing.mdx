@@ -73,9 +73,10 @@ What closes are the tabs the session opened: new tabs, its popups, and the blank
 starts with when the session was the first to work in it. That holds even when the session went
 idle and its locks let go of its tabs before it ended, but not for a tab another session worked
 in since, and never for a tab you opened yourself. The other sessions' calls already under way
-when the session ends finish first, and calls that start meanwhile wait for the tabs to close, up
-to the lock wait (10 seconds by default). A close that takes longer stops holding them, and the
-server's log says so, as it does for a tab that could not close.
+when the session ends finish first (the steps of a `browser_batch` among them), unless their own
+session ends too, and calls that start meanwhile wait for the tabs to close. Each wait lasts up to
+the lock wait (10 seconds by default); past it the tabs close anyway or stop holding other calls,
+and the server's log says which wait ran over, as it does for a tab that could not close.
 
 A session that only went quiet (no call for the release time) keeps its tabs open either way,
 since it may come back to them.

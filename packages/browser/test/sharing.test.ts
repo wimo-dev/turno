@@ -13,6 +13,7 @@ import type { TabLockPolicy } from "../src/tab-locks.js";
 
 const A = "aaaaaaaa-0000-4000-8000-00000000000a";
 const B = "bbbbbbbb-0000-4000-8000-00000000000b";
+const C = "cccccccc-0000-4000-8000-00000000000c";
 
 class FakePage extends EventEmitter {
   closed = false;
@@ -238,6 +239,34 @@ describe("tab sharing: each session's own tab", () => {
     expect(Date.now() - started).toBeLessThan(2_000);
     await ended;
     expect(s.logged).toEqual([expect.stringContaining("took over 100 ms; other calls no longer wait for it")]);
+  });
+
+  it('with ended "close", two sessions ending with calls under way do not wait for each other', async () => {
+    const s = setup({ waitMs: 5_000, releaseMs: 60_000, ended: "close" });
+    const a = (await s.call(A, "browser_navigate")).current!;
+    const b = (await s.call(B, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    const hung = new Promise<void>(() => {});
+    void s.call(A, "browser_navigate", {}, () => hung);
+    void s.call(B, "browser_navigate", {}, () => hung);
+    await new Promise((r) => setTimeout(r, 10));
+    const started = Date.now();
+    await Promise.all([s.sharing.endSession(A), s.sharing.endSession(B)]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect([a.isClosed(), b.isClosed()]).toEqual([true, true]);
+    expect((await s.call(C, "browser_tabs", { action: "list" })).refused).toBeUndefined();
+    expect(s.logged).toEqual([]);
+  });
+
+  it('with ended "close", closes the tabs once another session\'s call has run past the lock wait, and says so', async () => {
+    const s = setup({ waitMs: 100, releaseMs: 60_000, ended: "close" });
+    const a = (await s.call(A, "browser_navigate")).current!;
+    void s.call(B, "browser_navigate", {}, () => new Promise<void>(() => {}));
+    await new Promise((r) => setTimeout(r, 10));
+    await s.sharing.endSession(A);
+    expect(a.isClosed()).toBe(true);
+    expect(s.logged).toEqual([
+      expect.stringContaining("calls of other sessions were under way; they were still running after 100 ms"),
+    ]);
   });
 
   it('with ended "close", says once that tabs could not close', async () => {

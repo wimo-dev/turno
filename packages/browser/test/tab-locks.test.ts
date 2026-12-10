@@ -148,6 +148,18 @@ describe("tab locks", () => {
     expect(() => locks.end(B, b)).toThrow(/no call/);
   });
 
+  it("settles the calls of a session that ended, which still end on their own", async () => {
+    const locks = new TabLocks<object>({ waitMs: 0, releaseMs: 0 });
+    const b = locks.begin(B, "browser_navigate");
+    const others = locks.othersInFlight(A);
+    locks.sessionEnded(B);
+    await Promise.all(others);
+    expect(locks.othersInFlight(A)).toHaveLength(1);
+    await Promise.all(locks.othersInFlight(A));
+    locks.end(B, b);
+    expect(locks.othersInFlight(A)).toEqual([]);
+  });
+
   it("names a client connected without mcpd plainly", () => {
     expect(sessionLabel(DIRECT_SESSION)).toBe("the client connected without mcpd");
     expect(sessionLabel(A)).toBe("session aaaaaaaa");

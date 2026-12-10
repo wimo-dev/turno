@@ -295,6 +295,37 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     for (const list of lists) expect(list).not.toContain("[a");
   }, 60_000);
 
+  it('lets another session\'s batch under way finish its steps when a session ends, with tabLocks.ended "close"', async () => {
+    addIdentity("batch", process.env);
+    writeIdentitySettings("batch", { sharing: "tabs", tabLocks: { ended: "close" } }, process.env);
+    const client = await start(null, undefined, "batch");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a1` });
+    // B's batch began before A ended: A's tabs close once it ends, and its steps after A's end do
+    // not wait for that close (which waits for the batch). Before, they did, up to the lock wait.
+    const started = performance.now();
+    const batch = as(client, B, "browser_batch", {
+      actions: [
+        { tool: "browser_evaluate", arguments: { function: "() => new Promise((r) => setTimeout(() => r(1), 800))" } },
+        { tool: "browser_tabs", arguments: { action: "list" } },
+        { tool: "browser_evaluate", arguments: { function: "() => document.title" } },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const result = await batch;
+    expect(result.isError, result.text).toBe(false);
+    expect(performance.now() - started).toBeLessThan(6_000);
+    let list = "";
+    for (let i = 0; i < 40; i++) {
+      list = await ok(client, B, "browser_tabs", { action: "list" });
+      if (!list.includes("[a")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(list).not.toContain("[a");
+  }, 60_000);
+
   it('answers the calls another session made before a session ended, with tabLocks.ended "close"', async () => {
     addIdentity("inflight", process.env);
     writeIdentitySettings("inflight", { sharing: "tabs", tabLocks: { ended: "close" } }, process.env);

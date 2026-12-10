@@ -90,6 +90,21 @@ export function viewConfig(config: McpConfig): McpConfig {
   return out;
 }
 
+/** Whether `promise` settled within `ms`. */
+async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise.then(() => true as const),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Whether `promise` settled before `signal` aborted. */
 async function settledUnlessAborted(promise: Promise<unknown>, signal?: AbortSignal): Promise<boolean> {
   if (!signal) {
@@ -300,6 +315,7 @@ export class TabSharing {
    * tabs the session opened close.
    */
   async endSession(session: string): Promise<void> {
+    this.locks.sessionEnded(session);
     this.locks.releaseSession(session);
     this.working.delete(session);
     this.opening.delete(session);
@@ -312,14 +328,16 @@ export class TabSharing {
   /**
    * Closes the tabs `session` opened, even those its locks let go of while it was idle, unless
    * another session took one since: checked right before each close. Never a tab the person opened.
-   * The other sessions' calls already under way read the tabs, so they end first; calls that begin
-   * meanwhile wait for the closes, up to the lock wait (`tabLocks.waitMs`).
+   * The calls of other sessions already under way read the tabs, so they end first (or their
+   * session ends); calls that begin meanwhile wait for the closes. Each wait is bounded by the lock
+   * wait (`tabLocks.waitMs`), and the log says which one ran over.
    */
   private async closeEnded(session: string, opened: Set<Page>): Promise<void> {
+    const { waitMs } = this.options.policy;
+    const label = sessionLabel(session);
     const from = this.locks.nextCall;
     const inFlight = this.locks.othersInFlight(session);
-    const work = (async () => {
-      await Promise.all(inFlight);
+    const closes = async () => {
       const failed: string[] = [];
       for (const page of opened) {
         if (page.isClosed() || this.openedBy.get(page) !== session) continue;
@@ -330,27 +348,24 @@ export class TabSharing {
       }
       if (failed.length)
         this.options.log(
-          `could not close ${failed.length} tab${failed.length === 1 ? "" : "s"} of ${sessionLabel(session)} after it ended: ${failed[0]}`,
+          `could not close ${failed.length} tab${failed.length === 1 ? "" : "s"} of ${label} after it ended: ${failed[0]}`,
+        );
+    };
+    const work = (async () => {
+      if (inFlight.length && !(await settledWithin(Promise.all(inFlight), waitMs)))
+        this.options.log(
+          `${label} ended while calls of other sessions were under way; they were still running after ${waitMs} ms, and its tabs close now`,
+        );
+      if (!(await settledWithin(closes(), waitMs)))
+        this.options.log(
+          `closing the tabs of ${label} after it ended took over ${waitMs} ms; other calls no longer wait for it`,
         );
     })();
-    let timer: NodeJS.Timeout | undefined;
-    const bounded = Promise.race([
-      work,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          this.options.log(
-            `closing the tabs of ${sessionLabel(session)} after it ended took over ${this.options.policy.waitMs} ms; other calls no longer wait for it`,
-          );
-          resolve();
-        }, this.options.policy.waitMs);
-      }),
-    ]);
-    const entry: Closing = { from, done: bounded };
+    const entry: Closing = { from, done: work };
     this.closing.add(entry);
     try {
-      await bounded;
+      await work;
     } finally {
-      clearTimeout(timer);
       this.closing.delete(entry);
     }
   }

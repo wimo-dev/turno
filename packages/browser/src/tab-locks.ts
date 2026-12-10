@@ -126,7 +126,18 @@ export class TabLocks<P extends object> {
     return this.lastCall + 1;
   }
 
-  /** The calls of every session but `session` in flight now; each settles when its call ends. */
+  /**
+   * `session` ended: nothing waits for its calls still in flight (`othersInFlight` settles them),
+   * though they keep its tabs until they end.
+   */
+  sessionEnded(session: string): void {
+    for (const call of this.calls.values()) if (call.session === session) call.finish();
+  }
+
+  /**
+   * The calls of every session but `session` in flight now; each settles when its call ends, or
+   * when its session ends.
+   */
   othersInFlight(session: string): Promise<void>[] {
     return [...this.calls.values()].filter((c) => c.session !== session).map((c) => c.done);
   }
