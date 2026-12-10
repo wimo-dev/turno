@@ -187,9 +187,33 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       );
     });
 
+    it.each([
+      ['<div class="text-danger">Su cuenta ha sido bloqueada.</div>', "locked"],
+      ['<div class="validation-summary-errors"><ul><li>Su cuenta ha sido bloqueada.</li></ul></div>', "locked"],
+      ['<span id="lblError" style="color:Red">Su cuenta ha sido bloqueada.</span>', "locked"],
+      ['<div class="errorMessage">Your account has been locked.</div>', "locked"],
+      ['<p class="text-danger">Demasiados intentos. Espere 5 minutos.</p>', "block"],
+      ['<div aria-live="polite">Your account has been locked.</div>', "locked"],
+      // What main found next to a sign-in form, in any element.
+      ['<p class="text-danger">Access denied</p>', "block"],
+      ['<span id="msg">Access denied for this address.</span>', "block"],
+    ])("finds the message a sign-in page shows in an error container: %s", (extra, kind) => {
+      expect(classifyChallenge(login(extra))?.kind).toBe(kind);
+    });
+
     it("still finds a session that ended next to the sign-in form", () => {
       expect(classifyChallenge(fixture("challenges/es-signed-out.html"))?.kind).toBe("signed-out");
     });
+  });
+
+  it("reads a lock followed by a question in the same sentence as a lock", () => {
+    const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
+    expect(classifyChallenge(page("<p>Tu cuenta ha sido bloqueada ¿Necesitas ayuda?</p>"))?.kind).toBe("locked");
+    expect(classifyChallenge(page("<p>Your account has been locked, need help?</p>"))?.kind).toBe("locked");
+    expect(classifyChallenge(page("<p>Tu cuenta ha sido bloqueada ¡Llámanos!</p>"))?.kind).toBe("locked");
+    // Still a question: the hint every visitor sees.
+    expect(classifyChallenge(page("<p>Is your account locked? Write to support.</p>"))).toBeUndefined();
+    expect(classifyChallenge(page("<p>¿Tu cuenta está bloqueada? Escribe a soporte.</p>"))).toBeUndefined();
   });
 
   it("lists every phrase of every language in CHALLENGE_MARKERS, in plain form", () => {

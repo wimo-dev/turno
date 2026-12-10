@@ -211,10 +211,34 @@ function isHidden(attrs: string): boolean {
   );
 }
 
-/** A message the page shows as an alert or an error next to a form. */
+/** A class or id that names a message: `alert-danger`, `errorMessage`, `lblError`, `validation-summary-errors`. */
+const MESSAGE_NAME = /alert|error|danger|invalid|warning|msg|mensaje|message/i;
+
+/**
+ * A message the page shows as an alert or an error next to a form: `role="alert"`, a live
+ * region, a class or id that names a message, or text styled red.
+ */
 function isAlert(attrs: string): boolean {
-  return /\srole\s*=\s*["']?alert/i.test(attrs) || /\sclass\s*=\s*["'][^"']*\b(alert|error)\b/i.test(attrs);
+  const named = (attr: string) => new RegExp(`\\s${attr}\\s*=\\s*(["'])([^"']*)\\1`, "i").exec(attrs)?.[2] ?? "";
+  return (
+    /\srole\s*=\s*["']?alert/i.test(attrs) ||
+    /\saria-live\s*=\s*["']?(polite|assertive)/i.test(attrs) ||
+    MESSAGE_NAME.test(named("class")) ||
+    MESSAGE_NAME.test(named("id")) ||
+    /\sstyle\s*=\s*["'][^"']*\bcolor\s*:\s*(red|#f00\b|#ff0000)/i.test(attrs)
+  );
 }
+
+/**
+ * Block phrases that count next to a sign-in form wherever they show: no site writes "access
+ * denied" as a warning, and they were found there before the form rule.
+ */
+const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
+  "access denied",
+  "request blocked",
+  "you have been blocked",
+  "you've been blocked",
+]);
 
 /** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
 const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
@@ -228,9 +252,14 @@ function onlyAsked(text: string, phrase: string): boolean {
   let found = false;
   for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1)) {
     found = true;
-    const after = /[.!?]/.exec(text.slice(i + phrase.length))?.[0];
     const before = /[.!?\u00bf\u00a1](?=[^.!?\u00bf\u00a1]*$)/.exec(text.slice(0, i))?.[0];
-    if (after !== "?" && before !== "\u00bf") return false;
+    if (before === "\u00bf") continue;
+    // The phrase's own sentence ends at the next mark; an opening "¿" or "¡" starts another one.
+    const end = /[.!?\u00bf\u00a1]/.exec(text.slice(i + phrase.length));
+    if (end?.[0] !== "?") return false;
+    // "Account locked?" asks; "your account has been locked, need help?" states, then asks.
+    const gap = text.slice(i + phrase.length, i + phrase.length + end.index);
+    if (/[,;:]/.test(gap) || gap.trim().split(/\s+/).filter(Boolean).length > 2) return false;
   }
   return found;
 }
@@ -246,7 +275,7 @@ function counts(phrase: string, body: string, alerts: string, form: boolean): bo
   if (kind === undefined) return true;
   const asked = kind === "locked" || kind === "signed-out";
   if (asked && onlyAsked(body, phrase)) return false;
-  if (form && (kind === "locked" || kind === "block"))
+  if (form && (kind === "locked" || kind === "block") && !BLOCK_ANYWHERE.has(phrase))
     return alerts.includes(phrase) && !(asked && onlyAsked(alerts, phrase));
   return true;
 }
