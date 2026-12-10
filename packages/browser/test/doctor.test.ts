@@ -169,7 +169,9 @@ describe("browser doctor: Chrome and the system", () => {
     // Without the setting, the warning names it as a way out.
     const off = await doctor({ platform: "linux", xDisplays: () => [] });
     expect(find(off.checks, "system", /no display/)?.manual).toMatch(/TURNO_BROWSER_VIRTUAL_DISPLAY=on/);
-    // The stray one's folder is this user's: an Xvfb of another user is not one to stop.
+    // The folders of 11 and 12 are this user's; 13's and 14's belong to another user of the
+    // machine (no folder of ours): neither is listed, running or left.
+    sb.write("tmp/turno-xvfb-a1/auth", "");
     sb.write("tmp/turno-xvfb-b2/auth", "");
     const xvfbCmd = (dir: string) =>
       `/usr/bin/Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
@@ -180,14 +182,16 @@ describe("browser doctor: Chrome and the system", () => {
         { pid: 11, ppid: 10, command: xvfbCmd("turno-xvfb-a1") },
         { pid: 12, ppid: 1, command: xvfbCmd("turno-xvfb-b2") },
         { pid: 13, ppid: 1, command: xvfbCmd("turno-xvfb-c3") },
+        { pid: 14, ppid: 10, command: xvfbCmd("turno-xvfb-d4") },
       ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
     );
     const owned = await doctor({ platform: "linux", procTable: () => table });
-    expect(find(owned.checks, "system", /^virtual display: Xvfb/)).toMatchObject({
-      level: "info",
-      text: "virtual display: Xvfb pid 11, each owned by a running server",
-    });
-    // A stray one counts only when its folder is this user's, and Windows has no user ids.
+    // Only this user's Xvfbs count, and Windows has no user ids.
+    if (process.platform !== "win32")
+      expect(find(owned.checks, "system", /^virtual display: Xvfb/)).toMatchObject({
+        level: "info",
+        text: "virtual display: Xvfb pid 11, each owned by a running server",
+      });
     if (process.platform !== "win32")
       expect(find(owned.checks, "system", /^Xvfb pid/)).toMatchObject({
         level: "warn",

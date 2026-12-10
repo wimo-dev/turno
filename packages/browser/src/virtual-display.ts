@@ -33,6 +33,8 @@ const READY_MS = 10_000;
 /** The prefix of the private folder of each Xvfb's cookie file; it marks an Xvfb as turno's. */
 const DIR_PREFIX = "turno-xvfb-";
 const AUTH_FILE = "auth";
+/** The `-auth` argument of an Xvfb a server started, as `ps` joins its arguments. */
+const AUTH_ARG = new RegExp(` -auth (.*?/${DIR_PREFIX}[^/]*/${AUTH_FILE})(?: |$)`);
 
 /** True when the environment or the server flag turns the virtual display on. */
 export function virtualDisplayWanted(env: NodeJS.ProcessEnv, flag = false): boolean {
@@ -184,7 +186,8 @@ export interface OwnedXvfb {
 export function findTurnoXvfbs(table: ProcTable): OwnedXvfb[] {
   const out: OwnedXvfb[] = [];
   for (const p of table.values()) {
-    const m = / -auth (\S+) /.exec(p.command);
+    // The path may hold spaces (a TMPDIR with one): it runs to the cookie file in our folder.
+    const m = AUTH_ARG.exec(p.command);
     if (!m || !/(^|\/)Xvfb\s/.test(p.command)) continue;
     const auth = m[1]!;
     const dir = dirname(auth);

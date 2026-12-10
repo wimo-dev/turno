@@ -83,11 +83,19 @@ describe("virtual display: when", () => {
           command: "/usr/bin/Xvfb -displayfd 3 -auth /tmp/turno-xvfb-b2/auth -nolisten tcp -screen 0 1920x1080x24",
         },
         { pid: 13, ppid: 1, command: "Xvfb :99 -auth /home/me/.Xauthority -screen 0 1280x800x24" },
+        // A TMPDIR with a space in it.
+        {
+          pid: 14,
+          ppid: 1,
+          command:
+            "/usr/bin/Xvfb -displayfd 3 -auth /tmp/my temp/turno-xvfb-c3/auth -nolisten tcp -screen 0 1920x1080x24",
+        },
       ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
     );
     expect(findTurnoXvfbs(table)).toEqual([
       { pid: 11, orphan: false, dir: "/tmp/turno-xvfb-a1" },
       { pid: 12, orphan: true, dir: "/tmp/turno-xvfb-b2" },
+      { pid: 14, orphan: true, dir: "/tmp/my temp/turno-xvfb-c3" },
     ]);
   });
 
