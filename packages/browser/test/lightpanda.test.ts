@@ -42,6 +42,13 @@ beforeAll(async () => {
       res.setHeader("set-cookie", "reader=kept; Path=/; Max-Age=3600");
       res.end(html("Set", "<p>cookie set</p>"));
     } else if (req.url === "/two") res.end(html("Two", "<h1>Second page</h1>"));
+    else if (req.url === "/long")
+      res.end(
+        html(
+          "Long",
+          "<h1>Plans</h1><ul><li>First plan</li><li>Second plan</li></ul><h2>Pricing</h2><p>Ten dollars a month</p>",
+        ),
+      );
     else res.end(html("One", '<h1>First page</h1><p>Some text</p><a href="/two">to two</a>'));
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -132,6 +139,28 @@ describe.skipIf(reason)(`read mode with a real Lightpanda${reason ? ` (skipped: 
     // The next call starts it again.
     await call(client, "browser_navigate", { url: `${base}/two` });
     expect(lightpandas()).toHaveLength(1);
+  }, 60_000);
+
+  it("reads the whole page, a heading's part and a list with browser_read", async () => {
+    const client = await start(["--engine", "lightpanda"]);
+    await call(client, "browser_navigate", { url: `${base}/long` });
+    const whole = await call(client, "browser_read");
+    expect(whole).toContain("Page Title: Long");
+    expect(whole).toContain("Second plan");
+    expect(whole).toContain("Ten dollars a month");
+    const snapshot = await call(client, "browser_snapshot");
+    const heading = /heading "Pricing" \[level=2\] \[ref=([^\]]+)\]/.exec(snapshot)![1]!;
+    const section = await call(client, "browser_read", { target: heading });
+    expect(section).toContain("Ten dollars a month");
+    expect(section).not.toContain("Second plan");
+    const list = /list \[ref=([^\]]+)\]/.exec(snapshot)![1]!;
+    const part = await call(client, "browser_read", { target: list });
+    expect(part).toContain("Second plan");
+    expect(part).not.toContain("Ten dollars a month");
+    expect(await call(client, "browser_read", { target: list, full: true })).toContain(`[ref=${list}]`);
+    const missing = await client.callTool({ name: "browser_read", arguments: { target: "e9999" } });
+    expect(missing.isError).toBe(true);
+    expect(textOf(missing)).toMatch(/No element on the page has the ref e9999/);
   }, 60_000);
 
   it("keeps an identity's cookies in its own jar between runs, mode private", async () => {
