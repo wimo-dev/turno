@@ -13,7 +13,12 @@ export interface Display {
 
 export function xvfbMissing(): string | undefined {
   if (process.platform !== "linux") return "a window needs Xvfb, on Linux only";
-  if (spawnSync("Xvfb", ["-help"], { stdio: "ignore" }).error) return "Xvfb is not installed";
+  if (spawnSync("Xvfb", ["-help"], { stdio: "ignore" }).error) {
+    // CI's Linux runners have it: there, a missing Xvfb would drop these tests without a word.
+    if (process.env.CI)
+      throw new Error("Xvfb is not installed: the tests that need a window cannot run on this Linux CI");
+    return "Xvfb is not installed";
+  }
   return undefined;
 }
 

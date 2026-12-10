@@ -69,6 +69,14 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       );
       return;
     }
+    if (req.url === "/alert") {
+      res.end(`<title>alert</title><script>setTimeout(() => alert("Left open"), 50)</script>`);
+      return;
+    }
+    if (req.url === "/slow") {
+      setTimeout(() => res.end("<title>slow</title><p>Slow page</p>"), 2500);
+      return;
+    }
     if (req.url === "/later") {
       // Just after the load: the call that follows is still reading the page when it opens.
       res.end(`<title>later</title><p>Home</p><script>setTimeout(() => alert("Session about to end"), 110)</script>`);
@@ -165,6 +173,31 @@ describe.skipIf(reason !== undefined)(
       });
       expect(slow.isError, slow.text).toBe(false);
       expect(slow.text).toContain("fetched all");
+    }, 120_000);
+
+    it("lets calls in another tab run while one tab shows a dialog", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/alert` });
+      // Tab 0 shows an alert nobody answers; the agent works in a new tab.
+      for (let i = 0; i < 40; i++) {
+        const tabs = await timed(client, "browser_tabs", { action: "list" });
+        if (tabs.text.includes("Left open")) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      expect((await timed(client, "browser_tabs", { action: "new" })).isError).toBe(false);
+      const slow = await timed(client, "browser_navigate", { url: `${web.url}/slow` });
+      expect(slow.isError, slow.text).toBe(false);
+      expect(slow.text).toContain("Page Title: slow");
+      const script = await timed(client, "browser_evaluate", {
+        function: "() => new Promise((resolve) => setTimeout(() => resolve('three seconds'), 3000))",
+      });
+      expect(script.isError, script.text).toBe(false);
+      expect(script.text).toContain("three seconds");
+      // Back on tab 0, the dialog is there to answer.
+      await timed(client, "browser_tabs", { action: "select", index: 0 });
+      expect((await timed(client, "browser_handle_dialog", { accept: true })).isError).toBe(false);
     }, 120_000);
 
     it("reports an alert a timer opens after the page loaded", async () => {

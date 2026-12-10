@@ -611,7 +611,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** Per session: the part of its running call that has not finished, for the call watchdog. */
   private readonly pendingPart = new Map<string, string>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
-  private readonly dialogListeners = new Set<() => void>();
+  private readonly dialogListeners = new Set<(page: Page) => void>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -894,7 +894,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             ...(this.openDialogs.get(page) ?? []),
             { type: dialog.type(), message: dialog.message() },
           ]);
-          for (const listener of this.dialogListeners) listener();
+          for (const listener of this.dialogListeners) listener(page);
         });
         page.on("dialogclosed", () => {
           this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1));
@@ -1190,32 +1190,52 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     const key = session ?? DIRECT_SESSION;
     this.pendingPart.delete(key);
+    // The tab the call works on: a dialog there holds the call, one in another tab (another
+    // session's, or one this session left) is not this call's to answer.
+    let callPage: Page | undefined;
+    // The watchdog's listener, for a dialog that opened before the tab was known.
+    let wake: (() => void) | undefined;
+    const shows = (page: Page | undefined) => !!page && (this.openDialogs.get(page) ?? []).length > 0;
+    void this.currentPageOf(key)
+      .then((page) => {
+        callPage = page;
+        if (shows(page)) wake?.();
+      })
+      .catch(() => {});
     return await watchCall(
       this.callUnwatched(name, args, signal, session, sample, client, progress),
       limit,
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
-      async (reason) => this.host.redactor.result(errorResult(await this.stuck(name, key, limit, reason), json)),
+      async (reason) =>
+        this.host.redactor.result(
+          errorResult(await this.stuck(name, key, limit, reason, shows(callPage) ? callPage : undefined), json),
+        ),
       // Answering the dialog may take a while (a navigation it lets go on); waiting tools wait.
       UNWATCHED_TOOLS.has(name) || name === "browser_handle_dialog"
         ? undefined
         : {
-            open: () =>
-              (this.launched?.isOpen() ? this.launched.context.pages() : []).some(
-                (p) => (this.openDialogs.get(p) ?? []).length > 0,
-              ),
+            open: () => shows(callPage),
             on: (listener) => {
-              this.dialogListeners.add(listener);
-              return () => this.dialogListeners.delete(listener);
+              wake = listener;
+              const own = (page: Page) => {
+                if (page === callPage) listener();
+              };
+              this.dialogListeners.add(own);
+              return () => this.dialogListeners.delete(own);
             },
           },
     );
   }
 
   /** What the call watchdog answers for a call of `key` that ran over `limit`. */
-  private async stuck(name: string, key: string, limit: number, reason: "limit" | "dialog"): Promise<string> {
-    const pages = this.launched?.isOpen() ? this.launched.context.pages() : [];
-    const shown = pages.find((p) => (this.openDialogs.get(p) ?? []).length > 0);
+  private async stuck(
+    name: string,
+    key: string,
+    limit: number,
+    reason: "limit" | "dialog",
+    shown: Page | undefined,
+  ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     const page =
       shown ??
