@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { type BuiltArgv, buildArgv } from "../argv.js";
 import { type BackgroundFlags, extractBackground, serveBackground, sharingOf } from "../background.js";
+import { extractConnect, runConnect } from "../connect.js";
 import { engineChoice } from "../engine.js";
 import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpanda.js";
 import { runHost } from "../host.js";
@@ -125,6 +126,13 @@ Background server (for shell use without turno; turno-browser do starts it):
   --background-idle <duration>
                            exit after this long without a request (default 15m; "0" never);
                            also TURNO_BROWSER_BACKGROUND_IDLE. Chrome closes first
+  --connect <id>           a stdio MCP server that relays every call to the identity's background
+                           server, starting it when none runs (and again after it exits on its
+                           idle timeout): an agent that speaks only stdio shares the browser
+                           turno-browser do uses, and the browser (with its session cookies)
+                           outlives the agent. Takes --headless and --background-idle <duration>
+                           for a server it starts; a running server keeps its own. Each bridge is
+                           one session, ended when it exits
   While the background server of an identity runs, it alone drives the identity's browser: a
   stdio server of that identity (an agent's, or mcpd's) answers each call that needs the browser
   with an error that names the background server, and the background server does not start while
@@ -141,12 +149,33 @@ Examples:
   turno-browser-mcp --identity work --live
   turno-browser-mcp --identity work --background --background-idle 30m
   turno-browser-mcp --identity work --virtual-display
+  turno-browser-mcp --connect work --headless
 
 Every other flag is a Playwright MCP flag:
 `;
 
 const help = process.argv.includes("--help") || process.argv.includes("-h");
 if (help) process.stdout.write(`${HELP}\n`);
+
+let connect: string | undefined;
+let connectArgs: string[] = [];
+try {
+  const flags = help ? {} : extractConnect(process.argv.slice(2));
+  connect = flags.connect;
+  connectArgs = flags.serverArgs ?? [];
+} catch (err) {
+  process.stderr.write(`turno-browser-mcp: ${(err as Error).message}\n`);
+  process.exit(2);
+}
+if (connect !== undefined) {
+  try {
+    await runConnect(connect, process.env, connectArgs);
+  } catch (err) {
+    process.stderr.write(`turno-browser-mcp: ${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  process.exit(0);
+}
 
 let built: BuiltArgv;
 let background: BackgroundFlags;
