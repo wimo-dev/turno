@@ -1,3 +1,5 @@
+import { BLOCK_VENDORS, CHALLENGE_PHRASES, type ChallengeKind } from "./challenge-markers.js";
+
 /**
  * Pure parsers for the bench targets. They take page HTML (as returned by `page.content()`)
  * and never touch the network, so tests run them on saved snippets.
@@ -118,72 +120,197 @@ export function parseSannysoft(html: string): SannysoftResult {
   return { rows, passed: rows.length - failedNames.length, failed: failedNames.length, failedNames };
 }
 
-/** Phrases that show a bot wall instead of the page. Matched on visible text and the title. */
-export const CHALLENGE_MARKERS = [
-  "captcha",
-  "verify you are human",
-  "are you a robot",
-  "access denied",
-  "unusual traffic",
-  "checking your browser",
-  "just a moment",
-  "attention required",
-  "request blocked",
-];
+/** Every phrase of every kind and language (`challenge-markers.ts`), in plain form. */
+export const CHALLENGE_MARKERS: string[] = [...new Set(CHALLENGE_PHRASES.flatMap((g) => g.phrases))];
+
+/** Text in the form the phrases are written in: lower case, no accents, straight apostrophes. */
+function plain(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ");
+}
 
 function titleOf(html: string): string {
   const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   return m ? textOf(m[1]!) : "";
 }
 
-/** Looks for challenge phrases in the page's visible text and title (not in scripts). */
-export function detectChallenge(html: string): ChallengeResult {
-  const title = titleOf(html);
-  const body = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html;
-  const text = `${title} ${textOf(body)}`.toLowerCase();
-  return { title, markers: CHALLENGE_MARKERS.filter((m) => text.includes(m)) };
+function bodyText(html: string): string {
+  return textOf(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html);
 }
 
-/** What a challenge page asks for: solve a captcha, prove it is you, or nothing (a block). */
-export type ChallengeKind = "captcha" | "verify" | "block";
+/** The phrases and vendor marks in `text` (plain form), phrases first. */
+function markersIn(text: string): string[] {
+  return [
+    ...CHALLENGE_MARKERS.filter((m) => text.includes(m)),
+    ...BLOCK_VENDORS.filter((v) => v.pattern.test(text)).map((v) => v.marker),
+  ];
+}
 
-/** Phrases per kind, in report order. Apostrophes are matched in their plain form. */
-const CHALLENGE_KINDS: readonly (readonly [string, ChallengeKind])[] = [
-  ["captcha", "captcha"],
-  ["verify you are human", "captcha"],
-  ["are you a robot", "captcha"],
-  ["not a robot", "captcha"],
-  ["unusual traffic", "captcha"],
-  ["checking your browser", "captcha"],
-  ["just a moment", "captcha"],
-  ["verify it's you", "verify"],
-  ["confirm it's you", "verify"],
-  ["verify your identity", "verify"],
-  ["access denied", "block"],
-  ["request blocked", "block"],
-  ["attention required", "block"],
-  ["you have been blocked", "block"],
-  ["you've been blocked", "block"],
-];
+/** Looks for challenge phrases and vendor marks in the page's visible text and title (not in scripts). */
+export function detectChallenge(html: string): ChallengeResult {
+  const title = titleOf(html);
+  return { title, markers: markersIn(plain(`${title} ${bodyText(html)}`)) };
+}
 
-/** A block outranks a request to prove it is you, which outranks a captcha. */
-const RANK: Record<ChallengeKind, number> = { block: 3, verify: 2, captcha: 1 };
+export type { ChallengeKind };
+
+/** The kind of each phrase. */
+const KIND_OF = new Map<string, ChallengeKind>(
+  CHALLENGE_PHRASES.flatMap((g) => g.phrases.map((p) => [p, g.kind] as const)),
+);
+
+/**
+ * A locked account outranks a block, which outranks a request to prove it is you, which outranks
+ * a captcha; a session that ended ranks last (a sign-in page can show any of the others).
+ */
+const RANK: Record<ChallengeKind, number> = { locked: 5, block: 4, verify: 3, captcha: 2, "signed-out": 1 };
 
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
 
+/** Elements with no end tag: dropping one drops the tag alone. */
+const VOID_TAGS = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"]);
+
+/** Where the element that opens just before `start` ends: after its matching end tag. */
+function endOf(html: string, tag: string, start: number): number {
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = start;
+  let depth = 1;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return m.index + m[0].length;
+  }
+  return html.length;
+}
+
+/** Each element `pick` chooses, whole (nested ones are inside their parent's). */
+function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  const open = /<([a-z][a-z0-9-]*)\b([^>]*)>/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    if (!pick(tag, m[2]!)) continue;
+    const after = m.index + m[0].length;
+    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, tag, after);
+    out.push({ from: m.index, to });
+    open.lastIndex = to;
+  }
+  return out;
+}
+
+/** An element a person does not see: `hidden`, `aria-hidden="true"`, or hidden by its style. */
+function isHidden(attrs: string): boolean {
+  return (
+    /(^|\s)hidden(\s|=|\/|$)/i.test(attrs) ||
+    /\saria-hidden\s*=\s*["']?true/i.test(attrs) ||
+    /\sstyle\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden)/i.test(attrs)
+  );
+}
+
+/** A class or id that names a message: `alert-danger`, `errorMessage`, `lblError`, `validation-summary-errors`. */
+const MESSAGE_NAME = /alert|error|danger|invalid|warning|msg|mensaje|message/i;
+
 /**
- * The challenge a page shows, for the reputation log: its kind and the phrases that matched.
- * Undefined for a normal page. A phrase counts in the title, or in the visible text of a short
- * page, so an article that mentions a captcha is not one.
+ * A message the page shows as an alert or an error next to a form: `role="alert"`, a live
+ * region, a class or id that names a message, or text styled red.
+ */
+function isAlert(attrs: string): boolean {
+  const named = (attr: string) => new RegExp(`\\s${attr}\\s*=\\s*(["'])([^"']*)\\1`, "i").exec(attrs)?.[2] ?? "";
+  return (
+    /\srole\s*=\s*["']?alert/i.test(attrs) ||
+    /\saria-live\s*=\s*["']?(polite|assertive)/i.test(attrs) ||
+    MESSAGE_NAME.test(named("class")) ||
+    MESSAGE_NAME.test(named("id")) ||
+    /\sstyle\s*=\s*["'][^"']*\bcolor\s*:\s*(red|#f00\b|#ff0000)/i.test(attrs)
+  );
+}
+
+/**
+ * Block phrases that count next to a sign-in form wherever they show: no site writes "access
+ * denied" as a warning, and they were found there before the form rule.
+ */
+const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
+  "access denied",
+  "request blocked",
+  "you have been blocked",
+  "you've been blocked",
+]);
+
+/** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
+const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
+
+/**
+ * True when every place `phrase` appears in `text` is inside a question ("¿Cuenta bloqueada?",
+ * "Account locked?"): the link or hint a sign-in page shows to everyone, not the state of the
+ * account.
+ */
+function onlyAsked(text: string, phrase: string): boolean {
+  let found = false;
+  for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1)) {
+    found = true;
+    const before = /[.!?\u00bf\u00a1](?=[^.!?\u00bf\u00a1]*$)/.exec(text.slice(0, i))?.[0];
+    if (before === "\u00bf") continue;
+    // The phrase's own sentence ends at the next mark; an opening "¿" or "¡" starts another one.
+    const end = /[.!?\u00bf\u00a1]/.exec(text.slice(i + phrase.length));
+    if (end?.[0] !== "?") return false;
+    // "Account locked?" asks; "your account has been locked, need help?" states, then asks.
+    const gap = text.slice(i + phrase.length, i + phrase.length + end.index);
+    if (/[,;:]/.test(gap) || gap.trim().split(/\s+/).filter(Boolean).length > 2) return false;
+  }
+  return found;
+}
+
+/**
+ * Whether a phrase found in the body counts. A locked account or an ended session asked about
+ * in a question is a hint, not a state. On a page that still offers a password field, a lock or a
+ * block counts only in an alert or error message: next to a sign-in form the same words are a
+ * warning ("too many failed attempts will lock it") until the site shows them as the result.
+ */
+function counts(phrase: string, body: string, alerts: string, form: boolean): boolean {
+  const kind = KIND_OF.get(phrase);
+  if (kind === undefined) return true;
+  const asked = kind === "locked" || kind === "signed-out";
+  if (asked && onlyAsked(body, phrase)) return false;
+  if (form && (kind === "locked" || kind === "block") && !BLOCK_ANYWHERE.has(phrase))
+    return alerts.includes(phrase) && !(asked && onlyAsked(alerts, phrase));
+  return true;
+}
+
+/**
+ * The challenge a page shows, for the reputation log and the agent: its kind and the phrases
+ * and vendor marks that matched. Undefined for a normal page. A phrase counts in the title, or
+ * in the visible text of a short page, so an article that mentions a captcha is not one. A page
+ * with only a vendor's mark is a block.
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
-  const plain = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'");
   const title = plain(titleOf(html));
-  const body = plain(textOf(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html));
+  // What a person reads: no hidden element, and no link (a link's text names where it goes).
+  const whole = stripInvisible(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html);
+  let shown = "";
+  let from = 0;
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
+    shown += `${whole.slice(from, e.from)} `;
+    from = e.to;
+  }
+  shown += whole.slice(from);
+  const body = plain(textOf(shown));
+  const alerts = plain(
+    elementsWhere(shown, (_tag, attrs) => isAlert(attrs))
+      .map((e) => textOf(shown.slice(e.from, e.to)))
+      .join(" . "),
+  );
+  const form = PASSWORD_FIELD.test(shown);
   const short = body.length <= SHORT_PAGE;
-  const found = CHALLENGE_KINDS.filter(([m]) => title.includes(m) || (short && body.includes(m)));
-  if (!found.length) return undefined;
-  const kind = found.reduce<ChallengeKind>((best, [, k]) => (RANK[k] > RANK[best] ? k : best), "captcha");
-  return { kind, markers: found.map(([m]) => m) };
+  const inBody = short ? markersIn(body).filter((m) => counts(m, body, alerts, form)) : [];
+  const markers = [...new Set([...markersIn(title), ...inBody])];
+  if (!markers.length) return undefined;
+  const kinds = markers.map((m) => KIND_OF.get(m)).filter((k) => k !== undefined);
+  const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");
+  // Report order: phrases in table order, then vendor marks.
+  const order = [...CHALLENGE_MARKERS, ...BLOCK_VENDORS.map((v) => v.marker)];
+  return { kind, markers: markers.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
 }
