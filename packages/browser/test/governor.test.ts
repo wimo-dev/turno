@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { BrowserContext, Page } from "patchright-core";
-import { describe, expect, it } from "vitest";
-import { POPUP_GRACE_MS, TabGovernor } from "../src/governor.js";
+import { describe, expect, it, vi } from "vitest";
+import { NAVIGATION_REPORT_MS, POPUP_GRACE_MS, TabGovernor } from "../src/governor.js";
 import { DEFAULT_TABS, type TabPolicy } from "../src/tuning.js";
 
 /**
@@ -469,5 +469,27 @@ describe("tab governor: counts for status", () => {
     await b.close();
     expect(g.governor.counts()).toEqual({ open: 1, parked: 1 });
     expect(changes).toBeGreaterThan(before);
+  });
+
+  it("tells a burst of navigations once at once and once after it, not on every one", async () => {
+    vi.useFakeTimers();
+    try {
+      let changes = 0;
+      const { context, governor, advance } = setup({}, ["https://a.example/"], () => changes++);
+      const page = context.all[0]!;
+      const before = changes;
+      for (let i = 0; i < 5; i++) await page.goto(`https://a.example/${i}`);
+      expect(changes - before).toBe(1);
+      expect(governor.lastNavigation()).toBeDefined();
+      await vi.advanceTimersByTimeAsync(NAVIGATION_REPORT_MS);
+      expect(changes - before).toBe(2);
+      // Quiet for longer than the window: the next navigation is told at once.
+      advance(NAVIGATION_REPORT_MS + 1);
+      await page.goto("https://a.example/later");
+      expect(changes - before).toBe(3);
+      governor.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

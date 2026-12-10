@@ -35,6 +35,8 @@ import type { TabPolicy } from "./tuning.js";
 
 /** A popup that opens this long after a tool call ended still counts as the call's. */
 export const POPUP_GRACE_MS = 2_000;
+/** The shortest time between two reports of a navigation (`onChange`). */
+export const NAVIGATION_REPORT_MS = 1_000;
 
 interface PageState {
   lastUsed: number;
@@ -98,6 +100,8 @@ export class TabGovernor {
   private readonly opened = new Set<Page>();
   /** When a governed page's main frame last navigated, not counting the governor's own moves. */
   private navigatedAt: number | undefined;
+  private navigationToldAt = Number.NEGATIVE_INFINITY;
+  private navigationTimer: NodeJS.Timeout | undefined;
   private readonly onPage = (page: Page) => {
     const done = this.adopt(page)
       .catch(() => {})
@@ -127,6 +131,8 @@ export class TabGovernor {
   dispose(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+    clearTimeout(this.navigationTimer);
+    this.navigationTimer = undefined;
     this.context.off("page", this.onPage);
   }
 
@@ -140,6 +146,27 @@ export class TabGovernor {
   /** When a governed page last navigated (the clock of `now`), parking and restoring left out. */
   lastNavigation(): number | undefined {
     return this.navigatedAt;
+  }
+
+  /**
+   * A navigation changes only `lastNavigation`: told at once when none was told in the last
+   * `NAVIGATION_REPORT_MS`, else once when that window ends, so a page that navigates in a burst
+   * (redirects, a single-page app) does not rewrite the status report on each one.
+   */
+  private navigationChanged(): void {
+    const since = this.now() - this.navigationToldAt;
+    if (since >= NAVIGATION_REPORT_MS) {
+      this.navigationToldAt = this.now();
+      this.changed();
+      return;
+    }
+    if (this.navigationTimer) return;
+    this.navigationTimer = setTimeout(() => {
+      this.navigationTimer = undefined;
+      this.navigationToldAt = this.now();
+      this.changed();
+    }, NAVIGATION_REPORT_MS - since);
+    this.navigationTimer.unref?.();
   }
 
   private changed(): void {
@@ -334,7 +361,7 @@ export class TabGovernor {
       created.lastUsed = this.now();
       created.parkedUrl = undefined;
       this.navigatedAt = created.lastUsed;
-      this.changed();
+      this.navigationChanged();
     });
     this.changed();
     return created;

@@ -166,6 +166,19 @@ describe("runtime report", () => {
     expect(readServerStats("nobody", sb.env)).toEqual([]);
   });
 
+  it.skipIf(process.platform === "win32")(
+    "drops a report whose pid now belongs to a process that started after the server",
+    () => {
+      // This test's own process, alive, but started long after a server of 2001 wrote the report.
+      new RuntimeReport("work", sb.env, process.pid, () => Date.parse("2001-01-01T00:00:00.000Z")).set({}, browser());
+      expect(readServerStats("work", sb.env)).toEqual([]);
+      expect(readdirSync(dir())).toEqual([]);
+      // The same pid with its real start is the server.
+      new RuntimeReport("work", sb.env, process.pid).set({}, browser());
+      expect(readServerStats("work", sb.env).map((s) => s.pid)).toEqual([process.pid]);
+    },
+  );
+
   it("measures each server's memory when it is read", () => {
     new RuntimeReport("work", sb.env, process.pid).set({}, browser({ pid: null }));
     const [view] = serverViews("work", sb.env);

@@ -138,14 +138,58 @@ function isStats(v: unknown): v is ServerStats {
   );
 }
 
+/** How far after a report's `startedAt` its process may have started (clock rounding, slow start). */
+const START_SLACK_MS = 5_000;
+
 /**
- * The reports of the identity's running servers, oldest first. A report whose process is gone is
- * removed; one that cannot be read is left out.
+ * When process `pid` started, in epoch milliseconds, where the system says (Linux, macOS); else
+ * undefined.
+ */
+export function processStartMs(pid: number, platform: NodeJS.Platform = process.platform): number | undefined {
+  try {
+    if (platform === "linux") {
+      // Field 22 of /proc/<pid>/stat: clock ticks (USER_HZ, 100) after boot; the name in field 2 may hold spaces.
+      const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
+      const btime = Number(/^btime (\d+)$/m.exec(readFileSync("/proc/stat", "utf8"))?.[1]);
+      const ms = (btime + ticks / 100) * 1000;
+      return Number.isFinite(ms) ? ms : undefined;
+    }
+    if (platform === "darwin") {
+      const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, LC_ALL: "C" },
+      });
+      const ms = Date.parse(out.trim());
+      return Number.isFinite(ms) ? ms : undefined;
+    }
+  } catch {
+    /* gone, or not readable */
+  }
+  return undefined;
+}
+
+/**
+ * True when the server that wrote a report started at `startedAt` still runs as `pid`: the pid is
+ * alive and its process did not start after the server did (a pid the system gave to another
+ * process since). Where the start is not known (Windows), alive is enough.
+ */
+export function serverAlive(pid: number, startedAt: string): boolean {
+  if (!pidAlive(pid)) return false;
+  const started = processStartMs(pid);
+  return started === undefined || started <= Date.parse(startedAt) + START_SLACK_MS;
+}
+
+/**
+ * The reports of the identity's running servers, oldest first. A report whose server is gone (its
+ * process exited, or its pid now belongs to a process that started later) is removed; one that
+ * cannot be read is left out.
  */
 export function readServerStats(
   id: string,
   env: NodeJS.ProcessEnv = process.env,
-  alive: (pid: number) => boolean = pidAlive,
+  alive: (pid: number, startedAt: string) => boolean = serverAlive,
 ): ServerStats[] {
   const dir = serversDir(id, env);
   let names: string[];
@@ -157,16 +201,20 @@ export function readServerStats(
   const out: ServerStats[] = [];
   for (const name of names) {
     const pid = Number(name.slice(0, -".json".length));
-    if (!alive(pid)) {
+    let v: unknown;
+    try {
+      v = JSON.parse(readFileSync(join(dir, name), "utf8"));
+    } catch {
+      // Being replaced, or not a report: left out, and removed once its pid is gone.
+      if (!pidAlive(pid)) rmSync(join(dir, name), { force: true });
+      continue;
+    }
+    if (!isStats(v) || v.pid !== pid) continue;
+    if (!alive(pid, v.startedAt)) {
       rmSync(join(dir, name), { force: true });
       continue;
     }
-    try {
-      const v = JSON.parse(readFileSync(join(dir, name), "utf8")) as unknown;
-      if (isStats(v) && v.pid === pid) out.push(v);
-    } catch {
-      /* being replaced, or not a report */
-    }
+    out.push(v);
   }
   return out.sort((a, b) => a.startedAt.localeCompare(b.startedAt));
 }
@@ -333,7 +381,7 @@ export interface ServerView extends ServerStats {
 export function serverViews(
   id: string,
   env: NodeJS.ProcessEnv = process.env,
-  opts: MemoryOptions & { alive?: (pid: number) => boolean } = {},
+  opts: MemoryOptions & { alive?: (pid: number, startedAt: string) => boolean } = {},
 ): ServerView[] {
   const servers = readServerStats(id, env, opts.alive);
   if (!servers.length) return [];

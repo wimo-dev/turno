@@ -21,7 +21,8 @@ import { captchaJson, describePolicy, localTime, serverLine } from "./identity.j
  * identity: its profile, a summary of its settings and policies, who holds it, the sites it is
  * signed in to (the last sign-in by hand, and the host names of the profile's cookies, never
  * their values), when it last served a call, which agents have it, and each running server's
- * browser, pages and memory (`runtime-stats.ts`). It only reads.
+ * browser, pages and memory (`runtime-stats.ts`). It changes nothing the user set: the only
+ * files it touches are the reports of servers that are gone, which it removes.
  */
 
 /** `status --json`: the version and one element per identity. */
