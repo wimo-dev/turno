@@ -140,11 +140,14 @@ class ServerStdio implements Transport {
   }
 }
 
-/** The processes of the sandbox at `home` still running: a Chrome, a server. */
-function sandboxProcesses(home: string): string[] {
-  return [...(readProcTable()?.values() ?? [])]
-    .filter((p) => p.command.includes(home))
-    .map((p) => `${p.pid} ${p.command.slice(0, 160)}`);
+/**
+ * The processes still running whose command line names the sandbox at `home`: its Chromes. The
+ * server's command line does not name it, so the server is not among them.
+ */
+function sandboxChromeLines(home: string): string[] {
+  const table = readProcTable();
+  if (!table) throw new Error("could not read the process table");
+  return [...table.values()].filter((p) => p.command.includes(home)).map((p) => `${p.pid} ${p.command.slice(0, 160)}`);
 }
 
 const reason = chromeUnavailable();
@@ -198,7 +201,7 @@ describe.skipIf(reason !== undefined)(
     async function gone(home: string): Promise<string[]> {
       const until = performance.now() + 15_000;
       for (;;) {
-        const left = sandboxProcesses(home);
+        const left = sandboxChromeLines(home);
         if (!left.length || performance.now() > until) return left;
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -222,7 +225,7 @@ describe.skipIf(reason !== undefined)(
       });
       const explain = (step: string, error: unknown) =>
         new Error(
-          `${step} ${path}: ${(error as Error).message}\nsandbox processes:\n${sandboxProcesses(sb.home).join("\n")}\nserver stderr (last 8000 characters):\n${stderr.slice(-8000)}`,
+          `${step} ${path}: ${(error as Error).message}\nsandbox Chromes:\n${sandboxChromeLines(sb.home).join("\n")}\nserver stderr (last 8000 characters):\n${stderr.slice(-8000)}`,
         );
       const client = new Client({ name: "agent", version: "0.0.0" });
       try {
@@ -237,12 +240,24 @@ describe.skipIf(reason !== undefined)(
         const text = (res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
         // The client goes away: the server closes Chrome and exits by itself, and leaves no Chrome.
         await client.close();
-        await exited;
+        // The server bounds its own exit at 2.5 s; well past that, it is stuck.
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          exited,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(explain("the server did not exit 15 s after", new Error("still running"))),
+              15_000,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
         const left = await gone(sb.home);
         if (left.length) throw explain("Chrome outlived its server after", new Error(left.join("\n")));
         return /- Page Title: (.*)/.exec(text)?.[1]?.trim();
       } finally {
         child.stdin?.end();
+        // Its command line does not name the sandbox, so stopSandboxProcesses would not find it.
+        if (child.exitCode === null && child.signalCode === null) child.kill();
         await stopSandboxProcesses(sb.home);
       }
     }
