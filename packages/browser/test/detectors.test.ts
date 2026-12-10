@@ -100,7 +100,7 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
   const cases: [file: string, kind: string, marker: string][] = [
     ["es-captcha.html", "captcha", "no soy un robot"],
     ["pt-captcha-cloudflare.html", "captcha", "verificando se voce e humano"],
-    ["es-verify.html", "verify", "verifica que eres tu"],
+    ["es-verify-phone.html", "verify", "verifica que eres tu"],
     ["pt-verify.html", "verify", "confirme que e voce"],
     ["es-block.html", "block", "acceso denegado"],
     ["pt-block.html", "block", "acesso negado"],
@@ -214,6 +214,58 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     // Still a question: the hint every visitor sees.
     expect(classifyChallenge(page("<p>Is your account locked? Write to support.</p>"))).toBeUndefined();
     expect(classifyChallenge(page("<p>¿Tu cuenta está bloqueada? Escribe a soporte.</p>"))).toBeUndefined();
+  });
+
+  describe("a page that asks for a one-time code", () => {
+    it.each([
+      [
+        "en-code-app.html",
+        ["enter the 6-digit code", "authenticator app", "2-step verification", "channel: authenticator app"],
+      ],
+      ["es-code-email.html", ["codigo de verificacion", "hemos enviado un codigo", "channel: email"]],
+      ["es-code-app.html", ["codigo de verificacion", "channel: authenticator app"]],
+      ["pt-code-sms.html", ["codigo de verificacao", "autenticacao em duas etapas", "channel: sms"]],
+      // A code was sent, and the page has the field for it: a code, before "is it you".
+      ["es-verify.html", ["te enviamos un codigo"]],
+    ])("%s asks for a code", (file, markers) => {
+      const found = classifyChallenge(fixture(`challenges/${file}`));
+      expect(found?.kind).toBe("code");
+      for (const m of markers) expect(found?.markers).toContain(m);
+    });
+
+    it("finds the field a browser fills a one-time code into, in any language", () => {
+      const page = `<html><head><title>Login</title></head><body><p>Bitte eingeben.</p><input autocomplete="one-time-code"></body></html>`;
+      expect(classifyChallenge(page)).toEqual({ kind: "code", markers: ["one-time code field"] });
+    });
+
+    const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
+    it.each([
+      // A sign-in form that says a code will follow: the password comes first.
+      [
+        '<form><input name="u"><input type="password" name="p"><p>Te enviaremos un código de verificación.</p><button>Entrar</button></form>',
+      ],
+      // A link to the code step, or to the help about it.
+      ['<form><input name="u"><input type="password" name="p"></form><a href="/2fa">Usar código de seguridad</a>'],
+      // A code that is not for signing in.
+      ['<form><label>Código promocional <input name="promo_code"></label><button>Aplicar</button></form>'],
+      // A card's security code at checkout.
+      [
+        '<form><h2>Pago</h2><label>Número de tarjeta <input name="cardnumber" autocomplete="cc-number"></label><label>Código de seguridad <input name="cvc" inputmode="numeric" maxlength="4"></label><button>Pagar</button></form>',
+      ],
+      [
+        '<form><label>Security code <input id="card-csc" inputmode="numeric" maxlength="4" autocomplete="cc-csc"></label></form>',
+      ],
+      // A postal code, next to a phrase about codes.
+      [
+        '<form><p>Ingrese el código postal.</p><input name="codigo_postal" inputmode="numeric" maxlength="5"><p>Código de verificación de dirección</p></form>',
+      ],
+      // Help about two-step verification, with no field to type a code into.
+      [
+        "<h1>Two-factor authentication</h1><p>Turn on two-factor authentication to enter a verification code from your authenticator app at each sign-in.</p>",
+      ],
+    ])("leaves a page that only mentions codes alone: %s", (body) => {
+      expect(classifyChallenge(page(body))).toBeUndefined();
+    });
   });
 
   it("lists every phrase of every language in CHALLENGE_MARKERS, in plain form", () => {

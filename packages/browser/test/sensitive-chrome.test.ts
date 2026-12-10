@@ -88,6 +88,8 @@ const API = `<title>API</title><button onclick="go()">Load</button><p id="out"><
   </script>`;
 
 const CHALLENGE = readFileSync(join(pkg, "test", "fixtures", "challenge.html"), "utf8");
+/** The step after the password: a code sent by email, typed into six boxes. */
+const MFA = readFileSync(join(pkg, "test", "fixtures", "challenges", "es-code-email.html"), "utf8");
 
 interface Web {
   url: string;
@@ -121,6 +123,7 @@ async function web(): Promise<Web> {
     else if (path === "/login") res.end(LOGIN);
     else if (path === "/api") res.end(API);
     else if (path === "/challenge") res.end(CHALLENGE);
+    else if (path === "/mfa") res.end(MFA);
     else res.end("<title>Plain</title><p>Nothing here</p>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -356,6 +359,14 @@ describe.skipIf(reason !== undefined)(
       const again = await call(client, "browser_navigate", { url: `${site.url}/challenge`, _meta: { json: true } });
       expect(JSON.parse(again.text).turno.challenge).toMatch(/shows a captcha/);
       expect(readChallenges("work", sb.env).map((e) => [e.site, e.kind])).toEqual([["127.0.0.1", "captcha"]]);
+
+      // A sign-in that asks for a one-time code: the agent hears who has it, and the log stays as it was.
+      const code = await call(client, "browser_navigate", { url: `${site.url}/mfa` });
+      expect(code.text).toMatch(
+        /### Challenge\nThis page \(127\.0\.0\.1\) asks for a one-time code \(email\)\. Only the account's owner has it: ask the person for it/,
+      );
+      expect(code.text).toContain("never type a guessed code");
+      expect(readChallenges("work", sb.env)).toHaveLength(1);
     }, 90_000);
   },
 );

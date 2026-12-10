@@ -30,8 +30,11 @@ export interface PageChallenge {
   markers: string[];
 }
 
-/** The kinds the log keeps: a session that ended is not the site stopping the browser. */
-type LoggedKind = Exclude<ChallengeKind, "signed-out">;
+/**
+ * The kinds the log keeps: a session that ended, or a sign-in that asks for its one-time code,
+ * is not the site stopping the browser.
+ */
+type LoggedKind = Exclude<ChallengeKind, "signed-out" | "code">;
 
 export interface ChallengeEvent extends PageChallenge {
   ts: string;
@@ -296,8 +299,10 @@ export interface WatchOptions {
  * agent signs in to again with browser_login (it asks the person itself when the vault has no
  * credentials for the site).
  */
-export function needsPerson(kind: ChallengeKind, solver: boolean): boolean {
+export function needsPerson(kind: ChallengeKind, solver: boolean, codeInVault = false): boolean {
   if (kind === "signed-out") return false;
+  // A one-time code the vault keeps (TOTP) is browser_login's to type.
+  if (kind === "code") return !codeInVault;
   return kind !== "captcha" || !solver;
 }
 
@@ -329,7 +334,7 @@ export function watchChallenges(
     if (stopped || html === undefined) return undefined;
     const found = classifyChallenge(html);
     if (!found) return undefined;
-    if (found.kind === "signed-out") return { site, kind: found.kind, markers: found.markers };
+    if (found.kind === "signed-out" || found.kind === "code") return { site, kind: found.kind, markers: found.markers };
     const event = { site, kind: found.kind, markers: found.markers };
     const key = `${site}\n${found.kind}`;
     const t = now();
