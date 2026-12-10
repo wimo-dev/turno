@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildArgv, extractEngine } from "../src/argv.js";
 import { fixReply } from "../src/cdp-relay.js";
-import { engineChoice, systemLook, tuningClash } from "../src/engine.js";
+import { engineChoice, readModeHumanizeNote, systemLook, tuningClash } from "../src/engine.js";
 import type { McpConfig } from "../src/upstream.js";
 import {
   defaultChromeUserDataDir,
@@ -296,15 +296,21 @@ describe("identity.json engine and attach", () => {
     });
   });
 
-  it("refuses the same pairs when they come from server flags", () => {
-    const humanize = { level: "off" as const };
-    expect(tuningClash("attach", { sharing: "tabs", humanize })).toMatch(/does not go with attach mode/);
-    expect(tuningClash("lightpanda", { sharing: "tabs", humanize })).toBeUndefined();
-    expect(tuningClash("lightpanda", { sharing: "session", humanize: { level: "full" } })).toMatch(
-      /humanize does not go with read mode/,
+  it("refuses attach mode with tab sharing when it comes from server flags", () => {
+    expect(tuningClash("attach", { sharing: "tabs" })).toMatch(/does not go with attach mode/);
+    expect(tuningClash("lightpanda", { sharing: "tabs" })).toBeUndefined();
+    expect(tuningClash("attach", { sharing: "session" })).toBeUndefined();
+    expect(tuningClash("chrome", { sharing: "tabs" })).toBeUndefined();
+  });
+
+  it("leaves humanize off in read mode, with a note that says why", () => {
+    expect(readModeHumanizeNote("lightpanda", { level: "full" })).toMatch(
+      /^humanize "full" is off in read mode: Lightpanda lays out no page/,
     );
-    expect(tuningClash("attach", { sharing: "session", humanize: { level: "full" } })).toBeUndefined();
-    expect(tuningClash("chrome", { sharing: "tabs", humanize: { level: "full" } })).toBeUndefined();
+    expect(readModeHumanizeNote("lightpanda", { level: "adaptive" })).toMatch(/humanize "adaptive"/);
+    expect(readModeHumanizeNote("lightpanda", { level: "off" })).toBeUndefined();
+    expect(readModeHumanizeNote("lightpanda", { level: "auto" })).toBeUndefined();
+    expect(readModeHumanizeNote("chrome", { level: "full" })).toBeUndefined();
   });
 
   it("reads a hand-written format 6 file", () => {

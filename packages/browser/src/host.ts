@@ -25,6 +25,7 @@ import {
   type LaunchedBrowser,
   createEngine,
   engineChoice,
+  readModeHumanizeNote,
 } from "./engine.js";
 import { TabGovernor, type TabView } from "./governor.js";
 import {
@@ -538,6 +539,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private recordSettings: { flows: boolean } | undefined;
   /** What the exit check found wrong, told once in the next result (`exit-geo.ts`). */
   private exitNote: string | undefined;
+  /** That read mode runs with humanize off, told once per server in the next result. */
+  private readModeNote: string | undefined;
+  private readModeNoted = false;
   /** Each client session's flow recorder: a recording belongs to the session that started it. */
   private readonly recorders = new Map<string, FlowRecorder>();
   /** The agent name each client session's calls came with (mcpd, a shared host), for the cursor. */
@@ -724,9 +728,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               ...(identity ? { env: identity.env } : {}),
             })
           : undefined;
+      // Read mode has no layout to move over: humanize is off there, said once (`readModeHumanizeNote`).
+      const readModeNote = readModeHumanizeNote(launched.engine, tuning.humanize);
+      if (readModeNote && !this.readModeNoted) {
+        this.readModeNoted = true;
+        this.readModeNote = readModeNote;
+        process.stderr.write(`turno-browser-mcp: ${readModeNote}\n`);
+      }
       // Human-like input (`auto` by default): the input tools of this browser run on humanized tabs.
       const input =
-        tuning.humanize.level === "off"
+        tuning.humanize.level === "off" || launched.engine === "lightpanda"
           ? undefined
           : new HumanInput(tuning.humanize, {
               ...(identity
@@ -1102,6 +1113,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (this.exitNote) {
         result = withTrailer(result, "Proxy", this.exitNote, "proxy", json);
         this.exitNote = undefined;
+      }
+      if (this.readModeNote) {
+        result = withTrailer(result, "Read mode", this.readModeNote, "readMode", json);
+        this.readModeNote = undefined;
       }
     }
     // Every result and error of this server leaves through the redactor.
