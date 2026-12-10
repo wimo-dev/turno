@@ -24,6 +24,7 @@ import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from ".
 import type { BrowserFunctions } from "../api.js";
 import { useNames } from "../names.js";
 import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
+import { BANDWIDTH_DETAILS, BANDWIDTH_JSON, bandwidth } from "./bandwidth.js";
 import { type BrowserCliHost, type CliDeps, type Ctx, context } from "./context.js";
 import { ACTION_NAMES, DO_JSON, browserDo, doDetails, doFlagNames, doSynopsis } from "./do.js";
 import * as flowCmd from "./flows.js";
@@ -484,6 +485,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return ident.reputation(c, rest, io, (id) => checkId(c, id, "reputation"));
       case "scrub":
         return await scrub(c, rest, io, (id) => checkId(c, id, "scrub"));
+      case "bandwidth":
+        return bandwidth(c, rest, io, (id) => checkId(c, id, "bandwidth"));
       case "flows":
         return flowCmd.flows(c, rest, io);
       case "replay":
@@ -552,6 +555,7 @@ function examples(c: Ctx): string[] {
     `${b} install-browser --dry-run`,
     `${b} reputation school --json`,
     `${b} scrub school --dir ./.playwright-mcp --dry-run`,
+    `${b} bandwidth school --since 7d`,
     `${b} vault add school mail --url https://mail.example.com`,
     `${b} record school --flows --traces`,
     `${b} teach school --name submit-timesheet --url https://portal.example.edu/timesheet`,
@@ -710,6 +714,14 @@ agents whose config has it.`,
       flags: ["--dir", "--dry-run", "--json"],
       json: SCRUB_JSON,
       run: run("scrub"),
+    },
+    bandwidth: {
+      summary: "bytes an identity's browser moved per host over a window, for a proxy billed by the gigabyte",
+      synopsis: "<id> [--since <window>] [--json]",
+      details: BANDWIDTH_DETAILS,
+      flags: ["--since", "--json"],
+      json: BANDWIDTH_JSON,
+      run: run("bandwidth"),
     },
     vault: {
       summary: "credentials browser_login fills without showing them to the agent",
