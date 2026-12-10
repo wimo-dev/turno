@@ -126,13 +126,15 @@ Two timeouts are not failures, and are answered as done:
   the topmost element at its center, turno clicks it there once, without the stability check,
   and says so (`Clicked ... where it was`). When something else is at that point, the click does
   not happen and the error stands. That one click is not played as human-like input. The target
-  can still move between the check and the press: turno watches the click's events on the
-  target's document, and one that reaches another element is cancelled before the page sees it
-  (its handlers do not run and a link does not navigate). The result is then the error
-  `ELEMENT_NOT_STABLE`, naming the element the click reached (`landedOn` in JSON). When no event
-  of the click reached the page and nothing navigated, the result is `ELEMENT_NOT_STABLE` too,
-  saying turno cannot tell what the click did (`confirmed: false`). It says `Clicked` only when
-  the click reached the target, or when the page navigated after it.
+  can still move between the check and the press: turno watches the click's events in the
+  capture phase of the target's window, and one that reaches another element is cancelled, so
+  that element's handlers and its link do not run (a listener the page registered on the window
+  first still sees it). The result is then the error `ELEMENT_NOT_STABLE`, naming the element the
+  click reached (`landedOn` in JSON). It says `Clicked` only when turno saw the click reach the
+  target, or when the page went to the target's own link or form address. Otherwise (no event
+  seen, the click went into a frame, or the page went somewhere else) the result is
+  `ELEMENT_NOT_STABLE` too, saying turno cannot confirm the click reached the target
+  (`confirmed: false`).
 
 A page can close its own tab during an action or right after it, as an authorization popup
 does when it calls `window.close()` once you allow access. The action ran, so it is reported as

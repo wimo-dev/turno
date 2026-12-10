@@ -124,14 +124,15 @@ describe("resolveFailure", () => {
   const target = { role: "link", name: "Sign in", selector: "a#login" };
   /**
    * A page whose target answers the look with `look`, the topmost check with `topmost`, and the
-   * landing read after the click with `seen` (throws when it is an Error); `navigates` fires a
-   * navigation of the target's frame during the click.
+   * landing read after the click with `seen` (throws when it is an Error); the click sends the
+   * target's frame to `navigatesTo`, and `own` is the target's own link address.
    */
   const pageWith = (
     look: Diagnosis | undefined,
     topmost: boolean,
     seen: { armed: boolean; seen?: boolean; outside?: string } | Error = { armed: true, seen: true },
-    navigates = false,
+    navigatesTo?: string,
+    own: string | null = "https://example.com/sign-in",
   ) => {
     const clicks: unknown[] = [];
     const listeners: ((f: unknown) => void)[] = [];
@@ -144,7 +145,8 @@ describe("resolveFailure", () => {
     };
     const clicked = (options: unknown) => {
       clicks.push(options);
-      if (navigates) for (const l of listeners) l(frame);
+      if (navigatesTo)
+        for (const l of listeners) l({ isNavigationRequest: () => true, frame: () => frame, url: () => navigatesTo });
     };
     const page = {
       on: (_: string, l: (f: unknown) => void) => listeners.push(l),
@@ -152,7 +154,7 @@ describe("resolveFailure", () => {
       locator: () => ({
         count: async () => (look ? 1 : 0),
         evaluate: async (fn: { name: string }) =>
-          fn.name === "topmostAtCenter" ? topmost : fn.name === "armLanding" ? undefined : look,
+          fn.name === "topmostAtCenter" ? topmost : fn.name === "armLanding" ? own : look,
         elementHandle: async () => ({ ownerFrame: async () => frame, dispose: async () => {} }),
         click: async (options: unknown) => clicked(options),
         dblclick: async (options: unknown) => clicked({ dbl: true, ...(options as object) }),
@@ -220,7 +222,7 @@ describe("resolveFailure", () => {
     expect(clicks).toHaveLength(1);
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(
-      /^### Error\nELEMENT_NOT_STABLE: .*#login kept moving, and the one click turno made where it was landed on a#next "Next slide" instead\. turno cancelled that click/s,
+      /^### Error\nELEMENT_NOT_STABLE: .*#login kept moving, and the one click turno made where it was landed on a#next "Next slide" instead\. turno cancelled that click, so that element's handlers and links did not run/s,
     );
     const json = pageWith({ state: "ok", target }, true, { armed: true, seen: false, outside: "button#other" });
     const j = await resolveFailure(json.page, "browser_click", { target: "#login" }, result(MOVING), true);
@@ -237,16 +239,27 @@ describe("resolveFailure", () => {
       const { page, listeners } = pageWith({ state: "ok", target }, true, seen);
       const res = await resolveFailure(page, "browser_click", { target: "#login" }, result(MOVING), false);
       expect(res.isError, JSON.stringify(seen)).toBe(true);
-      expect(textOf(res)).toMatch(/^### Error\nELEMENT_NOT_STABLE: .*cannot say what the click did/s);
+      expect(textOf(res)).toMatch(/^### Error\nELEMENT_NOT_STABLE: .*cannot confirm the click reached it/s);
       expect(listeners).toHaveLength(0);
       const j = await resolveFailure(page, "browser_click", { target: "#login" }, result(MOVING), true);
       expect(JSON.parse(textOf(j))).toMatchObject({ code: "ELEMENT_NOT_STABLE", confirmed: false });
     }
-    // The page navigated during the click and the watch went with the document.
-    const nav = pageWith({ state: "ok", target }, true, new Error("Execution context was destroyed"), true);
+    // The page went to the target's own address (a redirect hop counts) and the watch went with the document.
+    const gone = new Error("Execution context was destroyed");
+    const nav = pageWith({ state: "ok", target }, true, gone, "https://example.com/sign-in#top");
     const res = await resolveFailure(nav.page, "browser_click", { target: "#login" }, result(MOVING), false);
     expect(res.isError).toBeUndefined();
-    expect(textOf(res)).toMatch(/Clicked .* The page navigated after it/);
+    expect(textOf(res)).toMatch(/Clicked .* The page went to the target's own address/);
+    // A navigation elsewhere (a neighbour's link, a router of the page) proves nothing.
+    for (const [to, own] of [
+      ["https://example.com/next-slide", "https://example.com/sign-in"],
+      ["https://example.com/anywhere", null],
+    ] as const) {
+      const other = pageWith({ state: "ok", target }, true, gone, to, own);
+      const r = await resolveFailure(other.page, "browser_click", { target: "#login" }, result(MOVING), false);
+      expect(r.isError, to).toBe(true);
+      expect(textOf(r)).toMatch(/cannot confirm the click reached it/);
+    }
   });
 
   it("does not click a moving target that something covers, is hidden or gone, nor for another tool", async () => {

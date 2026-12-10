@@ -1,4 +1,4 @@
-import type { Frame, Locator, Page } from "patchright-core";
+import type { Frame, Locator, Page, Request } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 
 /**
@@ -410,14 +410,17 @@ function topmostAtCenter(el: Element): boolean {
 }
 
 /**
- * Runs in the page: watches, on the target's document, the pointer, mouse and click events of the
- * click turno is about to make. An event that reaches the target or an element inside it is
- * recorded as seen; one that reaches another element (the target moved between the check and the
- * press) is cancelled before any handler of the page sees it (and its default action, such as a
- * link's navigation, does not run), and that element is recorded.
+ * Runs in the page: watches, in the capture phase of the target's window, the pointer, mouse and
+ * click events of the click turno is about to make. An event that reaches the target or an
+ * element inside it is recorded as seen; one that reaches another element (the target moved
+ * between the check and the press) is cancelled, so that element's handlers and its default
+ * action (a link's navigation) do not run, and that element is recorded. A listener the page
+ * registered on the window before this one still sees the event. Returns the address a click on
+ * the target navigates to by itself (its link, or the action of the form it submits), if any.
  */
-function armLanding(el: Element): void {
+function armLanding(el: Element): string | null {
   const doc = el.ownerDocument;
+  const win: EventTarget = doc.defaultView ?? doc;
   const store = doc as unknown as Record<string, unknown>;
   (store.__turnoLanding as { off?: () => void } | undefined)?.off?.();
   const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "contextmenu", "dblclick"];
@@ -435,11 +438,17 @@ function armLanding(el: Element): void {
       state.outside = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}${text ? ` "${text}"` : ""}`;
     }
   };
-  for (const t of types) doc.addEventListener(t, on, true);
+  for (const t of types) win.addEventListener(t, on, true);
   state.off = () => {
-    for (const t of types) doc.removeEventListener(t, on, true);
+    for (const t of types) win.removeEventListener(t, on, true);
   };
   store.__turnoLanding = state;
+  const link = el.closest("a[href], area[href]") as HTMLAnchorElement | null;
+  if (link) return link.href;
+  const submit = el.closest("button, input") as HTMLButtonElement | HTMLInputElement | null;
+  if (submit?.form && (submit.type === "submit" || submit.type === "image"))
+    return submit.formAction || submit.form.action;
+  return null;
 }
 
 /** Runs in the target's frame: stops the watch `armLanding` set, and says what it saw. */
@@ -454,13 +463,24 @@ function landing(): { armed: boolean; seen?: boolean; outside?: string } {
 
 /**
  * Where the one click on a moving target went: on the target; on another element, which turno
- * cancelled (`landedOn` names it); on the target as far as turno can tell because the page
- * navigated (a click that reaches another element is cancelled before it can navigate); or
- * nowhere turno could see.
+ * cancelled (`landedOn` names it); to the target's own link or form address (the page navigated
+ * there, so the click reached it even when turno saw none of its events); or nowhere turno could
+ * confirm (nothing seen, and no navigation to the target's address).
  */
 type MovingClick =
   | { d: Diagnosis; outcome: "landed" | "navigated" | "unconfirmed" }
   | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
+
+/** Two addresses are the same one but for the fragment (and a form's query, which a GET adds). */
+function sameAddress(sent: string, own: string): boolean {
+  try {
+    const a = new URL(sent);
+    const b = new URL(own);
+    return a.origin === b.origin && a.pathname === b.pathname && (!b.search || a.search === b.search);
+  } catch {
+    return false;
+  }
+}
 
 /** How long the one click on a moving target may take. */
 const MOVING_CLICK_MS = 2_000;
@@ -478,10 +498,11 @@ async function clickMoving(
   const d = await lookAt(page, target);
   if (d?.state !== "ok") return undefined;
   const locator = locatorOf(page, target);
-  let navigated = false;
   let frame: Frame | null = null;
-  const onNavigated = (f: Frame) => {
-    if (f === frame) navigated = true;
+  // The addresses the target's frame was sent to during the click, each hop of a redirect too.
+  const sentTo: string[] = [];
+  const onRequest = (r: Request) => {
+    if (r.isNavigationRequest() && r.frame() === frame) sentTo.push(r.url());
   };
   try {
     if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
@@ -489,8 +510,8 @@ async function clickMoving(
     frame = handle ? await handle.ownerFrame() : null;
     await handle?.dispose();
     if (!frame) return undefined;
-    await locator.evaluate(armLanding, undefined, { timeout: 500 });
-    page.on("framenavigated", onNavigated);
+    const own = await locator.evaluate(armLanding, undefined, { timeout: 500 });
+    page.on("request", onRequest);
     const options = {
       force: true,
       timeout: MOVING_CLICK_MS,
@@ -504,11 +525,12 @@ async function clickMoving(
     const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
     if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
     if (seen.armed && seen.seen) return { d, outcome: "landed" };
-    return { d, outcome: navigated ? "navigated" : "unconfirmed" };
+    const wentToOwn = typeof own === "string" && sentTo.some((url) => sameAddress(url, own));
+    return { d, outcome: wentToOwn ? "navigated" : "unconfirmed" };
   } catch {
     return undefined;
   } finally {
-    page.off("framenavigated", onNavigated);
+    page.off("request", onRequest);
   }
 }
 
@@ -546,11 +568,11 @@ export async function resolveFailure(
       const message =
         clicked.outcome === "cancelled"
           ? [
-              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click before the page saw it, so nothing was clicked.`,
+              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click, so that element's handlers and links did not run (a script of the page that listens before turno may still have seen it).`,
               "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
             ].join("\n")
           : [
-              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but no event of that click reached the page, so it cannot say what the click did, if anything.`,
+              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and the page did not go to the target's own link or form address. The click may have done something else.`,
               "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
             ].join("\n");
       const extra = clicked.outcome === "cancelled" ? { landedOn: clicked.landedOn } : { confirmed: false };
@@ -571,7 +593,7 @@ export async function resolveFailure(
         [
           `Clicked ${named(clicked.d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once${
             clicked.outcome === "navigated"
-              ? ". The page navigated after it; a click that reaches another element is cancelled, so the navigation came from the target"
+              ? ". The page went to the target's own address"
               : ", and the click reached it"
           }.`,
           "Next: take a snapshot (browser_snapshot) to see what the click did.",

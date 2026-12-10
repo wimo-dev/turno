@@ -121,6 +121,32 @@ const STATIC: Record<string, { body: string; type: string; headers: Record<strin
 };
 
 /**
+ * A link that never holds still (it shakes by a pixel each frame) and a neighbour (`n`: a button,
+ * a link, a frame whose link targets the top page, or a link behind a router of the page that
+ * listens on the window first) that moves onto it on the first mousemove: the click's own.
+ */
+function trapPage(n: string): string {
+  const neighbour =
+    n === "button"
+      ? `<button id="theirs" class="n" onclick="document.title = 'theirs'">Theirs</button>`
+      : n === "frame"
+        ? `<iframe id="theirs" class="n" src="/frame-link"></iframe>`
+        : `<a id="theirs" class="n" href="/landed-theirs">Theirs</a>`;
+  const router =
+    n === "router"
+      ? `addEventListener("click", (e) => { const a = document.elementFromPoint(e.clientX, e.clientY)?.closest("a"); if (a) { e.preventDefault(); e.stopImmediatePropagation(); location.href = a.href; } }, true);`
+      : "";
+  return `<title>trap</title><style>#mine, .n { position: absolute; top: 40px; width: 120px; height: 40px; display: block; border: 0 }
+    .n { left: 400px }</style>
+    <a id="mine" href="/landed-mine">Mine</a>${neighbour}
+    <script>${router}
+      const mine = document.getElementById("mine"), theirs = document.getElementById("theirs");
+      let x = 20; (function f() { x = x === 20 ? 21 : 20; mine.style.left = x + "px"; requestAnimationFrame(f); })();
+      document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
+    </script>`;
+}
+
+/**
  * Pages for the tests, on 127.0.0.1. `requested` maps each path and query to when it was last
  * asked for, and `count` to how many times.
  */
@@ -155,14 +181,10 @@ async function site(): Promise<{
       <div class="track"><a href="#" id="login" onclick="document.title = 'clicked'; return false">Sign in</a></div>
       <div class="track" style="position: relative"><a href="#" id="under" onclick="document.title = 'wrong'; return false">Under</a>
         <div style="position: absolute; inset: 0; background: white">cover</div></div>`,
-    // Two buttons that trade places on every frame: a click where one was may land on the other.
-    "/swap": `<title>swap</title><style>button { position: absolute; top: 40px; width: 120px; height: 40px }</style>
-      <button id="mine" onclick="document.title = 'mine'">Mine</button><button id="theirs" onclick="document.title = 'theirs'">Theirs</button>
-      <script>let flip = false; (function f() { flip = !flip; document.getElementById("mine").style.left = flip ? "20px" : "160px"; document.getElementById("theirs").style.left = flip ? "160px" : "20px"; requestAnimationFrame(f); })();</script>`,
-    // Two links that trade places on every frame, each to a page of its own.
-    "/swap-links": `<title>swap links</title><style>a { position: absolute; top: 40px; width: 120px; height: 40px; display: block }</style>
-      <a id="mine" href="/landed-mine">Mine</a><a id="theirs" href="/landed-theirs">Theirs</a>
-      <script>let flip = false; (function f() { flip = !flip; document.getElementById("mine").style.left = flip ? "20px" : "160px"; document.getElementById("theirs").style.left = flip ? "160px" : "20px"; requestAnimationFrame(f); })();</script>`,
+    // A target that never holds still, and a neighbour that moves onto it on the click's own
+    // mousemove, so the press lands on the neighbour every time: a button, a link, a frame whose
+    // link targets the top page, or a link behind a router of the page that listens first.
+    "/frame-link": `<a href="/landed-theirs" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
     "/landed-mine": "<title>landed mine</title><p>mine</p>",
     "/landed-theirs": "<title>landed theirs</title><p>theirs</p>",
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
@@ -246,7 +268,12 @@ async function site(): Promise<{
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(pages[new URL(req.url ?? "/", "http://x").pathname] ?? "<title>404</title>");
+    const url = new URL(req.url ?? "/", "http://x");
+    if (url.pathname === "/trap") {
+      res.end(trapPage(url.searchParams.get("n") ?? "button"));
+      return;
+    }
+    res.end(pages[url.pathname] ?? "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -406,24 +433,29 @@ describe.skipIf(reason !== undefined)(
       expect(textOf(moving)).toMatch(/^### Result\nClicked link "Sign in" \(a#login\), #login where it was:/);
       expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain("clicked");
 
-      // A target that trades places with a neighbour on every frame: a click that lands on the
-      // neighbour is cancelled and reported, never "Clicked"; one that says Clicked reached it.
-      for (let i = 0; i < 3; i++) {
-        await call(client, "browser_navigate", { url: `${web.url}/swap` });
-        const swap = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
-        const title = await call(client, "browser_evaluate", { function: "() => document.title" });
-        expect(title).not.toContain("theirs");
-        if (swap.isError) expect(textOf(swap)).toMatch(/ELEMENT_/);
-        else expect(title, textOf(swap)).toContain("mine");
+      // The neighbour moves onto the target on the click's own mousemove, so the press lands on it.
+      // A button or a link there: the click is cancelled and named, the page stays as it was.
+      for (const [n, named] of [
+        ["button", 'button#theirs "Theirs"'],
+        ["link", 'a#theirs "Theirs"'],
+      ] as const) {
+        await call(client, "browser_navigate", { url: `${web.url}/trap?n=${n}` });
+        const res = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        expect(res.isError, textOf(res)).toBe(true);
+        expect(textOf(res)).toContain(`landed on ${named} instead. turno cancelled that click`);
+        const state = await call(client, "browser_evaluate", {
+          function: "() => location.pathname + ' ' + document.title",
+        });
+        expect(state, n).toContain("/trap trap");
       }
-      // The same with links that navigate: a result that says Clicked is on the target's page.
-      for (let i = 0; i < 6; i++) {
-        await call(client, "browser_navigate", { url: `${web.url}/swap-links` });
-        const swap = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
-        const url = await call(client, "browser_evaluate", { function: "() => location.pathname" });
-        expect(url, textOf(swap)).not.toContain("landed-theirs");
-        if (!swap.isError) expect(url, textOf(swap)).toContain("landed-mine");
-        else expect(textOf(swap)).toMatch(/ELEMENT_/);
+      // A frame whose link navigates the top page, or a router that listens first: turno sees
+      // none of the click's events and the page goes elsewhere, so it is not reported as Clicked.
+      for (const n of ["frame", "router"]) {
+        await call(client, "browser_navigate", { url: `${web.url}/trap?n=${n}` });
+        const res = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        expect(res.isError, `${n}: ${textOf(res)}`).toBe(true);
+        expect(textOf(res)).toMatch(/ELEMENT_NOT_STABLE: .*cannot confirm the click reached it/s);
+        await call(client, "browser_wait_for", { text: "theirs" });
       }
       await call(client, "browser_navigate", { url: `${web.url}/carousel` });
 
