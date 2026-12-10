@@ -1057,6 +1057,9 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            is still pending (a dialog the page shows, say), and go on serving.
                            Tools that wait by design (a person, a model, browser_wait_for) are
                            not limited. "0" turns the limit off.
+  TURNO_BROWSER_SCRIPT_TIMEOUT=10m
+                           the same for browser_evaluate and browser_run_code_unsafe, whose
+                           scripts may take long on purpose (a bulk fetch, a download).
   TURNO_BROWSER_SNAPSHOT=full|compact
                            full: page snapshots as Playwright writes them, not compacted;
                            compact: no changes on an action's result (default: compact, a

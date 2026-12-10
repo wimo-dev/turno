@@ -6,6 +6,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { startXvfb, xvfbMissing } from "./helpers/xvfb.js";
 
 /**
  * A call that cannot finish must not take the server with it: the call watchdog answers it with
@@ -29,10 +30,10 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(env: Record<string, string> = {}): Promise<Client> {
+async function start(env: Record<string, string> = {}, headed = false): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", "work", "--headless"],
+    args: [bin, "--identity", "work", ...(headed ? [] : ["--headless"])],
     env: { ...sb.env, ...env } as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",
@@ -69,7 +70,8 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       return;
     }
     if (req.url === "/later") {
-      res.end(`<title>later</title><p>Home</p><script>setTimeout(() => alert("Session about to end"), 300)</script>`);
+      // Just after the load: the call that follows is still reading the page when it opens.
+      res.end(`<title>later</title><p>Home</p><script>setTimeout(() => alert("Session about to end"), 110)</script>`);
       return;
     }
     res.end(
@@ -87,7 +89,7 @@ describe.skipIf(reason !== undefined)(
     it("answers a call that does not finish with what was pending, and the next calls run", async () => {
       const web = await site();
       onTestFinished(() => web.close());
-      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "3s" });
+      const client = await start({ TURNO_BROWSER_SCRIPT_TIMEOUT: "3s" });
       await timed(client, "browser_navigate", { url: `${web.url}/` });
       const stuck = await timed(client, "browser_evaluate", { function: "() => new Promise(() => {})" });
       expect(stuck.isError).toBe(true);
@@ -126,6 +128,45 @@ describe.skipIf(reason !== undefined)(
       expect((await timed(client, "browser_snapshot")).text).toContain("Enter");
     }, 120_000);
 
+    // With a window turno also watches for the person's own input on the page, and that check
+    // must not wait on a page a dialog stopped (it held every call until the client gave up).
+    it.skipIf(xvfbMissing() !== undefined)(
+      "reports the alert a form POST answered with in a Chrome with a window",
+      async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const x = await startXvfb();
+        onTestFinished(() => x.stop());
+        const client = await start({ DISPLAY: x.display }, true);
+        await timed(client, "browser_navigate", { url: `${web.url}/` });
+        const click = await timed(client, "browser_click", { target: "#go" });
+        expect(click.isError, click.text).toBe(false);
+        expect(click.text).toContain('["alert" dialog with message "Wrong profile"]');
+        for (const [name, args] of [
+          ["browser_tabs", { action: "list" }],
+          ["browser_handle_dialog", { accept: true }],
+          ["browser_snapshot", {}],
+        ] as const) {
+          const r = await timed(client, name, args);
+          expect(r.isError, `${name}: ${r.text}`).toBe(false);
+          expect(r.ms, name).toBeLessThan(10_000);
+        }
+      },
+      120_000,
+    );
+
+    it("gives a script a longer limit of its own than other calls", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
+      await timed(client, "browser_navigate", { url: `${web.url}/` });
+      const slow = await timed(client, "browser_evaluate", {
+        function: "() => new Promise((resolve) => setTimeout(() => resolve('fetched all'), 4000))",
+      });
+      expect(slow.isError, slow.text).toBe(false);
+      expect(slow.text).toContain("fetched all");
+    }, 120_000);
+
     it("reports an alert a timer opens after the page loaded", async () => {
       const web = await site();
       onTestFinished(() => web.close());
@@ -133,10 +174,13 @@ describe.skipIf(reason !== undefined)(
       await timed(client, "browser_navigate", { url: `${web.url}/later` });
       let seen = "";
       for (let i = 0; i < 20 && !seen.includes("Session about to end"); i++) {
-        seen = (await timed(client, "browser_tabs", { action: "list" })).text;
-        if (!seen.includes("Session about to end")) await new Promise((r) => setTimeout(r, 250));
+        const tabs = await timed(client, "browser_tabs", { action: "list" });
+        // A call the dialog caught midway answers with it a second later, not at the limit.
+        expect(tabs.ms).toBeLessThan(10_000);
+        seen = tabs.text;
+        if (!seen.includes("Session about to end")) await new Promise((r) => setTimeout(r, 50));
       }
-      expect(seen).toContain('["alert" dialog with message "Session about to end"]');
+      expect(seen).toMatch(/"alert" dialog with message "Session about to end"/);
       expect((await timed(client, "browser_handle_dialog", { accept: true })).isError).toBe(false);
     }, 120_000);
   },

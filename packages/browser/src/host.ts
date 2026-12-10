@@ -14,7 +14,14 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
 import { type SettleReport, installAdaptiveWait } from "./action-wait.js";
-import { type OpenDialog, UNWATCHED_TOOLS, callTimeoutMs, stuckMessage, watchCall } from "./call-watchdog.js";
+import {
+  type OpenDialog,
+  UNWATCHED_TOOLS,
+  callTimeoutMs,
+  scriptTimeoutMs,
+  stuckMessage,
+  watchCall,
+} from "./call-watchdog.js";
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
@@ -603,6 +610,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly openDialogs = new WeakMap<Page, OpenDialog[]>();
   /** Per session: the part of its running call that has not finished, for the call watchdog. */
   private readonly pendingPart = new Map<string, string>();
+  /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
+  private readonly dialogListeners = new Set<() => void>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -885,6 +894,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             ...(this.openDialogs.get(page) ?? []),
             { type: dialog.type(), message: dialog.message() },
           ]);
+          for (const listener of this.dialogListeners) listener();
         });
         page.on("dialogclosed", () => {
           this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1));
@@ -1172,7 +1182,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       );
     let limit: number;
     try {
-      limit = UNWATCHED_TOOLS.has(name) ? 0 : callTimeoutMs(this.host.identity?.env ?? process.env);
+      // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own.
+      const env = this.host.identity?.env ?? process.env;
+      limit = UNWATCHED_TOOLS.has(name) ? 0 : SCRIPT_TOOLS.has(name) ? scriptTimeoutMs(env) : callTimeoutMs(env);
     } catch (error) {
       return errorResult((error as Error).message, json);
     }
@@ -1183,12 +1195,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       limit,
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
-      async () => this.host.redactor.result(errorResult(await this.stuck(name, key, limit), json)),
+      async (reason) => this.host.redactor.result(errorResult(await this.stuck(name, key, limit, reason), json)),
+      // Answering the dialog may take a while (a navigation it lets go on); waiting tools wait.
+      UNWATCHED_TOOLS.has(name) || name === "browser_handle_dialog"
+        ? undefined
+        : {
+            open: () =>
+              (this.launched?.isOpen() ? this.launched.context.pages() : []).some(
+                (p) => (this.openDialogs.get(p) ?? []).length > 0,
+              ),
+            on: (listener) => {
+              this.dialogListeners.add(listener);
+              return () => this.dialogListeners.delete(listener);
+            },
+          },
     );
   }
 
   /** What the call watchdog answers for a call of `key` that ran over `limit`. */
-  private async stuck(name: string, key: string, limit: number): Promise<string> {
+  private async stuck(name: string, key: string, limit: number, reason: "limit" | "dialog"): Promise<string> {
     const pages = this.launched?.isOpen() ? this.launched.context.pages() : [];
     const shown = pages.find((p) => (this.openDialogs.get(p) ?? []).length > 0);
     let timer: NodeJS.Timeout | undefined;
@@ -1213,6 +1238,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       pending: this.pendingPart.get(key) ?? `${name} itself`,
       ...(url ? { url } : {}),
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
+      reason,
     });
   }
 

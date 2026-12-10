@@ -1,11 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CALL_TIMEOUT_MS, callTimeoutMs, stuckMessage, watchCall } from "../src/call-watchdog.js";
+import {
+  DEFAULT_CALL_TIMEOUT_MS,
+  DEFAULT_SCRIPT_TIMEOUT_MS,
+  callTimeoutMs,
+  scriptTimeoutMs,
+  stuckMessage,
+  watchCall,
+} from "../src/call-watchdog.js";
 
 describe("call watchdog", () => {
   it("reads the limit from TURNO_BROWSER_CALL_TIMEOUT and refuses what is not a duration", () => {
     expect(callTimeoutMs({})).toBe(DEFAULT_CALL_TIMEOUT_MS);
     expect(callTimeoutMs({ TURNO_BROWSER_CALL_TIMEOUT: "2m" })).toBe(120_000);
     expect(callTimeoutMs({ TURNO_BROWSER_CALL_TIMEOUT: "0" })).toBe(0);
+    expect(scriptTimeoutMs({})).toBe(DEFAULT_SCRIPT_TIMEOUT_MS);
+    expect(scriptTimeoutMs({ TURNO_BROWSER_SCRIPT_TIMEOUT: "30m" })).toBe(1_800_000);
     expect(() => callTimeoutMs({ TURNO_BROWSER_CALL_TIMEOUT: "soon" })).toThrow(
       /TURNO_BROWSER_CALL_TIMEOUT must be a duration like "90s", "2m" or "0" \(no limit\), not "soon"/,
     );
@@ -67,6 +76,93 @@ describe("call watchdog", () => {
         () => "stuck",
       ),
     ).toBe("done");
+  });
+
+  it("answers a call a second after a dialog opened, while the dialog still shows", async () => {
+    let open = false;
+    const listeners = new Set<() => void>();
+    const dialogs = {
+      open: () => open,
+      on: (l: () => void) => {
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+      graceMs: 40,
+    };
+    const opens = (ms: number) =>
+      setTimeout(() => {
+        open = true;
+        for (const l of listeners) l();
+      }, ms);
+    // No limit (a script): only the dialog cuts it short.
+    opens(20);
+    const t0 = performance.now();
+    expect(
+      await watchCall(
+        new Promise<string>(() => {}),
+        0,
+        () => false,
+        (why) => why,
+        dialogs,
+      ),
+    ).toBe("dialog");
+    expect(performance.now() - t0).toBeLessThan(1_000);
+    expect(listeners.size).toBe(0);
+
+    // A call that finishes within the grace period keeps its value.
+    open = false;
+    opens(10);
+    const quick = new Promise<string>((resolve) => setTimeout(() => resolve("done"), 30));
+    expect(
+      await watchCall(
+        quick,
+        0,
+        () => false,
+        (why) => why,
+        dialogs,
+      ),
+    ).toBe("done");
+
+    // A dialog already showing when the call starts counts; one answered meanwhile does not.
+    open = true;
+    expect(
+      await watchCall(
+        new Promise<string>(() => {}),
+        0,
+        () => false,
+        (why) => why,
+        dialogs,
+      ),
+    ).toBe("dialog");
+    open = true;
+    setTimeout(() => {
+      open = false;
+    }, 10);
+    const after = new Promise<string>((resolve) => setTimeout(() => resolve("done"), 120));
+    expect(
+      await watchCall(
+        after,
+        0,
+        () => false,
+        (why) => why,
+        dialogs,
+      ),
+    ).toBe("done");
+  });
+
+  it("says when a dialog, not the limit, cut a call short", () => {
+    expect(
+      stuckMessage({
+        tool: "browser_tabs",
+        limitMs: 90_000,
+        pending: "browser_tabs itself",
+        url: "https://example.test/home",
+        dialogs: [{ type: "alert", message: "Session about to end" }],
+        reason: "dialog",
+      }),
+    ).toContain(
+      "browser_tabs did not finish once the page on https://example.test/home opened a dialog, so this server answers it now",
+    );
   });
 
   it("says what was pending, where, and the dialog that holds the page", () => {

@@ -61,6 +61,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "turno-browser answers a tool call still running after this long with what is pending, and keeps serving (default: 90s; 0: no limit; tools that wait for a person or a model are not limited)",
       ],
       [
+        "TURNO_BROWSER_SCRIPT_TIMEOUT",
+        "the same limit for browser_evaluate and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit)",
+      ],
+      [
         "TURNO_BROWSER_SNAPSHOT",
         "full: turno-browser returns page snapshots as Playwright writes them; compact: no changes on an action's result (default: compact, a table of contents for a long page, and an action that stays on the page answers with what changed)",
       ],

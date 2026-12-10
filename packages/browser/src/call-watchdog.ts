@@ -8,13 +8,24 @@ import { parseDuration } from "./units.js";
  * server goes on serving: the next calls run, browser_handle_dialog among them. The work of the
  * call that ran over is not undone; a value it returns later is dropped.
  *
+ * A dialog a page opens while a call runs is answered at once: when the call has not finished
+ * a second after the dialog opened and the dialog still shows, the call is answered with it, so
+ * the agent can answer the dialog instead of waiting out the limit.
+ *
  * Tools that wait by design are left alone: for a person (a person step, a passkey, a sign-in
  * waiting for approval), for a model (act, extract, observe), for a condition the agent named
- * (`browser_wait_for`), for a solver, or for many steps (batch, replay). A call held while the
- * person has the browser (the live view's pause) is not counted against the limit either.
+ * (`browser_wait_for`), for a solver, or for many steps (batch, replay). The tools that run a
+ * script (`browser_evaluate`, `browser_run_code_unsafe`) have a longer limit of their own
+ * (`TURNO_BROWSER_SCRIPT_TIMEOUT`, 10 minutes), since a bulk fetch or a download can take long;
+ * a dialog still answers them at once. A call held while the person has the browser (the live
+ * view's pause) is not counted against the limit either.
  */
 
 const CALL_TIMEOUT_VAR = "TURNO_BROWSER_CALL_TIMEOUT";
+const SCRIPT_TIMEOUT_VAR = "TURNO_BROWSER_SCRIPT_TIMEOUT";
+
+/** A script's own limit: a fetch of many pages or a wait for a download is long on purpose. */
+export const DEFAULT_SCRIPT_TIMEOUT_MS = 600_000;
 
 /** Below the 120 s after which common MCP clients give up on a call themselves. */
 export const DEFAULT_CALL_TIMEOUT_MS = 90_000;
@@ -34,14 +45,25 @@ export const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([
   "browser_wait_for",
 ]);
 
+/** How long a call may go on once a dialog opened before it is answered with the dialog. */
+const DIALOG_GRACE_MS = 1_000;
+
+function durationVar(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const ms = parseDuration(raw);
+  if (ms === undefined) throw new Error(`${name} must be a duration like "90s", "2m" or "0" (no limit), not "${raw}"`);
+  return ms;
+}
+
 /** The limit from `TURNO_BROWSER_CALL_TIMEOUT` (`"90s"`, `"2m"`, `"0"` for none), or the default. */
 export function callTimeoutMs(env: NodeJS.ProcessEnv): number {
-  const raw = env[CALL_TIMEOUT_VAR];
-  if (raw === undefined || raw.trim() === "") return DEFAULT_CALL_TIMEOUT_MS;
-  const ms = parseDuration(raw);
-  if (ms === undefined)
-    throw new Error(`${CALL_TIMEOUT_VAR} must be a duration like "90s", "2m" or "0" (no limit), not "${raw}"`);
-  return ms;
+  return durationVar(env, CALL_TIMEOUT_VAR, DEFAULT_CALL_TIMEOUT_MS);
+}
+
+/** A script tool's limit, from `TURNO_BROWSER_SCRIPT_TIMEOUT` (default 10 minutes). */
+export function scriptTimeoutMs(env: NodeJS.ProcessEnv): number {
+  return durationVar(env, SCRIPT_TIMEOUT_VAR, DEFAULT_SCRIPT_TIMEOUT_MS);
 }
 
 /** A dialog a page shows: no script of that page runs until it is answered. */
@@ -58,14 +80,20 @@ export interface Stuck {
   pending: string;
   url?: string;
   dialogs: readonly OpenDialog[];
+  /** `"dialog"`: answered because a dialog opened during the call, before the limit. */
+  reason?: "limit" | "dialog";
 }
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
 
 export function stuckMessage(s: Stuck): string {
   const where = s.url ? ` on ${s.url}` : "";
+  const why =
+    s.reason === "dialog"
+      ? `${s.tool} did not finish once the page${where} opened a dialog`
+      : `${s.tool} did not finish within ${seconds(s.limitMs)}${where}`;
   const lines = [
-    `${s.tool} did not finish within ${seconds(s.limitMs)}${where}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
+    `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
   ];
   for (const d of s.dialogs)
     lines.push(
@@ -76,32 +104,62 @@ export function stuckMessage(s: Stuck): string {
   return lines.join("\n");
 }
 
+/** The dialogs of the call's browser, for the watchdog. */
+export interface DialogWatch {
+  /** True while a page shows a dialog. */
+  open(): boolean;
+  /** Calls `listener` each time a page opens a dialog; returns what stops it. */
+  on(listener: () => void): () => void;
+  /** How long the call may go on once a dialog opened; default `DIALOG_GRACE_MS`. */
+  graceMs?: number;
+}
+
 /**
- * `work`'s value, or `stuck()`'s once `limitMs` passed. While `held()` (the person has the
- * browser), the time does not count: the watchdog looks again after another `limitMs`.
+ * `work`'s value, or `stuck()`'s once `limitMs` passed (0: no limit) or, with `dialogs`, once a
+ * dialog opened (or showed when the call began) and still shows a grace period later. While
+ * `held()` (the person has the browser), neither counts: the watchdog looks again later.
  */
 export async function watchCall<T>(
   work: Promise<T>,
   limitMs: number,
   held: () => boolean,
-  stuck: () => T | Promise<T>,
+  stuck: (reason: "limit" | "dialog") => T | Promise<T>,
+  dialogs?: DialogWatch,
 ): Promise<T> {
-  if (!limitMs) return await work;
+  if (!limitMs && !dialogs) return await work;
   let timer: NodeJS.Timeout | undefined;
-  const over = new Promise<"over">((resolve) => {
-    const arm = () => {
-      timer = setTimeout(() => (held() ? arm() : resolve("over")), limitMs);
-      timer.unref?.();
-    };
-    arm();
+  let graceTimer: NodeJS.Timeout | undefined;
+  let stop: (() => void) | undefined;
+  const over = new Promise<"limit" | "dialog">((resolve) => {
+    if (limitMs) {
+      const arm = () => {
+        timer = setTimeout(() => (held() ? arm() : resolve("limit")), limitMs);
+        timer.unref?.();
+      };
+      arm();
+    }
+    if (dialogs) {
+      const grace = dialogs.graceMs ?? DIALOG_GRACE_MS;
+      const look = () => {
+        clearTimeout(graceTimer);
+        graceTimer = setTimeout(() => {
+          if (dialogs.open() && !held()) resolve("dialog");
+        }, grace);
+        graceTimer.unref?.();
+      };
+      stop = dialogs.on(look);
+      if (dialogs.open()) look();
+    }
   });
   try {
     const first = await Promise.race([work.then((value) => ({ value })), over]);
-    if (first !== "over") return first.value;
+    if (typeof first === "object") return first.value;
     // The late result has nowhere to go; an error it ends with must not surface as unhandled.
     work.catch(() => {});
-    return await stuck();
+    return await stuck(first);
   } finally {
     clearTimeout(timer);
+    clearTimeout(graceTimer);
+    stop?.();
   }
 }

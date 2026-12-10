@@ -205,7 +205,9 @@ Playwright's wait.
 A page that shows a dialog (`alert`, `confirm`, `prompt`) runs no script until it is answered.
 The action that opened it, a click that sends a form whose answer alerts, say, returns with the
 dialog in its result, and `browser_handle_dialog` answers it. Nothing turno runs on the page
-around a call waits on a page held by a dialog.
+around a call waits on a page held by a dialog. A call a dialog catches midway, one that was
+reading the page when a timer opened an alert, say, is answered with the dialog a second later
+instead of waiting for it.
 
 A call that still has not finished after 90 seconds is answered with an error that says what was
 pending and what the page shows (a dialog, with its message), and the server goes on serving:
@@ -215,7 +217,14 @@ limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: f
 (`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
-call waits while the person has the browser.
+call waits while the person has the browser. The tools that run a script (`browser_evaluate`,
+`browser_run_code_unsafe`) have a limit of their own, 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`):
+a fetch of many pages or a script that waits for a download may take minutes, and cutting it
+would lose its result. A dialog the page opens still answers them at once.
+
+The answer frees the agent, not the page: a call that needs the same tab (a navigation that
+never got its answer holds it, say) may wait behind the one that ran over, and is answered at
+its own limit in turn. Opening another tab, or answering the dialog, gets the agent going again.
 
 ## From the shell
 
