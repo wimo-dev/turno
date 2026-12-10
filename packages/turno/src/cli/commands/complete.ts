@@ -16,6 +16,8 @@ const FLAG_VALUES: Record<string, ArgKind | string[]> = {
   "--profile": "profile",
   "--channel": ["latest", "next"],
   "--color": Object.keys(NAMED_COLORS).filter((c) => /^[a-z]+$/.test(c)),
+  "--on": "host",
+  "--via": ["orca", "tmux"],
 };
 
 function safe<T>(f: () => T, fallback: T): T {
@@ -34,6 +36,8 @@ async function values(kind: ArgKind | string[], env: NodeJS.ProcessEnv): Promise
       return profiles();
     case "profile-or-auto":
       return [...profiles(), "auto"];
+    case "host":
+      return safe(() => Object.keys(loadConfig(env).hosts), []);
     case "identity": {
       const services = safe(() => Object.keys(loadRegistry(env).accounts), []);
       let browsers: string[] = [];

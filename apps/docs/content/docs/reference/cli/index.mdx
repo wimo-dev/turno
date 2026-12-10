@@ -19,6 +19,7 @@ Commands that only read take `--json`. Commands that write take `--dry-run`, kee
 | Accounts | [`turno limit`](/docs/reference/cli/limit) | usage limits of each account, and the exhausted marks that move projects to the fallback |
 | Accounts | [`turno session`](/docs/reference/cli/session) | live Claude Code sessions, and moving one to another account |
 | Accounts | [`turno open`](/docs/reference/cli/open) | open a claude.ai link with an account (default: the session's) |
+| Other machines | [`turno host`](/docs/reference/cli/host) | other machines turno reaches over SSH or Orca: add, list, remove, doctor |
 | MCP servers and outside services | [`turno mcp`](/docs/reference/cli/mcp) | MCP servers behind the lazy gateway, and the gateway daemon itself |
 | MCP servers and outside services | [`turno identity`](/docs/reference/cli/identity) | who acts on outside services: service accounts (linear:work) and browser identities (browser:school) |
 | MCP servers and outside services | [`turno secret`](/docs/reference/cli/secret) | store MCP secrets in the Keychain (macOS) or the Secret Service (Linux) |
@@ -64,6 +65,9 @@ Accounts
               fallback
   session     live Claude Code sessions, and moving one to another account
   open        open a claude.ai link with an account (default: the session's)
+
+Other machines
+  host        other machines turno reaches over SSH or Orca: add, list, remove, doctor
 
 MCP servers and outside services
   mcp         MCP servers behind the lazy gateway, and the gateway daemon itself

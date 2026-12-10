@@ -4,12 +4,19 @@ import type { SetupStep } from "../../agents/adapter.js";
 import { type AgentId, DEFAULT_AGENT, adapter, agentHub, agentProfileDir } from "../../agents/index.js";
 import { type Config, isValidProfileName, loadConfig } from "../../core/config.js";
 import { Journal, stamp } from "../../core/journal.js";
-import { expandHome, tildify } from "../../core/paths.js";
+import { expandHome, paths, tildify } from "../../core/paths.js";
 import { agentOf } from "../../core/profiles.js";
 import { profileBusy } from "../../core/sessions.js";
 import { type Command, type Io, fail, plural } from "../io.js";
 import { style } from "../style.js";
-import { launcherName, refuseNpx, resolveTurnoCommand, writeHelperLaunchers, writeLauncher } from "../launchers.js";
+import {
+  isClaudioLauncher,
+  launcherName,
+  refuseNpx,
+  resolveTurnoCommand,
+  writeHelperLaunchers,
+  writeLauncher,
+} from "../launchers.js";
 
 /** Names a profile cannot take: every command, alias and legacy word. */
 export const RESERVED = new Set([
@@ -202,6 +209,8 @@ export interface SetupOptions {
    * own ("profile repair ...") and prints its undo hint.
    */
   journal?: Journal;
+  /** Leave a launcher written by claudio as it is (`turno doctor --fix` without `--cutover`). */
+  keepClaudio?: boolean;
 }
 
 /**
@@ -216,6 +225,7 @@ function setupProfile(
   journal: Journal,
   config: Config,
   brief = false,
+  keepClaudio = false,
 ): void {
   const a = adapter(agent);
   const step: SetupStep = {
@@ -249,8 +259,13 @@ function setupProfile(
   for (const why of held) io.out(st.wrap(`  ${st.warn("!")} `, why));
   a.setup?.after?.(step);
   a.ruleFolders?.({ ...step, folders: ruleFolders(name, config, io.env) });
-  writeLauncher(name, io.env, agent, journal);
-  io.out(`  ${st.ok("+")} command ${st.bold(launcherName(name, agent))}`);
+  const launcher = launcherName(name, agent);
+  if (keepClaudio && isClaudioLauncher(join(paths(io.env).bin, launcher)))
+    io.out(`  ${st.muted("=")} command ${st.bold(launcher)} (written by claudio, left as it is)`);
+  else {
+    writeLauncher(name, io.env, agent, journal);
+    io.out(`  ${st.ok("+")} command ${st.bold(launcher)}`);
+  }
 }
 
 /** The absolute folders whose `[[projects]]` rules name `profile`. */
@@ -289,8 +304,17 @@ export function setupProfiles(names: string[], io: Io, opts: SetupOptions = {}):
   const config = loadConfig(io.env);
   const journal = opts.journal ?? new Journal(io.env, `profile repair ${names.join(" ")}`);
   for (const name of names)
-    setupProfile(name, agentOf(name, config), io, verbose, journal, config, Boolean(opts.brief));
-  const written = writeHelperLaunchers(io.env, turno.words, journal);
+    setupProfile(
+      name,
+      agentOf(name, config),
+      io,
+      verbose,
+      journal,
+      config,
+      Boolean(opts.brief),
+      Boolean(opts.keepClaudio),
+    );
+  const written = writeHelperLaunchers(io.env, turno.words, journal, Boolean(opts.keepClaudio));
   if (verbose) for (const w of written) io.out(`+ command ${w}`);
   if (turno.warning) io.out(`! turno-auto and turno-open: ${turno.warning}`);
   if (!opts.journal) {

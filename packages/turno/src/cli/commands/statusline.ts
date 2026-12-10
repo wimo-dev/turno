@@ -347,6 +347,7 @@ const FALLBACK_CONFIG: Config = {
   profiles: {},
   agents: {},
   projects: [],
+  hosts: {},
   open: { chromeDir: "" },
   mcpd: { port: 47821, callLog: true, idleUnderPressure: 300 },
 };

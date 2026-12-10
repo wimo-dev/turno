@@ -20,6 +20,7 @@ describe("config", () => {
     expect(c.icons).toBe("auto");
     expect(c.mcpd.port).toBe(47821);
     expect(c.projects).toEqual([]);
+    expect(c.hosts).toEqual({});
   });
 
   it("parses profiles and projects and expands ~", () => {
@@ -37,6 +38,32 @@ describe("config", () => {
     expect(() => parseConfig(`icons = "emoji"`, "x", sb.env)).toThrow(ConfigError);
     expect(() => parseConfig(`[profiles."Bad Name"]`, "x", sb.env)).toThrow(/invalid profile name/);
     expect(() => parseConfig(`[mcpd]\nport = 80`, "x", sb.env)).toThrow(/port/);
+  });
+});
+
+describe("hosts config", () => {
+  it("reads a host, and the ssh alias defaults to its name", () => {
+    const c = parseConfig(
+      `[hosts.devbox]\nssh = "dev"\norca = "devbox"\nhome = "/home/me"\n[hosts.desk]\nowner = "other"\n`,
+      "x",
+      sb.env,
+    );
+    expect(c.hosts.devbox).toEqual({ ssh: "dev", orca: "devbox", home: "/home/me", owner: "me" });
+    expect(c.hosts.desk).toEqual({ ssh: "desk", owner: "other" });
+    expect(parseConfig(`[hosts.devbox]`, "x", sb.env).hosts.devbox).toEqual({ ssh: "devbox", owner: "me" });
+  });
+
+  it("rejects a host name that is reserved or malformed, and values ssh could read as options", () => {
+    expect(() => parseConfig(`[hosts.devbox]\nssh = "-oProxyCommand=x"`, "x", sb.env)).toThrow(
+      /must not start with "-"/,
+    );
+    for (const ssh of ["dev box", "dev\\tbox", "dev\\u0007"])
+      expect(() => parseConfig(`[hosts.devbox]\nssh = "${ssh}"`, "x", sb.env), ssh).toThrow(
+        /hosts\.devbox\.ssh needs one word with no spaces/,
+      );
+    expect(() => parseConfig(`[hosts.local]`, "x", sb.env)).toThrow(/local is reserved/);
+    expect(() => parseConfig(`[hosts.Dev]`, "x", sb.env)).toThrow(/invalid host name/);
+    expect(() => parseConfig(`[hosts.devbox]\nowner = "someone"`, "x", sb.env)).toThrow(/owner is "me" or "other"/);
   });
 });
 

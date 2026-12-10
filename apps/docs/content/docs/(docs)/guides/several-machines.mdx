@@ -1,0 +1,223 @@
+---
+title: Several machines
+description: Open a profile on another machine you reach over SSH, in Orca or in tmux, and check that the machine is ready.
+---
+
+This guide declares a second machine as a host, so you can open a profile there from the machine in front of you and see at any moment whether the host is ready.
+
+The agent runs on the host, in the host's own profile and with the host's own login. turno only opens it there: it never copies a keychain or credentials between machines, and it never changes the network setup. `--on` runs from macOS or Linux.
+
+A host needs:
+
+- An `ssh` alias that works without a prompt. turno runs ssh with `BatchMode=yes` and `StrictHostKeyChecking=yes`, so it never asks for a password and never writes `known_hosts`.
+- turno, already installed on the host (`npm install --global turno-cli`). turno does not install it there.
+- The profile you want to open, created on the host.
+- tmux on the host, or Orca on both machines.
+
+## Add a host
+
+```sh
+turno host add devbox --orca devbox
+```
+
+turno asks the host over SSH and writes what it found:
+
+```text
++ [hosts.devbox] in ~/.config/turno/config.toml
+devbox answers: turno 0.11.0, turno-browser 0.17.0, Orca 1.4.2, home /home/me
+undo with: turno undo <stamp>
+Next: turno host list shows how every host answers
+```
+
+The entry in config.toml:
+
+```toml title="~/.config/turno/config.toml"
+[hosts.devbox]
+ssh = "devbox"
+orca = "devbox"
+home = "/home/me"
+owner = "me"
+```
+
+- `ssh` is the alias ssh resolves from `~/.ssh/config`. It is the host's name unless you pass `--ssh <alias>`.
+- `orca` is the machine's environment in Orca. turno checks that the Orca on this machine lists it, by name or id. Without `--orca`, the default way in is tmux.
+- `home` is the host's home folder, as the host reports it.
+- `owner` is `me`. `--owner other` marks a machine that belongs to someone else.
+
+A host name is lowercase letters, digits, `-` and `_`, starting with a letter or digit. `local` is this machine and cannot be a host.
+
+A host that does not answer exits 6 and nothing is written. One that asks to authorize the connection exits 7 (see [When the host asks to authorize](#when-the-host-asks-to-authorize)). A host that answers without turno is written too, and turno says so: `devbox answers, and turno is not installed there`. `--offline` writes the entry without asking the host or Orca, so it has no `home`.
+
+To take a host out:
+
+```sh
+turno host remove devbox
+```
+
+```text
+- [hosts.devbox] from ~/.config/turno/config.toml
+Nothing on devbox changed.
+undo with: turno undo <stamp>
+```
+
+`turno undo` puts the entry back.
+
+## See every host
+
+```sh
+turno host list
+```
+
+```text
+host          reach  turno   turno-browser  orca   profiles
+local         local  0.11.0  0.17.0         1.4.2  personal, work
+devbox        yes    0.11.0  0.17.0         1.4.2  personal, work
+desk (other)  yes    0.11.0  0.17.0         1.4.2  personal, work
+```
+
+This machine comes first, then each host as it answers now. The hosts are asked at the same time, each with its own time limit, so a slow one does not hold up the others. A `?` means turno does not know (the host did not answer, or its profiles could not be read), and a `-` means the host answered and has none of that. Profiles show as names only, never as accounts.
+
+`reach` is one of:
+
+- `local`: this machine, which never runs ssh.
+- `yes`: the host answers.
+- `auth`: the host asks to authorize the connection in a browser.
+- `key`: its host key is unknown here or has changed.
+- `down`: it did not answer.
+- `no-turno`: it answers, and turno is not installed there.
+
+In scripts, `turno host list --json` prints one element per host, and `--json=host,reach` keeps the fields you name.
+
+## Open a profile on a host
+
+```sh
+cd ~/code/app
+turno work --on devbox
+```
+
+```text
+opened work on devbox in Orca (app)
+```
+
+`turno run work --on devbox` is the same command. `turno auto --on devbox` runs `turno auto` on the host, so the folder's rule there picks the profile.
+
+turno checks the host before it opens anything: it has to answer, have turno, have the profile and have the folder. Only then does it open a terminal. A host that fails a check says which:
+
+```text
+turno: no profile 'nope' on devbox; its profiles: personal, work
+turno: unknown host "laptop"; known hosts: devbox, desk
+```
+
+Both exit 2. The profile signs in on the host with that machine's own login. If it is not signed in there, run `/login` in the agent's tab: the host's own link shows in that tab like on any terminal.
+
+### In Orca or in tmux
+
+`--via orca` or `--via tmux` chooses where. The default is Orca when the host has `orca` set and Orca runs on this machine, and tmux otherwise.
+
+**Orca.** turno opens a terminal, titled with the name, in the innermost Orca workspace of the host's environment that holds the folder. When no workspace holds it, turno names the command that adds one:
+
+```text
+turno: no Orca workspace on devbox holds /home/me/other; add one with: 'orca' repo add --environment 'devbox' --kind folder --path '/home/me/other', or open it with --via tmux
+```
+
+turno runs `orca` (`orca-ide` on Linux, or the command in `ORCA_CLI_COMMAND`). Orca only talks to the same version on both machines, and `turno host doctor` checks that.
+
+**tmux.** turno starts a session named `turno-<profile>-<name>` in the folder. In a terminal it attaches. Without one, it starts the session detached and prints how to attach:
+
+```text
+started work on devbox in tmux session turno-work-app; attach with:
+  ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-app
+```
+
+A session that already runs is attached to, never replaced. Without a terminal, turno prints how to attach to it:
+
+```text
+the tmux session turno-work-app already runs on devbox; attach with:
+  ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-app
+```
+
+### Options
+
+| Flag | What it does |
+|---|---|
+| `--cwd <path>` | the folder to open (default: this folder) |
+| `--name <name>` | the terminal's title and the tmux session's name (default: the folder's name) |
+| `--prompt-file <file>` | sends the file's text as the agent's first argument |
+| `--no-gateway` | opens the profile in safe mode there; `TURNO_SAFE=1` here does the same |
+
+Words after `--` go to the agent as they are: `turno work --on devbox -- --resume`.
+
+The prompt travels over ssh into a private file on the host, which is read and deleted when the agent starts. A tmux session that already runs would never get it, so turno refuses and tells you to attach or to pick another `--name`.
+
+## When the host asks to authorize
+
+A host can ask to authorize the connection in a browser. turno does not wait for it. It stops and says so:
+
+```text
+turno: devbox asks to authorize the connection in a browser; run: turno host doctor devbox --open
+```
+
+That exits 7 (`host_auth`). In `turno host list`, the host shows `auth`. To authorize:
+
+```sh
+turno host doctor devbox --open
+```
+
+`--open` hands the authorization link to this machine's default browser. Authorize the connection there, then run the command again. Where there is no display to open a browser, turno says so, and you authorize from a computer that has one.
+
+turno never prints that link, and never writes it to its journal or its state folder. Nothing it reads from a host is printed when it looks like an authorization link or a pairing code: the line is dropped whole.
+
+A host that cannot be reached exits 6 (`host_unreachable`): no route, a timeout, a refused connection, a key the host does not accept, or a host key that is unknown or changed. See [Exit codes](/docs/reference/exit-codes).
+
+## Folders with a different home
+
+`--cwd` is moved to the host before anything opens. A folder under your home goes under the host's home, so `/Users/me/code/app` on this machine is `/home/me/code/app` on devbox. A path outside your home, such as `/opt/app`, stays as it is. The folder has to exist on the host:
+
+```text
+turno: /home/me/code/missing does not exist on devbox
+```
+
+That exits 2. turno uses the `home` in config.toml, the one `turno host add` read from the host. A host added with `--offline` has none, and turno then uses the home the host reports. When the host's home changes, `turno host doctor` shows the difference:
+
+```text
+  !  home on devbox is /home/me; config.toml has /home/old
+     fix: turno host doctor devbox --fix
+```
+
+`--fix` writes the home the host reports, and nothing else:
+
+```text
+$ turno host doctor devbox --fix
+~ hosts.devbox.home = "/home/me" in ~/.config/turno/config.toml
+undo with: turno undo <stamp>
+```
+
+turno then runs the checks again. `turno undo` puts the old `home` back, and `turno config edit` changes it by hand. `home` has to be an absolute path on one line.
+
+## Check a host
+
+```sh
+turno host doctor devbox
+```
+
+```text
+Host devbox
+  ok devbox answers over SSH without prompting
+  ok turno 0.11.0 on devbox, the same as here
+  ok turno-browser 0.17.0 on devbox, the same as here
+  ok Orca 1.4.2 on devbox, the same as here
+  -  profiles on devbox: personal, work (signed in)
+  ok mcpd is running on devbox
+  ok the secret store opens on devbox
+  ok home on devbox matches config.toml (/home/me)
+
+7 ok, 1 skipped in 738ms
+```
+
+Without a name, `turno host doctor` checks every host. It reads: whether the host answers, its host key, the turno and turno-browser versions on both sides, the Orca environment and version when the host has `orca` set, the profiles and whether each has a login (never whose), mcpd, the secret store, and the home folder. Nothing on the host changes.
+
+The exit status says what happened: 6 when a host cannot be reached, otherwise 7 when one asks to authorize the connection in a browser, otherwise 1 when a check fails, and 0 when none does. `--json` has the shape of `turno doctor --json`.
+
+A host key that is not known on this machine fails the check with `the host key of devbox (devbox) is not known here`, and the line under it says how to go on. When another host in config.toml already trusts a key for it, that line is the exact one to add to `known_hosts`, after you check the fingerprint. Without one, it tells you to compare the fingerprint ssh shows with the one the host prints on its own console. A key that does not match the one known here fails with `the host key of devbox (devbox) does not match the one known here`, and asks you to confirm the fingerprint with whoever runs the host before you change anything. Either way the status is 6, and turno never writes `known_hosts` itself.
+
+The flags of every `turno host` command are in the [turno host reference](/docs/reference/cli/host), and the keys of an entry in the [config.toml reference](/docs/reference/config-toml).

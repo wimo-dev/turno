@@ -132,7 +132,7 @@ export const DOCTOR_CHECKS = [
     source: DOCTOR,
     match: "profile <name>: <stale>",
     title: "A launcher is out of date",
-    why: "The launcher differs from what this turno version writes (doctor says `launcher is out of date`), or it comes from the earlier bash tool (`launcher from the bash claudio`).",
+    why: "The launcher differs from what this turno version writes (doctor says `launcher is out of date`), or it comes from the earlier bash tool (`launcher from the bash claudio`). `turno doctor --fix` leaves a launcher the earlier tool wrote as it is, and `turno doctor --fix --cutover` rewrites it for turno.",
   },
   {
     id: "profile-folder-missing",

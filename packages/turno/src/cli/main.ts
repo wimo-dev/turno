@@ -227,7 +227,12 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
       await notice(first, io);
       return code;
     }
-    // Anything else is a profile name: exec its launcher. A typo of a command is not one.
+    // Anything else is a profile name. With --on it opens on that host, where it may be the only
+    // one: so before safe mode and before the local launcher is looked up.
+    const { launchOn, takeOnFlags } = await import("./launch-on.js");
+    const on = takeOnFlags(rest);
+    if (on) return await launchOn({ profile: first }, on, io);
+    // Here, exec its launcher. A typo of a command is not one.
     const { launchProfile, launcherPath } = await import("./launch.js");
     if (!launcherPath(first, io.env) && closest(first, visibleCommands())) unknownCommand(first);
     return await launchProfile(first, rest, io);

@@ -298,7 +298,7 @@ describe("one help path (02-H8, 02-H9)", () => {
       "Developer tools\n  browser     developer tool: compare browser engines (needs turno-browser)",
     );
     expect(out).toContain("Examples\n  $ turno init ");
-    expect(out).not.toMatch(/migrate|Older names|claudio|Orca/);
+    expect(out).not.toMatch(/migrate|Older names|claudio/);
     for (const l of r.io.lines) expect(l.length, l).toBeLessThanOrEqual(80);
   });
 

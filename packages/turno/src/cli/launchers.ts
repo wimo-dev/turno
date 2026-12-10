@@ -81,6 +81,16 @@ export function isGenerated(file: string): boolean {
   }
 }
 
+/** True for a launcher the bash claudio (or turno under its old name) wrote and turno has not rewritten. */
+export function isClaudioLauncher(file: string): boolean {
+  try {
+    const text = readFileSync(file, "utf8");
+    return !text.includes(MARKER) && LEGACY_MARKERS.some((m) => text.includes(m));
+  } catch {
+    return false;
+  }
+}
+
 /** Escape text for a double-quoted shell word. */
 const esc = (s: string) => s.replace(/(["\\$`])/g, "\\$1");
 
@@ -394,12 +404,13 @@ function openLauncherText(turno = turnoCommand()): string {
 /**
  * Write turno-auto and turno-open. The claudio-auto and claudio-navegador left by the bash
  * tool are rewritten to run turno, so editors and sessions started before the switch keep working.
- * Returns the names written.
+ * With keepClaudio they are left as claudio wrote them. Returns the names written.
  */
 export function writeHelperLaunchers(
   env: NodeJS.ProcessEnv = process.env,
   turno = turnoCommand(),
   journal?: Journal,
+  keepClaudio = false,
 ): string[] {
   const bin = paths(env).bin;
   const written: string[] = [];
@@ -409,7 +420,7 @@ export function writeHelperLaunchers(
   written.push("turno-open");
   for (const [name, sub] of LEGACY_HELPERS) {
     const legacy = join(bin, name);
-    if (!existsSync(legacy) || !isGenerated(legacy)) continue;
+    if (!existsSync(legacy) || !isGenerated(legacy) || (keepClaudio && isClaudioLauncher(legacy))) continue;
     writeScript(legacy, sub === "auto" ? autoLauncherText(turno) : openLauncherText(turno), journal);
     written.push(name);
   }

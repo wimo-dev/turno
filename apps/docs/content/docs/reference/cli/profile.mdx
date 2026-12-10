@@ -7,31 +7,28 @@ description: "Accounts (profiles) for each agent: list, add, repair, remove, and
 
 ```text title="turno profile --help"
 Usage:
-  turno profile list [--json]  each profile, its account and roles
+  turno profile list [--json] [--no-auth-check]
+    each profile, its account and roles
   turno profile add <name> [--agent claude|codex|copilot|cursor] [--color
       <c>] [--browser chrome|default] [--dry-run] [--yes] [-v]
-                               declare a profile in config.toml and set up its
-                               folder and launcher (claude-<name>, codex-<name>,
-                               ...); asks before moving your own files aside
-                               (--yes skips the question), -v lists every shared
-                               item; turno undo reverts all of it
+    declare a profile in config.toml and set up its folder and launcher
+    (claude-<name>, codex-<name>, ...); asks before moving your own files aside
+    (--yes skips the question), -v lists every shared item; turno undo reverts
+    all of it
   turno profile repair [profile...] [--yes] [-v]
-                               relink shared folders and rewrite launchers (all
-                               profiles by default); turno undo reverts it
+    relink shared folders and rewrite launchers (all profiles by default); turno
+    undo reverts it
   turno profile remove [name] [--dry-run]
-                               drop a profile from config.toml and its launcher
-                               (its folder stays); without a name, choose one
-                               and confirm
+    drop a profile from config.toml and its launcher (its folder stays); without
+    a name, choose one and confirm
   turno profile which [dir] [--json] [--check [--agent <agent>]]
-                               which profile auto uses in a folder for each
-                               agent, and why; --check answers with the exit
-                               code instead
+    which profile auto uses in a folder for each agent, and why; --check answers
+    with the exit code instead
   turno profile assign [dir] [profile] [--dry-run]
-                               make a folder (and everything under it) use a
-                               profile; without a profile, choose one from a
-                               list
+    make a folder (and everything under it) use a profile; without a profile,
+    choose one from a list
   turno profile unassign [dir] [--dry-run]
-                               remove a folder's own rule
+    remove a folder's own rule
 
 Examples:
   $ turno profile list --json=name,email
@@ -51,7 +48,11 @@ Examples:
 
 ```text
 Usage:
-  turno profile list [--json]  each profile, its account and roles
+  turno profile list [--json] [--no-auth-check]
+    each profile, its account and roles
+
+--no-auth-check lists the profiles without asking each account who is signed in
+(no email or plan).
 
 Examples:
   $ turno profile list --json=name,email

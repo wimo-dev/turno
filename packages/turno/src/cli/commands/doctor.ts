@@ -17,7 +17,15 @@ import { JSON_FLAG, type Parsed, bool, parseFlags } from "../args.js";
 import { emit, jsonOutput } from "../output.js";
 import { type Command, type Io, fail } from "../io.js";
 import { findOnPath } from "../launch.js";
-import { MARKER, browserRunsTurno, hasDisplay, isGenerated, launcherName, launcherText } from "../launchers.js";
+import {
+  MARKER,
+  browserRunsTurno,
+  hasDisplay,
+  isClaudioLauncher,
+  isGenerated,
+  launcherName,
+  launcherText,
+} from "../launchers.js";
 import { duration, padEnd, profileColor, style, visibleWidth } from "../style.js";
 import { nerdHere } from "../../ui/terminal-id.js";
 
@@ -155,9 +163,10 @@ function envRefChecks(manifest: Manifest, env: NodeJS.ProcessEnv): Check[] {
   return out;
 }
 
-const repair = (name: string): Fix => ({
+/** `turno profile repair`, which leaves a launcher written by claudio alone unless `cutover`. */
+const repair = (name: string, cutover: boolean): Fix => ({
   label: `turno profile repair ${name}`,
-  run: async (io) => (await import("./setup.js")).setupProfiles([name], io),
+  run: async (io) => (await import("./setup.js")).setupProfiles([name], io, { keepClaudio: !cutover }),
 });
 
 function isLinkTo(path: string, target: string): boolean {
@@ -177,8 +186,11 @@ function lexists(path: string): boolean {
   }
 }
 
+/** What doctor offers for a launcher claudio wrote: rewriting it is a deliberate step, never part of a plain --fix. */
+const CUTOVER_HINT = "turno doctor --fix --cutover";
+
 /** Launcher, folder, hub links and agent checks of one profile. */
-function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Check[] {
+function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv, cutover: boolean): Check[] {
   const a = adapter(agent);
   const area = `profile ${name}`;
   const out: Check[] = [];
@@ -188,7 +200,7 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
       area,
       level: "fail",
       text: `profile ${name}: no launcher ${tildify(launcher, env)}`,
-      fix: repair(name),
+      fix: repair(name, cutover),
     });
   else if (!isGenerated(launcher)) {
     out.push({
@@ -203,8 +215,18 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
     const stale = a.classicLauncher
       ? !text.includes(MARKER) && "launcher from the bash claudio"
       : text !== launcherText(name, env, agent) && "launcher is out of date";
-    if (stale) out.push({ area, level: "warn", text: `profile ${name}: ${stale}`, fix: repair(name) });
-    else
+    if (stale) {
+      const row: Check = { area, level: "warn", text: `profile ${name}: ${stale}`, fix: repair(name, cutover) };
+      // A launcher claudio wrote keeps its row but not the repair: only --cutover rewrites it.
+      if (isClaudioLauncher(launcher) && !cutover)
+        out.push({
+          ...row,
+          text: `${row.text}; claudio wrote it, so a plain --fix leaves it and --cutover rewrites it for turno`,
+          fix: undefined,
+          hint: CUTOVER_HINT,
+        });
+      else out.push(row);
+    } else
       out.push({
         area,
         level: "ok",
@@ -213,7 +235,12 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
   }
   const dir = agentProfileDir(name, agent, env);
   if (!existsSync(dir)) {
-    out.push({ area, level: "fail", text: `profile ${name}: ${tildify(dir, env)} does not exist`, fix: repair(name) });
+    out.push({
+      area,
+      level: "fail",
+      text: `profile ${name}: ${tildify(dir, env)} does not exist`,
+      fix: repair(name, cutover),
+    });
     return out;
   }
   const hub = agentHub(agent, env);
@@ -227,13 +254,13 @@ function profileChecks(name: string, agent: AgentId, env: NodeJS.ProcessEnv): Ch
         area,
         level: "warn",
         text: `profile ${name}: ${item} is a local copy, not shared`,
-        fix: repair(name),
+        fix: repair(name, cutover),
       });
     else if (existsSync(target))
-      out.push({ area, level: "warn", text: `profile ${name}: missing link for ${item}`, fix: repair(name) });
+      out.push({ area, level: "warn", text: `profile ${name}: missing link for ${item}`, fix: repair(name, cutover) });
   }
   for (const w of a.doctorWarnings?.(dir) ?? [])
-    out.push({ area, level: "warn", text: `profile ${name}: ${w}`, fix: repair(name) });
+    out.push({ area, level: "warn", text: `profile ${name}: ${w}`, fix: repair(name, cutover) });
   if (a.perAccount) {
     const known = new Set<string>([...shared, ...a.perAccount.items]);
     let entries: string[] = [];
@@ -309,10 +336,14 @@ async function linuxBrowserChecks(env: NodeJS.ProcessEnv, add: AddCheck): Promis
     });
 }
 
-export async function collectChecks(
-  env: NodeJS.ProcessEnv,
-  platform: NodeJS.Platform = process.platform,
-): Promise<Check[]> {
+export interface CollectOptions {
+  /** `doctor --fix --cutover`: also rewrite launchers that claudio wrote. */
+  cutover?: boolean;
+  platform?: NodeJS.Platform;
+}
+
+export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions = {}): Promise<Check[]> {
+  const { cutover = false, platform = process.platform } = opts;
   const p = paths(env);
   const checks: Check[] = [];
   const add: AddCheck = (area, level, text, how = {}) => checks.push({ area, level, text, ...how });
@@ -384,7 +415,7 @@ export async function collectChecks(
   const recorded = recordedVersion(env);
   if (recorded && recorded !== version) {
     add("turno", "warn", `turno ${version} runs, but ${recorded} set up the launchers`, {
-      fix: { label: "turno upgrade --finish", run: (io) => finishUpgrade(io, { sync: "no" }) },
+      fix: { label: "turno upgrade --finish", run: (io) => finishUpgrade(io, { sync: "no", keepClaudio: !cutover }) },
     });
   } else add("turno", "ok", `turno ${version}`);
   const newer = availableUpdate(env);
@@ -447,7 +478,7 @@ export async function collectChecks(
     const profiles = listProfiles(config, env);
     if (profiles.length === 0) add("profiles", "info", "no profiles yet", { hint: "turno profile add <name>" });
     for (const name of profiles) {
-      checks.push(...profileChecks(name, agentOf(name, config), env));
+      checks.push(...profileChecks(name, agentOf(name, config), env, cutover));
     }
   }
   const legacyBin = join(p.bin, "claudio");
@@ -607,6 +638,8 @@ function renderDoctor(
   opts: {
     ms: number;
     security?: boolean;
+    /** The command that runs these checks, for the `--fix` line (default `turno doctor`). */
+    command?: string;
     fixed?: boolean;
     nerd?: boolean;
     colors?: Record<string, { color?: string | number }>;
@@ -623,7 +656,7 @@ function renderDoctor(
   // Fix lines start under the text, after the icon column.
   const iconWidth = Math.max(...(["ok", "warn", "err", "skip"] as const).map((n) => visibleWidth(s.icon(n))));
   const under = " ".repeat(2 + iconWidth + 1);
-  const fixFlag = `turno doctor${opts.security ? " --security" : ""} --fix`;
+  const fixFlag = `${opts.command ?? `turno doctor${opts.security ? " --security" : ""}`} --fix`;
 
   for (const section of order) {
     const rows = checks.filter((c) => sectionOf(c.area) === section);
@@ -727,13 +760,19 @@ export async function doctor(
     security?: boolean;
     summary?: boolean;
     report?: boolean;
+    cutover?: boolean;
     parsed?: Parsed;
+    /** Other checks in the same shape (`turno host doctor`), with the command that runs them. */
+    collect?: (env: NodeJS.ProcessEnv) => Promise<Check[]>;
+    command?: string;
+    /** The exit status for the final checks; by default 1 when one fails, else 0. */
+    exitCode?: (checks: readonly Check[]) => number;
   } = {},
 ): Promise<number> {
   const start = Date.now();
-  const collect = opts.security ? securitySection : collectChecks;
+  const collect = opts.collect ?? (opts.security ? securitySection : collectChecks);
   const quiet = opts.json || opts.summary;
-  let checks = await collect(io.env);
+  let checks = await collect(io.env, { cutover: opts.cutover });
   if (opts.report) return report(io, checks, Boolean(opts.security));
   if (opts.fix) {
     const fixes = new Map<string, Fix>();
@@ -745,14 +784,16 @@ export async function doctor(
     }
     if (fixes.size) {
       if (s) io.out("");
-      checks = await collect(io.env);
+      checks = await collect(io.env, { cutover: opts.cutover });
     } else if (s) io.out(`Nothing to fix automatically.\n`);
   }
   const failed = checks.some((c) => c.level === "fail");
+  const code = opts.exitCode ? opts.exitCode(checks) : failed ? 1 : 0;
   const ms = Date.now() - start;
   if (opts.json) {
     emit(io, opts.parsed, DOCTOR_JSON, {
-      ok: !failed,
+      // With its own exit status, a run is ok only when it exits 0 (a host asking to authorize exits 7).
+      ok: opts.exitCode ? code === 0 : !failed,
       counts: countChecks(checks),
       ms,
       next: nextCommands(checks),
@@ -768,15 +809,16 @@ export async function doctor(
         };
       }),
     });
-    return failed ? 1 : 0;
+    return code;
   }
   if (opts.summary) {
     io.out(summaryLine(checks, { security: opts.security }));
-    return failed ? 1 : 0;
+    return code;
   }
   const look = lookOf(io.env);
-  for (const line of renderDoctor(checks, io, { ms, security: opts.security, fixed: opts.fix, ...look })) io.out(line);
-  return failed ? 1 : 0;
+  const render = { ms, security: opts.security, command: opts.command, fixed: opts.fix, ...look };
+  for (const line of renderDoctor(checks, io, render)) io.out(line);
+  return code;
 }
 
 /** Icons and profile colors from config.toml, as `turno status` uses them; defaults when it does not parse. */
@@ -795,7 +837,8 @@ function lookOf(env: NodeJS.ProcessEnv): { nerd: boolean; colors?: Record<string
 export const command: Command = {
   summary: "check everything (system, config, profiles, MCP, look, mcpd) and fix what is safe to fix",
   usage: [
-    "Usage: turno doctor [--security] [--fix] [--json | --summary | --report]",
+    "Usage: turno doctor [--security] [--fix [--cutover]]",
+    "                    [--json | --summary | --report]",
     "",
     "One row per check, in sections. Under each problem: the command that fixes it",
     "(fix: ...) or the manual step. Exits 1 when a check fails; warnings exit 0.",
@@ -806,6 +849,9 @@ export const command: Command = {
     "status lines. --json gives each check a status (ok, warn, fail or skip), fix (a",
     "command or null), auto (whether --fix runs it) and manual, plus counts, ms and",
     "next (the fix commands, failures first).",
+    "",
+    "--fix leaves a launcher written by claudio as it is; --fix --cutover rewrites it",
+    "for turno too (--cutover is only valid with --fix).",
     "",
     "--report prints a Markdown block to paste in an issue: turno, Node and OS",
     "versions, each agent and its version, mcpd's state, the warnings and failures,",
@@ -824,7 +870,7 @@ export const command: Command = {
     "  $ turno doctor --security --json",
     "  $ turno doctor --report | pbcopy  # paste it in an issue",
   ].join("\n"),
-  flags: ["--security", "--fix", "--json", "--summary", "--report"],
+  flags: ["--security", "--fix", "--cutover", "--json", "--summary", "--report"],
   json: DOCTOR_JSON,
   async run(args, io) {
     const p = parseFlags(
@@ -832,6 +878,7 @@ export const command: Command = {
       {
         security: { type: "boolean" },
         fix: { type: "boolean" },
+        cutover: { type: "boolean" },
         summary: { type: "boolean" },
         report: { type: "boolean" },
         ...JSON_FLAG,
@@ -842,8 +889,10 @@ export const command: Command = {
     if (modes.length > 1) return fail(`${modes.map((m) => `--${m}`).join(" and ")} do not go together`);
     if (bool(p, "report") && bool(p, "fix"))
       return fail("--report only reads; run turno doctor --fix first, then --report");
+    if (bool(p, "cutover") && !bool(p, "fix")) return fail("--cutover only goes with --fix");
     return doctor(io, {
       fix: bool(p, "fix"),
+      cutover: bool(p, "cutover"),
       json: bool(p, "json"),
       security: bool(p, "security"),
       summary: bool(p, "summary"),

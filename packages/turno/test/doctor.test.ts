@@ -1,10 +1,11 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Check, collectChecks, doctor } from "../src/cli/commands/doctor.js";
-import { headersHelper, writeHeadersShim, writeLauncher } from "../src/cli/launchers.js";
+import { MARKER, headersHelper, writeHeadersShim, writeLauncher } from "../src/cli/launchers.js";
 import { main } from "../src/cli/main.js";
 import { type GroupLookup, binWritable, securityChecks } from "../src/cli/security.js";
+import { packageInfo } from "../src/core/version.js";
 import { headersShimCheck, tokenSyncCheck } from "../src/mcpd/health.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { freePort } from "./helpers/net.js";
@@ -206,6 +207,57 @@ describe("turno doctor names the fix for every finding", () => {
     expect(io.lines.some((l) => l.startsWith("Next"))).toBe(false);
   });
 
+  describe("a launcher written by claudio", () => {
+    const claudio = "# Generado por claudio\nexec claude\n";
+    const launcher = () => join(sb.home, ".local/bin/claude-personal");
+    beforeEach(() => sb.write(".local/bin/claude-personal", claudio, 0o755));
+
+    it("--fix does not rewrite it, and the check names --cutover", async () => {
+      const io = fakeIo(sb.env);
+      await main(["doctor", "--fix"], io);
+      expect(readFileSync(launcher(), "utf8")).toBe(claudio);
+      expect(io.lines.join("\n")).toContain("turno doctor --fix --cutover");
+    });
+
+    it("--fix repairs the rest of the profile and still leaves the launcher", async () => {
+      sb.write(".local/state/turno/version", `${packageInfo().version}\n`);
+      mkdirSync(join(sb.home, ".claude-personal/skills"));
+      await main(["doctor", "--fix"], fakeIo(sb.env));
+      expect(lstatSync(join(sb.home, ".claude-personal/skills")).isSymbolicLink()).toBe(true);
+      expect(readFileSync(launcher(), "utf8")).toBe(claudio);
+    });
+
+    it("--fix --cutover rewrites it", async () => {
+      await main(["doctor", "--fix", "--cutover"], fakeIo(sb.env));
+      expect(readFileSync(launcher(), "utf8")).toContain(MARKER);
+    });
+
+    it("--json names --cutover as a command in next, with the reason in the text", async () => {
+      const io = fakeIo(sb.env);
+      await main(["doctor", "--json"], io);
+      const out = JSON.parse(io.lines.join("\n")) as { next: string[]; checks: { text: string; fix: string | null }[] };
+      expect(out.next).toContain("turno doctor --fix --cutover");
+      for (const cmd of out.next) expect(cmd).toMatch(/^(turno|npm) [\w@/.<> -]+$/);
+      const row = out.checks.find((c) => c.fix === "turno doctor --fix --cutover");
+      expect(row?.text).toMatch(/claudio wrote it/);
+    });
+
+    it("--fix leaves a helper launcher claudio wrote, and --fix --cutover rewrites it", async () => {
+      const helper = sb.write(".local/bin/claudio-auto", claudio, 0o755);
+      await main(["doctor", "--fix"], fakeIo(sb.env));
+      expect(readFileSync(helper, "utf8")).toBe(claudio);
+      await main(["doctor", "--fix", "--cutover"], fakeIo(sb.env));
+      expect(readFileSync(helper, "utf8")).toContain(MARKER);
+    });
+
+    it("--cutover without --fix is a usage error", async () => {
+      const io = fakeIo(sb.env);
+      expect(await main(["doctor", "--cutover"], io)).toBe(2);
+      expect(io.errors.join("\n")).toContain("--cutover only goes with --fix");
+      expect(readFileSync(launcher(), "utf8")).toBe(claudio);
+    });
+  });
+
   it("--security names the fix the same way", async () => {
     sb.write(".local/state/turno/usage/work.json", "{}", 0o644);
     const io = fakeIo(sb.env);
@@ -223,7 +275,9 @@ describe("turno doctor names the fix for every finding", () => {
 
 describe("turno doctor on Linux", () => {
   const linux = async (env: NodeJS.ProcessEnv) =>
-    (await collectChecks(env, "linux")).filter((c) => c.area === "system").map((c) => `${c.level} ${c.text}`);
+    (await collectChecks(env, { platform: "linux" }))
+      .filter((c) => c.area === "system")
+      .map((c) => `${c.level} ${c.text}`);
 
   it("finds Chrome on PATH, and names the Linux fix when there is none", async () => {
     const empty = { ...sb.env, PATH: join(sb.home, ".local/bin"), DISPLAY: ":0" };

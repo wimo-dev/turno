@@ -96,10 +96,12 @@ const LIST_JSON = jsonOutput([
   "exhaustedUntil",
 ]);
 
+const LIST_SPEC: FlagSpec = { ...JSON_FLAG, "no-auth-check": { type: "boolean" } };
+
 async function list(args: string[], io: Io): Promise<number> {
-  const p = parseFlags(args, JSON_FLAG, 0);
+  const p = parseFlags(args, LIST_SPEC, 0);
   const config = loadConfig(io.env);
-  const rows = await profilesData(io.env, config);
+  const rows = await profilesData(io.env, config, !bool(p, "no-auth-check"));
   if (bool(p, "json")) {
     emit(io, p, LIST_JSON, rows);
     return 0;
@@ -130,9 +132,11 @@ export function renderProfiles(
       ? s.warn(`not set up (turno profile repair ${r.name})`)
       : !a.accountDetails
         ? s.muted(s.color ? "-" : launcherName(r.name, r.agent))
-        : r.email
-          ? `${r.email}${r.plan ? s.muted(` · ${r.plan}`) : ""}`
-          : s.warn("not logged in");
+        : r.email === undefined
+          ? s.muted("-")
+          : r.email
+            ? `${r.email}${r.plan ? s.muted(` · ${r.plan}`) : ""}`
+            : s.warn("not logged in");
     const exhausted =
       r.exhaustedUntil && r.exhaustedUntil > now ? s.warn(`exhausted until ${shortTime(r.exhaustedUntil)}`) : "";
     const flags = [r.roles.join(", "), exhausted].filter(Boolean).join(s.muted(" · "));
@@ -568,8 +572,12 @@ export const command = group(
   {
     list: {
       summary: "each profile, its account and roles",
-      synopsis: "[--json]",
-      flags: ["--json"],
+      synopsis: "[--json] [--no-auth-check]",
+      flags: flagsOf(LIST_SPEC),
+      details: [
+        "--no-auth-check lists the profiles without asking each account who is signed in",
+        "(no email or plan).",
+      ].join("\n"),
       json: LIST_JSON,
       run: list,
     },

@@ -10,6 +10,7 @@ export const SECTIONS: { title: string; commands: string[] }[] = [
   { title: "Get started", commands: ["init", "demo"] },
   { title: "Start an agent", commands: ["run", "auto"] },
   { title: "Accounts", commands: ["profile", "limit", "session", "open"] },
+  { title: "Other machines", commands: ["host"] },
   { title: "MCP servers and outside services", commands: ["mcp", "identity", "secret"] },
   { title: "Look", commands: ["ui"] },
   {
@@ -32,6 +33,7 @@ export const HELP_SUMMARY: Record<string, string> = {
   limit: "usage limits of each account, and the exhausted marks that move projects to the fallback",
   session: "live Claude Code sessions, and moving one to another account",
   open: "open a claude.ai link with an account (default: the session's)",
+  host: "other machines turno reaches over SSH or Orca: add, list, remove, doctor",
   mcp: "MCP servers behind the lazy gateway, and the gateway daemon itself",
   identity: "who acts on outside services: service accounts (linear:work) and browser identities (browser:school)",
   secret: "store MCP secrets in the Keychain (macOS) or the Secret Service (Linux)",
@@ -59,6 +61,7 @@ export const COMMANDS: Record<string, Loader> = {
   limit: () => import("./commands/limit.js"),
   session: () => import("./commands/session.js"),
   open: () => import("./commands/open.js"),
+  host: () => import("./commands/host.js"),
   mcp: () => import("./commands/mcp.js"),
   // Described by turno-browser when it is installed (the browser flags in help and completion).
   identity: async () => ({ command: await (await import("./commands/identity.js")).loadCommand() }),

@@ -162,6 +162,7 @@ export async function confirm(io: Io, question: string): Promise<boolean> {
 export type ArgKind =
   | "profile"
   | "profile-or-auto"
+  | "host"
   | "dir"
   | "identity"
   | "server"

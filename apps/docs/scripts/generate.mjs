@@ -196,13 +196,17 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
     "projects[].profile": "the profile sessions in that folder use (set by turno profile assign)",
     "projects[].mcp": "keep only these MCP servers for sessions in that folder, by their name in mcp.toml",
     "projects[].mcp_deny": "hide these MCP servers from sessions in that folder",
+    "hosts.<name>.ssh": "the name ssh resolves for this host, from ~/.ssh/config (default: the host's own name)",
+    "hosts.<name>.orca": "this machine's Orca environment for the host; with it set and Orca also running on this machine, --on opens in Orca by default, otherwise in tmux",
+    "hosts.<name>.home": "the home folder on this host",
+    "hosts.<name>.owner": 'whose machine it is: "me" (default) or "other"',
   };
   const described = new Set([...keys.map(([k]) => k), ...Object.keys(EXTRA)]);
   const all = [];
   for (const [tableName, names] of Object.entries(known)) {
     for (const n of names) {
-      if (tableName === "" && ["profiles", "agents", "projects", "open", "mcpd"].includes(n)) continue;
-      const prefix = tableName === "" ? "" : tableName === "profiles.*" ? "profiles.<name>." : tableName === "agents.*" ? "agents.<agent>." : tableName === "projects[]" ? "projects[]." : `${tableName}.`;
+      if (tableName === "" && ["profiles", "agents", "projects", "hosts", "open", "mcpd"].includes(n)) continue;
+      const prefix = tableName === "" ? "" : tableName === "profiles.*" ? "profiles.<name>." : tableName === "agents.*" ? "agents.<agent>." : tableName === "projects[]" ? "projects[]." : tableName === "hosts.*" ? "hosts.<name>." : `${tableName}.`;
       all.push(`${prefix}${n}`);
     }
   }
@@ -230,7 +234,7 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
         "",
         "## Keys turno writes for you",
         "",
-        "Profiles and folder rules have their own commands (`turno profile add`, `turno profile assign`), and a rule's server set is edited in the file.",
+        "Profiles, folder rules and hosts have their own commands (`turno profile add`, `turno profile assign`, `turno host add`), and a rule's server set is edited in the file.",
         "",
         table(
           ["Key", "What it does"],
@@ -256,6 +260,9 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
             "[[projects]]",
             'path = "~/code/oss"',
             'mcp_deny = ["mail"]     # sessions here see every MCP server but mail',
+            "",
+            "[hosts.devbox]",
+            'ssh = "dev"             # a name from ~/.ssh/config; devbox when unset',
             "",
             "[mcpd]",
             "port = 47821",

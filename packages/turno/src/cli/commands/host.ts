@@ -1,0 +1,358 @@
+import { editConfig, readConfigText } from "../../core/config-edit.js";
+import {
+  type Config,
+  type HostConfig,
+  isValidHostName,
+  loadConfig,
+  parseConfig,
+  wordProblem,
+} from "../../core/config.js";
+import { Journal } from "../../core/journal.js";
+import { paths, tildify } from "../../core/paths.js";
+import { listProfiles } from "../../core/profiles.js";
+import {
+  type Host,
+  type HostProbe,
+  type Reach,
+  forgetHost,
+  orcaCommand,
+  probeHost,
+  resolveHost,
+  unreached,
+} from "../../core/remote.js";
+import { quoteSh } from "../../core/shquote.js";
+import { ensureTable, hasTable, removeTable, setValue } from "../../core/toml-edit.js";
+import { packageInfo } from "../../core/version.js";
+import { type FlagSpec, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
+import { group } from "../group.js";
+import { hostExit, localVersion, orcaEnvironmentProblem, safeHostChecks, safeProbe } from "../host-checks.js";
+import { nextStep } from "../hints.js";
+import { CliError, type Io, fail } from "../io.js";
+import { emit, jsonOutput } from "../output.js";
+import { style } from "../style.js";
+
+/** One line of `turno host list`: this machine first, then each `[hosts.<name>]`. */
+export interface HostRow {
+  host: string;
+  /** How the host answered; "local" for this machine, which never runs ssh. */
+  reach: Reach | "local";
+  turno?: string;
+  browser?: string;
+  orca?: string;
+  /** Profile names only: never an email or a sign-in link. */
+  profiles?: string[];
+  owner: "me" | "other";
+}
+
+/** `turno host list --json`: one element per host. */
+const LIST_JSON = jsonOutput(["host", "reach", "turno", "browser", "orca", "profiles", "owner"]);
+
+const OFFLINE_HINT = "or add --offline to write the entry without asking the host";
+/** The environment `name` must exist in this machine's Orca: a CliError that says what is wrong when it does not. */
+async function checkOrcaEnvironment(name: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const problem = await orcaEnvironmentProblem(name, env);
+  if (problem) throw new CliError(`${problem}; ${OFFLINE_HINT}`);
+}
+
+/** This machine's row: turno here, the tools it can see, its profiles. No ssh. */
+async function localRow(config: Config, env: NodeJS.ProcessEnv): Promise<HostRow> {
+  const [browser, orca] = await Promise.all([localVersion("turno-browser", env), localVersion(orcaCommand(env), env)]);
+  return {
+    host: "local",
+    reach: "local",
+    turno: packageInfo().version,
+    ...(browser ? { browser } : {}),
+    ...(orca ? { orca } : {}),
+    profiles: listProfiles(config, env),
+    owner: "me",
+  };
+}
+
+function remoteRow(host: Host, probe: HostProbe): HostRow {
+  return {
+    host: host.name,
+    reach: probe.reach,
+    ...(probe.turnoVersion ? { turno: probe.turnoVersion } : {}),
+    ...(probe.browserVersion ? { browser: probe.browserVersion } : {}),
+    ...(probe.orcaVersion ? { orca: probe.orcaVersion } : {}),
+    ...(probe.profiles ? { profiles: probe.profiles } : {}),
+    owner: host.owner,
+  };
+}
+
+/**
+ * Every host as it answers now, `local` first. Hosts are asked at the same time, each with its own
+ * time limit, so a slow one never holds up the others, and one whose probe breaks shows as down.
+ * All calls are done when this returns.
+ */
+export async function hostList(config: Config, env: NodeJS.ProcessEnv): Promise<HostRow[]> {
+  const remote = Object.keys(config.hosts).map(async (name) => {
+    const host = resolveHost(name, config);
+    return remoteRow(host, await safeProbe(host, env, { profiles: true }));
+  });
+  const [local, others] = await Promise.all([localRow(config, env), Promise.all(remote)]);
+  return [local, ...others];
+}
+
+/** `turno host list` as lines: a header, then one row per host; what is unknown shows as `?`, what is absent as `-`. */
+function renderHosts(rows: HostRow[], io: Io): string[] {
+  const s = style(io);
+  const known = (r: HostRow) => r.reach === "local" || r.reach === "yes" || r.reach === "no-turno";
+  const cell = (value: string | undefined, r: HostRow) => value ?? s.muted(known(r) ? "-" : "?");
+  // A host that answered with turno but whose profiles could not be read: unknown, not none.
+  const profiles = (r: HostRow) =>
+    r.profiles === undefined && r.reach === "yes"
+      ? s.muted("?")
+      : cell(r.profiles?.length ? r.profiles.join(", ") : undefined, r);
+  const head = ["host", "reach", "turno", "turno-browser", "orca", "profiles"].map((h) => s.muted(h));
+  const body = rows.map((r) => [
+    r.owner === "other" ? `${r.host}${s.muted(" (other)")}` : r.host,
+    r.reach === "local" || r.reach === "yes" ? s.ok(r.reach) : s.warn(r.reach),
+    cell(r.turno, r),
+    cell(r.browser, r),
+    cell(r.orca, r),
+    profiles(r),
+  ]);
+  return s.table([head, ...body], { indent: 0, columns: [{}, {}, {}, { drop: 2 }, { drop: 1 }, {}] });
+}
+
+async function list(args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, JSON_FLAG, 0);
+  const config = loadConfig(io.env);
+  const rows = await hostList(config, io.env);
+  if (bool(p, "json")) {
+    emit(io, p, LIST_JSON, rows);
+    return 0;
+  }
+  for (const line of renderHosts(rows, io)) io.out(line);
+  if (rows.length === 1) io.out("No hosts yet. Add one with: turno host add <name>");
+  return 0;
+}
+
+const ADD_SPEC: FlagSpec = {
+  ssh: { type: "string" },
+  orca: { type: "string" },
+  owner: { type: "string" },
+  offline: { type: "boolean" },
+};
+
+const ADD_USAGE = "usage: turno host add <name> [--ssh <alias>] [--orca <env>] [--owner other] [--offline]";
+
+/** What `value` of `--<flag>` may not be: empty, a word with spaces or controls, or an ssh option in disguise. */
+function checkWord(flag: string, value: string): void {
+  const problem = wordProblem(value);
+  if (problem) fail(`--${flag} ${problem}`);
+}
+
+/** The host `name` in a form `host add` and `host remove` cannot edit, or one already there: a CliError either way. */
+function refuseExisting(name: string, config: Config, io: Io): void {
+  if (!Object.hasOwn(config.hosts, name)) return;
+  const file = tildify(paths(io.env).configFile, io.env);
+  if (!hasTable(readConfigText(io.env), `hosts.${name}`))
+    throw new CliError(
+      `host ${name} is defined in a form turno cannot edit (a quoted name, dotted keys or an inline table); change it by hand in ${file} (turno config edit)`,
+    );
+  throw new CliError(`host ${name} is already in ${file}; remove it first with: turno host remove ${name}`);
+}
+
+/** What a host that answered tells `host add`, in one line. */
+function answered(name: string, probe: HostProbe, home: string | undefined): string {
+  if (probe.reach === "no-turno") return `${name} answers, and turno is not installed there`;
+  const found = [
+    probe.turnoVersion ? `turno ${probe.turnoVersion}` : "turno",
+    probe.browserVersion ? `turno-browser ${probe.browserVersion}` : undefined,
+    probe.orcaVersion ? `Orca ${probe.orcaVersion}` : undefined,
+    home ? `home ${home}` : undefined,
+  ].filter(Boolean);
+  return `${name} answers: ${found.join(", ")}`;
+}
+
+/** The error for a probe that did not reach the host (exit 7 for an authorization step, 6 otherwise). */
+function unreachable(name: string, ssh: string, probe: HostProbe): CliError {
+  const { text, exit } = unreached({ name, ssh }, probe.reach, probe.detail);
+  if (probe.reach === "auth")
+    return new CliError(`${text}. Nothing was written; authorize it and run the command again, ${OFFLINE_HINT}`, exit);
+  return new CliError(
+    `${text}; nothing was written; run ssh ${quoteSh(ssh)} by hand to look at it, ${OFFLINE_HINT}`,
+    exit,
+  );
+}
+
+async function add(args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, ADD_SPEC, 1);
+  const name = p.positionals[0];
+  if (!name) return fail(ADD_USAGE);
+  if (name === "local") fail("local is this machine and always there; pick another name");
+  if (!isValidHostName(name))
+    fail(`invalid host name "${name}": use lowercase letters, digits, - and _, starting with a letter or digit`);
+  const ssh = str(p, "ssh") ?? name;
+  checkWord("ssh", ssh);
+  const orca = str(p, "orca");
+  if (orca !== undefined) checkWord("orca", orca);
+  const owner = str(p, "owner") ?? "me";
+  if (owner !== "me" && owner !== "other") fail('--owner is "me" or "other"');
+  const offline = bool(p, "offline");
+
+  refuseExisting(name, loadConfig(io.env), io);
+  // Before asking the host: a wrong environment should not leave anything behind.
+  if (orca !== undefined && !offline) await checkOrcaEnvironment(orca, io.env);
+  let probe: HostProbe | undefined;
+  if (!offline) {
+    probe = await probeHost({ name, ssh, owner }, io.env);
+    if (probe.reach !== "yes" && probe.reach !== "no-turno") throw unreachable(name, ssh, probe);
+  }
+
+  const home = probe?.home;
+  const entry: HostConfig = { ssh, ...(orca !== undefined ? { orca } : {}), ...(home ? { home } : {}), owner };
+  const journal = new Journal(io.env, `host add ${name}`);
+  const table = `hosts.${name}`;
+  editConfig(io.env, journal, (t) => {
+    let text = ensureTable(t, table);
+    for (const [key, value] of Object.entries(entry)) text = setValue(text, table, key, value);
+    return text;
+  });
+  io.out(`+ [${table}] in ${tildify(paths(io.env).configFile, io.env)}`);
+  io.out(probe ? answered(name, probe, home) : `${name} was not asked (--offline)`);
+  const hint = journal.hint();
+  if (hint) io.out(hint);
+  nextStep(
+    io,
+    probe?.reach === "no-turno"
+      ? `install turno on ${name} (npm install --global turno-cli); turno host list shows how every host answers`
+      : "turno host list shows how every host answers",
+  );
+  return 0;
+}
+
+async function remove(args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, {}, 1);
+  const name = p.positionals[0];
+  if (!name) return fail("usage: turno host remove <name>");
+  const config = loadConfig(io.env);
+  resolveHost(name, config);
+  const file = paths(io.env).configFile;
+  const table = `hosts.${name}`;
+  if (!hasTable(readConfigText(io.env), table))
+    throw new CliError(
+      `host ${name} is defined in a form turno cannot edit (a quoted name, dotted keys or an inline table); remove it by hand in ${tildify(file, io.env)} (turno config edit)`,
+    );
+  const journal = new Journal(io.env, `host remove ${name}`);
+  editConfig(io.env, journal, (t) => {
+    const after = removeTable(t, table);
+    // A sub-table such as [hosts.<name>.x] would keep the host alive: say so instead of half removing it.
+    if (Object.hasOwn(parseConfig(after, file, io.env).hosts, name))
+      throw new CliError(
+        `host ${name} is also defined somewhere else in ${tildify(file, io.env)}; nothing was removed`,
+      );
+    return after;
+  });
+  forgetHost(name, io.env);
+  io.out(`- [${table}] from ${tildify(file, io.env)}`);
+  io.out(`Nothing on ${name} changed.`);
+  const hint = journal.hint();
+  if (hint) io.out(hint);
+  return 0;
+}
+
+const DOCTOR_SPEC: FlagSpec = { fix: { type: "boolean" }, open: { type: "boolean" }, ...JSON_FLAG };
+/** `turno host doctor --json`: the shape of `turno doctor --json`. */
+const DOCTOR_JSON = jsonOutput(["ok", "counts", "ms", "next", "checks"]);
+
+/** The hosts `host doctor` checks: the one named, or every host in config.toml. */
+function doctorHosts(name: string | undefined, env: NodeJS.ProcessEnv): Host[] {
+  const config = loadConfig(env);
+  return name ? [resolveHost(name, config)] : Object.keys(config.hosts).map((n) => resolveHost(n, config));
+}
+
+async function doctorHost(args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, DOCTOR_SPEC, 1);
+  const name = p.positionals[0];
+  const hosts = doctorHosts(name, io.env);
+  if (!hosts.length && !bool(p, "json")) {
+    io.out("No hosts yet. Add one with: turno host add <name>");
+    return 0;
+  }
+  // The link opens once, on the first pass: after --fix the checks run again.
+  let open = bool(p, "open");
+  const { doctor } = await import("./doctor.js");
+  return doctor(io, {
+    fix: bool(p, "fix"),
+    json: bool(p, "json"),
+    parsed: p,
+    command: name ? `turno host doctor ${name}` : "turno host doctor",
+    collect: async (env) => {
+      const o = { open };
+      open = false;
+      // config.toml is read again on each pass, so a fixed home shows as fixed.
+      return (await Promise.all(doctorHosts(name, env).map((h) => safeHostChecks(h, env, o)))).flat();
+    },
+    exitCode: hostExit,
+  });
+}
+
+export const command = group(
+  "host",
+  "other machines turno reaches over SSH or Orca: add, list, remove, doctor",
+  {
+    add: {
+      summary:
+        "ask a machine over SSH and declare it in config.toml with its home folder (--offline skips the question); turno undo reverts it",
+      synopsis: "<name> [--ssh <alias>] [--orca <env>] [--owner other] [--offline]",
+      args: ["any"],
+      flags: flagsOf(ADD_SPEC),
+      details: [
+        "--ssh is the alias ssh resolves from ~/.ssh/config (default: the host's name).",
+        "--orca is the machine's environment in Orca, checked in this machine's Orca.",
+        "--owner other marks a machine that belongs to someone else.",
+        "--offline writes the entry without asking the host or Orca.",
+      ].join("\n"),
+      run: add,
+    },
+    list: {
+      summary: "this machine and each host: how it answers, its turno, turno-browser and Orca versions, its profiles",
+      synopsis: "[--json]",
+      flags: flagsOf(JSON_FLAG),
+      details: [
+        "reach is local (this machine), yes, auth (the host asks to authorize the",
+        "connection in a browser), key (host key unknown or changed), down, or",
+        "no-turno. Profiles show as names only, never as accounts.",
+      ].join("\n"),
+      json: LIST_JSON,
+      run: list,
+    },
+    remove: {
+      summary: "drop a host from config.toml (nothing on the host changes); turno undo reverts it",
+      synopsis: "<name>",
+      args: ["host"],
+      run: remove,
+    },
+    doctor: {
+      summary:
+        "check each host (or the one named): reach, host key, versions, Orca, profiles, mcpd, secret store, home",
+      synopsis: "[<name>] [--fix] [--open] [--json]",
+      args: ["host"],
+      flags: flagsOf(DOCTOR_SPEC),
+      details: [
+        "A host that cannot be reached, or whose host key is not known here, exits 6;",
+        "one that asks to authorize the connection in a browser exits 7. A missing host",
+        "key gets the exact line from another host that already trusts it, to add by hand.",
+        "--fix only updates home in config.toml when the host reports another one; turno",
+        "undo reverts it. Nothing on the host changes, and known_hosts is never written.",
+        "--open opens the authorization link in this machine's default browser; the link",
+        "is never printed. --json has the shape of turno doctor --json.",
+      ].join("\n"),
+      json: DOCTOR_JSON,
+      run: doctorHost,
+    },
+  },
+  {
+    fallback: "list",
+    examples: [
+      "turno host add devbox",
+      "turno host add laptop --orca laptop",
+      "turno host list --json=host,reach",
+      "turno host doctor devbox --fix",
+      "turno host remove devbox",
+    ],
+  },
+);

@@ -79,6 +79,11 @@ export function removeValue(text: string, table: string | undefined, key: string
   return text;
 }
 
+/** Whether the text has the header line `[table]` itself, not a dotted key, a quoted name or an inline table. */
+export function hasTable(text: string, table: string): boolean {
+  return text.split("\n").some((l) => TABLE.exec(l)?.[1] === table);
+}
+
 /** Add an empty `[table]` when it is missing. */
 export function ensureTable(text: string, table: string): string {
   const lines = text === "" ? [] : text.replace(/\n$/, "").split("\n");
