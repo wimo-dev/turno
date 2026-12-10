@@ -95,6 +95,16 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
     if (path === "/challenge")
       res.end("<title>Just a moment...</title><body>Checking your browser before you continue</body>");
     else if (path === "/account") res.end("<title>Account</title><body><h1>Welcome back, Alice</h1></body>");
+    // The signed-in app lives in an iframe the page adds once it has loaded.
+    else if (path === "/framed")
+      res.end(
+        `<title>App</title><body><script>addEventListener("load", () => { const f = document.createElement("iframe"); f.src = "/account"; document.body.append(f); });</script></body>`,
+      );
+    // The same proof in a frame of another site (localhost is not 127.0.0.1): it proves nothing.
+    else if (path === "/framed-other")
+      res.end(
+        `<title>App</title><body><h1>Sign in</h1><iframe src="http://localhost:${new URL(`http://${req.headers.host}`).port}/account"></iframe></body>`,
+      );
     else if (path === "/signed-out") res.end("<title>Sign in</title><body><form><input name=user></form></body>");
     else res.end(`<title>echo</title><body><pre id="lang">${req.headers["accept-language"] ?? ""}</pre></body>`);
   });
@@ -343,9 +353,23 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
       "Chrome closed",
     ).toBe(true);
 
-    writeIdentitySettings("health", { health: { url: `${web.url}/account`, text: "Welcome back" } }, sb.env);
+    // The proof in a frame of another site does not count.
+    writeIdentitySettings("health", { health: { url: `${web.url}/framed-other`, text: "Welcome back" } }, sb.env);
+    const other = await r.client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,hi" } });
+    expect(other.isError, textOf(other)).toBe(true);
+    expect(readHealth("health", sb.env)).toMatchObject({ status: "needs_auth", url: `${web.url}/framed-other` });
+    expect(
+      await waitFor(
+        () => startedChromePid(profileDir("health")) === undefined || !alive(startedChromePid(profileDir("health"))!),
+        10_000,
+      ),
+      "Chrome closed",
+    ).toBe(true);
+
+    // The proof is in an iframe the page adds after its load: the check looks in every frame.
+    writeIdentitySettings("health", { health: { url: `${web.url}/framed`, text: "Welcome back" } }, sb.env);
     await navigate(r);
-    expect(readHealth("health", sb.env)).toMatchObject({ status: "ok", url: `${web.url}/account` });
+    expect(readHealth("health", sb.env)).toMatchObject({ status: "ok", url: `${web.url}/framed` });
   }, 90_000);
 
   it("logs a challenge page to the identity's reputation log, host name only", async () => {

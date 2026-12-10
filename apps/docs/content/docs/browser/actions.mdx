@@ -14,6 +14,13 @@ of the button or link next to it, and refs on elements nobody acts on. Three or 
 rows without refs become the first one and a count. Refs are Playwright's own, so a ref from a
 compact snapshot works in every tool.
 
+A ref is `e12` on the first page a tab loads. Once the tab has gone on to another page (a new
+document, not a change of its address by the page's own script), refs carry that page's number,
+`f3e12`, and so do the refs of an element in an iframe. The number changes with each new page, so
+a ref kept from an earlier page fails instead of acting on whatever now has the same `e12`. A
+script that picks refs out of a snapshot matches `ref=(f\d+)?e\d+`, not `ref=e\d+`, and passes
+the whole ref.
+
 A page that is still long once compact (about 15,000 tokens) comes back as a table of contents:
 its landmarks and headings with their refs and sizes, and its text fields. `browser_read` with
 the ref of a heading or landmark reads that part (a heading's part runs to the next heading of
