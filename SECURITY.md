@@ -187,9 +187,9 @@ What it guards against:
   again when `vault add` or `vault rm` change it, and each username, password and passkey key
   joins a redactor that every result and error of that server passes through, before any call
   returns. So a snapshot of the filled form, a page that shows the username of a session kept
-  from before, a network request body, a console message or an error shows
-  `[vault: <site> ...]` instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. One-time
-  codes stay redacted for 10 minutes.
+  from before, a network request body, a console message or an error shows `[vault: <site> ...]`
+  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. One-time codes
+  stay redacted for 10 minutes.
 - **Being spent on the wrong site.** Each site is stored with the origins given by `--url`
   (https only; http only on localhost). `browser_login` refuses unless the current page is on
   one of them, and fills only frames of those origins, so a page that tricks the model into
