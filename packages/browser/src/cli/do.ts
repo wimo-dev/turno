@@ -19,6 +19,7 @@ import {
   parseFlags,
   str,
 } from "turno-core/cli";
+import { HUMANIZE_LEVELS } from "../humanize.js";
 import type { Ctx } from "./context.js";
 
 /**
@@ -522,6 +523,7 @@ function printText(io: Io, r: Rendered, json: boolean, program: string): void {
 const COMMON: FlagSpec = {
   session: { type: "string" },
   timeout: { type: "string" },
+  humanize: { type: "string" },
   snapshot: { type: "boolean" },
   ...JSON_FLAG,
 };
@@ -574,7 +576,9 @@ ${columns(
 )}
 
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
-snapshot; take a new one after the page changes.`;
+snapshot; take a new one after the page changes.
+--humanize off|light|full|adaptive|auto runs this command's action at that humanize level
+instead of the identity's, with no restart; the next command is back at the identity's.`;
   if (!t) return `${noTransport(c)}\n\n${actions}\n\n${DO_OUTPUT}`;
   return `${t.help.intro}\n\n${actions}\n\n${t.help.session}\n\n${t.help.output}`;
 }
@@ -643,6 +647,11 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const timeoutS = timeoutFlag === undefined ? 120 : Number(timeoutFlag);
   if (!(timeoutS > 0)) return fail(`--timeout takes seconds, not "${timeoutFlag}"`);
   const maxChars = int(p, "max-chars") ?? DEFAULT_MAX_CHARS;
+  const humanize = str(p, "humanize");
+  if (humanize !== undefined && !(HUMANIZE_LEVELS as readonly string[]).includes(humanize))
+    return fail(`--humanize must be ${HUMANIZE_LEVELS.join(", ")}, not "${humanize}"`);
+  // The server reads it from the call's _meta, for this call only (`human-input.ts`).
+  const meta = humanize ? { _meta: { humanize } } : {};
   // Build the call before anything connects: a bad argument opens no session.
   const call = act ? await act.build(p.positionals, p, c.deps.stdin ?? readStdin) : undefined;
 
@@ -676,7 +685,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const cl = call!;
   const timeout = timeoutS * 1000;
   return await t.session(async (s) => {
-    const result = await s.call(cl.tool, cl.args, timeout);
+    const result = await s.call(cl.tool, { ...cl.args, ...meta }, timeout);
     const closing = action === "close" && result.isError !== true;
     if (closing) await s.end();
     const content = (Array.isArray(result.content) ? result.content : []) as ContentItem[];

@@ -334,6 +334,13 @@ visible, enabled and not covered. Longer text is pasted as before, and a field t
 "seed": 42 }`) makes every path and delay repeat, for debugging; without it each session draws
 its own, while the pace (speed, typing rhythm) stays the same for the identity.
 
+`set --humanize` applies from the next start of the server. One call can run at another level
+with no restart: `_meta.humanize` in its arguments (`off`, `light`, `full`, `adaptive` or
+`auto`) holds for everything that call does, a `browser_batch` or a `browser_login` included,
+and the next call is back at the identity's level. From the shell, `turno-browser do <id>
+<action> --humanize off` sends it. A value that is not a level fails the call. Read mode has
+no pointer or keyboard to humanize, so the level changes nothing there.
+
 It costs time on every action. Measured with `pnpm bench:steps --levels off,light,full --rounds 8`
 on 2026-11-30 (Apple M3, 16 GB, macOS 27.2.1, Chrome 158 headless, a build of main after
 turno-browser 0.13.0, with unreleased fixes including [#216](https://github.com/wimo-dev/turno/pull/216), load average 2.6

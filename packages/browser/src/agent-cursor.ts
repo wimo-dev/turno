@@ -420,10 +420,15 @@ export class CursorInput {
   /** Pages where humanize moved the pointer since the last action: the arrow is already there. */
   private readonly moved = new WeakSet<Page>();
 
+  /** Whether humanize plays pointer paths now: a call may ask for another level than the identity's. */
+  private readonly humanized: () => boolean;
+
   constructor(
     readonly cursor: AgentCursor,
-    private readonly humanized: boolean,
-  ) {}
+    humanized: boolean | (() => boolean),
+  ) {
+    this.humanized = typeof humanized === "function" ? humanized : () => humanized;
+  }
 
   private async boxOf(locator: Locator, timeout: number = BOX_TIMEOUT_MS): Promise<OverlayBox | null> {
     try {
@@ -440,7 +445,7 @@ export class CursorInput {
    * the action (no box to aim at), the arrow glides as without humanize.
    */
   private followed(page: Page): boolean {
-    if (!this.humanized || !this.moved.has(page)) return false;
+    if (!this.humanized() || !this.moved.has(page)) return false;
     this.moved.delete(page);
     return true;
   }
@@ -506,7 +511,7 @@ export class CursorInput {
     const c = this.cursor;
     return override(mouse, {
       move: async (x: number, y: number, options?: { steps?: number }) => {
-        if (this.humanized) {
+        if (this.humanized()) {
           // A step of humanize's pointer path: the arrow follows it.
           this.moved.add(page);
           void c.track(page, { x, y });
