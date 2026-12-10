@@ -450,8 +450,13 @@ describe.skipIf(reason !== undefined)(
     it("waits after an action only until the page is done with it, and for the request it started", async () => {
       const web = await site();
       onTestFinished(() => web.close());
-      // A settle of 3 s: a fixed wait would hold every click at least that long.
-      writeIdentitySettings("adaptive", { settle: "3s" }, sb.env);
+      // A settle of 8 s: a fixed wait would hold every click at least that long, and the limit
+      // below is half of it. The click itself (the call, the cursor's way to the button) took up
+      // to about 2.5 s on loaded macOS and ubuntu runners, so a 3 s settle left no room between
+      // the two; the result is the same either way, a fixed wait is still at least twice the
+      // limit.
+      writeIdentitySettings("adaptive", { settle: "8s" }, sb.env);
+      const limit = 4000;
       const client = await start("adaptive");
       await call(client, "browser_navigate", { url: `${web.url}/still` });
       const elapsed = async (target: string) => {
@@ -460,13 +465,13 @@ describe.skipIf(reason !== undefined)(
         return { text, ms: performance.now() - t0 };
       };
       const { text: quick, ms } = await elapsed("#noop");
-      expect(ms).toBeLessThan(2500);
+      expect(ms).toBeLessThan(limit);
       // The wait looked at the page without changing it.
       expect(quick).toContain("- Page Title: quiet");
       // The request the click started answers 1.2 s later; the result shows what it brought.
       expect(await call(client, "browser_click", { target: "#load" })).toContain("- Page Title: loaded");
       // A link that downloads a file navigates nowhere: its request never finishes as a page.
-      expect((await elapsed("#file")).ms).toBeLessThan(2500);
+      expect((await elapsed("#file")).ms).toBeLessThan(limit);
     }, 90_000);
 
     it("answers a dialog a click opened while the agent cursor draws and steps are recorded", async () => {
