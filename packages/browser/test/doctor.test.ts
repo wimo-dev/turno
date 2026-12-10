@@ -154,6 +154,48 @@ describe("browser doctor: Chrome and the system", () => {
     expect(find(withDisplay.checks, "system", /display/)).toMatchObject({ level: "ok" });
   });
 
+  it("reports the virtual display: Xvfb installed or not, each server's own, and one left running", async () => {
+    const env = { ...sb.env, TURNO_BROWSER_VIRTUAL_DISPLAY: "on" };
+    const on = await doctor({ platform: "linux", env, xDisplays: () => [], xvfb: () => "/usr/bin/Xvfb" });
+    expect(find(on.checks, "system", /display/)).toMatchObject({
+      level: "ok",
+      text: expect.stringMatching(/each server that is not headless starts its own Xvfb \(\/usr\/bin\/Xvfb\)/),
+    });
+    const missing = await doctor({ platform: "linux", env, xDisplays: () => [], xvfb: () => undefined });
+    expect(find(missing.checks, "system", /Xvfb is not installed/)).toMatchObject({
+      level: "fail",
+      manual: expect.stringMatching(/apt install xvfb.*TURNO_XVFB_PATH/),
+    });
+    // Without the setting, the warning names it as a way out.
+    const off = await doctor({ platform: "linux", xDisplays: () => [] });
+    expect(find(off.checks, "system", /no display/)?.manual).toMatch(/TURNO_BROWSER_VIRTUAL_DISPLAY=on/);
+    // The stray one's folder is this user's: an Xvfb of another user is not one to stop.
+    sb.write("tmp/turno-xvfb-b2/auth", "");
+    const xvfbCmd = (dir: string) =>
+      `/usr/bin/Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
+    const table = new Map(
+      [
+        { pid: 1, ppid: 0, command: "/sbin/init" },
+        { pid: 10, ppid: 1, command: "node turno-browser-mcp" },
+        { pid: 11, ppid: 10, command: xvfbCmd("turno-xvfb-a1") },
+        { pid: 12, ppid: 1, command: xvfbCmd("turno-xvfb-b2") },
+        { pid: 13, ppid: 1, command: xvfbCmd("turno-xvfb-c3") },
+      ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
+    );
+    const owned = await doctor({ platform: "linux", procTable: () => table });
+    expect(find(owned.checks, "system", /^virtual display: Xvfb/)).toMatchObject({
+      level: "info",
+      text: "virtual display: Xvfb pid 11, each owned by a running server",
+    });
+    // A stray one counts only when its folder is this user's, and Windows has no user ids.
+    if (process.platform !== "win32")
+      expect(find(owned.checks, "system", /^Xvfb pid/)).toMatchObject({
+        level: "warn",
+        text: "Xvfb pid 12 was left running by a server that is gone",
+        auto: true,
+      });
+  });
+
   it("names the secret store in use, with the folder of the Windows DPAPI files", async () => {
     const mac = await doctor({ secrets: memoryStore([]) });
     expect(find(mac.checks, "system", /^secret store/)).toEqual({

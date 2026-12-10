@@ -91,6 +91,11 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       ["TURNO_BROWSER_CAPTCHA_KEY", "that solver's account key, hidden from every result"],
       ["TURNO_BROWSER_NOTIFY", "off: turno-browser shows no notification of the system, for any identity"],
+      [
+        "TURNO_BROWSER_VIRTUAL_DISPLAY",
+        "on: on Linux without a display, each turno-browser server that is not headless starts an Xvfb of its own for a headed Chrome (same as --virtual-display)",
+      ],
+      ["TURNO_XVFB_PATH", "the Xvfb that virtual display runs (default: Xvfb on PATH)"],
     ],
   },
   {

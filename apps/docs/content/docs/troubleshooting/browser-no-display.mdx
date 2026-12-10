@@ -11,7 +11,7 @@ This page is for when `turno browser doctor` reports the finding below: what it 
 
 ```text
   !  no display: a headed Chrome cannot open here
-     manual: pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
+     manual: pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
 ```
 
 It is a warning; warnings do not change the exit code.
@@ -22,7 +22,7 @@ turno-browser drives a headed Chrome, and this session has no display: DISPLAY a
 
 ## Fix
 
-Pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
+Pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
 
 No single command fixes this one, so doctor names the manual step.
 

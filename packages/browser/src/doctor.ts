@@ -33,6 +33,7 @@ import {
   lightpandaCookieJar,
   lightpandaInstallHint,
 } from "./engine-lightpanda.js";
+import { findTurnoXvfbs, findXvfb, ownXvfbFolder, sweepOrphanXvfbs, virtualDisplayWanted } from "./virtual-display.js";
 import {
   type CamoufoxInfo,
   type PlaywrightCoreInfo,
@@ -73,7 +74,8 @@ import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
  * - Browsers: Google Chrome and the other Chromium-based browsers found (`browsers.ts`), their
  *   versions, and a smoke launch on a throwaway profile (headless); with none, the no-admin way
  *   to get one (`install-browser`).
- * - System: a headed Chrome needs the desktop session (macOS) or a display (Linux), the secret
+ * - System: a headed Chrome needs the desktop session (macOS) or a display (Linux; with
+ *   TURNO_BROWSER_VIRTUAL_DISPLAY on, Xvfb, and the Xvfb of each running server), the secret
  *   store in use (Keychain, Secret Service or Windows DPAPI, and where its files are), and the
  *   memory pressure the system reports (a warning when it is up; never a failure).
  * - Engines: Lightpanda for read mode and Camoufox with the stock Playwright it runs on (both
@@ -89,7 +91,7 @@ import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
  *
  * `--fix` removes runtime locks whose process is gone and stops a Chrome an earlier run left
  * behind on an identity's profile (the same sweep a server start does), and stops a Lightpanda
- * an earlier server left running.
+ * or an Xvfb an earlier server left running.
  */
 
 export interface DoctorCheck {
@@ -135,8 +137,10 @@ export interface DoctorOptions {
   secrets?: SecretStore;
   /** Reads the memory pressure (tests inject one); default: what mcpd reads (`turno-core/memory`). */
   memory?: PressureProbe;
-  /** The process table, for a Lightpanda left running (tests inject one). */
+  /** The process table, for a Lightpanda or an Xvfb left running (tests inject one). */
   procTable?: () => ProcTable | undefined;
+  /** Finds Xvfb, for the virtual display (tests inject one). */
+  xvfb?: (env: NodeJS.ProcessEnv) => string | undefined;
   /** The mcp.toml servers that run turno-browser-mcp for an identity (turno-cli reads mcp.toml). */
   servers?: readonly ServedIdentity[];
   /**
@@ -245,6 +249,7 @@ function systemChecks(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
   xDisplays: () => string[] = () => runningXDisplays(),
+  xvfb: (env: NodeJS.ProcessEnv) => string | undefined = findXvfb,
 ): DoctorCheck[] {
   const out: DoctorCheck[] = [];
   if (platform === "darwin") {
@@ -274,7 +279,25 @@ function systemChecks(
         level: "ok",
         text: `display: ${env.WAYLAND_DISPLAY ? `Wayland ${env.WAYLAND_DISPLAY}` : `X11 ${env.DISPLAY}`}`,
       });
-    else {
+    else if (virtualDisplayWanted(env)) {
+      // Each server that is not headless starts an Xvfb of its own (`virtual-display.ts`).
+      const found = xvfb(env);
+      out.push(
+        found
+          ? {
+              area: "system",
+              level: "ok",
+              text: `no display, and TURNO_BROWSER_VIRTUAL_DISPLAY is on: each server that is not headless starts its own Xvfb (${found})`,
+            }
+          : {
+              area: "system",
+              level: "fail",
+              text: "TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed: a server that is not headless does not start",
+              manual:
+                "install Xvfb with the system's package manager: apt install xvfb (Debian, Ubuntu), dnf install xorg-x11-server-Xvfb (Fedora), apk add xvfb (Alpine); or set TURNO_XVFB_PATH to its absolute path",
+            },
+      );
+    } else {
       // A virtual display (Xvfb) started as a service is running, but this shell was not told.
       const display = xDisplays()[0];
       out.push(
@@ -290,7 +313,7 @@ function systemChecks(
               level: "warn",
               text: "no display: a headed Chrome cannot open here",
               manual:
-                "pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)",
+                "pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)",
             },
       );
     }
@@ -701,6 +724,30 @@ function engineRows(id: string, settings: IdentitySettings, env: NodeJS.ProcessE
   }
 }
 
+/** The Xvfb of each running server's virtual display, and one a server that is gone left running. */
+function xvfbChecks(table: ProcTable | undefined): DoctorCheck[] {
+  if (!table) return [];
+  const owned = findTurnoXvfbs(table);
+  const out: DoctorCheck[] = [];
+  const live = owned.filter((x) => !x.orphan).map((x) => x.pid);
+  const stray = owned.filter((x) => x.orphan && ownXvfbFolder(x.dir)).map((x) => x.pid);
+  if (live.length)
+    out.push({
+      area: "system",
+      level: "info",
+      text: `virtual display: Xvfb pid ${live.join(", ")}, each owned by a running server`,
+    });
+  if (stray.length)
+    out.push({
+      area: "system",
+      level: "warn",
+      text: `Xvfb pid ${stray.join(", ")} was left running by a server that is gone`,
+      fix: FIX,
+      auto: true,
+    });
+  return out;
+}
+
 /** A `lightpanda serve` that a turno-browser-mcp started and that outlived it. */
 function strayLightpandas(table: ProcTable | undefined): number[] {
   return table ? findOrphanLightpandas("any", table).map((o) => o.pid) : [];
@@ -1063,7 +1110,8 @@ async function collect(
     }
   }
   checks.push(
-    ...systemChecks(env, platform, opts.xDisplays),
+    ...systemChecks(env, platform, opts.xDisplays, opts.xvfb),
+    ...xvfbChecks((opts.procTable ?? readProcTable)()),
     secretStoreCheck(env, platform, opts),
     await memoryCheck(opts.memory ?? memoryPressureProbe()),
   );
@@ -1088,13 +1136,19 @@ async function collect(
   return checks;
 }
 
-/** Repairs what is safe: stale runtime locks, a Chrome left running with no server, a stray Lightpanda. */
+/** Repairs what is safe: stale runtime locks, a Chrome left running with no server, a stray Lightpanda or Xvfb. */
 async function repair(env: NodeJS.ProcessEnv, opts: DoctorOptions): Promise<string[]> {
   const done: string[] = [];
   for (const pid of strayLightpandas((opts.procTable ?? readProcTable)())) {
     signalProcess(pid, "SIGTERM");
     done.push(`stopped Lightpanda pid ${pid}, left running by a server that is gone`);
   }
+  for (const swept of await sweepOrphanXvfbs(opts.procTable ? { table: opts.procTable() ?? new Map() } : {}))
+    done.push(
+      swept.action === "survived"
+        ? `Xvfb pid ${swept.pid} did not stop`
+        : `stopped Xvfb pid ${swept.pid}, left running by a server that is gone`,
+    );
   for (const id of identityIds(env)) {
     const lock = readRuntimeLock(id, env);
     if (lock && !runtimeLockAlive(lock)) {

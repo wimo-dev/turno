@@ -70,6 +70,8 @@
     "---turno browser doctor---",
     "browser-ssh-session",
     "browser-no-display",
+    "browser-virtual-display-no-xvfb",
+    "browser-stray-xvfb",
     "browser-display-not-set",
     "browser-memory-pressure",
     "browser-identity-json-invalid",
