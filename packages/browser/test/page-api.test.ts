@@ -182,15 +182,19 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const settled = performance.now() - started;
     expect(value).toBe(42);
     expect(await page.textContent("button")).toBe("Done");
-    // The same click with no wait, in this run: what this machine takes for the click alone. A
-    // loaded CI runner makes both slower (546 ms against a fixed 500 ms limit on ubuntu, node
-    // 24); the time the wait adds to it is what tells it from Playwright's own, which sleeps
-    // 500 ms after the action at least.
-    await page.setContent(content);
-    const t0 = performance.now();
-    await page.click("button");
-    const alone = performance.now() - t0;
-    expect(settled - alone).toBeLessThan(500);
+    // The same click with no wait, in this run: what this machine takes for the click alone, the
+    // fastest of three, so one slow click does not hide the wait. A loaded CI runner makes both
+    // slower (546 ms against a fixed 500 ms limit on ubuntu, node 24). Playwright's own wait
+    // sleeps 500 ms after the action at least, so 400 leaves a margin on both sides: a fixed wait
+    // adds 500 to 520 ms, the adaptive one about 115 ms on a laptop (two frames, a few round trips).
+    let alone = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      await page.setContent(content);
+      const t0 = performance.now();
+      await page.click("button");
+      alone = Math.min(alone, performance.now() - t0);
+    }
+    expect(settled - alone).toBeLessThan(400);
     await page.close();
   });
 
