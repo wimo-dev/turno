@@ -108,6 +108,7 @@ import {
   type ChallengeEvent,
   type PageChallenge,
   needsPerson,
+  vaultAnswersCode,
   recordChallenge,
   watchChallenges,
 } from "./reputation.js";
@@ -157,7 +158,7 @@ import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } f
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
-import { VaultRedaction, vaultHasSites } from "./vault.js";
+import { VaultRedaction, vaultHasSites, vaultTotpHosts } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
 import { recordedLoginMethod } from "./login-passkey.js";
 import {
@@ -398,6 +399,7 @@ function withTrailer(result: ToolResult, title: string, note: string, key: strin
 const CHALLENGE_SHOWS: Record<ChallengeKind, string> = {
   captcha: "shows a captcha",
   verify: "shows a check for a person",
+  code: "asks for a one-time code",
   block: "blocks this browser",
   locked: "says the account is locked",
   "signed-out": "says the session ended",
@@ -408,7 +410,14 @@ const CHALLENGE_SHOWS: Record<ChallengeKind, string> = {
  * it goes: a captcha widget to the configured solver (`solver` says where its key came from),
  * anything else, or any captcha without a solver key, to a person.
  */
-function challengeNote(event: PageChallenge, solver: string | undefined): string {
+function challengeNote(event: PageChallenge, solver: string | undefined, codeInVault = false): string {
+  if (event.kind === "code") {
+    const from = event.markers.filter((m) => m.startsWith("channel: ")).map((m) => m.slice("channel: ".length));
+    const sent = from.length ? ` (${from.join(" or ")})` : "";
+    if (codeInVault)
+      return `This page (${event.site}) asks for a one-time code${sent}. The vault keeps this site's one-time code secret: call browser_login, which types the current code.`;
+    return `This page (${event.site}) asks for a one-time code${sent}. Only the account's owner has it: ask the person for it (with browser_request_human, if this server offers it), and never type a guessed code, which can lock the account.`;
+  }
   if (event.kind === "signed-out")
     return `This page (${event.site}) says the session ended. Sign in again with browser_login if the vault has this site; otherwise ask the person (with browser_request_human, if this server offers it).`;
   if (event.kind === "locked")
@@ -1320,10 +1329,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     ]).finally(() => clearTimeout(timer));
     if (!event) return result;
     // A session that ended is the agent's to sign in again: no person step cue, no notification.
-    if (event.kind !== "signed-out") this.challengeUrls.set(page, page.url());
-    if (needsPerson(event.kind, this.host.solver !== undefined))
+    // A code page is a sign-in step, not a captcha: the person step that answers it is a plain one.
+    if (event.kind !== "signed-out" && event.kind !== "code") this.challengeUrls.set(page, page.url());
+    const identity = this.host.identity;
+    const codeInVault =
+      event.kind === "code" &&
+      identity !== undefined &&
+      vaultAnswersCode(
+        event,
+        vaultTotpHosts(identity.id, identity.env),
+        this.host.policy?.disabled?.includes("totp") === true,
+      );
+    if (needsPerson(event.kind, this.host.solver !== undefined, codeInVault))
       this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS[event.kind]}.`);
-    return withTrailer(result, "Challenge", challengeNote(event, this.host.solver), "challenge", json);
+    return withTrailer(result, "Challenge", challengeNote(event, this.host.solver, codeInVault), "challenge", json);
   }
 
   /** Values of a page's sensitive fields join the redactor, shown as `[sensitive field]`. */

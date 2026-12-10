@@ -16,8 +16,11 @@
  * site refuses this browser or this address, for now (a rate limit) or for good. `locked`: the
  * site refuses this account; signing in again makes it worse. `signed-out`: the session ended
  * and a sign-in brings it back; it is not the site stopping the browser, so it is not logged.
+ * `code`: the sign-in asks for a one-time code, sent by email or SMS or shown by an authenticator
+ * app; a phrase counts only on a page with a field to type the code into. It is a step of the
+ * account's sign-in, not the site stopping the browser, so it is not logged either.
  */
-export type ChallengeKind = "captcha" | "verify" | "block" | "locked" | "signed-out";
+export type ChallengeKind = "captcha" | "verify" | "code" | "block" | "locked" | "signed-out";
 
 type Lang = "en" | "es" | "pt";
 
@@ -81,6 +84,62 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
     kind: "verify",
     lang: "pt",
     phrases: ["confirme que e voce", "verifique que e voce", "verifique sua identidade", "confirme sua identidade"],
+  },
+  {
+    kind: "code",
+    lang: "en",
+    phrases: [
+      "verification code",
+      "security code",
+      "one-time code",
+      "one-time password",
+      "authentication code",
+      "enter the code",
+      "enter the 6-digit code",
+      "authenticator app",
+      "two-factor authentication",
+      "two-step verification",
+      "2-step verification",
+      "we sent a code",
+      "we've sent a code",
+    ],
+  },
+  {
+    kind: "code",
+    lang: "es",
+    phrases: [
+      "codigo de verificacion",
+      "codigo de seguridad",
+      "validacion de codigo",
+      "codigo de un solo uso",
+      "ingrese el codigo",
+      "ingresa el codigo",
+      "introduce el codigo",
+      "introduzca el codigo",
+      "aplicacion authenticator",
+      "aplicacion de autenticacion",
+      "verificacion en dos pasos",
+      "autenticacion de dos factores",
+      "te enviamos un codigo",
+      "le enviamos un codigo",
+      "hemos enviado un codigo",
+    ],
+  },
+  {
+    kind: "code",
+    lang: "pt",
+    phrases: [
+      "codigo de verificacao",
+      "codigo de seguranca",
+      "digite o codigo",
+      "insira o codigo",
+      "informe o codigo",
+      "aplicativo autenticador",
+      "verificacao em duas etapas",
+      "autenticacao em duas etapas",
+      "autenticacao de dois fatores",
+      "enviamos um codigo",
+    ],
   },
   {
     kind: "signed-out",
@@ -209,4 +268,18 @@ export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp }[] = [
   { marker: "f5: requested url was rejected", pattern: /\bthe requested url was rejected\b/ },
   // The name alone is a "protected by" footer on normal pages; the block page also has an incident ID.
   { marker: "radware", pattern: /\bradware\b.{0,300}\bincident id\b|\bincident id\b.{0,300}\bradware\b/ },
+];
+
+/**
+ * Where a one-time code comes from, when the page says: one marker each (`channel: email`), so
+ * the agent knows whom to ask. Matched in the visible text of a page already found to ask for a
+ * code, in plain form.
+ */
+export const CODE_CHANNELS: readonly { marker: string; pattern: RegExp }[] = [
+  { marker: "channel: email", pattern: /\b(e-?mail|correo|correio)\b/ },
+  { marker: "channel: sms", pattern: /\b(sms|text message|mensaje de texto|mensagem de texto)\b/ },
+  {
+    marker: "channel: authenticator app",
+    pattern: /\b(authenticator|autenticador|aplicacion de autenticacion|app de autenticacion)\b/,
+  },
 ];

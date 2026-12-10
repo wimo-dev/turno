@@ -6,6 +6,7 @@ import { addIdentity } from "../src/identities.js";
 import {
   needsPerson,
   readChallenges,
+  vaultAnswersCode,
   recordChallenge,
   reputationPath,
   reputationReport,
@@ -236,6 +237,26 @@ describe("watchChallenges", () => {
     expect(seen).toEqual([]);
   });
 
+  it("hands a page that asks for a one-time code to onCheck only: it is a step of the sign-in", async () => {
+    const page = new FakePage("about:blank", "");
+    const ctx = new FakeContext([page]);
+    const seen: unknown[] = [];
+    const checks: Promise<unknown>[] = [];
+    watchChallenges(ctx, (c) => seen.push(c), { onCheck: (_p, found) => checks.push(found) });
+    page.load(
+      "https://portal.example.com/mfa",
+      '<title>Portal</title><body><p>Ingrese el código de verificación que enviamos a su correo.</p><input name="otp"></body>',
+    );
+    expect(await Promise.all(checks)).toEqual([
+      {
+        site: "portal.example.com",
+        kind: "code",
+        markers: ["codigo de verificacion", "ingrese el codigo", "channel: email"],
+      },
+    ]);
+    expect(seen).toEqual([]);
+  });
+
   it("stops watching when asked, and survives a page that cannot be read", async () => {
     const page = new FakePage("about:blank", "");
     page.content = async () => {
@@ -262,5 +283,23 @@ describe("who answers a challenge page", () => {
     for (const kind of ["verify", "block", "locked"] as const) expect(needsPerson(kind, true)).toBe(true);
     // The agent signs in again with browser_login; the person is asked only if that fails.
     expect(needsPerson("signed-out", false)).toBe(false);
+    // Only the account's owner has a one-time code, unless the vault keeps its secret (TOTP).
+    expect(needsPerson("code", true)).toBe(true);
+    expect(needsPerson("code", false, true)).toBe(false);
+  });
+
+  it("answers a code from the vault only for an app's code, with TOTP kept and not turned off", () => {
+    const app = { kind: "code" as const, site: "login.portal.example", markers: ["channel: authenticator app"] };
+    const hosts = ["portal.example"];
+    expect(vaultAnswersCode(app, hosts, false)).toBe(true);
+    expect(vaultAnswersCode({ ...app, markers: [] }, hosts, false)).toBe(true);
+    // A code sent by email or text message is not the TOTP: the person reads it.
+    expect(vaultAnswersCode({ ...app, markers: ["te enviamos un codigo", "channel: email"] }, hosts, false)).toBe(
+      false,
+    );
+    expect(vaultAnswersCode({ ...app, markers: ["channel: sms"] }, hosts, false)).toBe(false);
+    // The identity's policy turns TOTP off, or the vault has none for the site.
+    expect(vaultAnswersCode(app, hosts, true)).toBe(false);
+    expect(vaultAnswersCode(app, ["other.example"], false)).toBe(false);
   });
 });

@@ -942,6 +942,16 @@ export function vaultHasSites(id: string, env: NodeJS.ProcessEnv = process.env):
   }
 }
 
+/** The host names of the vault's sites that keep a one-time code (TOTP) secret, from the index alone. */
+export function vaultTotpHosts(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  try {
+    const sites = Object.values(readIndex(id, env).sites).filter((s) => s.totp);
+    return [...new Set(sites.flatMap((s) => s.origins.map((o) => new URL(o).hostname)))];
+  } catch {
+    return [];
+  }
+}
+
 /** The host names of every origin in the vault, from the index alone; undefined when it is unreadable. */
 export function vaultHosts(id: string, env: NodeJS.ProcessEnv = process.env): string[] | undefined {
   try {

@@ -1,4 +1,4 @@
-import { BLOCK_VENDORS, CHALLENGE_PHRASES, type ChallengeKind } from "./challenge-markers.js";
+import { BLOCK_VENDORS, CHALLENGE_PHRASES, CODE_CHANNELS, type ChallengeKind } from "./challenge-markers.js";
 
 /**
  * Pure parsers for the bench targets. They take page HTML (as returned by `page.content()`)
@@ -167,7 +167,12 @@ const KIND_OF = new Map<string, ChallengeKind>(
  * A locked account outranks a block, which outranks a request to prove it is you, which outranks
  * a captcha; a session that ended ranks last (a sign-in page can show any of the others).
  */
-const RANK: Record<ChallengeKind, number> = { locked: 5, block: 4, verify: 3, captcha: 2, "signed-out": 1 };
+const RANK: Record<ChallengeKind, number> = { locked: 6, block: 5, code: 4, verify: 3, captcha: 2, "signed-out": 1 };
+
+/** The marker of a page whose only sign is the browser's one-time-code field. */
+const CODE_FIELD_MARKER = "one-time code field";
+/** The marker of a captcha known by its picture or field, not by a phrase. */
+const CAPTCHA_IMAGE_MARKER = "captcha image";
 
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
@@ -243,6 +248,73 @@ const BLOCK_ANYWHERE: ReadonlySet<string> = new Set([
 /** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
 const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
 
+/** The field a browser fills a one-time code into: any language, any wording. */
+const ONE_TIME_CODE_FIELD = /<input\b[^>]*\bautocomplete\s*=\s*["']?[^"'>]*\bone-time-code\b/i;
+
+/** A field's name or id that says it takes a sign-in code (not "promo_code" or "postal_code"). */
+const CODE_NAME =
+  /^(code|codigo|otp|totp|token|pin|mfa|2fa)$|otp|totp|mfa|2fa|one.?time|verif|security.?code|auth.?code|sms.?code|email.?code/i;
+
+/** A field that takes some other number: a card's, a postal code, a phone, an amount. */
+const OTHER_NUMBER =
+  /cc-|card|tarjeta|cartao|cvv|cvc|csc|postal|zip|\bcp\b|cep|phone|tel|celular|amount|monto|qty|quantity/i;
+
+/** A card's number field: on its page a "security code" is the card's, not a sign-in's. */
+const CARD_FIELD = /cc-|card|tarjeta|cartao/i;
+/** A security code, by name: the card's next to a card field. */
+const SECURITY_CODE = /security.?code|codigo.?de.?seguridad|codigo.?seguranca/i;
+/** An image, canvas, field or frame whose source, name or class says captcha. */
+const CAPTCHA_ELEMENT = /<(img|input|canvas|iframe)\b([^>]*)>/gi;
+const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
+
+/**
+ * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
+ * asks for is the picture's, not a sign-in's. An invisible captcha (a hidden response field,
+ * reCAPTCHA's or hCaptcha's invisible frame, a "protected by reCAPTCHA" notice) shows nothing to solve and
+ * does not count: a sign-in's code page often carries one.
+ */
+function captchaShown(html: string): boolean {
+  for (const [, tag = "", attrs = ""] of html.matchAll(CAPTCHA_ELEMENT)) {
+    if (!CAPTCHA_ATTR.test(attrs)) continue;
+    const t = tag.toLowerCase();
+    if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
+      continue;
+    // reCAPTCHA's invisible frame (`size=invisible`), hCaptcha's (`frame=checkbox-invisible`).
+    if (t === "iframe" && /size=invisible|checkbox-invisible|[?&#]invisible\b/i.test(attrs)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * A field to type a one-time code into: the browser's one-time-code field, an input named for a
+ * code, one numeric input of 4 to 8 digits, or a row of at least four one-character boxes. A
+ * captcha's field is not one, nor a security code next to a card's number.
+ */
+function codeField(html: string): boolean {
+  if (ONE_TIME_CODE_FIELD.test(html)) return true;
+  const inputs = [...html.matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
+  const attr = (attrs: string, name: string) =>
+    new RegExp(`\\s${name}\\s*=\\s*["']?([^"'\\s>]*)`, "i").exec(attrs)?.[1];
+  const card = inputs.some((attrs) =>
+    [attr(attrs, "name"), attr(attrs, "id"), attr(attrs, "autocomplete")].some((v) => v && CARD_FIELD.test(v)),
+  );
+  let boxes = 0;
+  for (const attrs of inputs) {
+    const type = (attr(attrs, "type") ?? "text").toLowerCase();
+    if (!["text", "tel", "number"].includes(type)) continue;
+    const names = [attr(attrs, "name"), attr(attrs, "id")].filter((v): v is string => v !== undefined);
+    if (names.some((v) => /captcha/i.test(v))) continue;
+    if ([...names, attr(attrs, "autocomplete")].some((v) => v && OTHER_NUMBER.test(v))) continue;
+    if (card && names.some((v) => SECURITY_CODE.test(v))) continue;
+    if (names.some((v) => CODE_NAME.test(v))) return true;
+    const max = Number(attr(attrs, "maxlength"));
+    if (max === 1) boxes++;
+    else if (attr(attrs, "inputmode") === "numeric" && max >= 4 && max <= 8) return true;
+  }
+  return boxes >= 4;
+}
+
 /**
  * True when every place `phrase` appears in `text` is inside a question ("¿Cuenta bloqueada?",
  * "Account locked?"): the link or hint a sign-in page shows to everyone, not the state of the
@@ -305,12 +377,38 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   );
   const form = PASSWORD_FIELD.test(shown);
   const short = body.length <= SHORT_PAGE;
+  // A code is asked for only where a field takes it: next to a password, only the browser's own
+  // one-time-code field (the password comes first otherwise, and the code on the next page).
+  const asksCode = codeField(shown) && (!form || ONE_TIME_CODE_FIELD.test(shown));
   const inBody = short ? markersIn(body).filter((m) => counts(m, body, alerts, form)) : [];
-  const markers = [...new Set([...markersIn(title), ...inBody])];
+  let markers = [...new Set([...markersIn(title), ...inBody])].filter((m) => asksCode || KIND_OF.get(m) !== "code");
+  // The field alone says it only on a page of its own: next to a password a phrase must say it too.
+  if (asksCode && !form && ONE_TIME_CODE_FIELD.test(shown) && !markers.some((m) => KIND_OF.get(m) === "code"))
+    markers.push(CODE_FIELD_MARKER);
+  if (markers.some((m) => m === CODE_FIELD_MARKER || KIND_OF.get(m) === "code"))
+    markers = [...markers, ...CODE_CHANNELS.filter((c) => c.pattern.test(body)).map((c) => c.marker)];
   if (!markers.length) return undefined;
-  const kinds = markers.map((m) => KIND_OF.get(m)).filter((k) => k !== undefined);
+  let kinds = markers
+    .map((m) => (m === CODE_FIELD_MARKER ? "code" : KIND_OF.get(m)))
+    .filter((k): k is ChallengeKind => k !== undefined);
+  // A captcha's picture asks for its own code ("type the security code you see"): a captcha. Only
+  // one a person sees wins over the code: a phrase alone (reCAPTCHA's notice) leaves the code.
+  if (kinds.includes("code") && captchaShown(shown)) {
+    kinds = kinds.filter((k) => k !== "code");
+    if (!kinds.includes("captcha")) kinds.push("captcha");
+    markers = markers.filter(
+      (m) => m !== CODE_FIELD_MARKER && KIND_OF.get(m) !== "code" && !CODE_CHANNELS.some((c) => c.marker === m),
+    );
+    if (!markers.some((m) => KIND_OF.get(m) === "captcha")) markers.push(CAPTCHA_IMAGE_MARKER);
+  }
   const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");
-  // Report order: phrases in table order, then vendor marks.
-  const order = [...CHALLENGE_MARKERS, ...BLOCK_VENDORS.map((v) => v.marker)];
+  // Report order: phrases in table order, then vendor marks, then what a code page says.
+  const order = [
+    ...CHALLENGE_MARKERS,
+    ...BLOCK_VENDORS.map((v) => v.marker),
+    CODE_FIELD_MARKER,
+    CAPTCHA_IMAGE_MARKER,
+    ...CODE_CHANNELS.map((c) => c.marker),
+  ];
   return { kind, markers: markers.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
 }
