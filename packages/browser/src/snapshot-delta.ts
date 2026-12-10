@@ -1,4 +1,4 @@
-import { type SnapNode, YAML_BLOCK, lineOf, parseSnapshot, refOf } from "./snapshot-compact.js";
+import { type SnapNode, YAML_BLOCK, compactSnapshot, lineOf, parseSnapshot, refOf } from "./snapshot-compact.js";
 
 /**
  * What changed on a page between two compact snapshots, by ref. After an action that stays on
@@ -69,7 +69,9 @@ function render(node: SnapNode, depth: number, out: string[], whole: (ref: strin
   }
 }
 
-interface Delta {
+/** What changed between two snapshots, as text a reader applies to the one it holds. */
+export interface SnapshotDelta {
+  /** The elements changed or added, each with what is inside it, then the refs removed. */
   text: string;
   changed: number;
   added: number;
@@ -77,7 +79,7 @@ interface Delta {
 }
 
 /** The changes from `before` to `after` (both compact YAML), or undefined when nothing changed. */
-function snapshotDelta(before: string, after: string): Delta | undefined {
+export function snapshotDelta(before: string, after: string): SnapshotDelta | undefined {
   const old = entries(parseSnapshot(before));
   const now = entries(parseSnapshot(after));
   const added = new Set([...now.keys()].filter((r) => !old.has(r)));
@@ -117,6 +119,16 @@ function snapshotDelta(before: string, after: string): Delta | undefined {
     ...(gone.length ? ["# Removed:", ...gone] : []),
   ].join("\n");
   return { text, changed: changed.length, added: added.size, removed: removed.length };
+}
+
+/**
+ * The changes from `before` to `after`, `"none"` when nothing changed, or undefined when they
+ * are more than half of `after` (the whole page is then cheaper to read than its changes).
+ */
+function smallDelta(before: string, after: string): SnapshotDelta | "none" | undefined {
+  const delta = snapshotDelta(before, after);
+  if (!delta) return "none";
+  return delta.text.length > after.length / 2 ? undefined : delta;
 }
 
 /** The actions that answer with their changes when the page stays: they act on the page in place. */
@@ -193,15 +205,49 @@ export class SnapshotDeltas {
     }
     const now = compactNow(link[1]!);
     if (now === undefined) return text;
-    const delta = snapshotDelta(held.yaml, now);
-    if (delta && delta.text.length > now.length / 2) return text;
+    const delta = smallDelta(held.yaml, now);
+    if (!delta) return text;
     this.held.set(session, { url, yaml: now });
-    const body = delta ? `${HEADER}\n${delta.text}` : "# The page did not change since the last snapshot.";
+    const body = delta === "none" ? "# The page did not change since the last snapshot." : `${HEADER}\n${delta.text}`;
     return text.replace(LINK, (line) => `\`\`\`yaml\n${body}\n\`\`\`\n${line}`);
   }
 
   /** The session ended. */
   forget(session: string): void {
     this.held.delete(session);
+  }
+}
+
+/** What `SnapshotTracker.next` gives the reader: the whole compact page, its changes, or neither. */
+export type SnapshotView =
+  | { kind: "whole"; snapshot: string }
+  | ({ kind: "changes"; snapshot: string } & SnapshotDelta)
+  | { kind: "unchanged"; snapshot: string };
+
+/**
+ * The page a reader (a model, a log) holds, for a program that takes its own snapshots: give it
+ * each snapshot as Playwright writes it (`page.ariaSnapshot({ mode: "ai" })`) and it answers
+ * with what to show. The first snapshot, one of another URL, one asked for `whole`, or one whose
+ * changes are more than half the compact page comes whole; otherwise only its changes, or
+ * `unchanged`. Applying the changes to the page the reader holds gives `snapshot` exactly.
+ * One tracker follows one page.
+ */
+export class SnapshotTracker {
+  private held: { url: string; compact: string } | undefined;
+
+  next(url: string, yaml: string, options: { whole?: boolean } = {}): SnapshotView {
+    const compact = compactSnapshot(yaml);
+    const held = this.held;
+    this.held = { url, compact };
+    if (!held || held.url !== url || options.whole) return { kind: "whole", snapshot: compact };
+    const delta = smallDelta(held.compact, compact);
+    if (!delta) return { kind: "whole", snapshot: compact };
+    if (delta === "none") return { kind: "unchanged", snapshot: compact };
+    return { kind: "changes", snapshot: compact, ...delta };
+  }
+
+  /** Forget the page the reader holds: the next snapshot comes whole. */
+  reset(): void {
+    this.held = undefined;
   }
 }

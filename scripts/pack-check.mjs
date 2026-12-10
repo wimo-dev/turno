@@ -53,7 +53,7 @@ for (const dir of readdirSync(join(root, "packages"))) {
     ...Object.values(typeof pkg.bin === "string" ? { x: pkg.bin } : (pkg.bin ?? {})),
     pkg.main,
     pkg.types,
-    ...Object.values(pkg.exports?.["."] ?? {}),
+    ...Object.values(pkg.exports ?? {}).flatMap((e) => (typeof e === "string" ? [e] : Object.values(e))),
   ]
     .filter((f) => typeof f === "string")
     .map((f) => f.replace(/^\.\//, ""));

@@ -25,6 +25,7 @@
     "what-leaves-your-machine",
     "---Reference---",
     "reference/cli",
+    "library",
     "[Environment variables](/docs/reference/environment)",
     "alternatives",
     "---Releases---",
