@@ -129,6 +129,19 @@ export class TabSharing {
     };
   }
 
+  /**
+   * True when `page` is another session's: one holds it now, or it is the tab another session last
+   * worked on and `session` has not worked on it. A new session's backend sees the tabs already
+   * open, and calls current one it has not taken yet.
+   */
+  othersPage(session: string, page: Page): boolean {
+    const holder = this.locks.holder(page);
+    if (holder !== undefined) return holder !== session;
+    if (this.working.get(session) === page) return false;
+    for (const [other, p] of this.working) if (other !== session && p === page) return true;
+    return false;
+  }
+
   /** Who holds a page, for the tab governor's cap. */
   owner(page: Page): string | undefined {
     return this.locks.holder(page);

@@ -1889,7 +1889,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return backendContext(running.backend)?.currentTab()?.page;
     }
     const view = await running.sharing.view(key).catch(() => undefined);
-    return view ? running.sharing.tabView(view).current() : undefined;
+    const page = view ? running.sharing.tabView(view).current() : undefined;
+    // A new session's backend calls current a tab another session works in: not its tab yet.
+    return page && running.sharing.othersPage(key, page) ? undefined : page;
   }
 
   private async callAny(
