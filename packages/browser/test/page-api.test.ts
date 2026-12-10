@@ -127,6 +127,8 @@ describe("settleAfter's options without a browser", () => {
       ran = true;
     };
     for (const [key, value] of [
+      ["settle", Number.NaN],
+      ["settle", -1],
       ["graceMs", -1],
       ["requestCapMs", Number.NaN],
       ["navigationCapMs", -5],

@@ -206,7 +206,7 @@ export async function settleAfter<T>(
   options: SettleOptions = {},
 ): Promise<T> {
   const { signal, onReport } = options;
-  const timings = timingsOf(options, Math.max(0, options.settle ?? DEFAULT_SETTLE_MS));
+  const timings = timingsOf(options, timing("settle", options.settle, DEFAULT_SETTLE_MS));
   return await settleWith(page, timings, action, () => signal?.aborted === true, onReport);
 }
 
@@ -392,12 +392,21 @@ class ActionWatch {
     return undefined;
   }
 
+  /**
+   * What was still going at the ceiling: the action's open requests, else what the wait was on.
+   * Between requests (none open, a new one may still come) the DOM check is what runs.
+   */
+  private cause(): NonNullable<SettleReport["cause"]> {
+    if (this.pending.size) return "requests";
+    return this.phase === "requests" ? "dom" : this.phase;
+  }
+
   private report(outcome: SettleReport["outcome"]): SettleReport {
     const unsettled = outcome === "unsettled";
     return {
       ms: Math.round(performance.now() - this.actionEnd),
       outcome,
-      ...(unsettled ? { cause: this.pending.size ? "requests" : this.phase } : {}),
+      ...(unsettled ? { cause: this.cause() } : {}),
       ceilingMs: Math.round(this.ceiling() - this.actionEnd),
       requests: this.tracked,
       ignored: this.ignored,
