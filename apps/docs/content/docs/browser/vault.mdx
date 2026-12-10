@@ -153,4 +153,8 @@ export TURNO_SECRET_STORE=command:/usr/local/bin/turno-secret-helper
 turno-browser doctor   # secret store: secret helper /usr/local/bin/turno-secret-helper
 ```
 
+Set the variable where every turno process gets it. The gateway (`mcpd`) runs as a service with the environment it had when `turno mcp daemon start` wrote the service file, so run that again after you set or change `TURNO_SECRET_STORE`; until then `turno doctor` warns that the gateway reads secrets from another store than your shell.
+
+The helper runs in a process group of its own, with no terminal: it must not prompt. When it has not answered after 60 seconds turno ends it and everything it started, and the call fails with "no answer within 60 s". A helper that is not executable, or a folder, is refused at once, and both doctors say so.
+
 The vault's index (`<id>.vault.json`, which sites and origins, no values) stays a file next to `identity.json`, so a container that should sign in needs the identity's data folder (`TURNO_DATA_DIR`) as well as the helper.

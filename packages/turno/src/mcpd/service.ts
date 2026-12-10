@@ -40,6 +40,8 @@ export interface ServiceBackend {
   render(spec: ServiceSpec): string;
   /** The program arguments recorded in an installed file. */
   programOf(text: string): string[];
+  /** The environment recorded in an installed file. */
+  envOf(text: string): Record<string, string>;
   /** Load (or reload) the written file and start the service. */
   load(env: NodeJS.ProcessEnv): Promise<void>;
   /** Stop the service and keep it from starting at the next login. */
@@ -67,6 +69,9 @@ export function serviceEnv(spec: ServiceSpec, kind: ServiceBackend["kind"]): Rec
     "TURNO_CONFIG_DIR",
     "TURNO_STATE_DIR",
     "TURNO_DATA_DIR",
+    // Where keychain: references resolve: without it the service would read the system's store
+    // while the shell writes to a secret helper.
+    "TURNO_SECRET_STORE",
   ]) {
     if (spec.env[k]) vars[k] = spec.env[k] as string;
   }

@@ -1,6 +1,16 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { findOnPath } from "./paths.js";
@@ -611,10 +621,87 @@ const SECRET_STORE_VAR = "TURNO_SECRET_STORE";
 /** How long a helper may take: a cloud CLI can be slow to start, but not forever. */
 const HELPER_TIMEOUT_MS = 60_000;
 
-function commandStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
+/**
+ * Runs the helper once. It starts in a process group of its own (POSIX), so a helper that is a
+ * script ends with everything it started when its time is up: a child that keeps stdout open
+ * would otherwise keep the call waiting after the script itself was killed. On Windows
+ * `taskkill /T` ends the tree. The helper has no terminal to prompt on.
+ */
+function runHelper(
+  bin: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  input: string | undefined,
+  timeoutMs: number,
+): Promise<ExecResult & { timedOut: boolean }> {
+  return new Promise((resolve) => {
+    const posix = process.platform !== "win32";
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(bin, args, { env, stdio: ["pipe", "pipe", "pipe"], detached: posix, windowsHide: true });
+    } catch (err) {
+      resolve({ code: 127, stdout: "", stderr: (err as Error).message, bytes: Buffer.alloc(0), timedOut: false });
+      return;
+    }
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout!.on("data", (c: Buffer) => out.push(c));
+    child.stderr!.on("data", (c: Buffer) => err.push(c));
+    let done = false;
+    const finish = (r: ExecResult, timedOut = false) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ ...r, timedOut });
+    };
+    const timer = setTimeout(() => {
+      const pid = child.pid;
+      if (pid !== undefined) {
+        if (posix) {
+          try {
+            process.kill(-pid, "SIGKILL");
+          } catch {
+            child.kill("SIGKILL");
+          }
+        } else
+          spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on(
+            "error",
+            () => {},
+          );
+      }
+      child.stdout!.destroy();
+      child.stderr!.destroy();
+      child.unref();
+      finish({ code: 1, stdout: "", stderr: "", bytes: Buffer.alloc(0) }, true);
+    }, timeoutMs);
+    child.on("error", (e: NodeJS.ErrnoException) =>
+      finish({ code: e.code === "ENOENT" ? 127 : 1, stdout: "", stderr: e.message, bytes: Buffer.alloc(0) }),
+    );
+    child.on("close", (code) => {
+      const bytes = Buffer.concat(out);
+      finish({ code: code ?? 1, stdout: bytes.toString("utf8"), stderr: Buffer.concat(err).toString("utf8"), bytes });
+    });
+    child.stdin!.on("error", () => {
+      /* the helper exited before reading; its exit code tells */
+    });
+    child.stdin!.end(input ?? "");
+  });
+}
+
+/**
+ * A secret store kept by a helper program (the protocol above): what `TURNO_SECRET_STORE=command:`
+ * gives, for a program that picks the helper itself. `timeoutMs` (default 60 s) bounds each call.
+ */
+export function secretHelperStore(
+  bin: string,
+  env: NodeJS.ProcessEnv,
+  options: { timeoutMs?: number } = {},
+): SecretStore {
+  const timeoutMs = options.timeoutMs ?? HELPER_TIMEOUT_MS;
   const run = (op: "get" | "set" | "remove", service: string, input?: string) =>
-    exec(bin, [op, service], env, input, HELPER_TIMEOUT_MS);
-  const why = (r: ExecResult) => firstLine(r.stderr) || `exit ${r.code}`;
+    runHelper(bin, [op, service], env, input, timeoutMs);
+  const why = (r: ExecResult & { timedOut: boolean }) =>
+    r.timedOut ? `no answer within ${timeoutMs / 1000} s, so turno ended it` : firstLine(r.stderr) || `exit ${r.code}`;
   return {
     kind: "command",
     label: "secret helper",
@@ -656,7 +743,16 @@ function chosenStore(env: NodeJS.ProcessEnv): SecretStore | undefined {
         `${SECRET_STORE_VAR}=command:<path> needs the absolute path of the helper, not "${bin}"`,
       );
     if (!existsSync(bin)) throw new SecretError("", `${SECRET_STORE_VAR}: no secret helper at ${bin}`);
-    return commandStore(bin, env);
+    if (statSync(bin).isDirectory())
+      throw new SecretError("", `${SECRET_STORE_VAR}: ${bin} is a folder, not a secret helper`);
+    if (process.platform !== "win32") {
+      try {
+        accessSync(bin, constants.X_OK);
+      } catch {
+        throw new SecretError("", `${SECRET_STORE_VAR}: the secret helper ${bin} is not executable (chmod +x ${bin})`);
+      }
+    }
+    return secretHelperStore(bin, env);
   }
   throw new SecretError(
     "",

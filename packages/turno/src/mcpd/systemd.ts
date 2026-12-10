@@ -52,6 +52,18 @@ export function unitProgram(text: string): string[] {
   return [...line.matchAll(/"((?:[^"\\]|\\.)*)"|(\S+)/g)].map((m) => (m[1] !== undefined ? unquote(m[1]) : m[2]!));
 }
 
+/** The Environment= lines of a unit written by `unit()`. */
+export function unitEnv(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of text.matchAll(/^Environment=(.*)$/gm)) {
+    const raw = m[1]!.trim();
+    const pair = raw.startsWith('"') && raw.endsWith('"') ? unquote(raw.slice(1, -1)) : raw;
+    const eq = pair.indexOf("=");
+    if (eq > 0) out[pair.slice(0, eq)] = pair.slice(eq + 1);
+  }
+  return out;
+}
+
 const ctl = (env: NodeJS.ProcessEnv, ...args: string[]) => runTool("systemctl", ["--user", ...args], env);
 
 export const systemd: ServiceBackend = {
@@ -60,6 +72,7 @@ export const systemd: ServiceBackend = {
   file: unitPath,
   render: unit,
   programOf: unitProgram,
+  envOf: unitEnv,
   async isLoaded(env) {
     try {
       await ctl(env, "is-enabled", "--quiet", UNIT);

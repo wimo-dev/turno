@@ -22,6 +22,7 @@ import {
   keychainPartService,
   keychainWrites,
   requireSecretStore,
+  secretHelperStore,
   secretStore,
   securityQuote,
 } from "../src/secrets.js";
@@ -402,4 +403,37 @@ exit 1
     expect(bad("command:bin/helper")).toThrow(/needs the absolute path of the helper, not "bin\/helper"/);
     expect(bad(`command:${join(sb.home, "nope")}`)).toThrow(/no secret helper at .*nope/);
   });
+
+  it("refuses a helper it cannot run: a file without the execute bit, or a folder", () => {
+    const plainFile = sb.write("helper/not-executable", HELPER, 0o644);
+    const use = (bin: string) => () => secretStore({ ...sb.env, TURNO_SECRET_STORE: `command:${bin}` }, "linux");
+    expect(use(plainFile)).toThrow(/TURNO_SECRET_STORE: the secret helper .*not-executable is not executable/);
+    expect(use(join(sb.home, "helper"))).toThrow(/TURNO_SECRET_STORE: .*helper is a folder, not a secret helper/);
+  });
+
+  it("ends a helper that does not answer in time, with what it started, and says it timed out", async () => {
+    // A wrapper script whose child keeps stdout open: ending the script alone would not end the call.
+    const bin = sb.write(
+      "helper/slow-helper",
+      `#!/bin/sh\nsleep 30 &\necho $! > "$(dirname "$0")/child.pid"\nwait\n`,
+      0o755,
+    );
+    const store = secretHelperStore(bin, sb.env, { timeoutMs: 300 });
+    const started = Date.now();
+    await expect(store.get("api-token")).rejects.toThrow(
+      /the secret helper failed \(get\): no answer within 0\.3 s, so turno ended it/,
+    );
+    expect(Date.now() - started).toBeLessThan(5_000);
+    const child = Number(readFileSync(join(sb.home, "helper", "child.pid"), "utf8"));
+    await expect.poll(() => alive(child), { timeout: 3_000 }).toBe(false);
+  });
 });
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}

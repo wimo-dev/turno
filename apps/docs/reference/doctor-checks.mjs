@@ -203,6 +203,13 @@ export const DOCTOR_CHECKS = [
     why: "The service file points at a node or turno path that no longer exists, usually after a Node version was removed.",
   },
   {
+    id: "service-secret-store-differs",
+    source: HEALTH,
+    match: "so keychain: references resolve elsewhere in the gateway",
+    title: "The gateway reads secrets from another store than your shell",
+    why: "The service file of mcpd keeps the TURNO_SECRET_STORE it was written with. Your shell now has another value (a secret helper set or changed after `turno mcp daemon start`, or removed), so `turno secret set` writes to one store while the gateway resolves keychain: references, OAuth logins and the servers it starts against the other. turno never falls back between them: a reference that resolves in your shell can fail, or read an old value, in the gateway.",
+  },
+  {
     id: "service-versioned-path",
     source: HEALTH,
     match: "runs a versioned path",

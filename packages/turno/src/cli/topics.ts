@@ -53,7 +53,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ["TURNO_REGISTRY", "npm registry for update checks (default: npm_config_registry, else registry.npmjs.org)"],
       [
         "TURNO_SECRET_STORE",
-        "system (default): the Keychain, the Secret Service or DPAPI; command:<absolute path>: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers)",
+        "system (default): the Keychain, the Secret Service or DPAPI; command:<absolute path>: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers); turno mcp daemon start writes it into the gateway's service, so run it again after a change",
       ],
       ["TURNO_BROWSER_IDLE", "turno-browser closes Chrome after this long without a tool call (default: 15m)"],
       [

@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.js";
 import { finishUpgrade } from "../src/cli/commands/upgrade.js";
@@ -23,7 +23,7 @@ import {
   rotateToken,
   startDaemon,
 } from "../src/mcpd/daemon.js";
-import { plist, plistProgram, plistPath } from "../src/mcpd/launchd.js";
+import { launchd, plist, plistProgram, plistPath } from "../src/mcpd/launchd.js";
 import { PeerCheck } from "../src/mcpd/peer-check.js";
 import { parseNetstat, peerPid, portOwner } from "../src/mcpd/peerpid.js";
 import {
@@ -374,6 +374,36 @@ describe("service files", () => {
     expect(text).toContain("WantedBy=default.target");
     expect(unitProgram(text)).toEqual(["/opt/my dir/node", "/srv/100%/$main.js", "mcp", "daemon", "run"]);
   });
+
+  it("passes TURNO_SECRET_STORE to the service, so mcpd reads secrets where the shell does", () => {
+    const helper = "/opt/secrets/turno-secret-helper";
+    const env = { ...sb.env, TURNO_SECRET_STORE: `command:${helper}` };
+    const u = unit({ program: ["/usr/bin/turno"], env });
+    expect(systemd.envOf(u).TURNO_SECRET_STORE).toBe(`command:${helper}`);
+    const p = plist({ program: ["/usr/bin/turno"], env });
+    expect(launchd.envOf(p).TURNO_SECRET_STORE).toBe(`command:${helper}`);
+    expect(launchd.envOf(p).HOME).toBe(sb.home);
+    expect(systemd.envOf(unit({ program: ["/usr/bin/turno"], env: sb.env })).TURNO_SECRET_STORE).toBeUndefined();
+  });
+
+  it.skipIf(process.platform !== "linux" && process.platform !== "darwin")(
+    "doctor warns when the installed service reads secrets from another store than this shell",
+    async () => {
+      const backend = process.platform === "darwin" ? launchd : systemd;
+      const helper = sb.write("helper/turno-secret-helper", "#!/bin/sh\n", 0o755);
+      mkdirSync(dirname(backend.file(sb.env)), { recursive: true });
+      writeFileSync(backend.file(sb.env), backend.render({ program: [process.execPath], env: sb.env }));
+      const differs = (await collectChecks({ ...sb.env, TURNO_SECRET_STORE: `command:${helper}` })).find((c) =>
+        c.text.includes("TURNO_SECRET_STORE"),
+      );
+      expect(differs).toMatchObject({ level: "warn" });
+      expect(differs?.text).toContain(
+        `mcpd: the service reads secrets from the system's store, and this shell from the secret helper ${helper}`,
+      );
+      const same = await collectChecks({ ...sb.env, TURNO_SECRET_STORE: "system" });
+      expect(same.find((c) => c.text.includes("TURNO_SECRET_STORE"))).toBeUndefined();
+    },
+  );
 
   it("prefers a stable turno on PATH, else a stable node, and warns about versioned paths", () => {
     const script = sb.write("lib/turno/dist/cli/main.js", "");

@@ -49,6 +49,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [A remote server needs a login](/docs/troubleshooting/oauth-login-required) | `<server><@<variant>> OAuth: <text>` | warning |
 | [The gateway's service file has no program](/docs/troubleshooting/service-no-program) | `mcpd: <shown> has no program to run` | failure |
 | [The gateway's service file runs a program that is gone](/docs/troubleshooting/service-program-missing) | `mcpd: <shown> runs <missing>, which no longer exists` | failure |
+| [The gateway reads secrets from another store than your shell](/docs/troubleshooting/service-secret-store-differs) | `mcpd: the service reads secrets from <service store>, and this shell from <shell store> (TURNO_SECRET_STORE), so keychain: references resolve elsewhere in the gateway` | warning |
 | [The gateway's service file runs a versioned path](/docs/troubleshooting/service-versioned-path) | `mcpd: <shown> runs a versioned path (<program>) that breaks when that version is removed` | warning |
 | [The LaunchAgent runs as a Background process](/docs/troubleshooting/service-background-process) | `mcpd: the LaunchAgent runs as a Background process, which macOS throttles` | warning |
 | [A gateway file belongs to another user](/docs/troubleshooting/token-file-foreign-owner) | `mcpd: <file> belongs to uid <uid>` | failure |

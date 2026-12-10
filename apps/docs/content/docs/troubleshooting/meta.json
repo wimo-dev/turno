@@ -30,6 +30,7 @@
     "oauth-login-required",
     "service-no-program",
     "service-program-missing",
+    "service-secret-store-differs",
     "service-versioned-path",
     "service-background-process",
     "token-file-foreign-owner",
