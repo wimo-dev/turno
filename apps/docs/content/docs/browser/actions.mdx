@@ -200,6 +200,23 @@ while a dialog is open (the dialog task was left out, so that one never runs).
 not be in the result yet: wait for it with `browser_wait_for`. Camoufox and read mode keep
 Playwright's wait.
 
+### Dialogs and calls that do not finish
+
+A page that shows a dialog (`alert`, `confirm`, `prompt`) runs no script until it is answered.
+The action that opened it, a click that sends a form whose answer alerts, say, returns with the
+dialog in its result, and `browser_handle_dialog` answers it. Nothing turno runs on the page
+around a call waits on a page held by a dialog.
+
+A call that still has not finished after 90 seconds is answered with an error that says what was
+pending and what the page shows (a dialog, with its message), and the server goes on serving:
+the next calls, `browser_handle_dialog` among them, run as usual. What the call did in the
+browser stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
+limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: for a person
+(`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
+(`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
+(`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
+call waits while the person has the browser.
+
 ## From the shell
 
 Coding agents that prefer shell commands to MCP tools, and people at a terminal, can drive an

@@ -14,6 +14,7 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
 import { type SettleReport, installAdaptiveWait } from "./action-wait.js";
+import { type OpenDialog, UNWATCHED_TOOLS, callTimeoutMs, stuckMessage, watchCall } from "./call-watchdog.js";
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
@@ -598,6 +599,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly fieldsRead = new WeakMap<Page, number>();
   /** Open dialogs (alert, confirm, prompt) per page: a page runs no script while one is open. */
   private readonly dialogs = new WeakMap<Page, number>();
+  /** The dialogs each page shows, oldest first, for the call watchdog's answer (`call-watchdog.ts`). */
+  private readonly openDialogs = new WeakMap<Page, OpenDialog[]>();
+  /** Per session: the part of its running call that has not finished, for the call watchdog. */
+  private readonly pendingPart = new Map<string, string>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -874,8 +879,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         masked.add(page);
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
-        page.on("dialog", () => this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1));
-        page.on("dialogclosed", () => this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1)));
+        page.on("dialog", (dialog) => {
+          this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1);
+          this.openDialogs.set(page, [
+            ...(this.openDialogs.get(page) ?? []),
+            { type: dialog.type(), message: dialog.message() },
+          ]);
+        });
+        page.on("dialogclosed", () => {
+          this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1));
+          this.openDialogs.set(page, (this.openDialogs.get(page) ?? []).slice(1));
+        });
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
@@ -1081,7 +1095,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // A person can only type over the agent in a Chrome window: headless, they use the live
         // view, which pauses the agent itself. Camoufox has no utility world to listen from.
         ...(seenWindow && (launched.engine === "chrome" || launched.engine === "attach")
-          ? { activity: new PageActivity() }
+          ? { activity: new PageActivity((page) => (this.dialogs.get(page) ?? 0) > 0) }
           : {}),
         lastClick: effective.lastClick.value === true,
       };
@@ -1148,16 +1162,69 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     client?: string,
     progress?: Progress,
   ): Promise<ToolResult> {
+    const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
     const asked = callHumanizeLevel(args);
-    if (asked.error)
-      return this.host.redactor.result(
-        errorResult(asked.error, !!(args._meta as { json?: boolean } | undefined)?.json),
-      );
+    if (asked.error) return this.host.redactor.result(errorResult(asked.error, json));
     if (asked.level && currentCallLevel() !== asked.level)
       return await withHumanizeLevel(asked.level, () =>
         this.callTool(name, args, signal, session, sample, client, progress),
       );
+    let limit: number;
+    try {
+      limit = UNWATCHED_TOOLS.has(name) ? 0 : callTimeoutMs(this.host.identity?.env ?? process.env);
+    } catch (error) {
+      return errorResult((error as Error).message, json);
+    }
+    const key = session ?? DIRECT_SESSION;
+    this.pendingPart.delete(key);
+    return await watchCall(
+      this.callUnwatched(name, args, signal, session, sample, client, progress),
+      limit,
+      // The person has the browser: the call waits for them by design.
+      () => this.watch.paused || this.steps.running !== undefined,
+      async () => this.host.redactor.result(errorResult(await this.stuck(name, key, limit), json)),
+    );
+  }
+
+  /** What the call watchdog answers for a call of `key` that ran over `limit`. */
+  private async stuck(name: string, key: string, limit: number): Promise<string> {
+    const pages = this.launched?.isOpen() ? this.launched.context.pages() : [];
+    const shown = pages.find((p) => (this.openDialogs.get(p) ?? []).length > 0);
+    let timer: NodeJS.Timeout | undefined;
+    const page =
+      shown ??
+      (await Promise.race([
+        this.currentPageOf(key).catch(() => undefined),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), 500);
+        }),
+      ]));
+    clearTimeout(timer);
+    let url: string | undefined;
+    try {
+      url = page && !page.isClosed() ? page.url() : undefined;
+    } catch {
+      url = undefined;
+    }
+    return stuckMessage({
+      tool: name,
+      limitMs: limit,
+      pending: this.pendingPart.get(key) ?? `${name} itself`,
+      ...(url ? { url } : {}),
+      dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
+    });
+  }
+
+  private async callUnwatched(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    session?: string,
+    sample?: Sampler,
+    client?: string,
+    progress?: Progress,
+  ): Promise<ToolResult> {
     if (client && session) this.clients.set(session, client);
     const started = performance.now();
     const at = Date.now();
@@ -1176,6 +1243,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
+    this.pendingPart.set(session ?? DIRECT_SESSION, "the checks turno runs on the page after the call");
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -1533,7 +1601,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await this.callAny(name, args, signal, session, sample, progress);
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
-    if (!step) await this.collision(key);
+    if (!step) {
+      this.pendingPart.set(key, "the check for the person's own input in the window, before the call");
+      await this.collision(key);
+    }
+    this.pendingPart.delete(key);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
     if (outcome.kind === "timeout")
       return errorResult(
@@ -1560,6 +1632,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         } finally {
           disarm?.();
         }
+        this.pendingPart.set(key, "the checks turno runs on the page after the call");
         const passkey = step ? undefined : (await this.current?.catch(() => undefined))?.passkeys?.running;
         const open = passkey ? this.steps.running : undefined;
         if (open) {
@@ -1616,7 +1689,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return { ...(json ? noted : withNote(noted, notRun, false)), isError: true };
     } finally {
       end();
-      if (!step) await this.armActivity(key);
+      if (!step) {
+        this.pendingPart.set(key, "the check for the person's own input in the window, after the call");
+        await this.armActivity(key);
+      }
     }
   }
 
