@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { formatBenchTable } from "../src/bench.js";
 import {
+  CHALLENGE_MARKERS,
   classifyChallenge,
   decodeEntities,
   detectChallenge,
@@ -91,6 +92,79 @@ describe("classifyChallenge", () => {
     expect(classifyChallenge(article), "a marker in the title still counts").toMatchObject({ kind: "captcha" });
     const long = page("Security blog", `<p>${"Words about the web. ".repeat(300)} Some sites show a captcha.</p>`);
     expect(classifyChallenge(long), "a marker deep in a long page is not a challenge").toBeUndefined();
+  });
+});
+
+describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
+  // Each fixture is a page as a site serves it; the vendor pages keep the vendor's own wording.
+  const cases: [file: string, kind: string, marker: string][] = [
+    ["es-captcha.html", "captcha", "no soy un robot"],
+    ["pt-captcha-cloudflare.html", "captcha", "verificando se voce e humano"],
+    ["es-verify.html", "verify", "verifica que eres tu"],
+    ["pt-verify.html", "verify", "confirme que e voce"],
+    ["es-block.html", "block", "acceso denegado"],
+    ["pt-block.html", "block", "acesso negado"],
+    ["en-rate-limit.html", "block", "too many requests"],
+    ["es-rate-limit.html", "block", "demasiadas solicitudes"],
+    ["pt-rate-limit.html", "block", "muitas requisicoes"],
+    ["en-signed-out.html", "signed-out", "session has expired"],
+    ["es-signed-out.html", "signed-out", "sesion ha expirado"],
+    ["pt-signed-out.html", "signed-out", "sessao expirou"],
+    ["en-locked.html", "locked", "account has been locked"],
+    ["es-locked.html", "locked", "cuenta ha sido bloqueada"],
+    ["pt-locked.html", "locked", "conta esta bloqueada"],
+    ["vendor-f5.html", "block", "f5: requested url was rejected"],
+    ["vendor-imperva.html", "block", "imperva: incident id"],
+    ["vendor-akamai.html", "block", "akamai: reference number"],
+    ["vendor-radware.html", "block", "radware"],
+    ["vendor-cloudflare-1020.html", "block", "cloudflare: ray id"],
+  ];
+
+  it.each(cases)("%s is %s (%s)", (file, kind, marker) => {
+    const found = classifyChallenge(fixture(`challenges/${file}`));
+    expect(found?.kind).toBe(kind);
+    expect(found?.markers).toContain(marker);
+  });
+
+  it("lets a phrase decide the kind when a vendor's mark is also there", () => {
+    // Cloudflare's interstitial carries a Ray ID too; it is still a captcha a solver can answer.
+    expect(classifyChallenge(fixture("challenges/pt-captcha-cloudflare.html"))).toEqual({
+      kind: "captcha",
+      markers: ["verificando se voce e humano", "cloudflare: ray id"],
+    });
+    // Akamai's page says access denied: a block either way.
+    expect(classifyChallenge(fixture("challenges/vendor-akamai.html"))!.markers).toEqual([
+      "access denied",
+      "akamai: reference number",
+    ]);
+  });
+
+  it("ranks a locked account above the rate limit that caused it", () => {
+    expect(classifyChallenge(fixture("challenges/es-locked.html"))).toEqual({
+      kind: "locked",
+      markers: ["demasiados intentos", "cuenta ha sido bloqueada"],
+    });
+  });
+
+  it("matches with or without accents, and leaves a sign-in page that only warns alone", () => {
+    const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
+    expect(classifyChallenge(page("<p>SESION EXPIRADA</p>"))?.kind).toBe("signed-out");
+    expect(classifyChallenge(page("<p>Sesión expirada</p>"))?.kind).toBe("signed-out");
+    expect(classifyChallenge(fixture("challenges/es-login-clean.html"))).toBeUndefined();
+    const article = `<p>${"Un artículo sobre seguridad en la web. ".repeat(60)} A veces un sitio dice acceso denegado.</p>`;
+    expect(classifyChallenge(page(article))).toBeUndefined();
+  });
+
+  it("lists every phrase of every language in CHALLENGE_MARKERS, in plain form", () => {
+    for (const m of ["captcha", "no soy un robot", "nao sou um robo", "acceso denegado", "too many requests"])
+      expect(CHALLENGE_MARKERS).toContain(m);
+    for (const m of CHALLENGE_MARKERS)
+      expect(m).toBe(
+        m
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase(),
+      );
   });
 });
 

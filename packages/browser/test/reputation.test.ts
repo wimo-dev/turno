@@ -83,6 +83,7 @@ describe("reputation log", () => {
         captcha: 3,
         verify: 0,
         block: 1,
+        locked: 0,
         last7d: 3,
         prev7d: 1,
         trend: "up",
@@ -95,6 +96,7 @@ describe("reputation log", () => {
         captcha: 0,
         verify: 2,
         block: 0,
+        locked: 0,
         last7d: 0,
         prev7d: 2,
         trend: "down",
@@ -107,12 +109,24 @@ describe("reputation log", () => {
         captcha: 0,
         verify: 0,
         block: 1,
+        locked: 0,
         last7d: 0,
         prev7d: 0,
         trend: "flat",
         lastSeen: daysAgo(20).toISOString(),
       },
     ]);
+  });
+
+  it("counts a locked account, and reads it back from the log", () => {
+    recordChallenge("school", sb.env, { site: "a.example", kind: "locked", markers: ["account locked"] }, daysAgo(1));
+    recordChallenge("school", sb.env, { site: "a.example", kind: "block", markers: ["too many requests"] }, daysAgo(1));
+    expect(readChallenges("school", sb.env).map((e) => e.kind)).toEqual(["locked", "block"]);
+    expect(summarizeChallenges(readChallenges("school", sb.env), NOW)[0]).toMatchObject({
+      total: 2,
+      block: 1,
+      locked: 1,
+    });
   });
 
   it("reports every identity, or the ones asked for", () => {
@@ -206,6 +220,19 @@ describe("watchChallenges", () => {
     const found = await Promise.all(checks);
     expect(found.map((f) => (f as { kind?: string } | undefined)?.kind)).toEqual(["captcha", "captcha", undefined]);
     expect(seen).toHaveLength(1);
+  });
+
+  it("hands a page that says the session ended to onCheck only: it is not the site stopping the browser", async () => {
+    const page = new FakePage("about:blank", "");
+    const ctx = new FakeContext([page]);
+    const seen: unknown[] = [];
+    const checks: Promise<unknown>[] = [];
+    watchChallenges(ctx, (c) => seen.push(c), { onCheck: (_p, found) => checks.push(found) });
+    page.load("https://portal.example.com/", "<title>Portal</title><body>Su sesión ha expirado.</body>");
+    expect(await Promise.all(checks)).toEqual([
+      { site: "portal.example.com", kind: "signed-out", markers: ["sesion ha expirado"] },
+    ]);
+    expect(seen).toEqual([]);
   });
 
   it("stops watching when asked, and survives a page that cannot be read", async () => {

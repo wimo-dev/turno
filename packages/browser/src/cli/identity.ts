@@ -1327,12 +1327,15 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     }
     // The solved column shows only once a captcha solver answered (identity.json `captcha`).
     const solved = ident.sites.some((x) => x.solved > 0);
+    // The locked column shows only once a page said an account is locked.
+    const locked = ident.sites.some((x) => x.locked > 0);
     const head = [
       "site",
       "total",
       "captcha",
       "verify",
       "block",
+      ...(locked ? ["locked"] : []),
       ...(solved ? ["solved"] : []),
       "7d",
       "prev 7d",
@@ -1345,6 +1348,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       String(x.captcha),
       String(x.verify),
       String(x.block),
+      ...(locked ? [String(x.locked)] : []),
       ...(solved ? [String(x.solved)] : []),
       String(x.last7d),
       String(x.prev7d),
@@ -1353,7 +1357,19 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     ]);
     const right = { align: "right" as const };
     for (const l of s.table([head, ...rows], {
-      columns: [{}, right, right, right, right, ...(solved ? [right] : []), right, right, {}, { drop: 1 }],
+      columns: [
+        {},
+        right,
+        right,
+        right,
+        right,
+        ...(locked ? [right] : []),
+        ...(solved ? [right] : []),
+        right,
+        right,
+        {},
+        { drop: 1 },
+      ],
     }))
       io.out(l);
   }

@@ -184,10 +184,27 @@ function fieldState(el: Element): {
     roots.some((r) => [...r.querySelectorAll(selector)].some(test));
   // The sign-out link or form `health-detect.ts` looks for, or a sign-out button: only a
   // signed-in page has one.
-  const signOutLink = ["logout", "log-out", "log_out", "signout", "sign-out", "sign_out"]
+  const signOutLink = [
+    "logout",
+    "log-out",
+    "log_out",
+    "logoff",
+    "log-off",
+    "log_off",
+    "signout",
+    "sign-out",
+    "sign_out",
+    "cerrarsesion",
+    "cerrar-sesion",
+    "cerrar_sesion",
+    "encerrarsessao",
+    "encerrar-sessao",
+    "encerrar_sessao",
+  ]
     .map((w) => `a[href*="${w}" i], form[action*="${w}" i]`)
     .join(", ");
-  const SIGN_OUT = /\b(log ?out|sign ?out|log off|sign off)\b|cerrar sesi[oó]n|\babmelden\b|d[ée]connexion/i;
+  const SIGN_OUT =
+    /\b(log ?out|sign ?out|log off|sign off)\b|(cerrar|finalizar|terminar) sesi[oó]n|encerrar sess[aã]o|\babmelden\b|d[ée]connexion/i;
   const signOutButton = (e: Element) =>
     SIGN_OUT.test(
       `${e.textContent ?? ""} ${e.getAttribute("aria-label") ?? ""} ${e instanceof HTMLInputElement ? e.value : ""}`,

@@ -1,3 +1,5 @@
+import { BLOCK_VENDORS, CHALLENGE_PHRASES, type ChallengeKind } from "./challenge-markers.js";
+
 /**
  * Pure parsers for the bench targets. They take page HTML (as returned by `page.content()`)
  * and never touch the network, so tests run them on saved snippets.
@@ -118,72 +120,73 @@ export function parseSannysoft(html: string): SannysoftResult {
   return { rows, passed: rows.length - failedNames.length, failed: failedNames.length, failedNames };
 }
 
-/** Phrases that show a bot wall instead of the page. Matched on visible text and the title. */
-export const CHALLENGE_MARKERS = [
-  "captcha",
-  "verify you are human",
-  "are you a robot",
-  "access denied",
-  "unusual traffic",
-  "checking your browser",
-  "just a moment",
-  "attention required",
-  "request blocked",
-];
+/** Every phrase of every kind and language (`challenge-markers.ts`), in plain form. */
+export const CHALLENGE_MARKERS: string[] = [...new Set(CHALLENGE_PHRASES.flatMap((g) => g.phrases))];
+
+/** Text in the form the phrases are written in: lower case, no accents, straight apostrophes. */
+function plain(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ");
+}
 
 function titleOf(html: string): string {
   const m = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   return m ? textOf(m[1]!) : "";
 }
 
-/** Looks for challenge phrases in the page's visible text and title (not in scripts). */
-export function detectChallenge(html: string): ChallengeResult {
-  const title = titleOf(html);
-  const body = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html;
-  const text = `${title} ${textOf(body)}`.toLowerCase();
-  return { title, markers: CHALLENGE_MARKERS.filter((m) => text.includes(m)) };
+function bodyText(html: string): string {
+  return textOf(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html);
 }
 
-/** What a challenge page asks for: solve a captcha, prove it is you, or nothing (a block). */
-export type ChallengeKind = "captcha" | "verify" | "block";
+/** The phrases and vendor marks in `text` (plain form), phrases first. */
+function markersIn(text: string): string[] {
+  return [
+    ...CHALLENGE_MARKERS.filter((m) => text.includes(m)),
+    ...BLOCK_VENDORS.filter((v) => v.pattern.test(text)).map((v) => v.marker),
+  ];
+}
 
-/** Phrases per kind, in report order. Apostrophes are matched in their plain form. */
-const CHALLENGE_KINDS: readonly (readonly [string, ChallengeKind])[] = [
-  ["captcha", "captcha"],
-  ["verify you are human", "captcha"],
-  ["are you a robot", "captcha"],
-  ["not a robot", "captcha"],
-  ["unusual traffic", "captcha"],
-  ["checking your browser", "captcha"],
-  ["just a moment", "captcha"],
-  ["verify it's you", "verify"],
-  ["confirm it's you", "verify"],
-  ["verify your identity", "verify"],
-  ["access denied", "block"],
-  ["request blocked", "block"],
-  ["attention required", "block"],
-  ["you have been blocked", "block"],
-  ["you've been blocked", "block"],
-];
+/** Looks for challenge phrases and vendor marks in the page's visible text and title (not in scripts). */
+export function detectChallenge(html: string): ChallengeResult {
+  const title = titleOf(html);
+  return { title, markers: markersIn(plain(`${title} ${bodyText(html)}`)) };
+}
 
-/** A block outranks a request to prove it is you, which outranks a captcha. */
-const RANK: Record<ChallengeKind, number> = { block: 3, verify: 2, captcha: 1 };
+export type { ChallengeKind };
+
+/** The kind of each phrase. */
+const KIND_OF = new Map<string, ChallengeKind>(
+  CHALLENGE_PHRASES.flatMap((g) => g.phrases.map((p) => [p, g.kind] as const)),
+);
+
+/**
+ * A locked account outranks a block, which outranks a request to prove it is you, which outranks
+ * a captcha; a session that ended ranks last (a sign-in page can show any of the others).
+ */
+const RANK: Record<ChallengeKind, number> = { locked: 5, block: 4, verify: 3, captcha: 2, "signed-out": 1 };
 
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
 
 /**
- * The challenge a page shows, for the reputation log: its kind and the phrases that matched.
- * Undefined for a normal page. A phrase counts in the title, or in the visible text of a short
- * page, so an article that mentions a captcha is not one.
+ * The challenge a page shows, for the reputation log and the agent: its kind and the phrases
+ * and vendor marks that matched. Undefined for a normal page. A phrase counts in the title, or
+ * in the visible text of a short page, so an article that mentions a captcha is not one. A page
+ * with only a vendor's mark is a block.
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
-  const plain = (s: string) => s.toLowerCase().replace(/[‘’]/g, "'");
   const title = plain(titleOf(html));
-  const body = plain(textOf(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html));
+  const body = plain(bodyText(html));
   const short = body.length <= SHORT_PAGE;
-  const found = CHALLENGE_KINDS.filter(([m]) => title.includes(m) || (short && body.includes(m)));
-  if (!found.length) return undefined;
-  const kind = found.reduce<ChallengeKind>((best, [, k]) => (RANK[k] > RANK[best] ? k : best), "captcha");
-  return { kind, markers: found.map(([m]) => m) };
+  const markers = [...new Set([...markersIn(title), ...(short ? markersIn(body) : [])])];
+  if (!markers.length) return undefined;
+  const kinds = markers.map((m) => KIND_OF.get(m)).filter((k) => k !== undefined);
+  const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");
+  // Report order: phrases in table order, then vendor marks.
+  const order = [...CHALLENGE_MARKERS, ...BLOCK_VENDORS.map((v) => v.marker)];
+  return { kind, markers: markers.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
 }

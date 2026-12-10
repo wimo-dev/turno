@@ -23,11 +23,19 @@ import { identityExists, listIdentities } from "./identities.js";
  * An older turno-browser skips those lines when it reads the log.
  */
 
-export interface ChallengeEvent {
-  ts: string;
+/** What a page load showed: its host name, the kind and the matched phrases. */
+export interface PageChallenge {
   site: string;
   kind: ChallengeKind;
   markers: string[];
+}
+
+/** The kinds the log keeps: a session that ended is not the site stopping the browser. */
+type LoggedKind = Exclude<ChallengeKind, "signed-out">;
+
+export interface ChallengeEvent extends PageChallenge {
+  ts: string;
+  kind: LoggedKind;
 }
 
 /** One `browser_solve_captcha` attempt. Never the token, the key or the page's path. */
@@ -48,6 +56,8 @@ export interface SiteSummary {
   captcha: number;
   verify: number;
   block: number;
+  /** Pages that said the account is locked or suspended. */
+  locked: number;
   last7d: number;
   prev7d: number;
   trend: "up" | "down" | "flat";
@@ -117,7 +127,7 @@ function isEvent(v: unknown): v is ChallengeEvent {
     e !== null &&
     typeof e.ts === "string" &&
     typeof e.site === "string" &&
-    (e.kind === "captcha" || e.kind === "verify" || e.kind === "block") &&
+    (e.kind === "captcha" || e.kind === "verify" || e.kind === "block" || e.kind === "locked") &&
     Array.isArray(e.markers)
   );
 }
@@ -208,6 +218,7 @@ export function summarizeChallenges(
     captcha: 0,
     verify: 0,
     block: 0,
+    locked: 0,
     last7d: 0,
     prev7d: 0,
     trend: "flat",
@@ -276,12 +287,13 @@ export interface WatchOptions {
    * Hears every check of a page load as it starts, with what it will find (any challenge, also
    * one the log counts once), so a tool result can say the page it ended on is one.
    */
-  onCheck?: (page: WatchedPage, found: Promise<Omit<ChallengeEvent, "ts"> | undefined>) => void;
+  onCheck?: (page: WatchedPage, found: Promise<PageChallenge | undefined>) => void;
 }
 
 /**
  * Looks at every page the context loads (each main frame `load`, popups included) and reports
- * a challenge page: its host name, kind and matched phrases. Returns a function that stops.
+ * a challenge page: its host name, kind and matched phrases. A page that says the session ended
+ * goes to `onCheck` only: it is not the site stopping the browser. Returns a function that stops.
  */
 export function watchChallenges(
   context: WatchedContext,
@@ -293,7 +305,7 @@ export function watchChallenges(
   const last = new Map<string, number>();
   const listeners = new Map<WatchedPage, () => void>();
   let stopped = false;
-  const inspect = async (page: WatchedPage): Promise<Omit<ChallengeEvent, "ts"> | undefined> => {
+  const inspect = async (page: WatchedPage): Promise<PageChallenge | undefined> => {
     let site: string;
     try {
       const url = new URL(page.url());
@@ -306,6 +318,7 @@ export function watchChallenges(
     if (stopped || html === undefined) return undefined;
     const found = classifyChallenge(html);
     if (!found) return undefined;
+    if (found.kind === "signed-out") return { site, kind: found.kind, markers: found.markers };
     const event = { site, kind: found.kind, markers: found.markers };
     const key = `${site}\n${found.kind}`;
     const t = now();

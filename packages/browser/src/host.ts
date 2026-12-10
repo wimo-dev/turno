@@ -93,7 +93,8 @@ import { StorageGuard } from "./storage-guard.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
 import { STORAGE_WRITE_TOOLS, maskStorageStateText } from "./storage-mask.js";
-import { type ChallengeEvent, recordChallenge, watchChallenges } from "./reputation.js";
+import type { ChallengeKind } from "./challenge-markers.js";
+import { type ChallengeEvent, type PageChallenge, recordChallenge, watchChallenges } from "./reputation.js";
 import { installResources } from "./resources.js";
 import {
   type PageField,
@@ -369,18 +370,31 @@ function withTrailer(result: ToolResult, title: string, note: string, key: strin
   return { ...result, content: [{ ...first, text: `${text}\n### ${title}\n${note}` }, ...result.content.slice(1)] };
 }
 
+/** The notification's words for each kind of challenge page. */
+const CHALLENGE_SHOWS: Record<ChallengeKind, string> = {
+  captcha: "shows a captcha",
+  verify: "shows a check for a person",
+  block: "blocks this browser",
+  locked: "says the account is locked",
+  "signed-out": "says the session ended",
+};
+
 /**
  * What the agent reads when the page it ended on is a challenge (`reputation.ts`), and which way
  * it goes: a captcha widget to the configured solver (`solver` says where its key came from),
  * anything else, or any captcha without a solver key, to a person.
  */
-function challengeNote(event: Omit<ChallengeEvent, "ts">, solver: string | undefined): string {
+function challengeNote(event: PageChallenge, solver: string | undefined): string {
+  if (event.kind === "signed-out")
+    return `This page (${event.site}) says the session ended. Sign in again with browser_login if the vault has this site; otherwise ask the person (with browser_request_human, if this server offers it).`;
+  if (event.kind === "locked")
+    return `This page (${event.site}) says the account is locked or suspended. Do not try to sign in again: more tries can keep it locked. Tell the person (with browser_request_human, if this server offers it) and stop work on this site.`;
   const what =
     event.kind === "captcha"
       ? "a captcha"
       : event.kind === "verify"
         ? "a check that asks whether a person is there"
-        : "a page that blocks this browser";
+        : "a page that blocks this browser (or limits how often it may ask)";
   if (event.kind === "captcha" && solver)
     return `This page (${event.site}) shows ${what}. A captcha solver is configured (${solver}): call browser_solve_captcha, then submit the form; if it finds no widget it can answer, ask the person with browser_request_human.`;
   const who = event.kind === "captcha" ? "No captcha solver key is configured, so a person" : "A person";
@@ -558,7 +572,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
-  private readonly challenges = new WeakMap<Page, Promise<Omit<ChallengeEvent, "ts"> | undefined>>();
+  private readonly challenges = new WeakMap<Page, Promise<PageChallenge | undefined>>();
   /** The system's notifications of this session's browser (`notify.ts`), from its launch on. */
   private notifier: Notifier | undefined;
   /** Tells the person when the agent is done after a long run of calls. */
@@ -1204,10 +1218,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!event) return result;
     this.challengeUrls.set(page, page.url());
     if (event.kind !== "captcha" || !this.host.solver)
-      this.notify(
-        "a person may be needed",
-        `${event.site} shows ${event.kind === "captcha" ? "a captcha" : "a check for a person"}.`,
-      );
+      this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS[event.kind]}.`);
     return withTrailer(result, "Challenge", challengeNote(event, this.host.solver), "challenge", json);
   }
 
@@ -2599,7 +2610,7 @@ async function afterIdentityLaunch(
   identity: IdentityRef,
   launched: LaunchedBrowser,
   onChallenge?: (event: Omit<ChallengeEvent, "ts">) => void,
-  onCheck?: (page: Page, found: Promise<Omit<ChallengeEvent, "ts"> | undefined>) => void,
+  onCheck?: (page: Page, found: Promise<PageChallenge | undefined>) => void,
 ): Promise<void> {
   const { id, env } = identity;
   watchChallenges(

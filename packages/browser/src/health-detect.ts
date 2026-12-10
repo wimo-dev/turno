@@ -17,10 +17,32 @@ import type { HealthCheck } from "./settings.js";
  * check the person wrote.
  */
 
+/**
+ * Words in the address of a sign-out link or form, in English, Spanish and Portuguese. Kept in
+ * step with the same list in `human-input.ts`, which runs in the page and cannot import it.
+ */
+export const SIGN_OUT_WORDS = [
+  "logout",
+  "log-out",
+  "log_out",
+  "logoff",
+  "log-off",
+  "log_off",
+  "signout",
+  "sign-out",
+  "sign_out",
+  "cerrarsesion",
+  "cerrar-sesion",
+  "cerrar_sesion",
+  "encerrarsessao",
+  "encerrar-sessao",
+  "encerrar_sessao",
+];
+
 /** A sign-out link or form: what a page shows only to a signed-in user. */
-const SIGNED_IN_SELECTOR = ["logout", "log-out", "log_out", "signout", "sign-out", "sign_out"]
-  .flatMap((word) => [`a[href*="${word}" i]`, `form[action*="${word}" i]`])
-  .join(", ");
+const SIGNED_IN_SELECTOR = SIGN_OUT_WORDS.flatMap((word) => [`a[href*="${word}" i]`, `form[action*="${word}" i]`]).join(
+  ", ",
+);
 
 function detectedHealthPath(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(identityStateDir(id, env), "health-detected.json");
