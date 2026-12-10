@@ -4,11 +4,6 @@ import { readSessionCookieNote, sessionCookieLine, signInHosts, signInOnSessionC
 import type { IdentitySettings } from "./settings.js";
 import { vaultHosts } from "./vault.js";
 
-/**
- * What `show` and `status` say about an identity's session cookies (`session-cookies.ts`): kept,
- * or the sign-ins (by hand, in the vault, the health check) that ended up on cookies that end
- * when Chrome closes, by the note of the last close. Undefined when there is nothing to say.
- */
 /** Where an identity signs in: its sign-ins by hand, its vault's sites, its health check. */
 export function identitySignInHosts(
   id: string,
@@ -19,6 +14,11 @@ export function identitySignInHosts(
   return signInHosts(readLoginRecord(id, env)?.sites ?? [], vaultHosts(id, env) ?? [], health);
 }
 
+/**
+ * What `show` and `status` say about an identity's session cookies (`session-cookies.ts`): kept,
+ * or the sign-ins (by hand, in the vault, the health check) that ended up on cookies that end
+ * when Chrome closes, by the note of the last close. Undefined when there is nothing to say.
+ */
 export function sessionCookieSummary(
   id: string,
   env: NodeJS.ProcessEnv,

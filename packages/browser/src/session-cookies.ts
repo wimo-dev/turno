@@ -174,6 +174,19 @@ function hostOf(url: string): string | undefined {
   }
 }
 
+/**
+ * The note a sign-in window leaves when it closes: the hosts of its session cookies that are a
+ * sign-in's (`signIns`, as `signInHosts` gives them), or undefined while the identity keeps its
+ * session cookies (nothing ends with Chrome, so there is nothing to note).
+ */
+export function loginSessionNote(
+  cookies: readonly { domain: string; expires: number }[],
+  signIns: readonly string[],
+  keep: boolean,
+): string[] | undefined {
+  return keep ? undefined : sessionCookieHosts(cookies, signIns);
+}
+
 /** Where an identity signs in: the hosts of its sign-ins by hand, its vault and its health check. */
 export function signInHosts(
   login: readonly string[],

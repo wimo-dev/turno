@@ -8,9 +8,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  loginSessionNote,
   readSessionCookieNote,
   sessionCookieArgs,
   sessionCookieHosts,
+  signInHosts,
   signInOnSessionCookies,
   tidyRestoredTabs,
   writeSessionCookieNote,
@@ -56,6 +58,18 @@ describe("keepSessionCookies in identity.json", () => {
 });
 
 describe("the note of session cookies", () => {
+  it("from a sign-in window, names only the sign-in sites, never a third party, and nothing while kept", () => {
+    const cookies = [
+      { domain: ".portal.example", expires: -1 },
+      { domain: "tracker.example", expires: -1 },
+      { domain: "sso.other.example", expires: -1 },
+      { domain: "portal.example", expires: 1_900_000_000 },
+    ];
+    const signIns = signInHosts(["portal.example"], [], undefined);
+    expect(loginSessionNote(cookies, signIns, false)).toEqual(["portal.example"]);
+    expect(loginSessionNote(cookies, signIns, true)).toBeUndefined();
+  });
+
   it("keeps host names only, from the cookies without an expiry", () => {
     const hosts = sessionCookieHosts([
       { domain: ".example.com", expires: -1 },
