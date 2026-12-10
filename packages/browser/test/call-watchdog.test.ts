@@ -54,6 +54,21 @@ async function timed(client: Client, name: string, args: Record<string, unknown>
   return { text: textOf(res), ms: performance.now() - t0, isError: res.isError === true };
 }
 
+/**
+ * Opens `url` and waits until it loaded. Under a short call limit the first call, which also starts
+ * Chrome, can end at the limit while the page goes on loading, and a script run then meets that
+ * navigation: the next navigation, with Chrome up, finishes well within it.
+ */
+async function open(client: Client, url: string): Promise<void> {
+  let last = "";
+  for (let i = 0; i < 3; i++) {
+    const nav = await timed(client, "browser_navigate", { url });
+    if (!nav.isError) return;
+    last = nav.text;
+  }
+  throw new Error(`browser_navigate kept failing: ${last}`);
+}
+
 async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
@@ -118,7 +133,7 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "3s" });
-      await timed(client, "browser_navigate", { url: `${web.url}/` });
+      await open(client, `${web.url}/`);
       const held = await timed(client, "browser_evaluate", {
         function: "() => { setTimeout(() => alert('Wrong profile'), 50); return new Promise(() => {}); }",
       });
@@ -171,7 +186,7 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
-      await timed(client, "browser_navigate", { url: `${web.url}/` });
+      await open(client, `${web.url}/`);
       const slow = await timed(client, "browser_evaluate", {
         function: "() => new Promise((resolve) => setTimeout(() => resolve('fetched all'), 4000))",
       });
