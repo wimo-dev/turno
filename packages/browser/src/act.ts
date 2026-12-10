@@ -172,7 +172,7 @@ interface Run {
 /** The current tab as the model reads it: page, dialog and snapshot, sensitive values hidden. */
 async function pageForModel(run: Run, reserve: number): Promise<{ text: string; note: string }> {
   const page = run.stock.currentPage();
-  if (page) for (const f of await pageFields(page)) if (f.kind) run.redactor.add(f.value, "sensitive value");
+  if (page) for (const f of await pageFields(page)) if (f.kind) run.redactor.addFromPage(f.value, "sensitive value");
   const snap = await run.stock.call("browser_snapshot", {}, { snapshot: true });
   if (snap.isError) throw new ActStop(`the page snapshot failed: ${clip(textOf(snap))}`);
   const parts = sections(textOf(snap));

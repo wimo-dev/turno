@@ -188,14 +188,28 @@ What it guards against:
   joins a redactor that every result and error of that server passes through, before any call
   returns. So a snapshot of the filled form, a page that shows the username of a session kept
   from before, a network request body, a console message or an error shows `[vault: <site> ...]`
-  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. A password, a
-  passkey key or a one-time code is hidden anywhere, inside other text too; a username only
-  where it stands as a whole word, in any case, so the username `admin` does not break
-  "administrator"; an escape right before it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a
-  JSON string) counts as a boundary. A value shorter than 4 characters is never hidden. One-time codes stay
-  redacted for 10 minutes. When the secret store cannot be read (a locked keychain, a failing
-  helper), the server says so on stderr and in a `Vault` note on every result until a later read
-  succeeds, since those results may show a value.
+  instead. It matches a value of up to 64 characters (fewer when most are symbols) character by
+  character, and each character other than a letter or a digit in any of its forms, mixed as a
+  browser or a server mixes them: as typed, percent-escaped in either case and encoded twice,
+  `+` for a space, JSON and `util.inspect` escapes (nested in a second JSON string too) and HTML
+  entities (named, decimal, hex). So a value a site repeats in its own address under a parameter
+  named for something else (`?ref=...`) shows the mark there too, also when the page writes it
+  unencoded and the browser escapes only some of its characters. A password, a passkey key or a
+  one-time code is hidden anywhere, inside other text too; a username only where it stands as a
+  whole word, in any case, so the username `admin` does not break "administrator"; an escape
+  right before it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a JSON string) counts as a
+  boundary. A value shorter than 4 characters is never hidden. One-time codes stay redacted for
+  10 minutes. When the secret store cannot be read (a locked keychain, a failing helper), the
+  server says so on stderr and in a `Vault` note on every result until a later read succeeds,
+  since those results may show a value.
+- **Leaking into files.** The same redactor covers what the server writes: the snapshots,
+  console logs and saved bodies in `.playwright-mcp`, flows, and its stderr (the background
+  server's `server.log`), a fatal error that ends the server included. Screenshots, PDFs, videos
+  and traces are images or archives it cannot redact; `browser_login` refuses to run while a
+  trace, video or session log is recorded. Files written before the server knew a value (by an
+  older version, or before the site was added to the vault) are cleaned with
+  `turno browser scrub <identity>`, which replaces the values in the identity's state folder and
+  flows, and in any folder given with `--dir`.
 - **Being spent on the wrong site.** Each site is stored with the origins given by `--url`
   (https only; http only on localhost). `browser_login` refuses unless the current page is on
   one of them, and fills only frames of those origins, so a page that tricks the model into
@@ -239,8 +253,19 @@ What it does not guard against:
 - The page itself, once filled, can do anything with the values: that is the site you chose
   to sign into.
 - Redaction matches text. A value the page transforms some other way (base64, hashing,
-  splitting) before it reaches a result is not caught; it is a guard against accidents and
-  an honest model, not against a model or a page set on extracting a secret.
+  splitting, or escaping its letters and digits, which no encoder does, as `&#97;`) before it
+  reaches a result is not caught; it is a guard against accidents and an honest model, not
+  against a model or a page set on extracting a secret. The mixed forms have limits too: a
+  value that holds, as typed, the escape of another character (`%25`, `\\`, `&amp;`, `&#39;`)
+  is caught as typed or encoded whole, not partly escaped. A value longer than 64 characters
+  (or with no letter or digit), a masked cookie or storage value, and the value of a page's
+  sensitive field (the site can fill those) are caught only in their whole-value forms: as typed,
+  `encodeURIComponent` (escapes in either case, `+` for a space, and encoded twice), form
+  encoding, a JSON string, `util.inspect`, and HTML-escaped as `&amp;`, `&lt;`, `&gt;`, `&quot;`
+  and `&#39;`. In the per-character search, named HTML entities other than `&amp;`, `&lt;`,
+  `&gt;`, `&quot;` and `&apos;` are not read; `util.inspect` cuts a string after 10,000
+  characters, and a value cut there is not caught; and a `\` in an address path, which the
+  browser turns into `/`, is a change, not an escape.
 - Anything running as your user can ask the secret store for the items, as it can for every
   other secret turno keeps (see out of scope).
 - A script (`browser_evaluate`, `browser_run_code_unsafe`) can transform a cookie or token

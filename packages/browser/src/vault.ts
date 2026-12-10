@@ -1052,6 +1052,11 @@ export class VaultValues {
     return this.names.some((n) => n.variants.some((v) => lower.includes(v)));
   }
 
+  /** True when there is no value: no site, or none with a stored credential. */
+  get empty(): boolean {
+    return this.sites.length === 0;
+  }
+
   /** Adds these values to `redactor` with the labels `browser_login` gives them. */
   redactInto(redactor: Redactor): void {
     for (const s of this.sites) {

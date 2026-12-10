@@ -63,6 +63,10 @@ Usage:
                                         challenges each identity met per site
                                         (captcha, verify it's you, block) and
                                         their trend
+  turno browser scrub <id> [--dir <path>]... [--dry-run] [--json]
+                                        replace the vault's values in files the
+                                        identity's servers already wrote (logs,
+                                        snapshots, flows)
   turno browser vault add|list|remove|submit <id> ...
                                         credentials browser_login fills without
                                         showing them to the agent
@@ -144,6 +148,7 @@ Examples:
   $ turno browser add work --browser brave
   $ turno browser install-browser --dry-run
   $ turno browser reputation school --json
+  $ turno browser scrub school --dir ./.playwright-mcp --dry-run
   $ turno browser vault add school mail --url https://mail.example.com
   $ turno browser record school --flows --traces
   $ turno browser teach school --name submit-timesheet --url https://portal.example.edu/timesheet
@@ -491,6 +496,26 @@ Usage:
 
 Examples:
   $ turno browser reputation school --json
+```
+
+### turno browser scrub
+
+```text
+Usage:
+  turno browser scrub <id> [--dir <path>]... [--dry-run] [--json]
+    replace the vault's values in files the identity's servers already wrote
+    (logs, snapshots, flows)
+
+Replaces the identity's vault values (user names, passwords, passkey keys, in the forms pages
+and URLs give them) with the marks a tool result shows, [vault: <site> password], in the files
+its servers already wrote: the state folder (the background server's server.log and its
+.playwright-mcp snapshots and logs, recordings, caches) and its saved flows. --dir adds a folder,
+such as the .playwright-mcp of a project an agent ran the server from. Servers redact what they
+write once they know a value; scrub is for files written before that. Files that are not text
+(screenshots, traces, PDFs) are listed, not rewritten. Stop the identity's servers first.
+
+Examples:
+  $ turno browser scrub school --dir ./.playwright-mcp --dry-run
 ```
 
 ### turno browser vault
