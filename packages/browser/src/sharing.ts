@@ -63,6 +63,11 @@ export interface TabSharingOptions {
 interface Closing {
   /** Calls with this id or a larger one began after the session ended: they wait for `done`. */
   from: number;
+  /**
+   * While the close still waits for the calls under way when the session ended: those calls (and
+   * their steps) do not wait for it. Once that wait is over, every call does.
+   */
+  draining: boolean;
   done: Promise<void>;
 }
 
@@ -238,8 +243,9 @@ export class TabSharing {
     const ctx = backendContext(view.backend);
     if (!ctx) return undefined;
     // A tab that closes while a call reads the tab list fails the call: the closes of sessions that
-    // ended before it began end first.
-    const closes = [...this.closing].filter((c) => call >= c.from).map((c) => c.done);
+    // ended before it began end first, and so does a close that no longer waits for the calls under
+    // way when its session ended (a step of a long batch).
+    const closes = [...this.closing].filter((c) => call >= c.from || !c.draining).map((c) => c.done);
     if (closes.length && !(await settledUnlessAborted(Promise.all(closes), signal)))
       return "The call was cancelled while it waited for the tabs of an ended agent session to close.";
     await ctx.ensureBrowserContext();
@@ -351,17 +357,21 @@ export class TabSharing {
           `could not close ${failed.length} tab${failed.length === 1 ? "" : "s"} of ${label} after it ended: ${failed[0]}`,
         );
     };
-    const work = (async () => {
+    const entry: Closing = { from, draining: true, done: Promise.resolve() };
+    entry.done = (async () => {
       if (inFlight.length && !(await settledWithin(Promise.all(inFlight), waitMs)))
         this.options.log(
           `${label} ended while calls of other sessions were under way; they were still running after ${waitMs} ms, and its tabs close now`,
         );
+      // A step of a call still under way waits for the close from here on: only the step already
+      // running can meet a tab closing.
+      entry.draining = false;
       if (!(await settledWithin(closes(), waitMs)))
         this.options.log(
           `closing the tabs of ${label} after it ended took over ${waitMs} ms; other calls no longer wait for it`,
         );
     })();
-    const entry: Closing = { from, done: work };
+    const work = entry.done;
     this.closing.add(entry);
     try {
       await work;

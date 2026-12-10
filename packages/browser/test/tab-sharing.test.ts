@@ -296,8 +296,8 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   }, 60_000);
 
   it('lets another session\'s batch under way finish its steps when a session ends, with tabLocks.ended "close"', async () => {
-    addIdentity("batch", process.env);
-    writeIdentitySettings("batch", { sharing: "tabs", tabLocks: { ended: "close" } }, process.env);
+    addIdentity("batch", sb.env);
+    writeIdentitySettings("batch", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
     const client = await start(null, undefined, "batch");
     await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
@@ -327,8 +327,8 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   }, 60_000);
 
   it('answers the calls another session made before a session ended, with tabLocks.ended "close"', async () => {
-    addIdentity("inflight", process.env);
-    writeIdentitySettings("inflight", { sharing: "tabs", tabLocks: { ended: "close" } }, process.env);
+    addIdentity("inflight", sb.env);
+    writeIdentitySettings("inflight", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
     const client = await start(null, undefined, "inflight");
     await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
     // The end lands a few milliseconds after B's calls began: they are reading the tabs when A's start to close.
