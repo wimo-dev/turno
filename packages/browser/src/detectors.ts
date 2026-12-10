@@ -269,8 +269,8 @@ const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
 
 /**
  * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
- * asks for is the picture's, not a sign-in's. An invisible captcha (reCAPTCHA's hidden response
- * field, its invisible frame, or its "protected by reCAPTCHA" notice) shows nothing to solve and
+ * asks for is the picture's, not a sign-in's. An invisible captcha (a hidden response field,
+ * reCAPTCHA's or hCaptcha's invisible frame, a "protected by reCAPTCHA" notice) shows nothing to solve and
  * does not count: a sign-in's code page often carries one.
  */
 function captchaShown(html: string): boolean {
@@ -279,7 +279,8 @@ function captchaShown(html: string): boolean {
     const t = tag.toLowerCase();
     if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
       continue;
-    if (t === "iframe" && /size=invisible/i.test(attrs)) continue;
+    // reCAPTCHA's invisible frame (`size=invisible`), hCaptcha's (`frame=checkbox-invisible`).
+    if (t === "iframe" && /size=invisible|checkbox-invisible|[?&#]invisible\b/i.test(attrs)) continue;
     return true;
   }
   return false;

@@ -245,6 +245,10 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
         '<p>Ingrese el código de verificación de la imagen</p><img src="captcha.jpg"><input id="verificationCode" maxlength="5">',
       ],
       ['<p>Captcha: escriba el código de seguridad que ve en la imagen</p><img src="/captcha"><input name="codigo">'],
+      // A visible hCaptcha checkbox next to a code field: the captcha comes first.
+      [
+        '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><iframe src="https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html#frame=checkbox&id=0x1"></iframe>',
+      ],
     ])("calls a captcha that asks for the code in its picture a captcha: %s", (body) => {
       expect(classifyChallenge(page(body))?.kind).toBe("captcha");
     });
@@ -259,6 +263,9 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       ],
       [
         '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><textarea id="g-recaptcha-response" style="display:none"></textarea><iframe src="https://www.google.com/recaptcha/api2/anchor?size=invisible"></iframe>',
+      ],
+      [
+        '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><iframe src="https://newassets.hcaptcha.com/captcha/v1/abc/static/hcaptcha.html#frame=checkbox-invisible&id=0x1"></iframe><textarea name="h-captcha-response" style="display:none"></textarea>',
       ],
     ])("keeps a code page with an invisible captcha a code page: %s", (body) => {
       expect(classifyChallenge(page(body))?.kind).toBe("code");
