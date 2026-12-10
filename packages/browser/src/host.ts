@@ -168,6 +168,7 @@ import {
   upstream,
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
+import { BatchHints } from "./batch-hint.js";
 
 /**
  * turno-browser as the MCP server host.
@@ -581,6 +582,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * after it does not say it again. Cleared once a tab the agent works in is current again.
    */
   private notedUserTab: Page | undefined;
+  /** The once-per-session hint toward browser_batch for pages opened one call each. */
+  private readonly batchHints = new BatchHints();
   /** The last whole snapshot each client session was given, for the deltas after its actions. */
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
@@ -1175,6 +1178,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (this.readModeNote) {
         result = withTrailer(result, "Read mode", this.readModeNote, "readMode", json);
         this.readModeNote = undefined;
+      }
+      if (this.host.turno.has("browser_batch") && !this.refusePolicy("browser_batch", {})) {
+        // A reader the server lists and the policy allows, for the hint's example.
+        const reader = () =>
+          (["browser_find", "browser_evaluate"] as const).find(
+            (t) => (this.host.stockSchemas.has(t) || this.host.turno.has(t)) && !this.refusePolicy(t, {}),
+          );
+        const hint = this.batchHints.after(session ?? DIRECT_SESSION, name, !result.isError, reader);
+        if (hint) result = withTrailer(result, "Hint", hint, "hint", json);
       }
     }
     const unread = this.host.vaultRedaction?.problem;
@@ -2350,6 +2362,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.recorders.delete(session);
     this.clients.delete(session);
     this.deltas.forget(session);
+    this.batchHints.forget(session);
     const current = this.current;
     if (!current) return;
     const running = await current.catch(() => undefined);

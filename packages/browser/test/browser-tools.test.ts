@@ -397,6 +397,31 @@ describe.skipIf(reason !== undefined)(
       );
     }, 90_000);
 
+    it("reads one value from each of several pages in one batch, and hints at it on the third page opened one call each", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("batch-read");
+      const pages = ["/form", "/covered", "/form"];
+      const firstTwo = [];
+      for (const path of pages.slice(0, 2))
+        firstTwo.push(await call(client, "browser_navigate", { url: `${web.url}${path}` }));
+      for (const t of firstTwo) expect(t).not.toContain("### Hint");
+      const third = await call(client, "browser_navigate", { url: `${web.url}${pages[2]}` });
+      expect(third).toContain("### Hint\nThis is the third page you opened one call at a time.");
+      expect(await call(client, "browser_navigate", { url: `${web.url}/covered` })).not.toContain("### Hint");
+      // What the hint offers works: each find's matches come back on its own line.
+      const text = await call(client, "browser_batch", {
+        actions: [
+          { tool: "browser_navigate", arguments: { url: `${web.url}/form` } },
+          { tool: "browser_find", arguments: { text: "Sign up" } },
+          { tool: "browser_navigate", arguments: { url: `${web.url}/covered` } },
+          { tool: "browser_find", arguments: { text: "Save" } },
+        ],
+      });
+      expect(text).toMatch(/2\. browser_find Sign up: ok\n {3}.*Sign up/);
+      expect(text).toMatch(/4\. browser_find Save: ok\n {3}.*Save/);
+    }, 90_000);
+
     it("returns compact snapshots that keep every interactive ref, a table of contents for a long page, and parts by ref", async () => {
       const web = await site();
       onTestFinished(() => web.close());
