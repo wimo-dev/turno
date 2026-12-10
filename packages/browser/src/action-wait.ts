@@ -163,6 +163,8 @@ class ActionWatch {
     this.bump();
   };
   private readonly onClose = () => this.bump();
+  /** Child frames that did not answer a DOM check in time: not asked again in this action. */
+  private readonly silent = new WeakSet<SettleFrame>();
 
   constructor(
     private readonly page: SettlePage,
@@ -264,7 +266,7 @@ class ActionWatch {
       // The DOM check runs while the network settles: on a page that reacts at once both end
       // within a few frames.
       const before = this.activity;
-      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()));
+      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()), this.silent);
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
         const grace = Math.min(GRACE_MS, this.settle);
@@ -341,23 +343,51 @@ function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise
   });
 }
 
+/** How much longer than its own `maxMs` a frame's check may take before it counts as silent. */
+const FRAME_GRACE_MS = 250;
+
 /**
  * Whether the page's frames are still: `quiet` when every watched frame was still for two frames,
  * `busy` when one kept changing until `maxMs`, `gone` when a check could not run (a navigation
  * replaced the document).
+ *
+ * Each frame's check races `maxMs` plus a grace: a frame can leave it unanswered for good (an
+ * iframe whose navigation never commits, a frame of another site whose script never yields). A
+ * child frame that answers late counts as still and joins `silent`, which the next checks of the
+ * same action skip; a main frame that answers late is busy.
  */
-async function domQuiet(page: SettlePage, maxMs: number): Promise<"quiet" | "busy" | "gone"> {
+export async function domQuiet(
+  page: SettlePage,
+  maxMs: number,
+  silent: WeakSet<SettleFrame>,
+): Promise<"quiet" | "busy" | "gone"> {
   if (page.isClosed()) return "gone";
-  const frames = page.frames().slice(0, MAX_FRAMES);
+  const main = page.frames()[0];
+  const frames = page
+    .frames()
+    .filter((f) => f === main || !silent.has(f))
+    .slice(0, MAX_FRAMES);
   const arg = { frames: QUIET_FRAMES, maxMs: Math.max(1, Math.round(maxMs)) };
   const looks = await Promise.all(
     frames.map(async (frame, i) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<"late">((resolve) => {
+        timer = setTimeout(() => resolve("late"), arg.maxMs + FRAME_GRACE_MS);
+      });
       try {
         // The fourth argument is patchright's: true runs it in the utility world.
-        return (await frame.evaluate(stillFor, arg, undefined, true)) ? "quiet" : "busy";
+        const check = frame.evaluate(stillFor, arg, undefined, true);
+        const still = await Promise.race([check, late]);
+        if (still !== "late") return still ? "quiet" : "busy";
+        check.catch(() => {});
+        if (i === 0) return "busy";
+        silent.add(frame);
+        return "quiet";
       } catch {
         // A child frame that went away does not make the page busy; the top document does.
         return i === 0 ? "gone" : "quiet";
+      } finally {
+        clearTimeout(timer);
       }
     }),
   );
