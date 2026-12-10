@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { chromium } from "patchright-core";
+import { readProcTable } from "turno-core/process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   loginSessionNote,
@@ -158,10 +159,30 @@ describe.skipIf(reason !== undefined)(
         cwd: sb.home,
         stderr: "pipe",
       });
+      // The server's own account, for the failure message: what it wrote, and which processes of
+      // this sandbox were alive when the call failed.
+      let stderr = "";
+      transport.stderr?.on("data", (d: Buffer) => {
+        stderr += d.toString();
+      });
+      const explain = (step: string, error: unknown) => {
+        const left = [...(readProcTable()?.values() ?? [])]
+          .filter((p) => p.command.includes(sb.home))
+          .map((p) => `${p.pid} ${p.command.slice(0, 160)}`);
+        return new Error(
+          `${step} ${path}: ${(error as Error).message}\nsandbox processes:\n${left.join("\n")}\nserver stderr (last 8000 characters):\n${stderr.slice(-8000)}`,
+        );
+      };
       const client = new Client({ name: "agent", version: "0.0.0" });
-      await client.connect(transport);
       try {
-        const res = await client.callTool({ name: "browser_navigate", arguments: { url: `${url}${path}` } });
+        await client.connect(transport).catch((error: unknown) => {
+          throw explain("initialize", error);
+        });
+        const res = await client
+          .callTool({ name: "browser_navigate", arguments: { url: `${url}${path}` } })
+          .catch((error: unknown) => {
+            throw explain("browser_navigate", error);
+          });
         const text = (res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
         return /- Page Title: (.*)/.exec(text)?.[1]?.trim();
       } finally {
