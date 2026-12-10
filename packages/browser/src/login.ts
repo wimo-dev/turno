@@ -19,6 +19,7 @@ import {
   writeSessionCookieNote,
 } from "./session-cookies.js";
 import { BandwidthMeter } from "./bandwidth.js";
+import { applyPermissions } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import {
   type HealthCheck,
@@ -178,6 +179,14 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     // Before the tabs are watched: closing the first one must not read as the person leaving.
     await tidyRestoredTabs(ctx);
     await replaceStartupTab(ctx);
+    // The sign-in pages get the identity's permissions too: a prompt the person did not expect,
+    // or a grant they meant to keep away from the identity, would differ from the agent's Chrome.
+    try {
+      await applyPermissions(ctx, settings?.permissions);
+    } catch (err) {
+      await ctx.close().catch(() => {});
+      throw err;
+    }
     // A sign-in moves bytes through the identity's proxy too.
     const meter = new BandwidthMeter(id, env).attach(ctx);
     const sites = new Set<string>();
