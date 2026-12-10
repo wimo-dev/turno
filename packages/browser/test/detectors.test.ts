@@ -233,6 +233,17 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       for (const m of markers) expect(found?.markers).toContain(m);
     });
 
+    it.each([
+      ["<p>Escribe el código de seguridad que te mandamos para continuar.</p>", "codigo de seguridad"],
+      ["<h2>Validación de código</h2><p>Para entrar, falta un paso.</p>", "validacion de codigo"],
+    ])("reads a Spanish code page by its heading or its request: %s", (body, marker) => {
+      const found = classifyChallenge(
+        `<html><head><title>Mi cuenta</title></head><body>${body}<input name="code" inputmode="numeric"></body></html>`,
+      );
+      expect(found?.kind).toBe("code");
+      expect(found?.markers).toContain(marker);
+    });
+
     it("finds the field a browser fills a one-time code into, in any language", () => {
       const page = `<html><head><title>Login</title></head><body><p>Bitte eingeben.</p><input autocomplete="one-time-code"></body></html>`;
       expect(classifyChallenge(page)).toEqual({ kind: "code", markers: ["one-time code field"] });
