@@ -315,9 +315,34 @@ function patchrightCheck(version: string | undefined): DoctorCheck {
   };
 }
 
+/**
+ * The secret store doctor checks against: the one passed in, else this machine's (or the helper
+ * `TURNO_SECRET_STORE` names). `problem` when that variable names no store turno can use.
+ */
+function storeFor(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  opts: DoctorOptions,
+): { store?: SecretStore; problem?: string } {
+  if (opts.secrets) return { store: opts.secrets };
+  try {
+    const store = secretStore(env, platform);
+    return store ? { store } : {};
+  } catch (err) {
+    return { problem: firstLine(err) };
+  }
+}
+
 /** Which secret store holds the vault and the keychain: items on this machine, and where. */
 function secretStoreCheck(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, opts: DoctorOptions): DoctorCheck {
-  const store = opts.secrets ?? secretStore(env, platform);
+  const { store, problem } = storeFor(env, platform, opts);
+  if (problem)
+    return {
+      area: "system",
+      level: "fail",
+      text: "secret store: TURNO_SECRET_STORE names no store turno can use, so the vault and keychain: items cannot be used",
+      manual: `${problem}; set TURNO_SECRET_STORE to system, or to command: and the absolute path of an executable secret helper`,
+    };
   if (store) return { area: "system", level: "ok", text: `secret store: ${describeSecretStore(store)}` };
   return {
     area: "system",
@@ -328,7 +353,7 @@ function secretStoreCheck(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, opt
         ? `Windows PowerShell is missing at ${windowsPowerShell(env)}`
         : platform === "darwin"
           ? "the security command is missing from PATH"
-          : "install libsecret (secret-tool)",
+          : "install libsecret (secret-tool), or set TURNO_SECRET_STORE=command:<path> to a secret helper",
   };
 }
 
@@ -798,13 +823,16 @@ async function networkRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptio
   });
   const refs = [proxy.username, proxy.password].filter((r): r is string => r?.startsWith("keychain:") === true);
   if (!refs.length) return out;
-  const store = opts.secrets ?? secretStore(env, opts.platform ?? process.platform);
+  const { store, problem } = storeFor(env, opts.platform ?? process.platform, opts);
+  // A TURNO_SECRET_STORE that names no store is one failure, under system.
+  if (problem) return out;
   if (!store) {
     out.push({
       area,
       level: "fail",
       text: "the proxy credentials are in the secret store, and this machine has none",
-      manual: "install libsecret (secret-tool), or use a proxy without a password",
+      manual:
+        "install libsecret (secret-tool), set TURNO_SECRET_STORE=command:<path> to a secret helper, or use a proxy without a password",
     });
     return out;
   }
@@ -828,14 +856,17 @@ async function vaultRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptions
   const sites = vaultSummary(id, env)?.sites ?? [];
   if (!sites.length) return [];
   const area = `identity ${id}`;
-  const store = opts.secrets ?? secretStore(env, opts.platform ?? process.platform);
+  const { store, problem } = storeFor(env, opts.platform ?? process.platform, opts);
+  // A TURNO_SECRET_STORE that names no store is one failure, under system.
+  if (problem) return [];
   if (!store)
     return [
       {
         area,
         level: "fail",
         text: `the vault has ${sites.length} credential${sites.length === 1 ? "" : "s"} in the secret store, and this machine has none`,
-        manual: "install libsecret (secret-tool), then add them again with turno browser vault add",
+        manual:
+          "install libsecret (secret-tool) or set TURNO_SECRET_STORE=command:<path> to a secret helper, then add them again with turno browser vault add",
       },
     ];
   const missing: string[] = [];

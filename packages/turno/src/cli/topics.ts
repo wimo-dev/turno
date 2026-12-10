@@ -51,6 +51,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ["TURNO_NO_UPDATE_CHECK", "1: no daily update check and no notice"],
       ["TURNO_NO_UPDATE_NOTIFIER", "1: same as TURNO_NO_UPDATE_CHECK (the name gh uses)"],
       ["TURNO_REGISTRY", "npm registry for update checks (default: npm_config_registry, else registry.npmjs.org)"],
+      [
+        "TURNO_SECRET_STORE",
+        "system (default): the Keychain, the Secret Service or DPAPI; command:<absolute path>: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers)",
+      ],
       ["TURNO_BROWSER_IDLE", "turno-browser closes Chrome after this long without a tool call (default: 15m)"],
       [
         "TURNO_BROWSER_SNAPSHOT",

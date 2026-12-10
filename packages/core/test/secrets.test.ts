@@ -330,3 +330,76 @@ describe.runIf(process.platform === "win32")("Windows store: a real DPAPI round 
     }
   });
 });
+
+/**
+ * A secret helper as a person writes one: each item a file in a folder, and every argv it was
+ * run with logged next to them, so a test can check the value never went there.
+ */
+const HELPER = `#!/bin/sh
+dir="$(dirname "$0")/items"
+mkdir -p "$dir"
+printf '%s\\n' "$*" >> "$(dirname "$0")/argv.log"
+name=$(printf %s "$2" | sed 's#/#__#g')
+case "$1" in
+  get) if [ -f "$dir/$name" ]; then cat "$dir/$name"; fi ;;
+  set) cat > "$dir/$name" ;;
+  remove) rm -f "$dir/$name" ;;
+  *) echo "unknown operation $1" >&2; exit 2 ;;
+esac
+`;
+
+describe.skipIf(process.platform === "win32")("TURNO_SECRET_STORE=command:<helper>", () => {
+  const helperEnv = (script = HELPER) => {
+    const bin = sb.write("helper/turno-secret-helper", script, 0o755);
+    return { env: { ...sb.env, TURNO_SECRET_STORE: `command:${bin}` }, bin };
+  };
+
+  it("stores, reads, checks and deletes through the helper, value on stdin and never in argv", async () => {
+    const { env, bin } = helperEnv();
+    const store = secretStore(env, "linux")!;
+    expect(store.kind).toBe("command");
+    expect(describeSecretStore(store)).toBe(`secret helper ${bin}`);
+    expect(await store.get("turno-browser/vault/work/github")).toBeUndefined();
+    expect(await store.has("turno-browser/vault/work/github")).toBe(false);
+    await store.set("turno-browser/vault/work/github", VALUE);
+    expect(await store.get("turno-browser/vault/work/github")).toBe(VALUE);
+    expect(await store.has("turno-browser/vault/work/github")).toBe(true);
+    expect(await store.remove("turno-browser/vault/work/github")).toBe(true);
+    expect(await store.remove("turno-browser/vault/work/github")).toBe(false);
+    expect(await store.get("turno-browser/vault/work/github")).toBeUndefined();
+    const argv = readFileSync(join(sb.home, "helper", "argv.log"), "utf8");
+    expect(argv).toContain("set turno-browser/vault/work/github");
+    expect(argv).not.toContain("v4l");
+  });
+
+  it("is what requireSecretStore returns, on every platform's default", () => {
+    const { env } = helperEnv();
+    for (const platform of ["darwin", "linux", "win32"] as const)
+      expect(requireSecretStore(env, platform).kind).toBe("command");
+    expect(secretStore({ ...env, TURNO_SECRET_STORE: "system" }, "linux")?.kind).not.toBe("command");
+  });
+
+  it("reports a helper that fails with its own words, never the value, and a refused write", async () => {
+    const { env } = helperEnv(`#!/bin/sh
+cat > /dev/null
+echo "permission denied for $2" >&2
+exit 1
+`);
+    const store = secretStore(env, "linux")!;
+    await expect(store.get("api-token")).rejects.toThrow(
+      /cannot resolve keychain:api-token: the secret helper failed \(get\): permission denied for api-token/,
+    );
+    const write = store.set("api-token", VALUE);
+    await expect(write).rejects.toThrow(/the secret helper did not store api-token: permission denied for api-token/);
+    await expect(write).rejects.not.toThrow(/v4l/);
+  });
+
+  it("refuses a value it does not understand, a relative path and a missing helper", () => {
+    const bad = (value: string) => () => secretStore({ ...sb.env, TURNO_SECRET_STORE: value }, "linux");
+    expect(bad("vault")).toThrow(
+      /TURNO_SECRET_STORE is "vault": use system, or command:<absolute path of a secret helper>/,
+    );
+    expect(bad("command:bin/helper")).toThrow(/needs the absolute path of the helper, not "bin\/helper"/);
+    expect(bad(`command:${join(sb.home, "nope")}`)).toThrow(/no secret helper at .*nope/);
+  });
+});

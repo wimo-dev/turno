@@ -10,7 +10,7 @@ import { type Config, loadConfig } from "../core/config.js";
 import { loadManifest } from "../core/manifest.js";
 import { paths, privateRoots, tildify } from "../core/paths.js";
 import { agentOf, listProfiles } from "../core/profiles.js";
-import { describeSecretStore, secretStore } from "../core/secrets.js";
+import { type SecretStore, describeSecretStore, secretStore } from "../core/secrets.js";
 import { profileTokenFile, tokenProfile } from "../mcpd/tokens.js";
 import { HEADERS_SHIM } from "./launchers.js";
 import type { Check } from "./commands/doctor.js";
@@ -42,9 +42,25 @@ function listPaths(files: string[], env: NodeJS.ProcessEnv): string {
 
 // ---- secret store
 
+/** The store, or the reason `TURNO_SECRET_STORE` names none turno can use. */
+function storeOrProblem(env: NodeJS.ProcessEnv): { store?: SecretStore; problem?: string } {
+  try {
+    const store = secretStore(env);
+    return store ? { store } : {};
+  } catch (err) {
+    return { problem: (err as Error).message };
+  }
+}
+
 function secretStoreCheck(env: NodeJS.ProcessEnv): Check {
-  const store = secretStore(env);
-  if (store) return check({ level: "ok", text: `secret store: ${secretStoreLabel(env)}` });
+  const { store, problem } = storeOrProblem(env);
+  if (problem)
+    return check({
+      level: "fail",
+      text: "secret store: TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve",
+      manual: `${problem}; set TURNO_SECRET_STORE to system, or to command: and the absolute path of an executable secret helper`,
+    });
+  if (store) return check({ level: "ok", text: `secret store: ${describeSecretStore(store)}` });
   let usesKeychain = false;
   try {
     usesKeychain = existsSync(paths(env).mcpFile) && readFileSync(paths(env).mcpFile, "utf8").includes("keychain:");
@@ -62,7 +78,8 @@ function secretStoreCheck(env: NodeJS.ProcessEnv): Check {
 
 /** "macOS Keychain (security)" or "Secret Service (secret-tool)", or "none", for doctor and status. */
 export function secretStoreLabel(env: NodeJS.ProcessEnv): string {
-  const store = secretStore(env);
+  const { store, problem } = storeOrProblem(env);
+  if (problem) return "none (TURNO_SECRET_STORE names no store turno can use)";
   if (!store) return "none";
   return describeSecretStore(store);
 }

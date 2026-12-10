@@ -2,15 +2,16 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { findOnPath } from "./paths.js";
 
 /**
  * The secret store of this machine: the macOS Keychain through `security`, the Linux Secret
  * Service through libsecret's `secret-tool`, and on Windows files encrypted with DPAPI for the
  * current user, shared by turno-cli (the `keychain:<name>` references of mcp.toml) and
- * turno-browser. Values travel on stdin, never in a process argv, and this module never writes
- * them to a file or a log in the clear.
+ * turno-browser. Where none of them fits (a server, a container), `TURNO_SECRET_STORE` names a
+ * secret helper instead, a program of the person's own (`commandStore`). Values travel on stdin,
+ * never in a process argv, and this module never writes them to a file or a log in the clear.
  */
 
 export class SecretError extends Error {
@@ -30,7 +31,7 @@ export class DamagedSecretError extends SecretError {
 
 /** The one-line error when the machine has no secret store turno can use. */
 export const NO_SECRET_STORE =
-  "no secret store found: turno uses the macOS Keychain (security), libsecret (secret-tool, package libsecret-tools) or Windows DPAPI (Windows PowerShell); install one, or use env:NAME references in mcp.toml";
+  "no secret store found: turno uses the macOS Keychain (security), libsecret (secret-tool, package libsecret-tools) or Windows DPAPI (Windows PowerShell); install one, set TURNO_SECRET_STORE=command:<path> to a secret helper, or use env:NAME references in mcp.toml";
 
 /**
  * Where items live: the login Keychain on macOS, the Secret Service through libsecret's
@@ -39,7 +40,7 @@ export const NO_SECRET_STORE =
  * folder `%LOCALAPPDATA%\turno\secrets`); `name` is the item's own key.
  */
 export interface SecretStore {
-  readonly kind: "keychain" | "libsecret" | "dpapi";
+  readonly kind: "keychain" | "libsecret" | "dpapi" | "command";
   /** Human name for messages. */
   readonly label: string;
   /** Where the items are, for doctor (the DPAPI folder); absent when the label says it all. */
@@ -590,15 +591,91 @@ export function keychainBinary(
   return exists(SYSTEM_SECURITY) ? SYSTEM_SECURITY : undefined;
 }
 
+// A secret helper ----------------------------------------------------------------------------
+//
+// A program of the person's own that keeps the items where they want them: a cloud secret
+// manager's CLI, a password manager's, files on an encrypted volume. turno runs it with the
+// operation and the item's name as its two arguments, never the value:
+//
+//   <helper> get <name>      the value on stdout (one trailing newline is dropped); nothing
+//                            on stdout when there is no such item
+//   <helper> set <name>      the value on stdin
+//   <helper> remove <name>   delete it; no item is not an error
+//
+// Any exit status but 0 is a failure, and the first line of its stderr goes in the error. A
+// helper that cannot write (a read-only secret manager role) fails `set` with its reason.
+
+/** The variable that chooses the store: `system` (the default) or `command:<absolute path>`. */
+const SECRET_STORE_VAR = "TURNO_SECRET_STORE";
+
+/** How long a helper may take: a cloud CLI can be slow to start, but not forever. */
+const HELPER_TIMEOUT_MS = 60_000;
+
+function commandStore(bin: string, env: NodeJS.ProcessEnv): SecretStore {
+  const run = (op: "get" | "set" | "remove", service: string, input?: string) =>
+    exec(bin, [op, service], env, input, HELPER_TIMEOUT_MS);
+  const why = (r: ExecResult) => firstLine(r.stderr) || `exit ${r.code}`;
+  return {
+    kind: "command",
+    label: "secret helper",
+    location: bin,
+    async get(service) {
+      checkService(service);
+      const r = await run("get", service);
+      if (r.code !== 0) throw new SecretError(`keychain:${service}`, `the secret helper failed (get): ${why(r)}`);
+      const value = r.stdout.replace(/\r?\n$/, "");
+      return value === "" ? undefined : value;
+    },
+    async has(service) {
+      return (await this.get(service)) !== undefined;
+    },
+    async set(service, value) {
+      checkService(service);
+      const r = await run("set", service, value);
+      if (r.code !== 0) throw new SecretError("", `the secret helper did not store ${service}: ${why(r)}`);
+    },
+    async remove(service) {
+      checkService(service);
+      if (!(await this.has(service))) return false;
+      const r = await run("remove", service);
+      if (r.code !== 0) throw new SecretError("", `the secret helper did not delete ${service}: ${why(r)}`);
+      return true;
+    },
+  };
+}
+
+/** The store `TURNO_SECRET_STORE` names, undefined for the system's; a SecretError when it names none. */
+function chosenStore(env: NodeJS.ProcessEnv): SecretStore | undefined {
+  const value = env[SECRET_STORE_VAR]?.trim();
+  if (!value || value === "system") return undefined;
+  if (value.startsWith("command:")) {
+    const bin = value.slice("command:".length);
+    if (!isAbsolute(bin))
+      throw new SecretError(
+        "",
+        `${SECRET_STORE_VAR}=command:<path> needs the absolute path of the helper, not "${bin}"`,
+      );
+    if (!existsSync(bin)) throw new SecretError("", `${SECRET_STORE_VAR}: no secret helper at ${bin}`);
+    return commandStore(bin, env);
+  }
+  throw new SecretError(
+    "",
+    `${SECRET_STORE_VAR} is "${value}": use system, or command:<absolute path of a secret helper>`,
+  );
+}
+
 /**
- * The secret store of this machine: /usr/bin/security on macOS, DPAPI through Windows PowerShell
- * on Windows, `secret-tool` elsewhere (found on the PATH of `env`). Undefined when there is none
- * (the caller prints NO_SECRET_STORE).
+ * The secret store: the helper `TURNO_SECRET_STORE` names, else this machine's: /usr/bin/security
+ * on macOS, DPAPI through Windows PowerShell on Windows, `secret-tool` elsewhere (found on the
+ * PATH of `env`). Undefined when there is none (the caller prints NO_SECRET_STORE); a SecretError
+ * when `TURNO_SECRET_STORE` names no store turno can use, never the system's in its place.
  */
 export function secretStore(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): SecretStore | undefined {
+  const chosen = chosenStore(env);
+  if (chosen) return chosen;
   if (platform === "darwin") {
     const bin = keychainBinary(env);
     return bin ? keychainStore(bin, env) : undefined;
@@ -613,6 +690,7 @@ export function secretStore(
 export function describeSecretStore(store: SecretStore): string {
   if (store.kind === "keychain") return "macOS Keychain (security)";
   if (store.kind === "libsecret") return "Secret Service (secret-tool)";
+  if (store.kind === "command") return `secret helper ${store.location}`;
   return `Windows DPAPI, current user (files in ${store.location ?? dpapiDir(process.env)})`;
 }
 
