@@ -268,7 +268,21 @@ While the background server of an identity runs, it alone drives that identity's
 needs the browser with an error naming the background server and the command that stops it, and
 starts no Chrome; the other way round, the background server does not start while another process
 has the identity's Chrome open, and says which one. Calls are never passed from one server to the
-other.
+other on their own.
+
+To pass them on purpose, give the agent `turno-browser-mcp --connect <id>` as its stdio server. It
+is a bridge: it relays every call to the identity's background server, starting it when none runs,
+so the agent works in the same browser `do` uses, and the browser outlives the agent. A login whose
+cookies last only for the browser session stays logged in from one agent run to the next, which a
+stdio server of the identity (one Chrome per agent process) cannot give. Each bridge is one session
+on the background server, opened at the agent's first request under the agent's name, with the
+identity's sharing rules; it ends when the bridge exits, and the background server keeps running
+until its idle timeout. `--connect` takes no other flag, because the background server runs with
+its own: start it ahead with them (`turno-browser background start <id> --headless`).
+
+```sh
+claude mcp add school -- turno-browser-mcp --connect school
+```
 
 To give an agent the identity without turno, `turno-browser setup <agent> --identity <id>` prints
 its MCP config (it writes nothing): a `claude mcp add` command for `claude-code`, a
