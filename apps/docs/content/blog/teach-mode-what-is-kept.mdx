@@ -1,6 +1,6 @@
 ---
 title: "Teach mode: what a flow keeps from a person's demonstration"
-description: "In turno-browser's teach mode a person does a task once in the agent's Chrome window and it is saved as a flow the agent replays. Typed text becomes a parameter; a field recognized as a password, a one-time code or a card keeps no value, nor does a field's whole value recognized as a vault user name or password, and a password typed into the field browser_login fills on a vault site, or a passkey sign-in there, becomes one browser_login step, with the person's own submit of a password sign-in kept after it for a replay to skip or run."
+description: "In turno-browser's teach mode a person does a task once in the agent's Chrome window and it is saved as a flow the agent replays. Typed text becomes a parameter; a field recognized as a password, a one-time code or a card keeps no value, nor does a vault user name or password typed as a field's whole value; and a password or passkey sign-in on a vault site becomes one browser_login step."
 date: 2026-12-10
 tags: [research]
 product: browser
@@ -127,7 +127,7 @@ A sensitive value becomes a parameter marked `sensitive` with no `default`, and 
 
 ## The vault's own values
 
-The vault can keep a user name, a password, a TOTP secret and, since 0.15.0, passkeys per site, only in the OS secret store. When teach mode starts, before it listens to any input, it asks the secret store for the vault's user names and passwords. It holds what it gets in memory only, and lets go of it when the listening stops. When a read from the store fails, for every site or some, the side panel and `turno-browser teach` say that the vault's values could not be read from the secret store, and that a vault value typed by hand keeps its text as the default unless the review changes it.
+The vault can keep a user name, a password, a TOTP secret and, since 0.15.0, passkeys per site, only in the OS secret store. When teach mode starts, before it listens to any input, it asks the secret store for the vault's user names and passwords and, for a site with passkeys, their private keys, held only to keep them out of what a step records. It holds what it gets in memory only, and lets go of it when the listening stops. When a read from the store fails, for every site or some, the side panel and `turno-browser teach` say that the vault's values could not be read from the secret store, and that a vault value typed by hand keeps its text as the default unless the review changes it.
 
 A typed value counts as one of them in the way `VaultValues.holds` spells out. The code at turno-browser 0.15.1:
 
@@ -142,7 +142,7 @@ A typed value counts as one of them in the way `VaultValues.holds` spells out. T
 
 A vault user name that teach mode holds counts only as the whole of what was typed, surrounding spaces and case aside. A vault password it holds counts as the whole value or, when it has at least 4 characters (`MIN_INNER`), inside other text. Either keeps no value whether or not `browser_login` has run. The unit test of teach mode, with a vault whose user name is `ada@example.com`, types it in capitals with spaces around into a checkout's email field, and a support message that contains the password: neither keeps a value. A note that reads `write to ada@example.com` keeps its default, since the user name is only part of it. A vault user name typed outside a sign-in, as at that checkout, starts no sign-in.
 
-A page can also show a vault value: the signed-in user's name on a button or a link. When teach mode finds one of the vault's user names or passwords in what a step keeps of its element, a user name in any case, the locator that holds it is dropped, the fingerprint keeps a mark such as `[vault: shop username]` in its place, and the element's name comes from that fingerprint, or from the field's name attribute only when it finds none there. The unit test clicks two links labelled with the account's email, the second in capitals, and the saved file holds the email in neither form.
+A page can also show a vault value: the signed-in user's name on a button or a link. When teach mode finds one of the vault's user names or passwords of 4 characters or more in what a step keeps of its element, a user name in any case, the locator that holds it is dropped, the fingerprint keeps a mark such as `[vault: shop username]` in its place, and the element's name comes from that fingerprint, or from the field's name attribute only when it finds none there. The unit test clicks two links labelled with the account's email, the second in capitals, and the saved file holds the email in neither form.
 
 ## A vault sign-in is one `browser_login` step
 

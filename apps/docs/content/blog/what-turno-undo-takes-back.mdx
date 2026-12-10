@@ -1,6 +1,6 @@
 ---
 title: "What turno undo takes back, and what it leaves alone"
-description: Commands such as turno profile add, turno mcp add and turno uninstall copy each agent config, launcher and turno config file into a journal before they rewrite or delete it, and a profile setup also records the links it makes, the files it moves aside and the profile folder, each with its inverse. turno undo takes back everything in one command's journal, in reverse order, and leaves alone a file whose SHA-256 no longer matches the one the command recorded; pruning keeps a journal that is still the only way back for a file.
+description: Commands such as turno profile add, turno mcp add and turno uninstall copy each agent config, launcher and turno config file into a journal before they rewrite or delete it. turno undo takes back everything in one command's journal, in reverse order, and leaves alone a file whose SHA-256 no longer matches the one the command recorded; pruning keeps a journal that is still the only way back for a file.
 date: 2026-12-10
 tags: [research]
 product: cli
