@@ -65,7 +65,7 @@ describe("Linux", () => {
   it("reads GNOME's manual mode, and nothing when the mode is none", () => {
     expect(parseGnomeProxy(fixture("gnome-manual.txt"))).toEqual({
       source: "GNOME settings",
-      server: "http://172.31.102.29:3128",
+      server: "http://192.0.2.10:3128",
       direct: ["localhost", "127.0.0.0/8", "::1"],
     });
     expect(parseGnomeProxy(fixture("gnome-none.txt"))).toBeUndefined();
