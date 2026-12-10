@@ -48,7 +48,7 @@ function textOf(res: unknown): string {
 async function bridge(name: string): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--connect", ID],
+    args: [bin, "--connect", ID, "--headless"],
     env: env as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",
@@ -67,16 +67,15 @@ async function titleOf(client: Client): Promise<string | undefined> {
 }
 
 describe("turno-browser-mcp --connect", () => {
-  it("needs an identity and takes no other flag", () => {
+  it("needs an identity and takes only the flags of a server it starts", () => {
     const run = (...args: string[]) => spawnSync(process.execPath, [bin, ...args], { env, encoding: "utf8" });
     const bare = run("--connect");
     expect(bare.status).toBe(2);
     expect(bare.stderr).toContain("--connect needs an identity id");
-    const mixed = run("--connect", ID, "--headless");
+    const mixed = run("--connect", ID, "--port", "8080");
     expect(mixed.status).toBe(2);
-    expect(mixed.stderr).toContain(
-      "--connect takes no other flag: the background server runs with its own (--headless)",
-    );
+    expect(mixed.stderr).toContain("--connect takes only --headless and --background-idle <duration>");
+    expect(run("--connect", ID, "--background-idle").stderr).toContain("--background-idle needs a duration");
     const bad = run("--connect", "../x");
     expect(bad.status).toBe(2);
   });
@@ -116,6 +115,21 @@ describe.skipIf(reason !== undefined)(
       expect(await titleOf(b)).toBe("beta");
       expect(backgroundStatus(ID, { env })?.pid).toBe(started.state.pid);
       expect(alive(chrome!)).toBe(true);
+    }, 120_000);
+    it("opens a new session on a new background server when the one it used exited", async () => {
+      await startBackground(ID, { env, bin, args: ["--headless"] });
+      const agent = await bridge("agent");
+      const first = await agent.callTool({ name: "browser_navigate", arguments: { url: page("before") } });
+      expect(first.isError ?? false, textOf(first)).toBe(false);
+      const gone = backgroundStatus(ID, { env })!.pid;
+      // As when it exits after its idle timeout.
+      expect(await stopBackground(ID, { env })).toBe(true);
+      const again = await agent.callTool({ name: "browser_navigate", arguments: { url: page("after") } });
+      expect(again.isError ?? false, textOf(again)).toBe(false);
+      expect(await titleOf(agent)).toBe("after");
+      const now = backgroundStatus(ID, { env })?.pid;
+      expect(now).toBeGreaterThan(0);
+      expect(now).not.toBe(gone);
     }, 120_000);
   },
 );

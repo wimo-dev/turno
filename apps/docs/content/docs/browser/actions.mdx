@@ -277,11 +277,13 @@ cookies last only for the browser session stays logged in from one agent run to 
 stdio server of the identity (one Chrome per agent process) cannot give. Each bridge is one session
 on the background server, opened at the agent's first request under the agent's name, with the
 identity's sharing rules; it ends when the bridge exits, and the background server keeps running
-until its idle timeout. `--connect` takes no other flag, because the background server runs with
-its own: start it ahead with them (`turno-browser background start <id> --headless`).
+until its idle timeout. When that server has exited, the bridge's next call starts a new one, in a
+new session whose tabs start empty. `--connect` takes `--headless` and `--background-idle <duration>`
+for a server it starts; a server that already runs keeps the flags it started with. For any other
+flag, start the server ahead with it (`turno-browser background start <id> <flags>`).
 
 ```sh
-claude mcp add school -- turno-browser-mcp --connect school
+claude mcp add school -- turno-browser-mcp --connect school --headless
 ```
 
 To give an agent the identity without turno, `turno-browser setup <agent> --identity <id>` prints
