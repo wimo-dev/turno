@@ -13,7 +13,7 @@ import {
   serverViews,
   treeMemory,
 } from "../src/runtime-stats.js";
-import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { expectMode, type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /** What a running server reports for `status`, and the memory of its process tree. */
 
@@ -138,8 +138,8 @@ describe("runtime report", () => {
     const key = {};
     report.set(key, browser());
     const file = join(dir(), "4242.json");
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(statSync(dir()).mode & 0o077).toBe(0);
+    expectMode(file, 0o600);
+    expectMode(dir(), 0o700);
     const alive = (pid: number) => pid === 4242;
     expect(readServerStats("work", sb.env, alive)).toEqual([
       expect.objectContaining({ v: 1, pid: 4242, browsers: [browser()], updatedAt: "2026-12-01T10:05:00.000Z" }),
