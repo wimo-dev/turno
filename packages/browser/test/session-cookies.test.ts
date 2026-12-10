@@ -1,11 +1,15 @@
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { chromium } from "patchright-core";
+import { readProcTable } from "turno-core/process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   loginSessionNote,
@@ -104,6 +108,48 @@ describe("the note of session cookies", () => {
   });
 });
 
+/**
+ * The server's stdio as an MCP client transport that leaves the ending to the server: `close`
+ * only closes its stdin, as a client that goes away does, and the server closes Chrome and exits
+ * on its own. The SDK's own transport ends the server 2 seconds after that (on Windows at once,
+ * with no exit handler), which can end Chrome before it has written the session to disk.
+ */
+class ServerStdio implements Transport {
+  onmessage?: (message: JSONRPCMessage) => void;
+  onerror?: (error: Error) => void;
+  onclose?: () => void;
+  private readonly buffer = new ReadBuffer();
+  constructor(private readonly child: ChildProcess) {}
+  async start(): Promise<void> {
+    this.child.stdout?.on("data", (chunk: Buffer) => {
+      this.buffer.append(chunk);
+      try {
+        for (let m = this.buffer.readMessage(); m; m = this.buffer.readMessage()) this.onmessage?.(m);
+      } catch (error) {
+        this.onerror?.(error as Error);
+      }
+    });
+    this.child.on("error", (error) => this.onerror?.(error));
+    this.child.on("close", () => this.onclose?.());
+  }
+  async send(message: JSONRPCMessage): Promise<void> {
+    this.child.stdin?.write(serializeMessage(message));
+  }
+  async close(): Promise<void> {
+    this.child.stdin?.end();
+  }
+}
+
+/**
+ * The processes still running whose command line names the sandbox at `home`: its Chromes. The
+ * server's command line does not name it, so the server is not among them.
+ */
+function sandboxChromeLines(home: string): string[] {
+  const table = readProcTable();
+  if (!table) throw new Error("could not read the process table");
+  return [...table.values()].filter((p) => p.command.includes(home)).map((p) => `${p.pid} ${p.command.slice(0, 160)}`);
+}
+
 const reason = chromeUnavailable();
 describe.skipIf(reason !== undefined)(
   reason ? `session cookies in a real Chrome (skipped: ${reason})` : "session cookies in a real Chrome",
@@ -148,24 +194,70 @@ describe.skipIf(reason !== undefined)(
       expect(seen.map((s) => s.cookies)).toEqual([[], [], []]);
     }, 90_000);
 
+    /**
+     * The sandbox's processes once they are gone, or those still there after 15 seconds: a
+     * process the server ended can stay listed for a moment while the system reaps it.
+     */
+    async function gone(home: string): Promise<string[]> {
+      const until = performance.now() + 15_000;
+      for (;;) {
+        const left = sandboxChromeLines(home);
+        if (!left.length || performance.now() > until) return left;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+
     /** One agent session on the identity's own server: open a page, read its title, close. */
     async function session(path: string): Promise<string | undefined> {
       const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
-      const transport = new StdioClientTransport({
-        command: process.execPath,
-        args: [bin, "--identity", "work", "--headless"],
-        env: sb.env as Record<string, string>,
+      const child = spawn(process.execPath, [bin, "--identity", "work", "--headless"], {
+        env: sb.env,
         cwd: sb.home,
-        stderr: "pipe",
+        stdio: ["pipe", "pipe", "pipe"],
       });
+      const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      const transport = new ServerStdio(child);
+      // The server's own account, for the failure message: what it wrote, and which processes of
+      // this sandbox were alive when the call failed.
+      let stderr = "";
+      child.stderr?.on("data", (d: Buffer) => {
+        stderr += d.toString();
+      });
+      const explain = (step: string, error: unknown) =>
+        new Error(
+          `${step} ${path}: ${(error as Error).message}\nsandbox Chromes:\n${sandboxChromeLines(sb.home).join("\n")}\nserver stderr (last 8000 characters):\n${stderr.slice(-8000)}`,
+        );
       const client = new Client({ name: "agent", version: "0.0.0" });
-      await client.connect(transport);
       try {
-        const res = await client.callTool({ name: "browser_navigate", arguments: { url: `${url}${path}` } });
+        await client.connect(transport).catch((error: unknown) => {
+          throw explain("initialize", error);
+        });
+        const res = await client
+          .callTool({ name: "browser_navigate", arguments: { url: `${url}${path}` } })
+          .catch((error: unknown) => {
+            throw explain("browser_navigate", error);
+          });
         const text = (res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n");
+        // The client goes away: the server closes Chrome and exits by itself, and leaves no Chrome.
+        await client.close();
+        // The server bounds its own exit at 2.5 s; well past that, it is stuck.
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          exited,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(explain("the server did not exit 15 s after", new Error("still running"))),
+              15_000,
+            );
+          }),
+        ]).finally(() => clearTimeout(timer));
+        const left = await gone(sb.home);
+        if (left.length) throw explain("Chrome outlived its server after", new Error(left.join("\n")));
         return /- Page Title: (.*)/.exec(text)?.[1]?.trim();
       } finally {
-        await transport.close();
+        child.stdin?.end();
+        // Its command line does not name the sandbox, so stopSandboxProcesses would not find it.
+        if (child.exitCode === null && child.signalCode === null) child.kill();
         await stopSandboxProcesses(sb.home);
       }
     }
