@@ -1,0 +1,413 @@
+/*
+ * The hosts chapter, built on stage.module.css's geometry and rules: columns over one blue bar,
+ * hairlines between them, the one thing that travels eased by --col, everything else on a hard
+ * cut. The columns are machines here, three of them, so they sit side by side from 600px (the
+ * room two profile pills need in a column) and stack below, the way the stage stacks its lanes.
+ * Under the bar hangs the printout of `turno host list`.
+ */
+
+.wrap {
+  container-type: inline-size;
+}
+
+.stage {
+  --b: var(--beat, 125ms);
+  --head: 30px;
+  --gap-y: 16px;
+  --slot: 112px;
+  --gap-x: clamp(28px, 5cqw, 48px);
+  /* One column to the next: across on a wide picture, down on a narrow one. */
+  --col-w: calc((100cqw - 2 * var(--gap-x)) / 3);
+  --dx: calc(var(--col-w) + var(--gap-x));
+  --dy: 0px;
+  --travel: calc(var(--b) * 6);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: var(--head) var(--slot) auto auto;
+  grid-template-areas: "h0 h1 h2" "s0 s1 s2" "bar bar bar" "below below below";
+  column-gap: var(--gap-x);
+  row-gap: var(--gap-y);
+  color: var(--ink);
+}
+
+@container (max-width: 599px) {
+  .stage {
+    --slot: 92px;
+    --col-w: 100cqw;
+    --dx: 0px;
+    --dy: calc(var(--head) + var(--slot) + var(--gap-y) * 2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--head) var(--slot) var(--head) var(--slot) var(--head) var(--slot) auto auto;
+    grid-template-areas: "h0" "s0" "h1" "s1" "h2" "s2" "bar" "below";
+  }
+}
+
+/* The heads: a machine, and what it is to turno right now -------------------------------------- */
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.head[data-col="0"] {
+  grid-area: h0;
+}
+.head[data-col="1"] {
+  grid-area: h1;
+}
+.head[data-col="2"] {
+  grid-area: h2;
+}
+/* Shaped like an account pill, but outlined in ink: a place, not an account. Dashed until turno knows it. */
+.place {
+  flex: none;
+  padding: 0.5px 8px;
+  border: 1.5px dashed var(--line);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--dim);
+}
+.place[data-host] {
+  border-style: solid;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.sub {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dim);
+}
+
+/* The hairlines between the machines. */
+.divider {
+  position: absolute;
+  top: 0;
+  left: calc(var(--col-w) * var(--at) + var(--gap-x) * (var(--at) - 0.5));
+  height: calc(var(--head) + var(--gap-y) + var(--slot));
+  border-left: 1px solid var(--line);
+}
+.divider[data-at="1"] {
+  --at: 1;
+}
+.divider[data-at="2"] {
+  --at: 2;
+}
+@container (max-width: 599px) {
+  .divider {
+    top: calc(var(--dy) * var(--at) - var(--gap-y) / 2);
+    left: 0;
+    width: 100%;
+    height: 0;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* A machine: its outline is ink once turno knows it, dashed before. The profiles live on it either way. */
+.machine {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1.5px dashed var(--line);
+  background: var(--paper);
+}
+.machine[data-host] {
+  border-style: solid;
+  border-color: var(--ink);
+}
+.machine[data-col="0"] {
+  grid-area: s0;
+}
+.machine[data-col="1"] {
+  grid-area: s1;
+}
+.machine[data-col="2"] {
+  grid-area: s2;
+}
+.profiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.machine:not([data-host]) .profiles {
+  opacity: 0.45;
+}
+
+/* The agent's terminal ------------------------------------------------------------------------ */
+
+/* The layer it lives on: the first machine's slot, the others reached by translation. */
+.layer {
+  position: absolute;
+  top: calc(var(--head) + var(--gap-y));
+  left: 0;
+  width: var(--col-w);
+  height: var(--slot);
+  pointer-events: none;
+}
+
+.mover {
+  position: absolute;
+  top: 40px;
+  left: 10px;
+  width: calc(100% - 20px);
+  translate: calc(var(--col, 0) * var(--dx)) calc(var(--col, 0) * var(--dy));
+  transition: translate var(--travel) cubic-bezier(0.65, 0, 0.35, 1);
+}
+.stage[data-cut] .mover {
+  transition: none;
+}
+@container (max-width: 599px) {
+  .mover {
+    top: 38px;
+    width: auto;
+    max-width: calc(100% - 20px);
+  }
+}
+
+/* The travel: carried, not dragged. It rises a little on the way, or leans aside when stacked. */
+@keyframes rise {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateY(-14px);
+  }
+}
+@keyframes rise-side {
+  0%,
+  100% {
+    transform: none;
+  }
+  50% {
+    transform: translateX(10px);
+  }
+}
+.mover[data-travel] > * {
+  animation: rise var(--travel) cubic-bezier(0.45, 0, 0.55, 1);
+}
+@container (max-width: 599px) {
+  .mover[data-travel] > * {
+    animation-name: rise-side;
+  }
+}
+
+/* Outlined in the account it runs as: the work profile, wherever it opens. */
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 10px 6px;
+  border: 1.5px solid var(--tone-work);
+  background: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.agentHead {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agentName {
+  font-weight: 600;
+  color: var(--tone-work);
+}
+.agentVia {
+  color: var(--dim);
+}
+.agentPath {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+/* The bar --------------------------------------------------------------------------------------- */
+
+.bar {
+  grid-area: bar;
+  min-width: 0;
+}
+.barLine {
+  height: 6px;
+  background: var(--tone-keep);
+}
+.barCaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin: 10px 0 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.barName {
+  font-weight: 600;
+  color: var(--tone-keep);
+}
+.barText {
+  min-width: 0;
+  color: var(--dim);
+}
+.barEnd {
+  margin-left: auto;
+  color: var(--tone-keep);
+}
+
+/* The printout under the bar ------------------------------------------------------------------- */
+
+.below {
+  position: relative;
+  grid-area: below;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px dashed transparent;
+}
+/* Before any list: a place for it, the way an empty lane shows one. */
+.below[data-vacant] {
+  border-color: var(--line);
+}
+.below[data-vacant] .table {
+  visibility: hidden;
+}
+.vacantLabel {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.below[data-quiet] .table {
+  opacity: 0.6;
+}
+
+/*
+ * The rows share one grid, so the columns line up the way the terminal pads them, two spaces
+ * apart. The last column takes what is left and wraps under itself.
+ */
+.table {
+  display: grid;
+  grid-template-columns: repeat(5, max-content) minmax(0, 1fr);
+  column-gap: 2ch;
+  row-gap: 1px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.row {
+  display: contents;
+}
+.row:not([data-shown]) .cell {
+  visibility: hidden;
+}
+.row[data-head] .cell {
+  color: var(--dim);
+}
+.cell {
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.cell[data-col="profiles"] {
+  white-space: normal;
+}
+.muted {
+  color: var(--dim);
+}
+
+/* A narrow terminal drops turno-browser first, then orca (host.ts, style.ts); so does a narrow picture. */
+@container (max-width: 459px) {
+  .table {
+    grid-template-columns: repeat(4, max-content) minmax(0, 1fr);
+  }
+  .cell[data-col="browser"] {
+    display: none;
+  }
+}
+@container (max-width: 359px) {
+  .table {
+    grid-template-columns: repeat(3, max-content) minmax(0, 1fr);
+    font-size: 10.5px;
+  }
+  .cell[data-col="orca"] {
+    display: none;
+  }
+}
+
+/* Drawing itself, once: in the five beats of a chapter after the first (BRISK_BEATS in section.tsx) */
+
+@keyframes cut {
+  from {
+    visibility: hidden;
+  }
+  to {
+    visibility: visible;
+  }
+}
+@keyframes wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes drop {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.stage[data-wait] :is(.head, .divider, .machine, .layer, .bar, .below) {
+  visibility: hidden;
+}
+.stage[data-drawing] .barLine {
+  animation: wipe calc(var(--b) * 2) steps(6, end) both;
+}
+.stage[data-drawing] .barCaption {
+  animation: cut var(--b) steps(1, end) both;
+  animation-delay: calc(var(--b) * 2);
+}
+.stage[data-drawing] .divider {
+  animation: drop var(--b) steps(4, end) both;
+  animation-delay: var(--b);
+}
+.stage[data-drawing] .head {
+  animation: cut var(--b) steps(1, end) both;
+  animation-delay: var(--b);
+}
+/* The machines come in one per beat, in the order the list prints them. */
+.stage[data-drawing] .machine {
+  animation: cut var(--b) steps(1, end) both;
+  animation-delay: calc(var(--b) * (2 + var(--i, 0)));
+}
+.stage[data-drawing] .below {
+  animation: cut var(--b) steps(1, end) both;
+  animation-delay: calc(var(--b) * 4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mover {
+    transition: none;
+  }
+  .mover[data-travel] > * {
+    animation: none !important;
+  }
+}

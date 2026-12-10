@@ -470,7 +470,7 @@ function useCurrent(ref: RefObject<Element | null>): boolean {
  * The browser jumps to the URL's hash before the chapters pin (pinning makes their tracks taller
  * and moves everything below) and before the webfonts change line heights. Each of those settles
  * the page again, and the jump is made again on the next frame, until the reader touches the page
- * or a few seconds pass. One keeper for the whole page, so eight chapters do not jump eight times.
+ * or a few seconds pass. One keeper for the whole page, so nine chapters do not jump nine times.
  */
 const keeper = (() => {
   const inputs = ["wheel", "touchstart", "keydown", "pointerdown"] as const;

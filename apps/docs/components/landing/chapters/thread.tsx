@@ -33,7 +33,7 @@ const IN_ORDER: Record<Lang, string> = {
   es: "o léelo en orden",
 };
 
-/** The eight chapters in one line, by short name, in the order the thread carries them. */
+/** The nine chapters in one line, by short name, in the order the thread carries them. */
 export function ChapterList({ lang, where }: { lang: Lang; where: "start" | "end" }) {
   const t = landingCopy(lang);
   const label = where === "start" ? IN_ORDER[lang] : t.rail.label;

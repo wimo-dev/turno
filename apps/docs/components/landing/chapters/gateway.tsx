@@ -9,7 +9,7 @@ import type { ChapterCommand, PictureProps } from "./section";
 import { DOT, Stage, TRAVEL, usePhase } from "./stage";
 
 /*
- * Chapter 6: the benchmark on the page's own picture. Eight sessions sit in the account lanes and
+ * Chapter 7: the benchmark on the page's own picture. Eight sessions sit in the account lanes and
  * the blue bar is mcpd itself, with the six servers of bench/mcp-ram.mjs on it, each once. Every
  * figure is a cell of BENCHMARKS.md (Apple M3, 16 GB, 2026-11-16, 8 sessions), shown with its
  * unit and never in between: direct 3,163 MiB and 56 processes, turno with every server running
