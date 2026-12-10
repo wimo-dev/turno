@@ -125,7 +125,8 @@ describe("resolveFailure", () => {
   /**
    * A page whose target answers the look with `look`, the topmost check with `topmost`, and the
    * landing read after the click with `seen` (throws when it is an Error); the click sends the
-   * target's frame to `navigatesTo`, and `own` is the target's own link address.
+   * target's frame to `navigatesTo`, `own` is the target's own link address and `here` the
+   * address of the target's frame.
    */
   const pageWith = (
     look: Diagnosis | undefined,
@@ -133,10 +134,12 @@ describe("resolveFailure", () => {
     seen: { armed: boolean; seen?: boolean; outside?: string } | Error = { armed: true, seen: true },
     navigatesTo?: string,
     own: string | null = "https://example.com/sign-in",
+    here = "https://example.com/home",
   ) => {
     const clicks: unknown[] = [];
     const listeners: ((f: unknown) => void)[] = [];
     const frame = {
+      url: () => here,
       evaluate: async (fn: { name: string }) => {
         if (fn.name !== "landing") throw new Error(`unexpected ${fn.name}`);
         if (seen instanceof Error) throw seen;
@@ -259,6 +262,13 @@ describe("resolveFailure", () => {
       const r = await resolveFailure(other.page, "browser_click", { target: "#login" }, result(MOVING), false);
       expect(r.isError, to).toBe(true);
       expect(textOf(r)).toMatch(/cannot confirm the click reached it/);
+    }
+    // An own address that is this page (href="#", a form that posts to itself): a reload proves nothing.
+    for (const own of ["https://example.com/home#", "https://example.com/home"]) {
+      const self = pageWith({ state: "ok", target }, true, gone, "https://example.com/home", own);
+      const r = await resolveFailure(self.page, "browser_click", { target: "#login" }, result(MOVING), false);
+      expect(r.isError, own).toBe(true);
+      expect(textOf(r)).toMatch(/goes to this same page, so a reload of it proves nothing/);
     }
   });
 

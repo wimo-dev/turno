@@ -131,9 +131,10 @@ Two timeouts are not failures, and are answered as done:
   that element's handlers and its link do not run (a listener the page registered on the window
   first still sees it). The result is then the error `ELEMENT_NOT_STABLE`, naming the element the
   click reached (`landedOn` in JSON). It says `Clicked` only when turno saw the click reach the
-  target, or when the page went to the target's own link or form address. Otherwise (no event
-  seen, the click went into a frame, or the page went somewhere else) the result is
-  `ELEMENT_NOT_STABLE` too, saying turno cannot confirm the click reached the target
+  target, or when the page went to the target's own link or form address, unless that address is
+  the page's own (`href="#"`, a form that posts to itself), which any reload would reach.
+  Otherwise (no event seen, the click went into a frame, or the page went somewhere else) the
+  result is `ELEMENT_NOT_STABLE` too, saying turno cannot confirm the click reached the target
   (`confirmed: false`).
 
 A page can close its own tab during an action or right after it, as an authorization popup

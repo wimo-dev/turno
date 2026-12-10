@@ -447,7 +447,8 @@ function armLanding(el: Element): string | null {
   if (link) return link.href;
   const submit = el.closest("button, input") as HTMLButtonElement | HTMLInputElement | null;
   if (submit?.form && (submit.type === "submit" || submit.type === "image"))
-    return submit.formAction || submit.form.action;
+    // `formAction` reads the page's own URL when the button has no `formaction` of its own.
+    return submit.hasAttribute("formaction") ? submit.formAction : submit.form.action;
   return null;
 }
 
@@ -465,10 +466,13 @@ function landing(): { armed: boolean; seen?: boolean; outside?: string } {
  * Where the one click on a moving target went: on the target; on another element, which turno
  * cancelled (`landedOn` names it); to the target's own link or form address (the page navigated
  * there, so the click reached it even when turno saw none of its events); or nowhere turno could
- * confirm (nothing seen, and no navigation to the target's address).
+ * confirm (nothing seen, and no navigation to the target's address). An own address that is the
+ * page's own (`href="#"`, a form that posts to itself) proves nothing: any reload goes there, so
+ * the click is unconfirmed with `ownIsHere`.
  */
 type MovingClick =
-  | { d: Diagnosis; outcome: "landed" | "navigated" | "unconfirmed" }
+  | { d: Diagnosis; outcome: "landed" | "navigated" }
+  | { d: Diagnosis; outcome: "unconfirmed"; ownIsHere: boolean }
   | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
 
 /** Two addresses are the same one but for the fragment (and a form's query, which a GET adds). */
@@ -511,6 +515,7 @@ async function clickMoving(
     await handle?.dispose();
     if (!frame) return undefined;
     const own = await locator.evaluate(armLanding, undefined, { timeout: 500 });
+    const ownIsHere = typeof own === "string" && sameAddress(frame.url(), own);
     page.on("request", onRequest);
     const options = {
       force: true,
@@ -525,8 +530,8 @@ async function clickMoving(
     const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
     if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
     if (seen.armed && seen.seen) return { d, outcome: "landed" };
-    const wentToOwn = typeof own === "string" && sentTo.some((url) => sameAddress(url, own));
-    return { d, outcome: wentToOwn ? "navigated" : "unconfirmed" };
+    const wentToOwn = typeof own === "string" && !ownIsHere && sentTo.some((url) => sameAddress(url, own));
+    return wentToOwn ? { d, outcome: "navigated" } : { d, outcome: "unconfirmed", ownIsHere };
   } catch {
     return undefined;
   } finally {
@@ -572,7 +577,11 @@ export async function resolveFailure(
               "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
             ].join("\n")
           : [
-              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and the page did not go to the target's own link or form address. The click may have done something else.`,
+              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and ${
+                clicked.ownIsHere
+                  ? "the target's link or form goes to this same page, so a reload of it proves nothing"
+                  : "the page did not go to the target's own link or form address"
+              }. The click may have done something else.`,
               "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
             ].join("\n");
       const extra = clicked.outcome === "cancelled" ? { landedOn: clicked.landedOn } : { confirmed: false };

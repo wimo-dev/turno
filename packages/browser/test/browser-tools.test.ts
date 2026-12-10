@@ -124,6 +124,8 @@ const STATIC: Record<string, { body: string; type: string; headers: Record<strin
  * A link that never holds still (it shakes by a pixel each frame) and a neighbour (`n`: a button,
  * a link, a frame whose link targets the top page, or a link behind a router of the page that
  * listens on the window first) that moves onto it on the first mousemove: the click's own.
+ * `self`: the link is `href="#"` and the neighbour, a frame, reloads the top page. `submit`: a
+ * form's submit button (no `formaction`) shakes instead, and nothing moves onto it.
  */
 function trapPage(n: string): string {
   const neighbour =
@@ -131,18 +133,26 @@ function trapPage(n: string): string {
       ? `<button id="theirs" class="n" onclick="document.title = 'theirs'">Theirs</button>`
       : n === "frame"
         ? `<iframe id="theirs" class="n" src="/frame-link"></iframe>`
-        : `<a id="theirs" class="n" href="/landed-theirs">Theirs</a>`;
+        : n === "self"
+          ? `<iframe id="theirs" class="n" src="/frame-reload"></iframe>`
+          : n === "submit"
+            ? `<span id="theirs" class="n">Theirs</span>`
+            : `<a id="theirs" class="n" href="/landed-theirs">Theirs</a>`;
+  const mine =
+    n === "submit"
+      ? `<form action="/landed-mine"><button id="mine">Mine</button></form>`
+      : `<a id="mine" href="${n === "self" ? "#" : "/landed-mine"}">Mine</a>`;
   const router =
     n === "router"
       ? `addEventListener("click", (e) => { const a = document.elementFromPoint(e.clientX, e.clientY)?.closest("a"); if (a) { e.preventDefault(); e.stopImmediatePropagation(); location.href = a.href; } }, true);`
       : "";
   return `<title>trap</title><style>#mine, .n { position: absolute; top: 40px; width: 120px; height: 40px; display: block; border: 0 }
     .n { left: 400px }</style>
-    <a id="mine" href="/landed-mine">Mine</a>${neighbour}
+    ${mine}${neighbour}
     <script>${router}
       const mine = document.getElementById("mine"), theirs = document.getElementById("theirs");
       let x = 20; (function f() { x = x === 20 ? 21 : 20; mine.style.left = x + "px"; requestAnimationFrame(f); })();
-      document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
+      if (${JSON.stringify(n)} !== "submit") document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
     </script>`;
 }
 
@@ -185,6 +195,7 @@ async function site(): Promise<{
     // mousemove, so the press lands on the neighbour every time: a button, a link, a frame whose
     // link targets the top page, or a link behind a router of the page that listens first.
     "/frame-link": `<a href="/landed-theirs" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
+    "/frame-reload": `<a href="/trap?n=self" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
     "/landed-mine": "<title>landed mine</title><p>mine</p>",
     "/landed-theirs": "<title>landed theirs</title><p>theirs</p>",
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
@@ -457,6 +468,18 @@ describe.skipIf(reason !== undefined)(
         expect(textOf(res)).toMatch(/ELEMENT_NOT_STABLE: .*cannot confirm the click reached it/s);
         await call(client, "browser_wait_for", { text: "theirs" });
       }
+      // The target's own address is this page (href="#") and the neighbour reloads it: a request
+      // to that address proves nothing, so it is not reported as Clicked either.
+      await call(client, "browser_navigate", { url: `${web.url}/trap?n=self` });
+      const self = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+      expect(self.isError, textOf(self)).toBe(true);
+      expect(textOf(self)).toMatch(/cannot confirm the click reached it: .*goes to this same page/s);
+      // A form's submit button with no formaction of its own: the form's address is its own.
+      await call(client, "browser_navigate", { url: `${web.url}/trap?n=submit` });
+      const submit = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+      expect(submit.isError, textOf(submit)).toBeFalsy();
+      expect(textOf(submit)).toMatch(/Clicked .* where it was/);
+      await call(client, "browser_wait_for", { text: "mine" });
       await call(client, "browser_navigate", { url: `${web.url}/carousel` });
 
       // Moving and covered: no click, the error names the cover.
