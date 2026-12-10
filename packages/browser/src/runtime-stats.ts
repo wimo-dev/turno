@@ -145,7 +145,7 @@ const START_SLACK_MS = 5_000;
  * When process `pid` started, in epoch milliseconds, where the system says (Linux, macOS); else
  * undefined.
  */
-export function processStartMs(pid: number, platform: NodeJS.Platform = process.platform): number | undefined {
+function processStartMs(pid: number, platform: NodeJS.Platform = process.platform): number | undefined {
   try {
     if (platform === "linux") {
       // Field 22 of /proc/<pid>/stat: clock ticks (USER_HZ, 100) after boot; the name in field 2 may hold spaces.
@@ -175,7 +175,7 @@ export function processStartMs(pid: number, platform: NodeJS.Platform = process.
  * alive and its process did not start after the server did (a pid the system gave to another
  * process since). Where the start is not known (Windows), alive is enough.
  */
-export function serverAlive(pid: number, startedAt: string): boolean {
+function serverAlive(pid: number, startedAt: string): boolean {
   if (!pidAlive(pid)) return false;
   const started = processStartMs(pid);
   return started === undefined || started <= Date.parse(startedAt) + START_SLACK_MS;
