@@ -23,6 +23,62 @@ describe("the vault redactor", () => {
     expect(out.match(/\[vault: github password\]/g)?.length).toBe(5);
   });
 
+  it("masks a credential parameter that starts with a vault value, and keeps a stand-in whole", () => {
+    const r = new Redactor();
+    r.addName("alice", "app username");
+    const token = "Zq8Lw3Vn5Rt2Yp7Kd4Hs";
+    for (const value of [`alice.${token}`, `alice%7C${token}`]) {
+      const out = r.text(`https://a.example/cb?session=${value}&page=2`);
+      expect(out).not.toContain(token);
+      expect(out).toMatch(/session=\[masked:[\w-]+\]&page=2/);
+    }
+    expect(r.text("https://a.example/p?user=alice&page=2")).toBe(
+      "https://a.example/p?user=[vault: app username]&page=2",
+    );
+    // Brackets are not a mark: a token in them, as written or encoded, is masked.
+    for (const value of [`[${token}]`, `%5B${token}%5D`, `%5B%22${token}%22%5D`, `%5Balice.${token}%5D`]) {
+      const out = r.text(`https://a.example/cb?session=${value}&page=2`);
+      expect(out, value).not.toContain(token);
+      expect(out, value).toMatch(/session=\[masked:[\w-]+\]&page=2/);
+    }
+    for (const mark of ["[redacted]", "%5Bredacted%5D", "[masked]"])
+      expect(r.text(`https://a.example/cb?session=${mark}`)).toBe(`https://a.example/cb?session=${mark}`);
+  });
+
+  it("hides outside URLs a token learned in a URL after a vault value", () => {
+    const r = new Redactor();
+    r.addName("alice", "app username");
+    const token = "Zq8Lw3Vn5Rt2Yp7Kd4Hs";
+    expect(r.text(`https://a.example/cb?session=alice.${token}`)).not.toContain(token);
+    for (const text of [`Your session id: alice.${token}`, `{"sid":"alice.${token}"}`]) {
+      const out = r.text(text);
+      expect(out, text).not.toContain(token);
+      expect(out, text).toContain("[vault: app username]");
+    }
+  });
+
+  it("never lets a vault value break the stand-in another one takes", () => {
+    const r = new Redactor();
+    r.addName("vault", "app username");
+    r.add("ult-0", "other password");
+    r.add("Pw-4422-xyz", "app password");
+    const out = r.text("https://a.example/p?ref=Pw-4422-xyz&page=2 and vault ult-0");
+    expect(out).toBe(
+      "https://a.example/p?ref=[vault: app password]&page=2 and [vault: app username] [vault: other password]",
+    );
+    expect(out).not.toContain("\u{E000}");
+    // Nor one that starts or ends with a bracket, at the stand-in's edge.
+    const edges = new Redactor();
+    edges.add("Pw-4422-xyz", "app password");
+    edges.add("]zzzz", "other password");
+    edges.add("abc[", "third password");
+    for (const url of ["https://a.example/p?ref=Pw-4422-xyzzzzz", "https://a.example/p?ref=abcPw-4422-xyz"]) {
+      const shown = edges.text(url);
+      expect(shown, url).toContain("[vault: app password]");
+      expect(shown, url).not.toContain("\u{E000}");
+    }
+  });
+
   it("hides a value a site echoes in a URL under any name, in the encodings URLs use", () => {
     const r = new Redactor();
     const value = "Hunter2:pass/word";
@@ -41,7 +97,10 @@ describe("the vault redactor", () => {
     expect(out).not.toContain(once);
     expect(out).not.toContain(lower);
     expect(out).not.toContain(encodeURIComponent(once));
-    expect(out.match(/\[vault: app password\]/g)?.length).toBe(3);
+    // The URL encoded inside `next` reads as random, so the URL mask hides that value whole, and
+    // the password with it.
+    expect(out.match(/\[vault: app password\]/g)?.length).toBe(2);
+    expect(out).toMatch(/\?next=\[masked:[\w-]+\]/);
     expect(out).toContain("step=2");
   });
 
@@ -255,6 +314,25 @@ describe("the vault redactor", () => {
     r.add("ab", "short");
     expect(r.text("code 123456 ab", 500)).toBe("code [vault: github one-time code] ab");
     expect(r.text("code 123456", 2000)).toBe("code 123456");
+  });
+
+  it("hides a vault username in a URL's query as a whole word, and masks the URL's credentials around it", () => {
+    const r = new Redactor();
+    r.addName("jsmith", "app username");
+    const token = "Ab3dE5fG7hJ9kL1mN2pQ";
+    const out = r.text(
+      [
+        `Page URL: https://app.example/users?user=jsmith&session=${token}&page=2`,
+        `<a href="dl?who=JSmith&token=${token}">Get</a>`,
+        "https://app.example/users?user=jsmithson&page=2",
+      ].join("\n"),
+    );
+    expect(out).not.toContain(token);
+    expect(out).not.toMatch(/user=jsmith&|who=JSmith/);
+    expect(out).toMatch(/\?user=\[vault: app username\]&session=\[masked:[\w-]+\]&page=2/);
+    expect(out).toMatch(/dl\?who=\[vault: app username\]&token=\[masked:[\w-]+\]/);
+    // Another name that starts with it is a different word.
+    expect(out).toContain("?user=jsmithson&page=2");
   });
 });
 
