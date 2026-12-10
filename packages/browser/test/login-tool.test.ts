@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,6 +101,7 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         <button>Sign in</button></form><p id="keys">none</p>
       <script>const n = {}; document.addEventListener("keydown", (e) => { if (!e.isTrusted || !e.target.name) return;
         n[e.target.name] = (n[e.target.name] || 0) + 1; document.getElementById("keys").textContent = "keys " + Object.entries(n).map(([k, v]) => k + "=" + v).join(" "); }, true);</script>`,
+    "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
     "/echo": `<title>Echo</title><form method="post" action="/session"><label>Email <input id="user" name="user"></label><label>Password <input type="password" name="pw"></label>
       <button type="button" onclick="document.getElementById('out').textContent = document.getElementById('user').value + ' / ' + document.querySelector('[name=pw]').value">Show</button></form><p id="out"></p>`,
   };
@@ -185,6 +187,54 @@ describe.skipIf(reason !== undefined)(
       const after = await call(client, "browser_evaluate", { function: "() => document.title" });
       expect(after.error, after.text).toBe(false);
       expect(after.text).toContain("Welcome");
+    }, 120_000);
+
+    it("hides a site added while the server runs from its next call", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("fresh", sb.env);
+      const client = await start("fresh");
+      await call(client, "browser_navigate", { url: `${web.url}/welcome` });
+      // Added while the server runs: the next call reads the vault again.
+      await vaultAdd(
+        "fresh",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      const snapshot = await call(client, "browser_snapshot");
+      expect(snapshot.text).toContain("Signed in as [vault: local username]");
+      assertClean(snapshot.text);
+
+      // Right after an escape (a path in a parameter, a JSON line break) it is still a whole word.
+      const next = `${web.url}/welcome?next=%2Fusers%2F${encodeURIComponent(USERNAME)}`;
+      const escaped = await call(client, "browser_navigate", { url: next });
+      assertClean(escaped.text);
+      expect(escaped.text).toContain("%2Fusers%2F[vault: local username]");
+      const escapedFile = /\[Snapshot\]\(([^)]+)\)/.exec(escaped.text)?.[1];
+      assertClean(readFileSync(join(sb.home, escapedFile!), "utf8"));
+      assertClean((await call(client, "browser_network_requests", { static: true })).text);
+      const json = await call(client, "browser_evaluate", {
+        function: '() => JSON.stringify("hello\\n" + document.querySelector("p").textContent.slice(13))',
+      });
+      assertClean(json.text);
+      expect(json.text).toContain("[vault: local username]");
+    }, 120_000);
+
+    it("hides the vault's values from a server's first call, before browser_login runs", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("preload", web.url);
+      const client = await start("preload");
+      const opened = await call(client, "browser_navigate", { url: `${web.url}/welcome` });
+      assertClean(opened.text);
+      // The snapshot file written to the workspace, which the agent can read, too.
+      const file = /\[Snapshot\]\(([^)]+)\)/.exec(opened.text)?.[1];
+      expect(file).toBeDefined();
+      assertClean(readFileSync(join(sb.home, file!), "utf8"));
+      const snapshot = await call(client, "browser_snapshot");
+      expect(snapshot.text).toContain("Signed in as [vault: local username]");
+      assertClean(snapshot.text);
     }, 120_000);
 
     it("submits by default, and neither the result nor the page after it shows a value", async () => {

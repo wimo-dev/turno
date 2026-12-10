@@ -22,6 +22,12 @@ interface Entry {
   /** What the value reads in a result: `[vault: <label>]` unless set. */
   mark?: string;
   variants: string[];
+  /**
+   * A name (a user name, a field that is not a secret): matched as a whole word in any case, so
+   * "admin" hides "the admin team" and leaves "administrator" alone. Undefined: matched anywhere,
+   * as typed (a password, a key, a code).
+   */
+  words?: RegExp[];
   /** When the value stops being redacted (one-time codes); undefined: for the life of the server. */
   until?: number;
 }
@@ -33,6 +39,20 @@ function htmlEscape(v: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * Where a name starts: after the start of the text, a character that is not a letter or a digit,
+ * or an escape that ends in one: a percent escape (`%2F`, and `%252F` encoded twice, as in
+ * `?next=%2Fusers%2Fjsmith`), or a JSON or JavaScript escape (`\n`, `\u0022`). Without the
+ * escapes, the name right after one would read as the end of a longer word and stay in clear.
+ */
+const WORD_START = String.raw`(?<=^|[^\p{L}\p{N}]|%(?:25)?[0-9A-Fa-f]{2}|\\[bfnrtv0]|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2})`;
+/** Where a name ends: an escape after it starts with `%` or `\`, which this already takes. */
+const WORD_END = String.raw`(?![\p{L}\p{N}])`;
+
+function escapeRegExp(v: string): string {
+  return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /** The forms a value takes in page text, request bodies and JSON. */
@@ -67,6 +87,25 @@ export class Redactor {
       label,
       variants: variantsOf(value),
       ...(ttlMs !== undefined ? { until: now + ttlMs } : {}),
+    });
+  }
+
+  /**
+   * Redact a name from now on, shown as `[vault: <label>]`: a user name, or a vault field that is
+   * not a secret. It is hidden where it stands as a whole word (not inside a longer word or
+   * number), in any case, since a page writes a user name as it likes.
+   */
+  addName(value: string, label: string): void {
+    if (value.trim().length < MIN_LENGTH) return;
+    const known = this.entries.get(value);
+    if (known && !known.words && !this.fields.has(value) && !this.masked.has(value)) return;
+    this.fields.delete(value);
+    this.masked.delete(value);
+    const variants = variantsOf(value.trim());
+    this.entries.set(value, {
+      label,
+      variants,
+      words: variants.map((v) => new RegExp(`${WORD_START}${escapeRegExp(v)}${WORD_END}`, "giu")),
     });
   }
 
@@ -136,14 +175,20 @@ export class Redactor {
     const found = new Set<string>();
     for (const e of this.entries.values()) {
       if ((e.until !== undefined && now > e.until) || !which(e.label)) continue;
-      if (e.variants.some((v) => text.includes(v))) found.add(e.label);
+      const hit = e.words
+        ? e.words.some((w) => {
+            w.lastIndex = 0;
+            return w.test(text);
+          })
+        : e.variants.some((v) => text.includes(v));
+      if (hit) found.add(e.label);
     }
     return [...found];
   }
 
   text(text: string, now: number = Date.now()): string {
     if (!this.entries.size || !text) return text;
-    const pairs: [string, string][] = [];
+    const pairs: [string, string, RegExp | undefined][] = [];
     for (const [value, e] of this.entries) {
       if (e.until !== undefined && now > e.until) {
         this.entries.delete(value);
@@ -151,12 +196,15 @@ export class Redactor {
         this.masked.delete(value);
         continue;
       }
-      for (const v of e.variants) pairs.push([v, e.mark ?? `[vault: ${e.label}]`]);
+      for (const [i, v] of e.variants.entries()) pairs.push([v, e.mark ?? `[vault: ${e.label}]`, e.words?.[i]]);
     }
     // Longest first, so a value inside another value's encoding is handled by the longer one.
     pairs.sort((a, b) => b[0].length - a[0].length);
     let out = text;
-    for (const [v, mark] of pairs) if (out.includes(v)) out = out.split(v).join(mark);
+    for (const [v, mark, word] of pairs) {
+      if (word) out = out.replace(word, () => mark);
+      else if (out.includes(v)) out = out.split(v).join(mark);
+    }
     return out;
   }
 

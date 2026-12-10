@@ -1004,6 +1004,7 @@ export class VaultValues {
   static readonly none = new VaultValues([]);
   private readonly usernames: readonly string[];
   private readonly passwords: readonly string[];
+  private readonly sites: readonly SiteValues[];
   /** A redactor of these values alone, for the locators, fingerprints and names a flow keeps. */
   private readonly redactor = new Redactor();
   /** Each user name in the forms a page gives it, lowercased: a page may show it in any case. */
@@ -1016,11 +1017,14 @@ export class VaultValues {
   constructor(
     sites: readonly SiteValues[],
     readonly complete = true,
+    /** Why the values are not complete: the secret store's error, without any value. */
+    readonly problem?: string,
   ) {
+    this.sites = sites;
     this.usernames = [...new Set(sites.map((s) => (s.username ?? "").trim().toLowerCase()).filter(Boolean))];
     this.passwords = [...new Set(sites.map((s) => s.password ?? "").filter(Boolean))];
     for (const s of sites) {
-      if (s.username) this.redactor.add(s.username, `${s.site} username`);
+      if (s.username) this.redactor.addName(s.username, `${s.site} username`);
       if (s.password) this.redactor.add(s.password, `${s.site} password`);
       for (const key of s.keys ?? []) this.redactor.add(key, `${s.site} passkey`);
       if (!s.username) continue;
@@ -1048,13 +1052,18 @@ export class VaultValues {
     return this.names.some((n) => n.variants.some((v) => lower.includes(v)));
   }
 
-  /** `text` with these values replaced by their marks, a user name in any case. */
+  /** Adds these values to `redactor` with the labels `browser_login` gives them. */
+  redactInto(redactor: Redactor): void {
+    for (const s of this.sites) {
+      if (s.username) redactor.addName(s.username, `${s.site} username`);
+      if (s.password) redactor.add(s.password, `${s.site} password`);
+      for (const key of s.keys ?? []) redactor.add(key, `${s.site} passkey`);
+    }
+  }
+
+  /** `text` with these values replaced by their marks, a user name as a whole word in any case. */
   text(text: string): string {
-    let out = this.redactor.text(text);
-    for (const n of this.names)
-      for (const v of [...n.variants].sort((a, b) => b.length - a.length))
-        out = out.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), n.mark);
-    return out;
+    return this.redactor.text(text);
   }
 }
 
@@ -1070,17 +1079,17 @@ export async function vaultValues(id: string, options: VaultOptions = {}): Promi
   let store: SecretStore;
   try {
     store = storeOf(options);
-  } catch {
-    return VaultValues.none; // no secret store on this machine: asking again finds none either
+  } catch (err) {
+    return new VaultValues([], false, `no secret store: ${firstLine(err)}`);
   }
   const values: SiteValues[] = [];
-  let complete = true;
+  let problem: string | undefined;
   for (const site of sites) {
     let raw: string | undefined;
     try {
       raw = await store.get(vaultItem(id, site));
-    } catch {
-      complete = false;
+    } catch (err) {
+      problem ??= `the secret store item of "${site}": ${firstLine(err)}`;
       continue;
     }
     const credential = raw === undefined ? undefined : credentialOf(raw);
@@ -1092,7 +1101,84 @@ export async function vaultValues(id: string, options: VaultOptions = {}): Promi
         ...(credential.passkeys?.length ? { keys: credential.passkeys.map((p) => p.privateKey) } : {}),
       });
   }
-  return new VaultValues(values, complete);
+  return new VaultValues(values, problem === undefined, problem);
+}
+
+function firstLine(err: unknown): string {
+  return String((err as Error)?.message ?? err).split("\n")[0]!;
+}
+
+/** After a read of the secret store failed, how long before the next call reads it again. */
+const REDACTION_RETRY_MS = 30_000;
+
+/**
+ * Keeps a server's redactor holding every value of its identity's vault from the server's first
+ * call, not only from the `browser_login` that fills them: a page that shows the username of a
+ * session kept from yesterday ("Signed in as ...") must not show it to the model either. The
+ * index file is checked on each `refresh` (a stat), and the secret store is read again only when
+ * the index changed (`vault add`, `vault rm` replace the file) or the last read failed.
+ */
+export class VaultRedaction {
+  private stamp: string | undefined;
+  private failedAt: number | undefined;
+  private loading: Promise<void> | undefined;
+  /**
+   * Why the last read of the secret store missed values, while it does: each result says so
+   * (the host adds it), and the server's stderr once per cause.
+   */
+  problem: string | undefined;
+
+  constructor(
+    private readonly identity: { id: string; env: NodeJS.ProcessEnv },
+    private readonly redactor: Redactor,
+    private readonly store?: SecretStore,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Resolves once the redactor holds the vault's values as the index lists them now. */
+  refresh(): Promise<void> {
+    if (this.loading) return this.loading;
+    const stamp = indexStamp(this.identity.id, this.identity.env);
+    const retry = this.failedAt !== undefined && this.now() - this.failedAt >= REDACTION_RETRY_MS;
+    if (stamp === this.stamp && !retry) return Promise.resolve();
+    const load = this.load(stamp).finally(() => {
+      if (this.loading === load) this.loading = undefined;
+    });
+    this.loading = load;
+    return load;
+  }
+
+  private async load(stamp: string): Promise<void> {
+    let values: VaultValues;
+    try {
+      values = await vaultValues(this.identity.id, {
+        env: this.identity.env,
+        ...(this.store ? { store: this.store } : {}),
+      });
+    } catch (err) {
+      values = new VaultValues([], false, firstLine(err));
+    }
+    // A value once hidden stays hidden: a site removed from the vault may still be on a page.
+    values.redactInto(this.redactor);
+    this.stamp = stamp;
+    this.failedAt = values.complete ? undefined : this.now();
+    const problem = values.complete ? undefined : (values.problem ?? "the secret store could not be read");
+    if (problem && problem !== this.problem)
+      process.stderr.write(
+        `turno-browser-mcp: the vault values of "${this.identity.id}" could not be read (${problem}); results may show them until they are\n`,
+      );
+    this.problem = problem;
+  }
+}
+
+/** What changes when the vault index is written (each write replaces the file), or "none". */
+function indexStamp(id: string, env: NodeJS.ProcessEnv): string {
+  try {
+    const st = statSync(vaultPath(id, env));
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return "none";
+  }
 }
 
 /**

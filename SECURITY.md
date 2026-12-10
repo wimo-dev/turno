@@ -175,17 +175,27 @@ tools), is written to the audit log (`turno identity log`). Details:
 `turno browser vault add <identity> <site>` stores a username, a password and optionally a
 TOTP secret for one site of one browser identity, and the `browser_login` tool fills them into
 that site's sign-in form. The
-values come from a hidden prompt or stdin, go straight to the secret store, and are read back
-only inside `turno-browser-mcp` when the tool runs. The model names the site; it never sends
-or receives a value.
+values come from a prompt (hidden for the password and the TOTP secret) or stdin, go straight
+to the secret store, and are read back only inside `turno-browser-mcp`. None is ever a command
+argument, which any user of the machine can read in the process list; the old `--username
+<name>` still works for scripts, with a warning. The model names the site; it never sends or
+receives a value.
 
 What it guards against:
 
-- **Leaking into the conversation.** Before anything is filled, the values join a redactor
-  that every result and error of that server passes through, so a snapshot of the filled
-  form, a network request body, a console message or an error shows `[vault: <site> ...]`
-  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. One-time
-  codes stay redacted for 10 minutes.
+- **Leaking into the conversation.** The server reads the identity's vault as it starts, and
+  again when `vault add` or `vault rm` change it, and each username, password and passkey key
+  joins a redactor that every result and error of that server passes through, before any call
+  returns. So a snapshot of the filled form, a page that shows the username of a session kept
+  from before, a network request body, a console message or an error shows `[vault: <site> ...]`
+  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. A password, a
+  passkey key or a one-time code is hidden anywhere, inside other text too; a username only
+  where it stands as a whole word, in any case, so the username `admin` does not break
+  "administrator"; an escape right before it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a
+  JSON string) counts as a boundary. A value shorter than 4 characters is never hidden. One-time codes stay
+  redacted for 10 minutes. When the secret store cannot be read (a locked keychain, a failing
+  helper), the server says so on stderr and in a `Vault` note on every result until a later read
+  succeeds, since those results may show a value.
 - **Being spent on the wrong site.** Each site is stored with the origins given by `--url`
   (https only; http only on localhost). `browser_login` refuses unless the current page is on
   one of them, and fills only frames of those origins, so a page that tricks the model into

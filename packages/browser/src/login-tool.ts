@@ -333,7 +333,7 @@ export function loginTool(): TurnoTool {
       }
       await vault.beforeFill?.(page);
       // Redact first: from here on no result or error of this server shows a value.
-      vault.redactor.add(credential.username, `${siteKey} username`);
+      vault.redactor.addName(credential.username, `${siteKey} username`);
       vault.redactor.add(credential.password, `${siteKey} password`);
       if (code) vault.redactor.add(code, `${siteKey} one-time code`, CODE_REDACT_MS);
       vault.guard.mark(page);

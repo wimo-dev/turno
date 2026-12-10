@@ -138,6 +138,44 @@ describe("vault", () => {
     expect(out).not.toContain(TOTP);
   });
 
+  it("reads the username from stdin with --username-stdin, so it never reaches the process list", async () => {
+    const { cmd, added } = setup({ stdin: async () => `alice@example.com\n${PASSWORD}\n${TOTP}\n` });
+    const io = fakeIo(sb.env);
+    expect(
+      await cmd.run(["add", "work", "github", "--url", "https://github.com/login", "--username-stdin", "--totp"], io),
+    ).toBe(0);
+    expect(added).toHaveLength(1);
+    expect(
+      added[0]!.input.username === "alice@example.com" &&
+        added[0]!.input.password === PASSWORD &&
+        added[0]!.input.totp === TOTP,
+    ).toBe(true);
+    const out = printed(io);
+    expect(out).not.toContain("alice@example.com");
+    expect(out).not.toContain(PASSWORD);
+    expect(io.errors.join("\n")).not.toMatch(/process list/);
+  });
+
+  it("still takes --username on argv, with a warning that other users can read it", async () => {
+    const { cmd, added } = setup({ stdin: async () => `${PASSWORD}\n` });
+    const io = fakeIo(sb.env);
+    expect(await cmd.run(["add", "work", "mail", "--url", "https://mail.example.com", "--username", "alice"], io)).toBe(
+      0,
+    );
+    expect(added[0]!.input.username).toBe("alice");
+    expect(io.errors.join("\n")).toMatch(/--username puts the username in the process list.*--username-stdin/);
+  });
+
+  it("refuses an empty username line, --username-stdin on a terminal, and both ways at once", async () => {
+    const run = (args: string[], input: Partial<VaultInput>) =>
+      setup(input)
+        .cmd.run(["add", "work", "github", "--url", "https://github.com", ...args], fakeIo(sb.env))
+        .then(String, (e: Error) => e.message);
+    expect(await run(["--username-stdin"], { stdin: async () => `\n${PASSWORD}\n` })).toMatch(/username is empty/);
+    expect(await run(["--username-stdin"], { isTty: () => true })).toMatch(/--username-stdin reads a pipe/);
+    expect(await run(["--username-stdin", "--username", "a"], {})).toMatch(/either --username-stdin or --username/);
+  });
+
   it("asks with hidden prompts on a terminal, and refuses to wait for one in an agent session", async () => {
     const { cmd, added, asked } = setup({ isTty: () => true });
     const io = fakeIo({ ...sb.env, TURNO_NO_INPUT: "0" });
@@ -155,11 +193,11 @@ describe("vault", () => {
     expect(String((err as Error).message ?? err)).toMatch(/stdin/);
   });
 
-  it("needs --url, --username from a pipe, a password and an existing identity", async () => {
+  it("needs --url, the username from a pipe, a password and an existing identity", async () => {
     const { cmd, added } = setup({ stdin: async () => "" });
     const run = (args: string[]) => cmd.run(args, fakeIo(sb.env)).then(String, (e: Error) => e.message);
     expect(await run(["add", "work", "github", "--username", "a"])).toMatch(/--url/);
-    expect(await run(["add", "work", "github", "--url", "https://github.com"])).toMatch(/--username/);
+    expect(await run(["add", "work", "github", "--url", "https://github.com"])).toMatch(/--username-stdin/);
     expect(await run(["add", "work", "github", "--url", "https://github.com", "--username", "a"])).toMatch(
       /password is empty/,
     );

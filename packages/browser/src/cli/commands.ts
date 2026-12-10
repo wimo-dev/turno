@@ -548,7 +548,7 @@ function examples(c: Ctx): string[] {
     `${b} add work --browser brave`,
     `${b} install-browser --dry-run`,
     `${b} reputation school --json`,
-    `${b} vault add school mail --url https://mail.example.com --username alice`,
+    `${b} vault add school mail --url https://mail.example.com`,
     `${b} record school --flows --traces`,
     `${b} teach school --name submit-timesheet --url https://portal.example.edu/timesheet`,
     `${b} teach school --save`,

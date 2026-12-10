@@ -148,7 +148,7 @@ import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } f
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
-import { vaultHasSites } from "./vault.js";
+import { VaultRedaction, vaultHasSites } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
 import { recordedLoginMethod } from "./login-passkey.js";
 import {
@@ -618,6 +618,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       /** Session cookie and token values, masked in every result (`storage-guard.ts`). */
       storage: StorageGuard;
       vaultStore?: SecretStore;
+      /** Keeps the identity's vault values in `redactor` from the first call (`vault.ts`). */
+      vaultRedaction?: VaultRedaction;
       /** Wins over identity.json `tabLocks` (tests); the defaults fill the rest. */
       tabLocks: Partial<TabLockPolicy>;
       stockTypes: ReadonlyMap<string, string>;
@@ -1107,6 +1109,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const started = performance.now();
     const at = Date.now();
     const trace: GateTrace = {};
+    // The vault's values join the redactor before anything this call returns can show one.
+    await this.host.vaultRedaction?.refresh();
     const refused = this.refusePolicy(name, args);
     if (refused)
       return this.noteStep(
@@ -1146,6 +1150,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.readModeNote = undefined;
       }
     }
+    const unread = this.host.vaultRedaction?.problem;
+    if (unread)
+      result = withTrailer(
+        result,
+        "Vault",
+        `The identity's vault values could not be read (${unread}), so this result may show one. Tell the person; turno reads them again on a later call.`,
+        "vault",
+        !!(args._meta as { json?: boolean } | undefined)?.json,
+      );
     // Every result and error of this server leaves through the redactor.
     return this.noteStep(name, args, session, at, started, trace, this.host.redactor.result(result));
   }
@@ -2838,6 +2851,11 @@ export function createHost(options: HostOptions): Host {
     return count > 1 ? `${clientInfo.clientName} (${count})` : clientInfo.clientName;
   };
   const redactor = new Redactor();
+  // Read as the server starts, so the first call seldom waits for the secret store.
+  const vaultRedaction = options.identity
+    ? new VaultRedaction(options.identity, redactor, options.vaultStore)
+    : undefined;
+  void vaultRedaction?.refresh();
   const guard = new VaultGuard();
   const live = options.identity ? liveServerFor(options, options.identity, redactor, guard) : undefined;
   const shared = {
@@ -2853,6 +2871,7 @@ export function createHost(options: HostOptions): Host {
     redactor,
     guard,
     storage: new StorageGuard(redactor),
+    ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},
     engineFlags,
     pressure: options.memory ?? memoryPressureProbe(),
