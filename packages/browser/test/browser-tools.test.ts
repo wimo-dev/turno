@@ -155,6 +155,10 @@ async function site(): Promise<{
       <div class="track"><a href="#" id="login" onclick="document.title = 'clicked'; return false">Sign in</a></div>
       <div class="track" style="position: relative"><a href="#" id="under" onclick="document.title = 'wrong'; return false">Under</a>
         <div style="position: absolute; inset: 0; background: white">cover</div></div>`,
+    // Two buttons that trade places on every frame: a click where one was may land on the other.
+    "/swap": `<title>swap</title><style>button { position: absolute; top: 40px; width: 120px; height: 40px }</style>
+      <button id="mine" onclick="document.title = 'mine'">Mine</button><button id="theirs" onclick="document.title = 'theirs'">Theirs</button>
+      <script>let flip = false; (function f() { flip = !flip; document.getElementById("mine").style.left = flip ? "20px" : "160px"; document.getElementById("theirs").style.left = flip ? "160px" : "20px"; requestAnimationFrame(f); })();</script>`,
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
     "/form": `<title>Sign up</title><h1>Sign up</h1>
       <form onsubmit="event.preventDefault(); fetch('/api/save').then(() => document.getElementById('out').textContent = 'Saved ' + document.getElementById('name').value)">
@@ -395,6 +399,20 @@ describe.skipIf(reason !== undefined)(
       expect(moving.isError, textOf(moving)).toBeFalsy();
       expect(textOf(moving)).toMatch(/^### Result\nClicked link "Sign in" \(a#login\), #login where it was:/);
       expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain("clicked");
+
+      // A target that trades places with a neighbour on every frame: the result says which one got the click.
+      for (let i = 0; i < 3; i++) {
+        await call(client, "browser_navigate", { url: `${web.url}/swap` });
+        const swap = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        const title = await call(client, "browser_evaluate", { function: "() => document.title" });
+        if (swap.isError) {
+          expect(textOf(swap)).toMatch(/ELEMENT_NOT_STABLE: .*landed on button#theirs "Theirs" instead|ELEMENT_/s);
+          if (/landed on/.test(textOf(swap))) expect(title).toContain("theirs");
+        } else {
+          expect(title, textOf(swap)).toContain("mine");
+        }
+      }
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
 
       // Moving and covered: no click, the error names the cover.
       const under = await client.callTool({ name: "browser_click", arguments: { target: "#under" } });

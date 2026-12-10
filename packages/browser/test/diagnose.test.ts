@@ -123,12 +123,19 @@ describe("resolveFailure", () => {
   const textOf = (r: { content: unknown[] }) => (r.content[0] as { text: string }).text;
   const target = { role: "link", name: "Sign in", selector: "a#login" };
   /** A page whose target answers the look with `look`, the topmost check with `topmost`. */
-  const pageWith = (look: Diagnosis | undefined, topmost: boolean) => {
+  const pageWith = (look: Diagnosis | undefined, topmost: boolean, landed: string | null = null) => {
     const clicks: unknown[] = [];
     const page = {
       locator: () => ({
         count: async () => (look ? 1 : 0),
-        evaluate: async (fn: { name: string }) => (fn.name === "topmostAtCenter" ? topmost : look),
+        evaluate: async (fn: { name: string }) =>
+          fn.name === "topmostAtCenter"
+            ? topmost
+            : fn.name === "armLanding"
+              ? undefined
+              : fn.name === "landing"
+                ? landed
+                : look,
         click: async (options: unknown) => {
           clicks.push(options);
         },
@@ -181,6 +188,29 @@ describe("resolveFailure", () => {
     const dbl = pageWith({ state: "ok", target }, true);
     await resolveFailure(dbl.page, "browser_click", { target: "#login", doubleClick: true }, result(MOVING), false);
     expect(dbl.clicks).toEqual([{ dbl: true, force: true, timeout: 2000 }]);
+  });
+
+  it("says so when the one click on a moving target landed on another element", async () => {
+    const { page, clicks } = pageWith({ state: "ok", target }, true, 'a#next "Next slide"');
+    const res = await resolveFailure(
+      page,
+      "browser_click",
+      { target: "#login" },
+      result(`### Error\n${MOVING}`),
+      false,
+    );
+    expect(clicks).toHaveLength(1);
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(
+      /^### Error\nELEMENT_NOT_STABLE: .*#login kept moving, and the one click turno made where it was landed on a#next "Next slide" instead/s,
+    );
+    const json = pageWith({ state: "ok", target }, true, "button#other");
+    const j = await resolveFailure(json.page, "browser_click", { target: "#login" }, result(MOVING), true);
+    expect(JSON.parse(textOf(j))).toMatchObject({
+      isError: true,
+      code: "ELEMENT_NOT_STABLE",
+      landedOn: "button#other",
+    });
   });
 
   it("does not click a moving target that something covers, is hidden or gone, nor for another tool", async () => {

@@ -409,19 +409,62 @@ function topmostAtCenter(el: Element): boolean {
   return !!hit && (hit === el || el.contains(hit));
 }
 
+/**
+ * Runs in the page: records, on the target, the element the next click, auxclick or contextmenu
+ * event of its document reaches, so the click on a moving target can be checked after it ran.
+ */
+function armLanding(el: Element): void {
+  const doc = el.ownerDocument;
+  const record = el as unknown as Record<string, unknown>;
+  const types = ["click", "auxclick", "contextmenu"];
+  const on = (e: Event) => {
+    record.__turnoLanded = e.target;
+    for (const t of types) doc.removeEventListener(t, on, true);
+  };
+  record.__turnoLanded = undefined;
+  for (const t of types) doc.addEventListener(t, on, true);
+  record.__turnoLandedOff = () => {
+    for (const t of types) doc.removeEventListener(t, on, true);
+  };
+}
+
+/**
+ * Runs in the page: null when the click `armLanding` watched reached the target or an element
+ * inside it, else a short name of the element it reached; undefined when no click came.
+ */
+function landing(el: Element): string | null | undefined {
+  const record = el as unknown as Record<string, unknown>;
+  (record.__turnoLandedOff as (() => void) | undefined)?.();
+  const hit = record.__turnoLanded as Element | undefined;
+  record.__turnoLanded = undefined;
+  record.__turnoLandedOff = undefined;
+  if (!hit || typeof hit !== "object" || !("tagName" in hit)) return undefined;
+  if (hit === el || el.contains(hit)) return null;
+  const text = (hit.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  const id = hit.id ? `#${hit.id}` : "";
+  return `${hit.tagName.toLowerCase()}${id}${text ? ` "${text}"` : ""}`;
+}
+
 /** How long the one click on a moving target may take. */
 const MOVING_CLICK_MS = 2_000;
 
 /**
  * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
- * and the topmost at its center. Undefined when it is not, or the click fails.
+ * and the topmost at its center, with the element the click reached (`landedOn`, when it was
+ * another one: the target moved between the check and the press). Undefined when it is not
+ * clicked, or the click fails.
  */
-async function clickMoving(page: Page, target: string, args: Record<string, unknown>): Promise<Diagnosis | undefined> {
+async function clickMoving(
+  page: Page,
+  target: string,
+  args: Record<string, unknown>,
+): Promise<{ d: Diagnosis; landedOn?: string } | undefined> {
   const d = await lookAt(page, target);
   if (d?.state !== "ok") return undefined;
   const locator = locatorOf(page, target);
   try {
     if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
+    await locator.evaluate(armLanding, undefined, { timeout: 500 });
     const options = {
       force: true,
       timeout: MOVING_CLICK_MS,
@@ -432,7 +475,9 @@ async function clickMoving(page: Page, target: string, args: Record<string, unkn
     };
     if (args.doubleClick === true) await locator.dblclick(options);
     else await locator.click(options);
-    return d;
+    // The target may be gone after the click (it navigated): then nothing says it missed.
+    const landed = await locator.evaluate(landing, undefined, { timeout: 500 }).catch(() => undefined);
+    return typeof landed === "string" ? { d, landedOn: landed } : { d };
   } catch {
     return undefined;
   }
@@ -466,7 +511,29 @@ export async function resolveFailure(
     );
   }
   if (tool === "browser_click" && target && neverStable(original)) {
-    const d = await clickMoving(page, target, args);
+    const clicked = await clickMoving(page, target, args);
+    if (clicked?.landedOn) {
+      const message = [
+        `ELEMENT_NOT_STABLE: ${named(clicked.d.target)}, ${target} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead: that element got the click.`,
+        "Next: take a snapshot (browser_snapshot) to see what that click did; then wait until the target stops (browser_wait_for) before clicking it again.",
+      ].join("\n");
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: json
+              ? JSON.stringify(
+                  { isError: true, code: "ELEMENT_NOT_STABLE", error: message, landedOn: clicked.landedOn },
+                  null,
+                  2,
+                )
+              : `### Error\n${message}`,
+          },
+        ],
+      };
+    }
+    const d = clicked?.d;
     if (d)
       return okResult(
         [
