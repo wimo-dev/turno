@@ -20,6 +20,9 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         # Every Node line that is LTS (active or maintenance) at release time.
         node: [22, 24, 26]
+        # macOS runners are few: a pull request runs macOS on Node 24 only, and main runs every
+        # line on both systems.
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read # check out the code
