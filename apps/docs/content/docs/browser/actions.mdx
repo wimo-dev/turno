@@ -76,9 +76,10 @@ batch of `browser_navigate` and `browser_find` pairs reads one value from each o
 in one call.
 
 An agent that opens pages one call at a time gets a hint toward this once per session: the
-result of its third `browser_navigate` since its last batch carries a `Hint` section (`turno.hint`
-in JSON) with an example of such a batch. A server that does not list `browser_batch` gives no
-hint.
+result of its third successful `browser_navigate` since its last batch carries a `Hint` section
+(`turno.hint` in JSON) with an example of such a batch. The example reads with `browser_find`, or
+with `browser_evaluate` when the identity's policy turns `browser_find` off. A server that does
+not list `browser_batch`, or whose policy turns it off, gives no hint.
 
 An action can carry checks in `expect`: `text` the page must show after it, text that must be
 `gone`, a part of the `url`, or the `value` its target must hold (the text of a field, the label

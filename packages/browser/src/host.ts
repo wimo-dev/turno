@@ -1141,8 +1141,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         result = withTrailer(result, "Read mode", this.readModeNote, "readMode", json);
         this.readModeNote = undefined;
       }
-      if (!result.isError && this.host.turno.has("browser_batch") && !this.host.offTools.has("browser_batch")) {
-        const hint = this.batchHints.after(session ?? DIRECT_SESSION, name);
+      if (this.host.turno.has("browser_batch") && !this.refusePolicy("browser_batch", {})) {
+        // A reader the server lists and the policy allows, for the hint's example.
+        const reader = () =>
+          (["browser_find", "browser_evaluate"] as const).find(
+            (t) => (this.host.stockSchemas.has(t) || this.host.turno.has(t)) && !this.refusePolicy(t, {}),
+          );
+        const hint = this.batchHints.after(session ?? DIRECT_SESSION, name, !result.isError, reader);
         if (hint) result = withTrailer(result, "Hint", hint, "hint", json);
       }
     }
@@ -2294,6 +2299,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.recorders.delete(session);
     this.clients.delete(session);
     this.deltas.forget(session);
+    this.batchHints.forget(session);
     const current = this.current;
     if (!current) return;
     const running = await current.catch(() => undefined);
