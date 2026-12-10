@@ -169,14 +169,17 @@ describe("browser doctor: Chrome and the system", () => {
     // Without the setting, the warning names it as a way out.
     const off = await doctor({ platform: "linux", xDisplays: () => [] });
     expect(find(off.checks, "system", /no display/)?.manual).toMatch(/TURNO_BROWSER_VIRTUAL_DISPLAY=on/);
+    // The stray one's folder is this user's: an Xvfb of another user is not one to stop.
+    sb.write("tmp/turno-xvfb-b2/auth", "");
     const xvfbCmd = (dir: string) =>
-      `/usr/bin/Xvfb -displayfd 3 -auth /tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
+      `/usr/bin/Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
     const table = new Map(
       [
         { pid: 1, ppid: 0, command: "/sbin/init" },
         { pid: 10, ppid: 1, command: "node turno-browser-mcp" },
         { pid: 11, ppid: 10, command: xvfbCmd("turno-xvfb-a1") },
         { pid: 12, ppid: 1, command: xvfbCmd("turno-xvfb-b2") },
+        { pid: 13, ppid: 1, command: xvfbCmd("turno-xvfb-c3") },
       ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
     );
     const owned = await doctor({ platform: "linux", procTable: () => table });

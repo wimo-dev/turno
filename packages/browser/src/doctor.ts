@@ -33,7 +33,7 @@ import {
   lightpandaCookieJar,
   lightpandaInstallHint,
 } from "./engine-lightpanda.js";
-import { findTurnoXvfbs, findXvfb, sweepOrphanXvfbs, virtualDisplayWanted } from "./virtual-display.js";
+import { findTurnoXvfbs, findXvfb, ownXvfbFolder, sweepOrphanXvfbs, virtualDisplayWanted } from "./virtual-display.js";
 import {
   type CamoufoxInfo,
   type PlaywrightCoreInfo,
@@ -705,7 +705,7 @@ function xvfbChecks(table: ProcTable | undefined): DoctorCheck[] {
   const owned = findTurnoXvfbs(table);
   const out: DoctorCheck[] = [];
   const live = owned.filter((x) => !x.orphan).map((x) => x.pid);
-  const stray = owned.filter((x) => x.orphan).map((x) => x.pid);
+  const stray = owned.filter((x) => x.orphan && ownXvfbFolder(x.dir)).map((x) => x.pid);
   if (live.length)
     out.push({
       area: "system",

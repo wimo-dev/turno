@@ -11,6 +11,7 @@ import {
   findTurnoXvfbs,
   findXvfb,
   startVirtualDisplay,
+  sweepOrphanXvfbs,
   virtualDisplaySkip,
   virtualDisplayWanted,
   xauthorityEntry,
@@ -85,6 +86,29 @@ describe("virtual display: when", () => {
       { pid: 11, orphan: false, dir: "/tmp/turno-xvfb-a1" },
       { pid: 12, orphan: true, dir: "/tmp/turno-xvfb-b2" },
     ]);
+  });
+
+  it("stops only an orphan of this user's, and removes its folder", async () => {
+    sb.write("tmp/turno-xvfb-mine/auth", "");
+    const cmd = (dir: string) =>
+      `Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
+    const table: ProcTable = new Map(
+      [
+        { pid: 1, ppid: 0, command: "/sbin/init" },
+        { pid: 21, ppid: 1, command: cmd("turno-xvfb-mine") },
+        { pid: 22, ppid: 1, command: cmd("turno-xvfb-theirs") },
+      ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
+    );
+    const signalled: number[] = [];
+    const swept = await sweepOrphanXvfbs({
+      table,
+      signal: (pid) => signalled.push(pid),
+      alive: () => false,
+      platform: "linux",
+    });
+    expect(swept).toEqual([{ pid: 21, action: "exited" }]);
+    expect(signalled).toEqual([21]);
+    expect(existsSync(join(sb.home, "tmp", "turno-xvfb-mine"))).toBe(false);
   });
 });
 

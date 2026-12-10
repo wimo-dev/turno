@@ -199,13 +199,25 @@ export interface XvfbSweep {
   action: "exited" | "killed" | "survived";
 }
 
-/** Stops every Xvfb a turno-browser-mcp started and outlived (SIGKILL gave it no chance). */
-export async function sweepOrphanXvfbs(opts: StopOptions & { table?: ProcTable } = {}): Promise<XvfbSweep[]> {
+/** True when this user owns the folder: an Xvfb of another user of the machine is not ours to stop. */
+export function ownXvfbFolder(dir: string): boolean {
+  try {
+    return statSync(dir).uid === process.getuid?.();
+  } catch {
+    return false;
+  }
+}
+
+/** Stops every Xvfb a turno-browser-mcp of this user started and outlived (SIGKILL gave it no chance). */
+export async function sweepOrphanXvfbs(
+  opts: StopOptions & { table?: ProcTable; mine?: (dir: string) => boolean } = {},
+): Promise<XvfbSweep[]> {
   const table = opts.table ?? readProcTable();
   if (!table) return [];
+  const mine = opts.mine ?? ownXvfbFolder;
   const done: XvfbSweep[] = [];
   for (const x of findTurnoXvfbs(table)) {
-    if (!x.orphan) continue;
+    if (!x.orphan || !mine(x.dir)) continue;
     const action = await stopChrome({ pid: x.pid, pgid: -1, leaderAlive: true, owner: "orphan" }, opts);
     if (action !== "survived") rmSync(x.dir, { recursive: true, force: true });
     done.push({ pid: x.pid, action });
