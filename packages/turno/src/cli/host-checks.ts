@@ -506,7 +506,7 @@ export async function safeHostChecks(host: Host, env: NodeJS.ProcessEnv, o: { op
  * is opened in the default browser here and shown nowhere. All remote calls are done when this
  * returns.
  */
-export async function hostChecks(host: Host, env: NodeJS.ProcessEnv, o: { open?: boolean } = {}): Promise<Check[]> {
+async function hostChecks(host: Host, env: NodeJS.ProcessEnv, o: { open?: boolean } = {}): Promise<Check[]> {
   const area = `host ${host.name}`;
   const probe = await safeProbe(host, env);
   if (probe.reach === "auth" || probe.reach === "key" || probe.reach === "down") {

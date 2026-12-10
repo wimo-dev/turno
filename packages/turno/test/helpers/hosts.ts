@@ -72,6 +72,26 @@ case "$*" in
 esac
 `;
 
+/**
+ * A turno on the fake host released before `profile list --no-auth-check`: it refuses that option
+ * as a strict parser does, and runs the usual fake turno for anything else. With `noList`, every
+ * `profile list` fails, so the host's profiles cannot be read at all.
+ */
+export function installOlderTurno(sb: Sandbox, o: { noList?: boolean } = {}): void {
+  sb.write("remote/.local/bin/turno-current", FAKE_TURNO("9.8.7"), 0o755);
+  sb.write(
+    "remote/.local/bin/turno",
+    `#!/bin/sh
+case "$*" in
+  *--no-auth-check*) echo "turno: unknown option '--no-auth-check'" >&2; exit 2 ;;
+  ${o.noList ? '"profile list"*) exit 2 ;;' : ""}
+esac
+exec "$0-current" "$@"
+`,
+    0o755,
+  );
+}
+
 /** The system tools a remote script may run on a fake host; nothing that reaches a secret store or the network. */
 const SYSTEM_TOOLS = ["base64", "sleep", "touch", "uname", "tail", "cat", "mkdir", "mktemp", "rm"];
 

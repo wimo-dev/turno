@@ -6,7 +6,7 @@ import { mapPath, takeOnFlags } from "../src/cli/launch-on.js";
 import { main } from "../src/cli/main.js";
 import { quoteSh } from "../src/core/shquote.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
-import { installFakeRemote, installFakeTmux } from "./helpers/hosts.js";
+import { installFakeRemote, installFakeTmux, installOlderTurno } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const CONFIG = ".config/turno/config.toml";
@@ -102,7 +102,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(argv.slice(0, -1)).toEqual(["new-session", "-d", "-s", "turno-work-it-s-here", "-c", dir]);
     expect(decode(argv.at(-1)!)).toBe(`cd ${quoteSh(dir)} && exec ${quoteSh(turno)} 'work' '--' '--model' 'x'`);
     expect(argvOf("turno-argv")).toEqual(["work", "--", "--model", "x"]);
-    expect(r.out).toContain("ssh -t 'devbox' tmux attach -t turno-work-it-s-here");
+    expect(r.out).toContain("ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-it-s-here");
   });
 
   it.each([
@@ -125,8 +125,18 @@ describe("turno <profile> --on <host> over tmux", () => {
     const prompt = sb.write("p.md", 'hola "mundo" $HOME');
     const r = await run("work", "--on", "devbox", "--cwd", cwd, "--prompt-file", prompt, "--", "--model", "x");
     expect(r.code).toBe(0);
-    expect(argvOf("turno-argv")).toEqual(["work", 'hola "mundo" $HOME', "--", "--model", "x"]);
+    expect(argvOf("turno-argv")).toEqual(["work", "--", 'hola "mundo" $HOME', "--model", "x"]);
     expect(readdirSync(join(remote, ".local/state/turno/prompts"))).toEqual([]);
+  });
+
+  it("puts the prompt after --, so text that starts with - is never read as an option", async () => {
+    const cwd = remoteFolder("code/app");
+    const prompt = sb.write("p.md", "---\ntitle: task\n---\n- fix it");
+    const r = await run("work", "--on", "devbox", "--cwd", cwd, "--prompt-file", prompt, "--model", "x");
+    expect(r.code).toBe(0);
+    expect(readFileSync(join(remote, "turno-argv"), "utf8")).toBe(
+      "work\n--model\nx\n--\n---\ntitle: task\n---\n- fix it\n",
+    );
   });
 
   it("leaves a session that already runs as it is without a terminal, and prints how to attach", async () => {
@@ -138,7 +148,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     expect(r.err).toBe("");
     expect(r.code).toBe(0);
     expect(r.out).toContain("turno-work-app already runs on devbox");
-    expect(r.out).toContain("ssh -t 'devbox' tmux attach -t turno-work-app");
+    expect(r.out).toContain("ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-app");
     expect(readdirSync(join(remote, "tmux-sessions"))).toEqual(["turno-work-app"]);
     expect(first).not.toBe("");
     expect(readFileSync(join(remote, "turno-argv"), "utf8")).toBe("");
@@ -155,7 +165,7 @@ describe("turno <profile> --on <host> over tmux", () => {
     const prompt = sb.write("p.md", "hola");
     const r = await run("auto", "--on", "devbox", "--cwd", cwd, "--prompt-file", prompt, "--agent", "codex", "-m", "x");
     expect(r.code).toBe(0);
-    expect(argvOf("turno-argv")).toEqual(["auto", "--agent", "codex", "hola", "-m", "x"]);
+    expect(argvOf("turno-argv")).toEqual(["auto", "--agent", "codex", "-m", "x", "--", "hola"]);
   });
 
   it("refuses a name that starts with - with exit 2", async () => {
@@ -182,6 +192,8 @@ describe("turno <profile> --on <host> over tmux", () => {
       expect(code).toBe(0);
       const argv = readFileSync(join(sb.home, "ssh-argv"), "utf8").trimEnd().split("\n");
       expect(argv).toContain("RequestTTY=force");
+      expect(argv).toContain("RemoteCommand=none");
+      expect(argv).not.toContain("ClearAllForwardings=yes");
       expect(argv).not.toContain("-n");
       expect(argv.slice(-3, -1)).toEqual(["--", "devbox"]);
       const dir = join(remote, "code/app");
@@ -280,6 +292,18 @@ describe("turno <profile> --on <host> refuses", () => {
     const r = await run("nope", "--on", "devbox", "--cwd", remoteFolder("code/app"));
     expect(r.code).toBe(2);
     expect(r.err).toContain("its profiles: personal, work");
+  });
+
+  it("no profile only when the host's profiles could be read: an older turno is asked plainly, and an unreadable list is left to the host", async () => {
+    const cwd = remoteFolder("code/app");
+    installOlderTurno(sb);
+    const nope = await run("nope", "--on", "devbox", "--cwd", cwd);
+    expect(nope.code).toBe(2);
+    expect(nope.err).toContain("its profiles: personal, work");
+    expect((await run("work", "--on", "devbox", "--cwd", cwd)).code).toBe(0);
+    installOlderTurno(sb, { noList: true });
+    expect((await run("work", "--on", "devbox", "--cwd", cwd, "--name", "other")).code).toBe(0);
+    expect(argvOf("turno-argv")).toEqual(["work"]);
   });
 
   it("a folder the host lacks with exit 2, naming the mapped path", async () => {

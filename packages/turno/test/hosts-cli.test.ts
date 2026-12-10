@@ -6,7 +6,7 @@ import { main } from "../src/cli/main.js";
 import { authNotice } from "../src/core/scrub.js";
 import { packageInfo } from "../src/core/version.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
-import { installFakeRemote } from "./helpers/hosts.js";
+import { installFakeRemote, installOlderTurno } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const CONFIG = ".config/turno/config.toml";
@@ -236,6 +236,14 @@ esac
       expect(out).not.toMatch(/example\.com|\\u001b/);
       expect(out).not.toContain("\x1b");
     }
+  });
+
+  it("shows profiles it could not read as unknown, not as none", async () => {
+    installOlderTurno(sb, { noList: true });
+    const json = await run("host", "list", "--json");
+    expect((JSON.parse(json.out) as Record<string, unknown>[])[1]).not.toHaveProperty("profiles");
+    const lines = (await run("host", "list")).out.split("\n");
+    expect(lines[2]).toMatch(/^\s*devbox\s+yes\s+9\.8\.7\s+1\.2\.3\s+\S+\s+\?$/);
   });
 
   it("asks every host at once: three slow hosts take about as long as one", async () => {

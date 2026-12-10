@@ -16,7 +16,7 @@ import {
   sshArgs,
 } from "../src/core/remote.js";
 import { quoteSh } from "../src/core/shquote.js";
-import { FAKE_TURNO, installFakeRemote } from "./helpers/hosts.js";
+import { FAKE_TURNO, installFakeRemote, installOlderTurno } from "./helpers/hosts.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -61,11 +61,21 @@ describe("sshArgs", () => {
       "-o",
       "ConnectTimeout=10",
       "-o",
+      "ClearAllForwardings=yes",
+      "-o",
       "RequestTTY=no",
       "-n",
       "--",
       "dev",
     ]);
+  });
+
+  it("keeps the forwardings of ~/.ssh/config only for the terminal that attaches", () => {
+    const tty = sshArgs("dev", { tty: true, stdin: true });
+    expect(tty).not.toContain("ClearAllForwardings=yes");
+    expect(tty).toContain("RemoteCommand=none");
+    expect(tty).toContain("RequestTTY=force");
+    expect(sshArgs("dev", { stdin: true })).toContain("ClearAllForwardings=yes");
   });
 });
 
@@ -149,6 +159,15 @@ esac
     expect(probe).not.toHaveProperty("turnoVersion");
     expect(probe.profiles).toEqual(["work"]);
     expect(JSON.stringify(probe)).not.toMatch(/example\.com|\\u001b/);
+  });
+
+  it("reads the profiles of a turno released before --no-auth-check, and leaves profiles unknown when none can be read", async () => {
+    installOlderTurno(sb);
+    expect((await probeHost(host, useFixture("healthy"), { profiles: true })).profiles).toEqual(["personal", "work"]);
+    installOlderTurno(sb, { noList: true });
+    const probe = await probeHost(host, sb.env, { profiles: true });
+    expect(probe).toMatchObject({ reach: "yes", turnoVersion: "9.8.7" });
+    expect(probe).not.toHaveProperty("profiles");
   });
 
   it("reports an unknown or changed host key", async () => {

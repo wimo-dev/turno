@@ -52,12 +52,15 @@ export function unreached(
 /**
  * The ssh argv up to the alias: options that never prompt and never write known_hosts, a terminal
  * only for `tty`, `-n` unless stdin is piped, then `--` and the alias. The command string follows.
+ * A bounded call (no terminal) also drops the forwardings ~/.ssh/config sets: a busy local port
+ * would otherwise fail it.
  */
 export function sshArgs(alias: string, o: { tty?: boolean; stdin?: boolean }): string[] {
   return [
     ..."BatchMode=yes StrictHostKeyChecking=yes UpdateHostKeys=no RemoteCommand=none ConnectTimeout=10"
       .split(" ")
       .flatMap((opt) => ["-o", opt]),
+    ...(o.tty ? [] : ["-o", "ClearAllForwardings=yes"]),
     "-o",
     o.tty ? "RequestTTY=force" : "RequestTTY=no",
     ...(o.stdin ? [] : ["-n"]),
@@ -351,6 +354,7 @@ export interface HostProbe {
   browserVersion?: string;
   orcaVersion?: string;
   tmux?: boolean;
+  /** The profile names on the host; undefined when they could not be read, which is not the same as none. */
   profiles?: string[];
 }
 
@@ -381,6 +385,16 @@ export function isAbsoluteLine(path: string): boolean {
  */
 const VERSION = /^\d+\.\d+\.\d+[\w.+-]*$/;
 
+/**
+ * The profile names on the host. `--no-auth-check` skips the sign-in check, and a turno released
+ * before it refuses the option and prints nothing, so that one is asked plainly.
+ */
+const PROFILES_SCRIPT = `if [ -n "$TURNO" ]; then
+  turno_l=$("$TURNO" profile list --json --no-auth-check 2>/dev/null) || turno_l=$("$TURNO" profile list --json 2>/dev/null) || turno_l=
+  turno_section profiles; printf '%s\\n' "$turno_l"
+fi
+`;
+
 /** The probe: home, turno and its version, turno-browser, Orca, tmux and (on request) profile names. */
 function probeScript(profiles: boolean): string {
   return `turno_section home; printf '%s\\n' "$HOME"
@@ -394,7 +408,7 @@ case $(uname -s) in Linux) turno_o=orca-ide ;; *) turno_o=orca ;; esac
 turno_o=\${ORCA_CLI_COMMAND:-$turno_o}
 turno_section orca; if command -v "$turno_o" >/dev/null 2>&1; then "$turno_o" --version 2>/dev/null; fi
 turno_section tmux; if command -v tmux >/dev/null 2>&1; then echo yes; fi
-${profiles ? 'if [ -n "$TURNO" ]; then turno_section profiles; "$TURNO" profile list --json --no-auth-check 2>/dev/null; fi\n' : ""}`;
+${profiles ? PROFILES_SCRIPT : ""}`;
 }
 
 /** What is on `host`, in one ssh. A found turno path is cached for the next call. */

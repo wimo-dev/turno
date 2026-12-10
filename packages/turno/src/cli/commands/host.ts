@@ -99,6 +99,11 @@ function renderHosts(rows: HostRow[], io: Io): string[] {
   const s = style(io);
   const known = (r: HostRow) => r.reach === "local" || r.reach === "yes" || r.reach === "no-turno";
   const cell = (value: string | undefined, r: HostRow) => value ?? s.muted(known(r) ? "-" : "?");
+  // A host that answered with turno but whose profiles could not be read: unknown, not none.
+  const profiles = (r: HostRow) =>
+    r.profiles === undefined && r.reach === "yes"
+      ? s.muted("?")
+      : cell(r.profiles?.length ? r.profiles.join(", ") : undefined, r);
   const head = ["host", "reach", "turno", "turno-browser", "orca", "profiles"].map((h) => s.muted(h));
   const body = rows.map((r) => [
     r.owner === "other" ? `${r.host}${s.muted(" (other)")}` : r.host,
@@ -106,7 +111,7 @@ function renderHosts(rows: HostRow[], io: Io): string[] {
     cell(r.turno, r),
     cell(r.browser, r),
     cell(r.orca, r),
-    cell(r.profiles?.length ? r.profiles.join(", ") : undefined, r),
+    profiles(r),
   ]);
   return s.table([head, ...body], { indent: 0, columns: [{}, {}, {}, { drop: 2 }, { drop: 1 }, {}] });
 }

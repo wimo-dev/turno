@@ -165,8 +165,9 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
     );
   if (probe.reach !== "yes") throw reachError(host, probe.reach, probe.detail);
   const turno = probe.turno!;
-  if (profile !== undefined && !probe.profiles?.includes(profile)) {
-    const known = probe.profiles?.length ? `its profiles: ${probe.profiles.join(", ")}` : "it lists no profiles";
+  // Profiles that could not be read are not "none": the host's turno then says whether the profile exists.
+  if (profile !== undefined && probe.profiles !== undefined && !probe.profiles.includes(profile)) {
+    const known = probe.profiles.length ? `its profiles: ${probe.profiles.join(", ")}` : "it lists no profiles";
     throw new UsageError(`no profile '${profile}' on ${host.name}; ${known}`);
   }
 
@@ -189,7 +190,8 @@ export async function launchOn(target: { profile: string } | { auto: true }, f: 
   if (name.startsWith("-"))
     throw new UsageError(`the name "${name}" starts with "-"; pass another one with --name <name>`);
   const session = sessionName(shown, name);
-  const attach = `ssh -t ${quoteSh(host.ssh)} tmux attach -t ${session}`;
+  // RemoteCommand=none: an alias that sets its own remote command would run that instead of tmux.
+  const attach = `ssh -t -o RemoteCommand=none ${quoteSh(host.ssh)} tmux attach -t ${session}`;
   // Whether that tmux session already runs: it is attached to, never replaced, and gets no prompt.
   const folder = await call(
     `turno_section dir; if [ -d ${quoteSh(dir)} ]; then echo yes; fi
@@ -251,7 +253,14 @@ turno_section path; printf '%s\\n' "$turno_f"`,
   // TURNO_SAFE=1 here means safe mode there too: the host's turno does not see this environment.
   const { wantsSafe } = await import("./launch.js");
   if (f.noGateway || wantsSafe([], env)) head.push("--no-gateway");
-  const start = `exec ${shLine(head)}${promptPath ? ' "$p"' : ""}${rest.length ? ` ${shLine(rest)}` : ""}`;
+  // The prompt goes right after a "--", so text that starts with "-" (front matter, a list) is never
+  // read as an option; the agent's own flags stay before it.
+  const end = rest.indexOf("--");
+  const [own, after] = end < 0 ? [rest, []] : [rest.slice(0, end), rest.slice(end + 1)];
+  const words = (list: string[]) => (list.length ? ` ${shLine(list)}` : "");
+  const start = promptPath
+    ? `exec ${shLine(head)}${words(own)} '--' "$p"${words(after)}`
+    : `exec ${shLine(head)}${words(rest)}`;
   const cd = `cd ${quoteSh(dir)} && ${start}`;
   const wrapper = promptPath ? `p=$(cat ${quoteSh(promptPath)}) && rm -f ${quoteSh(promptPath)} && ${cd}` : cd;
   // Orca types it into the host's login shell and tmux hands it to the default shell: either may be fish.
