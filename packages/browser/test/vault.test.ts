@@ -24,7 +24,9 @@ import {
   vaultSite,
   vaultUpdatePasskey,
   vaultValues,
+  VaultRedaction,
 } from "../src/vault.js";
+import { Redactor } from "../src/redact.js";
 import { type FakeSecretStore, fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
 
@@ -244,6 +246,35 @@ describe("passkeys in the vault", () => {
     // Its key is hidden like a password once the vault's values are read for a recording.
     const values = await vaultValues("work", opts());
     expect(values.text(`key ${local.passkeys![0]!.privateKey}`)).toBe("key [vault: local passkey]");
+  });
+
+  it("loads every value of the vault into a server's redactor, and the new ones once the vault changes", async () => {
+    await vaultAdd(
+      "work",
+      "github",
+      { urls: ["https://github.com"], username: "alice.vault", password: PASSWORD },
+      opts(),
+    );
+    const redactor = new Redactor();
+    const preload = new VaultRedaction({ id: "work", env: sb.env }, redactor, opts().store);
+    await preload.refresh();
+    expect(redactor.text(`Welcome alice.vault (${PASSWORD})`)).toBe(
+      "Welcome [vault: github username] ([vault: github password])",
+    );
+    // Nothing changed: the secret store is not read again.
+    fake.remove(vaultItem("work", "github"));
+    await preload.refresh();
+    expect(redactor.text("alice.vault")).toBe("[vault: github username]");
+    await vaultAdd(
+      "work",
+      "mail",
+      { urls: ["https://mail.example.com"], username: "bob.mail", password: "another-one" },
+      opts(),
+    );
+    expect(redactor.text("bob.mail")).toBe("bob.mail");
+    await preload.refresh();
+    expect(redactor.text("bob.mail another-one")).toBe("[vault: mail username] [vault: mail password]");
+    expect(redactor.text("alice.vault")).toBe("[vault: github username]");
   });
 
   it("refuses a key other than P-256, a relying party that covers none of the site's origins, and a ninth passkey", async () => {

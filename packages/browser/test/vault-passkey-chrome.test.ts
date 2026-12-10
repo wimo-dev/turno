@@ -420,7 +420,10 @@ describe.skipIf(reason !== undefined)(
       await call("browser_navigate", { url: `${rp.site}/signin` });
       const login = await call("browser_login", { site: "reg", method: "passkey" });
       expect(login.error, login.text).toBe(false);
-      expect(await statusSoon(/signed in as carol/)).toMatch(/signed in as carol/);
+      // carol is the site's vault username too: the page shows it, the result never does.
+      const status = await statusSoon(/signed in as/);
+      expect(status).toMatch(/signed in as \[vault: reg username\]/);
+      expect(status).not.toContain("carol");
     }, 90_000);
 
     it("refuses a site that accepts RS256 only, and stores nothing", async () => {

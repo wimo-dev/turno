@@ -1004,6 +1004,7 @@ export class VaultValues {
   static readonly none = new VaultValues([]);
   private readonly usernames: readonly string[];
   private readonly passwords: readonly string[];
+  private readonly sites: readonly SiteValues[];
   /** A redactor of these values alone, for the locators, fingerprints and names a flow keeps. */
   private readonly redactor = new Redactor();
   /** Each user name in the forms a page gives it, lowercased: a page may show it in any case. */
@@ -1017,6 +1018,7 @@ export class VaultValues {
     sites: readonly SiteValues[],
     readonly complete = true,
   ) {
+    this.sites = sites;
     this.usernames = [...new Set(sites.map((s) => (s.username ?? "").trim().toLowerCase()).filter(Boolean))];
     this.passwords = [...new Set(sites.map((s) => s.password ?? "").filter(Boolean))];
     for (const s of sites) {
@@ -1046,6 +1048,15 @@ export class VaultValues {
     if (this.redactor.covers(text)) return true;
     const lower = text.toLowerCase();
     return this.names.some((n) => n.variants.some((v) => lower.includes(v)));
+  }
+
+  /** Adds these values to `redactor` with the labels `browser_login` gives them. */
+  redactInto(redactor: Redactor): void {
+    for (const s of this.sites) {
+      if (s.username) redactor.add(s.username, `${s.site} username`);
+      if (s.password) redactor.add(s.password, `${s.site} password`);
+      for (const key of s.keys ?? []) redactor.add(key, `${s.site} passkey`);
+    }
   }
 
   /** `text` with these values replaced by their marks, a user name in any case. */
@@ -1093,6 +1104,68 @@ export async function vaultValues(id: string, options: VaultOptions = {}): Promi
       });
   }
   return new VaultValues(values, complete);
+}
+
+/** After a read of the secret store failed, how long before the next call reads it again. */
+const REDACTION_RETRY_MS = 30_000;
+
+/**
+ * Keeps a server's redactor holding every value of its identity's vault from the server's first
+ * call, not only from the `browser_login` that fills them: a page that shows the username of a
+ * session kept from yesterday ("Signed in as ...") must not show it to the model either. The
+ * index file is checked on each `refresh` (a stat), and the secret store is read again only when
+ * the index changed (`vault add`, `vault rm` replace the file) or the last read failed.
+ */
+export class VaultRedaction {
+  private stamp: string | undefined;
+  private failedAt: number | undefined;
+  private loading: Promise<void> | undefined;
+
+  constructor(
+    private readonly identity: { id: string; env: NodeJS.ProcessEnv },
+    private readonly redactor: Redactor,
+    private readonly store?: SecretStore,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Resolves once the redactor holds the vault's values as the index lists them now. */
+  refresh(): Promise<void> {
+    if (this.loading) return this.loading;
+    const stamp = indexStamp(this.identity.id, this.identity.env);
+    const retry = this.failedAt !== undefined && this.now() - this.failedAt >= REDACTION_RETRY_MS;
+    if (stamp === this.stamp && !retry) return Promise.resolve();
+    const load = this.load(stamp).finally(() => {
+      if (this.loading === load) this.loading = undefined;
+    });
+    this.loading = load;
+    return load;
+  }
+
+  private async load(stamp: string): Promise<void> {
+    let values: VaultValues;
+    try {
+      values = await vaultValues(this.identity.id, {
+        env: this.identity.env,
+        ...(this.store ? { store: this.store } : {}),
+      });
+    } catch {
+      values = new VaultValues([], false);
+    }
+    // A value once hidden stays hidden: a site removed from the vault may still be on a page.
+    values.redactInto(this.redactor);
+    this.stamp = stamp;
+    this.failedAt = values.complete ? undefined : this.now();
+  }
+}
+
+/** What changes when the vault index is written (each write replaces the file), or "none". */
+function indexStamp(id: string, env: NodeJS.ProcessEnv): string {
+  try {
+    const st = statSync(vaultPath(id, env));
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return "none";
+  }
 }
 
 /**

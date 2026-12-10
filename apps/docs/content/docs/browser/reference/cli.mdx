@@ -432,7 +432,7 @@ for the identity when it needs the browser.
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username <name>] [--totp] [--dry-run]
+      <url>]... [--username-stdin] [--totp] [--dry-run]
     store a site's username, password and optional TOTP secret (asked hidden, or
     on stdin)
   turno-browser vault list <identity> [--json]
@@ -449,13 +449,15 @@ Usage:
 The vault keeps a username, a password and optionally a TOTP secret per site for one
 browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
-and only on the origins given with --url. In a terminal the password and the TOTP secret are
-asked with hidden prompts; from a pipe, the first line of stdin is the password and, with
---totp, the second line is the TOTP secret (base32, or the otpauth:// URI of the QR code).
+and only on the origins given with --url. In a terminal the username is asked, and the password
+and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from
+the first line of stdin, then the password and, with --totp, the TOTP secret (base32, or the
+otpauth:// URI of the QR code), one per line. --username <name> still works, with a warning: any
+user of the machine can read a command's arguments in the process list.
 
 Examples:
-  $ turno-browser vault add work github --url https://github.com/login --username alice --totp
-  $ printf '%s\n' "$PASSWORD" | turno-browser vault add work mail --url https://mail.example.com --username alice@example.com
+  $ turno-browser vault add work github --url https://github.com/login --totp
+  $ printf '%s\n%s\n' "$USERNAME" "$PASSWORD" | turno-browser vault add work mail --url https://mail.example.com --username-stdin
   $ turno-browser vault list work
   $ turno-browser vault list work --json
   $ turno-browser vault submit work auto
@@ -468,12 +470,12 @@ Examples:
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username <name>] [--totp] [--dry-run]
+      <url>]... [--username-stdin] [--totp] [--dry-run]
     store a site's username, password and optional TOTP secret (asked hidden, or
     on stdin)
 
 Examples:
-  $ turno-browser vault add work github --url https://github.com/login --username alice --totp
+  $ turno-browser vault add work github --url https://github.com/login --totp
 ```
 
 ### turno-browser vault list

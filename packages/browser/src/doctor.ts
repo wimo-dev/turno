@@ -896,7 +896,7 @@ async function vaultRows(id: string, env: NodeJS.ProcessEnv, opts: DoctorOptions
       area,
       level: "fail",
       text: `vault: ${store.label} has no item for the credentials of ${site}, so browser_login cannot sign in there`,
-      fix: `turno browser vault add ${id} ${site} --url <sign-in page> --username <name>`,
+      fix: `turno browser vault add ${id} ${site} --url <sign-in page>`,
     });
   return out;
 }

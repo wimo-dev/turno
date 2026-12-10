@@ -15,7 +15,7 @@ export const CMD = {
   add: "turno-browser add school",
   login: "turno-browser login school",
   set: "turno-browser set school --tabs-max 12 --tabs-park 10m",
-  vaultAdd: "turno-browser vault add school campus --url https://campus.example.edu/login --username me --totp",
+  vaultAdd: "turno-browser vault add school campus --url https://campus.example.edu/login --totp",
   /** The same command as it reads under the picture, where the whole line does not fit. */
   vaultAddShort: "turno-browser vault add school campus ...",
   passkeyAdd: "turno-browser vault passkey add school campus",

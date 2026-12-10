@@ -230,15 +230,18 @@ on Windows), never as plain text. The `browser_login` tool signs in with them on
 sign-in page:
 
 ```sh
-turno-browser vault add school mail --url https://mail.example.com/login --username alice --totp
+turno-browser vault add school mail --url https://mail.example.com/login --totp
 turno-browser vault passkey add school mail
 turno-browser vault list school
 ```
 
 - **Bound to the site.** The tool fills only when the page is on an origin given with `--url`,
   and only into frames of those origins.
-- **Never in a result.** Once a value was filled, every result and error shows `[vault: ...]`
-  in its place: snapshots, network requests and console messages.
+- **Never in a result.** From the server's first call, before anything was filled, every result
+  and error shows `[vault: ...]` in place of a vault value: snapshots, network requests and
+  console messages.
+- **Never in the process list.** The username is asked on a terminal, or read from the first
+  line of stdin with `--username-stdin`; `--username <name>` still works, with a warning.
 - **Password fields too.** A password or a one-time code never comes back to the agent,
   whoever typed it: a snapshot shows `[sensitive field]`, and `browser_type` refuses those
   fields. Network results keep the names of credentials (Authorization and Cookie headers,

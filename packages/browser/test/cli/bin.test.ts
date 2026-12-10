@@ -129,11 +129,12 @@ describe("turno-browser", () => {
   it("lists a vault without its values", () => {
     run(["add", "school"]);
     const add = run(
-      ["vault", "add", "school", "mail", "--url", "https://mail.example.com", "--username", "alice@example.com"],
-      "hunter2-correct-horse\n",
+      ["vault", "add", "school", "mail", "--url", "https://mail.example.com", "--username-stdin"],
+      "alice@example.com\nhunter2-correct-horse\n",
     );
     expect(add.code).toBe(0);
     expect(add.out).not.toContain("hunter2");
+    expect(add.out).not.toContain("alice@example.com");
     const list = run(["vault", "list", "school"]);
     expect(list.code).toBe(0);
     expect(list.out).toMatch(/^mail +password +https:\/\/mail\.example\.com$/m);

@@ -41,6 +41,7 @@ export const terminalInput: VaultInput = {
 
 const ADD_FLAGS = {
   url: { type: "string", multiple: true },
+  "username-stdin": { type: "boolean" },
   username: { type: "string" },
   totp: { type: "boolean" },
   ...DRY_RUN,
@@ -68,7 +69,7 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
     io,
     p.positionals,
     2,
-    "add <identity> <site> --url <sign-in page> [--username <name>] [--totp]",
+    "add <identity> <site> --url <sign-in page> [--username-stdin] [--totp]",
   );
   const urls = (p.values.url as string[] | undefined) ?? [];
   if (!urls.length) return fail("give the sign-in page with --url (for example --url https://github.com/login)");
@@ -80,12 +81,22 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
     return 0;
   }
   let username = str(p, "username");
+  const usernameStdin = bool(p, "username-stdin");
+  if (usernameStdin && username !== undefined) return fail("give either --username-stdin or --username, not both");
+  // Any user of the machine reads another's argv (ps, /proc), so a username given there is kept
+  // for the scripts that pass it, with a warning; a pipe or the prompt keeps it out.
+  if (username !== undefined)
+    io.err(
+      "warning: --username puts the username in the process list, where other users of this machine can read it; pipe it on the first line of stdin with --username-stdin, or leave it out on a terminal to be asked",
+    );
   let password: string;
   let totp: string | undefined;
   if (input.isTty()) {
+    if (usernameStdin)
+      return fail("--username-stdin reads a pipe; on a terminal leave it out and answer the prompt for the username");
     // Hidden prompts wait for a person: never with --no-input or inside an agent session.
     if (noInputReason(io.env))
-      needsAnswer(`${c.names.subject}vault add`, "the password on stdin (and --username)", {
+      needsAnswer(`${c.names.subject}vault add`, "the username and password on stdin (--username-stdin)", {
         env: io.env,
         tty: true,
         program: c.names.program,
@@ -94,11 +105,22 @@ async function add(c: Ctx, args: string[], io: Io, input: VaultInput): Promise<n
     password = await input.hidden(`Password for ${site} (input hidden): `);
     if (withTotp) totp = await input.hidden("TOTP secret or otpauth:// URI (input hidden): ");
   } else {
-    if (!username) return fail("give --username when the password comes on stdin");
+    if (!usernameStdin && username === undefined)
+      return fail(
+        "from a pipe, give --username-stdin and put the username on the first line of stdin, before the password",
+      );
     const lines = (await input.stdin()).split(/\r?\n/);
+    if (usernameStdin) {
+      username = lines.shift()?.trim() ?? "";
+      if (!username)
+        return fail("the username is empty (the first line of stdin with --username-stdin); nothing was stored");
+    }
     password = lines[0] ?? "";
     if (withTotp) totp = lines[1]?.trim() || undefined;
-    if (withTotp && !totp) return fail("--totp reads the TOTP secret from the second line of stdin, and it is empty");
+    if (withTotp && !totp)
+      return fail(
+        `--totp reads the TOTP secret from the ${usernameStdin ? "third" : "second"} line of stdin, and it is empty`,
+      );
   }
   if (!password) return fail("the password is empty; nothing was stored");
   const entry = await mod.vaultAdd(
@@ -424,9 +446,11 @@ and so does an agent session, whatever the flags say: it runs only in your own t
 const FOOTER = `The vault keeps a username, a password and optionally a TOTP secret per site for one
 browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
-and only on the origins given with --url. In a terminal the password and the TOTP secret are
-asked with hidden prompts; from a pipe, the first line of stdin is the password and, with
---totp, the second line is the TOTP secret (base32, or the otpauth:// URI of the QR code).`;
+and only on the origins given with --url. In a terminal the username is asked, and the password
+and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from
+the first line of stdin, then the password and, with --totp, the TOTP secret (base32, or the
+otpauth:// URI of the QR code), one per line. --username <name> still works, with a warning: any
+user of the machine can read a command's arguments in the process list.`;
 
 /** The `vault` group. */
 export function vaultCommand(c: Ctx): Command {
@@ -447,7 +471,7 @@ export function vaultCommand(c: Ctx): Command {
   const subs: Record<string, Sub> = {
     add: {
       summary: "store a site's username, password and optional TOTP secret (asked hidden, or on stdin)",
-      synopsis: "<identity> <site> --url <sign-in page> [--url <url>]... [--username <name>] [--totp] [--dry-run]",
+      synopsis: "<identity> <site> --url <sign-in page> [--url <url>]... [--username-stdin] [--totp] [--dry-run]",
 
       flags: flagsOf(ADD_FLAGS),
       run: withModule((c, args, io) => add(c, args, io, input)),
@@ -484,8 +508,8 @@ export function vaultCommand(c: Ctx): Command {
     footer: FOOTER,
     prefix: `${b} vault`,
     examples: [
-      `${b} vault add work github --url https://github.com/login --username alice --totp`,
-      `printf '%s\\n' "$PASSWORD" | ${b} vault add work mail --url https://mail.example.com --username alice@example.com`,
+      `${b} vault add work github --url https://github.com/login --totp`,
+      `printf '%s\\n%s\\n' "$USERNAME" "$PASSWORD" | ${b} vault add work mail --url https://mail.example.com --username-stdin`,
       `${b} vault list work`,
       `${b} vault list work --json`,
       `${b} vault submit work auto`,
