@@ -8,10 +8,8 @@ on:
 permissions: {}
 
 concurrency:
-  # A newer push replaces a pull request's run. On main every commit keeps its own full run, so
-  # each commit that can be released has one to check.
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
