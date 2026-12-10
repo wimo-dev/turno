@@ -1,0 +1,86 @@
+---
+title: "Use it from your code"
+description: "Compact snapshots, the changes after an action and the adaptive wait, on a Playwright or patchright page your own program drives."
+---
+
+A program that already drives a Playwright or patchright page in its own process (an agent
+loop, a scraper, a test) can use what the MCP server does with every page, without the server:
+`turno-browser/page` exports the compact snapshot, the changes after an action and the wait
+after an action. Nothing in it starts a browser or a server, reads an identity or touches files.
+
+```sh
+npm install turno-browser
+```
+
+It works with the page of Playwright (`playwright` or `playwright-core`) 1.59 or newer, or of
+patchright: 1.59 is the first release with `page.ariaSnapshot({ mode: "ai" })`, the snapshot
+with refs that every function here reads. An older Playwright has no `page.ariaSnapshot` at all
+(`TypeError: page.ariaSnapshot is not a function` on 1.57), and the `mode: "ai"` refs are what
+`aria-ref=` locators resolve. `settleAfter` needs nothing that recent: it takes any object with
+the few page methods it uses (`SettlePage`), which a Playwright 1.59 or newer `Page` is.
+
+```ts
+import { chromium } from "patchright"; // or "playwright"
+import { SnapshotTracker, readPart, settleAfter } from "turno-browser/page";
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+await page.goto("https://example.com/orders");
+
+// What to show the model: the whole compact page first, then only what changed.
+const tracker = new SnapshotTracker();
+let view = tracker.next(page.url(), await page.ariaSnapshot({ mode: "ai" }));
+console.log(view.snapshot);
+
+// Refs are Playwright's, so a ref from the compact snapshot works with aria-ref.
+await settleAfter(page, () => page.locator("aria-ref=e8").click());
+
+view = tracker.next(page.url(), await page.ariaSnapshot({ mode: "ai" }));
+if (view.kind === "changes") console.log(view.text);
+```
+
+## Snapshots
+
+Every function here takes the YAML Playwright writes with `page.ariaSnapshot({ mode: "ai" })`
+(or a locator's) and returns text. What the compact form keeps and leaves out is the same as the
+server's, described in [Actions](/docs/browser/actions#snapshots).
+
+| Export | What it does |
+|---|---|
+| `compactSnapshot(yaml)` | The compact YAML of a snapshot. |
+| `readPart(yaml, ref)` | One part of a snapshot by ref: a heading's part runs to the next heading of its level or above; any other element's is the element and what is inside it. `undefined` when no line has the ref. |
+| `tableOfContents(compact)` | The landmarks and headings of a compact snapshot with their refs and sizes, and its text fields. The server answers with it instead of the page once the compact page passes 60,000 characters. |
+| `interactiveRefs(yaml)` | The ref of every element an action can target, in page order. The compact form keeps all of them. |
+
+## Changes after an action
+
+`new SnapshotTracker()` follows one page for one reader. `next(url, yaml, { whole })` compacts the
+snapshot and answers with what the reader needs:
+
+- `{ kind: "whole", snapshot }` for the first snapshot, a new URL, `whole: true`, or changes that
+  are more than half of the compact page;
+- `{ kind: "changes", text, changed, added, removed, snapshot }` otherwise: the elements changed
+  or added, each with what is inside it, and the refs removed;
+- `{ kind: "unchanged", snapshot }` when nothing changed.
+
+`snapshot` is always the whole compact page, and the changes applied to the page the reader holds
+give it exactly. `reset()` forgets the page, so the next snapshot comes whole.
+`snapshotDelta(before, after)` is the comparison itself, on two compact snapshots, for a program
+that keeps the base on its own; it returns `undefined` when nothing changed.
+
+## The wait after an action
+
+`settleAfter(page, action, { settle, signal })` runs `action` and returns its result once the page
+is done with it: the requests the action started have finished, a navigation has reached
+`DOMContentLoaded`, and the DOM was still for two animation frames. The ceiling and its costs are
+the server's, in [Actions](/docs/browser/actions#actions); `settle`
+(500 ms by default) sets it. An aborted `signal` ends the wait early, and the action's result
+still comes back. An action that throws is rethrown at once.
+
+The DOM check runs in patchright's isolated world, so the page sees nothing of it; on a
+Playwright page it runs in the page's own world and leaves nothing behind. A change the page makes
+later on a timer, with no request, may land after the wait ends.
+
+The page type is structural (`SettlePage`): a page of either library fits without a cast.
+
+These exports follow semver with the package.

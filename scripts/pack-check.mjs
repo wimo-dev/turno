@@ -53,9 +53,10 @@ for (const dir of readdirSync(join(root, "packages"))) {
     ...Object.values(typeof pkg.bin === "string" ? { x: pkg.bin } : (pkg.bin ?? {})),
     pkg.main,
     pkg.types,
-    ...Object.values(pkg.exports?.["."] ?? {}),
+    ...Object.values(pkg.exports ?? {}).flatMap((e) => (typeof e === "string" ? [e] : Object.values(e))),
   ]
-    .filter((f) => typeof f === "string")
+    // A subpath pattern ("./cli/*") names no one file.
+    .filter((f) => typeof f === "string" && !f.includes("*"))
     .map((f) => f.replace(/^\.\//, ""));
   for (const f of need)
     if (!has.has(f)) fail(pkg.name, `${f} is referenced by package.json but not packed (did the build run?)`);

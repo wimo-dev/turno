@@ -419,7 +419,7 @@ const FIELDS = new Set(["textbox", "searchbox", "combobox"]);
  * A table of contents of a compact snapshot: its landmarks and headings, each with its ref and
  * the size of its part, and every text field (a search box is often what the model wants).
  */
-function tableOfContents(compact: string): string {
+export function tableOfContents(compact: string): string {
   const flat = flatten(parseSnapshot(compact));
   const lines: string[] = [];
   const sizeOf = (start: number, end: number) =>
