@@ -573,7 +573,8 @@ ${columns(
   40,
 )}
 
-Refs (e12) come from the last snapshot; take a new one after the page changes.`;
+Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
+snapshot; take a new one after the page changes.`;
   if (!t) return `${noTransport(c)}\n\n${actions}\n\n${DO_OUTPUT}`;
   return `${t.help.intro}\n\n${actions}\n\n${t.help.session}\n\n${t.help.output}`;
 }

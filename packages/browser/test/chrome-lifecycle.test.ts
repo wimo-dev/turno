@@ -95,6 +95,11 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
     if (path === "/challenge")
       res.end("<title>Just a moment...</title><body>Checking your browser before you continue</body>");
     else if (path === "/account") res.end("<title>Account</title><body><h1>Welcome back, Alice</h1></body>");
+    // The signed-in app lives in an iframe the page adds once it has loaded.
+    else if (path === "/framed")
+      res.end(
+        `<title>App</title><body><script>addEventListener("load", () => { const f = document.createElement("iframe"); f.src = "/account"; document.body.append(f); });</script></body>`,
+      );
     else if (path === "/signed-out") res.end("<title>Sign in</title><body><form><input name=user></form></body>");
     else res.end(`<title>echo</title><body><pre id="lang">${req.headers["accept-language"] ?? ""}</pre></body>`);
   });
@@ -343,9 +348,10 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
       "Chrome closed",
     ).toBe(true);
 
-    writeIdentitySettings("health", { health: { url: `${web.url}/account`, text: "Welcome back" } }, sb.env);
+    // The proof is in an iframe the page adds after its load: the check looks in every frame.
+    writeIdentitySettings("health", { health: { url: `${web.url}/framed`, text: "Welcome back" } }, sb.env);
     await navigate(r);
-    expect(readHealth("health", sb.env)).toMatchObject({ status: "ok", url: `${web.url}/account` });
+    expect(readHealth("health", sb.env)).toMatchObject({ status: "ok", url: `${web.url}/framed` });
   }, 90_000);
 
   it("logs a challenge page to the identity's reputation log, host name only", async () => {

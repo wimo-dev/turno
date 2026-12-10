@@ -216,6 +216,8 @@ function signedOutEngine(): Engine & { launches: LaunchRequest[]; closed: number
         goto: async () => null,
         getByText: () => missing,
         locator: () => missing,
+        mainFrame: () => page,
+        frames: () => [page],
         close: async () => {},
       });
       const context = Object.assign(new EventEmitter(), { pages: () => [page], newPage: async () => page });

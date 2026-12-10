@@ -83,10 +83,17 @@ interface LocatorLike {
   waitFor(options: { state: "visible" | "attached"; timeout: number }): Promise<void>;
 }
 
-interface PageLike {
-  goto(url: string, options: { waitUntil: "domcontentloaded"; timeout: number }): Promise<unknown>;
+interface FrameLike {
   getByText(text: string): LocatorLike;
   locator(selector: string): LocatorLike;
+}
+
+interface PageLike {
+  goto(url: string, options: { waitUntil: "domcontentloaded"; timeout: number }): Promise<unknown>;
+  mainFrame(): FrameLike;
+  frames(): FrameLike[];
+  on(event: "frameattached", listener: (frame: FrameLike) => void): unknown;
+  off(event: "frameattached", listener: (frame: FrameLike) => void): unknown;
   close(): Promise<void>;
 }
 
@@ -103,6 +110,47 @@ export interface HealthOptions {
 }
 
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split("\n")[0]!;
+
+/**
+ * Waits until `find` matches in the page or in any of its frames, a frame that attaches while it
+ * waits included: a signed-in app often lives in an iframe of the page the check loads. The page's
+ * own frame waits the whole time, so its timeout (or its error, such as a selector that does not
+ * parse) is the answer when no frame matched; a frame that goes away or never matches is not.
+ */
+function inAnyFrame(
+  page: PageLike,
+  find: (frame: FrameLike) => LocatorLike,
+  state: "visible" | "attached",
+  timeout: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const main = page.mainFrame();
+    const deadline = Date.now() + timeout;
+    let settled = false;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      page.off("frameattached", watch);
+      if (error) reject(error);
+      else resolve();
+    };
+    const watch = (frame: FrameLike) => {
+      const left = frame === main ? timeout : deadline - Date.now();
+      if (left <= 0) return;
+      find(frame)
+        .first()
+        .waitFor({ state, timeout: left })
+        .then(
+          () => finish(),
+          (err: Error) => {
+            if (frame === main) finish(err);
+          },
+        );
+    };
+    page.on("frameattached", watch);
+    for (const frame of page.frames()) watch(frame);
+  });
+}
 
 /** Runs the check in a new tab of the identity's browser and closes the tab. */
 export async function runHealthCheck(
@@ -125,12 +173,13 @@ export async function runHealthCheck(
       return done("error", `could not load the page: ${firstLine(err)}`);
     }
     const waitMs = opts.waitMs ?? 10_000;
-    const proofs: [LocatorLike, "visible" | "attached", string][] = [];
-    if (check.text) proofs.push([page.getByText(check.text), "visible", `the page did not show "${check.text}"`]);
-    if (check.selector) proofs.push([page.locator(check.selector), "attached", `no element matched ${check.selector}`]);
-    for (const [locator, state, missing] of proofs) {
+    const proofs: [(frame: FrameLike) => LocatorLike, "visible" | "attached", string][] = [];
+    const { text, selector } = check;
+    if (text) proofs.push([(f) => f.getByText(text), "visible", `the page did not show "${text}"`]);
+    if (selector) proofs.push([(f) => f.locator(selector), "attached", `no element matched ${selector}`]);
+    for (const [find, state, missing] of proofs) {
       try {
-        await locator.first().waitFor({ state, timeout: waitMs });
+        await inAnyFrame(page, find, state, waitMs);
       } catch (err) {
         if ((err as Error).name === "TimeoutError") return done("needs_auth", missing);
         return done("error", firstLine(err));

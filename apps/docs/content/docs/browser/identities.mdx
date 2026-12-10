@@ -210,7 +210,7 @@ A health check names a page and what it shows only when signed in:
 turno-browser set school --health-url https://mail.example.com/ --health-text Inbox
 ```
 
-When Chrome starts (at most every 30 minutes while it passes) turno checks it. If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`.
+When Chrome starts (at most every 30 minutes while it passes) turno checks it. The text (`--health-text`) or selector (`--health-selector`) may show in the page or in any of its iframes, one the page adds after it loads included, so an app that lives in a frame of its portal can be checked from the portal's URL; turno waits up to 10 seconds for it. If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`.
 
 Without a check of yours, `turno-browser login` finds one: the last page you opened that showed a sign-out link becomes the check, kept in the identity's state folder and not in `identity.json`. Since it is a guess, a failed found check is reported (the server's stderr, `show`, `doctor`) but does not stop tool calls. `--health off` turns off both.
 

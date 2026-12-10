@@ -28,16 +28,34 @@ class TimeoutError extends Error {
   override name = "TimeoutError";
 }
 
-/** A browser context whose single page "shows" the given texts and selectors at a URL. */
-function fakeContext(opts: { texts?: string[]; selectors?: string[]; gotoError?: Error }) {
+/**
+ * A browser context whose single page "shows" the given texts and selectors at a URL; `frame`
+ * shows its own in an iframe, present from the start or attached once the page is loaded.
+ */
+function fakeContext(opts: {
+  texts?: string[];
+  selectors?: string[];
+  gotoError?: Error;
+  frame?: { texts: string[]; late?: boolean };
+}) {
   const log: string[] = [];
   const locator = (found: boolean, what: string) => ({
     first: () => locator(found, what),
     waitFor: async (o: { state?: string; timeout?: number }) => {
       log.push(`wait ${what} ${o.state}`);
-      if (!found) throw new TimeoutError(`Timeout ${o.timeout}ms exceeded`);
+      if (found) return;
+      // As Playwright does: a locator that never matches fails once its timeout runs out.
+      await new Promise((r) => setTimeout(r, o.timeout));
+      throw new TimeoutError(`Timeout ${o.timeout}ms exceeded`);
     },
   });
+  const frameOf = (name: string, texts: string[], selectors: string[]) => ({
+    getByText: (text: string) => locator(texts.includes(text), `${name}text:${text}`),
+    locator: (sel: string) => locator(selectors.includes(sel), `${name}sel:${sel}`),
+  });
+  const main = frameOf("", opts.texts ?? [], opts.selectors ?? []);
+  const child = opts.frame ? frameOf("iframe ", opts.frame.texts, []) : undefined;
+  const listeners = new Set<(f: typeof main) => void>();
   const context = {
     async newPage() {
       log.push("newPage");
@@ -45,17 +63,23 @@ function fakeContext(opts: { texts?: string[]; selectors?: string[]; gotoError?:
         async goto(url: string, o: { waitUntil?: string }) {
           log.push(`goto ${url} ${o.waitUntil}`);
           if (opts.gotoError) throw opts.gotoError;
+          if (child && opts.frame?.late)
+            setImmediate(() => {
+              for (const l of listeners) l(child);
+            });
           return null;
         },
-        getByText: (text: string) => locator((opts.texts ?? []).includes(text), `text:${text}`),
-        locator: (sel: string) => locator((opts.selectors ?? []).includes(sel), `sel:${sel}`),
+        mainFrame: () => main,
+        frames: () => (child && !opts.frame?.late ? [main, child] : [main]),
+        on: (_event: "frameattached", l: (f: typeof main) => void) => listeners.add(l),
+        off: (_event: "frameattached", l: (f: typeof main) => void) => listeners.delete(l),
         async close() {
           log.push("close");
         },
       };
     },
   };
-  return { context, log };
+  return { context, log, listeners };
 }
 
 describe("runHealthCheck", () => {
@@ -77,7 +101,7 @@ describe("runHealthCheck", () => {
       await runHealthCheck(
         context,
         { url: "https://mail.example.com/", text: "Inbox", selector: "#avatar" },
-        { now: () => NOW },
+        { now: () => NOW, waitMs: 50 },
       ),
     ).toEqual({
       status: "needs_auth",
@@ -88,9 +112,27 @@ describe("runHealthCheck", () => {
     const missing = await runHealthCheck(
       fakeContext({}).context,
       { url: "https://mail.example.com/", text: "Inbox" },
-      { now: () => NOW },
+      { now: () => NOW, waitMs: 50 },
     );
     expect(missing).toMatchObject({ status: "needs_auth", detail: 'the page did not show "Inbox"' });
+  });
+
+  it("finds the proof in an iframe of the page, one there from the start or one attached after the load", async () => {
+    const check = { url: "https://app.example.com/", text: "Inbox" };
+    for (const late of [false, true]) {
+      const { context, log, listeners } = fakeContext({ frame: { texts: ["Inbox"], late } });
+      const r = await runHealthCheck(context, check, { now: () => NOW, waitMs: 2_000 });
+      expect(r, `late: ${late}`).toEqual({ status: "ok", url: check.url, checkedAt: NOW.toISOString() });
+      expect(log).toContain("wait iframe text:Inbox visible");
+      // It stops watching for frames once it has its answer.
+      expect(listeners.size).toBe(0);
+    }
+    // In no frame: NEEDS_AUTH, once the wait runs out.
+    const { context } = fakeContext({ frame: { texts: ["Sign in"] } });
+    expect(await runHealthCheck(context, check, { now: () => NOW, waitMs: 50 })).toMatchObject({
+      status: "needs_auth",
+      detail: 'the page did not show "Inbox"',
+    });
   });
 
   it("says error, not NEEDS_AUTH, when the page cannot load", async () => {
