@@ -24,6 +24,12 @@ import type { UpstreamTab } from "./upstream.js";
  * The DOM check runs in patchright's utility world (an isolated world), never in the page's own:
  * the page sees no global, no element and no wrapped function, and the observer is gone when the
  * check returns. On a Playwright page it runs in the page's world, and leaves nothing there either.
+ *
+ * Every wait ends with a `SettleReport`: how long it took after the action, and whether the page
+ * was done (`settled`) or the ceiling came first (`unsettled`, with what was still going: the
+ * requests, the load of a navigation, or the DOM). `settleAfter` takes the timings as options and
+ * a list of requests to leave out (analytics beacons); the MCP server uses the defaults and puts
+ * the report of each action under `turno.wait` in a JSON result.
  */
 
 /** How long after the action (or its last request) a new request still counts as its. */
@@ -73,6 +79,7 @@ export interface SettleFrame {
 
 /** The parts of a request the wait uses. */
 export interface SettleRequest {
+  url(): string;
   isNavigationRequest(): boolean;
   frame(): SettleFrame;
   resourceType(): string;
@@ -85,19 +92,122 @@ export interface SettleOptions {
    * after the action is not its, and the ceiling of the wait is counted from it.
    */
   settle?: number;
+  /** How long after the action, or its last request, a new request still counts as its (100 ms by default, never past `settle`). */
+  graceMs?: number;
+  /** The longest wait for the action's requests, after `settle` (5,000 ms by default; `settle` again comes after it). */
+  requestCapMs?: number;
+  /** The same after a navigation of the top document, for its `load` (10,000 ms by default). */
+  navigationCapMs?: number;
+  /**
+   * The ceiling when the action started no request (`settle` by default): how long the DOM may
+   * keep changing before the wait gives up. Raise it for a page that animates after a click.
+   */
+  quietCapMs?: number;
+  /** Animation frames without a DOM change that make the page still (2 by default). */
+  quietFrames?: number;
+  /**
+   * Requests left out of the wait, by URL: a string matches anywhere in it, a RegExp as it is.
+   * `TELEMETRY_REQUESTS` is a starting list of analytics and beacon hosts.
+   */
+  ignoreRequests?: readonly (string | RegExp)[];
   /** Ends the wait early once aborted. The action's result still comes back. */
   signal?: AbortSignal;
+  /** Called once the wait ends with how it ended. Not called when the action throws. */
+  onReport?: (report: SettleReport) => void;
+}
+
+/** How one wait after an action ended. */
+export interface SettleReport {
+  /** Milliseconds from the end of the action to the end of the wait. */
+  ms: number;
+  /**
+   * `settled`: the page was done with the action. `unsettled`: the ceiling came first.
+   * `stopped`: the signal (or, in the MCP server, a dialog) ended it. `closed`: the page closed.
+   */
+  outcome: "settled" | "unsettled" | "stopped" | "closed";
+  /** When unsettled, what was still going: the action's requests, a navigation's load, or the DOM. */
+  cause?: "requests" | "load" | "dom";
+  /** The ceiling the wait had in the end, in milliseconds from the end of the action. */
+  ceilingMs: number;
+  /** Requests counted as the action's. */
+  requests: number;
+  /** Requests `ignoreRequests` left out. */
+  ignored: number;
+  /** The action's requests still open when the wait ended. */
+  pending: number;
+  /** True when the action navigated the top document. */
+  navigated: boolean;
+}
+
+/**
+ * A starting list of analytics, tag manager, error reporting and beacon requests, for
+ * `ignoreRequests`: they answer late or never, and a page's state does not wait for them. Not
+ * exhaustive; a site's own beacon path needs a pattern of its own.
+ */
+export const TELEMETRY_REQUESTS: readonly RegExp[] = Object.freeze([
+  /^https?:\/\/([^/]+\.)?google-analytics\.com\//,
+  /^https?:\/\/([^/]+\.)?analytics\.google\.com\//,
+  /^https?:\/\/([^/]+\.)?googletagmanager\.com\//,
+  /^https?:\/\/([^/]+\.)?doubleclick\.net\//,
+  /^https?:\/\/([^/]+\.)?facebook\.(com|net)\/(tr|signals)\b/,
+  /^https?:\/\/([^/]+\.)?hotjar\.(com|io)\//,
+  /^https?:\/\/([^/]+\.)?clarity\.ms\//,
+  /^https?:\/\/([^/]+\.)?segment\.(io|com)\//,
+  /^https?:\/\/([^/]+\.)?nr-data\.net\//,
+  /^https?:\/\/([^/]+\.)?sentry\.io\//,
+  /^https?:\/\/bat\.bing\.com\//,
+  // Dynatrace RUM beacons, served from the site's own host.
+  /^https?:\/\/[^/]+\/rb_[0-9a-z]+(\?|$)/i,
+]);
+
+/** The timings of one wait, checked. */
+interface Timings {
+  settle: number;
+  grace: number;
+  requestCap: number;
+  navigationCap: number;
+  quietCap: number;
+  quietFrames: number;
+  ignore: readonly (string | RegExp)[];
+}
+
+function timing(name: string, value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (!Number.isFinite(value) || value < 0)
+    throw new RangeError(`settleAfter: ${name} must be a number of milliseconds, 0 or more, not ${value}`);
+  return value;
+}
+
+function timingsOf(options: SettleOptions, settle: number): Timings {
+  const quietFrames = options.quietFrames ?? QUIET_FRAMES;
+  if (!Number.isInteger(quietFrames) || quietFrames < 1)
+    throw new RangeError(`settleAfter: quietFrames must be a whole number, 1 or more, not ${quietFrames}`);
+  return {
+    settle,
+    grace: timing("graceMs", options.graceMs, GRACE_MS),
+    requestCap: timing("requestCapMs", options.requestCapMs, REQUEST_CAP_MS),
+    navigationCap: timing("navigationCapMs", options.navigationCapMs, NAVIGATION_CAP_MS),
+    quietCap: timing("quietCapMs", options.quietCapMs, settle),
+    quietFrames,
+    ignore: options.ignoreRequests ?? [],
+  };
 }
 
 /**
  * Runs `action` on `page` and waits until the page is done with it: the requests it started
  * finished, a navigation reached `DOMContentLoaded`, and the DOM was still for two animation
  * frames, or the ceiling passed (the longest Playwright's MCP tools wait after an action). The
- * action's result comes back; its error is thrown at once, without a wait.
+ * action's result comes back; its error is thrown at once, without a wait. `onReport` hears how
+ * the wait ended. A timing that is negative or not a number is an error, before the action runs.
  */
-export function settleAfter<T>(page: SettlePage, action: () => Promise<T>, options: SettleOptions = {}): Promise<T> {
-  const { signal } = options;
-  return settleWith(page, Math.max(0, options.settle ?? DEFAULT_SETTLE_MS), action, () => signal?.aborted === true);
+export async function settleAfter<T>(
+  page: SettlePage,
+  action: () => Promise<T>,
+  options: SettleOptions = {},
+): Promise<T> {
+  const { signal, onReport } = options;
+  const timings = timingsOf(options, timing("settle", options.settle, DEFAULT_SETTLE_MS));
+  return await settleWith(page, timings, action, () => signal?.aborted === true, onReport);
 }
 
 /**
@@ -105,7 +215,7 @@ export function settleAfter<T>(page: SettlePage, action: () => Promise<T>, optio
  * set on the tab itself, so every tool that waits (and every view of the tab the input layers
  * hand out) uses it. Idempotent.
  */
-export function installAdaptiveWait(tab: UpstreamTab): void {
+export function installAdaptiveWait(tab: UpstreamTab, onReport?: (report: SettleReport) => void): void {
   const marked = tab as unknown as Record<symbol, boolean>;
   if (marked[INSTALLED]) return;
   marked[INSTALLED] = true;
@@ -114,9 +224,10 @@ export function installAdaptiveWait(tab: UpstreamTab): void {
     await tab._raceAgainstModalStates(() =>
       settleWith(
         tab.page,
-        Math.max(0, tab.context.config.timeouts?.settle ?? DEFAULT_SETTLE_MS),
+        timingsOf({}, Math.max(0, tab.context.config.timeouts?.settle ?? DEFAULT_SETTLE_MS)),
         callback,
         () => tab.modalStates().length > 0,
+        onReport,
       ),
     );
   };
@@ -125,11 +236,12 @@ export function installAdaptiveWait(tab: UpstreamTab): void {
 /** Runs `callback` (the action) and waits for the page to be done with it, or for `stop`. */
 async function settleWith<T>(
   page: SettlePage,
-  settle: number,
+  timings: Timings,
   callback: () => Promise<T>,
   stop: () => boolean,
+  onReport?: (report: SettleReport) => void,
 ): Promise<T> {
-  const watch = new ActionWatch(page, settle);
+  const watch = new ActionWatch(page, timings);
   let result: T;
   try {
     result = await callback();
@@ -137,11 +249,13 @@ async function settleWith<T>(
     watch.dispose();
     throw error;
   }
+  let report: SettleReport;
   try {
-    await watch.done(stop);
+    report = await watch.done(stop);
   } finally {
     watch.dispose();
   }
+  onReport?.(report);
   return result;
 }
 
@@ -151,6 +265,9 @@ class ActionWatch {
   private readonly pending = new Set<SettleRequest>();
   private lastRequest = -1;
   private tracked = 0;
+  private ignored = 0;
+  /** What the wait is waiting for now, so a wait the ceiling ends can say what was still going. */
+  private phase: "requests" | "load" | "dom" = "requests";
   /** Bumped on every request that starts or ends and every commit: a DOM check older than it is stale. */
   private activity = 0;
   private navigated = false;
@@ -164,10 +281,13 @@ class ActionWatch {
   };
   private readonly onClose = () => this.bump();
 
+  private readonly settle: number;
+
   constructor(
     private readonly page: SettlePage,
-    private readonly settle: number,
+    private readonly timings: Timings,
   ) {
+    this.settle = timings.settle;
     page.on("request", this.onRequest);
     page.on("framenavigated", this.onNavigated);
     page.on("close", this.onClose);
@@ -191,6 +311,13 @@ class ActionWatch {
     const now = performance.now();
     // Started too long after the action: the page's own traffic, as upstream sees it.
     if (this.actionEnd && now > this.actionEnd + this.settle) return;
+    if (this.timings.ignore.length) {
+      const url = request.url();
+      if (this.timings.ignore.some((p) => (typeof p === "string" ? url.includes(p) : p.test(url)))) {
+        this.ignored++;
+        return;
+      }
+    }
     this.tracked++;
     this.lastRequest = now;
     this.pending.add(request);
@@ -212,14 +339,15 @@ class ActionWatch {
 
   /** The time upstream's wait would end by at the latest, from what the action started so far. */
   private ceiling(): number {
-    if (!this.tracked) return this.actionEnd + this.settle;
-    return this.actionEnd + this.settle + (this.navigated ? NAVIGATION_CAP_MS : REQUEST_CAP_MS) + this.settle;
+    const t = this.timings;
+    if (!this.tracked) return this.actionEnd + t.quietCap;
+    return this.actionEnd + this.settle + (this.navigated ? t.navigationCap : t.requestCap) + this.settle;
   }
 
   /** The requests are done: none pending and none started in the last `GRACE_MS` (capped by `settle`). */
   private networkDone(now: number): boolean {
     if (this.pending.size) return false;
-    const grace = Math.min(GRACE_MS, this.settle);
+    const grace = Math.min(this.timings.grace, this.settle);
     const since = Math.max(this.actionEnd, this.lastRequest);
     return now >= since + grace || now >= this.actionEnd + this.settle;
   }
@@ -256,24 +384,58 @@ class ActionWatch {
     }
   }
 
-  /** Waits until the action's work is done, the ceiling passes, or `halt` holds. */
-  async done(halt: () => boolean): Promise<void> {
+  /** How the wait ends now: closed, stopped, at the ceiling, or not yet (undefined). */
+  private ended(halt: () => boolean): SettleReport["outcome"] | undefined {
+    if (this.page.isClosed()) return "closed";
+    if (halt()) return "stopped";
+    if (performance.now() >= this.ceiling()) return "unsettled";
+    return undefined;
+  }
+
+  /**
+   * What was still going at the ceiling: the action's open requests, else what the wait was on.
+   * Between requests (none open, a new one may still come) the DOM check is what runs.
+   */
+  private cause(): NonNullable<SettleReport["cause"]> {
+    if (this.pending.size) return "requests";
+    return this.phase === "requests" ? "dom" : this.phase;
+  }
+
+  private report(outcome: SettleReport["outcome"]): SettleReport {
+    const unsettled = outcome === "unsettled";
+    return {
+      ms: Math.round(performance.now() - this.actionEnd),
+      outcome,
+      ...(unsettled ? { cause: this.cause() } : {}),
+      ceilingMs: Math.round(this.ceiling() - this.actionEnd),
+      requests: this.tracked,
+      ignored: this.ignored,
+      pending: this.pending.size,
+      navigated: this.navigated,
+    };
+  }
+
+  /** Waits until the action's work is done, the ceiling passes, or `halt` holds, and says which. */
+  async done(halt: () => boolean): Promise<SettleReport> {
     this.actionEnd = performance.now();
-    const stop = () => this.page.isClosed() || halt() || performance.now() >= this.ceiling();
+    const stop = () => this.ended(halt) !== undefined;
+    const end = (): SettleReport => this.report(this.ended(halt) ?? "unsettled");
     while (!stop()) {
       // The DOM check runs while the network settles: on a page that reacts at once both end
       // within a few frames.
       const before = this.activity;
-      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()));
+      this.phase = "requests";
+      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames);
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
-        const grace = Math.min(GRACE_MS, this.settle);
+        const grace = Math.min(this.timings.grace, this.settle);
         const graceEnd = Math.min(Math.max(this.actionEnd, this.lastRequest) + grace, this.actionEnd + this.settle);
         // In slices, so a dialog that opens meanwhile (upstream answers the call at once) ends it too.
         await this.next(Math.min(POLL_MS, (this.pending.size ? this.ceiling() : graceEnd) - now));
       }
-      if (stop()) return;
+      if (stop()) return end();
       if (this.committed) {
+        this.phase = "load";
         await this.until(
           this.page
             .waitForLoadState("domcontentloaded", { timeout: Math.max(1, this.ceiling() - performance.now()) })
@@ -283,14 +445,17 @@ class ActionWatch {
         this.committed = false;
         this.bump();
       }
+      this.phase = "dom";
       const quiet = await this.until(dom, stop);
-      if (stop()) return;
+      if (stop()) return end();
       // Still for two frames, with nothing started or finished since the check began.
-      if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) return;
+      if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now()))
+        return this.report("settled");
       // The page was busy until the ceiling (an endless animation).
-      if (quiet === "busy") return;
+      if (quiet === "busy") return this.report("unsettled");
       if (quiet === "gone") await this.next(16);
     }
+    return end();
   }
 }
 
@@ -346,10 +511,14 @@ function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise
  * `busy` when one kept changing until `maxMs`, `gone` when a check could not run (a navigation
  * replaced the document).
  */
-async function domQuiet(page: SettlePage, maxMs: number): Promise<"quiet" | "busy" | "gone"> {
+async function domQuiet(
+  page: SettlePage,
+  maxMs: number,
+  quietFrames: number = QUIET_FRAMES,
+): Promise<"quiet" | "busy" | "gone"> {
   if (page.isClosed()) return "gone";
   const frames = page.frames().slice(0, MAX_FRAMES);
-  const arg = { frames: QUIET_FRAMES, maxMs: Math.max(1, Math.round(maxMs)) };
+  const arg = { frames: quietFrames, maxMs: Math.max(1, Math.round(maxMs)) };
   const looks = await Promise.all(
     frames.map(async (frame, i) => {
       try {

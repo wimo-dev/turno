@@ -9,6 +9,8 @@
  *   compact snapshot names.
  * - `SnapshotTracker` and `snapshotDelta`: after an action, only what changed on the page.
  * - `settleAfter`: run an action and wait until the page is done with it, instead of a fixed sleep.
+ *   Its timings are options, `ignoreRequests` leaves analytics out (`TELEMETRY_REQUESTS` is a
+ *   starting list), and `onReport` hears how each wait ended (`SettleReport`).
  *
  * The names and shapes here follow semver with the package.
  */
@@ -23,6 +25,8 @@ export {
   type SettleFrame,
   type SettleOptions,
   type SettlePage,
+  type SettleReport,
   type SettleRequest,
+  TELEMETRY_REQUESTS,
   settleAfter,
 } from "./action-wait.js";

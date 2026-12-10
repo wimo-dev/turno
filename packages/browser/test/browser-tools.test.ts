@@ -469,6 +469,29 @@ describe.skipIf(reason !== undefined)(
       expect((await elapsed("#file")).ms).toBeLessThan(2500);
     }, 90_000);
 
+    it("says in a JSON result how the wait after the action ended, and leaves the text result as it was", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("waits");
+      await call(client, "browser_navigate", { url: `${web.url}/still` });
+      const res = await client.callTool({
+        name: "browser_click",
+        arguments: { target: "#load", _meta: { json: true } },
+      });
+      expect(res.isError ?? false, textOf(res)).toBe(false);
+      const wait = (JSON.parse(textOf(res)) as { turno?: { wait?: Record<string, unknown> } }).turno?.wait;
+      expect(wait, textOf(res)).toMatchObject({
+        outcome: "settled",
+        requests: 1,
+        ignored: 0,
+        pending: 0,
+        navigated: false,
+      });
+      // The request answers 1.2 s after the click: the wait covered it.
+      expect(wait?.ms as number).toBeGreaterThanOrEqual(1_000);
+      expect(await call(client, "browser_click", { target: "#noop" })).not.toMatch(/turno|### Wait|settled/);
+    }, 90_000);
+
     it("answers a dialog a click opened while the agent cursor draws and steps are recorded", async () => {
       const web = await site();
       onTestFinished(() => web.close());

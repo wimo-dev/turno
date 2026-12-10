@@ -13,7 +13,7 @@ import type { SecretStore } from "turno-core/secrets";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
-import { installAdaptiveWait } from "./action-wait.js";
+import { type SettleReport, installAdaptiveWait } from "./action-wait.js";
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
@@ -357,6 +357,13 @@ function errorResult(message: string, json: boolean): ToolResult {
 const FIELD_CODE_MS = 10 * 60_000;
 /** Longest a result waits for the challenge check of the page it ended on. */
 const CHALLENGE_WAIT_MS = 2_000;
+
+/** One line per wait after an action: its time and how it ended. */
+function waitNote(reports: readonly SettleReport[]): string {
+  return reports
+    .map((r) => `${r.ms} ms, ${r.outcome}${r.cause ? ` (${r.cause})` : ""}, ${r.requests} requests`)
+    .join("\n");
+}
 
 /** A note after the rest of a result (under `turno.<key>` in JSON). */
 function withTrailer(result: ToolResult, title: string, note: string, key: string, json: boolean): ToolResult {
@@ -1319,9 +1326,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The adaptive wait after an action (`action-wait.ts`) needs patchright's utility world:
     // Camoufox runs on stock Playwright and Lightpanda has no rendering, so they keep upstream's.
     const adaptive = engine !== "camoufox" && engine !== "lightpanda";
+    // How each wait after an action ended, per page, for the call that ran it (`turno.wait`).
+    const waits = new WeakMap<object, SettleReport[]>();
     const call = backend.callTool.bind(backend);
     backend.callTool = async (name, args, signal) => {
-      if (adaptive) for (const tab of context.tabs()) installAdaptiveWait(tab);
+      if (adaptive)
+        for (const tab of context.tabs())
+          installAdaptiveWait(tab, (report) => {
+            const list = waits.get(tab.page);
+            if (list) list.push(report);
+            else waits.set(tab.page, [report]);
+          });
+      const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+      const acting = context.currentTab()?.page;
+      if (acting) waits.delete(acting);
       const counted = NETWORK_TOOLS.has(name);
       const saving = name === "browser_storage_state";
       let callArgs = args;
@@ -1343,7 +1361,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (saving) state--;
       }
       const seen = await storage.refresh(browserContext, page());
-      return storage.maskResult(name, result, seen);
+      const masked = storage.maskResult(name, result, seen);
+      const reports = acting ? waits.get(acting) : undefined;
+      if (acting) waits.delete(acting);
+      // In JSON, how the wait after the action ended: its time, outcome and requests (`action-wait.ts`).
+      if (!json || !reports?.length) return masked;
+      return withNote(masked, waitNote(reports), true, "wait", reports.length === 1 ? reports[0] : reports);
     };
   }
 
