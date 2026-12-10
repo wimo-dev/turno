@@ -29,8 +29,18 @@ Playwright wrote it, every wrapper, ref and link destination included.
 `TURNO_BROWSER_SNAPSHOT=full` in the server's environment turns compaction off.
 
 After an action that stays on the page (a click, a key, a selection, a drag), the result carries
-what changed since the last snapshot the agent was given, by ref: the elements changed or added,
-each with what is inside it, and the refs removed. Playwright writes the snapshot after an action
+what changed since the last snapshot the agent was given, by ref:
+
+- an element whose own line changed (a value typed, a box checked, the focus) is that line alone,
+  and keeps what is inside it;
+- an element whose content changed is its line and its children, where a child with a ref is its
+  line alone, a new one comes whole, and a stretch of children that did not change is one line,
+  `- unchanged [children=4-9]` (the 4th to 9th children the element had). A child without a ref
+  that kept its role and name is written the same way, down to where its content changed;
+- the refs removed are listed.
+
+So on a form that sits in one large container, a status line or an error message that changes is a
+few lines, not every field of the container again. Playwright writes the snapshot after an action
 to a file and links it; without the changes, an agent that wants to see what its click did calls
 `browser_snapshot` and reads the whole page again. The changes come only when they are safe and
 smaller: the same session and the same URL as the last whole snapshot, and at most half the

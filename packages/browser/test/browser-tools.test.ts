@@ -8,8 +8,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { POPUP_GRACE_MS } from "../src/governor.js";
 import { identityStateDir } from "../src/ids.js";
-import { type SnapNode, parseSnapshot, refOf, renderSnapshot } from "../src/snapshot-compact.js";
 import { writeIdentitySettings } from "../src/settings.js";
+import { applyDelta } from "./helpers/apply-delta.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
 
@@ -623,66 +623,3 @@ describe.skipIf(reason !== undefined)(
     }, 60_000);
   },
 );
-
-/**
- * What a model does with a delta: the page it had, each changed or added element put in place
- * (a ref shown without what is inside it keeps its content), the removed ones taken out.
- */
-function applyDelta(base: string, delta: string): string {
-  let roots = parseSnapshot(base);
-  const byRef = new Map<string, { node: SnapNode; parent: SnapNode | undefined }>();
-  const index = (nodes: SnapNode[], parent: SnapNode | undefined) => {
-    for (const n of nodes) {
-      const r = n.parsed ? refOf(n) : undefined;
-      if (r) byRef.set(r, { node: n, parent });
-      index(n.children, n);
-    }
-  };
-  index(roots, undefined);
-  const siblings = (parent: SnapNode | undefined) => (parent ? parent.children : roots);
-  const fill = (n: SnapNode) => {
-    n.children = n.children.map((c) => {
-      const r = c.parsed ? refOf(c) : undefined;
-      if (r && c.children.length === 0 && byRef.has(r)) return byRef.get(r)!.node;
-      fill(c);
-      return c;
-    });
-  };
-  for (const section of delta.split(/^# /m).filter(Boolean)) {
-    const [head = "", ...rest] = section.split("\n");
-    const nodes = parseSnapshot(rest.join("\n"));
-    if (head.startsWith("Removed")) {
-      for (const n of nodes) {
-        const e = byRef.get(refOf(n)!);
-        if (!e) continue;
-        const list = siblings(e.parent);
-        list.splice(list.indexOf(e.node), 1);
-      }
-      continue;
-    }
-    const top: SnapNode[] = [];
-    for (const n of nodes) {
-      const r = n.parsed ? refOf(n) : undefined;
-      const e = r ? byRef.get(r) : undefined;
-      if (!e) {
-        top.push(n);
-        continue;
-      }
-      fill(n);
-      const list = siblings(e.parent);
-      list[list.indexOf(e.node)] = n;
-      index([n], e.parent);
-    }
-    // Text outside every element with a ref: the page's top level again.
-    if (top.length) {
-      roots = top.map((n) => {
-        const r = n.parsed ? refOf(n) : undefined;
-        if (r && n.children.length === 0 && byRef.has(r)) return byRef.get(r)!.node;
-        fill(n);
-        return n;
-      });
-      index(roots, undefined);
-    }
-  }
-  return renderSnapshot(roots);
-}
