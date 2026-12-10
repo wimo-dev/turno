@@ -26,6 +26,7 @@ import {
   fromDefault,
 } from "../defaults.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
+import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
 import { type ActKey, describeAct } from "../act-chain.js";
@@ -46,6 +47,7 @@ export const SHOW_JSON = jsonOutput([
   "effective",
   "act",
   "captcha",
+  "sessionCookies",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -151,6 +153,7 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "last-click": { type: "string" },
   // The side panel in the agent's window (format 14): true or false.
   "side-panel": { type: "string" },
+  "keep-session-cookies": { type: "string" },
   // The low-resource preset (format 13): normal or low.
   resources: { type: "string" },
   // What the identity may do (format 13): allowed hosts, disabled features, auto submit.
@@ -181,6 +184,7 @@ const KEY_FLAGS: readonly (readonly [string, string])[] = [
   ["notify", "--notify"],
   ["lastClick", "--last-click"],
   ["sidePanel", "--side-panel"],
+  ["keepSessionCookies", "--keep-session-cookies"],
   ["resources", "--resources"],
   ["browser", "--browser"],
   ["tabLocks.wait", "--tab-lock-wait"],
@@ -491,6 +495,9 @@ function tuningPatch(
   if (lastClick !== undefined) patch.lastClick = lastClick === null ? null : booleanValue("--last-click", lastClick);
   const sidePanel = value("side-panel");
   if (sidePanel !== undefined) patch.sidePanel = sidePanel === null ? null : booleanValue("--side-panel", sidePanel);
+  const keepCookies = value("keep-session-cookies");
+  if (keepCookies !== undefined)
+    patch.keepSessionCookies = keepCookies === null ? null : booleanValue("--keep-session-cookies", keepCookies);
   // And this one: `--resources must be ...`.
   const resources = value("resources");
   if (resources !== undefined) patch.resources = resources as IdentitySettings["resources"] | null;
@@ -707,6 +714,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const health = m.readHealth(id, io.env);
   const login = m.readLoginRecord(id, io.env);
   const effective = effectiveSettings(id, { env: io.env });
+  const sessionCookies = sessionCookieSummary(id, io.env, settings, c.names.browser);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -721,6 +729,9 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       effective: effectiveJson(effective),
       act: problems.length ? null : describeAct(settings?.act as ActKey, io.env),
       captcha: problems.length ? null : captchaJson(settings?.captcha, io.env),
+      sessionCookies: sessionCookies
+        ? { kept: sessionCookies.kept, endWithChrome: sessionCookies.endWithChrome }
+        : null,
     });
     return Exit.ok;
   }
@@ -833,6 +844,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
         ? s.muted(`no record yet (the next ${c.names.identity("login", id)} keeps one)`)
         : s.warn(`never by hand (${c.names.identity("login", id)})`),
   ]);
+  if (sessionCookies)
+    rows.push(["session cookies", sessionCookies.kept ? sessionCookies.text : s.warn(sessionCookies.text)]);
   rows.push([
     "state",
     holder ? s.warn(holder.replace(/^browser identity "[^"]+" is /, "").replace(/\. .*$/, "")) : s.ok("not in use"),
@@ -860,7 +873,7 @@ const SET_FLAGS: FlagSpec = {
 export const SET_SYNOPSIS =
   "[--timezone <zone>] [--locale <tag>] [--languages <tag,...>] [--region <CC>] [--health-url <url>] [--health-text <text>] [--health-selector <css>] [--health off] [--no-health] " +
   "[--tabs-max <n>] [--tabs-popups close|keep] [--tabs-park <duration>] [--tabs-close <duration>] [--no-tabs] [--background-throttling true|false] [--settle <duration>] [--resources normal|low|auto] " +
-  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--cursor auto|on|off] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] " +
+  "[--block-trackers true|false] [--block-types image,media,font] [--block-patterns <host|glob>,...] [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize auto|off|light|full|adaptive] [--cursor auto|on|off] [--notify true|false] [--last-click true|false] [--side-panel true|false] [--keep-session-cookies true|false] [--sharing session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>] " +
   "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
@@ -930,6 +943,17 @@ Input:
                                   so far, Pause, your turn). It reads the live view's server and
                                   adds nothing to the page. false: no panel; ${b} live <id>
                                   still opens the live view
+
+Sign-in:
+  --keep-session-cookies true|false
+                                  true: keep cookies without an expiry when Chrome closes, so a
+                                  site that signs in with one still knows the identity after an
+                                  idle close. It is Chrome's own session restore, which also
+                                  reopens the last session's tabs (each loads its page again).
+                                  With the mock keychain, whoever can read the profile folder can
+                                  use such a session; "keychain": "system" in identity.json ties
+                                  it to the system's store. false (default): Chrome drops them on exit, as
+                                  a fresh Chrome does. ${b} show says when a sign-in uses them
 
 Which engine runs this identity (all off by default):
   --engine lightpanda             read mode: Lightpanda instead of Chrome, for reading pages;

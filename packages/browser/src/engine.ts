@@ -14,6 +14,8 @@ import { policyEngineClash } from "./policy.js";
 import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { replaceStartupTab } from "./startup-tab.js";
+import { identitySignInHosts } from "./session-cookies-summary.js";
+import { noteSessionCookies, sessionCookieArgs, tidyRestoredTabs, watchSessionCookies } from "./session-cookies.js";
 import {
   type IdentitySettings,
   keychainArgs,
@@ -310,6 +312,8 @@ const chromeEngine: Engine = {
           ...look.args,
           ...applied.args,
           ...(network?.args ?? []),
+          // Chrome's session restore keeps session cookies across restarts (`session-cookies.ts`).
+          ...sessionCookieArgs(settings),
           // The side panel's extension loads over the protocol (`side-panel.ts`).
           ...(tuning?.sidePanel ? [SIDE_PANEL_SWITCH] : []),
         ],
@@ -353,6 +357,13 @@ const chromeEngine: Engine = {
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
       }
+      // A restored session brings back the blank tab of every earlier launch.
+      await tidyRestoredTabs(context);
+      // With the setting off: which sign-ins end with Chrome, for show and status.
+      if (identity && settings?.keepSessionCookies !== true)
+        watchSessionCookies(context, identity.id, identity.env, () =>
+          identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
+        );
       // Without the bar Chrome puts on its first tab for the launch switches (`startup-tab.ts`).
       await replaceStartupTab(context);
       try {
@@ -366,12 +377,19 @@ const chromeEngine: Engine = {
       throw err;
     }
     let closing = false;
+    // The hosts with cookies that end with this Chrome, for show and status (`session-cookies.ts`).
+    const noteClose = () =>
+      identity && settings?.keepSessionCookies !== true
+        ? noteSessionCookies(context, identity.id, identity.env, () =>
+            identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
+          )
+        : Promise.resolve();
     const ms = idleMs(config);
     let idleTimer: IdleTimer | undefined;
     if (ms) {
       const timer = new IdleTimer(ms, () => {
         closing = true;
-        void browser.close().catch(() => {});
+        void noteClose().finally(() => browser.close().catch(() => {}));
       });
       browser.once("disconnected", () => timer.dispose());
       idleTimer = timer;
@@ -399,6 +417,7 @@ const chromeEngine: Engine = {
       async close() {
         closing = true;
         idleTimer?.dispose();
+        if (browser.isConnected()) await noteClose();
         await context.close().catch(() => {});
         await browser.close().catch(() => {});
         held?.release();

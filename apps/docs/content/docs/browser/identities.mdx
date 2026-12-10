@@ -113,7 +113,7 @@ turno-browser set school --user-agent off --locale off --health off
 turno-browser set school --live "" --user-agent ""
 ```
 
-`"auto"` (for `live.enabled`, `resources`, `humanize.level` and `userAgent`) says the same as leaving the key out. A file with an `auto` or `false` value, or with `notify`, `lastClick` or `sidePanel` set, is written as format 14, which an older turno-browser refuses with "update turno-browser" instead of guessing.
+`"auto"` (for `live.enabled`, `resources`, `humanize.level` and `userAgent`) says the same as leaving the key out. A file with an `auto` or `false` value, or with `notify`, `lastClick` or `sidePanel` set, is written as format 14, which an older turno-browser refuses with "update turno-browser" instead of guessing. A file with `keepSessionCookies` set is written as format 15.
 
 Some features stay one step away: resource blocking and the own HTTP cache (`--block-*`, `--cache`), `--allow-http-identity`, and the [engines](/docs/browser/engines) other than Chrome. `turno-browser add` offers Camoufox and Lightpanda when they are installed, and attach mode, but never switches an identity on its own. Others turn on by themselves when they can work: [natural language actions](/docs/browser/natural-language-and-captchas) when a model can answer them (MCP sampling, an API key in the environment, or the Claude Code or Codex CLI), captcha solving when a solver key is configured, the `storage` tools with session values masked, and the system's proxy when the identity has none of its own.
 
@@ -213,6 +213,23 @@ turno-browser set school --health-url https://mail.example.com/ --health-text In
 When Chrome starts (at most every 30 minutes while it passes) turno checks it. If the proof is missing, the identity is `NEEDS_AUTH`: tool calls fail with a message that asks you to run `turno-browser login <id>`.
 
 Without a check of yours, `turno-browser login` finds one: the last page you opened that showed a sign-out link (an address with `logout`, `signout`, `logoff`, `cerrar-sesion` or `encerrar-sessao`, among others) becomes the check, kept in the identity's state folder and not in `identity.json`. Since it is a guess, a failed found check is reported (the server's stderr, `show`, `doctor`) but does not stop tool calls. `--health off` turns off both.
+
+### Sign-ins that end when Chrome closes
+
+Some sites sign in with a session cookie, one without an expiry. Chrome drops those when it exits, as every browser does, so the identity is signed out at the next start: after the [idle close](/docs/browser/tabs#lifecycle) of its Chrome (15 minutes without a request by default), and as soon as you close the `turno-browser login` window. While turno's Chrome runs, and in the `login` window, turno notes after each page load which sites have session cookies (host names only, never a cookie's name or value), and `show` and `status` say when a site you sign in to (by hand, in the vault, or the health check) is one of them:
+
+```text
+  session cookies  the sign-in on portal.example.com uses cookies that end when Chrome closes (at an idle close too); turno-browser set school --keep-session-cookies true keeps them
+```
+
+`--keep-session-cookies true` keeps them. It is Chrome's own session restore (`--restore-last-session`, what "Continue where you left off" does in a person's Chrome): Chrome writes session cookies to the profile's cookie store like any other, encrypted the same way, and loads them at the next start. turno never reads or stores the values. What it costs:
+
+- Chrome also reopens the tabs of the last session, and each loads its page again when Chrome starts, so the site sees a visit. turno closes the blank tabs it brings back; the others stay, as in a person's Chrome, and the agent sees them in `browser_tabs`.
+- A sign-in that a site meant to end with the browser lasts until the site expires it on its side, or until you sign out.
+- With the mock keychain (`keychain` unset, the default except for identities created at a terminal on macOS), Chrome encrypts its cookie store with a fixed key, so whoever can read the profile folder can use a session kept this way, which before ended with Chrome. `"keychain": "system"` in identity.json ties the key to the system's store (see the cookie key above).
+- Chrome writes its cookie store every 30 seconds, so a Chrome killed less than 30 seconds after a sign-in (a crash, `kill -9`) can still lose it. A close by turno, by its idle limit or on exit, keeps it.
+
+It applies to the Chrome turno starts and to the `login` window, not to [attach mode](/docs/browser/engines#attach-to-your-chrome) (your own Chrome keeps its cookies as you set it) or another engine. Off by default, as in a fresh Chrome; `--keep-session-cookies ""` goes back to it.
 
 ## Reputation log
 

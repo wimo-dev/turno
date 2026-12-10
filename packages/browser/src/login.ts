@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { identityBrowserLaunch } from "./browsers.js";
-import { clearHealth } from "./health.js";
+import { clearHealth, readHealth } from "./health.js";
 import { signedInCheck, writeDetectedHealth } from "./health-detect.js";
 import { identityStateDir } from "./ids.js";
 import { IdentityError, identityDir, inUseBy, isInUse } from "./identities.js";
@@ -11,6 +11,13 @@ import { CHROME_PROXY_ARGS, resolveProxy } from "./network.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
+import {
+  loginSessionNote,
+  sessionCookieArgs,
+  signInHosts,
+  tidyRestoredTabs,
+  writeSessionCookieNote,
+} from "./session-cookies.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import {
   type HealthCheck,
@@ -22,6 +29,7 @@ import {
   systemTimezone,
 } from "./settings.js";
 import { names } from "./names.js";
+import { vaultHosts } from "./vault.js";
 import { type UiLocale, fill, uiLocale, uiStrings } from "./ui-strings.js";
 import type { BrowserContext, Page } from "patchright-core";
 
@@ -148,12 +156,16 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const applied = launchSettings(settings, [], systemTimezone());
+    // Chrome's session restore keeps the sign-in's session cookies when the window closes.
+    const keep = sessionCookieArgs(settings);
     const { chromium } = await import("patchright-core");
     const ctx = await chromium.launchPersistentContext(dir, {
       ...identityBrowserLaunch(settings, env, names().browser),
       headless: false,
       viewport: null,
-      ...(applied.args.length || proxy ? { args: [...applied.args, ...(proxy ? CHROME_PROXY_ARGS : [])] } : {}),
+      ...(applied.args.length || proxy || keep.length
+        ? { args: [...applied.args, ...(proxy ? CHROME_PROXY_ARGS : []), ...keep] }
+        : {}),
       ...(proxy ? { proxy } : {}),
       ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
       ...SYSTEM_MEDIA,
@@ -163,8 +175,12 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       env: { ...chromeEnv(env), ...applied.env },
     });
     // Before the tabs are watched: closing the first one must not read as the person leaving.
+    await tidyRestoredTabs(ctx);
     await replaceStartupTab(ctx);
     const sites = new Set<string>();
+    // Hosts with cookies that end with this Chrome, read after each page load: once the person
+    // closes the window there is no Chrome left to ask. Host names only (`session-cookies.ts`).
+    let sessionCookies: { domain: string; expires: number }[] | undefined;
     // The last page that showed a sign-out link: the health check turno uses when the person
     // set none (`health-detect.ts`). Not with health: false, or a check of the person's own.
     let signedIn: Promise<HealthCheck | undefined> = Promise.resolve(undefined);
@@ -179,6 +195,14 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
         if (frame !== page.mainFrame()) return;
         const site = siteOf(frame.url());
         if (site) sites.add(site);
+      });
+      page.on("load", () => {
+        void ctx.cookies().then(
+          (cookies) => {
+            sessionCookies = cookies;
+          },
+          () => undefined,
+        );
       });
       if (detect)
         page.on("load", () => {
@@ -216,6 +240,23 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       }
       const result = { sites: [...sites].sort() };
       writeLoginRecord(id, env, { at: new Date().toISOString(), sites: result.sites });
+      // Only the sign-in sites' cookies (this window's, the vault's, the health check's), never a
+      // third party's, and nothing while the identity keeps them.
+      const health = (settings?.health || undefined)?.url ?? readHealth(id, env)?.url;
+      const sessionHosts =
+        sessionCookies &&
+        loginSessionNote(
+          sessionCookies,
+          signInHosts(result.sites, vaultHosts(id, env) ?? [], health),
+          settings?.keepSessionCookies === true,
+        );
+      if (sessionHosts) {
+        try {
+          writeSessionCookieNote(id, env, sessionHosts);
+        } catch {
+          /* a hint for show and status; the sign-in itself worked */
+        }
+      }
       // This Chrome's client hints, read once per version, so a headless server of the identity
       // gets the coherent user agent by default from its next launch (`network-chrome.ts`).
       if (settings?.userAgent !== false && settings?.engine === undefined)
