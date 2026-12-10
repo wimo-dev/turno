@@ -260,8 +260,10 @@ Sign-in:
                                   site that signs in with one still knows the identity after an
                                   idle close. It is Chrome's own session restore, which also
                                   reopens the last session's tabs (each loads its page again).
-                                  false (default): Chrome drops them on exit, as a fresh Chrome
-                                  does. turno-browser show says when a sign-in uses them
+                                  With the mock keychain, whoever can read the profile folder can
+                                  use such a session; "keychain": "system" in identity.json ties
+                                  it to the system's store. false (default): Chrome drops them on exit, as
+                                  a fresh Chrome does. turno-browser show says when a sign-in uses them
 
 Which engine runs this identity (all off by default):
   --engine lightpanda             read mode: Lightpanda instead of Chrome, for reading pages;

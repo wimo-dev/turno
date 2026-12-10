@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -62,6 +63,16 @@ describe("the note of session cookies", () => {
       { domain: ".tracker.example.net", expires: 1_900_000_000 },
     ]);
     expect(hosts).toEqual(["example.com", "login.example.org"]);
+    // Only the sites the identity signs in to: no list of the sites it visited, trackers included.
+    expect(
+      sessionCookieHosts(
+        [
+          { domain: ".example.com", expires: -1 },
+          { domain: ".ads.example.net", expires: -1 },
+        ],
+        ["portal.example.com"],
+      ),
+    ).toEqual(["example.com"]);
     writeSessionCookieNote("school", sb.env, hosts);
     const note = readSessionCookieNote("school", sb.env);
     expect(note?.hosts).toEqual(hosts);
@@ -147,13 +158,20 @@ describe.skipIf(reason !== undefined)(
 
     it("notes the session cookies when the server closes Chrome, and keeps the sign-in with the setting", async () => {
       writeIdentitySettings("work", { health: false }, sb.env);
+      // A sign-in by hand on this site, as `turno-browser login` records it.
+      const state = join(sb.home, ".local/state/turno/browser/identities/work");
+      mkdirSync(state, { recursive: true });
+      writeFileSync(join(state, "login.json"), JSON.stringify({ at: new Date().toISOString(), sites: ["127.0.0.1"] }));
       expect(await session("/sign-in")).toBe("signed in");
       expect(readSessionCookieNote("work", sb.env)?.hosts).toEqual(["127.0.0.1"]);
       expect(await session("/")).toBe("signed out");
 
+      // With the setting on, there is nothing to warn about: no note is taken.
+      rmSync(join(state, "session-cookies.json"));
       writeIdentitySettings("work", { keepSessionCookies: true }, sb.env);
       expect(await session("/sign-in")).toBe("signed in");
       expect(await session("/")).toBe("signed in");
+      expect(readSessionCookieNote("work", sb.env)).toBeUndefined();
     }, 180_000);
 
     it("keeps it with keepSessionCookies, and the restored blank tabs do not pile up", async () => {

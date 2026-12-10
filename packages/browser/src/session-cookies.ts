@@ -20,10 +20,15 @@ import type { IdentitySettings } from "./settings.js";
  * loading its page again. turno closes the blank ones (`tidyRestoredTabs`), which would otherwise
  * pile up by one per launch; the others stay, as in a person's Chrome.
  *
- * turno never handles the values: Chrome keeps them. What turno keeps is a note of the host
- * names that had session cookies, taken after each page load and before turno closes Chrome
- * (`session-cookies.json` in the identity's state folder, no cookie names or values), so `show`
- * and `status` can say when a sign-in rests on cookies that end with Chrome.
+ * turno never handles the values: Chrome keeps them. While the setting is off, what turno keeps
+ * is a note of the sign-in sites (by hand, in the vault, the health check) that had session
+ * cookies, taken after each page load and before turno closes Chrome (`session-cookies.json` in
+ * the identity's state folder, no cookie names or values, no other site), so `show` and `status`
+ * can say when a sign-in rests on cookies that end with Chrome.
+ *
+ * With the default mock keychain (`keychain` unset or `"mock"`), Chrome encrypts its cookie store
+ * with a fixed key, so whoever can read the profile folder can use a session kept this way, which
+ * before ended with Chrome; `keychain: "system"` ties the key to the system's store.
  */
 
 /** Chrome's switch for "Continue where you left off", which also keeps session cookies. */
@@ -34,11 +39,18 @@ export function sessionCookieArgs(settings: Pick<IdentitySettings, "keepSessionC
   return settings?.keepSessionCookies === true ? [SESSION_RESTORE_SWITCH] : [];
 }
 
-/** The host names of the cookies that end with Chrome, as `cookies()` lists them (`expires` -1). */
-export function sessionCookieHosts(cookies: readonly { domain: string; expires: number }[]): string[] {
+/**
+ * The host names of the cookies that end with Chrome, as `cookies()` lists them (`expires` -1);
+ * with `signIns`, only those of a sign-in site (the same host or a parent or child domain).
+ */
+export function sessionCookieHosts(
+  cookies: readonly { domain: string; expires: number }[],
+  signIns?: readonly string[],
+): string[] {
   const hosts = new Set<string>();
   for (const c of cookies) if (c.expires === -1 && c.domain) hosts.add(c.domain.replace(/^\./, "").toLowerCase());
-  return [...hosts].sort();
+  const kept = signIns ? [...hosts].filter((c) => signIns.some((h) => covers(c, h.toLowerCase()))) : [...hosts];
+  return kept.sort();
 }
 
 /** What turno saw the last time it closed the identity's Chrome. */
@@ -76,9 +88,14 @@ export function writeSessionCookieNote(id: string, env: NodeJS.ProcessEnv, hosts
  * Notes the hosts with session cookies before turno closes the identity's Chrome. Best effort: a
  * Chrome that is already gone, or a state folder that cannot be written, leaves the last note.
  */
-export async function noteSessionCookies(context: BrowserContext, id: string, env: NodeJS.ProcessEnv): Promise<void> {
+export async function noteSessionCookies(
+  context: BrowserContext,
+  id: string,
+  env: NodeJS.ProcessEnv,
+  signIns: () => readonly string[],
+): Promise<void> {
   try {
-    writeSessionCookieNote(id, env, sessionCookieHosts(await context.cookies()));
+    writeSessionCookieNote(id, env, sessionCookieHosts(await context.cookies(), signIns()));
   } catch {
     /* the note is a hint for show and status; closing goes on */
   }
@@ -90,7 +107,12 @@ export async function noteSessionCookies(context: BrowserContext, id: string, en
  * goes away and Playwright closes every browser at exit), so a note taken only at close would miss
  * those. One read at a time; loads that come during one are covered by one more read after it.
  */
-export function watchSessionCookies(context: BrowserContext, id: string, env: NodeJS.ProcessEnv): void {
+export function watchSessionCookies(
+  context: BrowserContext,
+  id: string,
+  env: NodeJS.ProcessEnv,
+  signIns: () => readonly string[],
+): void {
   let last = readSessionCookieNote(id, env)?.hosts.join(" ");
   let running = false;
   let again = false;
@@ -103,7 +125,7 @@ export function watchSessionCookies(context: BrowserContext, id: string, env: No
     try {
       do {
         again = false;
-        const hosts = sessionCookieHosts(await context.cookies());
+        const hosts = sessionCookieHosts(await context.cookies(), signIns());
         if (hosts.join(" ") !== last) {
           writeSessionCookieNote(id, env, hosts);
           last = hosts.join(" ");

@@ -14,6 +14,7 @@ import { policyEngineClash } from "./policy.js";
 import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { replaceStartupTab } from "./startup-tab.js";
+import { identitySignInHosts } from "./session-cookies-summary.js";
 import { noteSessionCookies, sessionCookieArgs, tidyRestoredTabs, watchSessionCookies } from "./session-cookies.js";
 import {
   type IdentitySettings,
@@ -358,7 +359,11 @@ const chromeEngine: Engine = {
       }
       // A restored session brings back the blank tab of every earlier launch.
       await tidyRestoredTabs(context);
-      if (identity) watchSessionCookies(context, identity.id, identity.env);
+      // With the setting off: which sign-ins end with Chrome, for show and status.
+      if (identity && settings?.keepSessionCookies !== true)
+        watchSessionCookies(context, identity.id, identity.env, () =>
+          identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
+        );
       // Without the bar Chrome puts on its first tab for the launch switches (`startup-tab.ts`).
       await replaceStartupTab(context);
       try {
@@ -373,7 +378,12 @@ const chromeEngine: Engine = {
     }
     let closing = false;
     // The hosts with cookies that end with this Chrome, for show and status (`session-cookies.ts`).
-    const noteClose = () => (identity ? noteSessionCookies(context, identity.id, identity.env) : Promise.resolve());
+    const noteClose = () =>
+      identity && settings?.keepSessionCookies !== true
+        ? noteSessionCookies(context, identity.id, identity.env, () =>
+            identitySignInHosts(identity.id, identity.env, readIdentitySettings(identity.id, identity.env)),
+          )
+        : Promise.resolve();
     const ms = idleMs(config);
     let idleTimer: IdleTimer | undefined;
     if (ms) {
