@@ -187,11 +187,13 @@ describe("browser doctor: Chrome and the system", () => {
       level: "info",
       text: "virtual display: Xvfb pid 11, each owned by a running server",
     });
-    expect(find(owned.checks, "system", /^Xvfb pid/)).toMatchObject({
-      level: "warn",
-      text: "Xvfb pid 12 was left running by a server that is gone",
-      auto: true,
-    });
+    // A stray one counts only when its folder is this user's, and Windows has no user ids.
+    if (process.platform !== "win32")
+      expect(find(owned.checks, "system", /^Xvfb pid/)).toMatchObject({
+        level: "warn",
+        text: "Xvfb pid 12 was left running by a server that is gone",
+        auto: true,
+      });
   });
 
   it("names the secret store in use, with the folder of the Windows DPAPI files", async () => {

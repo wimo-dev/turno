@@ -44,7 +44,10 @@ describe("virtual display: when", () => {
     expect(virtualDisplaySkip("linux", {}, true)).toMatch(/headless/);
   });
 
-  it("finds Xvfb on PATH or at TURNO_XVFB_PATH, an absolute path only", () => {
+  // Xvfb is a Linux and macOS (XQuartz) binary; Windows has no user ids to own a folder either.
+  const posix = process.platform !== "win32";
+
+  it.skipIf(!posix)("finds Xvfb on PATH or at TURNO_XVFB_PATH, an absolute path only", () => {
     sb.write("bin/Xvfb", "#!/bin/sh\n");
     execFileSync("chmod", ["+x", join(sb.home, "bin", "Xvfb")]);
     expect(findXvfb({ PATH: join(sb.home, "bin") })).toBe(join(sb.home, "bin", "Xvfb"));
@@ -88,7 +91,7 @@ describe("virtual display: when", () => {
     ]);
   });
 
-  it("stops only an orphan of this user's, and removes its folder", async () => {
+  it.skipIf(!posix)("stops only an orphan of this user's, and removes its folder", async () => {
     sb.write("tmp/turno-xvfb-mine/auth", "");
     const cmd = (dir: string) =>
       `Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
