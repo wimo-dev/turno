@@ -5,7 +5,7 @@ import { Chapters } from "./chapters/chapters";
 import { ChapterList, Thread } from "./chapters/thread";
 
 /**
- * The landing page: the hero, then the story under it (where to start, the eight chapters) with
+ * The landing page: the hero, then the story under it (where to start, the nine chapters) with
  * the conversation's thread down its left gutter, and the footer where the thread ends.
  */
 export function LandingPage({ lang: given }: { lang: string }) {

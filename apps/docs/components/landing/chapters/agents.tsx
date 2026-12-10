@@ -11,7 +11,7 @@ import type { ChapterCommand, PictureProps } from "./section";
 import { place, Session, Stage, TRAVEL, usePhase } from "./stage";
 
 /*
- * Chapter 7: the lanes are the two Claude Code accounts, and other agents get profiles under the
+ * Chapter 8: the lanes are the two Claude Code accounts, and other agents get profiles under the
  * same rules. A turno profile is one account of one agent, a folder and a launcher
  * (concepts/profiles.mdx): personal runs the page's conversation through claude-personal, work
  * has claude-work. `turno profile add cx --agent codex` writes [profiles.cx] to config.toml and

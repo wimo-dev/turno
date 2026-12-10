@@ -3,8 +3,11 @@
  * rail. A scene keeps the few labels that only it draws next to its own code.
  */
 
-/** In story order: the conversation that survives the switch comes first, the folder rule (how turno picks the account) later. */
-export const SECTION_IDS = ["hero", "context", "logins", "browser", "skills", "accounts", "gateway", "agents", "start"] as const;
+/**
+ * In story order: the conversation that survives the switch comes first, the folder rule (how
+ * turno picks the account) later, and right after it the hosts (where that account's agent runs).
+ */
+export const SECTION_IDS = ["hero", "context", "logins", "browser", "skills", "accounts", "hosts", "gateway", "agents", "start"] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 export type StoryId = Exclude<SectionId, "hero">;
 export type Lang = "en" | "es";
@@ -87,6 +90,20 @@ const en: LandingCopy = {
       ],
       more: { text: "Folder rules", href: "/docs/concepts/folder-rules" },
       rest: "pick a folder",
+    },
+    hosts: {
+      tab: "hosts",
+      label: "where the agent runs",
+      headline: ["turno knows who is working. Now it knows ", "where", "."],
+      lead: "Declare a machine you reach over SSH as a host, and open a profile there from the one in front of you. The agent runs on the host, in Orca or in a tmux session, with that machine's own login. turno host list shows at any moment whether each host is ready.",
+      commands: [
+        { run: "turno host add devbox --orca devbox", note: "Asks devbox over SSH and writes it to config.toml. Without --orca, the default way in is tmux." },
+        { run: "turno host list", note: "This machine first, then each host as it answers now. Profiles show as names only, never as accounts." },
+        { run: "turno work --on devbox", note: "Checks that devbox has turno, the profile and the folder, then opens work there." },
+      ],
+      aside: "turno must already be installed on the host. It never copies a keychain or credentials between machines.",
+      more: { text: "Several machines", href: "/docs/guides/several-machines" },
+      rest: "three machines, one profile",
     },
     context: {
       tab: "conversation",
@@ -226,6 +243,20 @@ const es: LandingCopy = {
       ],
       more: { text: "Reglas de carpeta", href: "/docs/concepts/folder-rules" },
       rest: "elige una carpeta",
+    },
+    hosts: {
+      tab: "máquinas",
+      label: "dónde corre el agente",
+      headline: ["turno sabe quién trabaja. Ahora sabe ", "dónde", "."],
+      lead: "Declara como host una máquina a la que llegas por SSH y abre ahí un perfil desde la que tienes enfrente. El agente corre en el host, en Orca o en una sesión de tmux, con el inicio de sesión de esa máquina. turno host list muestra en todo momento si cada host está listo.",
+      commands: [
+        { run: "turno host add devbox --orca devbox", note: "Le pregunta a devbox por SSH y lo escribe en config.toml. Sin --orca, se entra por tmux." },
+        { run: "turno host list", note: "Primero esta máquina y luego cada host según responde ahora. Los perfiles aparecen solo por nombre, nunca como cuentas." },
+        { run: "turno work --on devbox", note: "Revisa que devbox tenga turno, el perfil y la carpeta, y luego abre work ahí." },
+      ],
+      aside: "turno ya tiene que estar instalado en el host. Nunca copia un llavero ni credenciales entre máquinas.",
+      more: { text: "Varias máquinas", href: "/docs/guides/several-machines" },
+      rest: "tres máquinas, un perfil",
     },
     context: {
       tab: "conversación",

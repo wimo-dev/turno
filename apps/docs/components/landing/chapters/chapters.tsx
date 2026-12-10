@@ -7,6 +7,7 @@ import AgentsPicture, { AGENTS_TEXT, agentsCommands } from "./agents";
 import BrowserPicture, { BROWSER_TEXT, browserCommands } from "./browser";
 import ContextPicture, { CONTEXT_TEXT, contextCommands } from "./context";
 import GatewayPicture, { GATEWAY_TEXT, gatewayCommands } from "./gateway";
+import HostsPicture, { HOSTS_TEXT, hostsCommands } from "./hosts";
 import LoginsPicture, { LOGINS_TEXT, loginsCommands } from "./logins";
 import { Chapter, type ChapterCommand, type PictureProps } from "./section";
 import SkillsPicture, { SKILLS_TEXT, skillsCommands } from "./skills";
@@ -25,6 +26,7 @@ const CHAPTERS: Record<StoryId, ChapterEntry> = {
   browser: { Picture: BrowserPicture, commands: browserCommands, text: BROWSER_TEXT },
   skills: { Picture: SkillsPicture, commands: skillsCommands, text: SKILLS_TEXT },
   accounts: { Picture: AccountsPicture, commands: accountsCommands, text: ACCOUNTS_TEXT },
+  hosts: { Picture: HostsPicture, commands: hostsCommands, text: HOSTS_TEXT },
   gateway: { Picture: GatewayPicture, commands: gatewayCommands, text: GATEWAY_TEXT },
   agents: { Picture: AgentsPicture, commands: agentsCommands, text: AGENTS_TEXT },
   start: { Picture: StartPicture, commands: startCommands, text: START_TEXT },
@@ -40,7 +42,7 @@ const STORY_IDS = SECTION_IDS.filter((id): id is StoryId => id !== "hero");
 /** The two secondary chapters: tighter and smaller, never pinned. They give the page its rhythm. */
 const QUIET = new Set<StoryId>(["accounts", "agents"]);
 
-/** The eight chapters of the story, in order. On wide screens the scroll steps through each chapter's commands. */
+/** The nine chapters of the story, in order. On wide screens the scroll steps through each chapter's commands. */
 export function Chapters({ lang }: { lang: Lang }) {
   const t = landingCopy(lang);
   return (

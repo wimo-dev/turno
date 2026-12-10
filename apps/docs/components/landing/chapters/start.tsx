@@ -9,7 +9,7 @@ import { TRAVEL, usePhase } from "./stage";
 import s from "./start.module.css";
 
 /*
- * Chapter 8: your HOME, and the three ways turno shows you something before it touches it.
+ * Chapter 9: your HOME, and the three ways turno shows you something before it touches it.
  * `turno demo` builds a throwaway HOME under the temp folder with two profiles and a gateway on
  * 127.0.0.1, never reads or writes yours, never signs in, and removes it all on exit
  * (cli/commands/demo.ts, docs/get-started/try-it.mdx). `turno init` prints the whole change,
