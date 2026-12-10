@@ -112,6 +112,11 @@ export const productPrice = (i) => 1000 + ((i * 7919) % 9000);
 /** Rows in the catalog page. */
 export const PRODUCTS = 400;
 
+/** Rows in the orders table, and the status of order `i`. */
+export const ORDERS = 120;
+const STATUSES = ["Shipped", "Pending", "Delivered", "Cancelled", "Shipped", "Pending", "Delivered"];
+export const orderStatus = (i) => STATUSES[(i * 5 + Math.floor(i / 7)) % STATUSES.length];
+
 const PAGES = {
   "/blank": () => page("Ready", "<p>Ready</p>"),
   "/form": () =>
@@ -283,6 +288,21 @@ f.onsubmit = async (e) => {
         (_, i) =>
           `<tr><td>Product ${i + 1}</td><td>$${(productPrice(i + 1) / 100).toFixed(2)}</td><td><button>Add to cart</button></td></tr>`,
       ).join("")}</tbody></table>`,
+    ),
+
+  // A page whose answer is a count over a table below other sections: reading it, not acting on it.
+  "/orders": () =>
+    page(
+      "Orders",
+      `<header><nav aria-label="Main"><a href="/orders">Orders</a> <a href="/catalog">Catalog</a></nav></header>
+<main><h1>Orders</h1>
+<section><h2>About this page</h2>${Array.from({ length: 12 }, (_, i) => `<p>Note ${i + 1}: orders placed before noon ship the same day, and a cancelled order is refunded within five working days.</p>`).join("")}</section>
+<section><h2>Recent orders</h2><table><thead><tr><th>Order</th><th>Customer</th><th>Total</th><th>Status</th></tr></thead><tbody>${Array.from(
+        { length: ORDERS },
+        (_, i) =>
+          `<tr><td>#${1000 + i + 1}</td><td>Customer ${i + 1}</td><td>$${(productPrice(i + 1) / 100).toFixed(2)}</td><td>${orderStatus(i + 1)}</td></tr>`,
+      ).join("")}</tbody></table></section>
+<section><h2>Help</h2><p>Write to support for any order.</p></section></main>`,
     ),
 };
 

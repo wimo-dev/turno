@@ -6,7 +6,7 @@
 // fixture site received, never what the script believes.
 
 import { isDeepStrictEqual } from "node:util";
-import { CLICKS, PRODUCTS, REPORTS, productPrice, reportValue } from "./fixtures.mjs";
+import { CLICKS, ORDERS, PRODUCTS, REPORTS, orderStatus, productPrice, reportValue } from "./fixtures.mjs";
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -260,6 +260,25 @@ export const TASKS = [
     async check(ctx) {
       const expected = (productPrice(287) / 100).toFixed(2);
       return ctx.answer === expected
+        ? { ok: true }
+        : { ok: false, detail: `answered ${ctx.answer ?? "nothing"}, expected ${expected}` };
+    },
+  },
+  {
+    id: "count",
+    start: "/orders",
+    goal: "How many orders on this page have the status Pending? Answer with the number only.",
+    title: `Count the rows of a ${ORDERS}-row table below other sections of the page`,
+    async run(ctx) {
+      const { agent, site } = ctx;
+      await agent.must("browser_navigate", { url: `${site.url}/orders` });
+      const page = await agent.must("browser_read", {});
+      ctx.answer = String((page.match(/\bPending\b/g) ?? []).length);
+    },
+    async check(ctx) {
+      let expected = 0;
+      for (let i = 1; i <= ORDERS; i++) if (orderStatus(i) === "Pending") expected++;
+      return String(ctx.answer) === String(expected)
         ? { ok: true }
         : { ok: false, detail: `answered ${ctx.answer ?? "nothing"}, expected ${expected}` };
     },

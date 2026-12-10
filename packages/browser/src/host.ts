@@ -167,6 +167,7 @@ import {
   upstream,
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
+import { BatchHints } from "./batch-hint.js";
 
 /**
  * turno-browser as the MCP server host.
@@ -573,6 +574,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * after it does not say it again. Cleared once a tab the agent works in is current again.
    */
   private notedUserTab: Page | undefined;
+  /** The once-per-session hint toward browser_batch for pages opened one call each. */
+  private readonly batchHints = new BatchHints();
   /** The last whole snapshot each client session was given, for the deltas after its actions. */
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
@@ -1137,6 +1140,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (this.readModeNote) {
         result = withTrailer(result, "Read mode", this.readModeNote, "readMode", json);
         this.readModeNote = undefined;
+      }
+      if (!result.isError && this.host.turno.has("browser_batch") && !this.host.offTools.has("browser_batch")) {
+        const hint = this.batchHints.after(session ?? DIRECT_SESSION, name);
+        if (hint) result = withTrailer(result, "Hint", hint, "hint", json);
       }
     }
     // Every result and error of this server leaves through the redactor.

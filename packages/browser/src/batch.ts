@@ -173,8 +173,9 @@ function batchSchema(): ToolSchema {
     title: "Run several browser actions",
     description: [
       "Run several browser actions in order in one call, stopping at the first one that fails.",
+      "Use it when you know two or more steps ahead: the fields of a form and its submit button, or several pages to open and read something on each.",
       "Each action names a browser tool (browser_navigate, browser_click, browser_type, browser_select_option, browser_press_key, browser_hover, browser_wait_for, ...) and its arguments, exactly as that tool takes them.",
-      "Returns one short line per action instead of a snapshot after each, and one page snapshot after the last action when snapshot is true.",
+      "Returns one short line per action instead of a snapshot after each, and one page snapshot after the last action when snapshot is true. A browser_find or browser_evaluate action's line carries its result, so [browser_navigate, browser_find] for each page reads them all in one call.",
       "An action can carry expect: text the page must show after it, text it must no longer show (gone), a part of the URL, or the value its target field must hold; the checks wait up to timeout ms (default 5000).",
       "A failed action or check stops the batch; its error starts with a stable code (ELEMENT_GONE, ELEMENT_COVERED, ELEMENT_HIDDEN, ELEMENT_DISABLED, ELEMENT_READONLY, ELEMENT_NOT_STABLE, TIMEOUT, REFUSED, CHECK_FAILED, INVALID_ACTION, ERROR), and the result carries a snapshot of the page at the failure.",
       "Refs come from the snapshot taken before the batch: when an action changes the page, later refs may no longer exist, so batch actions on one page (filling a form) and take a snapshot after.",

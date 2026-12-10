@@ -113,6 +113,7 @@ pnpm bench:steps --public
 | `frames` | fills a form in a same-origin iframe and presses a button in a cross-origin iframe |
 | `dialog` | deletes a draft behind a `confirm()` dialog |
 | `find` | reads one price from a 400-row catalog without reading the whole page |
+| `count` | counts the Pending rows of a 120-row table below other sections of the page |
 | `clicks` | presses 8 buttons that only change the page and 4 that also send a request |
 
 Each task is a fixed script of tool calls, the way an agent works: take a snapshot, act on the refs it shows, read an error and recover. It is not a model, so every configuration gets exactly the same calls; the suite answers "does this change break a task, add calls, or cost time, tokens or memory", not "how good is an agent". Every run gets its own server, Chrome and fixture site, and Chrome starts before the clock does. For each run it records:

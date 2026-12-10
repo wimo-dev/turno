@@ -70,7 +70,15 @@ gets):
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
 `browser_click`, `browser_select_option`, ...) in order in one call, stops at the first one that
 fails, and returns one line per action plus, when asked, one snapshot at the end. A form filled
-in one call costs the agent one round trip instead of one per field.
+in one call costs the agent one round trip instead of one per field. The line of a
+`browser_find` or `browser_evaluate` action carries its result (up to 400 characters), so a
+batch of `browser_navigate` and `browser_find` pairs reads one value from each of several pages
+in one call.
+
+An agent that opens pages one call at a time gets a hint toward this once per session: the
+result of its third `browser_navigate` since its last batch carries a `Hint` section (`turno.hint`
+in JSON) with an example of such a batch. A server that does not list `browser_batch` gives no
+hint.
 
 An action can carry checks in `expect`: `text` the page must show after it, text that must be
 `gone`, a part of the `url`, or the `value` its target must hold (the text of a field, the label
