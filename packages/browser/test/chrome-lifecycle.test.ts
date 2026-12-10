@@ -100,6 +100,11 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.end(
         `<title>App</title><body><script>addEventListener("load", () => { const f = document.createElement("iframe"); f.src = "/account"; document.body.append(f); });</script></body>`,
       );
+    // The same proof in a frame of another site (localhost is not 127.0.0.1): it proves nothing.
+    else if (path === "/framed-other")
+      res.end(
+        `<title>App</title><body><h1>Sign in</h1><iframe src="http://localhost:${new URL(`http://${req.headers.host}`).port}/account"></iframe></body>`,
+      );
     else if (path === "/signed-out") res.end("<title>Sign in</title><body><form><input name=user></form></body>");
     else res.end(`<title>echo</title><body><pre id="lang">${req.headers["accept-language"] ?? ""}</pre></body>`);
   });
@@ -340,6 +345,19 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     );
     expect(textOf(res)).toContain("turno-browser login health");
     expect(readHealth("health", sb.env)).toMatchObject({ status: "needs_auth" });
+    expect(
+      await waitFor(
+        () => startedChromePid(profileDir("health")) === undefined || !alive(startedChromePid(profileDir("health"))!),
+        10_000,
+      ),
+      "Chrome closed",
+    ).toBe(true);
+
+    // The proof in a frame of another site does not count.
+    writeIdentitySettings("health", { health: { url: `${web.url}/framed-other`, text: "Welcome back" } }, sb.env);
+    const other = await r.client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,hi" } });
+    expect(other.isError, textOf(other)).toBe(true);
+    expect(readHealth("health", sb.env)).toMatchObject({ status: "needs_auth", url: `${web.url}/framed-other` });
     expect(
       await waitFor(
         () => startedChromePid(profileDir("health")) === undefined || !alive(startedChromePid(profileDir("health"))!),

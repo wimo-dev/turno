@@ -6,6 +6,7 @@ import {
   needsAuthMessage,
   readHealth,
   runHealthCheck,
+  sameSiteFrame,
   writeHealth,
 } from "../src/health.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -36,7 +37,7 @@ function fakeContext(opts: {
   texts?: string[];
   selectors?: string[];
   gotoError?: Error;
-  frame?: { texts: string[]; late?: boolean };
+  frame?: { texts: string[]; late?: boolean; url?: string };
 }) {
   const log: string[] = [];
   const locator = (found: boolean, what: string) => ({
@@ -49,12 +50,16 @@ function fakeContext(opts: {
       throw new TimeoutError(`Timeout ${o.timeout}ms exceeded`);
     },
   });
-  const frameOf = (name: string, texts: string[], selectors: string[]) => ({
+  let at = "about:blank";
+  const frameOf = (name: string, texts: string[], selectors: string[], url: () => string) => ({
     getByText: (text: string) => locator(texts.includes(text), `${name}text:${text}`),
     locator: (sel: string) => locator(selectors.includes(sel), `${name}sel:${sel}`),
+    url,
   });
-  const main = frameOf("", opts.texts ?? [], opts.selectors ?? []);
-  const child = opts.frame ? frameOf("iframe ", opts.frame.texts, []) : undefined;
+  const main = frameOf("", opts.texts ?? [], opts.selectors ?? [], () => at);
+  const child = opts.frame
+    ? frameOf("iframe ", opts.frame.texts, [], () => opts.frame?.url ?? "https://inbox.example.com/frame")
+    : undefined;
   const listeners = new Set<(f: typeof main) => void>();
   const context = {
     async newPage() {
@@ -63,6 +68,7 @@ function fakeContext(opts: {
         async goto(url: string, o: { waitUntil?: string }) {
           log.push(`goto ${url} ${o.waitUntil}`);
           if (opts.gotoError) throw opts.gotoError;
+          at = url;
           if (child && opts.frame?.late)
             setImmediate(() => {
               for (const l of listeners) l(child);
@@ -133,6 +139,28 @@ describe("runHealthCheck", () => {
       status: "needs_auth",
       detail: 'the page did not show "Inbox"',
     });
+  });
+
+  it("takes no proof from a frame of another site, such as a widget with its own account", async () => {
+    for (const url of ["https://chat.example.net/widget", "https://example.com.evil.test/"]) {
+      const { context } = fakeContext({ frame: { texts: ["Inbox"], url } });
+      const r = await runHealthCheck(
+        context,
+        { url: "https://app.example.com/", text: "Inbox" },
+        { now: () => NOW, waitMs: 50 },
+      );
+      expect(r, url).toMatchObject({ status: "needs_auth", detail: 'the page did not show "Inbox"' });
+    }
+    expect(sameSiteFrame("https://inbox.example.com/x", "https://www.example.com/")).toBe(true);
+    expect(sameSiteFrame("https://inbox.example.com/x", "https://example.com/")).toBe(true);
+    expect(sameSiteFrame("https://a.example.co.uk/", "https://b.example.co.uk/")).toBe(true);
+    expect(sameSiteFrame("https://evil.co.uk/", "https://bank.co.uk/")).toBe(false);
+    expect(sameSiteFrame("https://evil.github.io/", "https://me.github.io/")).toBe(false);
+    expect(sameSiteFrame("http://localhost:8080/", "http://127.0.0.1:8080/")).toBe(false);
+    expect(sameSiteFrame("https://example.com/x", "https://app.example.com/")).toBe(true);
+    expect(sameSiteFrame("https://app.example.com/x", "https://app.example.com/")).toBe(true);
+    expect(sameSiteFrame("https://notexample.com/", "https://example.com/")).toBe(false);
+    expect(sameSiteFrame("about:blank", "https://example.com/")).toBe(false);
   });
 
   it("says error, not NEEDS_AUTH, when the page cannot load", async () => {

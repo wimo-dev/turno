@@ -86,6 +86,7 @@ interface LocatorLike {
 interface FrameLike {
   getByText(text: string): LocatorLike;
   locator(selector: string): LocatorLike;
+  url(): string;
 }
 
 interface PageLike {
@@ -111,11 +112,65 @@ export interface HealthOptions {
 
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split("\n")[0]!;
 
+/** Second-level labels under a country code that are a public suffix (`example.co.uk`). */
+const SHORT_SLD = new Set(["ac", "co", "com", "edu", "gob", "gov", "go", "mil", "ne", "net", "or", "org"]);
+/** Hosting domains whose every subdomain is someone else's site. */
+const SHARED_HOSTS = new Set([
+  "appspot.com",
+  "azurewebsites.net",
+  "blogspot.com",
+  "cloudfront.net",
+  "firebaseapp.com",
+  "github.io",
+  "herokuapp.com",
+  "netlify.app",
+  "pages.dev",
+  "vercel.app",
+  "web.app",
+  "workers.dev",
+]);
+
 /**
- * Waits until `find` matches in the page or in any of its frames, a frame that attaches while it
- * waits included: a signed-in app often lives in an iframe of the page the check loads. The page's
- * own frame waits the whole time, so its timeout (or its error, such as a selector that does not
- * parse) is the answer when no frame matched; a frame that goes away or never matches is not.
+ * The site of a host as browsers group it, without a public suffix list: the last two labels
+ * (`app.example.com` is `example.com`), three under a country code's public second level
+ * (`example.co.uk`) or under a shared hosting domain (`someone.github.io`). An IP address or a
+ * one-label host is its own site.
+ */
+function siteKey(host: string): string {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
+  const labels = h.split(".");
+  if (labels.length <= 2) return h;
+  const two = labels.slice(-2).join(".");
+  const take = SHARED_HOSTS.has(two) || (labels.at(-1)!.length === 2 && SHORT_SLD.has(labels.at(-2)!)) ? 3 : 2;
+  return labels.slice(-take).join(".");
+}
+
+/**
+ * True when a frame at `url` belongs to the site of the page at `page` (`siteKey`):
+ * `inbox.example.com` in `www.example.com` does. A frame of another site (an ad, a support chat,
+ * a widget with its own account) does not prove the page's sign-in, even when it shows a
+ * sign-out link of its own.
+ */
+export function sameSiteFrame(url: string, page: string): boolean {
+  let a: string;
+  let b: string;
+  try {
+    a = new URL(url).hostname;
+    b = new URL(page).hostname;
+  } catch {
+    return false;
+  }
+  return !!a && !!b && siteKey(a) === siteKey(b);
+}
+
+/**
+ * Waits until `find` matches in the page or in any of its frames of the page's own site, a frame
+ * that attaches while it waits included: a signed-in app often lives in an iframe of the page the
+ * check loads. The page's own frame waits the whole time, so its timeout (or its error, such as a
+ * selector that does not parse) is the answer when no frame matched; a frame that goes away,
+ * never matches or belongs to another site (`sameSiteFrame`, read when it matches, since a frame
+ * attaches before it loads its address) is not.
  */
 function inAnyFrame(
   page: PageLike,
@@ -141,7 +196,9 @@ function inAnyFrame(
         .first()
         .waitFor({ state, timeout: left })
         .then(
-          () => finish(),
+          () => {
+            if (frame === main || sameSiteFrame(frame.url(), main.url())) finish();
+          },
           (err: Error) => {
             if (frame === main) finish(err);
           },
