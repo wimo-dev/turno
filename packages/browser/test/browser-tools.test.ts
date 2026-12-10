@@ -121,6 +121,42 @@ const STATIC: Record<string, { body: string; type: string; headers: Record<strin
 };
 
 /**
+ * A link that never holds still (it shakes by a pixel each frame) and a neighbour (`n`: a button,
+ * a link, a frame whose link targets the top page, or a link behind a router of the page that
+ * listens on the window first) that moves onto it on the first mousemove: the click's own.
+ * `self`: the link is `href="#"` and the neighbour, a frame, reloads the top page. `submit`: a
+ * form's submit button (no `formaction`) shakes instead, and nothing moves onto it.
+ */
+function trapPage(n: string): string {
+  const neighbour =
+    n === "button"
+      ? `<button id="theirs" class="n" onclick="document.title = 'theirs'">Theirs</button>`
+      : n === "frame"
+        ? `<iframe id="theirs" class="n" src="/frame-link"></iframe>`
+        : n === "self"
+          ? `<iframe id="theirs" class="n" src="/frame-reload"></iframe>`
+          : n === "submit"
+            ? `<span id="theirs" class="n">Theirs</span>`
+            : `<a id="theirs" class="n" href="/landed-theirs">Theirs</a>`;
+  const mine =
+    n === "submit"
+      ? `<form action="/landed-mine"><button id="mine">Mine</button></form>`
+      : `<a id="mine" href="${n === "self" ? "#" : "/landed-mine"}">Mine</a>`;
+  const router =
+    n === "router"
+      ? `addEventListener("click", (e) => { const a = document.elementFromPoint(e.clientX, e.clientY)?.closest("a"); if (a) { e.preventDefault(); e.stopImmediatePropagation(); location.href = a.href; } }, true);`
+      : "";
+  return `<title>trap</title><style>#mine, .n { position: absolute; top: 40px; width: 120px; height: 40px; display: block; border: 0 }
+    .n { left: 400px }</style>
+    ${mine}${neighbour}
+    <script>${router}
+      const mine = document.getElementById("mine"), theirs = document.getElementById("theirs");
+      let x = 20; (function f() { x = x === 20 ? 21 : 20; mine.style.left = x + "px"; requestAnimationFrame(f); })();
+      if (${JSON.stringify(n)} !== "submit") document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
+    </script>`;
+}
+
+/**
  * Pages for the tests, on 127.0.0.1. `requested` maps each path and query to when it was last
  * asked for, and `count` to how many times.
  */
@@ -147,6 +183,21 @@ async function site(): Promise<{
       <div id="veil" style="position:fixed;inset:0;background:#fff"></div>
       <script>setTimeout(() => document.getElementById("veil").remove(), 150);</script>`,
     "/disabled": `<title>disabled</title><button id="go" disabled>Continue</button>`,
+    // A form whose server answers after the action timeout: the click is done, the page is loading.
+    "/slow-form": `<title>slow form</title><form action="/api/slow-page" method="post"><button id="send">Send</button></form>`,
+    // A link a carousel keeps moving: it is never still for two frames.
+    "/carousel": `<title>carousel</title><style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(200px) } }
+      .track { animation: slide 3s linear infinite alternate }</style>
+      <div class="track"><a href="#" id="login" onclick="document.title = 'clicked'; return false">Sign in</a></div>
+      <div class="track" style="position: relative"><a href="#" id="under" onclick="document.title = 'wrong'; return false">Under</a>
+        <div style="position: absolute; inset: 0; background: white">cover</div></div>`,
+    // A target that never holds still, and a neighbour that moves onto it on the click's own
+    // mousemove, so the press lands on the neighbour every time: a button, a link, a frame whose
+    // link targets the top page, or a link behind a router of the page that listens first.
+    "/frame-link": `<a href="/landed-theirs" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
+    "/frame-reload": `<a href="/trap?n=self" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
+    "/landed-mine": "<title>landed mine</title><p>mine</p>",
+    "/landed-theirs": "<title>landed theirs</title><p>theirs</p>",
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
     "/form": `<title>Sign up</title><h1>Sign up</h1>
       <form onsubmit="event.preventDefault(); fetch('/api/save').then(() => document.getElementById('out').textContent = 'Saved ' + document.getElementById('name').value)">
@@ -211,6 +262,11 @@ async function site(): Promise<{
       res.end("a,b\n");
       return;
     }
+    if (req.url === "/api/slow-page") {
+      // The page a form posts to answers only after the action timeout of the test that uses it.
+      setTimeout(() => res.end("<title>sent</title><p>sent</p>"), 3000);
+      return;
+    }
     if (req.url === "/api/slow") {
       // Answers a while after the click that asked for it, as a busy API does.
       setTimeout(() => res.end("loaded"), 1200);
@@ -223,7 +279,12 @@ async function site(): Promise<{
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
-    res.end(pages[new URL(req.url ?? "/", "http://x").pathname] ?? "<title>404</title>");
+    const url = new URL(req.url ?? "/", "http://x");
+    if (url.pathname === "/trap") {
+      res.end(trapPage(url.searchParams.get("n") ?? "button"));
+      return;
+    }
+    res.end(pages[url.pathname] ?? "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -359,6 +420,82 @@ describe.skipIf(reason !== undefined)(
       });
       expect(payload.error).toMatch(/^ELEMENT_COVERED: Could not click button "Save" .* covers it/);
     }, 60_000);
+
+    it("answers a click that was done as done, and clicks a target that never stops moving", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("action-truth", ["--timeout-action", "1500"]);
+
+      // The click is done and the page it started answers after the action timeout.
+      await call(client, "browser_navigate", { url: `${web.url}/slow-form` });
+      const sent = await client.callTool({ name: "browser_click", arguments: { target: "#send", element: "Send" } });
+      expect(sent.isError, textOf(sent)).toBeFalsy();
+      expect(textOf(sent)).toMatch(/^### Result\nThe click was done\. It started loading a page that had not answered/);
+      expect(textOf(sent)).not.toMatch(/ELEMENT_/);
+      await call(client, "browser_wait_for", { text: "sent" });
+
+      // A link a carousel keeps moving: clicked where it is, once nothing covers that point.
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
+      const moving = await client.callTool({
+        name: "browser_click",
+        arguments: { target: "#login", element: "Sign in" },
+      });
+      expect(moving.isError, textOf(moving)).toBeFalsy();
+      expect(textOf(moving)).toMatch(/^### Result\nClicked link "Sign in" \(a#login\), #login where it was:/);
+      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain("clicked");
+
+      // The neighbour moves onto the target on the click's own mousemove, so the press lands on it.
+      // A button or a link there: the click is cancelled and named, the page stays as it was.
+      for (const [n, named] of [
+        ["button", 'button#theirs "Theirs"'],
+        ["link", 'a#theirs "Theirs"'],
+      ] as const) {
+        await call(client, "browser_navigate", { url: `${web.url}/trap?n=${n}` });
+        const res = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        expect(res.isError, textOf(res)).toBe(true);
+        expect(textOf(res)).toContain(`landed on ${named} instead. turno cancelled that click`);
+        const state = await call(client, "browser_evaluate", {
+          function: "() => location.pathname + ' ' + document.title",
+        });
+        expect(state, n).toContain("/trap trap");
+      }
+      // A frame whose link navigates the top page, or a router that listens first: turno sees
+      // none of the click's events and the page goes elsewhere, so it is not reported as Clicked.
+      for (const n of ["frame", "router"]) {
+        await call(client, "browser_navigate", { url: `${web.url}/trap?n=${n}` });
+        const res = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        expect(res.isError, `${n}: ${textOf(res)}`).toBe(true);
+        expect(textOf(res)).toMatch(/ELEMENT_NOT_STABLE: .*cannot confirm the click reached it/s);
+        await call(client, "browser_wait_for", { text: "theirs" });
+      }
+      // The target's own address is this page (href="#") and the neighbour reloads it: a request
+      // to that address proves nothing, so it is not reported as Clicked either.
+      await call(client, "browser_navigate", { url: `${web.url}/trap?n=self` });
+      const self = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+      expect(self.isError, textOf(self)).toBe(true);
+      expect(textOf(self)).toMatch(/cannot confirm the click reached it: .*goes to this same page/s);
+      // A form's submit button with no formaction of its own: the form's address is its own.
+      await call(client, "browser_navigate", { url: `${web.url}/trap?n=submit` });
+      const submit = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+      expect(submit.isError, textOf(submit)).toBeFalsy();
+      expect(textOf(submit)).toMatch(/Clicked .* where it was/);
+      await call(client, "browser_wait_for", { text: "mine" });
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
+
+      // Moving and covered: no click, the error names the cover.
+      const under = await client.callTool({ name: "browser_click", arguments: { target: "#under" } });
+      expect(under.isError).toBe(true);
+      expect(textOf(under)).toMatch(/ELEMENT_COVERED|ELEMENT_NOT_STABLE/);
+      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).not.toContain("wrong");
+
+      // JSON keeps its shape.
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
+      const json = await client.callTool({
+        name: "browser_click",
+        arguments: { target: "#login", _meta: { json: true } },
+      });
+      expect(JSON.parse(textOf(json))).toMatchObject({ result: expect.stringMatching(/^Clicked link "Sign in"/) });
+    }, 150_000);
 
     it("runs a batch of actions in one call, with one snapshot at the end", async () => {
       const web = await site();

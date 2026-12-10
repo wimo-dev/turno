@@ -141,6 +141,28 @@ the way). A target in view that another element covers before the call, and stil
 300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
 second action timeout.
 
+Two timeouts are not failures, and are answered as done:
+
+- The click was done and the page it started loading has not answered when the action timeout
+  runs out (a slow form post, a sign-in that redirects through several servers). The result
+  says `The click was done.`, that the page keeps loading in the tab, and not to click again:
+  a second click would send the form twice.
+- The target never stops moving (a carousel, a marquee, an animation that loops), so
+  Playwright never sees it in the same place for two frames. When it is visible, enabled and
+  the topmost element at its center, turno clicks it there once, without the stability check,
+  and says so (`Clicked ... where it was`). When something else is at that point, the click does
+  not happen and the error stands. That one click is not played as human-like input. The target
+  can still move between the check and the press: turno watches the click's events in the
+  capture phase of the target's window, and one that reaches another element is cancelled, so
+  that element's handlers and its link do not run (a listener the page registered on the window
+  first still sees it). The result is then the error `ELEMENT_NOT_STABLE`, naming the element the
+  click reached (`landedOn` in JSON). It says `Clicked` only when turno saw the click reach the
+  target, or when the page went to the target's own link or form address, unless that address is
+  the page's own (`href="#"`, a form that posts to itself), which any reload would reach.
+  Otherwise (no event seen, the click went into a frame, or the page went somewhere else) the
+  result is `ELEMENT_NOT_STABLE` too, saying turno cannot confirm the click reached the target
+  (`confirmed: false`).
+
 A page can close its own tab during an action or right after it, as an authorization popup
 does when it calls `window.close()` once you allow access. The action ran, so it is reported as
 done, not as failed, on every system: the result is the snapshot of the tab now current, under

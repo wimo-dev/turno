@@ -1,4 +1,4 @@
-import type { Locator, Page } from "patchright-core";
+import type { Frame, Locator, Page, Request } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 
 /**
@@ -15,6 +15,15 @@ import type { ToolResult } from "./upstream.js";
  * per call and never scrolls the page.
  *
  * Every message starts with a stable code (`FailureCode`), and the JSON form carries it as `code`.
+ *
+ * Two timeouts are not failures of the action, and `resolveFailure` answers them as done:
+ * - The action was done (Playwright's call log says "click action done") and the page it started
+ *   loading had not answered when the action timeout ran out: the click happened, and an error
+ *   would make the agent click again, submitting a form twice.
+ * - A click whose target never stopped moving (a carousel, a marquee, an animation that loops):
+ *   Playwright waits for two frames with the same box, which never come. When the target is
+ *   visible, enabled and the topmost element at its center, turno clicks it there once, without
+ *   the stability check; when something else is at that point, the error stands.
  */
 
 /** The stock tools whose failures are diagnosed, with the verb for the message. */
@@ -347,6 +356,263 @@ export async function coveredBeforeCall(
   return coveredError(tool, target, again, "the call did not run: the target is covered", json);
 }
 
+/** The error text of a failed call, without the shape (text or JSON) it came in. */
+function originalError(result: ToolResult, json: boolean): string | undefined {
+  const first = result.content[0];
+  if (!first || first.type !== "text") return undefined;
+  const text = (first as { text: string }).text;
+  if (json) {
+    try {
+      return String((JSON.parse(text) as { error?: unknown }).error ?? text);
+    } catch {
+      /* keep the raw text */
+    }
+  }
+  return text.replace(/^### Error\n/, "");
+}
+
+/**
+ * True when Playwright's call log says the action itself was done ("click action done"), so the
+ * time ran out after it: waiting for the navigation it started. A trial action does nothing.
+ */
+export function actionWasDone(error: string): boolean {
+  return (
+    /Timeout \d+ms exceeded/.test(error) && /^\s*(?:\S+\s+)?- (?!trial )[\w ]+ action done\b/m.test(stripAnsi(error))
+  );
+}
+
+/**
+ * True when the time ran out because the target never held still: the call log says "element is
+ * not stable", and never that the action ran.
+ */
+export function neverStable(error: string): boolean {
+  const log = stripAnsi(error);
+  return /Timeout \d+ms exceeded/.test(log) && /element is not stable/.test(log) && !/performing \w+ action/.test(log);
+}
+
+function stripAnsi(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a color code
+  return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+function okResult(message: string, json: boolean): ToolResult {
+  return {
+    content: [{ type: "text", text: json ? JSON.stringify({ result: message }, null, 2) : `### Result\n${message}` }],
+  };
+}
+
+/** Runs in the page: true when the target, or an element inside it, is the topmost at its center. */
+function topmostAtCenter(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  const hit = el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!hit && (hit === el || el.contains(hit));
+}
+
+/**
+ * Runs in the page: watches, in the capture phase of the target's window, the pointer, mouse and
+ * click events of the click turno is about to make. An event that reaches the target or an
+ * element inside it is recorded as seen; one that reaches another element (the target moved
+ * between the check and the press) is cancelled, so that element's handlers and its default
+ * action (a link's navigation) do not run, and that element is recorded. A listener the page
+ * registered on the window before this one still sees the event. Returns the address a click on
+ * the target navigates to by itself (its link, or the action of the form it submits), if any.
+ */
+function armLanding(el: Element): string | null {
+  const doc = el.ownerDocument;
+  const win: EventTarget = doc.defaultView ?? doc;
+  const store = doc as unknown as Record<string, unknown>;
+  (store.__turnoLanding as { off?: () => void } | undefined)?.off?.();
+  const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "contextmenu", "dblclick"];
+  const state: { seen: boolean; outside?: string; off?: () => void } = { seen: false };
+  const on = (e: Event) => {
+    const hit = e.target as Element | null;
+    if (hit && (hit === el || el.contains(hit))) {
+      state.seen = true;
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (state.outside === undefined && hit && typeof hit === "object" && "tagName" in hit) {
+      const text = (hit.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      state.outside = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}${text ? ` "${text}"` : ""}`;
+    }
+  };
+  for (const t of types) win.addEventListener(t, on, true);
+  state.off = () => {
+    for (const t of types) win.removeEventListener(t, on, true);
+  };
+  store.__turnoLanding = state;
+  const link = el.closest("a[href], area[href]") as HTMLAnchorElement | null;
+  if (link) return link.href;
+  const submit = el.closest("button, input") as HTMLButtonElement | HTMLInputElement | null;
+  if (submit?.form && (submit.type === "submit" || submit.type === "image"))
+    // `formAction` reads the page's own URL when the button has no `formaction` of its own.
+    return submit.hasAttribute("formaction") ? submit.formAction : submit.form.action;
+  return null;
+}
+
+/** Runs in the target's frame: stops the watch `armLanding` set, and says what it saw. */
+function landing(): { armed: boolean; seen?: boolean; outside?: string } {
+  const store = document as unknown as Record<string, unknown>;
+  const state = store.__turnoLanding as { seen: boolean; outside?: string; off?: () => void } | undefined;
+  if (!state) return { armed: false };
+  state.off?.();
+  store.__turnoLanding = undefined;
+  return { armed: true, seen: state.seen, ...(state.outside === undefined ? {} : { outside: state.outside }) };
+}
+
+/**
+ * Where the one click on a moving target went: on the target; on another element, which turno
+ * cancelled (`landedOn` names it); to the target's own link or form address (the page navigated
+ * there, so the click reached it even when turno saw none of its events); or nowhere turno could
+ * confirm (nothing seen, and no navigation to the target's address). An own address that is the
+ * page's own (`href="#"`, a form that posts to itself) proves nothing: any reload goes there, so
+ * the click is unconfirmed with `ownIsHere`.
+ */
+type MovingClick =
+  | { d: Diagnosis; outcome: "landed" | "navigated" }
+  | { d: Diagnosis; outcome: "unconfirmed"; ownIsHere: boolean }
+  | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
+
+/** Two addresses are the same one but for the fragment (and a form's query, which a GET adds). */
+function sameAddress(sent: string, own: string): boolean {
+  try {
+    const a = new URL(sent);
+    const b = new URL(own);
+    return a.origin === b.origin && a.pathname === b.pathname && (!b.search || a.search === b.search);
+  } catch {
+    return false;
+  }
+}
+
+/** How long the one click on a moving target may take. */
+const MOVING_CLICK_MS = 2_000;
+
+/**
+ * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
+ * and the topmost at its center, with where it went (`MovingClick`). Undefined when it is not
+ * clicked, or the click fails.
+ */
+async function clickMoving(
+  page: Page,
+  target: string,
+  args: Record<string, unknown>,
+): Promise<MovingClick | undefined> {
+  const d = await lookAt(page, target);
+  if (d?.state !== "ok") return undefined;
+  const locator = locatorOf(page, target);
+  let frame: Frame | null = null;
+  // The addresses the target's frame was sent to during the click, each hop of a redirect too.
+  const sentTo: string[] = [];
+  const onRequest = (r: Request) => {
+    if (r.isNavigationRequest() && r.frame() === frame) sentTo.push(r.url());
+  };
+  try {
+    if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
+    const handle = await locator.elementHandle({ timeout: 500 });
+    frame = handle ? await handle.ownerFrame() : null;
+    await handle?.dispose();
+    if (!frame) return undefined;
+    const own = await locator.evaluate(armLanding, undefined, { timeout: 500 });
+    const ownIsHere = typeof own === "string" && sameAddress(frame.url(), own);
+    page.on("request", onRequest);
+    const options = {
+      force: true,
+      timeout: MOVING_CLICK_MS,
+      ...(typeof args.button === "string" ? { button: args.button as "left" | "right" | "middle" } : {}),
+      ...(Array.isArray(args.modifiers)
+        ? { modifiers: args.modifiers as ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[] }
+        : {}),
+    };
+    if (args.doubleClick === true) await locator.dblclick(options);
+    else await locator.click(options);
+    const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
+    if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
+    if (seen.armed && seen.seen) return { d, outcome: "landed" };
+    const wentToOwn = typeof own === "string" && !ownIsHere && sentTo.some((url) => sameAddress(url, own));
+    return wentToOwn ? { d, outcome: "navigated" } : { d, outcome: "unconfirmed", ownIsHere };
+  } catch {
+    return undefined;
+  } finally {
+    page.off("request", onRequest);
+  }
+}
+
+/**
+ * After a failed stock call: answers as done an action that was done (the page it started is
+ * still loading) and a click on a target that never stopped moving, once it is clicked where it
+ * is; explains any other actionability failure (`explainFailure`).
+ */
+export async function resolveFailure(
+  page: Page | undefined,
+  tool: string,
+  args: Record<string, unknown>,
+  result: ToolResult,
+  json: boolean,
+): Promise<ToolResult> {
+  if (!result.isError || !page || !(tool in DIAGNOSED_TOOLS)) return result;
+  const original = originalError(result, json);
+  if (original === undefined) return result;
+  const verb = DIAGNOSED_TOOLS[tool]!;
+  const target = targetOf(args);
+  if (actionWasDone(original)) {
+    const noun = tool === "browser_click" ? "click" : "action";
+    return okResult(
+      [
+        `The ${noun} was done. It started loading a page that had not answered when the action timeout ran out, and it keeps loading in this tab.`,
+        `Next: wait for what you expect (browser_wait_for) or take a snapshot (browser_snapshot); do not ${verb} ${target || "it"} again.`,
+      ].join("\n"),
+      json,
+    );
+  }
+  if (tool === "browser_click" && target && neverStable(original)) {
+    const clicked = await clickMoving(page, target, args);
+    if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
+      const what = `${named(clicked.d.target)}, ${target}`;
+      const message =
+        clicked.outcome === "cancelled"
+          ? [
+              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click, so that element's handlers and links did not run (a script of the page that listens before turno may still have seen it).`,
+              "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
+            ].join("\n")
+          : [
+              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and ${
+                clicked.ownIsHere
+                  ? "the target's link or form goes to this same page, so a reload of it proves nothing"
+                  : "the page did not go to the target's own link or form address"
+              }. The click may have done something else.`,
+              "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
+            ].join("\n");
+      const extra = clicked.outcome === "cancelled" ? { landedOn: clicked.landedOn } : { confirmed: false };
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: json
+              ? JSON.stringify({ isError: true, code: "ELEMENT_NOT_STABLE", error: message, ...extra }, null, 2)
+              : `### Error\n${message}`,
+          },
+        ],
+      };
+    }
+    if (clicked)
+      return okResult(
+        [
+          `Clicked ${named(clicked.d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once${
+            clicked.outcome === "navigated"
+              ? ". The page went to the target's own address"
+              : ", and the click reached it"
+          }.`,
+          "Next: take a snapshot (browser_snapshot) to see what the click did.",
+        ].join("\n"),
+        json,
+      );
+  }
+  return explainFailure(page, tool, args, result, json);
+}
+
 /**
  * Rewrites the error of a failed stock call when it is an actionability failure of a diagnosed
  * tool; returns the result as it was otherwise.
@@ -359,18 +625,8 @@ export async function explainFailure(
   json: boolean,
 ): Promise<ToolResult> {
   if (!result.isError || !page || !(tool in DIAGNOSED_TOOLS)) return result;
-  const first = result.content[0];
-  if (!first || first.type !== "text") return result;
-  const text = (first as { text: string }).text;
-  let original = text.replace(/^### Error\n/, "");
-  if (json) {
-    try {
-      original = String((JSON.parse(text) as { error?: unknown }).error ?? text);
-    } catch {
-      /* keep the raw text */
-    }
-  }
-  if (!isActionabilityFailure(original)) return result;
+  const original = originalError(result, json);
+  if (original === undefined || !isActionabilityFailure(original)) return result;
   const target = targetOf(args);
   if (!target) return result;
   const d = await diagnoseTarget(page, target);
