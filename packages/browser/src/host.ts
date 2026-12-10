@@ -17,7 +17,7 @@ import { installAdaptiveWait } from "./action-wait.js";
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
-import { coveredBeforeCall, explainFailure } from "./diagnose.js";
+import { coveredBeforeCall, resolveFailure } from "./diagnose.js";
 import {
   type Engine,
   type EngineFlags,
@@ -1800,7 +1800,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const shown = unchosen ? undefined : backendContext(backend)?.currentTab()?.page;
         void running.cursor?.end(shown, key, result.isError === true);
         this.watch.follow(key, shown);
-        if (result.isError) result = await explainFailure(shown, name, args, result, json);
+        if (result.isError) result = await resolveFailure(shown, name, args, result, json);
         await this.afterStock(running, session, name, args, pending, result, shown);
         await governor.afterCall();
         if (unchosen) {
@@ -1885,7 +1885,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());
-            if (result.isError) result = await explainFailure(tabs.current(), name, args, result, json);
+            if (result.isError) result = await resolveFailure(tabs.current(), name, args, result, json);
             await this.afterStock(running, key, name, args, pending, result, tabs.current());
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);

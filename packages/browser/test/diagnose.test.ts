@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Page } from "patchright-core";
 import {
   type Diagnosis,
+  actionWasDone,
   coveredBeforeCall,
   explainFailure,
   failureMessage,
   isActionabilityFailure,
+  neverStable,
+  resolveFailure,
 } from "../src/diagnose.js";
 
 const TIMEOUT = `locator.click: Timeout 5000ms exceeded.
@@ -89,6 +92,111 @@ describe("explainFailure", () => {
     expect(await explainFailure(page, "browser_navigate", { url: "x" }, nav, false)).toBe(nav);
     const stale = result("### Error\nRef e9 not found in the current page snapshot. Try capturing new snapshot.");
     expect(await explainFailure(page, "browser_click", { target: "e9" }, stale, false)).toBe(stale);
+  });
+});
+
+/** Playwright's error for a click that was done, then waited for the page it started. */
+const DONE = `TimeoutError: locator.click: Timeout 1500ms exceeded.
+Call log:
+\u001b[2m  - waiting for locator('#send')\u001b[22m
+\u001b[2m    - locator resolved to <button id="send">Send</button>\u001b[22m
+\u001b[2m  - attempting click action\u001b[22m
+\u001b[2m    - waiting for element to be visible, enabled and stable\u001b[22m
+\u001b[2m    - element is visible, enabled and stable\u001b[22m
+\u001b[2m    - performing click action\u001b[22m
+\u001b[2m    - click action done\u001b[22m
+\u001b[2m    - waiting for scheduled navigations to finish\u001b[22m`;
+
+/** Playwright's error for a click on a target that never held still. */
+const MOVING = `TimeoutError: locator.click: Timeout 1500ms exceeded.
+Call log:
+  - waiting for locator('#login')
+  - attempting click action
+    2 × waiting for element to be visible, enabled and stable
+      - element is not stable
+    - retrying click action
+    9 × waiting for element to be visible, enabled and stable
+      - element is not stable`;
+
+describe("resolveFailure", () => {
+  const result = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
+  const textOf = (r: { content: unknown[] }) => (r.content[0] as { text: string }).text;
+  const target = { role: "link", name: "Sign in", selector: "a#login" };
+  /** A page whose target answers the look with `look`, the topmost check with `topmost`. */
+  const pageWith = (look: Diagnosis | undefined, topmost: boolean) => {
+    const clicks: unknown[] = [];
+    const page = {
+      locator: () => ({
+        count: async () => (look ? 1 : 0),
+        evaluate: async (fn: { name: string }) => (fn.name === "topmostAtCenter" ? topmost : look),
+        click: async (options: unknown) => {
+          clicks.push(options);
+        },
+        dblclick: async (options: unknown) => {
+          clicks.push({ dbl: true, ...(options as object) });
+        },
+        first() {
+          return this;
+        },
+      }),
+    } as unknown as Page;
+    return { page, clicks };
+  };
+
+  it("tells a click that was done, and a target that never held still, from the rest", () => {
+    expect(actionWasDone(DONE)).toBe(true);
+    expect(actionWasDone(DONE.replace("click action done", "trial click action done"))).toBe(false);
+    expect(actionWasDone(MOVING)).toBe(false);
+    expect(actionWasDone(TIMEOUT)).toBe(false);
+    expect(neverStable(MOVING)).toBe(true);
+    expect(neverStable(DONE)).toBe(false);
+    expect(neverStable(TIMEOUT)).toBe(false);
+  });
+
+  it("answers a click that was done as done, never as a failure to click again", async () => {
+    const { page, clicks } = pageWith(undefined, false);
+    const res = await resolveFailure(page, "browser_click", { target: "#send" }, result(`### Error\n${DONE}`), false);
+    expect(res.isError).toBeUndefined();
+    expect(textOf(res)).toMatch(/^### Result\nThe click was done\. .*\nNext: .*do not click #send again\.$/s);
+    expect(clicks).toEqual([]);
+    const json = await resolveFailure(
+      page,
+      "browser_click",
+      { target: "#send" },
+      result(JSON.stringify({ isError: true, error: DONE })),
+      true,
+    );
+    expect(JSON.parse(textOf(json))).toEqual({ result: expect.stringMatching(/^The click was done\./) });
+  });
+
+  it("clicks a moving target once where it is, with the call's button and modifiers", async () => {
+    const { page, clicks } = pageWith({ state: "ok", target }, true);
+    const args = { target: "#login", button: "right", modifiers: ["Shift"] };
+    const res = await resolveFailure(page, "browser_click", args, result(`### Error\n${MOVING}`), false);
+    expect(res.isError).toBeUndefined();
+    expect(textOf(res)).toMatch(
+      /^### Result\nClicked link "Sign in" \(a#login\), #login where it was: it never stopped moving/,
+    );
+    expect(clicks).toEqual([{ force: true, timeout: 2000, button: "right", modifiers: ["Shift"] }]);
+    const dbl = pageWith({ state: "ok", target }, true);
+    await resolveFailure(dbl.page, "browser_click", { target: "#login", doubleClick: true }, result(MOVING), false);
+    expect(dbl.clicks).toEqual([{ dbl: true, force: true, timeout: 2000 }]);
+  });
+
+  it("does not click a moving target that something covers, is hidden or gone, nor for another tool", async () => {
+    for (const [look, topmost, tool] of [
+      [{ state: "ok", target }, false, "browser_click"],
+      [{ state: "covered", target, cover: target, buttons: [] }, true, "browser_click"],
+      [{ state: "hidden", target }, true, "browser_click"],
+      [undefined, true, "browser_click"],
+      [{ state: "ok", target }, true, "browser_hover"],
+    ] as const) {
+      const { page, clicks } = pageWith(look as Diagnosis | undefined, topmost);
+      const res = await resolveFailure(page, tool, { target: "#login" }, result(`### Error\n${MOVING}`), false);
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(/^### Error\nELEMENT_/);
+      expect(clicks).toEqual([]);
+    }
   });
 });
 

@@ -15,6 +15,15 @@ import type { ToolResult } from "./upstream.js";
  * per call and never scrolls the page.
  *
  * Every message starts with a stable code (`FailureCode`), and the JSON form carries it as `code`.
+ *
+ * Two timeouts are not failures of the action, and `resolveFailure` answers them as done:
+ * - The action was done (Playwright's call log says "click action done") and the page it started
+ *   loading had not answered when the action timeout ran out: the click happened, and an error
+ *   would make the agent click again, submitting a form twice.
+ * - A click whose target never stopped moving (a carousel, a marquee, an animation that loops):
+ *   Playwright waits for two frames with the same box, which never come. When the target is
+ *   visible, enabled and the topmost element at its center, turno clicks it there once, without
+ *   the stability check; when something else is at that point, the error stands.
  */
 
 /** The stock tools whose failures are diagnosed, with the verb for the message. */
@@ -347,6 +356,129 @@ export async function coveredBeforeCall(
   return coveredError(tool, target, again, "the call did not run: the target is covered", json);
 }
 
+/** The error text of a failed call, without the shape (text or JSON) it came in. */
+function originalError(result: ToolResult, json: boolean): string | undefined {
+  const first = result.content[0];
+  if (!first || first.type !== "text") return undefined;
+  const text = (first as { text: string }).text;
+  if (json) {
+    try {
+      return String((JSON.parse(text) as { error?: unknown }).error ?? text);
+    } catch {
+      /* keep the raw text */
+    }
+  }
+  return text.replace(/^### Error\n/, "");
+}
+
+/**
+ * True when Playwright's call log says the action itself was done ("click action done"), so the
+ * time ran out after it: waiting for the navigation it started. A trial action does nothing.
+ */
+export function actionWasDone(error: string): boolean {
+  return (
+    /Timeout \d+ms exceeded/.test(error) && /^\s*(?:\S+\s+)?- (?!trial )[\w ]+ action done\b/m.test(stripAnsi(error))
+  );
+}
+
+/**
+ * True when the time ran out because the target never held still: the call log says "element is
+ * not stable", and never that the action ran.
+ */
+export function neverStable(error: string): boolean {
+  const log = stripAnsi(error);
+  return /Timeout \d+ms exceeded/.test(log) && /element is not stable/.test(log) && !/performing \w+ action/.test(log);
+}
+
+function stripAnsi(text: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a color code
+  return text.replace(/\u001b\[[0-9;]*m/g, "");
+}
+
+function okResult(message: string, json: boolean): ToolResult {
+  return {
+    content: [{ type: "text", text: json ? JSON.stringify({ result: message }, null, 2) : `### Result\n${message}` }],
+  };
+}
+
+/** Runs in the page: true when the target, or an element inside it, is the topmost at its center. */
+function topmostAtCenter(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  if (!r.width || !r.height) return false;
+  const hit = el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!hit && (hit === el || el.contains(hit));
+}
+
+/** How long the one click on a moving target may take. */
+const MOVING_CLICK_MS = 2_000;
+
+/**
+ * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
+ * and the topmost at its center. Undefined when it is not, or the click fails.
+ */
+async function clickMoving(page: Page, target: string, args: Record<string, unknown>): Promise<Diagnosis | undefined> {
+  const d = await lookAt(page, target);
+  if (d?.state !== "ok") return undefined;
+  const locator = locatorOf(page, target);
+  try {
+    if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
+    const options = {
+      force: true,
+      timeout: MOVING_CLICK_MS,
+      ...(typeof args.button === "string" ? { button: args.button as "left" | "right" | "middle" } : {}),
+      ...(Array.isArray(args.modifiers)
+        ? { modifiers: args.modifiers as ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[] }
+        : {}),
+    };
+    if (args.doubleClick === true) await locator.dblclick(options);
+    else await locator.click(options);
+    return d;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * After a failed stock call: answers as done an action that was done (the page it started is
+ * still loading) and a click on a target that never stopped moving, once it is clicked where it
+ * is; explains any other actionability failure (`explainFailure`).
+ */
+export async function resolveFailure(
+  page: Page | undefined,
+  tool: string,
+  args: Record<string, unknown>,
+  result: ToolResult,
+  json: boolean,
+): Promise<ToolResult> {
+  if (!result.isError || !page || !(tool in DIAGNOSED_TOOLS)) return result;
+  const original = originalError(result, json);
+  if (original === undefined) return result;
+  const verb = DIAGNOSED_TOOLS[tool]!;
+  const target = targetOf(args);
+  if (actionWasDone(original)) {
+    const noun = tool === "browser_click" ? "click" : "action";
+    return okResult(
+      [
+        `The ${noun} was done. It started loading a page that had not answered when the action timeout ran out, and it keeps loading in this tab.`,
+        `Next: wait for what you expect (browser_wait_for) or take a snapshot (browser_snapshot); do not ${verb} ${target || "it"} again.`,
+      ].join("\n"),
+      json,
+    );
+  }
+  if (tool === "browser_click" && target && neverStable(original)) {
+    const d = await clickMoving(page, target, args);
+    if (d)
+      return okResult(
+        [
+          `Clicked ${named(d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once.`,
+          "Next: take a snapshot (browser_snapshot) to see what the click did.",
+        ].join("\n"),
+        json,
+      );
+  }
+  return explainFailure(page, tool, args, result, json);
+}
+
 /**
  * Rewrites the error of a failed stock call when it is an actionability failure of a diagnosed
  * tool; returns the result as it was otherwise.
@@ -359,18 +491,8 @@ export async function explainFailure(
   json: boolean,
 ): Promise<ToolResult> {
   if (!result.isError || !page || !(tool in DIAGNOSED_TOOLS)) return result;
-  const first = result.content[0];
-  if (!first || first.type !== "text") return result;
-  const text = (first as { text: string }).text;
-  let original = text.replace(/^### Error\n/, "");
-  if (json) {
-    try {
-      original = String((JSON.parse(text) as { error?: unknown }).error ?? text);
-    } catch {
-      /* keep the raw text */
-    }
-  }
-  if (!isActionabilityFailure(original)) return result;
+  const original = originalError(result, json);
+  if (original === undefined || !isActionabilityFailure(original)) return result;
   const target = targetOf(args);
   if (!target) return result;
   const d = await diagnoseTarget(page, target);

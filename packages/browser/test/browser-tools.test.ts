@@ -147,6 +147,14 @@ async function site(): Promise<{
       <div id="veil" style="position:fixed;inset:0;background:#fff"></div>
       <script>setTimeout(() => document.getElementById("veil").remove(), 150);</script>`,
     "/disabled": `<title>disabled</title><button id="go" disabled>Continue</button>`,
+    // A form whose server answers after the action timeout: the click is done, the page is loading.
+    "/slow-form": `<title>slow form</title><form action="/api/slow-page" method="post"><button id="send">Send</button></form>`,
+    // A link a carousel keeps moving: it is never still for two frames.
+    "/carousel": `<title>carousel</title><style>@keyframes slide { from { transform: translateX(0) } to { transform: translateX(200px) } }
+      .track { animation: slide 3s linear infinite alternate }</style>
+      <div class="track"><a href="#" id="login" onclick="document.title = 'clicked'; return false">Sign in</a></div>
+      <div class="track" style="position: relative"><a href="#" id="under" onclick="document.title = 'wrong'; return false">Under</a>
+        <div style="position: absolute; inset: 0; background: white">cover</div></div>`,
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
     "/form": `<title>Sign up</title><h1>Sign up</h1>
       <form onsubmit="event.preventDefault(); fetch('/api/save').then(() => document.getElementById('out').textContent = 'Saved ' + document.getElementById('name').value)">
@@ -209,6 +217,11 @@ async function site(): Promise<{
     if (req.url === "/api/file") {
       res.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="export.csv"' });
       res.end("a,b\n");
+      return;
+    }
+    if (req.url === "/api/slow-page") {
+      // The page a form posts to answers only after the action timeout of the test that uses it.
+      setTimeout(() => res.end("<title>sent</title><p>sent</p>"), 3000);
       return;
     }
     if (req.url === "/api/slow") {
@@ -358,6 +371,44 @@ describe.skipIf(reason !== undefined)(
         cover: { role: "dialog", name: "We use cookies", selector: "div.cookie-banner" },
       });
       expect(payload.error).toMatch(/^ELEMENT_COVERED: Could not click button "Save" .* covers it/);
+    }, 60_000);
+
+    it("answers a click that was done as done, and clicks a target that never stops moving", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("action-truth", ["--timeout-action", "1500"]);
+
+      // The click is done and the page it started answers after the action timeout.
+      await call(client, "browser_navigate", { url: `${web.url}/slow-form` });
+      const sent = await client.callTool({ name: "browser_click", arguments: { target: "#send", element: "Send" } });
+      expect(sent.isError, textOf(sent)).toBeFalsy();
+      expect(textOf(sent)).toMatch(/^### Result\nThe click was done\. It started loading a page that had not answered/);
+      expect(textOf(sent)).not.toMatch(/ELEMENT_/);
+      await call(client, "browser_wait_for", { text: "sent" });
+
+      // A link a carousel keeps moving: clicked where it is, once nothing covers that point.
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
+      const moving = await client.callTool({
+        name: "browser_click",
+        arguments: { target: "#login", element: "Sign in" },
+      });
+      expect(moving.isError, textOf(moving)).toBeFalsy();
+      expect(textOf(moving)).toMatch(/^### Result\nClicked link "Sign in" \(a#login\), #login where it was:/);
+      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain("clicked");
+
+      // Moving and covered: no click, the error names the cover.
+      const under = await client.callTool({ name: "browser_click", arguments: { target: "#under" } });
+      expect(under.isError).toBe(true);
+      expect(textOf(under)).toMatch(/ELEMENT_COVERED|ELEMENT_NOT_STABLE/);
+      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).not.toContain("wrong");
+
+      // JSON keeps its shape.
+      await call(client, "browser_navigate", { url: `${web.url}/carousel` });
+      const json = await client.callTool({
+        name: "browser_click",
+        arguments: { target: "#login", _meta: { json: true } },
+      });
+      expect(JSON.parse(textOf(json))).toMatchObject({ result: expect.stringMatching(/^Clicked link "Sign in"/) });
     }, 60_000);
 
     it("runs a batch of actions in one call, with one snapshot at the end", async () => {
