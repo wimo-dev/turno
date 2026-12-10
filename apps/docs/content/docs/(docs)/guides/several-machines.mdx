@@ -75,7 +75,7 @@ devbox        yes    0.11.0  0.17.0         1.4.2  personal, work
 desk (other)  yes    0.11.0  0.17.0         1.4.2  personal, work
 ```
 
-This machine comes first, then each host as it answers now. The hosts are asked at the same time, each with its own time limit, so a slow one does not hold up the others. A `?` means the host did not answer, so turno does not know, and a `-` means the host answered and has none of that. Profiles show as names only, never as accounts.
+This machine comes first, then each host as it answers now. The hosts are asked at the same time, each with its own time limit, so a slow one does not hold up the others. A `?` means turno does not know (the host did not answer, or its profiles could not be read), and a `-` means the host answered and has none of that. Profiles show as names only, never as accounts.
 
 `reach` is one of:
 
@@ -126,14 +126,14 @@ turno runs `orca` (`orca-ide` on Linux, or the command in `ORCA_CLI_COMMAND`). O
 
 ```text
 started work on devbox in tmux session turno-work-app; attach with:
-  ssh -t 'devbox' tmux attach -t turno-work-app
+  ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-app
 ```
 
 A session that already runs is attached to, never replaced. Without a terminal, turno prints how to attach to it:
 
 ```text
 the tmux session turno-work-app already runs on devbox; attach with:
-  ssh -t 'devbox' tmux attach -t turno-work-app
+  ssh -t -o RemoteCommand=none 'devbox' tmux attach -t turno-work-app
 ```
 
 ### Options
