@@ -188,8 +188,13 @@ What it guards against:
   joins a redactor that every result and error of that server passes through, before any call
   returns. So a snapshot of the filled form, a page that shows the username of a session kept
   from before, a network request body, a console message or an error shows `[vault: <site> ...]`
-  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. One-time codes
-  stay redacted for 10 minutes.
+  instead. It matches the value as typed and URL-, form-, JSON- and HTML-encoded. A password, a
+  passkey key or a one-time code is hidden anywhere, inside other text too; a username only
+  where it stands as a whole word, in any case, so the username `admin` does not break
+  "administrator". A value shorter than 4 characters is never hidden. One-time codes stay
+  redacted for 10 minutes. When the secret store cannot be read (a locked keychain, a failing
+  helper), the server says so on stderr and in a `Vault` note on every result until a later read
+  succeeds, since those results may show a value.
 - **Being spent on the wrong site.** Each site is stored with the origins given by `--url`
   (https only; http only on localhost). `browser_login` refuses unless the current page is on
   one of them, and fills only frames of those origins, so a page that tricks the model into

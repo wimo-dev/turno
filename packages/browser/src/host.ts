@@ -1108,6 +1108,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.exitNote = undefined;
       }
     }
+    const unread = this.host.vaultRedaction?.problem;
+    if (unread)
+      result = withTrailer(
+        result,
+        "Vault",
+        `The identity's vault values could not be read (${unread}), so this result may show one. Tell the person; turno reads them again on a later call.`,
+        "vault",
+        !!(args._meta as { json?: boolean } | undefined)?.json,
+      );
     // Every result and error of this server leaves through the redactor.
     return this.noteStep(name, args, session, at, started, trace, this.host.redactor.result(result));
   }

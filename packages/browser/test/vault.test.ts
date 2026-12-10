@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { secretStore } from "turno-core/secrets";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { totp } from "../src/totp.js";
@@ -275,6 +275,57 @@ describe("passkeys in the vault", () => {
     await preload.refresh();
     expect(redactor.text("bob.mail another-one")).toBe("[vault: mail username] [vault: mail password]");
     expect(redactor.text("alice.vault")).toBe("[vault: github username]");
+  });
+
+  it("hides a user name as a whole word in any case, never inside a longer word", async () => {
+    await vaultAdd(
+      "work",
+      "intranet",
+      { urls: ["https://intranet.example.com"], username: "admin", password: PASSWORD },
+      opts(),
+    );
+    const redactor = new Redactor();
+    await new VaultRedaction({ id: "work", env: sb.env }, redactor, opts().store).refresh();
+    expect(redactor.text("Contact the Admin team or the administrator; signed in as admin.")).toBe(
+      "Contact the [vault: intranet username] team or the administrator; signed in as [vault: intranet username].",
+    );
+    // browser_act refuses an instruction that holds a value: a longer word is not one.
+    expect(redactor.covers("click the administrator link")).toBe(false);
+    expect(redactor.covers("type ADMIN in the box")).toBe(true);
+    // A password is hidden anywhere, inside other text too.
+    expect(redactor.text(`x${PASSWORD}y`)).toBe("x[vault: intranet password]y");
+  });
+
+  it("says in stderr and in every result's note when the secret store cannot be read", async () => {
+    await vaultAdd(
+      "work",
+      "github",
+      { urls: ["https://github.com"], username: "alice.vault", password: PASSWORD },
+      opts(),
+    );
+    const locked = { get: async () => Promise.reject(new Error("the keychain is locked")) } as unknown as ReturnType<
+      typeof secretStore
+    >;
+    const lines: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      let now = 0;
+      const preload = new VaultRedaction({ id: "work", env: sb.env }, new Redactor(), locked!, () => now);
+      await preload.refresh();
+      expect(preload.problem).toMatch(/the secret store item of "github": the keychain is locked/);
+      now += 60_000;
+      await preload.refresh();
+      // Once per cause, not on every read.
+      expect(lines.filter((l) => l.includes('vault values of "work" could not be read'))).toHaveLength(1);
+      const reads = new VaultRedaction({ id: "work", env: sb.env }, new Redactor(), opts().store, () => now);
+      await reads.refresh();
+      expect(reads.problem).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("refuses a key other than P-256, a relying party that covers none of the site's origins, and a ninth passkey", async () => {
