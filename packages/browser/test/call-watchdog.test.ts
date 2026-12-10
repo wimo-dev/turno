@@ -69,6 +69,10 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       );
       return;
     }
+    if (req.url === "/opener") {
+      res.end(`<title>opener</title><button id="pop" onclick="window.open('/alert')">Open quote</button>`);
+      return;
+    }
     if (req.url === "/alert") {
       res.end(`<title>alert</title><script>setTimeout(() => alert("Left open"), 50)</script>`);
       return;
@@ -198,6 +202,27 @@ describe.skipIf(reason !== undefined)(
       // Back on tab 0, the dialog is there to answer.
       await timed(client, "browser_tabs", { action: "select", index: 0 });
       expect((await timed(client, "browser_handle_dialog", { accept: true })).isError).toBe(false);
+    }, 120_000);
+
+    it("returns a click whose popup shows an alert, with the alert, and the next calls answer it", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/opener` });
+      // The popup's alert blocks the opener's scripts too: the click is the opener's call.
+      const click = await timed(client, "browser_click", { target: "#pop", element: "Open quote" });
+      expect(click.ms).toBeLessThan(10_000);
+      expect(click.text).toContain('"alert" dialog with message "Left open"');
+      expect(click.text).not.toContain("ELEMENT_GONE");
+      const answered = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(answered.isError, answered.text).toBe(false);
+      expect(answered.ms).toBeLessThan(10_000);
+      const tabs = await timed(client, "browser_tabs", { action: "list" });
+      expect(tabs.isError, tabs.text).toBe(false);
+      expect(tabs.ms).toBeLessThan(10_000);
+      const snap = await timed(client, "browser_snapshot");
+      expect(snap.isError, snap.text).toBe(false);
+      expect(snap.ms).toBeLessThan(10_000);
     }, 120_000);
 
     it("reports an alert a timer opens after the page loaded", async () => {

@@ -207,8 +207,11 @@ The action that opened it, a click that sends a form whose answer alerts, say, r
 dialog in its result, and `browser_handle_dialog` answers it. Nothing turno runs on the page
 around a call waits on a page held by a dialog. A call a dialog catches midway, one that was
 reading the page when a timer opened an alert, say, is answered with the dialog a second later
-instead of waiting for it. Only a dialog on the tab the call works on does that: calls in another
-tab, another session's or one the agent opened, run as usual while it stays open.
+instead of waiting for it. Only a dialog on the tab the call works on does that, or on a tab of
+its family (a popup it opened, or the page that opened it): a popup and its opener share a
+renderer, so a popup's alert holds the opener's scripts too, and `browser_handle_dialog` answers
+it on the popup. Calls in another tab, another session's or one the agent opened, run as usual
+while it stays open.
 
 A call that still has not finished after 90 seconds is answered with an error that says what was
 pending and what the page shows (a dialog, with its message), and the server goes on serving:
