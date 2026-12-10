@@ -173,10 +173,11 @@ Usage:
       [--block-types image,media,font] [--block-patterns <host|glob>,...]
       [--no-block] [--cache] [--cache-max-size <size>] [--no-cache] [--humanize
       auto|off|light|full|adaptive] [--cursor auto|on|off] [--notify true|false]
-      [--last-click true|false] [--side-panel true|false] [--sharing
-      session|tabs] [--tab-lock-wait <duration>] [--tab-lock-release <duration>]
-      [--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows
-      true|false] [--record-traces true|false] [--record-screenshots true|false]
+      [--last-click true|false] [--side-panel true|false]
+      [--keep-session-cookies true|false] [--sharing session|tabs]
+      [--tab-lock-wait <duration>] [--tab-lock-release <duration>] [--engine
+      chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false]
+      [--record-traces true|false] [--record-screenshots true|false]
       [--record-max-size <size>] [--no-record] [--act] [--act-sampling
       true|false] [--act-provider chat-completions] [--act-endpoint <url>]
       [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>]
@@ -252,6 +253,15 @@ Input:
                                   so far, Pause, your turn). It reads the live view's server and
                                   adds nothing to the page. false: no panel; turno-browser live <id>
                                   still opens the live view
+
+Sign-in:
+  --keep-session-cookies true|false
+                                  true: keep cookies without an expiry when Chrome closes, so a
+                                  site that signs in with one still knows the identity after an
+                                  idle close. It is Chrome's own session restore, which also
+                                  reopens the last session's tabs (each loads its page again).
+                                  false (default): Chrome drops them on exit, as a fresh Chrome
+                                  does. turno-browser show says when a sign-in uses them
 
 Which engine runs this identity (all off by default):
   --engine lightpanda             read mode: Lightpanda instead of Chrome, for reading pages;

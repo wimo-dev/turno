@@ -84,6 +84,10 @@ import { parseDuration, parseSize } from "./units.js";
  * - `sidePanel` (format 14): the side panel in the agent's Chrome window that shows what the
  *   agent does (`side-panel.ts`). On by default for a headed Chrome turno launches; `false` turns
  *   it off (the live view stays: `turno-browser live <id>`).
+ * - `keepSessionCookies` (format 15): `true` keeps cookies without an expiry (session cookies)
+ *   when Chrome closes, so a site that signs in with one still knows the identity after an idle
+ *   close. It is Chrome's own session restore (`--restore-last-session`), which also reopens the
+ *   tabs of the last session (`session-cookies.ts`). Off by default, as in a fresh Chrome.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -97,7 +101,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 14;
+export const IDENTITY_FORMAT_VERSION = 15;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -160,6 +164,9 @@ const FORMAT_13_KEYS = ["resources", "policy", "browser"] as const;
 
 /** The keys format 14 added, besides its values (`usesFormat14`). */
 const FORMAT_14_KEYS = ["notify", "lastClick", "sidePanel"] as const;
+
+/** The keys format 15 added. */
+const FORMAT_15_KEYS = ["keepSessionCookies"] as const;
 
 /**
  * The values of `resources`: the defaults, the low-resource preset (`tuning.ts`), or `"auto"`
@@ -302,6 +309,8 @@ export interface IdentitySettings {
   lastClick?: boolean;
   /** The side panel in the agent's Chrome window (`side-panel.ts`); default on with a window. */
   sidePanel?: boolean;
+  /** Keep session cookies when Chrome closes (Chrome's own session restore); default off. */
+  keepSessionCookies?: boolean;
   /** ISO dates. */
   created: string;
   updated: string;
@@ -327,7 +336,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_11_KEYS)[number]
     | (typeof FORMAT_12_KEYS)[number]
     | (typeof FORMAT_13_KEYS)[number]
-    | (typeof FORMAT_14_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_14_KEYS)[number]
+    | (typeof FORMAT_15_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -350,6 +360,7 @@ const KEYS = new Set([
   ...FORMAT_12_KEYS,
   ...FORMAT_13_KEYS,
   ...FORMAT_14_KEYS,
+  ...FORMAT_15_KEYS,
   "created",
   "updated",
 ]);
@@ -439,7 +450,7 @@ function browserProblems(v: Record<string, unknown>, out: string[]): void {
     out.push('sharing must be "tabs" (the default, each agent session in its own tabs) or "session" (one at a time)');
   if (v.cursor !== undefined && !(CURSOR_MODES as readonly unknown[]).includes(v.cursor))
     out.push('cursor must be "auto" (the default, when the browser can be seen), "on" or "off"');
-  for (const key of FORMAT_14_KEYS)
+  for (const key of [...FORMAT_14_KEYS, ...FORMAT_15_KEYS])
     if (v[key] !== undefined && typeof v[key] !== "boolean") out.push(`${key} must be true or false`);
   if (v.resources !== undefined && !(RESOURCE_MODES as readonly unknown[]).includes(v.resources))
     out.push(
@@ -524,6 +535,10 @@ function engineProblems(v: Record<string, unknown>, out: string[]): void {
     out.push('engine must be "chrome" (the default), "lightpanda" (read mode) or "camoufox"');
   if (v.engine === "camoufox" && v.keychain === "system")
     out.push('keychain does not go with engine "camoufox": it sets how Chrome encrypts its cookies');
+  if (v.keepSessionCookies === true && v.attach !== undefined)
+    out.push("keepSessionCookies does not go with attach: your own Chrome keeps its cookies as you set it");
+  else if (v.keepSessionCookies === true && (v.engine === "lightpanda" || v.engine === "camoufox"))
+    out.push(`keepSessionCookies does not go with engine "${v.engine}": it is Chrome's session restore`);
   if (v.attach !== undefined) {
     const target = typeof v.attach === "string" ? parseAttachTarget(v.attach) : { error: "attach must be a string" };
     if ("error" in target) out.push(target.error);
@@ -793,7 +808,13 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
   const found = formats.findIndex((keys) => keys.some((k) => next[k] !== undefined));
   const camoufox = formats.indexOf(FORMAT_11_KEYS);
   const newest = next.engine === "camoufox" && (found < 0 || found > camoufox) ? camoufox : found;
-  next.version = usesFormat14(next) ? 14 : newest < 0 ? 1 : 13 - newest;
+  next.version = FORMAT_15_KEYS.some((k) => next[k] !== undefined)
+    ? 15
+    : usesFormat14(next)
+      ? 14
+      : newest < 0
+        ? 1
+        : 13 - newest;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();

@@ -1,0 +1,201 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BrowserContext, Page } from "patchright-core";
+import { replaceFileSync } from "turno-core/paths";
+import { identityStateDir } from "./ids.js";
+import type { IdentitySettings } from "./settings.js";
+
+/**
+ * Session cookies: cookies without an expiry, which Chrome drops when it exits. A site that signs
+ * in with one forgets the identity at every restart: after the idle close of a background server
+ * (15 minutes by default), and as soon as the person closes the `login` window.
+ *
+ * identity.json `"keepSessionCookies": true` keeps them with Chrome's own session restore
+ * (`--restore-last-session`, the switch form of "Continue where you left off"): Chrome then writes
+ * session cookies to the profile's cookie store like any other cookie, encrypted the same way, and
+ * loads them at the next launch. Measured with Chrome 157 under patchright-core 1.64 (headless
+ * and headed): a session cookie survives a clean close and a SIGKILL that comes 30 seconds or
+ * more after it was set (Chrome writes its cookie store every 30 seconds), and is lost in a
+ * SIGKILL before that. The cost is that Chrome also reopens the tabs of the last session, each
+ * loading its page again. turno closes the blank ones (`tidyRestoredTabs`), which would otherwise
+ * pile up by one per launch; the others stay, as in a person's Chrome.
+ *
+ * turno never handles the values: Chrome keeps them. What turno keeps is a note of the host
+ * names that had session cookies, taken after each page load and before turno closes Chrome
+ * (`session-cookies.json` in the identity's state folder, no cookie names or values), so `show`
+ * and `status` can say when a sign-in rests on cookies that end with Chrome.
+ */
+
+/** Chrome's switch for "Continue where you left off", which also keeps session cookies. */
+const SESSION_RESTORE_SWITCH = "--restore-last-session";
+
+/** The Chrome switches for an identity's `keepSessionCookies`. */
+export function sessionCookieArgs(settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined): string[] {
+  return settings?.keepSessionCookies === true ? [SESSION_RESTORE_SWITCH] : [];
+}
+
+/** The host names of the cookies that end with Chrome, as `cookies()` lists them (`expires` -1). */
+export function sessionCookieHosts(cookies: readonly { domain: string; expires: number }[]): string[] {
+  const hosts = new Set<string>();
+  for (const c of cookies) if (c.expires === -1 && c.domain) hosts.add(c.domain.replace(/^\./, "").toLowerCase());
+  return [...hosts].sort();
+}
+
+/** What turno saw the last time it closed the identity's Chrome. */
+export interface SessionCookieNote {
+  at: string;
+  /** Host names that had session cookies, without a leading dot. */
+  hosts: string[];
+}
+
+function notePath(id: string, env: NodeJS.ProcessEnv): string {
+  return join(identityStateDir(id, env), "session-cookies.json");
+}
+
+export function readSessionCookieNote(id: string, env: NodeJS.ProcessEnv = process.env): SessionCookieNote | undefined {
+  try {
+    const v = JSON.parse(readFileSync(notePath(id, env), "utf8")) as Partial<SessionCookieNote>;
+    if (typeof v.at === "string" && Array.isArray(v.hosts) && v.hosts.every((h) => typeof h === "string"))
+      return { at: v.at, hosts: v.hosts };
+  } catch {
+    /* none, or not a note */
+  }
+  return undefined;
+}
+
+export function writeSessionCookieNote(id: string, env: NodeJS.ProcessEnv, hosts: readonly string[]): void {
+  const file = notePath(id, env);
+  mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  const note: SessionCookieNote = { at: new Date().toISOString(), hosts: [...hosts] };
+  writeFileSync(tmp, `${JSON.stringify(note, null, 2)}\n`, { mode: 0o600 });
+  replaceFileSync(tmp, file);
+}
+
+/**
+ * Notes the hosts with session cookies before turno closes the identity's Chrome. Best effort: a
+ * Chrome that is already gone, or a state folder that cannot be written, leaves the last note.
+ */
+export async function noteSessionCookies(context: BrowserContext, id: string, env: NodeJS.ProcessEnv): Promise<void> {
+  try {
+    writeSessionCookieNote(id, env, sessionCookieHosts(await context.cookies()));
+  } catch {
+    /* the note is a hint for show and status; closing goes on */
+  }
+}
+
+/**
+ * Keeps the note current while Chrome runs: after each page load, the hosts with session
+ * cookies, written when they changed. Chrome can close without turno asking first (the MCP client
+ * goes away and Playwright closes every browser at exit), so a note taken only at close would miss
+ * those. One read at a time; loads that come during one are covered by one more read after it.
+ */
+export function watchSessionCookies(context: BrowserContext, id: string, env: NodeJS.ProcessEnv): void {
+  let last = readSessionCookieNote(id, env)?.hosts.join(" ");
+  let running = false;
+  let again = false;
+  const note = async (): Promise<void> => {
+    if (running) {
+      again = true;
+      return;
+    }
+    running = true;
+    try {
+      do {
+        again = false;
+        const hosts = sessionCookieHosts(await context.cookies());
+        if (hosts.join(" ") !== last) {
+          writeSessionCookieNote(id, env, hosts);
+          last = hosts.join(" ");
+        }
+      } while (again);
+    } catch {
+      /* closed meanwhile: the note stays as it was */
+    } finally {
+      running = false;
+    }
+  };
+  const watch = (page: Page) => page.on("load", () => void note());
+  for (const page of context.pages()) watch(page);
+  context.on("page", watch);
+}
+
+/**
+ * True when a cookie host and a sign-in host belong together: the same host, a parent domain's
+ * cookie, or a cookie of a host under the sign-in site (sign-in sites are kept without "www.").
+ */
+function covers(cookieHost: string, host: string): boolean {
+  return host === cookieHost || host.endsWith(`.${cookieHost}`) || cookieHost.endsWith(`.${host}`);
+}
+
+/**
+ * The sites an identity signs in to whose cookies, at the last close, included session cookies:
+ * the hosts of the sign-ins by hand, the vault's origins and the health check, matched against the
+ * note. Empty without a note.
+ */
+export function signInOnSessionCookies(note: SessionCookieNote | undefined, signInHosts: readonly string[]): string[] {
+  if (!note?.hosts.length) return [];
+  const out = new Set<string>();
+  for (const host of signInHosts) {
+    const h = host.toLowerCase();
+    if (note.hosts.some((c) => covers(c, h))) out.add(h);
+  }
+  return [...out].sort();
+}
+
+/** The host of a URL, or undefined. */
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).hostname.toLowerCase() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where an identity signs in: the hosts of its sign-ins by hand, its vault and its health check. */
+export function signInHosts(
+  login: readonly string[],
+  vault: readonly string[],
+  healthUrl: string | undefined,
+): string[] {
+  const health = healthUrl ? hostOf(healthUrl) : undefined;
+  return [...new Set([...login, ...vault, ...(health ? [health] : [])].map((h) => h.toLowerCase()))];
+}
+
+/**
+ * What `show` and `status` say about session cookies, or undefined when there is nothing to say:
+ * that they are kept, or which sign-ins end when Chrome closes and how to keep them.
+ */
+export function sessionCookieLine(
+  keep: boolean,
+  signIns: readonly string[],
+  setFlag: string,
+): { kept: boolean; endWithChrome: string[]; text: string } | undefined {
+  if (keep)
+    return {
+      kept: true,
+      endWithChrome: [],
+      text: "kept when Chrome closes (Chrome's session restore, which also reopens the last tabs)",
+    };
+  if (!signIns.length) return undefined;
+  const list =
+    signIns.length > 4 ? `${signIns.slice(0, 4).join(", ")} and ${signIns.length - 4} more` : signIns.join(", ");
+  return {
+    kept: false,
+    endWithChrome: [...signIns],
+    text: `the sign-in on ${list} uses cookies that end when Chrome closes (at an idle close too); ${setFlag} keeps them`,
+  };
+}
+
+/**
+ * After a launch that restored the last session: closes the blank tabs Chrome brought back (the
+ * one each earlier launch opened), so they do not pile up, and leaves the pages with content. When
+ * every tab is blank, the first stays. Never fails the launch.
+ */
+export async function tidyRestoredTabs(context: BrowserContext): Promise<void> {
+  const pages = context.pages();
+  if (pages.length < 2) return;
+  const blank = pages.filter((p) => p.url() === "about:blank");
+  const close = blank.length === pages.length ? blank.slice(1) : blank;
+  for (const page of close) await page.close().catch(() => {});
+}

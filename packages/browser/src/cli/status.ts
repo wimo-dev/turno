@@ -6,6 +6,7 @@ import { AGENTS, browserEntries, entryIdentity } from "../agent-mcp.js";
 import { liveBackground } from "../background-state.js";
 import { cookieHosts } from "../cookie-hosts.js";
 import { readLastUsed } from "../last-used.js";
+import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { vaultSummary } from "../vault.js";
 import type { Ctx } from "./context.js";
 import { type ActKey, describeAct } from "../act-chain.js";
@@ -140,6 +141,7 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
     const login = m.readLoginRecord(id, env);
     const vault = vaultSummary(id, env);
     const cookies = await cookieHosts(m.identityDir(id, env), inUse);
+    const session = problems.length ? undefined : sessionCookieSummary(id, env, settings, c.names.browser);
     identities.push({
       id,
       profile: tildify(m.identityDir(id, env), env),
@@ -153,6 +155,8 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
       signedIn: login ? { at: login.at, sites: login.sites } : null,
       cookieHosts: "hosts" in cookies ? cookies.hosts : null,
       cookieNote: "note" in cookies ? cookies.note : null,
+      /** Session cookies: kept across restarts, or the sign-ins that end when Chrome closes. */
+      sessionCookies: session ? { kept: session.kept, endWithChrome: session.endWithChrome, text: session.text } : null,
       lastUsed: readLastUsed(id, env) ?? null,
       agents: entries
         .filter((e) => entryIdentity(e) === id)
@@ -223,6 +227,8 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
           : s.muted("none")
         : s.muted(i.cookieNote ?? ""),
     ]);
+    if (i.sessionCookies)
+      rows.push(["session cookies", i.sessionCookies.kept ? i.sessionCookies.text : s.warn(i.sessionCookies.text)]);
     rows.push(["last used", i.lastUsed ? localTime(i.lastUsed) : s.muted("not since this was kept")]);
     rows.push([
       "agents",
