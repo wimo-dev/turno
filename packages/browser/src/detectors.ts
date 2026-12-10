@@ -172,6 +172,85 @@ const RANK: Record<ChallengeKind, number> = { locked: 5, block: 4, verify: 3, ca
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
 
+/** Elements with no end tag: dropping one drops the tag alone. */
+const VOID_TAGS = new Set(["area", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"]);
+
+/** Where the element that opens just before `start` ends: after its matching end tag. */
+function endOf(html: string, tag: string, start: number): number {
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = start;
+  let depth = 1;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return m.index + m[0].length;
+  }
+  return html.length;
+}
+
+/** Each element `pick` chooses, whole (nested ones are inside their parent's). */
+function elementsWhere(html: string, pick: (tag: string, attrs: string) => boolean): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  const open = /<([a-z][a-z0-9-]*)\b([^>]*)>/gi;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const tag = m[1]!.toLowerCase();
+    if (!pick(tag, m[2]!)) continue;
+    const after = m.index + m[0].length;
+    const to = VOID_TAGS.has(tag) || m[2]!.trim().endsWith("/") ? after : endOf(html, tag, after);
+    out.push({ from: m.index, to });
+    open.lastIndex = to;
+  }
+  return out;
+}
+
+/** An element a person does not see: `hidden`, `aria-hidden="true"`, or hidden by its style. */
+function isHidden(attrs: string): boolean {
+  return (
+    /(^|\s)hidden(\s|=|\/|$)/i.test(attrs) ||
+    /\saria-hidden\s*=\s*["']?true/i.test(attrs) ||
+    /\sstyle\s*=\s*["'][^"']*(display\s*:\s*none|visibility\s*:\s*hidden)/i.test(attrs)
+  );
+}
+
+/** A message the page shows as an alert or an error next to a form. */
+function isAlert(attrs: string): boolean {
+  return /\srole\s*=\s*["']?alert/i.test(attrs) || /\sclass\s*=\s*["'][^"']*\b(alert|error)\b/i.test(attrs);
+}
+
+/** A password field the page still offers: a sign-in form, not a page that ended the sign-in. */
+const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
+
+/**
+ * True when every place `phrase` appears in `text` is inside a question ("¿Cuenta bloqueada?",
+ * "Account locked?"): the link or hint a sign-in page shows to everyone, not the state of the
+ * account.
+ */
+function onlyAsked(text: string, phrase: string): boolean {
+  let found = false;
+  for (let i = text.indexOf(phrase); i >= 0; i = text.indexOf(phrase, i + 1)) {
+    found = true;
+    const after = /[.!?]/.exec(text.slice(i + phrase.length))?.[0];
+    const before = /[.!?\u00bf\u00a1](?=[^.!?\u00bf\u00a1]*$)/.exec(text.slice(0, i))?.[0];
+    if (after !== "?" && before !== "\u00bf") return false;
+  }
+  return found;
+}
+
+/**
+ * Whether a phrase found in the body counts. A locked account or an ended session asked about
+ * in a question is a hint, not a state. On a page that still offers a password field, a lock or a
+ * block counts only in an alert or error message: next to a sign-in form the same words are a
+ * warning ("too many failed attempts will lock it") until the site shows them as the result.
+ */
+function counts(phrase: string, body: string, alerts: string, form: boolean): boolean {
+  const kind = KIND_OF.get(phrase);
+  if (kind === undefined) return true;
+  const asked = kind === "locked" || kind === "signed-out";
+  if (asked && onlyAsked(body, phrase)) return false;
+  if (form && (kind === "locked" || kind === "block"))
+    return alerts.includes(phrase) && !(asked && onlyAsked(alerts, phrase));
+  return true;
+}
+
 /**
  * The challenge a page shows, for the reputation log and the agent: its kind and the phrases
  * and vendor marks that matched. Undefined for a normal page. A phrase counts in the title, or
@@ -180,9 +259,25 @@ const SHORT_PAGE = 1500;
  */
 export function classifyChallenge(html: string): { kind: ChallengeKind; markers: string[] } | undefined {
   const title = plain(titleOf(html));
-  const body = plain(bodyText(html));
+  // What a person reads: no hidden element, and no link (a link's text names where it goes).
+  const whole = stripInvisible(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(html)?.[1] ?? html);
+  let shown = "";
+  let from = 0;
+  for (const e of elementsWhere(whole, (tag, attrs) => tag === "a" || isHidden(attrs))) {
+    shown += `${whole.slice(from, e.from)} `;
+    from = e.to;
+  }
+  shown += whole.slice(from);
+  const body = plain(textOf(shown));
+  const alerts = plain(
+    elementsWhere(shown, (_tag, attrs) => isAlert(attrs))
+      .map((e) => textOf(shown.slice(e.from, e.to)))
+      .join(" . "),
+  );
+  const form = PASSWORD_FIELD.test(shown);
   const short = body.length <= SHORT_PAGE;
-  const markers = [...new Set([...markersIn(title), ...(short ? markersIn(body) : [])])];
+  const inBody = short ? markersIn(body).filter((m) => counts(m, body, alerts, form)) : [];
+  const markers = [...new Set([...markersIn(title), ...inBody])];
   if (!markers.length) return undefined;
   const kinds = markers.map((m) => KIND_OF.get(m)).filter((k) => k !== undefined);
   const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");

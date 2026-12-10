@@ -207,5 +207,6 @@ export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp }[] = [
   { marker: "akamai: reference number", pattern: /\breference ?# ?\d+\.[0-9a-f]+\.\d+\.[0-9a-f]+/ },
   { marker: "imperva: incident id", pattern: /\b(incapsula|imperva)\b.{0,200}\bincident id\b/ },
   { marker: "f5: requested url was rejected", pattern: /\bthe requested url was rejected\b/ },
-  { marker: "radware", pattern: /\bradware\b/ },
+  // The name alone is a "protected by" footer on normal pages; the block page also has an incident ID.
+  { marker: "radware", pattern: /\bradware\b.{0,300}\bincident id\b|\bincident id\b.{0,300}\bradware\b/ },
 ];

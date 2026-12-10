@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
+  needsPerson,
   readChallenges,
   recordChallenge,
   reputationPath,
@@ -251,5 +252,15 @@ describe("watchChallenges", () => {
     page.load("https://a.example/", CHALLENGE);
     await settle();
     expect(seen).toEqual([]);
+  });
+});
+
+describe("who answers a challenge page", () => {
+  it("calls the person for everything but a captcha a solver answers and a session that ended", () => {
+    expect(needsPerson("captcha", false)).toBe(true);
+    expect(needsPerson("captcha", true)).toBe(false);
+    for (const kind of ["verify", "block", "locked"] as const) expect(needsPerson(kind, true)).toBe(true);
+    // The agent signs in again with browser_login; the person is asked only if that fails.
+    expect(needsPerson("signed-out", false)).toBe(false);
   });
 });

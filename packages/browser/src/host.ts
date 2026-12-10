@@ -94,7 +94,13 @@ import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
 import { STORAGE_WRITE_TOOLS, maskStorageStateText } from "./storage-mask.js";
 import type { ChallengeKind } from "./challenge-markers.js";
-import { type ChallengeEvent, type PageChallenge, recordChallenge, watchChallenges } from "./reputation.js";
+import {
+  type ChallengeEvent,
+  type PageChallenge,
+  needsPerson,
+  recordChallenge,
+  watchChallenges,
+} from "./reputation.js";
 import { installResources } from "./resources.js";
 import {
   type PageField,
@@ -1216,8 +1222,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }),
     ]).finally(() => clearTimeout(timer));
     if (!event) return result;
-    this.challengeUrls.set(page, page.url());
-    if (event.kind !== "captcha" || !this.host.solver)
+    // A session that ended is the agent's to sign in again: no person step cue, no notification.
+    if (event.kind !== "signed-out") this.challengeUrls.set(page, page.url());
+    if (needsPerson(event.kind, this.host.solver !== undefined))
       this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS[event.kind]}.`);
     return withTrailer(result, "Challenge", challengeNote(event, this.host.solver), "challenge", json);
   }

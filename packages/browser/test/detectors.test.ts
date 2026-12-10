@@ -155,6 +155,43 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     expect(classifyChallenge(page(article))).toBeUndefined();
   });
 
+  describe("a normal sign-in page stays a normal page", () => {
+    // A short sign-in form, then one more element: what a site adds next to its form.
+    const login = (extra: string) =>
+      `<html lang="es"><head><title>Iniciar sesión</title></head><body><form><label>Usuario <input name="u"></label>` +
+      `<label>Contraseña <input type="password" name="p"></label><button>Entrar</button></form>${extra}</body></html>`;
+    it.each([
+      ['<a href="/unlock">¿Usuario bloqueado? Desbloquéalo aquí</a>'],
+      ['<a href="/unlock">¿Tu cuenta está bloqueada? Recupérala</a>'],
+      ['<a href="/unlock">Account locked? Unlock it here</a>'],
+      ['<a href="/unlock">Conta bloqueada? Clique aqui</a>'],
+      ["<p>¿Tu cuenta está bloqueada? Escribe a soporte.</p>"],
+      ['<div style="display:none">Su cuenta ha sido bloqueada. Comuníquese con su administrador.</div>'],
+      ['<div class="msg" style="visibility: hidden">Your account has been locked.</div>'],
+      ['<div aria-hidden="true"><span>Sua conta foi bloqueada.</span></div>'],
+      ["<div hidden><p>Su sesión ha expirado.</p></div>"],
+      ["<p>Si realizas demasiados intentos fallidos tendrás que esperar unos minutos.</p>"],
+      ["<footer>Sitio protegido por Radware</footer>"],
+    ])("%s", (extra) => {
+      expect(classifyChallenge(login(extra))).toBeUndefined();
+    });
+
+    it("is locked when the message is an alert next to the form, or the form is gone", () => {
+      expect(classifyChallenge(login('<div role="alert">Su cuenta ha sido bloqueada.</div>'))?.kind).toBe("locked");
+      expect(classifyChallenge(login('<p class="error-message">Your account has been locked.</p>'))?.kind).toBe(
+        "locked",
+      );
+      expect(classifyChallenge(fixture("challenges/pt-locked.html"))?.kind).toBe("locked");
+      expect(classifyChallenge(login('<div role="alert">Demasiados intentos. Espere 5 minutos.</div>'))?.kind).toBe(
+        "block",
+      );
+    });
+
+    it("still finds a session that ended next to the sign-in form", () => {
+      expect(classifyChallenge(fixture("challenges/es-signed-out.html"))?.kind).toBe("signed-out");
+    });
+  });
+
   it("lists every phrase of every language in CHALLENGE_MARKERS, in plain form", () => {
     for (const m of ["captcha", "no soy un robot", "nao sou um robo", "acceso denegado", "too many requests"])
       expect(CHALLENGE_MARKERS).toContain(m);

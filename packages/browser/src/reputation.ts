@@ -291,6 +291,17 @@ export interface WatchOptions {
 }
 
 /**
+ * Whether a challenge page needs the person (a notification, and the page kept for a person
+ * step): not a captcha a configured solver answers, and not a session that ended, which the
+ * agent signs in to again with browser_login (it asks the person itself when the vault has no
+ * credentials for the site).
+ */
+export function needsPerson(kind: ChallengeKind, solver: boolean): boolean {
+  if (kind === "signed-out") return false;
+  return kind !== "captcha" || !solver;
+}
+
+/**
  * Looks at every page the context loads (each main frame `load`, popups included) and reports
  * a challenge page: its host name, kind and matched phrases. A page that says the session ended
  * goes to `onCheck` only: it is not the site stopping the browser. Returns a function that stops.
