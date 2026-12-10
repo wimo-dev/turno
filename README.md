@@ -95,6 +95,11 @@ Linux. Nothing leaves your machine: no account, no telemetry, no proxy for model
   open in that repository uses your work login; `turno auto` picks it and says which account and
   why, and `turno status` shows who is logged in where. The same folder rule can choose which
   MCP servers sessions there see. [Folder rules](https://turno.wimo.dev/docs/concepts/folder-rules).
+- **The same profile on another machine.** `turno host add devbox` declares a machine you reach
+  over SSH, `turno host list` shows how each host answers, and `turno work --on devbox` opens the
+  work profile there, in Orca or in a tmux session, with that machine's own login. turno has to be
+  installed on the host, and it never copies a keychain or credentials between machines.
+  [Several machines](https://turno.wimo.dev/docs/guides/several-machines).
 - **One MCP gateway for every session.** `mcpd` listens on `127.0.0.1`, answers `initialize` and
   the tool lists from a cache, starts a server the first time one of its tools is called, shares
   that process between sessions where it is safe (`shared`, `project` or `session` scope) and
@@ -250,6 +255,8 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 | `turno demo [--keep] [-- <command>]` | try turno in a throwaway HOME (also `npx turno-cli demo`); without a terminal it shows what it set up and ends, `--keep` waits for Ctrl-C |
 | `turno <profile> [args]`, `turno run <profile\|auto> [args]` | the profile's agent with that account (args pass through) |
 | `turno auto [--agent codex\|copilot\|cursor]` | the profile assigned to the current folder |
+| `turno <profile> --on <host> [--via orca\|tmux]` | open the profile on a host, in Orca or in a tmux session |
+| `turno host add\|list\|remove\|doctor` | other machines turno reaches over SSH: declare one, see how each answers, check it |
 | `turno profile list\|add\|repair\|remove\|which [--check]\|assign\|unassign` | the profiles, and which folders use each; `which --check` exits 0, 3 or 4 for scripts |
 | `turno mcp list\|add\|sync\|config\|import\|install\|refresh\|doctor` | the MCP gateway's servers (`add` writes one into mcp.toml and syncs), and entries for other agents |
 | `turno mcp export [--profile p]`, `turno mcp import <file>` | move servers to another machine, secrets by name only |
@@ -282,8 +289,9 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 For scripts and hooks: every `--json` object carries `schemaVersion`, `--json=fields` lists the
 fields and `--json=name,email` keeps only those, `--watch --json` prints one JSON record per
 line, and under `--json` an error is one JSON line on stderr (`turno help json`). Exit codes
-are 0 ok, 1 failure, 2 usage, 3 no profile for the folder, 4 not signed in, 5 mcpd down
-(`turno help exit-codes`); `turno profile which --check` answers with them, for example
+are 0 ok, 1 failure, 2 usage, 3 no profile for the folder, 4 not signed in, 5 mcpd down,
+6 host unreachable, 7 the host asks to authorize the connection (`turno help exit-codes`);
+`turno profile which --check` answers with them, for example
 `turno profile which --check || turno profile assign . work`. `turno help environment` lists
 every variable turno reads, colors included (`NO_COLOR`, `FORCE_COLOR`, `CLICOLOR`,
 `CLICOLOR_FORCE`, `TERM=dumb`). Commands that write end with a `Next:` line that says what to
