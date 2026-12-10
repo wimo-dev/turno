@@ -57,7 +57,8 @@ async function timed(client: Client, name: string, args: Record<string, unknown>
 /**
  * Opens `url` and waits until it loaded. Under a short call limit the first call, which also starts
  * Chrome, can end at the limit while the page goes on loading, and a script run then meets that
- * navigation: the next navigation, with Chrome up, finishes well within it.
+ * navigation: the next navigation, with Chrome up, finishes within it. The limits these tests set
+ * are 5 s: a loaded macOS runner took over 2 s for each of three navigations of a local page.
  */
 async function open(client: Client, url: string): Promise<void> {
   let last = "";
@@ -132,7 +133,7 @@ describe.skipIf(reason !== undefined)(
     it("returns a call whose page opens a dialog, with the dialog, and the next calls answer it", async () => {
       const web = await site();
       onTestFinished(() => web.close());
-      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "3s" });
+      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "5s" });
       await open(client, `${web.url}/`);
       const held = await timed(client, "browser_evaluate", {
         function: "() => { setTimeout(() => alert('Wrong profile'), 50); return new Promise(() => {}); }",
@@ -185,10 +186,11 @@ describe.skipIf(reason !== undefined)(
     it("gives a script a longer limit of its own than other calls", async () => {
       const web = await site();
       onTestFinished(() => web.close());
-      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
+      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "5s" });
       await open(client, `${web.url}/`);
+      // Longer than the call limit, well within the script's own.
       const slow = await timed(client, "browser_evaluate", {
-        function: "() => new Promise((resolve) => setTimeout(() => resolve('fetched all'), 4000))",
+        function: "() => new Promise((resolve) => setTimeout(() => resolve('fetched all'), 8000))",
       });
       expect(slow.isError, slow.text).toBe(false);
       expect(slow.text).toContain("fetched all");
