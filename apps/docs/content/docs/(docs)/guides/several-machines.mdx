@@ -24,7 +24,7 @@ turno asks the host over SSH and writes what it found:
 
 ```text
 + [hosts.devbox] in ~/.config/turno/config.toml
-devbox answers: turno 0.11.0, turno-browser 0.17.0, Orca 1.4.2, home /home/me
+devbox answers: turno 0.11.0, turno-browser 0.16.2, Orca 1.4.2, home /home/me
 undo with: turno undo <stamp>
 Next: turno host list shows how every host answers
 ```
@@ -70,9 +70,9 @@ turno host list
 
 ```text
 host          reach  turno   turno-browser  orca   profiles
-local         local  0.11.0  0.17.0         1.4.2  personal, work
-devbox        yes    0.11.0  0.17.0         1.4.2  personal, work
-desk (other)  yes    0.11.0  0.17.0         1.4.2  personal, work
+local         local  0.11.0  0.16.2         1.4.2  personal, work
+devbox        yes    0.11.0  0.16.2         1.4.2  personal, work
+desk (other)  yes    0.11.0  0.16.2         1.4.2  personal, work
 ```
 
 This machine comes first, then each host as it answers now. The hosts are asked at the same time, each with its own time limit, so a slow one does not hold up the others. A `?` means turno does not know (the host did not answer, or its profiles could not be read), and a `-` means the host answered and has none of that. Profiles show as names only, never as accounts.
@@ -204,7 +204,7 @@ turno host doctor devbox
 Host devbox
   ok devbox answers over SSH without prompting
   ok turno 0.11.0 on devbox, the same as here
-  ok turno-browser 0.17.0 on devbox, the same as here
+  ok turno-browser 0.16.2 on devbox, the same as here
   ok Orca 1.4.2 on devbox, the same as here
   -  profiles on devbox: personal, work (signed in)
   ok mcpd is running on devbox

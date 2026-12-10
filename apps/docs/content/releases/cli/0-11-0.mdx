@@ -1,13 +1,13 @@
 ---
 title: turno 0.11.0
-description: "turno doctor --fix no longer rewrites a launcher written by claudio."
+description: "turno knows other machines: turno host, and turno <profile> --on <host> opens a profile there through Orca or tmux."
 product: cli
 version: 0.11.0
 date: 2026-12-10
 with: ["turno-browser@0.16.2","turno-core@0.6.0"]
 ---
 
-turno doctor --fix no longer rewrites a launcher written by claudio. It goes with [turno-browser 0.16.2](/releases/browser/0-16-2).
+turno knows other machines: [`turno host`](/docs/reference/cli/host) adds, lists, removes and checks them, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. The [Several machines](/docs/guides/several-machines) guide walks through it. It goes with [turno-browser 0.16.2](/releases/browser/0-16-2).
 
 ## Upgrade
 
@@ -19,12 +19,9 @@ turno doctor --fix no longer rewrites a launcher written by claudio. It goes wit
 
 ## Changes
 
-- `turno doctor --fix` no longer rewrites a launcher written by claudio; `turno doctor --fix --cutover` does.
 - turno knows other machines: `turno host add|list|remove|doctor`, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. Nothing it reads from a host is printed when it looks like an authorization link or a pairing code.
-
-## Fixes
-
-- A Ctrl-C or SIGTERM that reaches turno just as it starts ssh for a host call now stops that ssh too. turno listens for the signal before it spawns ssh, so the signal can no longer end turno by default and leave ssh running in its own process group.
+- New guide: [Several machines](/docs/guides/several-machines).
+- `turno doctor --fix` no longer rewrites a launcher written by claudio, the earlier bash tool; `turno doctor --fix --cutover` does.
 
 ## Links
 
