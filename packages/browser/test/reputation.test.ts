@@ -6,6 +6,7 @@ import { addIdentity } from "../src/identities.js";
 import {
   needsPerson,
   readChallenges,
+  vaultAnswersCode,
   recordChallenge,
   reputationPath,
   reputationReport,
@@ -285,5 +286,20 @@ describe("who answers a challenge page", () => {
     // Only the account's owner has a one-time code, unless the vault keeps its secret (TOTP).
     expect(needsPerson("code", true)).toBe(true);
     expect(needsPerson("code", false, true)).toBe(false);
+  });
+
+  it("answers a code from the vault only for an app's code, with TOTP kept and not turned off", () => {
+    const app = { kind: "code" as const, site: "login.portal.example", markers: ["channel: authenticator app"] };
+    const hosts = ["portal.example"];
+    expect(vaultAnswersCode(app, hosts, false)).toBe(true);
+    expect(vaultAnswersCode({ ...app, markers: [] }, hosts, false)).toBe(true);
+    // A code sent by email or text message is not the TOTP: the person reads it.
+    expect(vaultAnswersCode({ ...app, markers: ["te enviamos un codigo", "channel: email"] }, hosts, false)).toBe(
+      false,
+    );
+    expect(vaultAnswersCode({ ...app, markers: ["channel: sms"] }, hosts, false)).toBe(false);
+    // The identity's policy turns TOTP off, or the vault has none for the site.
+    expect(vaultAnswersCode(app, hosts, true)).toBe(false);
+    expect(vaultAnswersCode(app, ["other.example"], false)).toBe(false);
   });
 });

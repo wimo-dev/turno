@@ -171,6 +171,8 @@ const RANK: Record<ChallengeKind, number> = { locked: 6, block: 5, code: 4, veri
 
 /** The marker of a page whose only sign is the browser's one-time-code field. */
 const CODE_FIELD_MARKER = "one-time code field";
+/** The marker of a captcha known by its picture or field, not by a phrase. */
+const CAPTCHA_IMAGE_MARKER = "captcha image";
 
 /** Challenge pages are short: past this much visible text a phrase in the body is an article. */
 const SHORT_PAGE = 1500;
@@ -257,22 +259,35 @@ const CODE_NAME =
 const OTHER_NUMBER =
   /cc-|card|tarjeta|cartao|cvv|cvc|csc|postal|zip|\bcp\b|cep|phone|tel|celular|amount|monto|qty|quantity/i;
 
+/** A card's number field: on its page a "security code" is the card's, not a sign-in's. */
+const CARD_FIELD = /cc-|card|tarjeta|cartao/i;
+/** A security code, by name: the card's next to a card field. */
+const SECURITY_CODE = /security.?code|codigo.?de.?seguridad|codigo.?seguranca/i;
+/** A captcha's image or field: the code it asks for is the picture's, not a sign-in's. */
+const CAPTCHA_SHOWN = /<(?:img|input|canvas)\b[^>]*\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
+
 /**
  * A field to type a one-time code into: the browser's one-time-code field, an input named for a
- * code, one numeric input of 4 to 8 digits, or a row of at least four one-character boxes.
+ * code, one numeric input of 4 to 8 digits, or a row of at least four one-character boxes. A
+ * captcha's field is not one, nor a security code next to a card's number.
  */
 function codeField(html: string): boolean {
   if (ONE_TIME_CODE_FIELD.test(html)) return true;
   const inputs = [...html.matchAll(/<input\b([^>]*)>/gi)].map((m) => m[1]!);
   const attr = (attrs: string, name: string) =>
     new RegExp(`\\s${name}\\s*=\\s*["']?([^"'\\s>]*)`, "i").exec(attrs)?.[1];
+  const card = inputs.some((attrs) =>
+    [attr(attrs, "name"), attr(attrs, "id"), attr(attrs, "autocomplete")].some((v) => v && CARD_FIELD.test(v)),
+  );
   let boxes = 0;
   for (const attrs of inputs) {
     const type = (attr(attrs, "type") ?? "text").toLowerCase();
     if (!["text", "tel", "number"].includes(type)) continue;
-    if ([attr(attrs, "name"), attr(attrs, "id"), attr(attrs, "autocomplete")].some((v) => v && OTHER_NUMBER.test(v)))
-      continue;
-    if ([attr(attrs, "name"), attr(attrs, "id")].some((v) => v !== undefined && CODE_NAME.test(v))) return true;
+    const names = [attr(attrs, "name"), attr(attrs, "id")].filter((v): v is string => v !== undefined);
+    if (names.some((v) => /captcha/i.test(v))) continue;
+    if ([...names, attr(attrs, "autocomplete")].some((v) => v && OTHER_NUMBER.test(v))) continue;
+    if (card && names.some((v) => SECURITY_CODE.test(v))) continue;
+    if (names.some((v) => CODE_NAME.test(v))) return true;
     const max = Number(attr(attrs, "maxlength"));
     if (max === 1) boxes++;
     else if (attr(attrs, "inputmode") === "numeric" && max >= 4 && max <= 8) return true;
@@ -353,15 +368,25 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   if (markers.some((m) => m === CODE_FIELD_MARKER || KIND_OF.get(m) === "code"))
     markers = [...markers, ...CODE_CHANNELS.filter((c) => c.pattern.test(body)).map((c) => c.marker)];
   if (!markers.length) return undefined;
-  const kinds = markers
+  let kinds = markers
     .map((m) => (m === CODE_FIELD_MARKER ? "code" : KIND_OF.get(m)))
     .filter((k): k is ChallengeKind => k !== undefined);
+  // A captcha's picture asks for its own code ("type the security code you see"): a captcha.
+  if (kinds.includes("code") && (kinds.includes("captcha") || CAPTCHA_SHOWN.test(shown))) {
+    kinds = kinds.filter((k) => k !== "code");
+    if (!kinds.includes("captcha")) kinds.push("captcha");
+    markers = markers.filter(
+      (m) => m !== CODE_FIELD_MARKER && KIND_OF.get(m) !== "code" && !CODE_CHANNELS.some((c) => c.marker === m),
+    );
+    if (!markers.some((m) => KIND_OF.get(m) === "captcha")) markers.push(CAPTCHA_IMAGE_MARKER);
+  }
   const kind = kinds.reduce<ChallengeKind>((best, k) => (RANK[k] > RANK[best] ? k : best), kinds[0] ?? "block");
   // Report order: phrases in table order, then vendor marks, then what a code page says.
   const order = [
     ...CHALLENGE_MARKERS,
     ...BLOCK_VENDORS.map((v) => v.marker),
     CODE_FIELD_MARKER,
+    CAPTCHA_IMAGE_MARKER,
     ...CODE_CHANNELS.map((c) => c.marker),
   ];
   return { kind, markers: markers.sort((a, b) => order.indexOf(a) - order.indexOf(b)) };

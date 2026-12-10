@@ -240,6 +240,16 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
 
     const page = (body: string) => `<html><head><title>Portal</title></head><body>${body}</body></html>`;
     it.each([
+      // A captcha's picture asks for "its" code: the solver's page, not a sign-in's.
+      [
+        '<p>Ingrese el código de verificación de la imagen</p><img src="captcha.jpg"><input id="verificationCode" maxlength="5">',
+      ],
+      ['<p>Captcha: escriba el código de seguridad que ve en la imagen</p><img src="/captcha"><input name="codigo">'],
+    ])("calls a captcha that asks for the code in its picture a captcha: %s", (body) => {
+      expect(classifyChallenge(page(body))?.kind).toBe("captcha");
+    });
+
+    it.each([
       // A sign-in form that says a code will follow: the password comes first.
       [
         '<form><input name="u"><input type="password" name="p"><p>Te enviaremos un código de verificación.</p><button>Entrar</button></form>',
@@ -254,6 +264,10 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
       ],
       [
         '<form><label>Security code <input id="card-csc" inputmode="numeric" maxlength="4" autocomplete="cc-csc"></label></form>',
+      ],
+      // A card's security code named so, next to the card's number.
+      [
+        '<form><input name="cardNumber"><label>Security code</label><input name="securityCode" maxlength="4"><button>Pay</button></form>',
       ],
       // A postal code, next to a phrase about codes.
       [

@@ -108,6 +108,7 @@ import {
   type ChallengeEvent,
   type PageChallenge,
   needsPerson,
+  vaultAnswersCode,
   recordChallenge,
   watchChallenges,
 } from "./reputation.js";
@@ -1334,8 +1335,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const codeInVault =
       event.kind === "code" &&
       identity !== undefined &&
-      vaultTotpHosts(identity.id, identity.env).some(
-        (h) => h === event.site || event.site.endsWith(`.${h}`) || h.endsWith(`.${event.site}`),
+      vaultAnswersCode(
+        event,
+        vaultTotpHosts(identity.id, identity.env),
+        this.host.policy?.disabled?.includes("totp") === true,
       );
     if (needsPerson(event.kind, this.host.solver !== undefined, codeInVault))
       this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS[event.kind]}.`);
