@@ -263,8 +263,27 @@ const OTHER_NUMBER =
 const CARD_FIELD = /cc-|card|tarjeta|cartao/i;
 /** A security code, by name: the card's next to a card field. */
 const SECURITY_CODE = /security.?code|codigo.?de.?seguridad|codigo.?seguranca/i;
-/** A captcha's image or field: the code it asks for is the picture's, not a sign-in's. */
-const CAPTCHA_SHOWN = /<(?:img|input|canvas)\b[^>]*\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
+/** An image, canvas, field or frame whose source, name or class says captcha. */
+const CAPTCHA_ELEMENT = /<(img|input|canvas|iframe)\b([^>]*)>/gi;
+const CAPTCHA_ATTR = /\b(?:src|id|name|class|alt)\s*=\s*["']?[^"'>]*captcha/i;
+
+/**
+ * A captcha a person sees: its picture, its field, or its widget's frame. The code such a page
+ * asks for is the picture's, not a sign-in's. An invisible captcha (reCAPTCHA's hidden response
+ * field, its invisible frame, or its "protected by reCAPTCHA" notice) shows nothing to solve and
+ * does not count: a sign-in's code page often carries one.
+ */
+function captchaShown(html: string): boolean {
+  for (const [, tag = "", attrs = ""] of html.matchAll(CAPTCHA_ELEMENT)) {
+    if (!CAPTCHA_ATTR.test(attrs)) continue;
+    const t = tag.toLowerCase();
+    if (t === "input" && (/\btype\s*=\s*["']?hidden/i.test(attrs) || /captcha[-_]?(?:response|token)/i.test(attrs)))
+      continue;
+    if (t === "iframe" && /size=invisible/i.test(attrs)) continue;
+    return true;
+  }
+  return false;
+}
 
 /**
  * A field to type a one-time code into: the browser's one-time-code field, an input named for a
@@ -371,8 +390,9 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   let kinds = markers
     .map((m) => (m === CODE_FIELD_MARKER ? "code" : KIND_OF.get(m)))
     .filter((k): k is ChallengeKind => k !== undefined);
-  // A captcha's picture asks for its own code ("type the security code you see"): a captcha.
-  if (kinds.includes("code") && (kinds.includes("captcha") || CAPTCHA_SHOWN.test(shown))) {
+  // A captcha's picture asks for its own code ("type the security code you see"): a captcha. Only
+  // one a person sees wins over the code: a phrase alone (reCAPTCHA's notice) leaves the code.
+  if (kinds.includes("code") && captchaShown(shown)) {
     kinds = kinds.filter((k) => k !== "code");
     if (!kinds.includes("captcha")) kinds.push("captcha");
     markers = markers.filter(

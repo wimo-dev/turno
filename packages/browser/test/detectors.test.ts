@@ -250,6 +250,21 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     });
 
     it.each([
+      // An invisible reCAPTCHA: its notice, its hidden response field, its invisible frame.
+      [
+        '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><p>This site is protected by reCAPTCHA and the Google Privacy Policy applies.</p>',
+      ],
+      [
+        '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><input type="hidden" name="g-recaptcha-response">',
+      ],
+      [
+        '<p>Enter the verification code we sent to your phone</p><input autocomplete="one-time-code"><textarea id="g-recaptcha-response" style="display:none"></textarea><iframe src="https://www.google.com/recaptcha/api2/anchor?size=invisible"></iframe>',
+      ],
+    ])("keeps a code page with an invisible captcha a code page: %s", (body) => {
+      expect(classifyChallenge(page(body))?.kind).toBe("code");
+    });
+
+    it.each([
       // A sign-in form that says a code will follow: the password comes first.
       [
         '<form><input name="u"><input type="password" name="p"><p>Te enviaremos un código de verificación.</p><button>Entrar</button></form>',
