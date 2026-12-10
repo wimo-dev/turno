@@ -122,32 +122,46 @@ describe("resolveFailure", () => {
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
   const textOf = (r: { content: unknown[] }) => (r.content[0] as { text: string }).text;
   const target = { role: "link", name: "Sign in", selector: "a#login" };
-  /** A page whose target answers the look with `look`, the topmost check with `topmost`. */
-  const pageWith = (look: Diagnosis | undefined, topmost: boolean, landed: string | null = null) => {
+  /**
+   * A page whose target answers the look with `look`, the topmost check with `topmost`, and the
+   * landing read after the click with `seen` (throws when it is an Error); `navigates` fires a
+   * navigation of the target's frame during the click.
+   */
+  const pageWith = (
+    look: Diagnosis | undefined,
+    topmost: boolean,
+    seen: { armed: boolean; seen?: boolean; outside?: string } | Error = { armed: true, seen: true },
+    navigates = false,
+  ) => {
     const clicks: unknown[] = [];
+    const listeners: ((f: unknown) => void)[] = [];
+    const frame = {
+      evaluate: async (fn: { name: string }) => {
+        if (fn.name !== "landing") throw new Error(`unexpected ${fn.name}`);
+        if (seen instanceof Error) throw seen;
+        return seen;
+      },
+    };
+    const clicked = (options: unknown) => {
+      clicks.push(options);
+      if (navigates) for (const l of listeners) l(frame);
+    };
     const page = {
+      on: (_: string, l: (f: unknown) => void) => listeners.push(l),
+      off: (_: string, l: (f: unknown) => void) => listeners.splice(listeners.indexOf(l), 1),
       locator: () => ({
         count: async () => (look ? 1 : 0),
         evaluate: async (fn: { name: string }) =>
-          fn.name === "topmostAtCenter"
-            ? topmost
-            : fn.name === "armLanding"
-              ? undefined
-              : fn.name === "landing"
-                ? landed
-                : look,
-        click: async (options: unknown) => {
-          clicks.push(options);
-        },
-        dblclick: async (options: unknown) => {
-          clicks.push({ dbl: true, ...(options as object) });
-        },
+          fn.name === "topmostAtCenter" ? topmost : fn.name === "armLanding" ? undefined : look,
+        elementHandle: async () => ({ ownerFrame: async () => frame, dispose: async () => {} }),
+        click: async (options: unknown) => clicked(options),
+        dblclick: async (options: unknown) => clicked({ dbl: true, ...(options as object) }),
         first() {
           return this;
         },
       }),
     } as unknown as Page;
-    return { page, clicks };
+    return { page, clicks, listeners };
   };
 
   it("tells a click that was done, and a target that never held still, from the rest", () => {
@@ -190,8 +204,12 @@ describe("resolveFailure", () => {
     expect(dbl.clicks).toEqual([{ dbl: true, force: true, timeout: 2000 }]);
   });
 
-  it("says so when the one click on a moving target landed on another element", async () => {
-    const { page, clicks } = pageWith({ state: "ok", target }, true, 'a#next "Next slide"');
+  it("says so when the one click on a moving target landed on another element, which turno cancelled", async () => {
+    const { page, clicks } = pageWith({ state: "ok", target }, true, {
+      armed: true,
+      seen: false,
+      outside: 'a#next "Next slide"',
+    });
     const res = await resolveFailure(
       page,
       "browser_click",
@@ -202,15 +220,33 @@ describe("resolveFailure", () => {
     expect(clicks).toHaveLength(1);
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(
-      /^### Error\nELEMENT_NOT_STABLE: .*#login kept moving, and the one click turno made where it was landed on a#next "Next slide" instead/s,
+      /^### Error\nELEMENT_NOT_STABLE: .*#login kept moving, and the one click turno made where it was landed on a#next "Next slide" instead\. turno cancelled that click/s,
     );
-    const json = pageWith({ state: "ok", target }, true, "button#other");
+    const json = pageWith({ state: "ok", target }, true, { armed: true, seen: false, outside: "button#other" });
     const j = await resolveFailure(json.page, "browser_click", { target: "#login" }, result(MOVING), true);
     expect(JSON.parse(textOf(j))).toMatchObject({
       isError: true,
       code: "ELEMENT_NOT_STABLE",
       landedOn: "button#other",
     });
+  });
+
+  it("never says Clicked when it cannot see where the click went, unless the page navigated", async () => {
+    // No event reached the page, and nothing navigated.
+    for (const seen of [{ armed: true, seen: false }, { armed: false }, new Error("Execution context was destroyed")]) {
+      const { page, listeners } = pageWith({ state: "ok", target }, true, seen);
+      const res = await resolveFailure(page, "browser_click", { target: "#login" }, result(MOVING), false);
+      expect(res.isError, JSON.stringify(seen)).toBe(true);
+      expect(textOf(res)).toMatch(/^### Error\nELEMENT_NOT_STABLE: .*cannot say what the click did/s);
+      expect(listeners).toHaveLength(0);
+      const j = await resolveFailure(page, "browser_click", { target: "#login" }, result(MOVING), true);
+      expect(JSON.parse(textOf(j))).toMatchObject({ code: "ELEMENT_NOT_STABLE", confirmed: false });
+    }
+    // The page navigated during the click and the watch went with the document.
+    const nav = pageWith({ state: "ok", target }, true, new Error("Execution context was destroyed"), true);
+    const res = await resolveFailure(nav.page, "browser_click", { target: "#login" }, result(MOVING), false);
+    expect(res.isError).toBeUndefined();
+    expect(textOf(res)).toMatch(/Clicked .* The page navigated after it/);
   });
 
   it("does not click a moving target that something covers, is hidden or gone, nor for another tool", async () => {

@@ -1,4 +1,4 @@
-import type { Locator, Page } from "patchright-core";
+import type { Frame, Locator, Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 
 /**
@@ -410,61 +410,87 @@ function topmostAtCenter(el: Element): boolean {
 }
 
 /**
- * Runs in the page: records, on the target, the element the next click, auxclick or contextmenu
- * event of its document reaches, so the click on a moving target can be checked after it ran.
+ * Runs in the page: watches, on the target's document, the pointer, mouse and click events of the
+ * click turno is about to make. An event that reaches the target or an element inside it is
+ * recorded as seen; one that reaches another element (the target moved between the check and the
+ * press) is cancelled before any handler of the page sees it (and its default action, such as a
+ * link's navigation, does not run), and that element is recorded.
  */
 function armLanding(el: Element): void {
   const doc = el.ownerDocument;
-  const record = el as unknown as Record<string, unknown>;
-  const types = ["click", "auxclick", "contextmenu"];
+  const store = doc as unknown as Record<string, unknown>;
+  (store.__turnoLanding as { off?: () => void } | undefined)?.off?.();
+  const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "contextmenu", "dblclick"];
+  const state: { seen: boolean; outside?: string; off?: () => void } = { seen: false };
   const on = (e: Event) => {
-    record.__turnoLanded = e.target;
-    for (const t of types) doc.removeEventListener(t, on, true);
+    const hit = e.target as Element | null;
+    if (hit && (hit === el || el.contains(hit))) {
+      state.seen = true;
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (state.outside === undefined && hit && typeof hit === "object" && "tagName" in hit) {
+      const text = (hit.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+      state.outside = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ""}${text ? ` "${text}"` : ""}`;
+    }
   };
-  record.__turnoLanded = undefined;
   for (const t of types) doc.addEventListener(t, on, true);
-  record.__turnoLandedOff = () => {
+  state.off = () => {
     for (const t of types) doc.removeEventListener(t, on, true);
   };
+  store.__turnoLanding = state;
+}
+
+/** Runs in the target's frame: stops the watch `armLanding` set, and says what it saw. */
+function landing(): { armed: boolean; seen?: boolean; outside?: string } {
+  const store = document as unknown as Record<string, unknown>;
+  const state = store.__turnoLanding as { seen: boolean; outside?: string; off?: () => void } | undefined;
+  if (!state) return { armed: false };
+  state.off?.();
+  store.__turnoLanding = undefined;
+  return { armed: true, seen: state.seen, ...(state.outside === undefined ? {} : { outside: state.outside }) };
 }
 
 /**
- * Runs in the page: null when the click `armLanding` watched reached the target or an element
- * inside it, else a short name of the element it reached; undefined when no click came.
+ * Where the one click on a moving target went: on the target; on another element, which turno
+ * cancelled (`landedOn` names it); on the target as far as turno can tell because the page
+ * navigated (a click that reaches another element is cancelled before it can navigate); or
+ * nowhere turno could see.
  */
-function landing(el: Element): string | null | undefined {
-  const record = el as unknown as Record<string, unknown>;
-  (record.__turnoLandedOff as (() => void) | undefined)?.();
-  const hit = record.__turnoLanded as Element | undefined;
-  record.__turnoLanded = undefined;
-  record.__turnoLandedOff = undefined;
-  if (!hit || typeof hit !== "object" || !("tagName" in hit)) return undefined;
-  if (hit === el || el.contains(hit)) return null;
-  const text = (hit.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
-  const id = hit.id ? `#${hit.id}` : "";
-  return `${hit.tagName.toLowerCase()}${id}${text ? ` "${text}"` : ""}`;
-}
+type MovingClick =
+  | { d: Diagnosis; outcome: "landed" | "navigated" | "unconfirmed" }
+  | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
 
 /** How long the one click on a moving target may take. */
 const MOVING_CLICK_MS = 2_000;
 
 /**
  * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
- * and the topmost at its center, with the element the click reached (`landedOn`, when it was
- * another one: the target moved between the check and the press). Undefined when it is not
+ * and the topmost at its center, with where it went (`MovingClick`). Undefined when it is not
  * clicked, or the click fails.
  */
 async function clickMoving(
   page: Page,
   target: string,
   args: Record<string, unknown>,
-): Promise<{ d: Diagnosis; landedOn?: string } | undefined> {
+): Promise<MovingClick | undefined> {
   const d = await lookAt(page, target);
   if (d?.state !== "ok") return undefined;
   const locator = locatorOf(page, target);
+  let navigated = false;
+  let frame: Frame | null = null;
+  const onNavigated = (f: Frame) => {
+    if (f === frame) navigated = true;
+  };
   try {
     if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
+    const handle = await locator.elementHandle({ timeout: 500 });
+    frame = handle ? await handle.ownerFrame() : null;
+    await handle?.dispose();
+    if (!frame) return undefined;
     await locator.evaluate(armLanding, undefined, { timeout: 500 });
+    page.on("framenavigated", onNavigated);
     const options = {
       force: true,
       timeout: MOVING_CLICK_MS,
@@ -475,11 +501,14 @@ async function clickMoving(
     };
     if (args.doubleClick === true) await locator.dblclick(options);
     else await locator.click(options);
-    // The target may be gone after the click (it navigated): then nothing says it missed.
-    const landed = await locator.evaluate(landing, undefined, { timeout: 500 }).catch(() => undefined);
-    return typeof landed === "string" ? { d, landedOn: landed } : { d };
+    const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
+    if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
+    if (seen.armed && seen.seen) return { d, outcome: "landed" };
+    return { d, outcome: navigated ? "navigated" : "unconfirmed" };
   } catch {
     return undefined;
+  } finally {
+    page.off("framenavigated", onNavigated);
   }
 }
 
@@ -512,32 +541,39 @@ export async function resolveFailure(
   }
   if (tool === "browser_click" && target && neverStable(original)) {
     const clicked = await clickMoving(page, target, args);
-    if (clicked?.landedOn) {
-      const message = [
-        `ELEMENT_NOT_STABLE: ${named(clicked.d.target)}, ${target} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead: that element got the click.`,
-        "Next: take a snapshot (browser_snapshot) to see what that click did; then wait until the target stops (browser_wait_for) before clicking it again.",
-      ].join("\n");
+    if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
+      const what = `${named(clicked.d.target)}, ${target}`;
+      const message =
+        clicked.outcome === "cancelled"
+          ? [
+              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click before the page saw it, so nothing was clicked.`,
+              "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
+            ].join("\n")
+          : [
+              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but no event of that click reached the page, so it cannot say what the click did, if anything.`,
+              "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
+            ].join("\n");
+      const extra = clicked.outcome === "cancelled" ? { landedOn: clicked.landedOn } : { confirmed: false };
       return {
         isError: true,
         content: [
           {
             type: "text",
             text: json
-              ? JSON.stringify(
-                  { isError: true, code: "ELEMENT_NOT_STABLE", error: message, landedOn: clicked.landedOn },
-                  null,
-                  2,
-                )
+              ? JSON.stringify({ isError: true, code: "ELEMENT_NOT_STABLE", error: message, ...extra }, null, 2)
               : `### Error\n${message}`,
           },
         ],
       };
     }
-    const d = clicked?.d;
-    if (d)
+    if (clicked)
       return okResult(
         [
-          `Clicked ${named(d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once.`,
+          `Clicked ${named(clicked.d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once${
+            clicked.outcome === "navigated"
+              ? ". The page navigated after it; a click that reaches another element is cancelled, so the navigation came from the target"
+              : ", and the click reached it"
+          }.`,
           "Next: take a snapshot (browser_snapshot) to see what the click did.",
         ].join("\n"),
         json,

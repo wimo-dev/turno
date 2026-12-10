@@ -159,6 +159,12 @@ async function site(): Promise<{
     "/swap": `<title>swap</title><style>button { position: absolute; top: 40px; width: 120px; height: 40px }</style>
       <button id="mine" onclick="document.title = 'mine'">Mine</button><button id="theirs" onclick="document.title = 'theirs'">Theirs</button>
       <script>let flip = false; (function f() { flip = !flip; document.getElementById("mine").style.left = flip ? "20px" : "160px"; document.getElementById("theirs").style.left = flip ? "160px" : "20px"; requestAnimationFrame(f); })();</script>`,
+    // Two links that trade places on every frame, each to a page of its own.
+    "/swap-links": `<title>swap links</title><style>a { position: absolute; top: 40px; width: 120px; height: 40px; display: block }</style>
+      <a id="mine" href="/landed-mine">Mine</a><a id="theirs" href="/landed-theirs">Theirs</a>
+      <script>let flip = false; (function f() { flip = !flip; document.getElementById("mine").style.left = flip ? "20px" : "160px"; document.getElementById("theirs").style.left = flip ? "160px" : "20px"; requestAnimationFrame(f); })();</script>`,
+    "/landed-mine": "<title>landed mine</title><p>mine</p>",
+    "/landed-theirs": "<title>landed theirs</title><p>theirs</p>",
     "/hidden": `<title>hidden</title><nav class="menu" aria-label="Menu" style="display:none"><a id="settings" href="/b">Settings</a></nav>`,
     "/form": `<title>Sign up</title><h1>Sign up</h1>
       <form onsubmit="event.preventDefault(); fetch('/api/save').then(() => document.getElementById('out').textContent = 'Saved ' + document.getElementById('name').value)">
@@ -400,17 +406,24 @@ describe.skipIf(reason !== undefined)(
       expect(textOf(moving)).toMatch(/^### Result\nClicked link "Sign in" \(a#login\), #login where it was:/);
       expect(await call(client, "browser_evaluate", { function: "() => document.title" })).toContain("clicked");
 
-      // A target that trades places with a neighbour on every frame: the result says which one got the click.
+      // A target that trades places with a neighbour on every frame: a click that lands on the
+      // neighbour is cancelled and reported, never "Clicked"; one that says Clicked reached it.
       for (let i = 0; i < 3; i++) {
         await call(client, "browser_navigate", { url: `${web.url}/swap` });
         const swap = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
         const title = await call(client, "browser_evaluate", { function: "() => document.title" });
-        if (swap.isError) {
-          expect(textOf(swap)).toMatch(/ELEMENT_NOT_STABLE: .*landed on button#theirs "Theirs" instead|ELEMENT_/s);
-          if (/landed on/.test(textOf(swap))) expect(title).toContain("theirs");
-        } else {
-          expect(title, textOf(swap)).toContain("mine");
-        }
+        expect(title).not.toContain("theirs");
+        if (swap.isError) expect(textOf(swap)).toMatch(/ELEMENT_/);
+        else expect(title, textOf(swap)).toContain("mine");
+      }
+      // The same with links that navigate: a result that says Clicked is on the target's page.
+      for (let i = 0; i < 6; i++) {
+        await call(client, "browser_navigate", { url: `${web.url}/swap-links` });
+        const swap = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+        const url = await call(client, "browser_evaluate", { function: "() => location.pathname" });
+        expect(url, textOf(swap)).not.toContain("landed-theirs");
+        if (!swap.isError) expect(url, textOf(swap)).toContain("landed-mine");
+        else expect(textOf(swap)).toMatch(/ELEMENT_/);
       }
       await call(client, "browser_navigate", { url: `${web.url}/carousel` });
 
@@ -427,7 +440,7 @@ describe.skipIf(reason !== undefined)(
         arguments: { target: "#login", _meta: { json: true } },
       });
       expect(JSON.parse(textOf(json))).toMatchObject({ result: expect.stringMatching(/^Clicked link "Sign in"/) });
-    }, 60_000);
+    }, 150_000);
 
     it("runs a batch of actions in one call, with one snapshot at the end", async () => {
       const web = await site();

@@ -125,7 +125,14 @@ Two timeouts are not failures, and are answered as done:
   Playwright never sees it in the same place for two frames. When it is visible, enabled and
   the topmost element at its center, turno clicks it there once, without the stability check,
   and says so (`Clicked ... where it was`). When something else is at that point, the click does
-  not happen and the error stands. That one click is not played as human-like input.
+  not happen and the error stands. That one click is not played as human-like input. The target
+  can still move between the check and the press: turno watches the click's events on the
+  target's document, and one that reaches another element is cancelled before the page sees it
+  (its handlers do not run and a link does not navigate). The result is then the error
+  `ELEMENT_NOT_STABLE`, naming the element the click reached (`landedOn` in JSON). When no event
+  of the click reached the page and nothing navigated, the result is `ELEMENT_NOT_STABLE` too,
+  saying turno cannot tell what the click did (`confirmed: false`). It says `Clicked` only when
+  the click reached the target, or when the page navigated after it.
 
 A page can close its own tab during an action or right after it, as an authorization popup
 does when it calls `window.close()` once you allow access. The action ran, so it is reported as
