@@ -66,6 +66,8 @@ export interface GovernorOptions extends TabView {
   ownedOnly?: boolean;
   /** Told about each page counted as the agent's, with `ownedOnly`. */
   onOwn?(page: Page): void;
+  /** Called when `counts()` or `lastNavigation()` may have changed (`status` reads them). */
+  onChange?(): void;
 }
 
 /** A URL short enough for one line of a tool result. */
@@ -94,6 +96,8 @@ export class TabGovernor {
   private readonly adopting = new Set<Promise<void>>();
   /** Pages opened during a call: the cap is applied once the call returns (`afterCall`). */
   private readonly opened = new Set<Page>();
+  /** When a governed page's main frame last navigated, not counting the governor's own moves. */
+  private navigatedAt: number | undefined;
   private readonly onPage = (page: Page) => {
     const done = this.adopt(page)
       .catch(() => {})
@@ -124,6 +128,26 @@ export class TabGovernor {
     clearInterval(this.timer);
     this.timer = undefined;
     this.context.off("page", this.onPage);
+  }
+
+  /** The pages it governs, and how many of them are parked on about:blank. */
+  counts(): { open: number; parked: number } {
+    let parked = 0;
+    for (const state of this.pages.values()) if (state.parkedUrl !== undefined) parked++;
+    return { open: this.pages.size, parked };
+  }
+
+  /** When a governed page last navigated (the clock of `now`), parking and restoring left out. */
+  lastNavigation(): number | undefined {
+    return this.navigatedAt;
+  }
+
+  private changed(): void {
+    try {
+      this.options.onChange?.();
+    } catch {
+      /* a listener never breaks the governor */
+    }
   }
 
   /** Resolves once every page opened so far has been looked at (popup check, cap). */
@@ -300,13 +324,19 @@ export class TabGovernor {
     const created: PageState = { lastUsed: this.now() };
     state = created;
     this.pages.set(page, created);
-    page.once("close", () => this.pages.delete(page));
+    page.once("close", () => {
+      this.pages.delete(page);
+      this.changed();
+    });
     page.on("framenavigated", (frame: Frame) => {
       if (created.moving || frame !== page.mainFrame()) return;
       // Navigated by someone else (the agent through a stock tool, or a person): in use again.
       created.lastUsed = this.now();
       created.parkedUrl = undefined;
+      this.navigatedAt = created.lastUsed;
+      this.changed();
     });
+    this.changed();
     return created;
   }
 
@@ -376,6 +406,7 @@ export class TabGovernor {
     try {
       await page.goto("about:blank", { timeout: 5_000 });
       state.parkedUrl = url;
+      this.changed();
       this.note(
         `parked a tab unused for ${minutes(unused)} on about:blank (${shortUrl(url)}); using it again loads that page`,
         this.options.owner?.(page),
@@ -404,6 +435,7 @@ export class TabGovernor {
       state.moving = false;
       state.parkedUrl = undefined;
       state.lastUsed = this.now();
+      this.changed();
     }
   }
 

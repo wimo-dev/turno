@@ -32,6 +32,7 @@ import { findLightpanda } from "../engine-lightpanda.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
+import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
 export const SHOW_JSON = jsonOutput([
@@ -48,6 +49,7 @@ export const SHOW_JSON = jsonOutput([
   "act",
   "captcha",
   "sessionCookies",
+  "servers",
 ]);
 /** `set --json`: what changed, or would. */
 export const SET_JSON = jsonOutput(["id", "settingsFile", "dryRun", "changes", "settings"]);
@@ -690,6 +692,30 @@ export function localTime(iso: string | undefined): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/**
+ * One line per running server of an identity, for `status`, `show` and `background status`:
+ * its browser (engine, pid, launch time), pages, last navigation and memory.
+ */
+export function serverLine(s: ServerView): string {
+  const parts: string[] = [`pid ${s.pid} since ${localTime(s.startedAt)}`];
+  if (!s.browsers.length) parts.push("no browser open");
+  for (const b of s.browsers) {
+    const pages = `${b.pages.open} page${b.pages.open === 1 ? "" : "s"}${b.pages.parked ? ` (${b.pages.parked} parked)` : ""}`;
+    parts.push(
+      `${b.engine}${b.pid ? ` pid ${b.pid}` : ""} launched ${localTime(b.launchedAt)} in ${(b.launchMs / 1000).toFixed(1)}s, ${pages}, ${
+        b.lastNavigationAt ? `last navigation ${localTime(b.lastNavigationAt)}` : "no navigation yet"
+      }`,
+    );
+  }
+  if (s.memory)
+    parts.push(
+      `${megabytes(s.memory.totalBytes)} ${s.memory.metric.toUpperCase()} in ${s.memory.processes} process${
+        s.memory.processes === 1 ? "" : "es"
+      } (browser ${megabytes(s.memory.browserBytes)}, server ${megabytes(s.memory.serverBytes)})`,
+    );
+  return parts.join("; ");
+}
+
 /** What each agent cursor mode does, for `show`. */
 const CURSOR_TEXT: Readonly<Record<string, string>> = {
   auto: "drawn by Chrome when the browser can be seen: a window, or the live view (auto)",
@@ -715,6 +741,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const login = m.readLoginRecord(id, io.env);
   const effective = effectiveSettings(id, { env: io.env });
   const sessionCookies = sessionCookieSummary(id, io.env, settings, c.names.browser);
+  const servers = serverViews(id, io.env);
   if (bool(p, "json")) {
     emit(io, p, SHOW_JSON, {
       id: `browser:${id}`,
@@ -732,6 +759,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
       sessionCookies: sessionCookies
         ? { kept: sessionCookies.kept, endWithChrome: sessionCookies.endWithChrome }
         : null,
+      servers,
     });
     return Exit.ok;
   }
@@ -850,6 +878,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     "state",
     holder ? s.warn(holder.replace(/^browser identity "[^"]+" is /, "").replace(/\. .*$/, "")) : s.ok("not in use"),
   ]);
+  for (const v of servers) rows.push(["running", serverLine(v)]);
   io.out(s.bold(`browser:${id}`));
   const width = Math.max(...rows.map(([k]) => k.length));
   for (const [k, v] of rows) io.out(s.kv(k, v, width));

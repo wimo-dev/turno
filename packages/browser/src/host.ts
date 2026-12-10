@@ -73,6 +73,7 @@ import { appWindowCommand } from "./cli/app-window.js";
 import { type LastClick, classifyClick, clickTargetOf, lastClickRefusal } from "./last-click.js";
 import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
 import { MemoryWatch } from "./memory.js";
+import { runtimeReport } from "./runtime-stats.js";
 import { PageActivity } from "./page-activity.js";
 import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
@@ -710,6 +711,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.recordSettings = plan;
       const traces = identity && plan.traces;
       const title = this.title(clientInfo);
+      const launchedAt = new Date().toISOString();
+      const launchStarted = performance.now();
       const launched = await engine.launch({
         // Playwright writes a trace's raw files to tracesDir as it records: an identity's
         // recording keeps them in its own folder instead of the workspace (`recordings.ts`).
@@ -730,6 +733,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         secret: (value, label) => this.host.redactor.add(value, label),
         ...(identity ? { identity } : {}),
       });
+      const launchMs = Math.round(performance.now() - launchStarted);
       // The policy the server started with, against the engine a flag or identity.json picked.
       const clash = policyEngineClash(launched.engine, this.host.policy);
       if (clash) {
@@ -908,7 +912,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         });
       }
       const shared = sharing;
+      // What `status` shows of this browser (`runtime-stats.ts`): kept current as pages change.
+      let report: (() => void) | undefined;
       governor = new TabGovernor(launched.context, tuning.tabs, {
+        onChange: () => report?.(),
         current: () => backendContext(backend)?.currentTab()?.page,
         tabs: () =>
           backendContext(backend)
@@ -932,6 +939,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           : {}),
       });
       governor.start();
+      if (identity) {
+        const stats = runtimeReport(identity.id, identity.env);
+        const tabs = governor;
+        report = () => {
+          const navigated = tabs.lastNavigation();
+          stats.set(this, {
+            engine: launched.engine,
+            pid: launched.pid ?? null,
+            launchedAt,
+            launchMs,
+            pages: tabs.counts(),
+            lastNavigationAt: navigated === undefined ? null : new Date(navigated).toISOString(),
+          });
+        };
+        report();
+        backend.once("disconnected", () => {
+          report = undefined;
+          stats.delete(this);
+        });
+      }
       if (launched.userBrowser) {
         // The evidence that a tab without an opener is the agent's: upstream creates each one
         // (the tab at connect, `browser_tabs` new, a navigation with no tab open) through this
