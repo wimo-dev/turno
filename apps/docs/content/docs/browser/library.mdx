@@ -60,7 +60,9 @@ snapshot and answers with what the reader needs:
 - `{ kind: "whole", snapshot }` for the first snapshot, a new URL, `whole: true`, or changes that
   are more than half of the compact page;
 - `{ kind: "changes", text, changed, added, removed, snapshot }` otherwise: the elements changed
-  or added, each with what is inside it, and the refs removed;
+  or added and the refs removed, in the form [Actions](/docs/browser/actions#snapshots)
+  describes (a changed line alone, a changed content with `- unchanged [children=4-9]` for the
+  stretches that stayed);
 - `{ kind: "unchanged", snapshot }` when nothing changed.
 
 `snapshot` is always the whole compact page, and the changes applied to the page the reader holds

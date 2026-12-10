@@ -11,6 +11,7 @@ import {
 } from "turno-browser/page";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromeEnv } from "../src/settings.js";
+import { applyDelta } from "./helpers/apply-delta.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -179,6 +180,41 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     expect(await page.textContent("button")).toBe("Done");
     // Playwright's own wait sleeps 500 ms at least; this one ends after two still frames.
     expect(performance.now() - started).toBeLessThan(500);
+    await page.close();
+  });
+
+  it("follows a form filled field by field with changes, never the whole page again", async () => {
+    const page = await browser.newPage();
+    const fields = Array.from(
+      { length: 12 },
+      (_, i) => `<label>Question ${i + 1} <input name="q${i}"></label><span id="e${i}"></span>`,
+    );
+    await page.setContent(
+      `<main><h1>Request a quote</h1><p id="n" role="status">0 answered</p><form>${fields.join("")}</form></main>
+      <script>
+        const f = document.querySelector("form");
+        f.addEventListener("input", () => {
+          document.getElementById("n").textContent = [...f.elements].filter((i) => i.value).length + " answered";
+        });
+        f.addEventListener("focusout", (e) => {
+          document.getElementById("e" + e.target.name.slice(1)).textContent = e.target.value.length < 3 ? "Too short" : "";
+        });
+      </script>`,
+    );
+    const tracker = new SnapshotTracker();
+    let held = (await tracker.next("about:form", await page.ariaSnapshot({ mode: "ai" }))).snapshot;
+    for (let i = 0; i < 12; i++) {
+      await page.fill(`input[name=q${i}]`, i % 4 === 3 ? "ab" : `answer ${i + 1}`);
+      await page.locator(`input[name=q${i}]`).blur();
+      const view = tracker.next("about:form", await page.ariaSnapshot({ mode: "ai" }));
+      // The status line and the error messages sit in the form's container: still a few lines.
+      expect(view.kind, `step ${i + 1}`).toBe("changes");
+      if (view.kind !== "changes") break;
+      expect(applyDelta(held, view.text)).toBe(view.snapshot);
+      // The field filled is the only field written out; the others stay in `unchanged` lines.
+      expect(view.text.match(/textbox/g), view.text).toHaveLength(1);
+      held = view.snapshot;
+    }
     await page.close();
   });
 
