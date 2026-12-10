@@ -256,7 +256,7 @@ change, and print the `turno undo <stamp>` that puts them back. `turno mcp impor
 | `turno <profile> [args]`, `turno run <profile\|auto> [args]` | the profile's agent with that account (args pass through) |
 | `turno auto [--agent codex\|copilot\|cursor]` | the profile assigned to the current folder |
 | `turno <profile> --on <host> [--via orca\|tmux]` | open the profile on a host, in Orca or in a tmux session |
-| `turno host add\|list\|remove\|doctor` | other machines turno reaches over SSH: declare one, see how each answers, check it |
+| `turno host add\|list\|remove\|doctor` | other machines turno reaches over SSH: declare one, take one out, see how each answers, check it |
 | `turno profile list\|add\|repair\|remove\|which [--check]\|assign\|unassign` | the profiles, and which folders use each; `which --check` exits 0, 3 or 4 for scripts |
 | `turno mcp list\|add\|sync\|config\|import\|install\|refresh\|doctor` | the MCP gateway's servers (`add` writes one into mcp.toml and syncs), and entries for other agents |
 | `turno mcp export [--profile p]`, `turno mcp import <file>` | move servers to another machine, secrets by name only |
