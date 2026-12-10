@@ -1,5 +1,6 @@
-import { type Browser, chromium } from "patchright-core";
+import { type Browser, type Page, chromium } from "patchright-core";
 import {
+  type SettlePage,
   SnapshotTracker,
   compactSnapshot,
   interactiveRefs,
@@ -12,6 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// A Playwright (patchright) page is a SettlePage as it is, with no cast: checked by tsc.
+const settlePage = (page: Page): SettlePage => page;
+void settlePage;
 
 /**
  * `turno-browser/page`, the observation and action layer for a page a program already drives,

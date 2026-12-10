@@ -12,6 +12,13 @@ after an action. Nothing in it starts a browser or a server, reads an identity o
 npm install turno-browser
 ```
 
+It works with the page of Playwright (`playwright` or `playwright-core`) 1.59 or newer, or of
+patchright: 1.59 is the first release with `page.ariaSnapshot({ mode: "ai" })`, the snapshot
+with refs that every function here reads. An older Playwright has no `page.ariaSnapshot` at all
+(`TypeError: page.ariaSnapshot is not a function` on 1.57), and the `mode: "ai"` refs are what
+`aria-ref=` locators resolve. `settleAfter` needs nothing that recent: it takes any object with
+the few page methods it uses (`SettlePage`), which a Playwright 1.59 or newer `Page` is.
+
 ```ts
 import { chromium } from "patchright"; // or "playwright"
 import { SnapshotTracker, readPart, settleAfter } from "turno-browser/page";

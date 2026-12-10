@@ -4,8 +4,9 @@
  * browser, a server or an identity, and nothing reads files or the environment.
  *
  * - `compactSnapshot`, `readPart`, `tableOfContents`, `interactiveRefs`: text in, text out, over
- *   the snapshot Playwright writes with `page.ariaSnapshot({ mode: "ai" })`. Refs stay
- *   Playwright's, so `page.locator("aria-ref=e5")` finds what a compact snapshot names.
+ *   the snapshot Playwright writes with `page.ariaSnapshot({ mode: "ai" })` (Playwright 1.59 or
+ *   newer, or patchright). Refs stay Playwright's, so `page.locator("aria-ref=e5")` finds what a
+ *   compact snapshot names.
  * - `SnapshotTracker` and `snapshotDelta`: after an action, only what changed on the page.
  * - `settleAfter`: run an action and wait until the page is done with it, instead of a fixed sleep.
  *
