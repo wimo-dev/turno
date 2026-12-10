@@ -166,11 +166,24 @@ describe.skipIf(reason)(`read mode with a real Lightpanda${reason ? ` (skipped: 
     expect(lightpandas()).toHaveLength(1);
   }, 60_000);
 
-  it("refuses human-like input in read mode, with the reason", async () => {
+  it("runs with humanize off in read mode, and says so once", async () => {
     const client = await start(["--engine", "lightpanda", "--humanize", "light"]);
-    const res = await client.callTool({ name: "browser_navigate", arguments: { url: `${base}/` } });
-    expect(res.isError).toBe(true);
-    expect(textOf(res)).toMatch(/humanize does not go with read mode/);
-    expect(lightpandas()).toHaveLength(0);
+    const first = await call(client, "browser_navigate", { url: `${base}/` });
+    expect(first).toMatch(/### Read mode\nhumanize "light" is off in read mode/);
+    expect(await call(client, "browser_navigate", { url: `${base}/two` })).not.toContain("### Read mode");
+    expect(lightpandas()).toHaveLength(1);
+  }, 30_000);
+
+  it("reads with an identity whose humanize is on when a flag picks read mode", async () => {
+    sb.write(".local/share/turno/browser/identities/person/.keep", "");
+    writeIdentitySettings("person", { humanize: { level: "full" } }, sb.env);
+    const client = await start(["--identity", "person", "--engine", "lightpanda"]);
+    const res = await client.callTool({
+      name: "browser_navigate",
+      arguments: { url: `${base}/`, _meta: { json: true } },
+    });
+    expect(res.isError ?? false, textOf(res)).toBe(false);
+    expect(JSON.parse(textOf(res)).turno.readMode).toMatch(/humanize "full" is off in read mode/);
+    expect(await call(client, "browser_snapshot")).toContain('heading "First page"');
   }, 30_000);
 });

@@ -545,15 +545,23 @@ export function engineChoice(
  */
 /**
  * Why an engine cannot run with these settings, if it cannot: attach mode keeps one agent's tabs
- * apart from the user's, not several sessions apart from each other, and read mode has no
- * layout for human-like input to move over.
+ * apart from the user's, not several sessions apart from each other.
  */
-export function tuningClash(engine: string, tuning: Pick<Tuning, "sharing" | "humanize">): string | undefined {
+export function tuningClash(engine: string, tuning: Pick<Tuning, "sharing">): string | undefined {
   if (engine === "attach" && tuning.sharing === "tabs")
     return '"sharing": "tabs" does not go with attach mode: in your own Chrome turno keeps one agent\'s tabs apart from yours, not several sessions apart. Turn one off (--sharing session, or --attach "")';
-  if (engine === "lightpanda" && tuning.humanize.level !== "off" && tuning.humanize.level !== "auto")
-    return "humanize does not go with read mode: Lightpanda lays out no page, so there is no pointer path or scroll to play. Turn one off (--humanize off, or --engine chrome)";
   return undefined;
+}
+
+/**
+ * Read mode has no layout for human-like input to move over, so it runs with humanize off. An
+ * identity's humanize is meant for its Chrome, and a flag that picks read mode for one server
+ * should not make every call of that server fail: the host says once that humanize is off.
+ * Undefined when there is nothing to say (another engine, or humanize off or `auto`).
+ */
+export function readModeHumanizeNote(engine: string, humanize: Pick<Tuning["humanize"], "level">): string | undefined {
+  if (engine !== "lightpanda" || humanize.level === "off" || humanize.level === "auto") return undefined;
+  return `humanize "${humanize.level}" is off in read mode: Lightpanda lays out no page, so there is no pointer path or scroll to play. It applies again on the Chrome engine.`;
 }
 
 /**

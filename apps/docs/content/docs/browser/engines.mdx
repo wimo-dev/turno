@@ -37,10 +37,14 @@ of a fixed 1280x720 page. A viewport you set (`--viewport-size`, a device or a c
 
 With [several agents in one browser](/docs/browser/sharing) and
 [human-like input](/docs/browser/actions#human-like-input): read mode works with `"sharing": "tabs"`, and attach mode
-with `humanize`. The other two pairs are refused with the reason, in `identity.json` and from
-server flags: attach mode with `"sharing": "tabs"` (in your own Chrome turno keeps one agent's
-tabs apart from yours, not several sessions apart from each other), and read mode with
-`humanize` (Lightpanda lays out no page, so there is no pointer path or scroll to play).
+with `humanize`. Attach mode with `"sharing": "tabs"` is refused with the reason, in
+`identity.json` and from server flags: in your own Chrome turno keeps one agent's tabs apart from
+yours, not several sessions apart from each other. Read mode runs with `humanize` off, since
+Lightpanda lays out no page, so there is no pointer path or scroll to play. `identity.json`
+refuses the two together; when a server flag picks read mode for an identity whose `humanize` is
+on (`turno-browser-mcp --identity work --engine lightpanda`), or `--humanize` and
+`--engine lightpanda` are both given, the server reads with humanize off and says so once, in its
+first result (`readMode` under `turno` in JSON) and on stderr.
 Camoufox works with both, and with recordings.
 
 turno never switches an identity's engine on its own. `turno-browser add` at a terminal says when
