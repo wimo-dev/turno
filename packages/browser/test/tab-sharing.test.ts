@@ -249,8 +249,8 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   }, 60_000);
 
   it('closes the tabs of a session that ended with tabLocks.ended "close"', async () => {
-    addIdentity("tidy", process.env);
-    writeIdentitySettings("tidy", { sharing: "tabs", tabLocks: { ended: "close" } }, process.env);
+    addIdentity("tidy", sb.env);
+    writeIdentitySettings("tidy", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
     const client = await start(null, undefined, "tidy");
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
     await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a2` });
@@ -264,8 +264,8 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   }, 60_000);
 
   it('closes the tabs of a session that went idle before it ended, with tabLocks.ended "close"', async () => {
-    addIdentity("idle", process.env);
-    writeIdentitySettings("idle", { sharing: "tabs", tabLocks: { ended: "close", release: "500ms" } }, process.env);
+    addIdentity("idle", sb.env);
+    writeIdentitySettings("idle", { sharing: "tabs", tabLocks: { ended: "close", release: "500ms" } }, sb.env);
     const client = await start(null, undefined, "idle");
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
     // A goes idle past its release, and B's call lets go of A's tab before A ends.
@@ -280,6 +280,19 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     }
     expect(list).not.toContain("[a]");
     expect(list).toMatch(/\(current\) \[b\]/);
+  }, 60_000);
+
+  it("answers another session's calls while an ended session's tabs close, with tabLocks.ended \"close\"", async () => {
+    addIdentity("closing", sb.env);
+    writeIdentitySettings("closing", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
+    const client = await start(null, undefined, "closing");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    for (let i = 0; i < 6; i++) await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a${i}` });
+    // B lists the tabs while A's seven close: none of its calls meets a tab half closed.
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const lists = await Promise.all([1, 2, 3].map(() => ok(client, B, "browser_tabs", { action: "list" })));
+    for (const list of lists) expect(list).not.toContain("[a");
   }, 60_000);
 
   it("takes the lock wait and the idle release from the identity's identity.json", async () => {
