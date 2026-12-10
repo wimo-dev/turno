@@ -69,6 +69,22 @@ async function serviceChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
       fix: startFix,
     });
   } else out.push({ level: "ok", text: `mcpd: ${backend.noun} ${shown}` });
+  const store = (value: string | undefined) => {
+    const v = value?.trim();
+    return !v || v === "system"
+      ? "the system's store"
+      : v.startsWith("command:")
+        ? `the secret helper ${v.slice(8)}`
+        : `"${v}"`;
+  };
+  const serviceStore = store(backend.envOf(text).TURNO_SECRET_STORE);
+  const shellStore = store(env.TURNO_SECRET_STORE);
+  if (serviceStore !== shellStore)
+    out.push({
+      level: "warn",
+      text: `mcpd: the service reads secrets from ${serviceStore}, and this shell from ${shellStore} (TURNO_SECRET_STORE), so keychain: references resolve elsewhere in the gateway`,
+      fix: startFix,
+    });
   if (backend.kind === "launchd" && /<key>ProcessType<\/key>\s*<string>Background<\/string>/.test(text)) {
     out.push({
       level: "warn",

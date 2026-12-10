@@ -49,6 +49,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [A remote server needs a login](/docs/troubleshooting/oauth-login-required) | `<server><@<variant>> OAuth: <text>` | warning |
 | [The gateway's service file has no program](/docs/troubleshooting/service-no-program) | `mcpd: <shown> has no program to run` | failure |
 | [The gateway's service file runs a program that is gone](/docs/troubleshooting/service-program-missing) | `mcpd: <shown> runs <missing>, which no longer exists` | failure |
+| [The gateway reads secrets from another store than your shell](/docs/troubleshooting/service-secret-store-differs) | `mcpd: the service reads secrets from <service store>, and this shell from <shell store> (TURNO_SECRET_STORE), so keychain: references resolve elsewhere in the gateway` | warning |
 | [The gateway's service file runs a versioned path](/docs/troubleshooting/service-versioned-path) | `mcpd: <shown> runs a versioned path (<program>) that breaks when that version is removed` | warning |
 | [The LaunchAgent runs as a Background process](/docs/troubleshooting/service-background-process) | `mcpd: the LaunchAgent runs as a Background process, which macOS throttles` | warning |
 | [A gateway file belongs to another user](/docs/troubleshooting/token-file-foreign-owner) | `mcpd: <file> belongs to uid <uid>` | failure |
@@ -74,6 +75,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | Finding | What doctor prints | Level |
 | --- | --- | --- |
 | [No secret store was found](/docs/troubleshooting/no-secret-store) | `secret store: none found (no security or secret-tool on PATH)<; mcp.toml has keychain: references that cannot resolve>` | failure |
+| [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/secret-store-invalid) | `secret store: TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve` | failure |
 | [Other users can read or change turno's files](/docs/troubleshooting/permissions-wide) | `permissions: <wide> item<s> under turno's folders <can be changed\|can be read> by other users: <writable>` | warning or failure |
 | [Other users can change turno's launchers](/docs/troubleshooting/bin-writable) | `permissions: group or others can write <writable>, so they could change what your launchers and the gateway headers script run` | warning or failure |
 | [Files under turno's folders belong to another user](/docs/troubleshooting/permissions-foreign-owner) | `permissions: <foreign> item<s> under turno's folders belong to another user (a sudo run?): <foreign>` | warning |
@@ -115,6 +117,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [No secret store for the proxy credentials](/docs/troubleshooting/browser-proxy-no-secret-store) | `the proxy credentials are in the secret store, and this machine has none` | failure |
 | [The proxy credentials are not in the secret store](/docs/troubleshooting/browser-proxy-secret-missing) | `proxy credentials: <label> has no item "<item>", so the browser does not start` | failure |
 | [No secret store for the vault](/docs/troubleshooting/browser-vault-no-secret-store) | `the vault has <sites> credential<s> in the secret store, and this machine has none` | failure |
+| [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/browser-secret-store-invalid) | `secret store: TURNO_SECRET_STORE names no store turno can use, so the vault and keychain: items cannot be used` | failure |
 | [The secret store did not answer for the vault](/docs/troubleshooting/browser-vault-store-no-answer) | `the <label> did not answer for the vault: <first line>` | warning |
 | [A vault credential is missing from the secret store](/docs/troubleshooting/browser-vault-item-missing) | `vault: <label> has no item for the credentials of <site>, so browser_login cannot sign in there` | failure |
 | [The identity's engine cannot use its passkeys](/docs/troubleshooting/browser-vault-passkeys-engine) | `vault: passkeys for <listed>, which <Camoufox\|read mode> cannot use (no virtual authenticator): browser_login signs in with the password there` | warning |

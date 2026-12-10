@@ -3,7 +3,7 @@ title: "Vault, sign-in and secrets"
 description: "Credentials an agent can use without seeing them, and where the other secrets an identity names are kept."
 ---
 
-An identity can keep a username, a password, a TOTP secret and [passkeys](#passkeys) per site, only in the OS secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows):
+An identity can keep a username, a password, a TOTP secret and [passkeys](#passkeys) per site, only in the OS secret store (the macOS Keychain, the Linux Secret Service, or DPAPI-encrypted files on Windows) or in [a secret helper](#on-a-server-or-in-a-container-a-secret-helper) you name:
 
 ```sh
 turno-browser vault add school mail --url https://mail.example.com/login --username alice --totp
@@ -107,3 +107,54 @@ Windows has no command line keychain like `security` or `secret-tool`, so each i
 - Each file carries its item name, and DPAPI binds the value to that name, so a file copied over another item's file does not decrypt.
 - The items are not in Credential Manager. Credential Manager caps an item at 2560 bytes, which an OAuth record can pass, and has no credentials in an SSH session; these files have no size limit.
 - Reading or storing a value starts Windows PowerShell. In the CI run of [#154](https://github.com/wimo-dev/turno/pull/154) (merged 2026-11-22) that took about 0.3 s on a GitHub Actions Windows runner, and 2.7 to 3.9 s for the first start on a fresh machine. Checking whether an item exists (`secret has`, `secret list`, `vault list`, `doctor`) only looks at the file.
+
+### On a server or in a container: a secret helper
+
+A server, a container or a CI runner often has no Keychain and no Secret Service, but has a secret manager of its own (a cloud provider's, Vault, a password manager's CLI). `TURNO_SECRET_STORE=command:<absolute path>` in the environment hands every item to a program of yours instead of the system store: the vault's credentials, the `keychain:` items of `identity.json` and replay parameters, and, for turno, the `keychain:` references and OAuth logins of `mcp.toml`. The rest does not change: `browser_login` fills the form without the model seeing a value, results are redacted, and doctor prints no value (it checks that an item is there with `get` and drops what it reads).
+
+turno runs the helper with two arguments, the operation and the item's name (`turno-browser/vault/<identity>/<site>` for a vault site, the item itself for a `keychain:` reference). A value goes in on stdin and comes out on stdout, never in an argument:
+
+| Call | The helper |
+|---|---|
+| `get <name>` | prints the value on stdout (one trailing newline is dropped), or nothing when there is no such item |
+| `set <name>` | stores the value it reads on stdin |
+| `remove <name>` | deletes the item; no item is not an error |
+
+turno runs the helper directly, with no shell (on Windows it must be an `.exe`). Any exit status but 0 is an error, reported with the first line of the helper's stderr; turno never falls back to the system store. A helper that may only read (a read-only role) fails `set` with its reason, so `vault add` and `secret set` say so; add the credentials once where the helper can write. A value it prints is a secret like any other: it reaches only the form, the proxy or the request that needs it.
+
+A helper over Google Cloud Secret Manager, for example (secret names allow letters, digits, `-` and `_`):
+
+```sh
+#!/bin/sh
+set -eu
+name=$(printf %s "$2" | tr '/.' '__')
+err=$(mktemp)
+trap 'rm -f "$err"' EXIT
+# Runs gcloud with its stderr kept apart; a NOT_FOUND is no item, anything else an error.
+quiet_unless_missing() {
+  if "$@" 2>"$err"; then return 0; fi
+  grep -q NOT_FOUND "$err" && return 0
+  head -n 1 "$err" >&2
+  exit 1
+}
+case "$1" in
+  get) quiet_unless_missing gcloud secrets versions access latest --secret="$name" ;;
+  set)
+    gcloud secrets describe "$name" >/dev/null 2>&1 ||
+      gcloud secrets create "$name" --replication-policy=automatic >/dev/null
+    gcloud secrets versions add "$name" --data-file=- >/dev/null ;;
+  remove) quiet_unless_missing gcloud secrets delete "$name" --quiet >/dev/null ;;
+  *) echo "unknown operation $1" >&2; exit 2 ;;
+esac
+```
+
+```sh
+export TURNO_SECRET_STORE=command:/usr/local/bin/turno-secret-helper
+turno-browser doctor   # secret store: secret helper /usr/local/bin/turno-secret-helper
+```
+
+Set the variable where every turno process gets it. The gateway (`mcpd`) runs as a service with the environment it had when `turno mcp daemon start` wrote the service file, so run that again after you set or change `TURNO_SECRET_STORE`; until then `turno doctor` warns that the gateway reads secrets from another store than your shell.
+
+The helper runs in a process group of its own, with no terminal: it must not prompt. When it has not answered after 60 seconds turno ends it and everything it started, and the call fails with "no answer within 60 s". A helper that is not executable, or a folder, is refused at once, and both doctors say so.
+
+The vault's index (`<id>.vault.json`, which sites and origins, no values) stays a file next to `identity.json`, so a container that should sign in needs the identity's data folder (`TURNO_DATA_DIR`) as well as the helper.

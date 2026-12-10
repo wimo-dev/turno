@@ -75,7 +75,10 @@ with DPAPI for the current user: only that user can decrypt it (on that machine,
 account has a roaming profile), any process running as that user can, and the value reaches
 Windows PowerShell on stdin, never in a command line.
 Machines without a secret store (most servers and containers) use `env:` references in
-`mcp.toml` instead.
+`mcp.toml` instead, or name a secret helper with `TURNO_SECRET_STORE=command:<absolute path>`:
+a program of the person's own that then holds every item above (the vault included), gets
+the item name as an argument and the value only on stdin or stdout, and is trusted as much as
+the store it replaces. turno never falls back to the system store when the helper fails.
 
 `turno mcp import` shows secrets masked and stores nothing until `--write`. With
 `--move-secrets` it moves env and header secrets to the secret store; secrets in a server's

@@ -242,6 +242,18 @@ describe("turno doctor --security", () => {
     );
   });
 
+  it("fails on a TURNO_SECRET_STORE that names no store, and names a secret helper", async () => {
+    const { code, lines } = await security({ ...sb.env, TURNO_SECRET_STORE: "vault" });
+    expect(code).toBe(1);
+    expect(lines.join("\n")).toMatch(
+      /x +secret store: TURNO_SECRET_STORE names no store turno can use.*\n +manual: TURNO_SECRET_STORE is "vault"/,
+    );
+    const bin = sb.write("helper/secret-helper", "#!/bin/sh\n", 0o755);
+    expect((await security({ ...sb.env, TURNO_SECRET_STORE: `command:${bin}` })).lines.join("\n")).toContain(
+      `secret store: secret helper ${bin}`,
+    );
+  });
+
   it("prints JSON with --json", async () => {
     const io = fakeIo(sb.env);
     await doctor(io, { security: true, json: true });

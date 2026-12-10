@@ -173,6 +173,21 @@ describe("browser doctor: Chrome and the system", () => {
     });
   });
 
+  it("names a secret helper, and fails on a TURNO_SECRET_STORE that names no store", async () => {
+    const bin = sb.write("helper/secret-helper", "#!/bin/sh\n", 0o755);
+    const helper = await doctor({ platform: "linux", env: { ...sb.env, TURNO_SECRET_STORE: `command:${bin}` } });
+    expect(find(helper.checks, "system", /^secret store/)).toMatchObject({
+      level: "ok",
+      text: `secret store: secret helper ${bin}`,
+    });
+    const bad = await doctor({ platform: "linux", env: { ...sb.env, TURNO_SECRET_STORE: "command:secret-helper" } });
+    expect(find(bad.checks, "system", /^secret store/)).toMatchObject({
+      level: "fail",
+      text: "secret store: TURNO_SECRET_STORE names no store turno can use, so the vault and keychain: items cannot be used",
+      manual: expect.stringContaining("needs the absolute path of the helper"),
+    });
+  });
+
   it("reads Chrome's version from its Info.plist", () => {
     const plist = `<?xml version="1.0"?><plist><dict><key>CFBundleName</key><string>Chrome</string>
       <key>CFBundleShortVersionString</key>

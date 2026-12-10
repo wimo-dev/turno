@@ -70,6 +70,16 @@ export function plistProgram(text: string): string[] {
   return [...m[1]!.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((x) => unxml(x[1]!));
 }
 
+/** The EnvironmentVariables of a plist written by `plist()`. */
+export function plistEnv(text: string): Record<string, string> {
+  const m = /<key>EnvironmentVariables<\/key>\s*<dict>([\s\S]*?)<\/dict>/.exec(text);
+  const out: Record<string, string> = {};
+  if (!m) return out;
+  for (const x of m[1]!.matchAll(/<key>([\s\S]*?)<\/key>\s*<string>([\s\S]*?)<\/string>/g))
+    out[unxml(x[1]!)] = unxml(x[2]!);
+  return out;
+}
+
 function domain(): string {
   const uid = process.getuid?.();
   if (uid === undefined) throw new ServiceError("cannot tell the user id for launchctl");
@@ -82,6 +92,7 @@ export const launchd: ServiceBackend = {
   file: plistPath,
   render: plist,
   programOf: plistProgram,
+  envOf: plistEnv,
   async isLoaded(env) {
     try {
       await runTool("launchctl", ["print", `${domain()}/${LABEL}`], env, 5000);

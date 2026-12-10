@@ -203,6 +203,13 @@ export const DOCTOR_CHECKS = [
     why: "The service file points at a node or turno path that no longer exists, usually after a Node version was removed.",
   },
   {
+    id: "service-secret-store-differs",
+    source: HEALTH,
+    match: "so keychain: references resolve elsewhere in the gateway",
+    title: "The gateway reads secrets from another store than your shell",
+    why: "The service file of mcpd keeps the TURNO_SECRET_STORE it was written with. Your shell now has another value (a secret helper set or changed after `turno mcp daemon start`, or removed), so `turno secret set` writes to one store while the gateway resolves keychain: references, OAuth logins and the servers it starts against the other. turno never falls back between them: a reference that resolves in your shell can fail, or read an old value, in the gateway.",
+  },
+  {
     id: "service-versioned-path",
     source: HEALTH,
     match: "runs a versioned path",
@@ -344,7 +351,14 @@ export const DOCTOR_CHECKS = [
     match: "secret store: none found",
     title: "No secret store was found",
     why: "MCP secrets live in the macOS Keychain or the Linux Secret Service (secret-tool). Neither is on your PATH. It is a failure only when mcp.toml has `keychain:` references, which cannot resolve without a store.",
-    fix: "Install secret-tool (libsecret), or write env:NAME in place of each keychain: reference in mcp.toml.",
+    fix: "Install secret-tool (libsecret), set TURNO_SECRET_STORE=command:<path> to a secret helper, or write env:NAME in place of each keychain: reference in mcp.toml.",
+  },
+  {
+    id: "secret-store-invalid",
+    source: SECURITY,
+    match: "TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve",
+    title: "TURNO_SECRET_STORE names no usable store",
+    why: "TURNO_SECRET_STORE chooses where secrets live: `system` (the macOS Keychain, the Secret Service or DPAPI) or `command:` and the absolute path of a secret helper. Its value is neither, or the helper is not at that path. turno does not fall back to the system store, so no keychain: reference resolves until it is fixed.",
   },
   {
     id: "permissions-wide",
@@ -593,7 +607,7 @@ export const DOCTOR_CHECKS = [
     match: "the proxy credentials are in the secret store, and this machine has none",
     title: "No secret store for the proxy credentials",
     why: "An identity's proxy signs in with a keychain: reference, and this machine has neither the macOS Keychain tool nor secret-tool (libsecret), so turno cannot read the password and the browser does not start.",
-    fix: "Install libsecret (secret-tool) on Linux, or use a proxy without a password.",
+    fix: "Install libsecret (secret-tool) on Linux, set TURNO_SECRET_STORE=command:<path> to a secret helper, or use a proxy without a password.",
   },
   {
     id: "browser-proxy-secret-missing",
@@ -609,6 +623,13 @@ export const DOCTOR_CHECKS = [
     title: "No secret store for the vault",
     why: "The identity's vault keeps each site's credentials in the secret store, and this machine has neither the macOS Keychain tool nor secret-tool (libsecret), so browser_login cannot sign in anywhere.",
     fix: "Install libsecret (secret-tool) on Linux, then add the credentials again with turno browser vault add.",
+  },
+  {
+    id: "browser-secret-store-invalid",
+    source: BROWSER,
+    match: "TURNO_SECRET_STORE names no store turno can use, so the vault and keychain: items cannot be used",
+    title: "TURNO_SECRET_STORE names no usable store",
+    why: "TURNO_SECRET_STORE chooses where the vault and the keychain: items of identity.json live: `system` (the macOS Keychain, the Secret Service or DPAPI) or `command:` and the absolute path of a secret helper. Its value is neither, or the helper is not at that path. turno-browser does not fall back to the system store, so browser_login, the proxy credentials and the act and captcha keys fail until it is fixed.",
   },
   {
     id: "browser-vault-store-no-answer",
