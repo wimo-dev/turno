@@ -903,7 +903,7 @@ How the host runs this identity's Chrome (read at every Chrome start):
   --tab-lock-release <duration>   with tabs: a session without calls lets go of its tabs after
                                   this, "0" (free between calls) to "24h" (default 5m)
 
-Blocking without the cache turns Chrome's own HTTP cache off: use them together.
+Blocking alone keeps Chrome's own HTTP cache; the disk cache stands in for it when on.
 
 Input:
   --humanize <level>              auto (default): off on localhost and for read-only steps,

@@ -525,6 +525,33 @@ describe.skipIf(reason !== undefined)(
       expect(n("/promo/ad.js")).toBe(1);
     }, 90_000);
 
+    it("blocks without a route, so Chrome keeps its HTTP cache, and blocks in a cross-site iframe too", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const n = (path: string) => web.count.get(path) ?? 0;
+      writeIdentitySettings("res-c", { block: { types: ["image"], patterns: ["*/promo/*"] } }, sb.env);
+      const client = await start("res-c");
+      for (let i = 0; i < 2; i++) {
+        await call(client, "browser_navigate", { url: `${web.url}/res` });
+        await sleep(300);
+      }
+      expect(n("/res")).toBe(2);
+      // Chrome's HTTP cache served the second load: a route would have turned it off.
+      expect(n("/static/app.css")).toBe(1);
+      expect(n("/static/cookie.js")).toBe(1);
+      expect(n("/static/nostore.css")).toBe(2);
+      expect(n("/static/logo.svg")).toBe(0);
+      expect(n("/promo/ad.js")).toBe(0);
+      // The same page in an iframe of another site (localhost against 127.0.0.1: its own process).
+      await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { const f = document.createElement("iframe"); f.onload = () => done(true); f.src = location.href.replace("127.0.0.1", "localhost"); document.body.append(f); })`,
+      });
+      await sleep(300);
+      expect(n("/res")).toBe(3);
+      expect(n("/static/logo.svg")).toBe(0);
+      expect(n("/promo/ad.js")).toBe(0);
+    }, 90_000);
+
     it("keeps background tabs at full speed by default", async () => {
       const web = await site();
       onTestFinished(() => web.close());
