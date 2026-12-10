@@ -729,8 +729,10 @@ function xvfbChecks(table: ProcTable | undefined): DoctorCheck[] {
   if (!table) return [];
   const owned = findTurnoXvfbs(table);
   const out: DoctorCheck[] = [];
-  const live = owned.filter((x) => !x.orphan).map((x) => x.pid);
-  const stray = owned.filter((x) => x.orphan && ownXvfbFolder(x.dir)).map((x) => x.pid);
+  // Another user's Xvfbs are theirs to look after: only this user's folders count.
+  const mine = owned.filter((x) => ownXvfbFolder(x.dir));
+  const live = mine.filter((x) => !x.orphan).map((x) => x.pid);
+  const stray = mine.filter((x) => x.orphan).map((x) => x.pid);
   if (live.length)
     out.push({
       area: "system",
