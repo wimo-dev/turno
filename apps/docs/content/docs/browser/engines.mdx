@@ -95,6 +95,13 @@ Lightpanda keeps its own cookies in `lightpanda-cookies.json` in the identity's 
 never reads or writes the Chrome profile, so a site you signed into in Chrome is not signed in
 here, and read mode runs no health check, reputation log, blocking or cache.
 
+Without an identity, read mode keeps nothing: each session starts a fresh Lightpanda with no
+cookie jar, and `browser_close` or the idle limit ends it. That is what `--isolated` asks for, so
+`turno-browser-mcp --engine lightpanda --isolated` starts the same server as without the flag,
+which suits a script or a server that reads public pages and should leave nothing behind.
+`--identity` with `--isolated` is refused, in read mode too: an identity keeps its cookies
+between sessions.
+
 These tools run in read mode; the others are refused with the reason before they reach the
 browser:
 

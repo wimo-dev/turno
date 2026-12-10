@@ -257,6 +257,21 @@ describe("server flags", () => {
     expect(lp.engineFlags).toEqual({ engine: "lightpanda" });
     // The idle limit still applies: it closes Lightpanda, or disconnects from the user's Chrome.
     expect(lp.config?.data.timeouts.idle).toBeGreaterThan(0);
+    // Read mode without an identity keeps nothing between sessions already: --isolated says the same.
+    const isolated = buildArgv(["--engine", "lightpanda", "--isolated", "--headless"], {
+      env: sb.env,
+      makeTempDir: tmp,
+    });
+    expect(isolated.args).not.toContain("--isolated");
+    expect(isolated.args).not.toContain("--user-data-dir");
+    expect(isolated.args).toContain("--headless");
+    expect(isolated.engineFlags).toEqual({ engine: "lightpanda" });
+    expect(() => buildArgv(["--engine", "lightpanda", "--isolated", "--identity", "work"], { env: sb.env })).toThrow(
+      /--identity cannot be combined with --isolated: an identity keeps its cookies/,
+    );
+    expect(() => buildArgv(["--engine", "camoufox", "--isolated"], { env: sb.env })).toThrow(
+      /--engine camoufox cannot be combined with --isolated/,
+    );
     const withId = buildArgv(["--identity", "work", "--attach", "auto"], { env: sb.env, makeTempDir: tmp });
     expect(withId.userDataDir).toContain("work");
     expect(() => buildArgv(["--attach", "auto", "--cdp-endpoint", "http://127.0.0.1:1"], { env: sb.env })).toThrow(

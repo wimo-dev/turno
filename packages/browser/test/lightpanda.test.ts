@@ -163,6 +163,16 @@ describe.skipIf(reason)(`read mode with a real Lightpanda${reason ? ` (skipped: 
     expect(textOf(missing)).toMatch(/No element on the page has the ref e9999/);
   }, 60_000);
 
+  it("starts with --isolated and keeps no cookie from one server to the next", async () => {
+    let client = await start(["--engine", "lightpanda", "--isolated"]);
+    await call(client, "browser_navigate", { url: `${base}/set` });
+    expect(await call(client, "browser_evaluate", { function: "() => document.cookie" })).toContain("reader=kept");
+    await running.pop()!.close();
+    client = await start(["--engine", "lightpanda", "--isolated"]);
+    await call(client, "browser_navigate", { url: `${base}/` });
+    expect(await call(client, "browser_evaluate", { function: "() => document.cookie" })).not.toContain("reader");
+  }, 60_000);
+
   it("keeps an identity's cookies in its own jar between runs, mode private", async () => {
     sb.write(".local/share/turno/browser/identities/reader/.keep", "");
     writeIdentitySettings("reader", { engine: "lightpanda" }, sb.env);

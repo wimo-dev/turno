@@ -328,17 +328,26 @@ export function buildArgv(rawArgs: string[], options: BuildOptions = {}): BuiltA
   };
   const otherEngine =
     engineFlags?.engine === "lightpanda" || engineFlags?.engine === "camoufox" || engineFlags?.attach !== undefined;
+  if (identity !== undefined) {
+    const clash = ["--user-data-dir", "--isolated", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));
+    if (clash === "--isolated")
+      throw new Error(
+        "--identity cannot be combined with --isolated: an identity keeps its cookies and profile between sessions. Leave out --identity for a session that keeps nothing",
+      );
+    if (clash) throw new Error(`--identity cannot be combined with ${clash}`);
+    out.identity = identity;
+  }
+  // Read mode without an identity starts a fresh Lightpanda with no cookie jar for every session,
+  // so it keeps nothing already: `--isolated` asks for what it does and is taken out.
+  if (engineFlags?.engine === "lightpanda" && identity === undefined) {
+    for (let i = args.length - 1; i >= 0; i--) if (hasFlag([args[i]!], "--isolated")) args.splice(i, 1);
+  }
   if (otherEngine) {
     const clash = ["--isolated", "--user-data-dir", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));
     if (clash)
       throw new Error(
         `${engineFlags?.attach !== undefined ? "--attach" : `--engine ${engineFlags?.engine}`} cannot be combined with ${clash}`,
       );
-  }
-  if (identity !== undefined) {
-    const clash = ["--user-data-dir", "--isolated", ...EXTERNAL_BROWSER].find((f) => hasFlag(args, f));
-    if (clash) throw new Error(`--identity cannot be combined with ${clash}`);
-    out.identity = identity;
   }
 
   // A browser of the user's own wins over identity.json `browser` (`engine.ts`).
