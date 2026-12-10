@@ -28,8 +28,14 @@ turno-browser set school --no-block --no-cache
 and `font`; a pattern is a host name (with its subdomains) or a URL with `*`. The page itself is
 never blocked. The cache keeps images, fonts, stylesheets and scripts on disk for this identity
 only, as long as their `Cache-Control` allows, and never a response with `Set-Cookie` or a request
-with `Authorization`. Requests still go out through Chrome. Turn the cache on with blocking:
-blocking turns Chrome's own cache off.
+with `Authorization`. Requests still go out through Chrome.
+
+Blocking alone keeps Chrome's own HTTP cache: Chrome blocks through its DevTools interception,
+which pauses only the requests a rule may block (only the blocked types, when there are no
+trackers or patterns), and requests in a cross-site iframe or a worker are blocked too. The disk
+cache, and any other route in the context (`--allowed-origins`, a policy's navigation guard,
+`browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
+cache stands in for it. Camoufox blocks through a route too.
 
 ## Network and user agent
 

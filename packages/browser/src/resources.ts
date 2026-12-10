@@ -15,7 +15,13 @@ import type { BrowserContext, Request, Route } from "patchright-core";
  * request finishes. Nothing is fetched from Node.
  *
  * A route turns off Chrome's own HTTP cache for the context (Playwright does that whenever it
- * intercepts), which is why the cache is worth having next to blocking.
+ * intercepts), which is why the cache is worth having next to a route. Blocking alone, in Chrome,
+ * goes without one: the browser's own `Fetch` interception, through a browser-wide DevTools
+ * session, pauses only the requests the policy may block (just the blocked types when there is no
+ * host or pattern rule) and fails or continues them. Chrome keeps its HTTP cache, and requests in
+ * a cross-site iframe or a worker are seen as well. Another route in the context (upstream's
+ * `--allowed-origins`, a policy's navigation guard, `browser_route`, the disk cache) still turns
+ * the HTTP cache off, as it does without blocking.
  */
 
 /** Ad and tracker hosts the `trackers` switch blocks, with their subdomains. Kept short on purpose. */
@@ -294,6 +300,76 @@ function isMainFrameNavigation(request: Request): boolean {
   }
 }
 
+/** The types `block.types` takes, as Chrome's DevTools protocol names them. */
+const CDP_TYPES: Readonly<Record<string, string>> = { image: "Image", media: "Media", font: "Font" };
+
+/** `Fetch.requestPaused`, the fields read here. */
+interface PausedRequest {
+  requestId: string;
+  request: { url: string };
+  resourceType: string;
+  frameId?: string;
+}
+
+/** The part of a DevTools session used here. */
+interface CdpSession {
+  send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+  on(event: string, listener: (event: never) => void): unknown;
+}
+
+/**
+ * Blocks in Chrome through a browser-wide `Fetch` interception, which leaves Chrome's HTTP cache
+ * on. Undefined when the context's browser is not Chromium.
+ */
+async function blockInChrome(
+  context: BrowserContext,
+  block: BlockPolicy,
+  blocked: ReturnType<typeof blocker>,
+  stats: ResourceStats,
+): Promise<true | undefined> {
+  const browser = context.browser();
+  // Firefox (Camoufox) has no DevTools session: it blocks through the route.
+  if (!browser || browser.browserType().name() !== "chromium") return undefined;
+  const session = (await browser.newBrowserCDPSession()) as unknown as CdpSession;
+  // A host or URL rule can match any type: every request pauses, and the rule decides. Types
+  // alone pause only theirs.
+  const types = block.types.map((t) => CDP_TYPES[t.toLowerCase()]).filter((t): t is string => t !== undefined);
+  const patterns =
+    block.trackers || block.patterns.length > 0
+      ? [{ urlPattern: "*", requestStage: "Request" }]
+      : types.map((resourceType) => ({ urlPattern: "*", resourceType, requestStage: "Request" }));
+  if (!patterns.length) return true;
+  /** A page's main frame has its target's id. */
+  const topLevel = async (frameId: string): Promise<boolean> => {
+    const { targetInfos } = (await session.send("Target.getTargets")) as {
+      targetInfos: { targetId: string; type: string }[];
+    };
+    return targetInfos.some((t) => t.type === "page" && t.targetId === frameId);
+  };
+  session.on("Fetch.requestPaused", (event: PausedRequest) => {
+    void (async () => {
+      let reason: string | undefined;
+      try {
+        const url = new URL(event.request.url);
+        // A request of the browser's own (no frame: updates, Safe Browsing) is never the page's.
+        if ((url.protocol === "http:" || url.protocol === "https:") && event.frameId) {
+          const type = event.resourceType.toLowerCase();
+          reason = blocked(url, type, false);
+          if (reason && type === "document" && (await topLevel(event.frameId))) reason = undefined;
+        }
+      } catch {
+        reason = undefined;
+      }
+      if (reason) {
+        stats.blocked++;
+        await session.send("Fetch.failRequest", { requestId: event.requestId, errorReason: "BlockedByClient" });
+      } else await session.send("Fetch.continueRequest", { requestId: event.requestId });
+    })().catch(() => {});
+  });
+  await session.send("Fetch.enable", { patterns });
+  return true;
+}
+
 /** What the route did so far in this browser. */
 export interface ResourceStats {
   blocked: number;
@@ -303,7 +379,8 @@ export interface ResourceStats {
 
 /**
  * Routes the context's requests through the policy. Does nothing (and leaves Chrome's HTTP cache
- * on) when the policy blocks nothing and has no cache, or the cache has no directory.
+ * on) when the policy blocks nothing and has no cache, or the cache has no directory. Blocking
+ * without the cache, in Chrome, uses no route either (`blockInChrome`).
  */
 export async function installResources(
   context: BrowserContext,
@@ -317,6 +394,8 @@ export async function installResources(
   if (!blocking && !cache) return undefined;
   const blocked = block ? blocker(block) : undefined;
   const stats: ResourceStats = { blocked: 0, hits: 0, stored: 0 };
+  // Blocking alone keeps Chrome's HTTP cache when the browser can block without a route.
+  if (!cache && block && blocked && (await blockInChrome(context, block, blocked, stats))) return stats;
   const candidates = new WeakSet<Request>();
 
   await context.route("**/*", async (route: Route, request: Request) => {
