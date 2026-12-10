@@ -1,7 +1,9 @@
 import { type Browser, type Page, chromium } from "patchright-core";
 import {
   type SettlePage,
+  type SettleReport,
   SnapshotTracker,
+  TELEMETRY_REQUESTS,
   compactSnapshot,
   interactiveRefs,
   readPart,
@@ -115,6 +117,46 @@ describe("turno-browser/page without a browser", () => {
 
 const reason = chromeUnavailable();
 
+describe("settleAfter's options without a browser", () => {
+  /** A page with no frames and no traffic: enough to check options before anything runs. */
+  const inert = { on() {}, off() {} } as unknown as SettlePage;
+
+  it("refuses a timing that is negative or not a number, before running the action", async () => {
+    let ran = false;
+    const action = async () => {
+      ran = true;
+    };
+    for (const [key, value] of [
+      ["graceMs", -1],
+      ["requestCapMs", Number.NaN],
+      ["navigationCapMs", -5],
+      ["quietCapMs", Number.POSITIVE_INFINITY],
+      ["quietFrames", 0],
+      ["quietFrames", 1.5],
+    ] as const)
+      await expect(settleAfter(inert, action, { [key]: value })).rejects.toThrow(
+        new RegExp(`settleAfter: ${key} must be`),
+      );
+    expect(ran).toBe(false);
+  });
+
+  it("offers a starting list of analytics and beacon hosts to leave out", () => {
+    const matches = (url: string) => TELEMETRY_REQUESTS.some((p) => p.test(url));
+    for (const url of [
+      "https://www.google-analytics.com/g/collect?v=2",
+      "https://region1.analytics.google.com/g/collect",
+      "https://www.googletagmanager.com/gtag/js?id=G-1",
+      "https://stats.g.doubleclick.net/j/collect",
+      "https://bam.nr-data.net/1/abc",
+      "https://o1.ingest.sentry.io/api/2/envelope/",
+      "https://portal.example.com/rb_bf12345abc?type=js3",
+    ])
+      expect(matches(url), url).toBe(true);
+    for (const url of ["https://portal.example.com/api/quotes", "https://example.com/collect-payment"])
+      expect(matches(url), url).toBe(false);
+  });
+});
+
 describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
   let home: Sandbox;
   let browser: Browser;
@@ -196,6 +238,77 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
         throw new Error("no such element");
       }),
     ).rejects.toThrow("no such element");
+    await page.close();
+  });
+  it("reports how the wait ended: settled, with the requests it counted and the telemetry it left out", async () => {
+    const page = await browser.newPage();
+    await page.route("https://app.test/**", async (route) => {
+      if (route.request().url().endsWith("/orders")) {
+        await new Promise((r) => setTimeout(r, 300));
+        await route.fulfill({ contentType: "application/json", body: '{"count":4}' });
+        return;
+      }
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<p id="n">Three open orders.</p><button>Refresh</button>
+          <script>document.querySelector("button").onclick = async () => {
+            fetch("https://bam.nr-data.net/1/beacon", { method: "POST", body: "x" }).catch(() => {});
+            const { count } = await (await fetch("/orders")).json();
+            document.getElementById("n").textContent = count + " open orders.";
+          };</script>`,
+      });
+    });
+    // The analytics host never answers: counted as the action's, it holds the wait to its cap.
+    await page.route("https://bam.nr-data.net/**", () => {});
+    await page.goto("https://app.test/");
+
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), {
+      ignoreRequests: TELEMETRY_REQUESTS,
+      onReport: (r) => reports.push(r),
+    });
+    expect(await page.textContent("#n")).toBe("4 open orders.");
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ outcome: "settled", requests: 1, ignored: 1, pending: 0, navigated: false });
+    expect(reports[0]!.ms).toBeGreaterThanOrEqual(250);
+    expect(reports[0]!.ms).toBeLessThan(2_000);
+
+    // Without the list, the beacon stays open: the wait ends at a shorter request cap, and says why.
+    await page.reload();
+    const held: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { requestCapMs: 800, onReport: (r) => held.push(r) });
+    expect(held[0]).toMatchObject({ outcome: "unsettled", cause: "requests", requests: 2, ignored: 0, pending: 1 });
+    expect(held[0]!.ceilingMs).toBe(500 + 800 + 500);
+    expect(held[0]!.ms).toBeGreaterThanOrEqual(1_700);
+    await page.close();
+  });
+
+  it("names the DOM as what was still changing at the cap, and a longer quiet cap waits it out", async () => {
+    const page = await browser.newPage();
+    // A click that starts no request, after which the page changes on every frame for 900 ms.
+    await page.setContent(
+      `<p id="t">0</p><button onclick="let n = 0; const end = performance.now() + 900; (function f() { document.getElementById('t').textContent = ++n; if (performance.now() < end) requestAnimationFrame(f); })()">Go</button>`,
+    );
+    const cut: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { onReport: (r) => cut.push(r) });
+    expect(cut[0]).toMatchObject({ outcome: "unsettled", cause: "dom", requests: 0, ceilingMs: 500 });
+
+    const waited: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => waited.push(r) });
+    expect(waited[0]).toMatchObject({ outcome: "settled", requests: 0, ceilingMs: 3_000 });
+    expect(waited[0]!.ms).toBeGreaterThanOrEqual(850);
+    expect(waited[0]!.ms).toBeLessThan(2_500);
+    await page.close();
+  });
+
+  it("reports a wait its signal ended as stopped", async () => {
+    const page = await browser.newPage();
+    await page.setContent(
+      `<p id="t">0</p><script>let n = 0; (function f() { document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`,
+    );
+    const reports: SettleReport[] = [];
+    await settleAfter(page, async () => {}, { signal: AbortSignal.timeout(150), onReport: (r) => reports.push(r) });
+    expect(reports[0]?.outcome).toBe("stopped");
     await page.close();
   });
 });
