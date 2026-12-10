@@ -1175,6 +1175,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         trace,
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
+    if (SCRIPT_TOOLS.has(name) || name === "browser_console_messages") {
+      const page = await this.currentPageOf(session ?? DIRECT_SESSION);
+      if (page) await this.readFields(page);
+    }
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
