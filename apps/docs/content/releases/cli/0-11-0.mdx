@@ -1,0 +1,31 @@
+---
+title: turno 0.11.0
+description: "turno doctor --fix no longer rewrites a launcher written by claudio."
+product: cli
+version: 0.11.0
+date: 2026-12-10
+with: ["turno-browser@0.16.2","turno-core@0.6.0"]
+---
+
+turno doctor --fix no longer rewrites a launcher written by claudio. It goes with [turno-browser 0.16.2](/releases/browser/0-16-2).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Changes
+
+- `turno doctor --fix` no longer rewrites a launcher written by claudio; `turno doctor --fix --cutover` does.
+- turno knows other machines: `turno host add|list|remove|doctor`, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. Nothing it reads from a host is printed when it looks like an authorization link or a pairing code.
+
+## Fixes
+
+- A Ctrl-C or SIGTERM that reaches turno just as it starts ssh for a host call now stops that ssh too. turno listens for the signal before it spawns ssh, so the signal can no longer end turno by default and leave ssh running in its own process group.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.11.0/packages/turno/CHANGELOG.md).

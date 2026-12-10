@@ -1,5 +1,18 @@
 # turno-cli
 
+## 0.11.0
+
+### Minor Changes
+
+- 5df38c1: `turno doctor --fix` no longer rewrites a launcher written by claudio; `turno doctor --fix --cutover` does.
+- 5df38c1: turno knows other machines: `turno host add|list|remove|doctor`, and `turno <profile> --on <host>` opens a profile there through Orca or tmux. Nothing it reads from a host is printed when it looks like an authorization link or a pairing code.
+
+### Patch Changes
+
+- ef1e422: A Ctrl-C or SIGTERM that reaches turno just as it starts ssh for a host call now stops that ssh too. turno listens for the signal before it spawns ssh, so the signal can no longer end turno by default and leave ssh running in its own process group.
+- Updated dependencies [5df38c1]
+  - turno-core@0.6.0
+
 ## 0.10.1
 
 ### Patch Changes
