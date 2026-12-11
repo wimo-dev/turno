@@ -263,6 +263,11 @@ a load average of about 10, `test/silent-frame.test.ts`), `browser_snapshot` too
 and a click about 2.3 s, where before both waited past the test's 60-second limit; the wait after
 a click that sent one request took about 1.1 s instead of its 6.1-second ceiling.
 
+The [passkey watch](/docs/browser/live-view#passkeys) does not wait for a silent frame either.
+Before an action on a sign-in page, turno prepares each frame to notice a passkey request; a
+silent frame is prepared once it answers again, and set back at once when the action is over by
+then. Until it answers, it cannot start a passkey request anyway.
+
 ## From the shell
 
 Coding agents that prefer shell commands to MCP tools, and people at a terminal, can drive an

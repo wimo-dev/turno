@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Frame, JSHandle, Page } from "patchright-core";
 import type { StepRun, StepSettle } from "./human-step.js";
+import { type ProbeFrame, unlessSilent } from "./frame-answer.js";
 import { formatPause } from "./live.js";
 
 /**
@@ -342,6 +343,34 @@ export function createPasskeyProbe(
     void listen(frame, armed);
   };
 
+  // One arming at a time per frame. A child frame that does not answer (a cross-site iframe whose
+  // script never yields, `frame-answer.ts`) is not waited for: its arming stays queued in the
+  // frame and runs when the frame answers again, instead of one more queuing up per action.
+  const arming = new Map<Frame, Promise<void>>();
+  const armOnce = (page: Page, frame: Frame, only?: (frame: Frame) => boolean): Promise<void> => {
+    let running = arming.get(frame);
+    if (!running) {
+      running = armFrame(page, frame, only)
+        .catch(() => {})
+        .finally(() => arming.delete(frame));
+      arming.set(frame, running);
+    }
+    return running;
+  };
+
+  /** The armings that ran past their action's wait: each puts the originals back once, when idle. */
+  const lateArms = new WeakSet<Promise<void>>();
+
+  /** Puts back the originals in one frame, when no action of its page is under way or in its grace. */
+  const restoreIfIdle = async (page: Page, frame: Frame): Promise<void> => {
+    const entry = pages.get(page);
+    if (entry && (entry.actions > 0 || entry.timer)) return;
+    await frames
+      .get(frame)
+      ?.handle.evaluate((s) => s?.restore())
+      .catch(() => {});
+  };
+
   const disarm = async (page: Page): Promise<void> => {
     for (const [, armed] of frames)
       if (armed.page === page) await armed.handle.evaluate((s) => s?.restore()).catch(() => {});
@@ -360,11 +389,21 @@ export function createPasskeyProbe(
       if (own.timer) clearTimeout(own.timer);
       own.timer = undefined;
       own.actions++;
+      const main = page.mainFrame();
       await Promise.all(
         page
           .frames()
           .filter((f) => !only || only(f))
-          .map((f) => armFrame(page, f, only)),
+          .map(async (f) => {
+            const started = armOnce(page, f, only);
+            if (f === main) return await started;
+            const answered = await unlessSilent(f as unknown as ProbeFrame, () => started.then(() => true), false);
+            // Armed late, once the frame answers: by then the action may be over and disarmed.
+            if (!answered && !lateArms.has(started)) {
+              lateArms.add(started);
+              void started.then(() => restoreIfIdle(page, f));
+            }
+          }),
       );
       let done = false;
       return () => {
