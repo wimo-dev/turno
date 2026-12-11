@@ -569,7 +569,7 @@ export class UrlMask {
           !hidden(part) &&
           !file &&
           part.length >= 16 &&
-          (randomValue(part) || (!UUID.test(decoded(part)) && randomSegment(decoded(part))))
+          (randomValue(part) || (!UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
             ? this.markOf(part, site, `path:${i}`, learn)
             : part;
         return [masked, ...params].join(";");
@@ -750,8 +750,10 @@ export class UrlMask {
     // Learned the first time it shows up where a credential stands, whether turno met it before
     // in a plain place or not (`/files/<t>`, then `?session=<t>`).
     if (credential && !known.learned) {
-      const plain = decoded(value);
-      if (tokenLike(plain) || (place.startsWith("path:") && randomSegment(plain))) {
+      // A `+` in a path is the segment's own character; only a query reads it as a space.
+      const path = place.startsWith("path:");
+      const plain = path ? percentDecoded(value) : decoded(value);
+      if (tokenLike(plain) || (path && randomSegment(plain))) {
         known.learned = true;
         this.seen?.(plain, mark);
       }

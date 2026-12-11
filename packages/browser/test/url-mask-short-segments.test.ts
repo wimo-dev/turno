@@ -63,7 +63,7 @@ describe("short random path segments", () => {
     PER_ROW > 2_000 ? 3_600_000 : 60_000,
   );
 
-  it("masks short tokens, one-case letters with or without dashes, and numbers of 16 to 19 digits", () => {
+  it("masks short tokens, one-case letters with or without dashes, slugs with a digit or a capital, and numbers of 16 to 19 digits", () => {
     const mask = new UrlMask(() => {});
     for (const segment of [
       "x7Rx7Rx7Rb2Qb2Qb",
@@ -73,6 +73,9 @@ describe("short random path segments", () => {
       "getting-started-guide",
       "ANNUAL_REPORT_DRAFT",
       "privacypolicyupdate",
+      "privacypolicyupdateforeveryone",
+      "a-longer-guide-to-getting-started-2",
+      "Getting-Started-With-Our-Product",
       "1234567890123456",
       "1234567890123456789",
       "Ab3dE5fG7hJ9kL1+mN==",
@@ -87,6 +90,7 @@ describe("short random path segments", () => {
     const mask = new UrlMask(() => {});
     for (const segment of [
       "20261211T103000Z",
+      "20261211t103000z",
       "2026-12-11T10-30-00",
       "2026-12-11-10-30-00",
       "getting-started",
@@ -119,6 +123,26 @@ describe("short random path segments", () => {
     // After a plain segment, the URL only: the page title keeps a name that reads as a mark there.
     expect(r.text("https://app.example.com/area/getting-started-guide")).not.toContain("getting-started-guide");
     expect(r.text("Getting started: getting-started-guide")).toBe("Getting started: getting-started-guide");
+  });
+
+  it("reads a literal + in a path segment as the segment's own character, and as a slug's separator", () => {
+    const mask = new UrlMask(() => {});
+    for (const segment of ["x7Rx7Rx7Rb2Qb2Q+b", "x7Rx7Rx7Rb2Qb2Q%2Bb", "red+running+shoes"]) {
+      expect(mask.text(`https://app.example.com/area/${segment}/view`), segment).toMatch(
+        /\/area\/\[masked:[\w-]+\]\/view$/,
+      );
+    }
+    const long = "https://app.example.com/area/red+running+shoes+for+everyone/view";
+    expect(mask.text(long)).toBe(long);
+    expect(randomSegment("red+running+shoes+for+everyone")).toBe(false);
+  });
+
+  it("hides a segment with a literal + after a link secret's word in the rest of the text too", () => {
+    const r = new Redactor();
+    for (const secret of ["Ab3dE5fG+7hJ9kL1mQ", "x7Rx7Rx7Rb2Qb2Q+b"]) {
+      expect(r.text(`https://app.example.com/reset/${secret}`), secret).not.toContain(secret);
+      expect(r.text(`Your link: ${secret}`), secret).not.toContain(secret);
+    }
   });
 
   it("puts a short masked segment back when the agent passes the masked URL to a call", () => {
