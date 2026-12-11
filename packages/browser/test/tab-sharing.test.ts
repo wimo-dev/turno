@@ -43,7 +43,9 @@ beforeAll(async () => {
     const body =
       path === "/opener"
         ? `<title>opener</title><a href="/popup" target="_blank">Open popup</a>`
-        : `<title>${name}</title><h1>Page ${name}</h1>`;
+        : path === "/later"
+          ? `<title>later</title><script>setTimeout(() => alert("From the other session"), 1200)</script>`
+          : `<title>${name}</title><h1>Page ${name}</h1>`;
     const send = () => {
       res.setHeader("content-type", "text/html");
       res.end(body);
@@ -58,6 +60,10 @@ beforeAll(async () => {
         releaseSlow = undefined;
         send();
       };
+      return;
+    }
+    if (path === "/wait") {
+      setTimeout(send, 3000);
       return;
     }
     if (path === "/b" && releaseSlow) {
@@ -181,6 +187,17 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     const listB = await ok(client, B, "browser_tabs", { action: "list" });
     expect(listB).toMatch(/- 0: \[slow\].*\(in use by session aaaaaaaa\)/);
     expect(listB).toMatch(/- 1: \(current\) \[b\]/);
+  }, 60_000);
+
+  it("never answers a session's first call with a dialog in another session's tab", async () => {
+    const client = await start();
+    await ok(client, A, "browser_navigate", { url: `${web.url}/later` });
+    // B's first call is still loading its page when A's tab opens its alert.
+    const nav = await ok(client, B, "browser_navigate", { url: `${web.url}/wait` });
+    expect(nav).toContain(`Page URL: ${web.url}/wait`);
+    expect(nav).not.toContain("From the other session");
+    const handled = await ok(client, A, "browser_handle_dialog", { accept: true });
+    expect(handled).not.toContain("No dialog");
   }, 60_000);
 
   it("refuses another session's tab after the wait, naming the holder, until that session ends", async () => {

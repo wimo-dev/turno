@@ -71,4 +71,20 @@ describe.skipIf(reason)(`page activity with a real Chrome${reason ? ` (skipped: 
     expect(visible).toEqual([]);
     await page.close();
   });
+
+  it("answers at once while the page shows a dialog, which stops every script of the page", async () => {
+    const page = await browser.newPage();
+    await page.setContent("<p>form</p>");
+    const activity = new PageActivity();
+    await activity.arm(page);
+    // Nobody answers the dialog, as in the agent's window until the agent calls browser_handle_dialog.
+    const shown = new Promise<void>((resolve) => page.once("dialog", () => resolve()));
+    void page.evaluate("setTimeout(() => alert('Wrong password'), 0)", undefined, undefined, false);
+    await shown;
+    const t0 = performance.now();
+    await activity.arm(page);
+    expect(await activity.since(page, 0)).toBeUndefined();
+    expect(performance.now() - t0).toBeLessThan(3_000);
+    await page.close();
+  }, 30_000);
 });

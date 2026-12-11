@@ -200,6 +200,43 @@ while a dialog is open (the dialog task was left out, so that one never runs).
 not be in the result yet: wait for it with `browser_wait_for`. Camoufox and read mode keep
 Playwright's wait.
 
+### Dialogs and calls that do not finish
+
+A page that shows a dialog (`alert`, `confirm`, `prompt`) runs no script until it is answered.
+The action that opened it, a click that sends a form whose answer alerts, say, returns with the
+dialog in its result, and `browser_handle_dialog` answers it. Nothing turno runs on the page
+around a call waits on a page held by a dialog. A call a dialog catches midway, one that was
+reading the page when a timer opened an alert, say, is answered with the dialog a second later
+instead of waiting for it. Only a dialog on the tab the call works on does that, or on a tab of
+its family (a popup it opened, or the page that opened it): a popup and its opener share a
+renderer, so a popup's alert holds the opener's scripts too, and `browser_handle_dialog` answers
+it on the popup. The session then works in the popup's tab, and the result says so under `### Tabs`
+with the `browser_tabs` select that goes back. Calls in another tab, another session's or one the agent opened, run as usual
+while it stays open.
+
+Call `browser_handle_dialog` once a result shows the dialog, not ahead of it. Called when no
+dialog is open it fails at once, but called just as one opens, the browser's own answer to the
+dialog can stay pending, and the call then waits for the 90-second limit below. This is the
+underlying browser automation library's behavior, and turno cannot answer it sooner than the call
+limit; the next calls run as usual.
+
+A call that still has not finished after 90 seconds is answered with an error that says what was
+pending and what the page shows (a dialog, with its message), and the server goes on serving:
+the next calls, `browser_handle_dialog` among them, run as usual. What the call did in the
+browser stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
+limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: for a person
+(`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
+(`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
+(`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
+call waits while the person has the browser. The tools that run a script (`browser_evaluate`,
+`browser_run_code_unsafe`) have a limit of their own, 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`):
+a fetch of many pages or a script that waits for a download may take minutes, and cutting it
+would lose its result. A dialog the page opens still answers them at once.
+
+The answer frees the agent, not the page: a call that needs the same tab (a navigation that
+never got its answer holds it, say) may wait behind the one that ran over, and is answered at
+its own limit in turn. Opening another tab, or answering the dialog, gets the agent going again.
+
 ## From the shell
 
 Coding agents that prefer shell commands to MCP tools, and people at a terminal, can drive an

@@ -14,6 +14,14 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
 import { type SettleReport, installAdaptiveWait } from "./action-wait.js";
+import {
+  type OpenDialog,
+  UNWATCHED_TOOLS,
+  callTimeoutMs,
+  scriptTimeoutMs,
+  stuckMessage,
+  watchCall,
+} from "./call-watchdog.js";
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
@@ -605,8 +613,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly deltas = new SnapshotDeltas();
   /** When the sensitive fields of a page were last read (a snapshot reads them too). */
   private readonly fieldsRead = new WeakMap<Page, number>();
-  /** Open dialogs (alert, confirm, prompt) per page: a page runs no script while one is open. */
-  private readonly dialogs = new WeakMap<Page, number>();
+  /** The dialogs each page shows, oldest first, for the call watchdog's answer (`call-watchdog.ts`). */
+  private readonly openDialogs = new WeakMap<Page, OpenDialog[]>();
+  /** Pages that show a dialog now, for a call to find one in its tab's family. */
+  private readonly dialogPages = new Set<Page>();
+  /** Each popup's opener, once known (`page.opener()`). */
+  private readonly openerOf = new WeakMap<Page, Page>();
+  /** Per session: the part of its running call that has not finished, for the call watchdog. */
+  private readonly pendingPart = new Map<string, string>();
+  /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
+  private readonly dialogListeners = new Set<(page: Page) => void>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
@@ -860,7 +876,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             title,
             locale,
             ...(identity ? { identity: identity.id } : {}),
-            blocked: (page) => (this.dialogs.get(page) ?? 0) > 0,
+            blocked: (page) => this.dialogIn(page) !== undefined,
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
           })
         : undefined;
@@ -883,8 +899,30 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         masked.add(page);
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
-        page.on("dialog", () => this.dialogs.set(page, (this.dialogs.get(page) ?? 0) + 1));
-        page.on("dialogclosed", () => this.dialogs.set(page, Math.max(0, (this.dialogs.get(page) ?? 1) - 1)));
+        // A popup's opener: a dialog in the popup holds the opener's calls too (they share a
+        // renderer), so the opener is known before the dialog is told about.
+        const opener = Promise.resolve()
+          .then(() => page.opener())
+          .then((o) => {
+            if (o) this.openerOf.set(page, o);
+          })
+          .catch(() => {});
+        page.on("dialog", (dialog) => {
+          this.openDialogs.set(page, [
+            ...(this.openDialogs.get(page) ?? []),
+            { type: dialog.type(), message: dialog.message() },
+          ]);
+          this.dialogPages.add(page);
+          void opener.then(() => {
+            for (const listener of this.dialogListeners) listener(page);
+          });
+        });
+        page.on("dialogclosed", () => {
+          const left = (this.openDialogs.get(page) ?? []).slice(1);
+          this.openDialogs.set(page, left);
+          if (!left.length) this.dialogPages.delete(page);
+        });
+        page.once("close", () => this.dialogPages.delete(page));
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
@@ -1090,7 +1128,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // A person can only type over the agent in a Chrome window: headless, they use the live
         // view, which pauses the agent itself. Camoufox has no utility world to listen from.
         ...(seenWindow && (launched.engine === "chrome" || launched.engine === "attach")
-          ? { activity: new PageActivity() }
+          ? { activity: new PageActivity((page) => this.dialogIn(page) !== undefined) }
           : {}),
         lastClick: effective.lastClick.value === true,
       };
@@ -1157,16 +1195,161 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     client?: string,
     progress?: Progress,
   ): Promise<ToolResult> {
+    const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // A level in the call's `_meta.humanize` holds for everything the call does (`human-input.ts`).
     const asked = callHumanizeLevel(args);
-    if (asked.error)
-      return this.host.redactor.result(
-        errorResult(asked.error, !!(args._meta as { json?: boolean } | undefined)?.json),
-      );
+    if (asked.error) return this.host.redactor.result(errorResult(asked.error, json));
     if (asked.level && currentCallLevel() !== asked.level)
       return await withHumanizeLevel(asked.level, () =>
         this.callTool(name, args, signal, session, sample, client, progress),
       );
+    let limit: number;
+    try {
+      // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own.
+      const env = this.host.identity?.env ?? process.env;
+      limit = UNWATCHED_TOOLS.has(name) ? 0 : SCRIPT_TOOLS.has(name) ? scriptTimeoutMs(env) : callTimeoutMs(env);
+    } catch (error) {
+      return errorResult((error as Error).message, json);
+    }
+    const key = session ?? DIRECT_SESSION;
+    this.pendingPart.delete(key);
+    // The tab the call works on: a dialog there holds the call, one in another tab (another
+    // session's, or one this session left) is not this call's to answer.
+    let callPage: Page | undefined;
+    // The watchdog's listener, for a dialog that opened before the tab was known.
+    let wake: (() => void) | undefined;
+    // The page of the call's tab family (its tab, the popups it opened, the page that opened it)
+    // that shows a dialog: a popup's alert blocks its opener's scripts as well.
+    const shown = (page: Page | undefined) => (page ? this.dialogIn(page) : undefined);
+    const shows = (page: Page | undefined) => shown(page) !== undefined;
+    void this.currentPageOf(key)
+      .then((page) => {
+        callPage = page;
+        if (shows(page)) wake?.();
+      })
+      .catch(() => {});
+    return await watchCall(
+      this.callUnwatched(name, args, signal, session, sample, client, progress),
+      limit,
+      // The person has the browser: the call waits for them by design.
+      () => this.watch.paused || this.steps.running !== undefined,
+      async (reason) =>
+        this.host.redactor.result(errorResult(await this.stuck(name, key, limit, reason, shown(callPage)), json)),
+      // Answering the dialog may take a while (a navigation it lets go on); waiting tools wait.
+      UNWATCHED_TOOLS.has(name) || name === "browser_handle_dialog"
+        ? undefined
+        : {
+            open: () => shows(callPage),
+            on: (listener) => {
+              wake = listener;
+              const own = (page: Page) => {
+                if (callPage) {
+                  if (this.family(page, callPage)) listener();
+                  return;
+                }
+                // The call began before its tab existed (the first call launches the browser and
+                // opens it): the tab is the current one now, when the dialog shows.
+                void this.currentPageOf(key)
+                  .then((now) => {
+                    callPage ??= now;
+                    if (callPage && this.family(page, callPage)) listener();
+                  })
+                  .catch(() => {});
+              };
+              this.dialogListeners.add(own);
+              return () => this.dialogListeners.delete(own);
+            },
+          },
+    );
+  }
+
+  /**
+   * Points `backend` at the tab of its current tab's family that shows a dialog, when that is
+   * another tab: upstream answers the dialog of the current tab only, and a popup's dialog would
+   * otherwise stay open while the opener waits on it. Returns the note for the result: the
+   * session works in that tab from then on, and the note says how to go back.
+   */
+  private toDialogTab(backend: Parameters<typeof backendContext>[0]): string | undefined {
+    const ctx = backendContext(backend);
+    const page = ctx?.currentTab()?.page;
+    const shown = page ? this.dialogIn(page) : undefined;
+    if (!ctx || !shown || shown === page) return undefined;
+    const tabs = ctx.tabs();
+    const to = tabs.findIndex((t) => t.page === shown);
+    const from = tabs.findIndex((t) => t.page === page);
+    if (to < 0) return undefined;
+    ctx._setCurrentTab(tabs[to]!);
+    return `The dialog showed in tab ${to}, ${shown.isClosed() ? "a popup" : `a popup (${shown.url()})`} of the tab this session was on, or the tab that opened it, so it was answered there and this session now works in tab ${to}.${from >= 0 ? ` browser_tabs select ${from} goes back to tab ${from}.` : ""}`;
+  }
+
+  /**
+   * The first page of `page`'s tab family that shows a dialog, if any. A popup and its opener
+   * share a renderer, so a dialog in one holds every script in the other: the field read, the
+   * person's-input check and the recording screenshot skip them all alike.
+   */
+  private dialogIn(page: Page): Page | undefined {
+    if ((this.openDialogs.get(page) ?? []).length) return page;
+    for (const p of this.dialogPages) if (!p.isClosed() && this.family(p, page)) return p;
+    return undefined;
+  }
+
+  /** Whether two pages share a first opener: a tab and the popups opened from it, at any depth. */
+  private family(a: Page, b: Page): boolean {
+    const root = (p: Page) => {
+      let at = p;
+      for (let i = 0; i < 16; i++) {
+        const up = this.openerOf.get(at);
+        if (!up) break;
+        at = up;
+      }
+      return at;
+    };
+    return a === b || root(a) === root(b);
+  }
+
+  /** What the call watchdog answers for a call of `key` that ran over `limit`. */
+  private async stuck(
+    name: string,
+    key: string,
+    limit: number,
+    reason: "limit" | "dialog",
+    shown: Page | undefined,
+  ): Promise<string> {
+    let timer: NodeJS.Timeout | undefined;
+    const page =
+      shown ??
+      (await Promise.race([
+        this.currentPageOf(key).catch(() => undefined),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), 500);
+        }),
+      ]));
+    clearTimeout(timer);
+    let url: string | undefined;
+    try {
+      url = page && !page.isClosed() ? page.url() : undefined;
+    } catch {
+      url = undefined;
+    }
+    return stuckMessage({
+      tool: name,
+      limitMs: limit,
+      pending: this.pendingPart.get(key) ?? `${name} itself`,
+      ...(url ? { url } : {}),
+      dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
+      reason,
+    });
+  }
+
+  private async callUnwatched(
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+    session?: string,
+    sample?: Sampler,
+    client?: string,
+    progress?: Progress,
+  ): Promise<ToolResult> {
     if (client && session) this.clients.set(session, client);
     const started = performance.now();
     const at = Date.now();
@@ -1185,6 +1368,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
+    this.pendingPart.set(session ?? DIRECT_SESSION, "the checks turno runs on the page after the call");
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -1354,8 +1538,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
 
   private async readFields(page: Page): Promise<void> {
     // Behind an open dialog the read would wait until someone answers it; the next call reads them.
-    if (page.isClosed() || this.dialogs.get(page)) return;
-    this.noteFields(page, await sensitiveFields(page).catch(() => []));
+    if (page.isClosed() || this.dialogIn(page)) return;
+    // A dialog that opens while the read is on its way holds it the same way: it ends the read.
+    let stop: ((p: Page) => void) | undefined;
+    const fields = await Promise.race([
+      sensitiveFields(page).catch(() => []),
+      new Promise<undefined>((resolve) => {
+        stop = (p) => {
+          if (this.family(p, page)) resolve(undefined);
+        };
+        this.dialogListeners.add(stop);
+      }),
+    ]).finally(() => {
+      if (stop) this.dialogListeners.delete(stop);
+    });
+    if (fields) this.noteFields(page, fields);
   }
 
   /**
@@ -1552,7 +1749,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await this.callAny(name, args, signal, session, sample, progress);
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
-    if (!step) await this.collision(key);
+    if (!step) {
+      this.pendingPart.set(key, "the check for the person's own input in the window, before the call");
+      await this.collision(key);
+    }
+    this.pendingPart.delete(key);
     const outcome = await watch.gate.wait(watch.waitMs, signal);
     if (outcome.kind === "timeout")
       return errorResult(
@@ -1579,6 +1780,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         } finally {
           disarm?.();
         }
+        this.pendingPart.set(key, "the checks turno runs on the page after the call");
         const passkey = step ? undefined : (await this.current?.catch(() => undefined))?.passkeys?.running;
         const open = passkey ? this.steps.running : undefined;
         if (open) {
@@ -1635,7 +1837,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return { ...(json ? noted : withNote(noted, notRun, false)), isError: true };
     } finally {
       end();
-      if (!step) await this.armActivity(key);
+      if (!step) {
+        this.pendingPart.set(key, "the check for the person's own input in the window, after the call");
+        await this.armActivity(key);
+      }
     }
   }
 
@@ -1683,7 +1888,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!running?.passkeyProbe || !running.launched.isOpen()) return undefined;
     const page = await this.currentPageOf(key);
     // Behind an open dialog the page runs no script: wrapping would wait until it is answered.
-    if (!page || this.dialogs.get(page)) return undefined;
+    if (!page || this.dialogIn(page)) return undefined;
     return await running.passkeyProbe.arm(page).catch(() => undefined);
   }
 
@@ -1703,7 +1908,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return backendContext(running.backend)?.currentTab()?.page;
     }
     const view = await running.sharing.view(key).catch(() => undefined);
-    return view ? running.sharing.tabView(view).current() : undefined;
+    const page = view ? running.sharing.tabView(view).current() : undefined;
+    // A new session's backend calls current a tab another session works in: not its tab yet.
+    return page && running.sharing.othersPage(key, page) ? undefined : page;
   }
 
   private async callAny(
@@ -1895,6 +2102,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await governor.quiet();
       // A parked tab loads again first, so the field a call would type into is the one it reaches.
       await governor.prepare(name, args);
+      // A dialog in a popup of the call's tab (or in its opener) is answered where it shows.
+      const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
       const refusedField =
         refuseDuringCeremony(running, name) ??
         (await this.refuseSensitive(name, args, backendContext(backend)?.currentTab()?.page, options));
@@ -1919,6 +2128,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
           (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json)) ??
           (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
+        if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
         if (launched.userBrowser) {
           // A select of one of the person's tabs makes it one the agent works in, before the check below.
           result = userTabSelected(name, args, backend, governor, result, json, this.chosenUserTabs);
@@ -1997,6 +2207,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               config.snapshot = { ...snapshot, ...(mode === undefined ? {} : { mode }) };
             };
           }
+          // A dialog in a popup of the session's tab (or in its opener) is answered where it shows.
+          const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
           const tabs = sharing.tabView(view);
           await governor.prepare(name, args, tabs);
           const refusedField =
@@ -2017,6 +2229,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ? undefined
                 : await coveredBeforeCall(acted, name, args, json)) ??
               (await this.withCursor(running, name, acted, () => backend.callTool(name, args, signal)));
+            if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());
@@ -2133,7 +2346,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ok: !result.isError,
         ...(page ? { page } : {}),
         // Behind an open dialog the page paints nothing: the screenshot would wait out its 5 s.
-        screenshot: !(page && this.dialogs.get(page)),
+        screenshot: !(page && this.dialogIn(page)),
       });
   }
 
