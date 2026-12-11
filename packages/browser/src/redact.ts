@@ -432,6 +432,14 @@ export class Redactor {
     return this.urls.restore(url);
   }
 
+  /**
+   * `text` as `text` redacts it, except that a URL's path segment masked only by its shape
+   * (`UrlMask.withoutPathShapes`) is kept as it is: what a recorded flow saves.
+   */
+  flowText(text: string, now: number = Date.now()): string {
+    return this.urls.withoutPathShapes(() => this.text(text, now));
+  }
+
   text(text: string, now: number = Date.now()): string {
     if (!text) return text;
     // The vault's own values first, so one inside a URL reads as the vault value it is.

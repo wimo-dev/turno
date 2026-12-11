@@ -135,7 +135,7 @@ The site is bound the first time turno masks the value, and never learned later:
 
 A vault value is never put back into a URL: a link a page shows with a stored username in it (`?user=[vault: ...]`) opens with the mark as literal text there, and a `[masked:...]` value that held one opens with a placeholder in its place: never the value. A masked token next to it is restored as above.
 
-A recorded flow (`browser_record`) keeps such URLs with their marks, not their values, so no token reaches the flow's file; replaying it in a later server, which never gave those marks, stops at that step with an error, so record a flow from a page that does not need the token. Traces, videos and the live view are the person's own and are not masked.
+A recorded flow (`browser_record`) saves the plain address for a path segment masked only by its shape (a slug, a name, a number of 16 to 19 digits), and keeps a mark for a credential-like value, not the value; replaying it in a later server, which never gave those marks, stops at that step with an error, so record a flow from a page that does not need the token. Traces, videos and the live view are the person's own and are not masked.
 
 ## Cookies and stored tokens
 

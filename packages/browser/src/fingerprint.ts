@@ -149,14 +149,19 @@ export async function fingerprintOf(locator: Locator, url: string): Promise<Fing
 }
 
 /** A fingerprint with every text the redactor hides replaced by its mark. */
-export function redactFingerprint(fp: Fingerprint, redactor: Pick<Redactor, "text">): Fingerprint {
+export function redactFingerprint(
+  fp: Fingerprint,
+  redactor: Pick<Redactor, "text"> & Partial<Pick<Redactor, "flowText">>,
+): Fingerprint {
   const r = (t: string) => redactor.text(t);
   return {
     role: fp.role,
     name: r(fp.name),
     ...(fp.label !== undefined ? { label: r(fp.label) } : {}),
     ...(fp.landmark !== undefined ? { landmark: r(fp.landmark) } : {}),
-    url: r(fp.url),
+    // The page's address as a recorded flow saves it: a path segment masked only by its shape
+    // stays as it is, so the same page matches at replay.
+    url: redactor.flowText ? redactor.flowText(fp.url) : r(fp.url),
   };
 }
 
