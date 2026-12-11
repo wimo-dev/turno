@@ -1,0 +1,146 @@
+---
+title: "A side panel extension with one permission, loaded at each start"
+description: turno-browser shows the agent's steps in Chrome's side panel of the agent's own window. The panel is an extension, bundled with the package, whose only permission is sidePanel; it is loaded over the DevTools protocol at each start with the panel on, and it reads turno-browser's own live view server on 127.0.0.1 with a token it gets for a code that works once.
+date: 2026-12-12
+tags: [research]
+product: browser
+releases: ["turno-browser@0.12.0", "turno-browser@0.14.0", "turno-browser@0.14.5"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on the machine, with one persistent profile per [identity](/docs/browser/identities) (a persistent Chrome profile that an agent drives, with settings that stay the same between sessions). Since [0.12.0](/releases/browser/0-12-0), the agent's own Chrome window shows its steps in Chrome's side panel, drawn by a small extension that ships inside the package and whose only permission is `sidePanel`. turno-browser loads it over the DevTools protocol at each start with the panel on, and the panel's code makes its requests to one server: turno-browser's own live view server on 127.0.0.1, at the address turno-browser hands it. The cost is a Chrome switch, `--enable-unsafe-extension-debugging` ("The switch that lets the protocol load an extension", in the words of turno-browser's code), added to the launch only while the panel is on, and a panel that turno-browser loads only into a browser with a window that it starts itself, with the live view on.
+
+A person who shares a Chrome window with a coding agent wants to see what the agent is doing without leaving that window. Chrome lets an extension show its own UI in the side panel, next to the page, through the [Side Panel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel), and an extension in the agent's browser is one more piece of code that could read the pages the agent works on. What follows describes turno-browser 0.17.0. The manifest, the service worker and the code that loads the extension have not changed since 0.12.0; the panel's page changed once, in 0.14.5, so that in teach mode it also says when a flow is full or when the vault's values could not be read.
+
+## What the panel shows
+
+The [live view](/docs/browser/live-view) is where a person watches what the agent does in an identity's browser and takes the controls when it needs them. The panel reads the same server and shows, in the agent's window, a pill with the agent's state (such as the kind of step it runs, thinking, or your turn), a "Now" card with the step the agent runs and how long it has run, and the agent's steps with the same icons, colors and words as the live view's timeline. It has Pause and Hand back, and when the agent waits for the person (a person step, the last click, a passkey, a captcha) an amber card says what to do, with "I am done". A "Live view" button opens the full view in an app window.
+
+<Figure
+  src="/browser-side-panel.png"
+  alt="The side panel while the agent signs in on a demo shop: the Now card says it types into the Username field (13 characters), with Pause and Hand back, and its steps below"
+  width={370}
+  height={812}
+  caption="The agent types into a sign-in form. The step says how many characters, not which."
+/>
+
+<Figure
+  src="/browser-side-panel-dark.png"
+  alt="The side panel in the dark theme while the agent waits for the person: an amber card asks them to type the password and sign in, with the I am done button, and Hand back"
+  width={370}
+  height={812}
+  caption="The dark theme, while the agent waits for the person to type the password."
+/>
+
+Like the live view, the panel shows no typed text and no vault value; text from pages (titles, URLs, targets), as a comment in its code puts it, "only ever goes into `textContent`". It follows the system's light or dark theme. The person closes it with Chrome's own button, and turno-browser's icon in the toolbar, or in Chrome's Extensions menu, opens it again.
+
+The colors that show the agent's state, on the pill and the "Now" card, change in one step: the stylesheet gives them no transition. The docs give the reason: "a color that fades repaints the panel on every frame while the agent works." The state's dot fades through its opacity, "which the compositor draws", as the stylesheet's header comment says. The elapsed time on the card is, in the words of a comment in `panel.js`, "one text update a second, never an animation." With the system's reduced motion setting, the stylesheet turns off every transition and animation.
+
+## The manifest
+
+This is the whole manifest, as of turno-browser 0.17.0 (unchanged since 0.12.0):
+
+```json title="packages/browser/extension/manifest.json"
+{
+  "manifest_version": 3,
+  "name": "turno-browser",
+  "description": "Shows what the agent does in this window, next to the page.",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwaFBDwcBlqLEx9c5QhUYD24Bw2h/YhG1xumJIyLEnIRf+oxwqY4bQxvMG48hKyPXTC3l9iPJTHhV5qHXzM38VpFNiMfKY3u244ygKUio6icSysYY1ZV6iYHJdcPbDOGojRyZueIHaUs6RNMDuvjqqdRW9vTEnuPgwilBmyzSbeHz71N72HkgRPb3PiADJcb7x/nnr+RqhM3K0li6u2hWIFac5u9+zuPz+b7apUPqNXaTi3dldXUNQ5EuiWFKeOyoc2dO2FQ4pH/tOeFh7AcKEkeC2058TIZ1VUvEIWfUSqwN3ihZSPIvdlHIh7d+blq+9NcW7bQYOa0f8MMRptogyQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": ["sidePanel"],
+  "background": { "service_worker": "sw.js" },
+  "side_panel": { "default_path": "panel.html" },
+  "action": { "default_title": "turno-browser" },
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src http://127.0.0.1:*; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}
+```
+
+The manifest names a service worker, `sw.js`, and the panel's page, `panel.html`, which `side_panel` names as the page Chrome shows in the panel. The `action` entry is the toolbar icon, and the service worker sets the icon to open the panel. The keys the manifest leaves out are each described in Chrome's own documentation.
+
+**No content scripts.** Chrome's page on [content scripts](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts) defines them as "files that run in the context of web pages", which, using the DOM, "are able to read details of the web pages the browser visits, make changes to them, and pass information to their parent extension". The manifest has no `content_scripts` key.
+
+**No host permissions.** [Chrome's page on permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions#host-permissions) says that "Host permissions allow extensions to interact with the URL's matching patterns", and lists, among the things some Chrome APIs need them for, making `fetch()` requests from the service worker and extension pages, reading a tab's URL, title and icon, injecting a content script programmatically, accessing cookies, and monitoring or controlling network requests. The manifest has no `host_permissions` key. The panel's own requests go without them, as cross-origin requests.
+
+**No web accessible resources.** [Chrome describes them](https://developer.chrome.com/docs/extensions/reference/manifest/web-accessible-resources) as "files inside an extension that can be accessed by web pages or other extensions", and says that "By default no resources are web accessible" and that "Only pages or scripts loaded from an extension's origin can access that extension's resources." The manifest declares none.
+
+**No other permission.** The same permissions page says that "To use most extension APIs and features, you must declare your extension's intent in the manifest's permissions fields." The [Side Panel API](https://developer.chrome.com/docs/extensions/reference/api/sidePanel) asks for the `"sidePanel"` permission, and that string is the only entry in `permissions`.
+
+The manifest also has no `externally_connectable` key. For that case, [Chrome's page](https://developer.chrome.com/docs/extensions/reference/manifest/externally-connectable) says "all extensions can connect, but no web pages can connect." The service worker has no listener for other extensions' messages, and its one listener checks that the sender is this extension.
+
+## Loaded at each start
+
+The header comment of `side-panel.ts` says loading over the protocol needs `--enable-unsafe-extension-debugging` "and the protocol on a pipe, as Playwright connects".
+
+At each start with the panel on, turno-browser copies the extension's files to `<state>/browser/side-panel`, a folder of mode 700, rewriting only the files that changed. The comment gives the reason: "the standalone executables serve this package from a virtual file system Chrome cannot read" (the standalone executable is "one file that holds turno-browser and the Node.js runtime it needs", as the get-started page puts it). Then it sends `Extensions.loadUnpacked` with that folder. The [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/#/Extensions.loadUnpacked) describes the command as one that "Installs an unpacked extension from the filesystem similar to --load-extension CLI flags" and returns the extension's id, and it marks the Extensions domain as experimental. turno-browser then opens the panel. A comment in `host.ts` says this happens "while the rest of the launch goes on, and before the agent's first call runs."
+
+## How the panel gets its data
+
+Chrome's page on the [content security policy](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy) key says the "extension pages" policy "applies to page and worker contexts in the extension", and that the default policy is `script-src 'self'; object-src 'self';`. The panel's policy starts from `default-src 'none'` and lists what it allows. `script-src`, `style-src` and `img-src` are `'self'`, the extension's own origin. The one entry in `connect-src` is `http://127.0.0.1:*`. `base-uri`, `form-action` and `frame-ancestors` are `'none'`.
+
+Without host permissions, Chrome's page on [network requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests) says a request to an origin other than the extension's "will be treated as a cross-origin request". The live view's server answers the panel with CORS headers for the extension's origin only, and a test checks that header.
+
+The docs describe the hand-off: turno-browser gives the panel "the server's address and a code that works once through the extension's service worker, over the protocol", and "the panel trades the code for a token of its own."
+
+Each panel page that opens is offered a fresh code. turno-browser watches for a new target at the extension's `panel.html` and puts a new offer into the service worker; the code comment notes that the person may close the panel and open it again from the toolbar. As of turno-browser 0.17.0 (unchanged since 0.12.0):
+
+```js title="packages/browser/extension/sw.js"
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  // Only this extension's own pages can send (it has no content scripts), and only its side panel
+  // gets a code: a tab sent to panel.html gets nothing.
+  if (sender.id !== chrome.runtime.id || !message || message.type !== "connect") return false;
+  fromSidePanel(sender)
+    .then((ok) => {
+      // ...
+      // A code works once: each panel takes its own.
+      reply(ok ? (offers.shift()?.offer ?? null) : null); // [!code highlight]
+    })
+    .catch(() => reply(null));
+  return true;
+});
+```
+
+`fromSidePanel` asks Chrome whether the sender is a document of the side panel context, so a tab that opens `panel.html` gets `null`. On the server, the test "lets the side panel in only from its extension, with a code that works once, then its own token" checks that a request from a page's origin is refused, that the code works once, and that the panel's token does not open the live view's own routes. The panel gets the state, the steps and the effects, never a frame of the page.
+
+```text
+turno-browser                                    Chrome, the agent's window
+  live view server on 127.0.0.1
+
+  turno-browser == DevTools protocol (pipe) ===> loads the extension
+  turno-browser == address + one-use code =====> extension's service worker
+                                                       |
+                                                       | code in the reply to its side panel only
+                                                       v
+  live view server <==== code for a token ====== side panel (panel.html)
+  live view server ===== state, steps, effects => side panel
+                         (answers to the panel's requests)
+```
+
+The code goes one way, over the protocol. The panel's requests go the other way, from an extension page to 127.0.0.1, as its `connect-src` entry allows.
+
+## When turno-browser does not load it, and how to turn it off
+
+The panel is on by default. turno-browser does not load it for a headless Chrome, in [attach mode](/docs/browser/engines#attach-to-your-chrome) ("your own browser keeps its own extensions", as the docs say), for the [engines](/docs/browser/engines) other than Chrome, or with the live view off, since the panel reads the live view's server. To turn it off for one identity:
+
+```sh
+turno-browser set school --side-panel false
+```
+
+`identity.json` keeps it as `"sidePanel": false`, a key of format 14, and `turno-browser live school` still opens the full view. A key left out follows the default: `show` and `status` list each value with [where it came from](/docs/browser/identities#defaults), and `doctor` lists the defaults that the launch decides.
+
+Since [0.14.0](/releases/browser/0-14-0), [`turno-browser import`](/docs/browser/moving-a-session) also restores an identity's settings. An import that would set `sidePanel` to `false` shows that value whole and asks first (or needs `--yes`), even for a new identity, because it would show the person less of what the agent does.
+
+`Extensions.loadUnpacked` belongs to an experimental domain of the protocol. When Chrome refuses it, or does not answer within 15 seconds, the browser runs on without the panel, and turno-browser writes a line saying so to its error output.
+
+## Sources
+
+- [`packages/browser/src/side-panel.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/side-panel.ts): the header comment, the switch, the copy of the files, `Extensions.loadUnpacked` and the offer per panel page.
+- [`packages/browser/extension/`](https://github.com/wimo-dev/turno/tree/turno-browser%400.17.0/packages/browser/extension): [`manifest.json`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/extension/manifest.json), [`sw.js`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/extension/sw.js), [`panel.js`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/extension/panel.js) and [`panel.css`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/extension/panel.css).
+- [`packages/browser/src/live-server.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/live-server.ts), [`host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/host.ts), [`engine.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/engine.ts), [`defaults.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/defaults.ts) and [`session-export.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/session-export.ts).
+- Tests: [`live-server.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/live-server.test.ts) and [`session-export.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/session-export.test.ts).
+- Release pages: [0.12.0](/releases/browser/0-12-0), [0.14.0](/releases/browser/0-14-0) and [0.14.5](/releases/browser/0-14-5).
+- Docs: [Live view and take-over, the side panel](/docs/browser/live-view#the-side-panel-in-the-agents-window), [Identities and settings](/docs/browser/identities#defaults), [Engines](/docs/browser/engines#attach-to-your-chrome), [Moving a session](/docs/browser/moving-a-session) and [Get started](/docs/browser/get-started#install-without-node).
+- Chrome's documentation, read 2026-12-08: [chrome.sidePanel](https://developer.chrome.com/docs/extensions/reference/api/sidePanel), [Declare permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions), [Content scripts](https://developer.chrome.com/docs/extensions/develop/concepts/content-scripts), [Web accessible resources](https://developer.chrome.com/docs/extensions/reference/manifest/web-accessible-resources), [externally_connectable](https://developer.chrome.com/docs/extensions/reference/manifest/externally-connectable), [Content security policy](https://developer.chrome.com/docs/extensions/reference/manifest/content-security-policy) and [Cross-origin network requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests).
+- The DevTools protocol, read 2026-12-08: [`Extensions.loadUnpacked`](https://chromedevtools.github.io/devtools-protocol/#/Extensions.loadUnpacked).

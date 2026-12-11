@@ -1,0 +1,226 @@
+---
+title: Deleting a browser identity, then checking that nothing it can find is left
+description: Since turno-browser 0.9.0, remove lists what it can find of an identity on the machine and asks, stops the processes it finds for it, takes its MCP entries out with the agents' own commands where it can and deletes its files and the secrets it finds nothing else using. Then it checks again what it deleted and exits 1 when something failed or is left, which since 0.14.2 includes what it reports it could not check.
+date: 2026-12-12
+tags: [debugging, research]
+product: browser
+releases: ["turno-browser@0.9.0", "turno-browser@0.14.2", "turno-browser@0.14.4", "turno-browser@0.15.0", "turno-browser@0.16.0", "turno-cli@0.2.0", "turno-cli@0.6.0"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. A browser identity is that profile together with its settings in identity.json. Deleting one takes more than deleting a folder: an identity can have processes running, an entry in each agent's MCP config and items in the system's secret store, and a command that prints "removed" without looking again cannot say which of them survived.
+
+Since [turno-browser 0.9.0](/releases/browser/0-9-0), `turno-browser remove <id>` lists everything it is about to delete and asks first. It stops the processes it finds for the identity, takes its MCP server out of each agent through the agent's own command where it can, deletes its secret store items and files, then checks again what it deleted and exits 1 when something failed or is left. Since [0.14.2](/releases/browser/0-14-2), some things it could not check, such as an agent config file that may hold the identity's entry and does not parse, are listed under `left` with `"unchecked": true`, which also gives exit 1. The cost: an agent's browser on the identity stops too, and a script has to pass `--yes`.
+
+## What an identity leaves on a machine
+
+What `remove` takes and what it leaves, from `destroy.ts`:
+
+| What | Result | Why |
+| --- | --- | --- |
+| The identity's [background server](/docs/browser/actions#the-background-server), the holder of its runtime lock, a Chrome on its profile, the other `turno-browser-mcp` processes it can tell were started for it | Stopped, before anything else | Nothing else goes while one of them runs |
+| A `turno-browser-mcp` for the same id under another data folder | Keeps running | It serves another identity |
+| A runtime lock whose process id now belongs to another program | That program keeps running | A stale lock is not a holder |
+| A `turno-browser-mcp` for the id whose environment cannot be read, unless it is the background server or holds the runtime lock | Keeps running; listed under `left` as not checked, with the command that stops it | Its data folder cannot be told, so it may serve another identity |
+| The MCP entry `browser-<id>` in Claude Code, Codex, GitHub Copilot CLI or Gemini CLI, with the program on the PATH | Removed by the agent's own command | turno-browser only reads agents' config files |
+| The entry in Cursor, or in an agent whose program is not on the PATH | Listed under `left`, with the step to do by hand | turno-browser has no command to run for it, or cannot reach the agent |
+| An agent config file it cannot read, or cannot parse while its text holds the identity's server name in quotes; a Codex config.toml that names the server in a form `remove` does not read, or a Codex entry of that name whose `command` or `args` it cannot read and cannot tell is turno's; an entry in a file `init` recorded that the agent's own command does not change | Listed under `left` as not checked, with the step to do by hand | It may hold the entry, or the agent's command cannot reach the file |
+| A server named `browser-<id>` that runs neither turno-browser nor turno | Stays | It is not turno's entry |
+| Vault credentials of the sites it finds in the vault index | Deleted | Their names are the identity's own, `turno-browser/vault/<id>/<site>`; since 0.15.0 a site's passkeys are in the same item |
+| A `keychain:` item that another identity's identity.json or turno's `mcp.toml` is found to reference | Kept | `also used by` the others |
+| A `keychain:` item no readable file is found to use, when another identity's identity.json or `mcp.toml` is there and cannot be read, or the identities folder cannot be listed | Kept; listed under `left` as not checked | One of them may use it |
+| The other `keychain:` items identity.json references | Deleted | Nothing else is found to use them |
+| Secret store items on a machine with no secret store | Listed under `left` | No secret store to check them in |
+| Chrome's cookie key, with `"keychain": "system"` | Kept | Every Chrome profile of the machine shares it |
+| identity.json, the vault index or a half-written copy of it, when it cannot be read | Kept; listed under `left` as not checked | It names the secret store items a later run has to find |
+| The record of agent registrations (`agents.json`) or of session exports (`exports.json`), when it cannot be read or parsed | Kept, with the state folder that holds it; listed under `left` as not checked | It names the agent config files or the exports a later run has to find |
+| A recorded session export that is there and cannot be read | Kept; listed under `left` as not checked | It may still hold the session |
+| The identities folder, when it cannot be listed | Listed under `left` as not checked | Half-written copies of identity.json and the vault index are not looked for |
+| Profile, identity.json, vault index, state folder, saved flows, and the settings files an interrupted write left half-written that it finds | Deleted | They are what turno-browser keeps for the identity |
+| Session exports found through the record `export` keeps, still where it wrote them and read as a sealed session | Deleted | `export` recorded them |
+| An export moved since, replaced by something that is not a sealed session, or a copy made elsewhere | Stays | It is not where `export` wrote it, or not a sealed session |
+| A session export written before 0.9.0 | Stays | Exports are recorded since 0.9.0 |
+
+## The list comes first
+
+`planRemoval` changes nothing: it reads the process table, the agents' config files, identity.json and the vault index, and asks the secret store whether each item exists, without printing or keeping its value (with the macOS Keychain it reads only the item's attributes). The same plan feeds `--dry-run`, the question and the run. On a terminal, without `--yes`, it is printed one line per item, including what it cannot remove, what it could not check and what it keeps, then `Delete all of this? [y/N]`; a no deletes nothing and exits 1. With `--yes` it deletes without printing the plan first.
+
+turno-browser asks only when stdin and stderr are terminals and questions are not turned off, by `TURNO_NO_INPUT=1` (or `--no-input`) or by one of the variables that, per a comment in turno's code, each coding agent sets for the commands it runs. Without `--yes` or `--dry-run`, it exits 2 with a message that names `--yes` in two cases: nobody to ask, and `--json`, even on a terminal; as the code's comment puts it, "Deleting needs a yes from a person: --json is not one." `turno identity remove browser:<id>` passes `--yes` and `--json` on to turno-browser.
+
+## Processes first, files last
+
+`runRemoval` goes in the plan's order: processes, MCP entries, secret store items, files. If a process does not stop, nothing else is removed: every other item moves to `left` as `not removed: a process of the identity did not stop`, and identity.json, the vault index and the state folder, which the plan is read from, are still in place for the next run. The check below still runs.
+
+The holder of the runtime lock is stopped unless the process table shows another program under its process id. A `turno-browser-mcp` counts as the identity's when its command line says `--identity <id>` and its data folder, read from the process's own environment, is the one `remove` works on. In a test with small programs standing in, the background server, the lock holder, the Chrome on the profile and an idle server of "school" stop; a server of "work" and one of "school" under another `HOME` keep running. A process still alive after its stop goes under `failed`, with an error such as `pid <pid> did not stop`.
+
+## Agents' entries and shared secrets
+
+`remove` looks for the identity's server in the files `init` recorded and in each agent's user-wide config file, files that, as a comment in `agent-mcp.ts` puts it, "are only ever read here: every change goes through the agent's own command, so its format stays the agent's business." Since 0.14.2 the JSON ones are read with comments and trailing commas allowed. Only an entry that runs turno-browser (or turno) counts.
+
+For each entry it can remove, it runs the agent's own command, such as `claude mcp remove --scope user browser-<id>` for Claude Code or `gemini mcp remove -s user browser-<id>` for Gemini CLI. For a registration in another config folder, it points the agent's folder variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) there. turno-browser has no command to run for Cursor (in the code's words, `Cursor has no command that removes it`), so that entry goes under `left` with the step `delete the "browser-<id>" entry from <file>`. The entry of an agent whose program is not on the PATH goes under `left` with its command and a reason such as `claude is not on the PATH, so Claude Code cannot be reached`; since 0.14.2, so does a registration `init` recorded in a file that the agent's own command does not change and no folder variable can point it at, with the step to do by hand.
+
+After the command, `remove` reads the agent's config again, and the entry counts as deleted only when it is gone from the file. Otherwise, and since 0.14.2 also when the file cannot be read after the command, it goes under `failed` with the program's exit code and, when it printed something, the last line of its output.
+
+For the vault credentials, `remove` reads the vault index and half-written copies of it, and from a file too broken to parse it picks the site names out of the text, as a test with an index cut off in the middle shows. For each `keychain:<item>` reference in identity.json, such as a proxy's user name and password, it first reads the identity.json files of the other identities it finds and turno's MCP server list, `mcp.toml`. If either references the same item, it is kept, with a reason such as `also used by identity "work"`.
+
+## Looking again
+
+After the steps it runs, `remove` checks again what it deleted and, since 0.14.2, what failed, each item by its kind. This is the check in 0.17.0, unchanged since 0.14.4 (`destroy.ts`, lines 733 to 762):
+
+```ts title="packages/browser/src/destroy.ts"
+  // The check: anything that is still there moves from deleted to left, and a failed item that
+  // is gone after all moves to deleted. What cannot be read counts as still there.
+  const table = (options.procTable ?? readProcTable)();
+  const remains = async (item: RemovalItem): Promise<boolean> => {
+    switch (item.kind) {
+      case "path":
+        return pathRemains(item.path!);
+      case "process":
+        return pidAlive(item.pid!);
+      case "mcp": {
+        const found = agentServers(item.agent!, env, item.file!);
+        return found.error !== undefined || found.entries.some((e) => e.server === item.server);
+      }
+      case "keychain":
+        return store ? await store.has(item.item!).catch(() => true) : true;
+    }
+  };
+  const verified: RemovalItem[] = [];
+  for (const item of deleted) {
+    if (await remains(item)) left.push({ ...item, reason: "still there after it was deleted" }); // [!code highlight]
+    else verified.push(item);
+  }
+  const stillFailed: RemovalItem[] = [];
+  for (const item of failed) {
+    if (await remains(item)) stillFailed.push(item);
+    else {
+      const { error: _error, ...gone } = item;
+      verified.push(gone);
+    }
+  }
+```
+
+Since 0.14.2 a path is looked at with `lstat`, so a broken link counts as still there, as does a path that gives any error other than "not there"; an agent file that cannot be read counts as still holding the entry. A store lookup that fails counts as still there. A failed item that is gone after all moves to `deleted`; in a test, a store whose delete throws but whose lookup finds nothing gives a complete report. Then any process in the process table that still uses the profile or is one of the identity's servers, and is not listed already, goes under `left` as `still running`, with the command that stops it, such as `kill <pid>`. The run is `complete` only when nothing failed and nothing is left; otherwise the command exits 1.
+
+`--json` prints the lists `planned`, `deleted`, `failed`, `left` and `kept`; an item under `left` also carries the reason and, where there is one, the command that removes it. A test in `remove.test.ts` runs `turno-browser remove school --yes --json` on an identity with a vault credential, two proxy secrets (one shared with "work"), a session export and a Claude Code entry. Below is its report, assembled from the strings in `destroy.ts`, `agent-mcp.ts` and `commands.ts`, without the `planned` list and the `deleted` entries for identity.json, the vault index and the state folder. The test checks exit 0, the four top-level values, that `failed` and `left` are empty, the kept item's kind, item and reason, and that the `deleted` list includes the Claude Code entry, both secret store items, the profile, identity.json, the vault index and the session export.
+
+```json
+{
+  "schemaVersion": 1,
+  "identity": "school",
+  "dryRun": false,
+  "complete": true,
+  "deleted": [
+    {
+      "kind": "mcp",
+      "what": "Claude Code's MCP server browser-school",
+      "agent": "claude-code",
+      "server": "browser-school",
+      "file": "~/.claude.json",
+      "command": "claude mcp remove --scope user browser-school"
+    },
+    {
+      "kind": "keychain",
+      "what": "vault credential of mail",
+      "item": "turno-browser/vault/school/mail"
+    },
+    {
+      "kind": "keychain",
+      "what": "proxy.password secret",
+      "item": "school-proxy"
+    },
+    {
+      "kind": "path",
+      "what": "profile (cookies, saved sign-ins)",
+      "path": "~/.local/share/turno/browser/identities/school"
+    },
+    {
+      "kind": "path",
+      "what": "session export",
+      "path": "~/school.session"
+    }
+  ],
+  "failed": [],
+  "left": [],
+  "kept": [
+    {
+      "kind": "keychain",
+      "what": "proxy.username secret",
+      "item": "shared-user",
+      "reason": "also used by identity \"work\""
+    }
+  ]
+}
+```
+
+## What it reports as not checked
+
+In the cases below, which `remove` cannot check, the item goes under `left` with `"unchecked": true` in `--json`. The plan prints "could not check" instead of "cannot be removed here", the report after the run "not checked" instead of "left", and while the item is under `left` the run is not complete and the command exits 1.
+
+- An agent config file it cannot read or parse, with the step to do by hand. A file that does not parse is passed over only when its text does not hold the identity's server name in quotes. For Codex, also a config.toml that names the server in a form `remove` does not read (it reads `[mcp_servers.<name>]` tables, dotted keys and inline tables), or an entry of that name whose `command` or `args` it cannot read, such as an array written over several lines, when it cannot tell the entry is turno's.
+- identity.json, the vault index or a half-written copy of the index, when it cannot be read. They name the secret store items, so the file is kept for a later run, with the step `make <path> readable, then run remove again`. In a test, a run with both files unreadable exits 1 and leaves the items stored; a second run, once they are readable, deletes them and exits 0.
+- The record of agent registrations (`agents.json`) or of session exports (`exports.json`), when it cannot be read or parsed. It names the agent config files or the exports to look for, so it is kept, with the state folder that holds it.
+- A recorded session export that is there and cannot be read, kept with the step `delete <file> if it is the export`.
+- The identities folder, when it cannot be listed: half-written copies of identity.json and the vault index are then not looked for.
+- A `keychain:` item no readable file is found to use, when another identity's identity.json, or turno's `mcp.toml`, is there and cannot be read, or the identities folder cannot be listed. The item is kept, with a reason such as `kept: could not check whether identity "work" (its file cannot be read) uses it`.
+- A `turno-browser-mcp` started with the identity's id whose environment cannot be read, listed with the command that stops it instead of being stopped. The check looks for it again, and keeps it when the process table cannot be read.
+
+A test writes three agent files: Claude Code's `.claude.json` cut off inside the identity's entry, Gemini CLI's `settings.json` cut off inside a server named `browser-school-laptop`, and Cursor's `mcp.json` with comments and trailing commas. It expects the `--dry-run` output to contain this text:
+
+```text
+could not check Claude Code's MCP server browser-school in ~/.claude.json: could not read the file: not valid JSON
+```
+
+The Gemini CLI file is passed over and the Cursor file parses. `remove school --yes --json` then exits 1. Below is its report, assembled from the strings in `destroy.ts`, `agent-mcp.ts` and `commands.ts` and shortened by whole lines (the `planned`, `deleted`, `failed` and `kept` lists and each item's `command` are left out), with `<message>` for the parser's message. The test checks `complete`, that `left` holds exactly these two items, their kind and agent, the Cursor item's reason word for word, that the first item's reason contains "JSON", and `unchecked`, set on the first only.
+
+```json
+{
+  "schemaVersion": 1,
+  "identity": "school",
+  "dryRun": false,
+  "complete": false,
+  "left": [
+    {
+      "kind": "mcp",
+      "what": "Claude Code's MCP server browser-school",
+      "agent": "claude-code",
+      "server": "browser-school",
+      "file": "~/.claude.json",
+      "reason": "could not read the file: not valid JSON (<message>); so it is not known whether it has the entry",
+      "unchecked": true
+    },
+    {
+      "kind": "mcp",
+      "what": "Cursor's MCP server browser-school",
+      "agent": "cursor",
+      "server": "browser-school",
+      "file": "~/.cursor/mcp.json",
+      "reason": "Cursor has no command that removes it"
+    }
+  ]
+}
+```
+
+As the code's comment on the field puts it, an item with `"unchecked": true` "may or may not be there, because remove could not read what would tell."
+
+## How `turno uninstall` does it
+
+turno-cli, the `turno` command, has had `turno uninstall` since [turno-cli 0.2.0](/releases/cli/0-2-0). It also prints the full list and asks first, but it edits the agents' config files itself, taking out only the entries `turno mcp sync` added, and, without `--purge`, saves every file it changes in a journal, so `turno undo <stamp>` puts the changes back while turno is installed; `--purge` also deletes turno's state and caches, those backups included. `remove` keeps no journal and no copy of what it deletes. And `uninstall` does not look again. When the service manager reports an error, a folder of turno's config holds something turno cannot remove, or a folder that `--purge` removes cannot be removed, it prints a warning and goes on; then it prints `Done.` and exits 0.
+
+## Limits
+
+- The help and the reference state two limits: vault credentials are found through the sites the vault index names (the secret store has no listing by prefix), and session exports through the record kept since 0.9.0, so an export made before, or moved since, is not found. A credential or export the plan does not find is not looked at by the check either.
+- `remove` reads MCP entries from the server list of each agent's user-wide config file (for Codex, its `mcp_servers` entries, written as tables, dotted keys or inline tables), where the environment it runs in places that file (the home folder, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`), and from the files `init` recorded.
+- Passkey exports are not recorded: the files `vault passkey export` writes (Bitwarden's password-protected JSON, or KeePassXC `.passkey` files in the clear) are not found by `remove` and stay where they were written. A session export made with `export --with-vault` is recorded like any other, so `remove` deletes it, vault included, while it is still where `export` wrote it.
+- Deleting a vault credential that holds passkeys removes them from this machine only: each site still lists the passkey until it is removed there.
+
+## Sources
+
+- [`packages/browser/src/destroy.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/destroy.ts): the plan, the four steps, the check and what it reports it could not check.
+- [`packages/browser/src/cli/commands.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/cli/commands.ts): the `remove` command, its help, its question, `--json` and exit codes.
+- [`packages/browser/src/agent-mcp.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/agent-mcp.ts): each agent's config file and remove command.
+- [`packages/browser/src/session-export.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/session-export.ts): which exports `remove` finds.
+- [`packages/core/src/cli/io.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/core/src/cli/io.ts): when turno asks, and what it does when it cannot.
+- [`packages/browser/test/cli/remove.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/cli/remove.test.ts): the tests named in this post.
+- Release pages: [turno-browser 0.9.0](/releases/browser/0-9-0), [turno-browser 0.14.2](/releases/browser/0-14-2), [turno-browser 0.14.4](/releases/browser/0-14-4), [turno-browser 0.15.0](/releases/browser/0-15-0) and [turno-browser 0.16.0](/releases/browser/0-16-0).
+- [`packages/turno/src/cli/commands/uninstall.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/cli/commands/uninstall.ts), unchanged since turno-cli 0.7.0; release pages [turno-cli 0.2.0](/releases/cli/0-2-0) and [turno-cli 0.6.0](/releases/cli/0-6-0).
+- Docs: [`turno-browser remove`](/docs/browser/reference/cli#turno-browser-remove), [`turno identity remove`](/docs/reference/cli/identity#turno-identity-remove), [`turno uninstall`](/docs/reference/cli/uninstall) and [the background server](/docs/browser/actions#the-background-server).
