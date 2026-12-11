@@ -152,7 +152,9 @@ Two timeouts are not failures, and are answered as done:
   the topmost element at its center, turno clicks it there once, without the stability check,
   and says so (`Clicked ... where it was`). On a busy machine the action timeout can run out
   before Playwright's first stability check answers; turno then clicks only when it sees the
-  target's box change within three animation frames. When something else is at that point, the
+  target's box change within three animation frames. A page that draws no frames for 3.5 s (a
+  hidden, minimized or covered window) gets no click: the error says turno could not tell
+  whether the target moves. When something else is at that point, the
   click does not happen and the error stands. That one click is not played as human-like input. The target
   can still move between the check and the press: turno watches the click's events in the
   capture phase of the target's window, and one that reaches another element is cancelled, so

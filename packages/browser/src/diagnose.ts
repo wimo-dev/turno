@@ -314,8 +314,9 @@ function targetOf(args: Record<string, unknown>): string {
 }
 
 /**
- * One look at a target, answered within `timeout` ms; undefined when it is not exactly one element
- * or the look fails.
+ * One look at a target, found within `timeout` ms; undefined when it is not exactly one element
+ * or the look fails. The timeout bounds finding the element, not the look itself, which reads the
+ * element at once.
  */
 async function lookAt(page: Page, target: string, timeout = 500): Promise<Diagnosis | undefined> {
   try {
@@ -405,7 +406,7 @@ export function stabilityUnanswered(error: string): boolean {
     /Timeout \d+ms exceeded/.test(log) &&
     /locator resolved to/.test(log) &&
     !/performing \w+ action/.test(log) &&
-    !/element is |intercepts pointer events|not attached/.test(log)
+    !/element is |intercepts pointer events|not attached|detached from the DOM/.test(log)
   );
 }
 
@@ -420,11 +421,16 @@ function okResult(message: string, json: boolean): ToolResult {
   };
 }
 
+/** What turno saw of a target's motion: its box changed, held, or the page drew no frames to tell. */
+type Motion = "moves" | "still" | "no-frames";
+
 /**
- * Runs in the page: true when the target's box changes within the next three animation frames
- * (a carousel or an animation moves it on every frame).
+ * Runs in the page: "moves" when the target's box changes within the next three animation frames
+ * (a carousel or an animation moves it on every frame), "still" when it holds through them, and
+ * "no-frames" when three frames do not come within `ms` (a hidden, minimized or covered window
+ * draws none; a background tab draws about one a second).
  */
-function movesOnScreen(el: Element): Promise<boolean> {
+function movesOnScreen(el: Element, ms: number): Promise<Motion> {
   const box = () => {
     const r = el.getBoundingClientRect();
     return `${r.left} ${r.top} ${r.width} ${r.height}`;
@@ -432,10 +438,15 @@ function movesOnScreen(el: Element): Promise<boolean> {
   const first = box();
   return new Promise((resolve) => {
     let frames = 0;
+    const timer = setTimeout(() => resolve("no-frames"), ms);
     const look = () => {
-      if (box() !== first) resolve(true);
-      else if (++frames >= 3) resolve(false);
-      else requestAnimationFrame(look);
+      if (box() !== first) {
+        clearTimeout(timer);
+        resolve("moves");
+      } else if (++frames >= 3) {
+        clearTimeout(timer);
+        resolve("still");
+      } else requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
   });
@@ -512,6 +523,7 @@ function landing(): { armed: boolean; seen?: boolean; outside?: string } {
  */
 type MovingClick =
   | { d: Diagnosis; outcome: "landed" | "navigated" }
+  | { d: Diagnosis; outcome: "unseen" }
   | { d: Diagnosis; outcome: "unconfirmed"; ownIsHere: boolean }
   | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
 
@@ -527,16 +539,36 @@ function sameAddress(sent: string, own: string): boolean {
 }
 
 /**
- * How long the one click on a moving target may take, and each check before it: the checks read an
- * element that is there, and on a busy machine an answer takes as long as the click does.
+ * How long the one click on a moving target may take, and how long each check before it may take
+ * to find the target: on a busy machine finding it takes as long as the click does. Playwright's
+ * timeout bounds only finding the element; the checks themselves read it at once, but for the
+ * motion check (`MOTION_MS`).
  */
 const MOVING_CLICK_MS = 2_000;
 
 /**
+ * How long the motion check waits for three animation frames in the page: a background tab draws
+ * about one a second. turno's own wait for the answer adds the time to find the target, and covers
+ * a page that runs no timer either.
+ */
+const MOTION_MS = 3_500;
+
+/** `promise`, or `late` when it has not settled within `ms`. */
+async function within<T>(promise: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  promise.catch(() => {});
+  try {
+    return await Promise.race([promise, new Promise<T>((r) => (timer = setTimeout(() => r(late), ms)))]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
  * and the topmost at its center, with where it went (`MovingClick`). With `seeMotion` (Playwright
- * gave no verdict on its stability), only when turno sees it move. Undefined when it is not
- * clicked, or the click fails.
+ * gave no verdict on its stability), only when turno sees it move; "unseen" when the page drew no
+ * frames to tell. Undefined when it is not clicked, or the click fails.
  */
 async function clickMoving(
   page: Page,
@@ -554,8 +586,15 @@ async function clickMoving(
     if (r.isNavigationRequest() && r.frame() === frame) sentTo.push(r.url());
   };
   try {
-    if (seeMotion && !(await locator.evaluate(movesOnScreen, undefined, { timeout: MOVING_CLICK_MS })))
-      return undefined;
+    if (seeMotion) {
+      const motion = await within(
+        locator.evaluate(movesOnScreen, MOTION_MS, { timeout: MOVING_CLICK_MS }),
+        MOTION_MS + MOVING_CLICK_MS,
+        "no-frames",
+      );
+      if (motion === "no-frames") return { d, outcome: "unseen" };
+      if (motion === "still") return undefined;
+    }
     if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: MOVING_CLICK_MS }))) return undefined;
     const handle = await locator.elementHandle({ timeout: MOVING_CLICK_MS });
     frame = handle ? await handle.ownerFrame() : null;
@@ -616,6 +655,23 @@ export async function resolveFailure(
   const unanswered = stabilityUnanswered(original);
   if (tool === "browser_click" && target && (unanswered || neverStable(original))) {
     const clicked = await clickMoving(page, target, args, unanswered);
+    if (clicked?.outcome === "unseen") {
+      const message = [
+        `ELEMENT_NOT_STABLE: Could not click ${named(clicked.d.target)}, ${target} in time: Playwright gave no verdict on whether it holds still, and turno could not see whether it moves, because the page drew no animation frames for ${MOTION_MS / 1000} s (a hidden, minimized or covered window draws none). turno did not click it.`,
+        "Next: bring the page's window to the front, then try again.",
+      ].join("\n");
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: json
+              ? JSON.stringify({ isError: true, code: "ELEMENT_NOT_STABLE", error: message, clicked: false }, null, 2)
+              : `### Error\n${message}`,
+          },
+        ],
+      };
+    }
     if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
       const what = `${named(clicked.d.target)}, ${target}`;
       const message =
