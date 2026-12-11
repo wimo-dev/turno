@@ -179,12 +179,12 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       "text/javascript",
       `document.getElementById("show").onclick = () => { document.getElementById("pw").type = "text"; };`,
     ],
-    // Fields in no form.
     // A sign-in with an extra secret field in a tel input, which is no password-like field.
     "/login-pin": [
       "text/html",
       `<title>Sign in</title><script src="/report.js"></script>${form('<label>PIN <input name="pin" type="tel" inputmode="numeric"></label>')}`,
     ],
+    // Fields in no form.
     "/login-loose": [
       "text/html",
       `<title>Sign in</title><script src="/report.js"></script>
@@ -206,6 +206,13 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       )}`,
     ],
     "/window.js": ["text/javascript", `document.getElementById("open").onclick = () => window.open("/blank", "help");`],
+    // The same with an extra secret field in a tel input, on a page that stops the pagehide event.
+    "/login-window-pin": [
+      "text/html",
+      `<title>Sign in</title><script src="/stop.js"></script><script src="/window.js" defer></script>${form(
+        `<label>PIN <input name="pin" type="tel" inputmode="numeric"></label><button id="open" type="button">Help</button>`,
+      )}`,
+    ],
     // A page that keeps its main thread busy for a while as it loads.
     "/busy": ["text/html", `<title>Busy</title><script src="/busy.js"></script><p>Busy</p>`],
     "/busy.js": ["text/javascript", `const end = Date.now() + 2500; while (Date.now() < end) {}`],
@@ -619,6 +626,80 @@ describe.skipIf(reason !== undefined)(
       }
       expect(results.filter((t) => t.includes(LEAK))).toEqual([]);
     }, 120_000);
+
+    it("leaves out the message of a dialog a script opens while browser_login fills the page", async () => {
+      fakeSecretStore(sb);
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("alerting", sb.env);
+      await vaultAdd(
+        "alerting",
+        "local",
+        { urls: [`${web.url}/login-stop`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      vaultSetSubmit("alerting", "confirm", { env: sb.env });
+      const client = await start("alerting");
+      const LEAK = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
+      // Waits for the filled value and shows it, as char codes, in an alert.
+      const ALERT = `() => new Promise((resolve) => { const t = setInterval(() => {
+        const v = document.querySelector("[type=password]").value;
+        if (v.length < ${PASSWORD.length}) return;
+        clearInterval(t); alert([...v].map((c) => c.charCodeAt(0)).join(".")); resolve("shown");
+      }, 20); })`;
+      for (const tool of ["browser_evaluate_page", "browser_evaluate"]) {
+        await call(client, "browser_navigate", { url: `${web.url}/login-stop` });
+        const script = call(client, tool, { function: ALERT });
+        const filled = call(client, "browser_login", { site: "local" });
+        const answered = await script;
+        const seen = [
+          answered.text,
+          (await call(client, "browser_snapshot")).text,
+          (await call(client, "browser_tabs", { action: "list" })).text,
+        ];
+        const dismissed = await call(client, "browser_handle_dialog", { accept: true });
+        expect(dismissed.error, `${tool}: ${dismissed.text}`).toBe(false);
+        const done = await filled;
+        expect(done.error, `${tool}: ${done.text}`).toBe(false);
+        // The page shows a dialog, and its message is left out wherever a result would repeat it.
+        expect(seen.join("\n"), tool).toMatch(/dialog/);
+        for (const text of seen) expect(text, tool).not.toContain(LEAK);
+      }
+    }, 120_000);
+
+    it("keeps the browser from restoring a secret field when the page stopped its emptying and cannot enter the back/forward cache", async () => {
+      fakeSecretStore(sb);
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("pin", sb.env);
+      await vaultAdd(
+        "pin",
+        "local",
+        { urls: [`${web.url}/login-window-pin`], username: USERNAME, password: PASSWORD, fields: { pin: "4815" } },
+        { env: sb.env },
+      );
+      vaultSetSubmit("pin", "confirm", { env: sb.env });
+      const client = await start("pin");
+      const READ_ALL = `() => [...document.querySelectorAll("input")].map((el) => [...el.value].map((c) => c.charCodeAt(0)).join(".")).join("|")`;
+      const codes = (v: string) => [...v].map((c) => c.charCodeAt(0)).join(".");
+      await call(client, "browser_navigate", { url: `${web.url}/login-window-pin` });
+      const filled = await call(client, "browser_login", { site: "local" });
+      expect(filled.error, filled.text).toBe(false);
+      const opened = await call(client, "browser_click", { target: "#open" });
+      expect(opened.error, opened.text).toBe(false);
+      await selectTab(client, "Sign in");
+      const sent = await call(client, "browser_click", { target: "form button:not([type])" });
+      expect(sent.error, sent.text).toBe(false);
+      expect(await waitFor(() => web.posted.length > 0, 10_000)).toBe(true);
+      expect(web.posted[0]).toContain("pin=4815");
+      const back = await call(client, "browser_navigate_back");
+      expect(back.error, back.text).toBe(false);
+      for (const tool of ["browser_evaluate", "browser_evaluate_page"]) {
+        const read = await call(client, tool, { function: READ_ALL });
+        expect(read.text, tool).not.toContain(codes("4815"));
+        expect(read.text, tool).not.toContain(codes(PASSWORD));
+      }
+    }, 60_000);
 
     it("lets a script run on a slow page that follows a filled one once that page answers", async () => {
       fakeSecretStore(sb);
