@@ -106,6 +106,21 @@ describe("short random path segments", () => {
     expect(new UrlMask(() => {}).text(url)).toBe(url);
   });
 
+  it("hides a segment it masks after a link secret's word in the rest of the text too", () => {
+    const r = new Redactor();
+    for (const [path, secret] of [
+      ["reset", "x7Rx7Rx7Rb2Qb2Qb"],
+      ["files", "7c3a7c3a7c3a7c3a"],
+      ["invite/acme", "1234567890123456"],
+    ]) {
+      expect(r.text(`https://app.example.com/${path}/${secret}`), path).not.toContain(secret);
+      expect(r.text(`Your link: ${secret}`), path).not.toContain(secret);
+    }
+    // After a plain segment, the URL only: the page title keeps a name that reads as a mark there.
+    expect(r.text("https://app.example.com/area/getting-started-guide")).not.toContain("getting-started-guide");
+    expect(r.text("Getting started: getting-started-guide")).toBe("Getting started: getting-started-guide");
+  });
+
   it("puts a short masked segment back when the agent passes the masked URL to a call", () => {
     let n = 0;
     const r = new Redactor({ markId: () => String(++n) });

@@ -751,7 +751,7 @@ export class UrlMask {
     // in a plain place or not (`/files/<t>`, then `?session=<t>`).
     if (credential && !known.learned) {
       const plain = decoded(value);
-      if (tokenLike(plain)) {
+      if (tokenLike(plain) || (place.startsWith("path:") && randomSegment(plain))) {
         known.learned = true;
         this.seen?.(plain, mark);
       }
