@@ -195,7 +195,10 @@ async function runStep(
     const recorded = target.fingerprint ?? (page ? ctx.recorder?.cache.get(page.url(), found.selector) : undefined);
     if (recorded && page) {
       // A locator in Playwright's JavaScript syntax cannot be read here: the step runs unchecked.
-      const now = await fingerprintOf(page.locator(found.selector), page.url());
+      const seen = await fingerprintOf(page.locator(found.selector), page.url());
+      // The address masked as the recorded one was, so a URL credential's mark matches any mark.
+      const redactor = ctx.vault?.redactor;
+      const now = seen && redactor ? { ...seen, url: redactor.flowText(seen.url) } : seen;
       if (now) {
         const diffs = differences(recorded, now);
         if (!target.fingerprint) ctx.recorder?.cache.count(page.url(), found.selector, diffs.length === 0);
