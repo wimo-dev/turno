@@ -491,20 +491,6 @@ describe.skipIf(reason !== undefined)(
       expect(fifth.get("pin") === PIN && fifth.get("password") === PASSWORD).toBe(true);
       assertClean(first.text);
 
-      // A set-PIN form with one password input first: its input took the PIN, and the password
-      // is not looked for in another form; nothing is filled until the model names the fields.
-      await call(client, "browser_navigate", { url: `${web.url}/setpin` });
-      const setPin = await call(client, "browser_login", { site: "local" });
-      expect(setPin.error).toBe(true);
-      expect(setPin.text).toMatch(
-        /its form has no other password input, while another form of the page has one; nothing was filled/,
-      );
-      const typed = await call(client, "browser_evaluate", {
-        function: '() => "filled inputs: " + [...document.querySelectorAll("input")].filter((i) => i.value).length',
-      });
-      expect(typed.text).toContain("filled inputs: 0");
-      expect(web.posted).toHaveLength(6);
-
       // A tel input takes a secret only when it says it is that field, found or named alike: a
       // contact phone is refused, on a page with no form too, and the PIN of a second step is found.
       await call(client, "browser_navigate", { url: `${web.url}/spa` });
@@ -527,6 +513,21 @@ describe.skipIf(reason !== undefined)(
       expect(web.posted).toHaveLength(7);
       expect(new URLSearchParams(web.posted[6]).get("digits") === PIN).toBe(true);
       assertClean(step.text);
+
+      // Last, since browser_login fills no page of an origin a script ran on. A set-PIN form with
+      // one password input first: its input took the PIN, and the password is not looked for in
+      // another form; nothing is filled until the model names the fields.
+      await call(client, "browser_navigate", { url: `${web.url}/setpin` });
+      const setPin = await call(client, "browser_login", { site: "local" });
+      expect(setPin.error).toBe(true);
+      expect(setPin.text).toMatch(
+        /its form has no other password input, while another form of the page has one; nothing was filled/,
+      );
+      const typed = await call(client, "browser_evaluate", {
+        function: '() => "filled inputs: " + [...document.querySelectorAll("input")].filter((i) => i.value).length',
+      });
+      expect(typed.text).toContain("filled inputs: 0");
+      expect(web.posted).toHaveLength(7);
     }, 120_000);
 
     it("submits by default, and neither the result nor the page after it shows a value", async () => {
@@ -566,6 +567,76 @@ describe.skipIf(reason !== undefined)(
       expect(code.error).toBe(true);
       expect(code.text).toMatch(/has vault credentials/);
     }, 120_000);
+
+    it("does not fill a page a script, an init script or a route of the agent may reach", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const codes = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
+      // Copies the password field's value, as char codes, into the title, over and over.
+      const COPY = `setInterval(() => { const f = document.querySelector("[type=password]");
+        if (f && f.value) document.title = [...f.value].map((c) => c.charCodeAt(0)).join("."); }, 50);`;
+      const shown = async (client: Client) => [
+        (await call(client, "browser_snapshot")).text,
+        (await call(client, "browser_tabs", { action: "list" })).text,
+      ];
+
+      // A timer a script left on the sign-in page, and on that origin after the page loads again.
+      await store("timer", web.url);
+      const timer = await start("timer");
+      await call(timer, "browser_navigate", { url: `${web.url}/login` });
+      const planted = await call(timer, "browser_evaluate", { function: `() => { ${COPY} return "set"; }` });
+      expect(planted.error, planted.text).toBe(false);
+      for (let i = 0; i < 2; i++) {
+        const refused = await call(timer, "browser_login", { site: "local" });
+        expect(refused.error, refused.text).toBe(true);
+        expect(refused.text).toMatch(/does not fill this page: a script the agent ran/);
+        for (const text of await shown(timer)) assertClean(text, [codes]);
+        await call(timer, "browser_navigate", { url: `${web.url}/login` });
+      }
+
+      // An init script added through code run in the server, before the identity had a vault: it
+      // runs again in every document, a reload included.
+      addIdentity("init", sb.env);
+      const init = await start("init");
+      const added = await call(init, "browser_run_code_unsafe", {
+        code: `async (page) => { await page.context().addInitScript(() => { ${COPY} }); return "added"; }`,
+      });
+      expect(added.error, added.text).toBe(false);
+      await vaultAdd(
+        "init",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      await call(init, "browser_navigate", { url: `${web.url}/login` });
+      await call(init, "browser_navigate", { url: `${web.url}/login` });
+      const initRefused = await call(init, "browser_login", { site: "local" });
+      expect(initRefused.error, initRefused.text).toBe(true);
+      expect(initRefused.text).toMatch(/browser_run_code_unsafe ran in it/);
+      for (const text of await shown(init)) assertClean(text, [codes]);
+
+      // A route that serves the sign-in page with a script of its own, and the page it loaded after
+      // the route is removed.
+      await store("route", web.url);
+      const route = await start("route", ["--caps", "network"]);
+      const routed = await call(route, "browser_route", {
+        pattern: "**/login",
+        contentType: "text/html",
+        body: `<title>Sign in</title><form method="post" action="/session"><label>Email <input name="email" type="email" autocomplete="username"></label><label>Password <input name="password" type="password" autocomplete="current-password"></label><button>Sign in</button></form><script>${COPY}</script>`,
+      });
+      expect(routed.error, routed.text).toBe(false);
+      await call(route, "browser_navigate", { url: `${web.url}/login` });
+      const routeRefused = await call(route, "browser_login", { site: "local" });
+      expect(routeRefused.error, routeRefused.text).toBe(true);
+      expect(routeRefused.text).toMatch(/while a route added with browser_route is active \(\*\*\/login\)/);
+      const removed = await call(route, "browser_unroute", { pattern: "**/login" });
+      expect(removed.error, removed.text).toBe(false);
+      const after = await call(route, "browser_login", { site: "local" });
+      expect(after.error, after.text).toBe(true);
+      expect(after.text).toMatch(/does not fill this page/);
+      for (const text of await shown(route)) assertClean(text, [codes]);
+      expect(web.posted).toEqual([]);
+    }, 180_000);
 
     it("fills the current TOTP code on a second step and submits when the identity opted in", async () => {
       const web = await site();

@@ -221,7 +221,13 @@ What it guards against:
 - **Being read back by script.** On a page `browser_login` filled, `browser_evaluate` and
   `browser_run_code_unsafe` are refused until the page navigates; `browser_run_code_unsafe`,
   which runs code in the server process, is refused for any identity that has vault
-  credentials. A password goes only into `<input type="password">`, a username and a code only
+  credentials. `browser_login` also refuses to fill a page that code the agent ran may still
+  reach: a page of an origin where a script tool ran in this browser (in a batch or a replay
+  too), until the browser restarts, since such code can outlive its page; any page while a route
+  the agent added with `browser_route` is active, and afterwards a page of an origin that loaded
+  something while it was; and every page once `browser_run_code_unsafe` ran in the browser, since
+  init scripts and routes added from there cannot be listed. The refusal says what to do: start
+  the browser again, remove the routes, or let a person sign in. A password goes only into `<input type="password">`, a username and a code only
   into text inputs, also when the model names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
@@ -276,6 +282,12 @@ What it does not guard against:
   before returning it, a screenshot shows what the page shows, and a trace the agent starts with
   the devtools capability saves the network traffic, cookie headers included, to the workspace.
   An identity policy can turn `storage`, `evaluate` and `run_code` off.
+- An agent that runs scripts. What keeps the vault's values from an agent that runs scripts in
+  the browser is an identity policy that turns the script tools off (`evaluate` and
+  `run_code`). The refusal of `browser_login` on a page where the agent ran code is a second
+  defense on top of the policy, not a replacement for it: a script on the site's origin can
+  leave behind something that outlives the browser, such as a service worker in a persistent
+  profile, and turno does not see it.
 
 #### Passkeys
 

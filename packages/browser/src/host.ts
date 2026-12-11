@@ -108,6 +108,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
+import { AgentCode } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
 import { StorageGuard } from "./storage-guard.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
@@ -713,6 +714,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       tuning: TuningFlags;
       redactor: Redactor;
       guard: VaultGuard;
+      /** What the agent's scripts and routes may have left in the browser (`agent-code.ts`). */
+      agentCode: AgentCode;
       /** Session cookie and token values, masked in every result (`storage-guard.ts`). */
       storage: StorageGuard;
       vaultStore?: SecretStore;
@@ -991,6 +994,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
+      this.host.agentCode.watch(launched.context);
       try {
         await backend.initialize(clientInfo);
         this.hookUpstream(backend, launched.context, launched.engine);
@@ -2143,6 +2147,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 identity: this.host.identity,
                 redactor: this.host.redactor,
                 guard: this.host.guard,
+                refuseFill: (page: Page) => this.host.agentCode.refusal(page),
                 ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}),
                 ...(secretHook ? { beforeFill: (page: Page) => secretHook(page) } : {}),
                 ...(input ? { input } : {}),
@@ -2461,6 +2466,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     page: Page | undefined,
   ): Promise<void> {
     if (pending && !result.isError) this.recorderFor(session)?.commit(pending);
+    if (name === "browser_route" || name === "browser_unroute")
+      this.host.agentCode.routeCalled(
+        running.launched.context,
+        session ?? DIRECT_SESSION,
+        name,
+        args,
+        result.isError === true,
+      );
     const starts = DEVTOOLS_START.get(name);
     const stops = DEVTOOLS_STOP.get(name);
     if (starts && !result.isError) running.devtools.add(starts);
@@ -2632,7 +2645,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * The script tools near the vault: `browser_evaluate` and `browser_run_code_unsafe`
    * are refused on a page browser_login filled, until it navigates; `browser_run_code_unsafe`
    * runs code in this process, which can read the secret store, so it is refused for an
-   * identity that has vault credentials at all.
+   * identity that has vault credentials at all. A script that is not refused here is noted in
+   * `agentCode`, whatever happens to the call next.
    */
   private refuseScript(name: string, backend: BrowserBackendInstance): string | undefined {
     if (!SCRIPT_TOOLS.has(name)) return undefined;
@@ -2640,9 +2654,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (name === "browser_run_code_unsafe" && identity && vaultHasSites(identity.id, identity.env)) {
       return `${name} is refused for browser identity "${identity.id}" because it has vault credentials: it runs code in the server process, which can read the secret store. Use the other browser tools, or an identity without a vault.`;
     }
-    if (this.host.guard.holds(backendContext(backend)?.currentTab()?.page)) {
+    const page = backendContext(backend)?.currentTab()?.page;
+    if (this.host.guard.holds(page)) {
       return `${name} is refused on this page: it holds values browser_login filled from the vault (or a password typed while recording or with the live view on). Submit the form or navigate away first.`;
     }
+    // Not refused here: the script may run, and browser_login no longer fills what it can reach.
+    this.host.agentCode.scriptRuns(name, page);
     return undefined;
   }
 
@@ -3303,6 +3320,7 @@ export function createHost(options: HostOptions): Host {
     tuning: options.tuning ?? {},
     redactor,
     guard,
+    agentCode: new AgentCode(),
     storage: new StorageGuard(redactor),
     ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},

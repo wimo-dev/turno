@@ -53,6 +53,11 @@ export interface VaultAccess {
   identity: IdentityRef;
   redactor: Redactor;
   guard: VaultGuard;
+  /**
+   * Why the page is not filled, when code the agent ran may still reach it (`agent-code.ts`):
+   * a script tool that ran on its origin, a route the agent added, code run in the server.
+   */
+  refuseFill?: (page: Page) => string | undefined;
   /** The secret store (tests inject a fake); default: this machine's. */
   store?: SecretStore;
   /**
@@ -288,6 +293,8 @@ export function loginTool(): TurnoTool {
           `this page is on ${safeOrigin(page.url())}, not on an origin "${siteKey}" was stored for (${site.origins.join(", ")}); navigate to its sign-in page first`,
         );
       }
+      const reached = vault.refuseFill?.(page);
+      if (reached) throw new VaultError(reached);
       const frames = page.frames().filter((f) => originAllowed(site, f.url()));
       const store = { env, ...(vault.store ? { store: vault.store } : {}) };
 
