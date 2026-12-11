@@ -313,12 +313,15 @@ function targetOf(args: Record<string, unknown>): string {
   return String(args.target ?? args.startTarget ?? "");
 }
 
-/** One look at a target; undefined when it is not exactly one element or the look fails. */
-async function lookAt(page: Page, target: string): Promise<Diagnosis | undefined> {
+/**
+ * One look at a target, answered within `timeout` ms; undefined when it is not exactly one element
+ * or the look fails.
+ */
+async function lookAt(page: Page, target: string, timeout = 500): Promise<Diagnosis | undefined> {
   try {
     const locator = locatorOf(page, target);
     if ((await locator.count()) !== 1) return undefined;
-    return await locator.evaluate(inspect, false, { timeout: 500 });
+    return await locator.evaluate(inspect, false, { timeout });
   } catch {
     return undefined;
   }
@@ -390,6 +393,22 @@ export function neverStable(error: string): boolean {
   return /Timeout \d+ms exceeded/.test(log) && /element is not stable/.test(log) && !/performing \w+ action/.test(log);
 }
 
+/**
+ * True when the time ran out after Playwright found the target but before any verdict on it: the
+ * call log has no "element is ..." line and never says the action ran. On a busy machine finding
+ * the target and the first check can take the whole action timeout. Whether the target moves is
+ * then for turno to see (`movesOnScreen`) before it clicks.
+ */
+export function stabilityUnanswered(error: string): boolean {
+  const log = stripAnsi(error);
+  return (
+    /Timeout \d+ms exceeded/.test(log) &&
+    /locator resolved to/.test(log) &&
+    !/performing \w+ action/.test(log) &&
+    !/element is |intercepts pointer events|not attached/.test(log)
+  );
+}
+
 function stripAnsi(text: string): string {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a color code
   return text.replace(/\u001b\[[0-9;]*m/g, "");
@@ -399,6 +418,27 @@ function okResult(message: string, json: boolean): ToolResult {
   return {
     content: [{ type: "text", text: json ? JSON.stringify({ result: message }, null, 2) : `### Result\n${message}` }],
   };
+}
+
+/**
+ * Runs in the page: true when the target's box changes within the next three animation frames
+ * (a carousel or an animation moves it on every frame).
+ */
+function movesOnScreen(el: Element): Promise<boolean> {
+  const box = () => {
+    const r = el.getBoundingClientRect();
+    return `${r.left} ${r.top} ${r.width} ${r.height}`;
+  };
+  const first = box();
+  return new Promise((resolve) => {
+    let frames = 0;
+    const look = () => {
+      if (box() !== first) resolve(true);
+      else if (++frames >= 3) resolve(false);
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
 }
 
 /** Runs in the page: true when the target, or an element inside it, is the topmost at its center. */
@@ -486,20 +526,25 @@ function sameAddress(sent: string, own: string): boolean {
   }
 }
 
-/** How long the one click on a moving target may take. */
+/**
+ * How long the one click on a moving target may take, and each check before it: the checks read an
+ * element that is there, and on a busy machine an answer takes as long as the click does.
+ */
 const MOVING_CLICK_MS = 2_000;
 
 /**
  * The click a moving target gets: once, where it is now, when it is one element, visible, enabled
- * and the topmost at its center, with where it went (`MovingClick`). Undefined when it is not
+ * and the topmost at its center, with where it went (`MovingClick`). With `seeMotion` (Playwright
+ * gave no verdict on its stability), only when turno sees it move. Undefined when it is not
  * clicked, or the click fails.
  */
 async function clickMoving(
   page: Page,
   target: string,
   args: Record<string, unknown>,
+  seeMotion: boolean,
 ): Promise<MovingClick | undefined> {
-  const d = await lookAt(page, target);
+  const d = await lookAt(page, target, MOVING_CLICK_MS);
   if (d?.state !== "ok") return undefined;
   const locator = locatorOf(page, target);
   let frame: Frame | null = null;
@@ -509,12 +554,14 @@ async function clickMoving(
     if (r.isNavigationRequest() && r.frame() === frame) sentTo.push(r.url());
   };
   try {
-    if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: 500 }))) return undefined;
-    const handle = await locator.elementHandle({ timeout: 500 });
+    if (seeMotion && !(await locator.evaluate(movesOnScreen, undefined, { timeout: MOVING_CLICK_MS })))
+      return undefined;
+    if (!(await locator.evaluate(topmostAtCenter, undefined, { timeout: MOVING_CLICK_MS }))) return undefined;
+    const handle = await locator.elementHandle({ timeout: MOVING_CLICK_MS });
     frame = handle ? await handle.ownerFrame() : null;
     await handle?.dispose();
     if (!frame) return undefined;
-    const own = await locator.evaluate(armLanding, undefined, { timeout: 500 });
+    const own = await locator.evaluate(armLanding, undefined, { timeout: MOVING_CLICK_MS });
     const ownIsHere = typeof own === "string" && sameAddress(frame.url(), own);
     page.on("request", onRequest);
     const options = {
@@ -566,8 +613,9 @@ export async function resolveFailure(
       json,
     );
   }
-  if (tool === "browser_click" && target && neverStable(original)) {
-    const clicked = await clickMoving(page, target, args);
+  const unanswered = stabilityUnanswered(original);
+  if (tool === "browser_click" && target && (unanswered || neverStable(original))) {
+    const clicked = await clickMoving(page, target, args, unanswered);
     if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
       const what = `${named(clicked.d.target)}, ${target}`;
       const message =
