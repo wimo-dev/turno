@@ -144,19 +144,19 @@ function trapPage(n: string): string {
   const neighbour =
     n === "button"
       ? `<button id="theirs" class="n" onclick="document.title = 'theirs'">Theirs</button>`
-      : n === "frame"
-        ? `<iframe id="theirs" class="n" src="/frame-link"></iframe>`
+      : n === "frame" || n === "frame-slow"
+        ? `<iframe id="theirs" class="n" src="/frame-link${n === "frame-slow" ? "-slow" : ""}"></iframe>`
         : n === "self"
           ? `<iframe id="theirs" class="n" src="/frame-reload"></iframe>`
           : n === "submit"
             ? `<span id="theirs" class="n">Theirs</span>`
-            : `<a id="theirs" class="n" href="/landed-theirs">Theirs</a>`;
+            : `<a id="theirs" class="n" href="/landed-theirs${n === "router-slow" ? "-slow" : ""}">Theirs</a>`;
   const mine =
     n === "submit"
       ? `<form action="/landed-mine"><button id="mine">Mine</button></form>`
       : `<a id="mine" href="${n === "self" ? "#" : "/landed-mine"}">Mine</a>`;
   const router =
-    n === "router"
+    n === "router" || n === "router-slow"
       ? `addEventListener("click", (e) => { const a = document.elementFromPoint(e.clientX, e.clientY)?.closest("a"); if (a) { e.preventDefault(); e.stopImmediatePropagation(); location.href = a.href; } }, true);`
       : "";
   return `<title>trap</title><style>#mine, .n { position: absolute; top: 40px; width: 120px; height: 40px; display: block; border: 0 }
@@ -209,6 +209,8 @@ async function site(): Promise<{
     // mousemove, so the press lands on the neighbour every time: a button, a link, a frame whose
     // link targets the top page, or a link behind a router of the page that listens first.
     "/frame-link": `<a href="/landed-theirs" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
+    // The same, to a page that answers after the click's own timeout.
+    "/frame-link-slow": `<a href="/landed-theirs-slow" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
     "/frame-reload": `<a href="/trap?n=self" target="_top" style="display:block;position:fixed;inset:0">Theirs</a>`,
     "/landed-mine": "<title>landed mine</title><p>mine</p>",
     "/landed-theirs": "<title>landed theirs</title><p>theirs</p>",
@@ -274,6 +276,14 @@ async function site(): Promise<{
     if (req.url === "/api/file") {
       res.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="export.csv"' });
       res.end("a,b\n");
+      return;
+    }
+    if (req.url === "/landed-theirs-slow") {
+      // Answers after the one click on a moving target gives up waiting for the page it started.
+      setTimeout(() => {
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end("<title>landed theirs</title><p>theirs</p>");
+      }, 3000);
       return;
     }
     if (req.url === "/api/slow-page") {
@@ -475,7 +485,9 @@ describe.skipIf(reason !== undefined)(
       }
       // A frame whose link navigates the top page, or a router that listens first: turno sees
       // none of the click's events and the page goes elsewhere, so it is not reported as Clicked.
-      for (const n of ["frame", "router"]) {
+      // On a slow machine the page it goes to can answer after the click's own timeout: the click
+      // was made all the same, so it is still unconfirmed, never "no longer on the page".
+      for (const n of ["frame", "router", "frame-slow", "router-slow"]) {
         await call(client, "browser_navigate", { url: `${web.url}/trap?n=${n}` });
         const res = await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
         expect(res.isError, `${n}: ${textOf(res)}`).toBe(true);

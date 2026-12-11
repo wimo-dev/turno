@@ -147,7 +147,12 @@ describe("resolveFailure", () => {
     navigatesTo?: string,
     own: string | null = "https://example.com/sign-in",
     here = "https://example.com/home",
-    answers: { motion?: "moves" | "still" | "no-frames" | "never"; findMs?: Record<string, number> } = {},
+    answers: {
+      motion?: "moves" | "still" | "no-frames" | "never";
+      findMs?: Record<string, number>;
+      /** The click throws this once it is made (and has sent the frame to `navigatesTo`, if any). */
+      clickThrows?: Error;
+    } = {},
   ) => {
     const clicks: unknown[] = [];
     const listeners: ((f: unknown) => void)[] = [];
@@ -163,6 +168,7 @@ describe("resolveFailure", () => {
       clicks.push(options);
       if (navigatesTo)
         for (const l of listeners) l({ isNavigationRequest: () => true, frame: () => frame, url: () => navigatesTo });
+      if (answers.clickThrows) throw answers.clickThrows;
     };
     const page = {
       on: (_: string, l: (f: unknown) => void) => listeners.push(l),
@@ -363,6 +369,49 @@ describe("resolveFailure", () => {
       expect(r.isError, own).toBe(true);
       expect(textOf(r)).toMatch(/goes to this same page, so a reload of it proves nothing/);
     }
+  });
+
+  it("reports the one click as made when it throws after sending its frame elsewhere, and as not made otherwise", async () => {
+    // Playwright's wait for the page the click started runs out the click's time.
+    const late = new Error("locator.click: Timeout 2000ms exceeded.");
+    const gone = new Error("Execution context was destroyed");
+    const slow = { clickThrows: late };
+    // To a neighbour's address: made, but unconfirmed.
+    const other = pageWith(
+      { state: "ok", target },
+      true,
+      gone,
+      "https://example.com/next-slide",
+      undefined,
+      undefined,
+      slow,
+    );
+    const res = await resolveFailure(other.page, "browser_click", { target: "#login" }, result(MOVING), false);
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(
+      /ELEMENT_NOT_STABLE: .*turno clicked once where it was, but cannot confirm the click reached it/s,
+    );
+    expect(other.clicks).toHaveLength(1);
+    // To the target's own address: the same evidence as a click that did not throw.
+    const own = pageWith(
+      { state: "ok", target },
+      true,
+      gone,
+      "https://example.com/sign-in",
+      undefined,
+      undefined,
+      slow,
+    );
+    const ok = await resolveFailure(own.page, "browser_click", { target: "#login" }, result(MOVING), false);
+    expect(ok.isError).toBeUndefined();
+    expect(textOf(ok)).toMatch(/Clicked .* The page went to the target's own address/);
+    // No navigation after the click began: the click may not have happened, so it is not reported as one.
+    const none = pageWith({ state: "ok", target }, true, gone, undefined, undefined, undefined, slow);
+    const not = await resolveFailure(none.page, "browser_click", { target: "#login" }, result(MOVING), false);
+    expect(not.isError).toBe(true);
+    expect(textOf(not)).toMatch(/^### Error\nELEMENT_(GONE|NOT_STABLE): Could not click/);
+    expect(textOf(not)).not.toMatch(/clicked once|Clicked /);
+    expect(none.listeners).toHaveLength(0);
   });
 
   it("does not click a moving target that something covers, is hidden or gone, nor for another tool", async () => {

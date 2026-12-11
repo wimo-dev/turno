@@ -611,8 +611,16 @@ async function clickMoving(
         ? { modifiers: args.modifiers as ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[] }
         : {}),
     };
-    if (args.doubleClick === true) await locator.dblclick(options);
-    else await locator.click(options);
+    try {
+      if (args.doubleClick === true) await locator.dblclick(options);
+      else await locator.click(options);
+    } catch (error) {
+      // The click was made when its frame was sent somewhere after it began (a link, a router,
+      // a frame that targets the top page): Playwright then waits for that page, and a slow one
+      // runs out the click's time. That click is reported as one, never as one turno did not
+      // make. A throw with no navigation is one: the click may not have happened.
+      if (!sentTo.length) throw error;
+    }
     const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
     if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
     if (seen.armed && seen.seen) return { d, outcome: "landed" };

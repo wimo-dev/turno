@@ -165,7 +165,8 @@ Two timeouts are not failures, and are answered as done:
   the page's own (`href="#"`, a form that posts to itself), which any reload would reach.
   Otherwise (no event seen, the click went into a frame, or the page went somewhere else) the
   result is `ELEMENT_NOT_STABLE` too, saying turno cannot confirm the click reached the target
-  (`confirmed: false`).
+  (`confirmed: false`). This holds when the page the click started answers after the click's
+  own time ran out: the click was made, so it is never reported as one turno could not make.
 
 A page can close its own tab during an action or right after it, as an authorization popup
 does when it calls `window.close()` once you allow access. The action ran, so it is reported as
