@@ -1,4 +1,7 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -22,6 +25,7 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const bin = join(pkg, "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
+const noOpenssl = spawnSync("openssl", ["version"]).status !== 0;
 
 const USERNAME = "alice.vault@example.com";
 const PASSWORD = 'Pa55 w0rd&<"secret">';
@@ -37,10 +41,10 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(id: string): Promise<Client> {
+async function start(id: string, extra: string[] = []): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", id, "--headless"],
+    args: [bin, "--identity", id, "--headless", ...extra],
     env: { ...(sb.env as Record<string, string>), TURNO_BROWSER_PAGE_SCRIPTS: "on" },
     cwd: sb.home,
     stderr: "pipe",
@@ -72,6 +76,44 @@ async function selectTab(client: Client, what: string): Promise<void> {
   if (index === undefined) throw new Error(`no tab with ${what}:\n${list.text}`);
   const selected = await call(client, "browser_tabs", { action: "select", index: Number(index) });
   expect(selected.error, selected.text).toBe(false);
+}
+
+/**
+ * A site that opts out of origin isolation (`Origin-Agent-Cluster: ?0`) and relaxes
+ * `document.domain` to its parent name, over https on <name>.site.localhost with a self-signed
+ * certificate (the server runs with `--ignore-https-errors`): a hub, its sign-in page, and a page
+ * of a sibling name that shows the filled password, as char codes, once it can read it through
+ * the named window.
+ */
+async function relaxedSite(dir: string): Promise<{ origin(name: string): string; close(): Promise<void> }> {
+  const key = join(dir, "relaxed-key.pem");
+  const cert = join(dir, "relaxed-cert.pem");
+  const subject = ["-subj", "/CN=site.localhost", "-addext", "subjectAltName=DNS:*.site.localhost"];
+  const args = ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", ...subject];
+  execFileSync("openssl", [...args, "-keyout", key, "-out", cert], { stdio: "ignore" });
+  let port = "";
+  const at = (name: string) => `https://${name}.site.localhost:${port}`;
+  const relax = `<script>document.domain = "site.localhost";</script>`;
+  const server = createHttpsServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+    const path = new URL(req.url ?? "/", "https://x").pathname;
+    res.setHeader("content-type", "text/html; charset=utf-8");
+    res.setHeader("origin-agent-cluster", "?0");
+    const pagesOf: Record<string, string> = {
+      "/hub": `<title>Hub</title>${relax}<button id="login" onclick="window.open('${at("login")}/login', 'filled')">Sign in</button><button id="sibling" onclick="window.open('${at("other")}/news', 'sibling')">News</button>`,
+      "/login": `<title>Relaxed sign in</title>${relax}<form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+        <button>Sign in</button></form>`,
+      "/news": `<title>News</title>${relax}<script>const t = setInterval(() => { try {
+        const v = window.open("", "filled").document.querySelector("[type=password]").value;
+        if (v) { clearInterval(t); alert([...v].map((c) => c.charCodeAt(0)).join(".")); }
+      } catch {} }, 50);</script>`,
+    };
+    res.end(pagesOf[path] ?? "<title>404</title>");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  port = String((server.address() as { port: number }).port);
+  return { origin: at, close: () => new Promise((r) => server.close(() => r())) };
 }
 
 /**
@@ -268,6 +310,20 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       res.setHeader("content-type", "text/html; charset=utf-8");
       res.end(
         `<title>Sandbox host</title><iframe sandbox="allow-scripts" src="http://127.0.0.1:${port}/inner-button"></iframe>`,
+      );
+      return;
+    }
+    if (path === "/greeting-frame") {
+      // A page of another origin whose srcdoc frame opens a dialog as soon as it loads.
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.end(`<title>Greeting</title><iframe title="greeting" srcdoc="<script>alert('Welcome')</script>"></iframe>`);
+      return;
+    }
+    if (path === "/with-blank") {
+      // A page of another origin with an empty frame and a srcdoc frame, both of its own origin.
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.end(
+        `<title>Blank frames</title><iframe title="empty"></iframe><iframe title="inline" srcdoc="<p>inline</p>"></iframe>`,
       );
       return;
     }
@@ -719,9 +775,10 @@ describe.skipIf(reason !== undefined)(
       await call(client, "browser_navigate", { url: `${web.url}/login` });
       const filled = await call(client, "browser_login", { site: "local" });
       expect(filled.error, filled.text).toBe(false);
-      // The same server under its other name: another origin, with no frame.
+      // The same server under its other name: another origin, with an empty and a srcdoc frame of
+      // its own origin.
       const other = web.url.replace("127.0.0.1", "localhost");
-      const opened = await call(client, "browser_tabs", { action: "new", url: `${other}/login` });
+      const opened = await call(client, "browser_tabs", { action: "new", url: `${other}/with-blank` });
       expect(opened.error, opened.text).toBe(false);
       // The dialog answers the call itself, and the snapshot and tab list after it repeat it.
       const asked = await call(client, "browser_evaluate", { function: '() => confirm("Leave this page?")' });
@@ -735,6 +792,79 @@ describe.skipIf(reason !== undefined)(
       const answered = await call(client, "browser_handle_dialog", { accept: false });
       expect(answered.error, answered.text).toBe(false);
     }, 120_000);
+
+    it("reads the origin of a frame that opens a dialog as it loads once the dialog is answered", async () => {
+      fakeSecretStore(sb);
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("greeting", sb.env);
+      await vaultAdd(
+        "greeting",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      vaultSetSubmit("greeting", "confirm", { env: sb.env });
+      const client = await start("greeting");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const filled = await call(client, "browser_login", { site: "local" });
+      expect(filled.error, filled.text).toBe(false);
+      // Another origin; its frame's origin cannot be read while its dialog is open, so that first
+      // message may be withheld. The dialog stays open past the one-second limit of other reads.
+      const other = web.url.replace("127.0.0.1", "localhost");
+      const opened = await call(client, "browser_tabs", { action: "new", url: `${other}/greeting-frame` });
+      expect(opened.text).toMatch(/"alert" dialog/);
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
+      // Once answered, the frame reads as its page's origin, and a later dialog keeps its message.
+      expect((await call(client, "browser_snapshot")).error).toBe(false);
+      const asked = await call(client, "browser_evaluate", { function: '() => confirm("Leave this page?")' });
+      expect(asked.text).not.toMatch(/withheld/);
+      expect(asked.text).toMatch(/"confirm" dialog with message "Leave this page\?"/);
+      expect((await call(client, "browser_handle_dialog", { accept: false })).error).toBe(false);
+    }, 120_000);
+
+    // The https site needs a certificate, made with openssl.
+    it.skipIf(noOpenssl)(
+      "counts a page of the same site when the filled site opts out of origin isolation",
+      async () => {
+        fakeSecretStore(sb);
+        const web = await relaxedSite(sb.home);
+        onTestFinished(() => web.close());
+        addIdentity("relaxed", sb.env);
+        await vaultAdd(
+          "relaxed",
+          "local",
+          { urls: [`${web.origin("login")}/login`], username: USERNAME, password: PASSWORD },
+          { env: sb.env },
+        );
+        vaultSetSubmit("relaxed", "confirm", { env: sb.env });
+        const client = await start("relaxed", ["--ignore-https-errors"]);
+        await call(client, "browser_navigate", { url: `${web.origin("hub")}/hub` });
+        expect((await call(client, "browser_click", { target: "#login" })).error).toBe(false);
+        await selectTab(client, "Relaxed sign in");
+        const filled = await call(client, "browser_login", { site: "local" });
+        expect(filled.error, filled.text).toBe(false);
+        // A page of a sibling name, opened by the hub, not by the filled page: its dialog shows
+        // the filled value it read through the named window, and the message is withheld.
+        await selectTab(client, "Hub");
+        const clicked = await call(client, "browser_click", { target: "#sibling" });
+        const seen = [clicked.text, (await call(client, "browser_tabs", { action: "list" })).text];
+        expect(seen.join("\n")).toMatch(/"alert" dialog whose message is withheld/);
+        for (const text of seen) expect(text).not.toContain(LEAKED);
+        expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
+        await selectTab(client, "News");
+        // The script tools are refused there, as on a tab of the filled page's origin.
+        for (const tool of ["browser_evaluate", "browser_evaluate_page"]) {
+          const read = await call(client, tool, {
+            function: `() => [...window.open("", "filled").document.querySelector("[type=password]").value].reverse().join("")`,
+          });
+          expect(read.error, read.text).toBe(true);
+          expect(read.text).not.toContain([...PASSWORD].reverse().join(""));
+        }
+      },
+      120_000,
+    );
 
     it("leaves out such a message from a tab list asked for while the dialog opens", async () => {
       for (const text of await alertDuringFill("racing-lists", "browser_evaluate_page", '""', true))
@@ -874,7 +1004,7 @@ describe.skipIf(reason !== undefined)(
             "(el) => el.ownerDocument.defaultView.top.opener.document.querySelector('[type=password]').value.split('').reverse().join('')",
         });
         expect(read.error, read.text).toBe(true);
-        expect(read.text).not.toContain([...PASSWORD].reverse().join(""));
+        expect(read.text).not.toContain(REVERSED);
         expect(read.text).toMatch(/is refused on this page: another tab of the same site/);
       }
     }, 120_000);

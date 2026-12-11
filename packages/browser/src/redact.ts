@@ -629,9 +629,10 @@ export class VaultGuard {
    * Whether a script on `page` may reach filled values now, answered at once from what is known
    * without reading the page (a dialog's message is decided as the dialog opens): `page` holds
    * them, or another page of its browser context does and is `page`'s popup or opener (at any
-   * depth), or shares an origin with one of `page`'s frames by URL, or one of `page`'s frames has
-   * no origin of its own in its URL (about:blank, srcdoc, data:), which can be the filled page's.
-   * A page of another origin with none of these keeps its dialogs' messages.
+   * depth), or one of `page`'s frames can reach a frame of the held page (`reaches`). A frame with
+   * no origin of its own in its URL (about:blank, srcdoc) counts with the origin read for it
+   * (`observe`), and counts as reaching while that origin is not known. A page of another origin
+   * and site with none of these keeps its dialogs' messages.
    */
   heldNear(page: Page, openerOf: (page: Page) => Page | undefined): boolean {
     if (this.holds(page) || this.unconfirmed(page)) return true;
@@ -644,10 +645,48 @@ export class VaultGuard {
     };
     const above = chain(page);
     if (held.some((h) => above.includes(h) || chain(h).includes(page))) return true;
-    const origins = page.frames().map((f) => urlOrigin(f.url()));
-    if (origins.includes(undefined)) return true;
-    const filled = new Set(held.flatMap((h) => h.frames().flatMap((f) => [urlOrigin(f.url()), filledOrigins.get(f)])));
-    return origins.some((o) => filled.has(o));
+    // A held frame whose reach is not read yet counts with its site too.
+    const filled = held.flatMap((h) =>
+      h.frames().map((f) => {
+        const read = filledOrigins.get(f);
+        if (read) return read;
+        const origin = urlOrigin(f.url());
+        return origin ? { origin, site: siteKey(origin) } : undefined;
+      }),
+    );
+    return page.frames().some((f) => {
+      const origin = urlOrigin(f.url()) ?? blankOrigins.get(f);
+      if (origin === undefined) return true;
+      return reaches(origin, filled);
+    });
+  }
+
+  /**
+   * Reads the security origin of each frame of `page` with no origin of its own in its URL
+   * (about:blank, srcdoc) as it attaches or navigates, so `heldNear` can tell, at once, whether
+   * it can reach a filled page. Until it is read, such a frame counts as reaching one; a frame that
+   * opens a dialog at once is read when the dialog is answered.
+   */
+  observe(page: Page): void {
+    const read = (frame: OriginFrame) => {
+      blankOrigins.delete(frame);
+      const generation = (blankReads.get(frame) ?? 0) + 1;
+      blankReads.set(frame, generation);
+      if (urlOrigin(frame.url()) !== undefined) return;
+      // No time limit: this read blocks no call, and a frame whose dialog is open answers it once
+      // the dialog is answered. Only the read of the frame's current document counts.
+      void Promise.resolve()
+        .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
+        .then(
+          (origin) => {
+            if (typeof origin === "string" && blankReads.get(frame) === generation) blankOrigins.set(frame, origin);
+          },
+          () => undefined,
+        );
+    };
+    for (const frame of page.frames()) read(frame);
+    page.on("frameattached", read);
+    page.on("framenavigated", read);
   }
 
   /** Whether `page` is held only because its document's mark could not be read (a busy page). */
@@ -667,9 +706,10 @@ export class VaultGuard {
   }
 
   /**
-   * `same` when another page of the same browser holds a fill and one of `page`'s frames shares
-   * a security origin with one of the held page's frames: a script there can reach the filled
-   * frame (`window.opener`, a named window, `parent`) and read the field. The origin is the
+   * `same` when another page of the same browser holds a fill and one of `page`'s frames can
+   * reach one of the held page's frames (`reaches`: the same security origin, or the same site
+   * unless the held frame reports origin isolation): a script there can reach the
+   * filled frame (`window.opener`, a named window, `parent`) and read the field. The origin is the
    * document's own (`self.origin`, read in the isolated world), so an about:blank popup counts
    * with its opener's origin. `page`'s frames are read on every call (a frame can change its
    * origin without changing its URL: a sandbox lifted and the frame reloaded); the held page's
@@ -680,13 +720,12 @@ export class VaultGuard {
     if (!page) return undefined;
     const held = [...this.pages].filter((h) => h !== page && !h.isClosed() && h.context() === page.context());
     if (!held.length) return undefined;
-    const [heldOrigins, origins] = await Promise.all([
+    const [heldReach, origins] = await Promise.all([
       Promise.all(held.flatMap((h) => h.frames().map(filledOrigin))),
       Promise.all(page.frames().map(securityOrigin)),
     ]);
-    const filled = new Set(heldOrigins.filter((o): o is string => o !== undefined && o !== "null"));
-    if (origins.some((o) => o !== undefined && o !== "null" && filled.has(o))) return "same";
-    if (heldOrigins.includes(undefined) || origins.includes(undefined)) return "unreadable";
+    if (origins.some((o) => o !== undefined && reaches(o, heldReach))) return "same";
+    if (heldReach.includes(undefined) || origins.includes(undefined)) return "unreadable";
     return undefined;
   }
 }
@@ -766,16 +805,86 @@ function urlOrigin(url: string): string | undefined {
 
 type OriginFrame = ReturnType<Page["frames"]>[number];
 
-/** The origins of filled pages' frames, kept until the frame navigates (`VaultGuard.mark`). */
-const filledOrigins = new WeakMap<OriginFrame, string>();
+/**
+ * What a filled frame's document can be reached from: its security origin and, unless it reports
+ * origin isolation (`originAgentCluster` true; a site opts out with `Origin-Agent-Cluster: ?0`,
+ * and then `document.domain` can relax the check), every page of its site.
+ */
+interface Reach {
+  origin: string;
+  site?: string | undefined;
+}
 
-/** A filled page's frame's origin: read once, then kept until the frame navigates. */
-async function filledOrigin(frame: OriginFrame): Promise<string | undefined> {
+/** What filled pages' frames can be reached from, kept until the frame navigates (`VaultGuard.mark`). */
+const filledOrigins = new WeakMap<OriginFrame, Reach>();
+
+/** The security origins of frames with no origin of their own in their URL (`VaultGuard.observe`). */
+const blankOrigins = new WeakMap<OriginFrame, string>();
+
+/** How many documents each observed frame has had: a read counts only for the latest. */
+const blankReads = new WeakMap<OriginFrame, number>();
+
+/** A filled page's frame's reach: read once, then kept until the frame navigates. */
+async function filledOrigin(frame: OriginFrame): Promise<Reach | undefined> {
   const known = filledOrigins.get(frame);
   if (known !== undefined) return known;
-  const origin = await securityOrigin(frame);
-  if (origin !== undefined) filledOrigins.set(frame, origin);
-  return origin;
+  if (frame.isDetached()) return { origin: "null" };
+  const read = await withinMs(
+    frame.evaluate(() => [self.origin, self.originAgentCluster] as const, undefined, undefined, true),
+    ORIGIN_READ_MS,
+  ).catch(() => undefined);
+  if (!read || typeof read[0] !== "string") return undefined;
+  const [origin, isolated] = read;
+  // Only a frame that reports origin isolation is judged by origin: a browser that does not
+  // report it (the property is missing in Firefox, which allows `document.domain`) counts by site.
+  const reach = { origin, ...(isolated !== true ? { site: siteKey(origin) } : {}) };
+  filledOrigins.set(frame, reach);
+  return reach;
+}
+
+/** Whether a frame of security origin `origin` can reach one of the `filled` frames. */
+function reaches(origin: string, filled: readonly (Reach | undefined)[]): boolean {
+  if (origin === "null") return false;
+  const site = siteKey(origin);
+  return filled.some((f) => !!f && f.origin !== "null" && (f.origin === origin || (!!f.site && f.site === site)));
+}
+
+/**
+ * Special-use and private names (RFC 6761, RFC 8375, ICANN's reserved names): under these a page
+ * can relax `document.domain` up to the name itself.
+ */
+const LOCAL_NAMES = new Set([
+  "localhost",
+  "test",
+  "invalid",
+  "example",
+  "local",
+  "internal",
+  "lan",
+  "home",
+  "corp",
+  "intranet",
+  "private",
+  "arpa",
+]);
+
+/**
+ * The site of an origin as `document.domain` sees it (the port does not count): the scheme and
+ * the host's last two labels, or the last one under a special-use name. Without a public suffix
+ * list this is wider than a registrable domain, never narrower (every site under `co.uk` shares
+ * one), so it counts more pages as the same site, not fewer. An IP address stays whole.
+ */
+function siteKey(origin: string): string | undefined {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return `${protocol}//${host}`;
+    const labels = host.split(".");
+    const last = labels[labels.length - 1] ?? host;
+    return `${protocol}//${LOCAL_NAMES.has(last) ? last : labels.slice(-2).join(".")}`;
+  } catch {
+    return undefined;
+  }
 }
 
 /** A frame document's security origin ("null" when opaque), or undefined when it cannot be read. */

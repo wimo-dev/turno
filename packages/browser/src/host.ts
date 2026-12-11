@@ -968,6 +968,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // First, so the masking's own read of the fields runs inside the bounded snapshot.
         boundSnapshots(page, (frames) => this.noteSilentFrames(page, frames));
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
+        // The origins of its blank and srcdoc frames, for deciding a dialog's message at once.
+        this.host.guard.observe(page);
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
         // A popup's opener: a dialog in the popup holds the opener's calls too (they share a
         // renderer), so the opener is known before the dialog is told about.

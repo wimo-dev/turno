@@ -3,7 +3,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { recordingReason } from "../src/login-tool.js";
-import { Redactor, redactStream, variantsOf } from "../src/redact.js";
+import type { Page } from "patchright-core";
+import { Redactor, VaultGuard, redactStream, variantsOf } from "../src/redact.js";
 
 describe("the vault redactor", () => {
   it("hides a value as typed and as pages and tools encode it", () => {
@@ -344,5 +345,50 @@ describe("browser_login's recording guard", () => {
     expect(recordingReason({ browser: { contextOptions: { recordHar: { path: "x.har" } } } })).toMatch(/HAR/);
     // The capability records nothing until the agent starts a trace or a video: checked per call.
     expect(recordingReason({ capabilities: ["devtools"] })).toBeUndefined();
+  });
+});
+
+describe("VaultGuard reach between tabs", () => {
+  /** A page of one frame whose origin reads `origin`, and whose isolation reads `isolated`. */
+  const fakePage = (context: object, url: string, isolated?: boolean): Page => {
+    const origin = new URL(url).origin;
+    const frame = {
+      url: () => url,
+      isDetached: () => false,
+      evaluate: async (fn: unknown) => {
+        const source = String(fn);
+        if (source.includes("originAgentCluster")) return [origin, isolated];
+        if (source.includes("self.origin")) return origin;
+        return undefined;
+      },
+    };
+    return {
+      frames: () => [frame],
+      mainFrame: () => frame,
+      context: () => context,
+      isClosed: () => false,
+      on: () => undefined,
+      off: () => undefined,
+      once: () => undefined,
+    } as unknown as Page;
+  };
+  const near = async (isolated: boolean | undefined, other: string) => {
+    const guard = new VaultGuard();
+    const context = {};
+    guard.mark(fakePage(context, "https://login.example.com/login", isolated));
+    const page = fakePage(context, other);
+    return { nearby: await guard.holdsNearby(page), now: guard.heldNear(page, () => undefined) };
+  };
+
+  it("counts a page of the same site when the filled frame does not report origin isolation", async () => {
+    // Firefox has no originAgentCluster and allows document.domain.
+    expect(await near(undefined, "https://news.example.com/")).toEqual({ nearby: "same", now: true });
+    expect(await near(false, "https://news.example.com/")).toEqual({ nearby: "same", now: true });
+  });
+
+  it("judges by origin when the filled frame reports origin isolation, and leaves another site out", async () => {
+    expect(await near(true, "https://news.example.com/")).toEqual({ nearby: undefined, now: false });
+    expect(await near(true, "https://login.example.com/other")).toEqual({ nearby: "same", now: true });
+    expect(await near(undefined, "https://news.example.org/")).toEqual({ nearby: undefined, now: false });
   });
 });
