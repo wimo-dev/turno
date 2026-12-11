@@ -66,6 +66,43 @@ function randomRun(run: string): boolean {
   return shannon(run) >= 3;
 }
 
+/** Words of one or two letters a slug's piece may be (`how-to-...`, `...-a-...`). */
+const SHORT_WORDS = new Set("a am an as at be by do go he if in is it me my no of ok on or so to up us we".split(" "));
+
+/**
+ * True when a slug's piece reads as a word: a short word of `SHORT_WORDS`, or three letters or
+ * more with a vowel (`y` counts), no five consonants in a row, `q` only before `u`, and at most one
+ * of the letters words seldom use (`j k q x z`).
+ */
+function wordPiece(piece: string): boolean {
+  const w = piece.toLowerCase();
+  if (w.length < 3) return SHORT_WORDS.has(w);
+  return /[aeiouy]/.test(w) && !/[^aeiouy]{5}/.test(w) && !/q(?!u)/.test(w) && !/[jkqxz].*[jkqxz]/.test(w);
+}
+
+/**
+ * True when a whole path segment of 16 to 23 characters looks random by a rule looser than
+ * `randomRun`'s, which a short token can fail when some of its characters repeat. Over-masking a
+ * path segment hides it inside the URL only, so this side leans to masking:
+ *
+ * - two of lowercase, uppercase and digits, at least three letters (a timestamp such as
+ *   `20261211T103000Z` stays readable), and characters spread over 2.25 bits each or more: the
+ *   least spread of 10,000,000 random base62 tokens of 16 characters had 2.6;
+ * - letters of one case and no `-` or `_`: random (words run together, `privacypolicyupdate`, are
+ *   masked too);
+ * - letters of one case with `-` or `_`: random unless every piece reads as a word
+ *   (`wordPiece`), so a slug (`getting-started-guide`) stays readable.
+ *
+ * Digits alone (with `-` or `_`) are a number or a date and stay readable.
+ */
+export function shortRandomSegment(segment: string): boolean {
+  if (!/^[A-Za-z0-9_-]{16,23}$/.test(segment)) return false;
+  const { classes } = alphabetBits(segment);
+  if (classes >= 2) return (segment.match(/[A-Za-z]/g)?.length ?? 0) >= 3 && shannon(segment) >= 2.25;
+  if (/\d/.test(segment)) return false;
+  return !/[-_]/.test(segment) || !segment.split(/[-_]/).every(wordPiece);
+}
+
 function decoded(value: string): string {
   if (!value.includes("%")) return value;
   try {
