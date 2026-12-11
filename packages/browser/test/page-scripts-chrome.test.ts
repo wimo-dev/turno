@@ -627,44 +627,118 @@ describe.skipIf(reason !== undefined)(
       expect(results.filter((t) => t.includes(LEAK))).toEqual([]);
     }, 120_000);
 
-    it("leaves out the message of a dialog a script opens while browser_login fills the page", async () => {
+    /**
+     * A script waits for the filled password and shows it, as char codes, in an alert while
+     * `browser_login` fills the page, after `prefix` (a JavaScript expression). Returns the
+     * call's result, the next snapshot and tab list, and, with `poll`, every tab list asked for
+     * over and over while it runs.
+     */
+    async function alertDuringFill(id: string, tool: string, prefix: string, poll: boolean): Promise<string[]> {
       fakeSecretStore(sb);
       const web = await site();
       onTestFinished(() => web.close());
-      addIdentity("alerting", sb.env);
+      addIdentity(id, sb.env);
       await vaultAdd(
-        "alerting",
+        id,
         "local",
         { urls: [`${web.url}/login-stop`], username: USERNAME, password: PASSWORD },
         { env: sb.env },
       );
-      vaultSetSubmit("alerting", "confirm", { env: sb.env });
-      const client = await start("alerting");
-      const LEAK = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
-      // Waits for the filled value and shows it, as char codes, in an alert.
+      vaultSetSubmit(id, "confirm", { env: sb.env });
+      const client = await start(id);
       const ALERT = `() => new Promise((resolve) => { const t = setInterval(() => {
         const v = document.querySelector("[type=password]").value;
         if (v.length < ${PASSWORD.length}) return;
-        clearInterval(t); alert([...v].map((c) => c.charCodeAt(0)).join(".")); resolve("shown");
+        clearInterval(t); alert(${prefix} + [...v].map((c) => c.charCodeAt(0)).join(".")); resolve("shown");
       }, 20); })`;
-      for (const tool of ["browser_evaluate_page", "browser_evaluate"]) {
-        await call(client, "browser_navigate", { url: `${web.url}/login-stop` });
-        const script = call(client, tool, { function: ALERT });
-        const filled = call(client, "browser_login", { site: "local" });
-        const answered = await script;
-        const seen = [
-          answered.text,
-          (await call(client, "browser_snapshot")).text,
-          (await call(client, "browser_tabs", { action: "list" })).text,
-        ];
-        const dismissed = await call(client, "browser_handle_dialog", { accept: true });
-        expect(dismissed.error, `${tool}: ${dismissed.text}`).toBe(false);
-        const done = await filled;
-        expect(done.error, `${tool}: ${done.text}`).toBe(false);
-        // The page shows a dialog, and its message is left out wherever a result would repeat it.
-        expect(seen.join("\n"), tool).toMatch(/dialog/);
-        for (const text of seen) expect(text, tool).not.toContain(LEAK);
-      }
+      await call(client, "browser_navigate", { url: `${web.url}/login-stop` });
+      let polling = poll;
+      const polled: string[] = [];
+      // Several at once, a click among them: each may be answered while the dialog shows.
+      const ask = (name: string, args: Record<string, unknown>) =>
+        (async () => {
+          while (polling) polled.push((await call(client, name, args)).text);
+        })();
+      const lists = Promise.all([
+        ask("browser_tabs", { action: "list" }),
+        ask("browser_tabs", { action: "list" }),
+        ask("browser_tabs", { action: "list" }),
+        ask("browser_click", { target: "h1, title, body" }),
+      ]);
+      const script = call(client, tool, { function: ALERT });
+      const filled = call(client, "browser_login", { site: "local" });
+      const answered = await script;
+      const seen = [
+        answered.text,
+        (await call(client, "browser_snapshot")).text,
+        (await call(client, "browser_tabs", { action: "list" })).text,
+      ];
+      polling = false;
+      await lists;
+      const dismissed = await call(client, "browser_handle_dialog", { accept: true });
+      expect(dismissed.error, `${tool}: ${dismissed.text}`).toBe(false);
+      const done = await filled;
+      expect(done.error, `${tool}: ${done.text}`).toBe(false);
+      // The page shows a dialog, and its message is left out wherever a result would repeat it.
+      expect(seen.join("\n"), tool).toMatch(/dialog/);
+      if (poll) expect(polled.length, tool).toBeGreaterThan(0);
+      return [...seen, ...polled];
+    }
+    const LEAKED = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
+
+    it("leaves out the message of a dialog a script opens while browser_login fills the page", async () => {
+      for (const tool of ["browser_evaluate_page", "browser_evaluate"])
+        for (const text of await alertDuringFill(`alert-${tool}`, tool, '""', false))
+          expect(text, tool).not.toContain(LEAKED);
+    }, 120_000);
+
+    it("leaves out such a message when it also holds a vault value as it is", async () => {
+      for (const tool of ["browser_evaluate_page", "browser_evaluate"])
+        for (const text of await alertDuringFill(
+          `mixed-${tool}`,
+          tool,
+          'document.querySelector("[type=email]").value + " "',
+          false,
+        ))
+          expect(text, tool).not.toContain(LEAKED);
+    }, 120_000);
+
+    it("keeps the message of a dialog on a tab of another origin while a filled tab exists", async () => {
+      fakeSecretStore(sb);
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("elsewhere", sb.env);
+      await vaultAdd(
+        "elsewhere",
+        "local",
+        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
+        { env: sb.env },
+      );
+      vaultSetSubmit("elsewhere", "confirm", { env: sb.env });
+      const client = await start("elsewhere");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const filled = await call(client, "browser_login", { site: "local" });
+      expect(filled.error, filled.text).toBe(false);
+      // The same server under its other name: another origin, with no frame.
+      const other = web.url.replace("127.0.0.1", "localhost");
+      const opened = await call(client, "browser_tabs", { action: "new", url: `${other}/login` });
+      expect(opened.error, opened.text).toBe(false);
+      // The dialog answers the call itself, and the snapshot and tab list after it repeat it.
+      const asked = await call(client, "browser_evaluate", { function: '() => confirm("Leave this page?")' });
+      const shown = [
+        asked.text,
+        (await call(client, "browser_snapshot")).text,
+        (await call(client, "browser_tabs", { action: "list" })).text,
+      ];
+      for (const text of shown) expect(text).not.toMatch(/withheld/);
+      expect(shown[0]).toMatch(/"confirm" dialog with message "Leave this page\?"/);
+      const answered = await call(client, "browser_handle_dialog", { accept: false });
+      expect(answered.error, answered.text).toBe(false);
+    }, 120_000);
+
+    it("leaves out such a message from a tab list asked for while the dialog opens", async () => {
+      for (const text of await alertDuringFill("racing-lists", "browser_evaluate_page", '""', true))
+        expect(text).not.toContain(LEAKED);
     }, 120_000);
 
     it("keeps the browser from restoring a secret field when the page stopped its emptying and cannot enter the back/forward cache", async () => {

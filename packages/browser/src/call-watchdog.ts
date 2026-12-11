@@ -66,11 +66,15 @@ export function scriptTimeoutMs(env: NodeJS.ProcessEnv): number {
   return durationVar(env, SCRIPT_TIMEOUT_VAR, DEFAULT_SCRIPT_TIMEOUT_MS);
 }
 
+/** What a withheld dialog's message reads as, wherever it would show (`OpenDialog.withheld`). */
+export const WITHHELD_DIALOG_MESSAGE =
+  "[withheld: this page holds values browser_login filled from the vault, or its scripts may reach a page that does]";
+
 /** A dialog a page shows: no script of that page runs until it is answered. */
 export interface OpenDialog {
   type: string;
   message: string;
-  /** The message is not shown: a script may have put a filled vault value in it. */
+  /** The message is not shown: a script may have put a filled vault value in it (`heldNear`). */
   withheld?: boolean;
 }
 
@@ -100,7 +104,7 @@ export function stuckMessage(s: Stuck): string {
   for (const d of s.dialogs)
     lines.push(
       d.withheld
-        ? `- the page shows an "${d.type}" dialog whose message is withheld: the page, or a tab near it, holds values browser_login filled from the vault, and a script ran there, so the message may show them. The page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`
+        ? `- the page shows an "${d.type}" dialog whose message is withheld: the page holds values browser_login filled from the vault, or its scripts may reach a page that does, and a script may have put them in the message. The page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`
         : `- the page shows an "${d.type}" dialog with message "${d.message}": the page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`,
     );
   if (!s.dialogs.length)

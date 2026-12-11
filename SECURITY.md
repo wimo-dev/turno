@@ -228,13 +228,15 @@ What it guards against:
   or unloaded (whatever their type by then, in an open shadow root or in no form), so going back
   to it restores no value, and a filled document that comes back from the back/forward cache
   holds the page again. A script's result, or its error, is withheld when the page, or a tab
-  near it, comes to hold filled values while the script runs. When a dialog answers a script's
-  call on such a page, or near one, its message is left out of that result and of the snapshots
-  and tab lists that would repeat it.
-  `browser_run_code_unsafe`,
-  which runs code in the server process, is refused for any identity that has vault
-  credentials. A password goes only into `<input type="password">`, a username and a code only
-  into text inputs, also when the model names the field.
+  near it, comes to hold filled values while the script runs; a result that comes back after
+  the filled document is gone (the form was sent and the page left) is not withheld. A dialog
+  that opens on a page that holds filled values, or, in the same browser context as one, on its
+  popup or opener, on a page with a frame of its origin, or on a page with a frame whose origin
+  is not in its URL (about:blank, srcdoc, data:), shows no message: it is withheld as the dialog
+  opens, in every result that would show it. A dialog on a page of another origin keeps its
+  message. `browser_run_code_unsafe`, which runs code in the server process, is refused for any
+  identity that has vault credentials. A password goes only into `<input type="password">`, a
+  username and a code only into text inputs, also when the model names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,
@@ -294,11 +296,12 @@ What it does not guard against:
   username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
   other than a password gets `autocomplete="off"` when it is filled, which keeps the browser from
   restoring it; that is partial hardening, since a script in the page can change the attribute
-  back. A password typed by a person in a step is guarded the same way, by
-  the hold.
+  back, and the page can see the attribute change. A password typed by a person in a step is
+  guarded the same way, by the hold.
 - A script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) can
-  transform a cookie or token before returning it, a screenshot shows what the page shows, and a trace the agent starts with
-  the devtools capability saves the network traffic, cookie headers included, to the workspace.
+  transform a cookie or token before returning it, a screenshot shows what the page shows, and
+  a trace the agent starts with the devtools capability saves the network traffic, cookie
+  headers included, to the workspace.
   An identity policy can turn `storage`, `evaluate` and `run_code` off.
 
 #### Passkeys

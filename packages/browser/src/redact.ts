@@ -625,6 +625,31 @@ export class VaultGuard {
     return !!page && this.pages.has(page);
   }
 
+  /**
+   * Whether a script on `page` may reach filled values now, answered at once from what is known
+   * without reading the page (a dialog's message is decided as the dialog opens): `page` holds
+   * them, or another page of its browser context does and is `page`'s popup or opener (at any
+   * depth), or shares an origin with one of `page`'s frames by URL, or one of `page`'s frames has
+   * no origin of its own in its URL (about:blank, srcdoc, data:), which can be the filled page's.
+   * A page of another origin with none of these keeps its dialogs' messages.
+   */
+  heldNear(page: Page, openerOf: (page: Page) => Page | undefined): boolean {
+    if (this.holds(page) || this.unconfirmed(page)) return true;
+    const held = [...this.pages].filter((h) => h !== page && !h.isClosed() && h.context() === page.context());
+    if (!held.length) return false;
+    const chain = (from: Page): Page[] => {
+      const out: Page[] = [];
+      for (let p = openerOf(from); p && !out.includes(p); p = openerOf(p)) out.push(p);
+      return out;
+    };
+    const above = chain(page);
+    if (held.some((h) => above.includes(h) || chain(h).includes(page))) return true;
+    const origins = page.frames().map((f) => urlOrigin(f.url()));
+    if (origins.includes(undefined)) return true;
+    const filled = new Set(held.flatMap((h) => h.frames().flatMap((f) => [urlOrigin(f.url()), filledOrigins.get(f)])));
+    return origins.some((o) => filled.has(o));
+  }
+
   /** Whether `page` is held only because its document's mark could not be read (a busy page). */
   unconfirmed(page: Page | undefined): boolean {
     return !!page && this.unsure.has(page);
@@ -723,6 +748,21 @@ function armClearOnCache(field?: Element): void {
 
 /** How long reading a frame's origin may take; past it the origin counts as unreadable. */
 const ORIGIN_READ_MS = 1000;
+
+/**
+ * The origin a frame's URL gives, for a document whose security origin is its URL's (http:,
+ * https:, blob:); undefined for one whose origin is not in its URL (about:blank and srcdoc take
+ * another document's, data: and others are opaque).
+ */
+function urlOrigin(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:", "blob:"].includes(parsed.protocol)) return undefined;
+    return parsed.origin === "null" ? undefined : parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
 
 type OriginFrame = ReturnType<Page["frames"]>[number];
 

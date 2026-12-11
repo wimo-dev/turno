@@ -233,9 +233,9 @@ limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: f
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
 call waits while the person has the browser. The tools that run a script (`browser_evaluate`,
-`browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`):
-a fetch of many pages or a script that waits for a download may take minutes, and cutting it
-would lose its result. A dialog the page opens still answers them at once.
+`browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes
+(`TURNO_BROWSER_SCRIPT_TIMEOUT`): a fetch of many pages or a script that waits for a download may
+take minutes, and cutting it would lose its result. A dialog the page opens still answers them at once.
 
 The answer frees the agent, not the page: a call that needs the same tab (a navigation that
 never got its answer holds it, say) may wait behind the one that ran over, and is answered at
@@ -275,24 +275,25 @@ in the target's frame when there is one. It works under a Content Security Polic
 or navigates the page answers as soon as the function returns, so wait for the next page with
 `browser_wait_for` or take a snapshot.
 
-It is off by default because the page sees it: a function there calls what the page defines,
-and a page that replaced a global answers what it wants. A value the function reads leaves
-through the same redaction as every result (vault values, session cookies and storage, read
-again after the call), and the tool is refused on a page `browser_login` filled, and on
-any tab with a frame of the same security origin as one of that page's frames while the fill
-stands (a script there, an about:blank popup included, could reach the filled frame through
-`window.opener`), like `browser_evaluate`. A filled page empties the
-fields that were filled as it is hidden or unloaded, going back to it from the back/forward
-cache holds the page again, and a result, or an error, is withheld when the page comes to hold
-filled values while the function runs. When a dialog answers the call on such a page, or near
-one, its message is left out of that result and of the snapshots and tab lists that would repeat
-it. A page that stops the emptying is protected only by the
-hold: if it is not kept in that cache, going back loads a new document that is not held, and
-the browser may restore into it the username or a secret extra field in a tel input, like a
-PIN (not a password). Each filled field other than a password gets `autocomplete="off"`, which
-keeps the browser from restoring it, but a script in the page can change that back, so it is
-partial hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both
-off. Any other value of the variable than `on` or `off` stops the server with an error.
+It is off by default because the page sees it: a function there calls what the page defines, and a
+page that replaced a global answers what it wants. A value the function reads leaves through the
+same redaction as every result (vault values, session cookies and storage, read again after the
+call), and the tool is refused on a page `browser_login` filled, and on any tab with a frame of the
+same security origin as one of that page's frames while the fill stands (a script there, an
+about:blank popup included, could reach the filled frame through `window.opener`), like
+`browser_evaluate`. A filled page empties the fields that were filled as it is hidden or unloaded,
+going back to it from the back/forward cache holds the page again, and a result, or an error, is
+withheld when the page comes to hold filled values while the function runs. A dialog that opens on a
+page that holds filled values, or, in the same browser context as one, on its popup or opener, on a
+page with a frame of its origin, or on a page with a frame whose origin is not in its URL
+(about:blank, srcdoc, data:), shows no message in any result; a dialog on a page of another origin
+keeps its message. A page that stops the emptying is protected only by the hold: if it is not kept
+in that cache, going back loads a new document that is not held, and the browser may restore into it
+the username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
+other than a password gets `autocomplete="off"`, which keeps the browser from restoring it, but a
+script in the page can change that back (and the page can see the change), so it is partial
+hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both off. Any
+other value of the variable than `on` or `off` stops the server with an error.
 
 ## From the shell
 
