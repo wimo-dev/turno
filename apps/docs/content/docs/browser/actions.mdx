@@ -216,7 +216,11 @@ its family (a popup it opened, or the page that opened it): a popup and its open
 renderer, so a popup's alert holds the opener's scripts too, and `browser_handle_dialog` answers
 it on the popup. The session then works in the popup's tab, and the result says so under `### Tabs`
 with the `browser_tabs` select that goes back. Calls in another tab, another session's or one the agent opened, run as usual
-while it stays open.
+while it stays open. `browser_tabs` new is not cut short by the dialog: opening a tab whose page
+is slow, from the tab that shows the dialog, returns once that page loads. Another `browser_tabs`
+call is judged by the tab it is on when that second runs out. The tab
+list a result shows (every result once more than one tab is open, not only `browser_tabs`) leaves
+out the title of a tab whose family shows a dialog instead of waiting for it.
 
 Call `browser_handle_dialog` once a result shows the dialog, not ahead of it. Called when no
 dialog is open it fails at once, but called just as one opens, the browser's own answer to the

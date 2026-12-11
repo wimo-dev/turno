@@ -98,6 +98,10 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.end(`<title>alert</title><script>setTimeout(() => alert("Left open"), 50)</script>`);
       return;
     }
+    if (req.url === "/hang") {
+      // Never answers; the server closes the connection when the test ends.
+      return;
+    }
     if (req.url === "/slow") {
       setTimeout(() => res.end("<title>slow</title><p>Slow page</p>"), 2500);
       return;
@@ -120,7 +124,14 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const port = (server.address() as { port: number }).port;
-  return { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(() => r())) };
+  return {
+    url: `http://127.0.0.1:${port}`,
+    close: () =>
+      new Promise((r) => {
+        server.closeAllConnections();
+        server.close(() => r());
+      }),
+  };
 }
 
 describe.skipIf(reason !== undefined)(
@@ -231,6 +242,55 @@ describe.skipIf(reason !== undefined)(
       // Back on tab 0, the dialog is there to answer.
       await timed(client, "browser_tabs", { action: "select", index: 0 });
       expect((await timed(client, "browser_handle_dialog", { accept: true })).isError).toBe(false);
+    }, 120_000);
+
+    it("opens a new tab while another tab shows a dialog, however long its page takes, within the call limit", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "5s" });
+      // The first call starts Chrome too; the alert can answer it, and tab 0 shows it either way.
+      await timed(client, "browser_navigate", { url: `${web.url}/alert` });
+      for (let i = 0; i < 40; i++) {
+        if ((await timed(client, "browser_tabs", { action: "list" })).text.includes("Left open")) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      // The new tab's page answers after 2.5 s, past the second a dialog gives a call that waits on
+      // its page: the new tab loads apart from tab 0, so the alert there does not end the call.
+      const opened = await timed(client, "browser_tabs", { action: "new", url: `${web.url}/slow` });
+      expect(opened.isError, opened.text).toBe(false);
+      expect(opened.text).toContain("Page Title: slow");
+      // Back on tab 0, the dialog is there to answer.
+      await timed(client, "browser_tabs", { action: "select", index: 0 });
+      expect((await timed(client, "browser_handle_dialog", { accept: true })).isError).toBe(false);
+      // A browser_tabs call that does not finish still meets the call limit.
+      const hung = await timed(client, "browser_tabs", { action: "new", url: `${web.url}/hang` });
+      expect(hung.isError, hung.text).toBe(true);
+      expect(hung.text).toContain("browser_tabs did not finish within 5 s");
+      expect(hung.ms).toBeLessThan(15_000);
+      // It names the tab that did not finish, not the one with the dialog it was opened from.
+      expect(hung.text).not.toContain(`${web.url}/alert`);
+      expect(hung.text).not.toContain("Left open");
+    }, 120_000);
+
+    it("lists, selects and opens tabs at once while a popup's alert holds its opener's scripts", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      // Below the client's own 60 s: a tab call held by the opener would only end at this limit.
+      const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "30s" });
+      await timed(client, "browser_navigate", { url: `${web.url}/opener` });
+      const click = await timed(client, "browser_click", { target: "#pop", element: "Open quote" });
+      expect(click.text).toContain('"alert" dialog with message "Left open"');
+      // The opener shows no dialog of its own, but the popup's holds its scripts: its title too.
+      for (const args of [{ action: "list" }, { action: "select", index: 0 }, { action: "new" }, { action: "list" }]) {
+        const tabs = await timed(client, "browser_tabs", args);
+        expect(tabs.isError, `${args.action}: ${tabs.text}`).toBe(false);
+        expect(tabs.ms, args.action).toBeLessThan(10_000);
+        expect(tabs.text).toContain(`${web.url}/opener`);
+      }
+      await timed(client, "browser_tabs", { action: "select", index: 0 });
+      const answered = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(answered.isError, answered.text).toBe(false);
+      expect(answered.ms).toBeLessThan(10_000);
     }, 120_000);
 
     it("returns a click whose popup shows an alert, with the alert, and the next calls answer it", async () => {

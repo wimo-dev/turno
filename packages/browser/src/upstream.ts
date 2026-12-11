@@ -100,6 +100,8 @@ export interface UpstreamTab {
   _initializedPromise: Promise<unknown>;
   /** Runs `action` until it ends or a dialog or file chooser opens. */
   _raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
+  /** The tab's line in the tab list: its title (read racing its dialogs), address and state. */
+  headerSnapshot(): Promise<unknown>;
   /** Takes each console message and page error: keeps it for results and writes the console log. */
   _handleConsoleMessage(message: unknown): void;
   /** The listeners the tab put on its page (`eventsHelper.addEventListener`), `filechooser` among them. */

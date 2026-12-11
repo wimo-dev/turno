@@ -112,6 +112,12 @@ export interface DialogWatch {
   on(listener: () => void): () => void;
   /** How long the call may go on once a dialog opened; default `DIALOG_GRACE_MS`. */
   graceMs?: number;
+  /**
+   * Asked once the grace ran out with a dialog still open: whether that dialog still holds the
+   * call. A call that moved to another tab (a new one) is not held by the dialog of the one it
+   * left. Absent: it does.
+   */
+  stillHolds?(): Promise<boolean>;
 }
 
 /**
@@ -143,7 +149,14 @@ export async function watchCall<T>(
       const look = () => {
         clearTimeout(graceTimer);
         graceTimer = setTimeout(() => {
-          if (dialogs.open() && !held()) resolve("dialog");
+          if (!dialogs.open() || held()) return;
+          if (!dialogs.stillHolds) return resolve("dialog");
+          void dialogs
+            .stillHolds()
+            .catch(() => true)
+            .then((holds) => {
+              if (holds && dialogs.open() && !held()) resolve("dialog");
+            });
         }, grace);
         graceTimer.unref?.();
       };

@@ -15,6 +15,7 @@ import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } fr
 import { type ActFallback, type ActKey, actListed, resolveActFallback } from "./act-chain.js";
 import type { Sampler } from "./act-model.js";
 import { type SettleReport, installAdaptiveWait } from "./action-wait.js";
+import { type FamilyDialogWait, installFamilyTitleRace } from "./tab-titles.js";
 import {
   type OpenDialog,
   UNWATCHED_TOOLS,
@@ -1305,12 +1306,35 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
       async (reason) =>
-        this.host.redactor.result(errorResult(await this.stuck(name, key, limit, reason, shown(callPage)), json)),
+        this.host.redactor.result(
+          errorResult(
+            // A tab call is held by the tab it is on now (a new one), never by a dialog it left.
+            await this.stuck(
+              name,
+              key,
+              limit,
+              reason,
+              name === "browser_tabs" ? shown(await this.currentPageOf(key).catch(() => undefined)) : shown(callPage),
+            ),
+            json,
+          ),
+        ),
       // Answering the dialog may take a while (a navigation it lets go on); waiting tools wait.
-      UNWATCHED_TOOLS.has(name) || name === "browser_handle_dialog"
+      // browser_tabs new waits on no dialog of the tab it began on: it opens a tab apart from it,
+      // and moves the session there only once that tab's page exists, so the tab the session is
+      // on says nothing until then. The tab list it ends with does not wait on that dialog either
+      // (tab-titles.ts).
+      UNWATCHED_TOOLS.has(name) ||
+        name === "browser_handle_dialog" ||
+        (name === "browser_tabs" && args.action === "new")
         ? undefined
         : {
             open: () => shows(callPage),
+            // browser_tabs select and close can leave the tab they began on: a dialog there no
+            // longer holds them, only one in the tab they are on now.
+            ...(name === "browser_tabs"
+              ? { stillHolds: async () => shows(await this.currentPageOf(key).catch(() => undefined)) }
+              : {}),
             on: (listener) => {
               wake = listener;
               const own = (page: Page) => {
@@ -1362,6 +1386,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if ((this.openDialogs.get(page) ?? []).length) return page;
     for (const p of this.dialogPages) if (!p.isClosed() && this.family(p, page)) return p;
     return undefined;
+  }
+
+  /** A wait for a dialog in `page`'s tab family (`tab-titles.ts`): at once when one shows now. */
+  private familyDialog(page: Page): FamilyDialogWait {
+    if (this.dialogIn(page)) return { shown: Promise.resolve(), stop: () => {} };
+    let listener: ((p: Page) => void) | undefined;
+    const shown = new Promise<void>((resolve) => {
+      listener = (p) => {
+        if (this.family(p, page)) resolve();
+      };
+      this.dialogListeners.add(listener);
+    });
+    return { shown, stop: () => listener && this.dialogListeners.delete(listener) };
   }
 
   /** Whether two pages share a first opener: a tab and the popups opened from it, at any depth. */
@@ -1743,13 +1780,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const waits = new WeakMap<object, SettleReport[]>();
     const call = backend.callTool.bind(backend);
     backend.callTool = async (name, args, signal) => {
-      if (adaptive)
-        for (const tab of context.tabs())
+      for (const tab of context.tabs()) {
+        installFamilyTitleRace(tab, (p) => this.familyDialog(p));
+        if (adaptive)
           installAdaptiveWait(tab, (report) => {
             const list = waits.get(tab.page);
             if (list) list.push(report);
             else waits.set(tab.page, [report]);
           });
+      }
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
       const acting = context.currentTab()?.page;
       if (acting) waits.delete(acting);
