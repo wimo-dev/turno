@@ -237,9 +237,10 @@ limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: f
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
 call waits while the person has the browser. The tools that run a script (`browser_evaluate`,
-`browser_run_code_unsafe`) have a limit of their own, 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`):
-a fetch of many pages or a script that waits for a download may take minutes, and cutting it
-would lose its result. A dialog the page opens still answers them at once.
+`browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes
+(`TURNO_BROWSER_SCRIPT_TIMEOUT`): a fetch of many pages or a script that waits for a download may
+take minutes, and cutting it would lose its result. A dialog the page opens still answers them at
+once.
 
 The answer frees the agent, not the page: a call that needs the same tab (a navigation that
 never got its answer holds it, say) may wait behind the one that ran over, and is answered at
@@ -266,6 +267,42 @@ On a local page with such a frame (2026-12-10, Chrome 159 headless, a Linux VM w
 a load average of about 10, `test/silent-frame.test.ts`), `browser_snapshot` took about 3.0 s
 and a click about 2.3 s, where before both waited past the test's 60-second limit; the wait after
 a click that sent one request took about 1.1 s instead of its 6.1-second ceiling.
+
+### Scripts in the page's own context
+
+`browser_evaluate` runs its function in an isolated context: it sees the page's DOM and none of
+its globals, so a value the page keeps in a variable, jQuery, or the page's own functions (an
+ASP.NET `__doPostBack`) read `undefined` there. Start the server with
+`TURNO_BROWSER_PAGE_SCRIPTS=on` in its environment and it also lists `browser_evaluate_page`,
+which takes the same `function`, `target` and `element` and runs where the page's scripts run,
+in the target's frame when there is one. It works under a Content Security Policy without
+`unsafe-eval`. The tool waits for the function's promise and returns its value; a call that posts
+or navigates the page answers as soon as the function returns, so wait for the next page with
+`browser_wait_for` or take a snapshot.
+
+It is off by default because the page sees it: a function there calls what the page defines, and a
+page that replaced a global answers what it wants. A value the function reads leaves through the
+same redaction as every result (vault values, session cookies and storage, read again after the
+call), and the tool is refused on a page `browser_login` filled, and on any tab with a frame of the
+same security origin as any frame of that page while the fill stands (a script there, an about:blank
+popup included, could reach the filled frame through `window.opener`), or of the same site when any
+frame of that page does not report origin isolation (its site opts out with `Origin-Agent-Cluster:
+?0`, or the browser does not report it; the site is the host's last two labels, or the last one
+under a special-use name such as `localhost`, wider than the registrable domain), like
+`browser_evaluate`. A filled page empties the fields that were filled as it is hidden or unloaded,
+going back to it from the back/forward cache holds the page again, and a result, or an error, is
+withheld when the page comes to hold filled values while the function runs. A dialog that opens on a
+page that holds filled values, or, in the same browser context as one, on its popups and openers at
+any depth, or on a page with a frame of the origin of any frame of the filled page (or of its site,
+as above), shows no message in any result. An about:blank or srcdoc frame counts with its own
+origin, read as it loads. A dialog on a page of another origin and site keeps its message, a sibling
+popup included. A page that stops the emptying is protected only by the hold: if it is not kept in
+that cache, going back loads a new document that is not held, and the browser may restore into it
+the username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
+other than a password gets `autocomplete="off"`, which keeps the browser from restoring it, but a
+script in the page can change that back (and the page can see the change), so it is partial
+hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both off. Any
+other value of the variable than `on` or `off` stops the server with an error.
 
 ## From the shell
 

@@ -35,6 +35,6 @@
   // The Codex end-to-end test runs the real binary when it is installed; the memory benches
   // read macOS footprint; doctor --security asks the system's getent who is in a group; the
   // virtual display test asks xdpyinfo, when installed, whether the cookie opens the display,
-  // and the call watchdog test looks for Xvfb.
-  "ignoreBinaries": ["codex", "footprint", "getent", "xdpyinfo", "Xvfb"]
+  // the call watchdog test looks for Xvfb, and a page scripts test makes a certificate with openssl.
+  "ignoreBinaries": ["codex", "footprint", "getent", "openssl", "xdpyinfo", "Xvfb"]
 }

@@ -172,6 +172,7 @@ export const TOOL_KINDS: Readonly<Record<string, ActionKind>> = Object.freeze({
   browser_handle_dialog: "dialog",
   browser_wait_for: "wait",
   browser_evaluate: "script",
+  browser_evaluate_page: "script",
   browser_run_code_unsafe: "script",
   browser_tabs: "tabs",
   browser_close: "tabs",

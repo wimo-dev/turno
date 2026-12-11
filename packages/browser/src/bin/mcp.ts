@@ -54,14 +54,19 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            Tools that wait by design (a person, a model, browser_wait_for) are
                            not limited. "0" turns the limit off.
   TURNO_BROWSER_SCRIPT_TIMEOUT=10m
-                           the same for browser_evaluate and browser_run_code_unsafe, whose
-                           scripts may take long on purpose (a bulk fetch, a download).
+                           the same for browser_evaluate, browser_evaluate_page and
+                           browser_run_code_unsafe, whose scripts may take long on purpose (a
+                           bulk fetch, a download).
   TURNO_BROWSER_SNAPSHOT=full|compact
                            full: page snapshots as Playwright writes them, not compacted;
                            compact: no changes on an action's result (default: compact, a
                            table of contents for a long page, and an action that stays on the
                            page answers with what changed; browser_read reads a part, or the
                            whole page with full: true)
+  TURNO_BROWSER_PAGE_SCRIPTS=on
+                           also list browser_evaluate_page, which runs a function in the
+                           page's own context (its globals and functions), where
+                           browser_evaluate runs isolated; the page can see it (default: off)
 
 Tabs (these flags win over the identity's identity.json):
   --max-tabs <n>           most pages open at once, the least recently used closes past it

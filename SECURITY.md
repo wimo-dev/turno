@@ -218,11 +218,30 @@ What it guards against:
   (https only; http only on localhost). `browser_login` refuses unless the current page is on
   one of them, and fills only frames of those origins, so a page that tricks the model into
   calling it gets nothing.
-- **Being read back by script.** On a page `browser_login` filled, `browser_evaluate` and
-  `browser_run_code_unsafe` are refused until the page navigates; `browser_run_code_unsafe`,
-  which runs code in the server process, is refused for any identity that has vault
-  credentials. A password goes only into `<input type="password">`, a username and a code only
-  into text inputs, also when the model names the field.
+- **Being read back by script.** On a page `browser_login` filled, `browser_evaluate`,
+  `browser_evaluate_page` and `browser_run_code_unsafe` are refused until the page loads another
+  document (an in-page anchor or the history API keeps it held), and so are they on any tab of that
+  browser with a frame of the same security origin as any frame of the filled page (`self.origin`,
+  so an about:blank popup counts with its opener's), which could reach the filled frame
+  (`window.opener`, a named window). When any frame of the filled page does not report origin
+  isolation (its site opts out with `Origin-Agent-Cluster: ?0`, or the browser does not report it),
+  a page of the same site counts as well; the site is the host's last two labels (the last one under
+  a special-use name such as `localhost`), which is wider than the registrable domain. When an
+  origin cannot be read, the call is refused too, saying so. A filled document empties the fields
+  that were filled as it is hidden or unloaded (whatever their type by then, in an open shadow root
+  or in no form), so going back to it restores no value, and a filled document that comes back from
+  the back/forward cache holds the page again. A script's result, or its error, is withheld when the
+  page, or a tab near it, comes to hold filled values while the script runs; a result that comes
+  back after the filled document is gone (the form was sent and the page left) is not withheld. A
+  dialog that opens on a page that holds filled values, or, in the same browser context as one, on
+  its popups and openers at any depth, or on a page with a frame of the origin of any frame of the
+  filled page (or of its site, as above), shows no message: it is withheld as the dialog opens, in
+  every result that would show it. An about:blank or srcdoc frame counts with its own origin, read
+  as it loads, and as reaching the filled page until that read is done. A dialog on a page of
+  another origin and site keeps its message, a sibling popup included. `browser_run_code_unsafe`,
+  which runs code in the server process, is refused for any identity that has vault credentials. A
+  password goes only into `<input type="password">`, a username and a code only into text inputs,
+  also when the model names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,
@@ -272,9 +291,22 @@ What it does not guard against:
   browser turns into `/`, is a change, not an escape.
 - Anything running as your user can ask the secret store for the items, as it can for every
   other secret turno keeps (see out of scope).
-- A script (`browser_evaluate`, `browser_run_code_unsafe`) can transform a cookie or token
-  before returning it, a screenshot shows what the page shows, and a trace the agent starts with
-  the devtools capability saves the network traffic, cookie headers included, to the workspace.
+- Emptying the filled fields runs in the page: a script of the page, or one an agent put there
+  before the fill, can stop it or copy the values elsewhere first. Then the hold is what stands
+  between the agent's scripts and the values (the refusal, and the result withheld when the
+  page comes to hold them during a call), and only while the filled document lasts. When such a
+  page is not kept in the back/forward cache (it opened a window, or the browser dropped the
+  entry, which can happen under memory pressure), going back loads a new document that is not
+  held, and the browser may restore into it the text fields that were filled, such as the
+  username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
+  other than a password gets `autocomplete="off"` when it is filled, which keeps the browser from
+  restoring it; that is partial hardening, since a script in the page can change the attribute
+  back, and the page can see the attribute change. A password typed by a person in a step is
+  guarded the same way, by the hold.
+- A script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) can
+  transform a cookie or token before returning it, a screenshot shows what the page shows, and
+  a trace the agent starts with the devtools capability saves the network traffic, cookie
+  headers included, to the workspace.
   An identity policy can turn `storage`, `evaluate` and `run_code` off.
 
 #### Passkeys

@@ -1,5 +1,5 @@
 import { inspect } from "node:util";
-import type { Page } from "patchright-core";
+import type { Locator, Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 import { tokenLike } from "./storage-mask.js";
 import { STAND_IN, UrlMask, standIn } from "./url-mask.js";
@@ -488,35 +488,423 @@ export class Redactor {
   }
 }
 
-/** Stock tools that run arbitrary script in a page, refused on a page that holds vault values. */
-export const SCRIPT_TOOLS: ReadonlySet<string> = new Set(["browser_evaluate", "browser_run_code_unsafe"]);
+/**
+ * Tools that run arbitrary script in a page, refused on a page that holds vault values: the stock
+ * ones and turno's `browser_evaluate_page`.
+ */
+export const SCRIPT_TOOLS: ReadonlySet<string> = new Set([
+  "browser_evaluate",
+  "browser_run_code_unsafe",
+  "browser_evaluate_page",
+]);
 
 /**
- * The pages `browser_login` filled, until their main frame navigates (a submitted form, a new
- * URL) or they close. While a page is held, the host refuses `SCRIPT_TOOLS` on it: reading a
- * password field's value back through a script is one line, and a script can encode it past
- * any redaction.
+ * The pages `browser_login` filled, while they show a filled document. A same-document navigation
+ * (an in-page anchor, the history API) keeps the page held: the filled field is still there.
+ * Another document (a submitted form, a new URL) releases it, and a filled document that comes
+ * back (from the back/forward cache) holds it again. A filled document empties the fields that
+ * were filled as it is hidden or unloaded, so neither that cache nor the browser's restore of a
+ * form's fields brings a value back.
+ * While a page is held, the host refuses `SCRIPT_TOOLS` on it, and on any page whose frames share
+ * a security origin with one of its frames: reading a password field's value back through a
+ * script is one line, and a script can encode it past any redaction.
  */
 export class VaultGuard {
-  private readonly pages = new WeakSet<Page>();
+  private readonly pages = new Set<Page>();
+  /** Every page that was ever held, with the marks of its filled documents. */
+  private readonly watched = new Map<Page, { tag(): void; check(): void }>();
+  /** Held pages whose document's mark could not be read: read again at the next `settled`. */
+  private readonly unsure = new Set<Page>();
+  /** The check of each watched page's last navigation, until it is done. */
+  private readonly checks = new Map<Page, Promise<void>>();
 
+  /**
+   * Holds `page` from now on. In each of its frames, the password-like fields there now (open
+   * shadow roots included) count as filled, and the fields `markFields` names are added to them.
+   */
   mark(page: Page): void {
-    if (this.pages.has(page)) return;
     this.pages.add(page);
-    const release = () => {
-      this.pages.delete(page);
-      page.off("framenavigated", onNavigated);
+    let watch = this.watched.get(page);
+    if (!watch) {
+      watch = this.watch(page);
+      this.watched.set(page, watch);
+    }
+    watch.tag();
+    for (const frame of page.frames()) {
+      void Promise.resolve()
+        .then(() => frame.evaluate(armClearOnCache, undefined, undefined, true))
+        .catch(() => undefined);
+    }
+    // Read now, while the page is idle: a busy page later answers slowly.
+    for (const frame of page.frames()) void filledOrigin(frame).catch(() => undefined);
+  }
+
+  /**
+   * The fields about to be filled on a held page: each is emptied when its document goes into
+   * the back/forward cache, whatever its type is by then (a show-password toggle makes it text)
+   * and wherever it is (a frame, an open shadow root, outside any form). A field that cannot be
+   * marked is not filled anyway: filling it fails on the same element.
+   */
+  async markFields(fields: Iterable<Pick<Locator, "evaluate">>): Promise<void> {
+    await Promise.all(
+      [...fields].map((field) =>
+        Promise.resolve()
+          .then(() => field.evaluate(armClearOnCache, undefined, { timeout: 2_000 }, true))
+          .catch(() => undefined),
+      ),
+    );
+  }
+
+  /**
+   * Watches the main frame of a page that was held: each document filled while it was held gets
+   * a mark in its isolated world, which survives a same-document navigation and the back/forward
+   * cache. After a navigation the page is held exactly when the document it shows carries one of
+   * those marks, or when the mark cannot be read (it may be a filled document that is slow).
+   */
+  private watch(page: Page): { tag(): void; check(): void } {
+    const main = page.mainFrame();
+    const tokens = new Set<string>();
+    let tagging: Promise<unknown> = Promise.resolve();
+    const tag = () => {
+      const token = `${Date.now()}-${Math.random()}`;
+      tagging = Promise.all([
+        tagging,
+        Promise.resolve()
+          .then(() =>
+            main.evaluate(
+              (t: string) => {
+                (globalThis as Record<string, unknown>).__turnoVaultHeld = t;
+              },
+              token,
+              undefined,
+              true,
+            ),
+          )
+          .then(
+            () => tokens.add(token),
+            () => undefined,
+          ),
+      ]);
     };
-    const onNavigated = (frame: unknown) => {
-      if (frame === page.mainFrame()) release();
+    const shown = async (): Promise<"held" | "free" | "unsure"> => {
+      await tagging;
+      if (!tokens.size || page.isClosed()) return "free";
+      const seen = await withinMs(
+        main.evaluate(() => (globalThis as Record<string, unknown>).__turnoVaultHeld, undefined, undefined, true),
+        ORIGIN_READ_MS,
+      ).catch(() => null);
+      if (seen === null) return "unsure";
+      return typeof seen === "string" && tokens.has(seen) ? "held" : "free";
+    };
+    const check = () => {
+      const done = shown().then((state) => {
+        if (state === "free") this.pages.delete(page);
+        else this.pages.add(page);
+        if (state === "unsure") this.unsure.add(page);
+        else this.unsure.delete(page);
+      });
+      this.checks.set(page, done);
+    };
+    const onNavigated = (frame: OriginFrame) => {
+      // Any frame of the page that navigated may hold another origin now.
+      filledOrigins.delete(frame);
+      if (frame === main) check();
     };
     page.on("framenavigated", onNavigated);
-    page.once("close", release);
+    page.once("close", () => {
+      page.off("framenavigated", onNavigated);
+      this.pages.delete(page);
+      this.watched.delete(page);
+      this.checks.delete(page);
+      this.unsure.delete(page);
+    });
+    return { tag, check };
   }
 
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
   }
+
+  /**
+   * Whether a script on `page` may reach filled values now, answered at once from what is known
+   * without reading the page (a dialog's message is decided as the dialog opens): `page` holds
+   * them, or another page of its browser context does and is `page`'s popup or opener (at any
+   * depth), or one of `page`'s frames can reach a frame of the held page (`reaches`). A frame with
+   * no origin of its own in its URL (about:blank, srcdoc) counts with the origin read for it
+   * (`observe`), and counts as reaching while that origin is not known. A page of another origin
+   * and site with none of these keeps its dialogs' messages.
+   */
+  heldNear(page: Page, openerOf: (page: Page) => Page | undefined): boolean {
+    if (this.holds(page) || this.unconfirmed(page)) return true;
+    const held = [...this.pages].filter((h) => h !== page && !h.isClosed() && h.context() === page.context());
+    if (!held.length) return false;
+    const chain = (from: Page): Page[] => {
+      const out: Page[] = [];
+      for (let p = openerOf(from); p && !out.includes(p); p = openerOf(p)) out.push(p);
+      return out;
+    };
+    const above = chain(page);
+    if (held.some((h) => above.includes(h) || chain(h).includes(page))) return true;
+    // A held frame whose reach is not read yet counts with its site too.
+    const filled = held.flatMap((h) =>
+      h.frames().map((f) => {
+        const read = filledOrigins.get(f);
+        if (read) return read;
+        const origin = urlOrigin(f.url());
+        return origin ? { origin, site: siteKey(origin) } : undefined;
+      }),
+    );
+    return page.frames().some((f) => {
+      const origin = urlOrigin(f.url()) ?? blankOrigins.get(f);
+      if (origin === undefined) return true;
+      return reaches(origin, filled);
+    });
+  }
+
+  /**
+   * Reads the security origin of each frame of `page` with no origin of its own in its URL
+   * (about:blank, srcdoc) as it attaches or navigates, so `heldNear` can tell, at once, whether
+   * it can reach a filled page. Until it is read, such a frame counts as reaching one; a frame that
+   * opens a dialog at once is read when the dialog is answered.
+   */
+  observe(page: Page): void {
+    const read = (frame: OriginFrame) => {
+      blankOrigins.delete(frame);
+      const generation = (blankReads.get(frame) ?? 0) + 1;
+      blankReads.set(frame, generation);
+      if (urlOrigin(frame.url()) !== undefined) return;
+      // No time limit: this read blocks no call, and a frame whose dialog is open answers it once
+      // the dialog is answered. Only the read of the frame's current document counts.
+      void Promise.resolve()
+        .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
+        .then(
+          (origin) => {
+            if (typeof origin === "string" && blankReads.get(frame) === generation) blankOrigins.set(frame, origin);
+          },
+          () => undefined,
+        );
+    };
+    for (const frame of page.frames()) read(frame);
+    page.on("frameattached", read);
+    page.on("framenavigated", read);
+  }
+
+  /** Whether `page` is held only because its document's mark could not be read (a busy page). */
+  unconfirmed(page: Page | undefined): boolean {
+    return !!page && this.unsure.has(page);
+  }
+
+  /**
+   * Waits until the checks of the watched pages' last navigations are done, so `holds` is
+   * current. A page whose mark could not be read is read again first.
+   */
+  async settled(): Promise<void> {
+    await Promise.all(this.checks.values());
+    if (!this.unsure.size) return;
+    for (const page of this.unsure) this.watched.get(page)?.check();
+    await Promise.all(this.checks.values());
+  }
+
+  /**
+   * `same` when another page of the same browser holds a fill and one of `page`'s frames can
+   * reach one of the held page's frames (`reaches`: the same security origin, or the same site
+   * unless the held frame reports origin isolation): a script there can reach the
+   * filled frame (`window.opener`, a named window, `parent`) and read the field. The origin is the
+   * document's own (`self.origin`, read in the isolated world), so an about:blank popup counts
+   * with its opener's origin. `page`'s frames are read on every call (a frame can change its
+   * origin without changing its URL: a sandbox lifted and the frame reloaded); the held page's
+   * are kept until that frame navigates. `unreadable` when an origin it needs cannot be read;
+   * undefined otherwise.
+   */
+  async holdsNearby(page: Page | undefined): Promise<"same" | "unreadable" | undefined> {
+    if (!page) return undefined;
+    const held = [...this.pages].filter((h) => h !== page && !h.isClosed() && h.context() === page.context());
+    if (!held.length) return undefined;
+    const [heldReach, origins] = await Promise.all([
+      Promise.all(held.flatMap((h) => h.frames().map(filledOrigin))),
+      Promise.all(page.frames().map(securityOrigin)),
+    ]);
+    if (origins.some((o) => o !== undefined && reaches(o, heldReach))) return "same";
+    if (heldReach.includes(undefined) || origins.includes(undefined)) return "unreadable";
+    return undefined;
+  }
+}
+
+/**
+ * Runs in the isolated world of a filled document (on an element: that field; on none: the
+ * frame). Keeps the filled fields: the given one, and the password-like fields there now (a
+ * password, or an `autocomplete` of a password or a one-time code), open shadow roots included.
+ * Once per document, a capture listener for `pagehide` empties them when the document is hidden
+ * (into the back/forward cache) or unloaded (whose fields the browser would otherwise restore on
+ * going back), whatever their type is by then, along with the password-like fields found at that
+ * moment. A form sent is already serialized by then. Only those: a checkbox, a radio or a hidden
+ * field keeps its value.
+ */
+function armClearOnCache(field?: Element): void {
+  type Store = { filled: Set<Element> };
+  const global = globalThis as Record<string, unknown>;
+  const passwordLike = (el: Element): boolean => {
+    if (el.tagName !== "INPUT") return false;
+    const input = el as HTMLInputElement;
+    return input.type === "password" || /\b(current-password|new-password|one-time-code)\b/.test(input.autocomplete);
+  };
+  const found = (): Element[] => {
+    const out: Element[] = [];
+    const walk = (root: Document | ShadowRoot) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (passwordLike(el)) out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(document);
+    return out;
+  };
+  let store = global.__turnoVaultFilled as Store | undefined;
+  if (!store) {
+    const made: Store = { filled: new Set() };
+    store = made;
+    global.__turnoVaultFilled = made;
+    addEventListener(
+      "pagehide",
+      () => {
+        for (const el of new Set([...made.filled, ...found()])) {
+          if ("value" in el) (el as HTMLInputElement).value = "";
+        }
+      },
+      { capture: true },
+    );
+  }
+  for (const el of found()) store.filled.add(el);
+  if (field) {
+    store.filled.add(field);
+    // Partial hardening, for when the emptying above never runs (a listener of the page's that
+    // stops the event first): the browser does not restore a field whose autocomplete is off into
+    // the document it loads on going back. A password is never restored, and keeps its own value.
+    if (field.tagName === "INPUT" && (field as HTMLInputElement).type !== "password")
+      field.setAttribute("autocomplete", "off");
+  }
+}
+
+/** How long reading a frame's origin may take; past it the origin counts as unreadable. */
+const ORIGIN_READ_MS = 1000;
+
+/**
+ * The origin a frame's URL gives, for a document whose security origin is its URL's (http:,
+ * https:, blob:); undefined for one whose origin is not in its URL (about:blank and srcdoc take
+ * another document's, data: and others are opaque).
+ */
+function urlOrigin(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (!["http:", "https:", "blob:"].includes(parsed.protocol)) return undefined;
+    return parsed.origin === "null" ? undefined : parsed.origin;
+  } catch {
+    return undefined;
+  }
+}
+
+type OriginFrame = ReturnType<Page["frames"]>[number];
+
+/**
+ * What a filled frame's document can be reached from: its security origin and, unless it reports
+ * origin isolation (`originAgentCluster` true; a site opts out with `Origin-Agent-Cluster: ?0`,
+ * and then `document.domain` can relax the check), every page of its site.
+ */
+interface Reach {
+  origin: string;
+  site?: string | undefined;
+}
+
+/** What filled pages' frames can be reached from, kept until the frame navigates (`VaultGuard.mark`). */
+const filledOrigins = new WeakMap<OriginFrame, Reach>();
+
+/** The security origins of frames with no origin of their own in their URL (`VaultGuard.observe`). */
+const blankOrigins = new WeakMap<OriginFrame, string>();
+
+/** How many documents each observed frame has had: a read counts only for the latest. */
+const blankReads = new WeakMap<OriginFrame, number>();
+
+/** A filled page's frame's reach: read once, then kept until the frame navigates. */
+async function filledOrigin(frame: OriginFrame): Promise<Reach | undefined> {
+  const known = filledOrigins.get(frame);
+  if (known !== undefined) return known;
+  if (frame.isDetached()) return { origin: "null" };
+  const read = await withinMs(
+    frame.evaluate(() => [self.origin, self.originAgentCluster] as const, undefined, undefined, true),
+    ORIGIN_READ_MS,
+  ).catch(() => undefined);
+  if (!read || typeof read[0] !== "string") return undefined;
+  const [origin, isolated] = read;
+  // Only a frame that reports origin isolation is judged by origin: a browser that does not
+  // report it (the property is missing in Firefox, which allows `document.domain`) counts by site.
+  const reach = { origin, ...(isolated !== true ? { site: siteKey(origin) } : {}) };
+  filledOrigins.set(frame, reach);
+  return reach;
+}
+
+/** Whether a frame of security origin `origin` can reach one of the `filled` frames. */
+function reaches(origin: string, filled: readonly (Reach | undefined)[]): boolean {
+  if (origin === "null") return false;
+  const site = siteKey(origin);
+  return filled.some((f) => !!f && f.origin !== "null" && (f.origin === origin || (!!f.site && f.site === site)));
+}
+
+/**
+ * Special-use and private names (RFC 6761, RFC 8375, ICANN's reserved names): under these a page
+ * can relax `document.domain` up to the name itself.
+ */
+const LOCAL_NAMES = new Set([
+  "localhost",
+  "test",
+  "invalid",
+  "example",
+  "local",
+  "internal",
+  "lan",
+  "home",
+  "corp",
+  "intranet",
+  "private",
+  "arpa",
+]);
+
+/**
+ * The site of an origin as `document.domain` sees it (the port does not count): the scheme and
+ * the host's last two labels, or the last one under a special-use name. Without a public suffix
+ * list this is wider than a registrable domain, never narrower (every site under `co.uk` shares
+ * one), so it counts more pages as the same site, not fewer. An IP address stays whole.
+ */
+function siteKey(origin: string): string | undefined {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    const host = hostname.toLowerCase().replace(/\.$/, "");
+    if (/^[\d.]+$/.test(host) || host.includes(":") || host.startsWith("[")) return `${protocol}//${host}`;
+    const labels = host.split(".");
+    const last = labels[labels.length - 1] ?? host;
+    return `${protocol}//${LOCAL_NAMES.has(last) ? last : labels.slice(-2).join(".")}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A frame document's security origin ("null" when opaque), or undefined when it cannot be read. */
+async function securityOrigin(frame: OriginFrame): Promise<string | undefined> {
+  if (frame.isDetached()) return "null";
+  const origin = await withinMs(
+    frame.evaluate(() => self.origin, undefined, undefined, true),
+    ORIGIN_READ_MS,
+  ).catch(() => undefined);
+  return typeof origin === "string" ? origin : undefined;
+}
+
+function withinMs<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** The redactors each patched stream applies, in the order they asked. */
