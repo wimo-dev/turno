@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -12,13 +12,14 @@ import { chromium } from "patchright-core";
 import { readProcTable } from "turno-core/process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  forgetLastSessionTabs,
+  launchWithoutLastSessionTabs,
   loginSessionNote,
   readSessionCookieNote,
   sessionCookieArgs,
   sessionCookieHosts,
   signInHosts,
   signInOnSessionCookies,
-  tidyRestoredTabs,
   writeSessionCookieNote,
 } from "../src/session-cookies.js";
 import { checkIdentitySettings, chromeEnv, identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
@@ -42,6 +43,83 @@ describe("keepSessionCookies in identity.json", () => {
     expect(sessionCookieArgs({ keepSessionCookies: false })).toEqual([]);
     expect(sessionCookieArgs(undefined)).toEqual([]);
   });
+
+  it("removes the tabs Chrome saved of the last session before a launch, and only those, only with the setting", () => {
+    const profile = join(sb.home, "profile");
+    const saved = join(profile, "Default", "Sessions");
+    const cookies = join(profile, "Default", "Cookies");
+    const seed = () => {
+      mkdirSync(saved, { recursive: true });
+      writeFileSync(join(saved, "Session_1"), "tabs");
+      writeFileSync(cookies, "store");
+    };
+    seed();
+    forgetLastSessionTabs(profile, { keepSessionCookies: false });
+    forgetLastSessionTabs(profile, undefined);
+    expect(existsSync(join(saved, "Session_1"))).toBe(true);
+    forgetLastSessionTabs(profile, { keepSessionCookies: true });
+    expect(existsSync(saved)).toBe(false);
+    expect(readFileSync(cookies, "utf8")).toBe("store");
+    // A profile with nothing saved yet, or none at all, is fine.
+    forgetLastSessionTabs(profile, { keepSessionCookies: true });
+    forgetLastSessionTabs(join(sb.home, "none"), { keepSessionCookies: true });
+  });
+
+  it("removes the saved tabs of every profile folder, the one Chrome picked when it is not Default too", () => {
+    const profile = join(sb.home, "profile");
+    for (const p of ["Default", "Profile 1"]) {
+      mkdirSync(join(profile, p, "Sessions"), { recursive: true });
+      writeFileSync(join(profile, p, "Sessions", "Tabs_1"), "tabs");
+    }
+    writeFileSync(join(profile, "Local State"), "{}");
+    forgetLastSessionTabs(profile, { keepSessionCookies: true });
+    expect(existsSync(join(profile, "Default", "Sessions"))).toBe(false);
+    expect(existsSync(join(profile, "Profile 1", "Sessions"))).toBe(false);
+    expect(readFileSync(join(profile, "Local State"), "utf8")).toBe("{}");
+  });
+
+  it("launches each time without the saved tabs, a launch right after another on the profile too", async () => {
+    const profile = join(sb.home, "profile");
+    const saved = join(profile, "Default", "Sessions");
+    const seen: boolean[] = [];
+    // Each launch finds what is saved, then Chrome saves its own tab when it closes.
+    const launch = async () => {
+      seen.push(existsSync(saved));
+      mkdirSync(saved, { recursive: true });
+      writeFileSync(join(saved, "Session_1"), "tabs");
+      return "context";
+    };
+    const kept = { keepSessionCookies: true };
+    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
+    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
+    expect(seen).toEqual([false, false]);
+    // Without the setting, Chrome's saved tabs are left as they are.
+    await launchWithoutLastSessionTabs(profile, {}, "school", launch);
+    expect(seen).toEqual([false, false, true]);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "fails with the identity's name when the saved tabs cannot be removed, and does not launch",
+    async () => {
+      const profile = join(sb.home, "profile");
+      mkdirSync(join(profile, "Default", "Sessions"), { recursive: true });
+      writeFileSync(join(profile, "Default", "Sessions", "Tabs_1"), "tabs");
+      chmodSync(join(profile, "Default"), 0o500);
+      let launched = false;
+      try {
+        await expect(
+          launchWithoutLastSessionTabs(profile, { keepSessionCookies: true }, "school", async () => {
+            launched = true;
+          }),
+        ).rejects.toThrow(
+          /^keepSessionCookies of identity "school": could not remove the tabs Chrome saved of the last session/,
+        );
+      } finally {
+        chmodSync(join(profile, "Default"), 0o700);
+      }
+      expect(launched).toBe(false);
+    },
+  );
 
   it("is refused when it is not a boolean, and with attach or an engine that is not Chrome", () => {
     const write = (v: object) => {
@@ -169,18 +247,24 @@ describe.skipIf(reason !== undefined)(
       server.close();
     });
 
-    /** Three launches of one profile; in each the page signs in again, then Chrome closes cleanly. */
-    async function restarts(name: string, args: string[]): Promise<{ cookies: string[]; tabs: number }[]> {
+    /**
+     * Three launches of one profile, as turno launches it; in each the page signs in again, then
+     * Chrome closes cleanly.
+     */
+    async function restarts(
+      name: string,
+      settings: { keepSessionCookies?: boolean },
+    ): Promise<{ cookies: string[]; tabs: number }[]> {
       const dir = join(sb.home, name);
       const seen = [];
       for (let i = 0; i < 3; i++) {
+        forgetLastSessionTabs(dir, settings);
         const ctx = await chromium.launchPersistentContext(dir, {
           executablePath: chromeExecutable(),
           headless: true,
-          args,
+          args: sessionCookieArgs(settings),
           env: chromeEnv(sb.env),
         });
-        await tidyRestoredTabs(ctx);
         seen.push({ cookies: (await ctx.cookies(url)).map((c) => c.name), tabs: ctx.pages().length });
         const page = await ctx.newPage();
         await page.goto(`${url}/sign-in`);
@@ -190,7 +274,7 @@ describe.skipIf(reason !== undefined)(
     }
 
     it("loses a session cookie at a restart by default", async () => {
-      const seen = await restarts("default", []);
+      const seen = await restarts("default", {});
       expect(seen.map((s) => s.cookies)).toEqual([[], [], []]);
     }, 90_000);
 
@@ -280,11 +364,11 @@ describe.skipIf(reason !== undefined)(
       expect(readSessionCookieNote("work", sb.env)).toBeUndefined();
     }, 180_000);
 
-    it("keeps it with keepSessionCookies, and the restored blank tabs do not pile up", async () => {
-      const seen = await restarts("kept", sessionCookieArgs({ keepSessionCookies: true }));
+    it("keeps it with keepSessionCookies, and no tab of the last session comes back", async () => {
+      const seen = await restarts("kept", { keepSessionCookies: true });
       expect(seen.map((s) => s.cookies)).toEqual([[], ["sid"], ["sid"]]);
-      // The restored pages stay, as in a person's Chrome; the blank tab each launch opens does not come back.
-      expect(seen.map((s) => s.tabs)).toEqual([1, 1, 2]);
+      // Each launch opens only its own first tab: the signed-in page of the launch before is not reopened.
+      expect(seen.map((s) => s.tabs)).toEqual([1, 1, 1]);
     }, 90_000);
   },
 );

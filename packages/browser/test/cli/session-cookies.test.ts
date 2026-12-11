@@ -39,7 +39,9 @@ describe("session cookies on the command line", () => {
     const shown = JSON.parse(await run("show", ["shop", "--json"]));
     expect(shown.settings).toMatchObject({ version: 15, keepSessionCookies: true });
     expect(shown.sessionCookies).toEqual({ kept: true, endWithChrome: [] });
-    expect(await run("status", ["shop"])).toMatch(/session cookies +kept when Chrome closes/);
+    expect(await run("status", ["shop"])).toMatch(
+      /session cookies +kept when Chrome closes \(Chrome's session restore, without the last session's tabs\)\n/,
+    );
 
     await run("set", ["shop", "--keep-session-cookies", ""]);
     expect(JSON.parse(await run("show", ["shop", "--json"])).settings.keepSessionCookies).toBeUndefined();

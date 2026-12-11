@@ -16,7 +16,12 @@ import { acquireRuntimeLock } from "./runtime-lock.js";
 import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
-import { noteSessionCookies, sessionCookieArgs, tidyRestoredTabs, watchSessionCookies } from "./session-cookies.js";
+import {
+  launchWithoutLastSessionTabs,
+  noteSessionCookies,
+  sessionCookieArgs,
+  watchSessionCookies,
+} from "./session-cookies.js";
 import {
   type IdentitySettings,
   keychainArgs,
@@ -338,7 +343,11 @@ const chromeEngine: Engine = {
       };
       const open = async (options: typeof launchOptions) => {
         try {
-          return await playwright()[config.browser.browserName].launchPersistentContext(userDataDir, options);
+          // Every launch, the one after a failed user agent check too: session restore brings back
+          // the session cookies, without the last session's tabs (`session-cookies.ts`).
+          return await launchWithoutLastSessionTabs(userDataDir, settings, identity?.id, () =>
+            playwright()[config.browser.browserName].launchPersistentContext(userDataDir, options),
+          );
         } catch (err) {
           throw launchError(err as Error, config, userDataDir, options.channel as string | undefined);
         }
@@ -358,8 +367,6 @@ const chromeEngine: Engine = {
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
       }
-      // A restored session brings back the blank tab of every earlier launch.
-      await tidyRestoredTabs(context);
       // With the setting off: which sign-ins end with Chrome, for show and status.
       if (identity && settings?.keepSessionCookies !== true)
         watchSessionCookies(context, identity.id, identity.env, () =>

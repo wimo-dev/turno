@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { type Dirent, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
 import { replaceFileSync } from "turno-core/paths";
@@ -16,9 +16,14 @@ import type { IdentitySettings } from "./settings.js";
  * loads them at the next launch. Measured with Chrome 157 under patchright-core 1.64 (headless
  * and headed): a session cookie survives a clean close and a SIGKILL that comes 30 seconds or
  * more after it was set (Chrome writes its cookie store every 30 seconds), and is lost in a
- * SIGKILL before that. The cost is that Chrome also reopens the tabs of the last session, each
- * loading its page again. turno closes the blank ones (`tidyRestoredTabs`), which would otherwise
- * pile up by one per launch; the others stay, as in a person's Chrome.
+ * SIGKILL before that.
+ *
+ * Session restore also reopens the tabs of the last session, which Chrome saves in the profile's
+ * `Sessions` folder. turno removes that folder before each launch with the setting
+ * (`launchWithoutLastSessionTabs`): Chrome loads the session cookies from its cookie store whenever
+ * session restore is on, saved tabs or not, so the sign-in stays and no tab comes back. A launch
+ * that restored saved tabs now and then opened no page at all on a busy Windows machine, and
+ * Playwright's launch waits for the first page, so it never finished.
  *
  * turno never handles the values: Chrome keeps them. While the setting is off, what turno keeps
  * is a note of the sign-in sites (by hand, in the vault, the health check) that had session
@@ -37,6 +42,58 @@ const SESSION_RESTORE_SWITCH = "--restore-last-session";
 /** The Chrome switches for an identity's `keepSessionCookies`. */
 export function sessionCookieArgs(settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined): string[] {
   return settings?.keepSessionCookies === true ? [SESSION_RESTORE_SWITCH] : [];
+}
+
+/**
+ * Before a Chrome launch on the profile at `userDataDir` with `keepSessionCookies`: removes the
+ * tabs Chrome saved of the last session, so session restore brings back the session cookies and
+ * no tab. Chrome saves them in `<profile>/Sessions` of the profile it opens, `Default` unless the
+ * person made another in the `login` window or a `--profile-directory` switch picks one, so every
+ * profile folder's is removed. Does nothing without the setting. A folder that is there and cannot
+ * be removed (on Windows, a file another program holds open past three retries) fails with the
+ * identity's name: the launch would otherwise restore those tabs.
+ */
+export function forgetLastSessionTabs(
+  userDataDir: string,
+  settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined,
+  identity?: string,
+): void {
+  if (settings?.keepSessionCookies !== true) return;
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(userDataDir, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const saved = join(userDataDir, entry.name, "Sessions");
+    try {
+      rmSync(saved, { recursive: true, force: true, maxRetries: 3 });
+    } catch (err) {
+      const who = identity ? `identity "${identity}"` : "this profile";
+      throw new Error(
+        `keepSessionCookies of ${who}: could not remove the tabs Chrome saved of the last session (${saved}): ${(err as Error).message}. Close what holds the folder open, then start again.`,
+      );
+    }
+  }
+}
+
+/**
+ * Launches Chrome with `launch` after `forgetLastSessionTabs`, so every launch on the profile
+ * starts without the last session's tabs: a launch that restored them could open no page at all
+ * on a busy Windows machine, and Playwright's launch waits for the first page. That includes a
+ * launch right after another one on the same profile, whose own tab Chrome has just saved.
+ */
+export async function launchWithoutLastSessionTabs<T>(
+  userDataDir: string,
+  settings: Pick<IdentitySettings, "keepSessionCookies"> | undefined,
+  identity: string | undefined,
+  launch: () => Promise<T>,
+): Promise<T> {
+  forgetLastSessionTabs(userDataDir, settings, identity);
+  return await launch();
 }
 
 /**
@@ -210,7 +267,7 @@ export function sessionCookieLine(
     return {
       kept: true,
       endWithChrome: [],
-      text: "kept when Chrome closes (Chrome's session restore, which also reopens the last tabs)",
+      text: "kept when Chrome closes (Chrome's session restore, without the last session's tabs)",
     };
   if (!signIns.length) return undefined;
   const list =
@@ -220,17 +277,4 @@ export function sessionCookieLine(
     endWithChrome: [...signIns],
     text: `the sign-in on ${list} uses cookies that end when Chrome closes (at an idle close too); ${setFlag} keeps them`,
   };
-}
-
-/**
- * After a launch that restored the last session: closes the blank tabs Chrome brought back (the
- * one each earlier launch opened), so they do not pile up, and leaves the pages with content. When
- * every tab is blank, the first stays. Never fails the launch.
- */
-export async function tidyRestoredTabs(context: BrowserContext): Promise<void> {
-  const pages = context.pages();
-  if (pages.length < 2) return;
-  const blank = pages.filter((p) => p.url() === "about:blank");
-  const close = blank.length === pages.length ? blank.slice(1) : blank;
-  for (const page of close) await page.close().catch(() => {});
 }
