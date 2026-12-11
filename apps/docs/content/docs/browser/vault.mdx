@@ -27,6 +27,42 @@ On a terminal each value is asked with a hidden prompt (a choice with a visible 
 
 `browser_login` looks for each field on the page, in the frames of the site's origins: one whose `name` or `id` holds the field's name as a whole token (`pin` finds `staff_pin`, `staffPin` and `pin-code`, never `shipping`), whose `autocomplete` lists it, or whose label, `aria-label` or `placeholder` holds it as a whole word. Only fields of the same form as the password `browser_login` fills count (else the username's, else the code's; when that field is in no form, only fields in no form), so a "change your PIN" form next to the sign-in form gets no extra field, and neither does a field the agent names by ref outside that form; a search box never counts, nor the field the username, password or code goes into. When the first password input took the PIN, the password goes into the next password input of that same form; on a page that has another one only in a different form (a form to set a PIN before the sign-in form), nothing is filled and the result asks for the sign-in fields by ref. A known limit: the password itself goes into the first password input of the page, so on a page whose first form asking for a password is not the sign-in form, the agent names the sign-in fields by ref (`passwordField`, `usernameField`, `fields`). When two fields match, none is filled and the result asks for a ref. Where the page names it differently, the agent passes the field's ref by name: `fields: {"profile": "e14"}`. A secret goes only into a password input or a phone-number input (`type="tel"`, which many sites use for a PIN) of that form, found or named, so a page cannot have it typed where it would show it. A tel input takes it only when the input itself says the field's name (its `name`, `id`, label, `aria-label` or `placeholder`) and its `autocomplete` is not `tel`, `tel-*` or `postal-code`, by ref too, so a contact phone never does, on a page with no `<form>` either, and the PIN alone on a second step is found without a ref; a choice goes into a select (the option whose value or label is the stored value), a text input or a textarea. A secret of fewer than 4 characters is refused, since results could not hide it. The extra fields are filled first, so a profile chosen in a select can change the form before the username and password go in. A field the page does not have is left out, and the result says so; a name the site does not hold is an error. Like the other values, each one is hidden in every result: a secret anywhere, as `[vault: <site> secret <name>]`, and a trace that holds one is deleted like one that holds the password; a choice where it stands as a whole word, as `[vault: <site> <name>]`, also the label of the option a select shows. A recorded or taught flow keeps only the site of a sign-in, so its replay finds the extra fields by name.
 
+## Codes sent by email or SMS: a one-time code helper
+
+A site that sends a code after the password (by email, by SMS, or from an authenticator whose
+seed you keep elsewhere) has no TOTP secret to store. A program of your own can fetch that code,
+and `browser_login` asks it when the page has a one-time code field and the vault holds no TOTP
+secret for the site. turno never reads a mailbox or a phone itself:
+
+```sh
+export TURNO_BROWSER_CODE_HELPER=command:/usr/local/bin/my-code-helper
+```
+
+`browser_login` runs `<helper> code <site>`, with these in its environment:
+
+| Variable | Value |
+|---|---|
+| `TURNO_BROWSER_IDENTITY` | the identity |
+| `TURNO_BROWSER_SITE` | the site key in the vault |
+| `TURNO_BROWSER_ORIGIN` | the origin of the page that asks for the code |
+| `TURNO_BROWSER_SINCE` | an ISO time: a code sent before it is an old one (the last time this server filled the site's sign-in, else 10 minutes before the call) |
+
+The helper waits for the code itself, up to 2 minutes, and prints it on the first line of stdout
+(3 to 32 letters, digits or dashes). Nothing on stdout means no code came, and the call fails
+with `nothing to fill`. Any exit status but 0 is a failure, reported with the exit code only:
+none of the helper's output, stderr included, reaches the error, because it may hold the code. Past 2 minutes turno ends it with everything it started. The code is then filled like
+a TOTP code: hidden from every result, and submitted unless the identity submits sign-ins by hand.
+An identity whose [policy](/docs/browser/policy) turns `totp` off fills no one-time code, from
+either source. `turno-browser doctor` shows the helper, and fails when the variable names
+something it cannot run. The server then says so on stderr when it starts, and the `Challenge`
+section of a code page and its notification say the helper cannot be used.
+
+The agent calls `browser_login` once on the password page and once on the code page. The second
+call waits for the helper, so the agent sees a slow answer rather than a missing code. With a
+helper set, the `Challenge` section of a code page for a site the vault keeps without a TOTP
+secret and a password tells the agent to call `browser_login`, and the person gets no
+notification for it.
+
 ## Passkeys
 
 A site in the vault can also hold passkeys, in the same secret store item as its password, or alone on a site with no password. They are ECDSA P-256 (ES256) keys, the kind Chrome's virtual authenticator takes, and a site keeps up to 8 (one for a parent domain and one for a subdomain, say). `browser_login` signs in with one on Chrome, and in attach mode:

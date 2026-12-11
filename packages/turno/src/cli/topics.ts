@@ -104,6 +104,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "on: on Linux without a display, each turno-browser server that is not headless starts an Xvfb of its own for a headed Chrome (same as --virtual-display)",
       ],
       ["TURNO_XVFB_PATH", "the Xvfb that virtual display runs (default: Xvfb on PATH)"],
+      [
+        "TURNO_BROWSER_CODE_HELPER",
+        "command:<absolute path>: the program browser_login asks for a one-time code a site sends by email or SMS, when the vault holds no TOTP secret for it",
+      ],
     ],
   },
   {
@@ -123,6 +127,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "TURNO_BROWSER_ACT_CHILD",
         "set by turno-browser for the Claude Code CLI or Codex it runs: a turno-browser under it never runs one again",
       ],
+      ["TURNO_BROWSER_IDENTITY", "set by turno-browser for the one-time code helper it runs: the identity that asks"],
+      ["TURNO_BROWSER_SITE", "for the one-time code helper: the vault site the code is for"],
+      ["TURNO_BROWSER_ORIGIN", "for the one-time code helper: the origin of the page that asks for the code"],
+      ["TURNO_BROWSER_SINCE", "for the one-time code helper: an ISO time; a code sent before it is an old one"],
     ],
   },
   {

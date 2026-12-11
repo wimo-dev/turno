@@ -13,6 +13,7 @@ import {
   vaultAddPasskey,
   vaultClear,
   vaultHasSites,
+  vaultHostsWithoutTotp,
   vaultItem,
   vaultList,
   vaultOrigin,
@@ -308,6 +309,8 @@ describe("passkeys in the vault", () => {
     });
     const local = await readCredential("work", "local", opts());
     expect([local.username, local.password, local.passkeys?.length]).toEqual([undefined, undefined, 1]);
+    // Only a site with a password can need a code from a one-time code helper.
+    expect(vaultHostsWithoutTotp("work", sb.env)).toEqual(["github.com"]);
     // Its key is hidden like a password once the vault's values are read for a recording.
     const values = await vaultValues("work", opts());
     expect(values.text(`key ${local.passkeys![0]!.privateKey}`)).toBe("key [vault: local passkey]");

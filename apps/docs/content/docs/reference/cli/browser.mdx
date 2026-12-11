@@ -63,10 +63,6 @@ Usage:
                                         challenges each identity met per site
                                         (captcha, verify it's you, block) and
                                         their trend
-  turno browser scrub <id> [--dir <path>]... [--dry-run] [--json]
-                                        replace the vault's values in files the
-                                        identity's servers already wrote (logs,
-                                        snapshots, flows)
   turno browser vault add|list|remove|submit <id> ...
                                         credentials browser_login fills without
                                         showing them to the agent
@@ -148,7 +144,6 @@ Examples:
   $ turno browser add work --browser brave
   $ turno browser install-browser --dry-run
   $ turno browser reputation school --json
-  $ turno browser scrub school --dir ./.playwright-mcp --dry-run
   $ turno browser vault add school mail --url https://mail.example.com
   $ turno browser record school --flows --traces
   $ turno browser teach school --name submit-timesheet --url https://portal.example.edu/timesheet
@@ -498,34 +493,14 @@ Examples:
   $ turno browser reputation school --json
 ```
 
-### turno browser scrub
-
-```text
-Usage:
-  turno browser scrub <id> [--dir <path>]... [--dry-run] [--json]
-    replace the vault's values in files the identity's servers already wrote
-    (logs, snapshots, flows)
-
-Replaces the identity's vault values (user names, passwords, passkey keys, in the forms pages
-and URLs give them) with the marks a tool result shows, [vault: <site> password], in the files
-its servers already wrote: the state folder (the background server's server.log and its
-.playwright-mcp snapshots and logs, recordings, caches) and its saved flows. --dir adds a folder,
-such as the .playwright-mcp of a project an agent ran the server from. Servers redact what they
-write once they know a value; scrub is for files written before that. Files that are not text
-(screenshots, traces, PDFs) are listed, not rewritten. Stop the identity's servers first.
-
-Examples:
-  $ turno browser scrub school --dir ./.playwright-mcp --dry-run
-```
-
 ### turno browser vault
 
 ```text
 Usage:
   turno browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]
-    store a site's username, password, optional TOTP secret and extra fields
-    (asked, or on stdin)
+      <url>]... [--username-stdin] [--totp] [--dry-run]
+    store a site's username, password and optional TOTP secret (asked hidden, or
+    on stdin)
   turno browser vault list <identity> [--json]
     the sites in an identity's vault (never the values)
   turno browser vault remove <identity> <site> [--dry-run]
@@ -537,27 +512,18 @@ Usage:
     let browser_login submit the form (auto, default) or leave the click to the
     agent (confirm)
 
-The vault keeps a username, a password, optionally a TOTP secret and up to 8 extra
-fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
+The vault keeps a username, a password and optionally a TOTP secret per site for one
+browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
 and only on the origins given with --url. In a terminal the username is asked, and the password
 and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from
 the first line of stdin, then the password and, with --totp, the TOTP secret (base32, or the
-otpauth:// URI of the QR code), one per line, then each --field in the order given (asked
-hidden on a terminal, a choice asked visibly). A field is a secret by default: browser_login
-fills it only into a password or tel input of the site's sign-in form, and every result hides it
-anywhere; a secret needs 4 characters at least. A choice goes into a select or a text field and
-is hidden where it stands as a whole word. browser_login looks for the page field whose name,
-id, autocomplete or label is the field's name as a whole word, in the form of the username and
-password it fills, and fills none when two match: the agent then names it by ref in fields. A
-select gets the option whose value or label is the stored value.
---username <name> still works, with a warning: any user of the machine can read a command's
-arguments in the process list.
+otpauth:// URI of the QR code), one per line. --username <name> still works, with a warning: any
+user of the machine can read a command's arguments in the process list.
 
 Examples:
   $ turno browser vault add work github --url https://github.com/login --totp
   $ printf '%s\n%s\n' "$USERNAME" "$PASSWORD" | turno browser vault add work mail --url https://mail.example.com --username-stdin
-  $ turno browser vault add work app --url https://app.example.com/login --field pin --field profile
   $ turno browser vault list work
   $ turno browser vault list work --json
   $ turno browser vault submit work auto

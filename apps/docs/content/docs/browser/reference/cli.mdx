@@ -51,8 +51,6 @@ Sign-ins and sessions
               encrypted with a passphrase
   import      replace an identity's session and settings with an export (asks
               first), or create it
-  scrub       replace the vault's values in files the identity's servers already
-              wrote (logs, snapshots, flows)
 
 Flows and recordings
   record      what an identity records (flows, traces, screenshots); turn it on
@@ -446,9 +444,9 @@ for the identity when it needs the browser.
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]
-    store a site's username, password, optional TOTP secret and extra fields
-    (asked, or on stdin)
+      <url>]... [--username-stdin] [--totp] [--dry-run]
+    store a site's username, password and optional TOTP secret (asked hidden, or
+    on stdin)
   turno-browser vault list <identity> [--json]
     the sites in an identity's vault (never the values)
   turno-browser vault remove <identity> <site> [--dry-run]
@@ -460,27 +458,18 @@ Usage:
     let browser_login submit the form (auto, default) or leave the click to the
     agent (confirm)
 
-The vault keeps a username, a password, optionally a TOTP secret and up to 8 extra
-fields (--field <name>: a PIN, an account code; --field <name>:choice: a profile to choose) per site for one browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
+The vault keeps a username, a password and optionally a TOTP secret per site for one
+browser identity, only in the secret store (the macOS Keychain or the Linux Secret Service).
 The browser_login tool fills them into the site's sign-in page without the agent seeing them,
 and only on the origins given with --url. In a terminal the username is asked, and the password
 and the TOTP secret with hidden prompts. From a pipe, --username-stdin reads the username from
 the first line of stdin, then the password and, with --totp, the TOTP secret (base32, or the
-otpauth:// URI of the QR code), one per line, then each --field in the order given (asked
-hidden on a terminal, a choice asked visibly). A field is a secret by default: browser_login
-fills it only into a password or tel input of the site's sign-in form, and every result hides it
-anywhere; a secret needs 4 characters at least. A choice goes into a select or a text field and
-is hidden where it stands as a whole word. browser_login looks for the page field whose name,
-id, autocomplete or label is the field's name as a whole word, in the form of the username and
-password it fills, and fills none when two match: the agent then names it by ref in fields. A
-select gets the option whose value or label is the stored value.
---username <name> still works, with a warning: any user of the machine can read a command's
-arguments in the process list.
+otpauth:// URI of the QR code), one per line. --username <name> still works, with a warning: any
+user of the machine can read a command's arguments in the process list.
 
 Examples:
   $ turno-browser vault add work github --url https://github.com/login --totp
   $ printf '%s\n%s\n' "$USERNAME" "$PASSWORD" | turno-browser vault add work mail --url https://mail.example.com --username-stdin
-  $ turno-browser vault add work app --url https://app.example.com/login --field pin --field profile
   $ turno-browser vault list work
   $ turno-browser vault list work --json
   $ turno-browser vault submit work auto
@@ -493,13 +482,12 @@ Examples:
 ```text
 Usage:
   turno-browser vault add <identity> <site> --url <sign-in page> [--url
-      <url>]... [--username-stdin] [--totp] [--field <name>]... [--dry-run]
-    store a site's username, password, optional TOTP secret and extra fields
-    (asked, or on stdin)
+      <url>]... [--username-stdin] [--totp] [--dry-run]
+    store a site's username, password and optional TOTP secret (asked hidden, or
+    on stdin)
 
 Examples:
   $ turno-browser vault add work github --url https://github.com/login --totp
-  $ turno-browser vault add work app --url https://app.example.com/login --field pin --field profile
 ```
 
 ### turno-browser vault list
@@ -698,26 +686,6 @@ file that asks for anything else is refused as damaged.
 
 Examples:
   $ turno-browser import school.session --as school-laptop
-```
-
-## turno-browser scrub
-
-```text
-Usage:
-  turno-browser scrub <id> [--dir <path>]... [--dry-run] [--json]
-    replace the vault's values in files the identity's servers already wrote
-    (logs, snapshots, flows)
-
-Replaces the identity's vault values (user names, passwords, passkey keys, in the forms pages
-and URLs give them) with the marks a tool result shows, [vault: <site> password], in the files
-its servers already wrote: the state folder (the background server's server.log and its
-.playwright-mcp snapshots and logs, recordings, caches) and its saved flows. --dir adds a folder,
-such as the .playwright-mcp of a project an agent ran the server from. Servers redact what they
-write once they know a value; scrub is for files written before that. Files that are not text
-(screenshots, traces, PDFs) are listed, not rewritten. Stop the identity's servers first.
-
-Examples:
-  $ turno-browser scrub school --dir ./.playwright-mcp --dry-run
 ```
 
 ## turno-browser record
@@ -1084,14 +1052,6 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
   TURNO_BROWSER_IDLE=15m   close Chrome after this long without a tool call (headed too); the
                            next call opens it again with the same profile. "0" keeps it open.
                            --idle-timeout <ms> and a --config of your own take precedence.
-  TURNO_BROWSER_CALL_TIMEOUT=90s
-                           answer a tool call that has not finished after this long with what
-                           is still pending (a dialog the page shows, say), and go on serving.
-                           Tools that wait by design (a person, a model, browser_wait_for) are
-                           not limited. "0" turns the limit off.
-  TURNO_BROWSER_SCRIPT_TIMEOUT=10m
-                           the same for browser_evaluate and browser_run_code_unsafe, whose
-                           scripts may take long on purpose (a bulk fetch, a download).
   TURNO_BROWSER_SNAPSHOT=full|compact
                            full: page snapshots as Playwright writes them, not compacted;
                            compact: no changes on an action's result (default: compact, a
@@ -1170,13 +1130,6 @@ Background server (for shell use without turno; turno-browser do starts it):
   --background-idle <duration>
                            exit after this long without a request (default 15m; "0" never);
                            also TURNO_BROWSER_BACKGROUND_IDLE. Chrome closes first
-  --connect <id>           a stdio MCP server that relays every call to the identity's background
-                           server, starting it when none runs (and again after it exits on its
-                           idle timeout): an agent that speaks only stdio shares the browser
-                           turno-browser do uses, and the browser (with its session cookies)
-                           outlives the agent. Takes --headless and --background-idle <duration>
-                           for a server it starts; a running server keeps its own. Each bridge is
-                           one session, ended when it exits
   While the background server of an identity runs, it alone drives the identity's browser: a
   stdio server of that identity (an agent's, or mcpd's) answers each call that needs the browser
   with an error that names the background server, and the background server does not start while
@@ -1193,5 +1146,4 @@ Examples:
   turno-browser-mcp --identity work --live
   turno-browser-mcp --identity work --background --background-idle 30m
   turno-browser-mcp --identity work --virtual-display
-  turno-browser-mcp --connect work --headless
 ```

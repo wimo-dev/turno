@@ -1019,6 +1019,19 @@ export function vaultTotpHosts(id: string, env: NodeJS.ProcessEnv = process.env)
   }
 }
 
+/**
+ * The host names of the sites in the vault with a password and no TOTP secret (the ones
+ * browser_login asks a one-time code helper for), from the index alone; none when it is unreadable.
+ */
+export function vaultHostsWithoutTotp(id: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  try {
+    const sites = Object.values(readIndex(id, env).sites).filter((s) => !s.totp && s.password !== false);
+    return [...new Set(sites.flatMap((s) => s.origins.map((o) => new URL(o).hostname)))];
+  } catch {
+    return [];
+  }
+}
+
 /** The host names of every origin in the vault, from the index alone; undefined when it is unreadable. */
 export function vaultHosts(id: string, env: NodeJS.ProcessEnv = process.env): string[] | undefined {
   try {

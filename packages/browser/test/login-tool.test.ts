@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { chmodSync, readFileSync, readdirSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -101,6 +101,7 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         <label>Notes <textarea name="notes"></textarea></label>
         <button>Sign in</button>
       </form>`,
+    "/mailed": `<title>Two-step</title><p>We sent a code to your email.</p><form method="post" action="/session"><label>Code <input name="otp" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
     "/code": `<title>Two-step</title><form method="post" action="/session"><label>Code <input name="otp" autocomplete="one-time-code" inputmode="numeric"></label><button>Verify</button></form>`,
     // Counts the trusted key presses in each field, so a test sees the typing without a value.
     "/typed": `<title>Sign in</title><form method="post" action="/session">
@@ -592,6 +593,75 @@ describe.skipIf(reason !== undefined)(
       assertClean(filled.text, [sent]);
       expect(base32Decode(TOTP_SECRET).length).toBe(20);
     }, 120_000);
+
+    it.skipIf(process.platform === "win32")(
+      "asks the one-time code helper for a code the site sent, when the vault holds no TOTP secret",
+      async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("mailed", web.url);
+        vaultSetSubmit("mailed", "auto", { env: sb.env });
+        const seen = join(sb.home, "seen");
+        const helper = join(sb.home, "bin", "codes");
+        sb.write(
+          "bin/codes",
+          `#!/bin/sh\necho "$1 $2 $TURNO_BROWSER_IDENTITY $TURNO_BROWSER_ORIGIN" > "${seen}"\n[ -f "${sb.home}/no-code" ] || echo 583920\n`,
+        );
+        chmodSync(helper, 0o755);
+        sb.env.TURNO_BROWSER_CODE_HELPER = `command:${helper}`;
+        const client = await start("mailed");
+        // The page says the code went by email: the agent is told browser_login asks the helper.
+        const asked = await call(client, "browser_navigate", { url: `${web.url}/mailed` });
+        expect(asked.text).toMatch(
+          /### Challenge\nThis page \(127\.0\.0\.1\) asks for a one-time code \(email\)\. The person set a one-time code helper and the vault keeps this site's sign-in: call browser_login/,
+        );
+        const filled = await call(client, "browser_login", { site: "local" });
+        expect(filled.error, filled.text).toBe(false);
+        expect(filled.text).toMatch(/Filled the one-time code/);
+        expect(new URLSearchParams(web.posted[0]).get("otp")).toBe("583920");
+        expect(readFileSync(seen, "utf8").trim()).toBe(`code local mailed ${web.url}`);
+        assertClean(filled.text, ["583920"]);
+
+        // No code came: an error that says so, nothing filled or sent.
+        sb.write("no-code", "");
+        await call(client, "browser_navigate", { url: `${web.url}/code` });
+        const none = await call(client, "browser_login", { site: "local" });
+        expect(none.error).toBe(true);
+        expect(none.text).toMatch(
+          /nothing to fill on http:\/\/127\.0\.0\.1:\d+: the one-time code \(the one-time code helper had none\)/,
+        );
+        expect(web.posted).toHaveLength(1);
+      },
+      120_000,
+    );
+
+    it("says on a code page and on stderr that a one-time code helper set to a wrong value cannot be used", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("misset", web.url);
+      sb.env.TURNO_BROWSER_CODE_HELPER = "command:codes";
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [bin, "--identity", "misset", "--headless"],
+        env: sb.env as Record<string, string>,
+        cwd: sb.home,
+        stderr: "pipe",
+      });
+      let stderr = "";
+      transport.stderr?.on("data", (d: Buffer) => {
+        stderr += d.toString();
+      });
+      running.push(transport);
+      const client = new Client({ name: "login-tool", version: "0.0.0" });
+      await client.connect(transport);
+      const asked = await call(client, "browser_navigate", { url: `${web.url}/mailed` });
+      expect(asked.text).toMatch(/ask the person for it/);
+      expect(asked.text).toMatch(
+        /The one-time code helper is set but cannot be used \(.*\), so browser_login cannot ask it: the person should run turno-browser doctor\./,
+      );
+      expect(stderr).toMatch(/turno-browser-mcp: The one-time code helper is set but cannot be used/);
+      expect(stderr.match(/one-time code helper is set but cannot be used/g)).toHaveLength(1);
+    }, 60_000);
 
     it("types the values key by key when humanize is on, and still no result shows one", async () => {
       const web = await site();
