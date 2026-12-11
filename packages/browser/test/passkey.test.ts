@@ -2,7 +2,7 @@ import type { Frame, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import type { StepRun, StepSettle } from "../src/human-step.js";
 import { passkeyResult, recordedLoginMethod } from "../src/login-passkey.js";
-import { PasskeyWatch, parseReport, passkeyKind, passkeyOutcome } from "../src/passkey.js";
+import { PasskeyWatch, createPasskeyProbe, parseReport, passkeyKind, passkeyOutcome } from "../src/passkey.js";
 
 describe("passkeyKind", () => {
   it("is modal only for a WebAuthn request the person must answer now", () => {
@@ -136,6 +136,69 @@ describe("PasskeyWatch", () => {
     expect(watch.takeNotes().map((n) => n.data)).toEqual([
       { op: "get", origin: "https://example.com", ended: "settled", waitedMs: 1200, outcome: "left" },
     ]);
+  });
+});
+
+describe("createPasskeyProbe with a frame that does not answer", () => {
+  /**
+   * A page whose main frame shows no sign-in page and whose child frame shows one but answers no
+   * script until `release()`, as a cross-site iframe whose script loops does.
+   */
+  function busyPage() {
+    let release!: () => void;
+    const released = new Promise<void>((r) => {
+      release = r;
+    });
+    const seen = { signIn: 0, restored: 0 };
+    const handle = {
+      evaluate: (fn: (...a: unknown[]) => unknown) => {
+        const src = String(fn);
+        if (src.includes("next")) return new Promise(() => {});
+        if (src.includes("restore")) {
+          seen.restored++;
+          return Promise.resolve();
+        }
+        return Promise.resolve(true);
+      },
+      dispose: () => Promise.resolve(),
+    };
+    const child = {
+      evaluate: async (fn: unknown, _arg?: unknown, _options?: unknown, isolated?: boolean) => {
+        await released;
+        if (isolated && String(fn).includes("=> 1")) return 1;
+        seen.signIn++;
+        return true;
+      },
+      evaluateHandle: async () => {
+        await released;
+        return handle;
+      },
+    };
+    const main = { evaluate: async () => false };
+    const page = {
+      isClosed: () => false,
+      once: () => page,
+      mainFrame: () => main,
+      frames: () => [main, child],
+    } as unknown as Page;
+    return { page, release, seen };
+  }
+
+  it("does not wait for it, arms it once it answers, and puts the originals back when the action is over", async () => {
+    const { page, release, seen } = busyPage();
+    const probe = createPasskeyProbe(() => {}, 50);
+    const started = performance.now();
+    const done = await probe.arm(page);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    // A second action while the frame is still silent queues no second arming.
+    const again = await probe.arm(page);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    done();
+    again();
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await expect.poll(() => seen.restored).toBe(1);
+    expect(seen.signIn).toBe(1);
   });
 });
 

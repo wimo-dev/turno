@@ -31,6 +31,9 @@ const BIG = `data:image/png;base64,${Buffer.from(Array.from({ length: 48_000 }, 
 const PIN = "4826-1937";
 const PROFILE = "Staff profile";
 
+/** An iframe of the site's other name (localhost), which Chrome counts as another site. */
+const SPIN_FRAME = `<script>document.write('<iframe src="http://localhost:' + location.port + '/spin"></iframe>')</script>`;
+
 let sb: Sandbox;
 const running: StdioClientTransport[] = [];
 beforeEach(() => {
@@ -162,6 +165,14 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         <label>Card PIN <input name="card_pin" type="password"></label><label>Staff PIN <input name="staff_pin" type="password"></label>
         <button>Sign in</button></form>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
+    // Pages with a cross-site iframe (localhost) whose script never yields once it starts: Chrome
+    // runs it in its own process, so the page keeps working, but the frame never answers a script.
+    "/news": `<title>News</title><p>News</p>${SPIN_FRAME}`,
+    "/login-ad": `<title>Sign in</title><form method="post" action="/session">
+        <label>Email <input name="email" type="email" autocomplete="username"></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+        <button>Sign in</button></form>${SPIN_FRAME}`,
+    "/spin": `<p>ad</p><script>setTimeout(() => { for (;;) {} }, 200)</script>`,
     // A page whose address and links carry a stored value under a parameter named for something
     // else, and an API that answers with it.
     "/form": `<title>Form</title><a href="${"?"}ref=${encodeURIComponent(PASSWORD)}&amp;page=2">next</a>
@@ -720,5 +731,43 @@ describe.skipIf(reason !== undefined)(
       expect(refused.error).toBe(true);
       expect(refused.text).toMatch(/records the session/);
     }, 120_000);
+
+    describe("a page with a cross-site frame that never answers", () => {
+      /** A call, and how long it took; a call that hangs fails at the client's 30 s. */
+      const timed = async (client: Client, name: string, args: Record<string, unknown> = {}) => {
+        const started = performance.now();
+        const res = await client.callTool({ name, arguments: args }, undefined, { timeout: 30_000 });
+        return { ms: performance.now() - started, text: textOf(res), error: Boolean(res.isError) };
+      };
+
+      it("answers browser_evaluate in seconds", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        addIdentity("spin", sb.env);
+        const client = await start("spin");
+        await call(client, "browser_navigate", { url: `${web.url}/news` });
+        // The frame's loop starts 200 ms after it loads.
+        await call(client, "browser_wait_for", { time: 1 });
+        const read = await timed(client, "browser_evaluate", { function: "() => document.title" });
+        expect(read.error, read.text).toBe(false);
+        expect(read.text).toContain("News");
+        expect(read.ms).toBeLessThan(10_000);
+      }, 120_000);
+
+      it("fills the sign-in page with browser_login in seconds", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("spin-login", web.url);
+        const client = await start("spin-login");
+        await call(client, "browser_navigate", { url: `${web.url}/login-ad` });
+        await call(client, "browser_wait_for", { time: 1 });
+        const filled = await timed(client, "browser_login", { site: "local" });
+        expect(filled.error, filled.text).toBe(false);
+        expect(filled.ms).toBeLessThan(15_000);
+        expect(web.posted).toHaveLength(1);
+        expect(new URLSearchParams(web.posted[0]).get("password") === PASSWORD).toBe(true);
+        assertClean(filled.text);
+      }, 120_000);
+    });
   },
 );
