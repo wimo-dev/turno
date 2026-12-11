@@ -73,24 +73,27 @@ function randomRun(run: string): boolean {
  * repeat. A masked path segment reads a mark inside the URL, and the mark goes back to the page
  * when the agent hands it to a tool, so this side leans to masking:
  *
- * - two of lowercase, uppercase and digits, a letter other than `T` and `Z` (so a timestamp such
- *   as `20261211T103000Z` stays readable, and hex does not), and characters spread over 1.25 bits
- *   each or more: the least spread of 10,000,000 random hex tokens of 16 characters had 1.5, and
- *   base62's had 2.6;
- * - letters of one case without `-` or `_` (words run together, `privacypolicyupdate`, too);
- * - letters of one case with `-` or `_`, up to 23 characters: a dashed slug of this length
- *   (`getting-started-guide`) reads a mark too, as no test of its shape tells it from random
- *   letters often enough. A longer one stays readable: random tokens that long hold a digit or both
- *   cases;
- * - 16 to 19 digits and nothing else, as a random hex token can be all digits (20 or more already
- *   count, as account and device numbers). Digits with `-` or `_` (a date) stay readable.
+ * - two of lowercase, uppercase and digits, a letter other than `T`, `Z`, `t` and `z` (so a
+ *   timestamp such as `20261211T103000Z` stays readable, and hex does not), and characters spread
+ *   over 1.25 bits each or more: the least spread of 10,000,000 random hex tokens of 16 characters
+ *   had 1.5, and base62's had 2.6. A slug of any length with a digit or a capital is judged here,
+ *   so a long one is masked too;
+ * - letters of one case without `-`, `_` or `+`, at any length (words run together,
+ *   `privacypolicyupdate`, too);
+ * - letters of one case with `-`, `_` or `+`, up to 23 characters: a slug of this length
+ *   (`getting-started-guide`, `ANNUAL_REPORT_DRAFT`, `red+running+shoes`) reads a mark too, as no
+ *   test of its shape tells it from random letters often enough. A longer one stays readable:
+ *   random tokens that long hold a digit or both cases;
+ * - 16 to 19 digits and nothing else (a post ID, say), as a random hex token can be all digits
+ *   (20 or more already count, as account and device numbers). Digits with `-` or `_` (a date)
+ *   stay readable.
  */
 export function randomSegment(segment: string): boolean {
   const token = segment.replace(/={1,2}$/, "");
   if (token.length < 16 || !/^[A-Za-z0-9_+-]+$/.test(token)) return false;
   const { classes } = alphabetBits(token);
   if (classes >= 2) return /[A-SU-Ya-su-y]/.test(token) && shannon(token) >= 1.25;
-  if (/[A-Za-z]/.test(token)) return !/[-_]/.test(token) || token.length <= 23;
+  if (/[A-Za-z]/.test(token)) return !/[-_+]/.test(token) || token.length <= 23;
   return /^\d{16,19}$/.test(token);
 }
 
