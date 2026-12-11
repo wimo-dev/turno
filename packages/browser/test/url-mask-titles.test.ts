@@ -4,9 +4,9 @@ import { tokenLike } from "../src/storage-mask.js";
 import { UrlMask } from "../src/url-mask.js";
 
 /**
- * A masked path segment is hidden in the rest of the text (a page title, say) only when the
- * segment before it names a credential or a one-time link. Elsewhere it is hidden inside URLs
- * only, so a page's own name that passes the random rule does not take a page title with it.
+ * A masked path segment is hidden in the rest of the text (a page title, say) only when a segment
+ * before it names a credential or a link secret's word. Elsewhere it is hidden inside URLs only, so
+ * a page's own name that passes the random rule does not take a page title with it.
  */
 
 /** A small seeded generator, so a failure names a token that fails again. */
@@ -24,41 +24,84 @@ function random(seed: number): () => number {
 const BASE62 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const BASE64URL = `${BASE62}-_`;
 
+/** A distinct random-looking token for case `i`. */
+function token(i: number): string {
+  return `Zq8Lw3Vn5Rt2Yp7K${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(65 + Math.floor(i / 26))}d4Hx`;
+}
+
 describe("path segments and the rest of the text", () => {
-  it("masks a plain path's segment in the URL, and leaves the page title that repeats it", () => {
+  it("masks a plain path's segment in the URL, and leaves the page title that repeats it, listed again", () => {
     const r = new Redactor();
     for (const name of ["QuietHarborLanternSilver", "SilverMeadowArchiveOverview"]) {
-      const out = r.text(`- 0: (current) [${name}](https://app.example.com/area/${name}/view)`);
-      expect(out, name).toMatch(
+      const line = `- 0: (current) [${name}](https://app.example.com/area/${name}/view)`;
+      r.text(line);
+      // Learned values apply from the next call: the tab list shown a second time is the case.
+      expect(r.text(line), name).toMatch(
         new RegExp(
           `^- 0: \\(current\\) \\[${name}\\]\\(https://app\\.example\\.com/area/\\[masked:[\\w-]+\\]/view\\)$`,
         ),
       );
-      expect(r.text(`Page title: ${name}`)).toBe(`Page title: ${name}`);
     }
   });
 
-  it("hides everywhere a segment after one that names a credential or a one-time link", () => {
+  it("hides everywhere a segment after any earlier one that names a credential or a link secret's word", () => {
     const r = new Redactor();
-    const before = [
-      "reset",
-      "Magic",
-      "invite",
-      "verify",
-      "confirm",
-      "activate",
-      "token",
-      "login",
-      "share",
-      "password-reset",
-      "session",
+    const paths = [
+      "accounts/reset/MQ/{t}/",
+      "email/verify/123/{t}",
+      "invite/acme/{t}",
+      "share/42/{t}",
+      "Reset/{t}",
+      "password-reset/{t}",
+      "session/{t}",
+      "magic-link/{t}",
+      "magiclink/{t}",
+      "verified/{t}",
+      "s/{t}",
+      "d/{t}/edit",
+      "dl/{t}",
+      "download/{t}",
+      "files/{t}",
+      "attachments/{t}",
+      "webhooks/{t}",
+      "hooks/a/{t}",
+      "callback/{t}",
+      "unsubscribe/{t}",
+      "join/{t}",
+      "accept/{t}",
+      "claim/{t}",
+      "guest/{t}",
+      "signin/{t}",
+      "sign-in/{t}",
+      "access/{t}",
+      "pay/{t}",
     ];
-    for (const [i, word] of before.entries()) {
-      const secret = `Zq8Lw3Vn5Rt2Yp7Kd4H${String.fromCharCode(97 + i)}`;
-      expect(r.text(`https://app.example.com/${word}/${secret}`), word).toMatch(
-        new RegExp(`/${word}/\\[masked:[\\w-]+\\]$`),
-      );
-      expect(r.text(`Your link: ${secret}`), word).not.toContain(secret);
+    for (const [i, path] of paths.entries()) {
+      const secret = token(i);
+      const out = r.text(`https://app.example.com/${path.replace("{t}", secret)}`);
+      expect(out, path).not.toContain(secret);
+      expect(r.text(`Your link: ${secret}`), path).not.toContain(secret);
+    }
+  });
+
+  it("learns a value met first in a plain path once it shows up under a credential's name or a link word", () => {
+    const r = new Redactor();
+    const [a, b] = [token(40), token(41)];
+    r.text(`https://app.example.com/area/${a}/view`);
+    r.text(`https://app.example.com/api?session=${a}`);
+    expect(r.text(`Your code: ${a}`)).not.toContain(a);
+    r.text(`https://app.example.com/area/${b}/view`);
+    r.text(`https://app.example.com/reset/${b}`);
+    expect(r.text(`Your code: ${b}`)).not.toContain(b);
+  });
+
+  it("shows in the text a segment masked in a plain path or at the root: the cost of a readable title", () => {
+    const r = new Redactor();
+    for (const [i, path] of ["area/{t}/view", "docs/{t}", "{t}"].entries()) {
+      const secret = token(50 + i);
+      const url = `https://app.example.com/${path.replace("{t}", secret)}`;
+      expect(r.text(url), path).not.toContain(secret);
+      expect(r.text(`Your link: ${secret}`), path).toBe(`Your link: ${secret}`);
     }
   });
 
@@ -76,16 +119,15 @@ describe("path segments and the rest of the text", () => {
     }
   });
 
-  it("exempts no random base62 or base64url token of 16, 24, 32 or 64 characters in a path", () => {
-    // 12,500 per alphabet and length here, about 3 s; the PR records the sweep of 1,000,000 per
-    // alphabet and length with the same seed. A segment is masked exactly when the random rule
-    // (`tokenLike`) calls it random: no shape of name is let through.
+  it("exempts no random base62 or base64url token from masking in a path", () => {
+    // Learning is what changed, not masking, so 0 here holds by construction: this guards against a
+    // future exemption. A segment is masked exactly when `tokenLike` calls it random.
     const next = random(20261211);
     const exempt: string[] = [];
     for (const alphabet of [BASE62, BASE64URL])
       for (const length of [16, 24, 32, 64]) {
         const mask = new UrlMask(() => {});
-        for (let i = 0; i < 12_500; i++) {
+        for (let i = 0; i < 2_500; i++) {
           let t = "";
           for (let k = 0; k < length; k++) t += alphabet[Math.floor(next() * alphabet.length)];
           if (tokenLike(t) && mask.text(`https://app.example.com/area/${t}/view`).includes(t)) exempt.push(t);

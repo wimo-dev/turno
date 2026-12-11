@@ -21,9 +21,9 @@ import { credentialKey, tokenLike } from "./storage-mask.js";
  *   do a record's UUID and a search box's words (`?id=<uuid>`, `?q=...`). A value that is itself
  *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way;
  * - a path segment that looks random loses it (a UUID stays: it names a record). It is hidden in
- *   the rest of the text too only when the segment before it names a credential or a one-time
- *   link (`/reset/<token>`, `/session/<id>`: `learnedSegment`), so a page title that repeats a
- *   segment of a plain path stays readable;
+ *   the rest of the text too only when a segment before it names a credential or a link that
+ *   carries a secret (`/reset/<uid>/<token>`, `/files/<id>`: `learnedSegment`), so a page title
+ *   that repeats a segment of a plain path stays readable;
  * - the password of the user info always goes.
  *
  * Each value gets a mark, `[masked:k3Xq9ZpL2w]`, the same every time it shows up; marks are
@@ -318,30 +318,45 @@ function credentialName(name: string): boolean {
 }
 
 /**
- * Words of a path segment after which the next one is a one-time link's secret (`/reset/<token>`):
- * `reset`, `magic`, `invite`, `verify`, `confirm`, `activate`, `token`, `login` and `share`, and
- * the forms of them a path uses (`invitation`, `shared`, `tokens`).
+ * Words of a path segment after which a link's secret, not a page's name, almost always follows:
+ * one-time links (`/reset/<token>`, `/invite/<org>/<token>`), short and shared links (`/s/<id>`),
+ * signed downloads (`/files/<id>`), webhooks and callbacks, and links that sign in, pay or
+ * unsubscribe. A closed list: a word counts as one of the segment's words (`password-reset`), and
+ * one of one or two letters (`s`, `dl`) or written in pieces (`sign-in`, `magic-link`) only as the
+ * whole segment.
  */
-const ONE_TIME_PATH = new Set(
+const LINK_SECRET_WORDS: ReadonlySet<string> = new Set(
   [
-    "reset resets magic invite invites invitation invitations verify verification confirm confirmation",
-    "activate activation token tokens login logins share shared shares",
+    "reset resets magic magiclink invite invites invited invitation invitations verify verified",
+    "verification confirm confirmed confirmation activate activated activation token tokens login logins",
+    "share shared shares sharing s d l r dl download downloads file files attachment attachments",
+    "webhook webhooks hook hooks callback callbacks unsubscribe join accept claim guest signin access pay",
   ]
     .join(" ")
     .split(" "),
 );
 
+/** True when a path segment names a credential (`credentialKey`) or is a link secret's word. */
+function secretBefore(segment: string): boolean {
+  const plain = decoded(segment.split(";")[0] ?? "");
+  if (!plain) return false;
+  const words = wordsOf(plain);
+  return (
+    credentialKey(plain) ||
+    words.some((w) => w.length > 2 && LINK_SECRET_WORDS.has(w)) ||
+    LINK_SECRET_WORDS.has(words.join(""))
+  );
+}
+
 /**
  * Whether a masked path segment is hidden in the rest of the text too (learned, like a value under
- * a credential's name): when the segment before it (`before`) names a credential (as for cookies,
- * `credentialKey`) or a one-time link (`ONE_TIME_PATH`, any case). Any other masked segment is
+ * a credential's name): when any segment before it (`before`) names a credential or is a link
+ * secret's word (`secretBefore`, any case). Any other masked segment, one at the root included, is
  * hidden inside URLs only, so a page title that repeats it (a page's own name, which can pass the
  * random rule) stays readable; a page that prints such a token in its text shows it there.
  */
-function learnedSegment(before: string | undefined): boolean {
-  if (before === undefined) return false;
-  const plain = decoded(before);
-  return credentialKey(plain) || wordsOf(plain).some((w) => ONE_TIME_PATH.has(w));
+function learnedSegment(before: readonly string[]): boolean {
+  return before.some(secretBefore);
 }
 
 /** True when a value looks random enough to be a credential, whatever it is called. */
@@ -431,6 +446,8 @@ interface Marked {
   value: string;
   origin?: string;
   places: Set<string>;
+  /** Handed to `seen`: hidden in the rest of the text too. */
+  learned?: boolean;
 }
 
 export class UrlMask {
@@ -544,10 +561,9 @@ export class UrlMask {
         const [part = "", ...params] = segment.split(";");
         // A file name with a hash in it (`app-8f3K9dL2.js`) is a build's, not a credential.
         const file = /\.[a-z0-9]{1,5}$/i.test(part);
-        const before = i > 0 ? segments[i - 1]?.split(";")[0] : undefined;
         const masked =
           !hidden(part) && !file && part.length >= 16 && randomValue(part)
-            ? this.markOf(part, site, `path:${i}`, learnedSegment(before))
+            ? this.markOf(part, site, `path:${i}`, learnedSegment(segments.slice(0, i)))
             : part;
         return [masked, ...params].join(";");
       })
@@ -722,15 +738,22 @@ export class UrlMask {
         this.marks.delete(old);
         this.values.delete(oldMark);
       }
+    }
+    const known = this.values.get(mark)!;
+    // Learned the first time it shows up where a credential stands, whether turno met it before
+    // in a plain place or not (`/files/<t>`, then `?session=<t>`).
+    if (credential && !known.learned) {
       const plain = decoded(value);
-      if (credential && tokenLike(plain)) this.seen?.(plain, mark);
+      if (tokenLike(plain)) {
+        known.learned = true;
+        this.seen?.(plain, mark);
+      }
     }
     // The site is bound once, the first time turno masks the value in a URL that names its host (a
     // link without a host binds none, ever: see the top of this file). A URL of another site that
     // holds it later (the page a restored link led to, say) teaches nothing, or a value sent to a
     // site once by any trick would go back there freely from then on. On its own site, each
     // place turno shows it in is one it may go back to.
-    const known = this.values.get(mark)!;
     if (site && known.origin === undefined) known.origin = site;
     if (site && known.origin === site) known.places.add(place);
     return enc ? encodeURIComponent(mark) : mark;
