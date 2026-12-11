@@ -62,11 +62,15 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_SCRIPT_TIMEOUT",
-        "the same limit for browser_evaluate and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit)",
+        "the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit)",
       ],
       [
         "TURNO_BROWSER_SNAPSHOT",
         "full: turno-browser returns page snapshots as Playwright writes them; compact: no changes on an action's result (default: compact, a table of contents for a long page, and an action that stays on the page answers with what changed)",
+      ],
+      [
+        "TURNO_BROWSER_PAGE_SCRIPTS",
+        "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off)",
       ],
       [
         "TURNO_BROWSER_BACKGROUND_IDLE",

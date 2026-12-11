@@ -92,6 +92,7 @@ import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
 import { MemoryWatch } from "./memory.js";
 import { runtimeReport } from "./runtime-stats.js";
 import { PageActivity } from "./page-activity.js";
+import { pageScriptsOn } from "./page-script-tool.js";
 import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
 import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
@@ -286,6 +287,9 @@ export interface Host {
 
 /** Tells the client a long call is still at work: MCP progress, when the call asked for it. */
 type Progress = (elapsedMs: number, message: string) => void;
+
+/** Why a script tool may not run, or why its result may not leave (`scriptRisk`). */
+type ScriptRisk = "vault-code" | "unconfirmed" | "held" | "nearby" | "unreadable";
 
 /** Upstream joins the text parts of a result into one (`mergeTextParts`). */
 export function mergeTextParts(result: ToolResult): ToolResult {
@@ -2076,6 +2080,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let devtools: (() => string | undefined) | undefined;
     let authenticators: VaultAuthenticators | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
+    // The session's view, for a script tool's checks on its current page (`refuseScript`).
+    let scriptView: SessionView | undefined;
     if (tool.browser !== false) {
       const running = await this.browser();
       // Attach mode: a turno tool acts on the current page (browser_login fills it, a captcha is
@@ -2111,6 +2117,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         shared = { sharing: running.sharing, view, key, call };
       }
       const { backend, governor } = running;
+      scriptView = view;
       const unchosenTab = () => unchosenUserTab(backend, governor, this.chosenUserTabs);
       if (running.launched.userBrowser) unchosenNow = unchosenTab;
       stock = this.stockAccess(
@@ -2129,6 +2136,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const recorder = this.recorderFor(session);
     const secretHook = this.secretHook(recording);
     try {
+      const scriptRefused = scriptView ? await this.refuseScript(name, scriptView.backend) : undefined;
+      if (scriptRefused) return errorResult(scriptRefused, json);
       await recording?.beforeCall();
       const context = {
         config: this.host.config,
@@ -2161,7 +2170,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             }
           : {}),
       };
-      const result = await tool.handle(context, parsed.params);
+      const handled = await tool.handle(context, parsed.params);
+      const result = (scriptView ? await this.withheldScript(name, scriptView.backend, json) : undefined) ?? handled;
+      // A script may have read or set a session cookie or storage item: its value joins the
+      // redactor before the result leaves, as after a stock call.
+      if (SCRIPT_TOOLS.has(name) && browserContext)
+        await this.host.storage.refresh(browserContext, stock?.currentPage());
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
@@ -2217,7 +2231,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const endCall = idle?.begin();
     const { backend, config } = running;
     const refused =
-      this.refuseScript(name, backend) ??
+      (await this.refuseScript(name, backend)) ??
       (launched.userBrowser
         ? (refuseUserTabClose(name, args, backend, governor) ??
           refuseUnchosenUserTab(name, backend, governor, this.chosenUserTabs))
@@ -2259,10 +2273,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const page = backendContext(backend)?.currentTab()?.page;
         const key = session ?? DIRECT_SESSION;
         await running.cursor?.begin(page, key, this.clients.get(key));
-        result =
+        const refused =
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
-          (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json)) ??
-          (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
+          (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json));
+        result = refused ?? (await this.withCursor(running, name, page, () => backend.callTool(name, args, signal)));
+        // Only a call that ran has a result to withhold.
+        if (!refused) result = (await this.withheldScript(name, backend, json)) ?? result;
         if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
         if (launched.userBrowser) {
           // A select of one of the person's tabs makes it one the agent works in, before the check below.
@@ -2336,7 +2352,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       else {
         // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
         if (options.outerCall !== undefined) sharing.stepStarted(call);
-        const why = this.refuseScript(name, backend);
+        const why = await this.refuseScript(name, backend);
         if (why) result = errorResult(why, json);
         else {
           const snapshot = config.snapshot ?? {};
@@ -2363,12 +2379,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 .catch(() => {});
             const acted = tabs.current();
             await running.cursor?.begin(acted, key, this.clients.get(key));
-            result =
+            const refused =
               (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
-              (running.launched.engine === "lightpanda"
-                ? undefined
-                : await coveredBeforeCall(acted, name, args, json)) ??
-              (await this.withCursor(running, name, acted, () => backend.callTool(name, args, signal)));
+              (running.launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(acted, name, args, json));
+            result =
+              refused ?? (await this.withCursor(running, name, acted, () => backend.callTool(name, args, signal)));
+            // Only a call that ran has a result to withhold.
+            if (!refused) result = (await this.withheldScript(name, backend, json)) ?? result;
             if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
@@ -2642,20 +2659,68 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
-   * The script tools near the vault: `browser_evaluate` and `browser_run_code_unsafe`
-   * are refused on a page browser_login filled, until it navigates; `browser_run_code_unsafe`
-   * runs code in this process, which can read the secret store, so it is refused for an
-   * identity that has vault credentials at all.
+   * After a script tool ran, whether it failed or not: the checks of `refuseScript` again, once
+   * the navigations made during the call are checked. A page that came to hold filled values
+   * while the script ran (a filled document coming back, here or in a tab near it) may be the one
+   * that answered it, so the result, or the error, is withheld.
    */
-  private refuseScript(name: string, backend: BrowserBackendInstance): string | undefined {
+  private async withheldScript(
+    name: string,
+    backend: BrowserBackendInstance,
+    json: boolean,
+  ): Promise<ToolResult | undefined> {
+    const risk = await this.scriptRisk(name, backend);
+    if (!risk || risk === "vault-code") return undefined;
+    const why: Record<Exclude<ScriptRisk, "vault-code">, string> = {
+      held: "while it ran, this page came to hold values browser_login filled from the vault (a filled document came back), so its result may show them. Submit the form or navigate away before running a script here.",
+      unconfirmed:
+        "while it ran, this page changed document, and the new one did not answer in time to confirm it holds no values browser_login filled from the vault. Try again once the page has loaded.",
+      nearby:
+        "while it ran, a tab of the same site (or a page it opened) came to hold values browser_login filled from the vault, which a script here could read. Submit that form or navigate that tab away before running a script here.",
+      unreadable:
+        "when it ended, another tab held values browser_login filled from the vault, and turno could not read the security origin of this page or of that tab, so it cannot rule out that the script reached them. Try again once the pages have loaded.",
+    };
+    return errorResult(`${name} ran, but its result is withheld: ${why[risk]}`, json);
+  }
+
+  /**
+   * The script tools near the vault (`SCRIPT_TOOLS`) are refused on a page browser_login filled,
+   * until it shows another document, and on a page of the same origin in another tab, which could
+   * reach it; `browser_run_code_unsafe` runs code in this process, which can read the secret
+   * store, so it is refused for an identity that has vault credentials at all.
+   */
+  private async refuseScript(name: string, backend: BrowserBackendInstance): Promise<string | undefined> {
+    const risk = await this.scriptRisk(name, backend);
+    if (!risk) return undefined;
+    if (risk === "vault-code") {
+      const id = this.host.identity?.id;
+      return `${name} is refused for browser identity "${id}" because it has vault credentials: it runs code in the server process, which can read the secret store. Use the other browser tools, or an identity without a vault.`;
+    }
+    const why: Record<Exclude<ScriptRisk, "vault-code">, string> = {
+      unconfirmed:
+        "is refused on this page for now: it held values browser_login filled from the vault, and its document did not answer in time to confirm it is another one. Try again once the page has loaded.",
+      held: "is refused on this page: it holds values browser_login filled from the vault (or a password typed while recording or with the live view on). Submit the form or navigate away first.",
+      nearby:
+        "is refused on this page: another tab of the same site (or a page it opened) holds values browser_login filled from the vault, and a script here could read them through it. Submit that form or navigate that tab away first.",
+      unreadable:
+        "is refused on this page: another tab holds values browser_login filled from the vault, and turno could not read the security origin of this page or of that tab, so it cannot rule out that a script here reaches them. Try again once the pages have loaded, or submit that form or navigate that tab away first.",
+    };
+    return `${name} ${why[risk]}`;
+  }
+
+  /** What stands against running a script tool now on the current page of `backend`, if anything. */
+  private async scriptRisk(name: string, backend: BrowserBackendInstance): Promise<ScriptRisk | undefined> {
     if (!SCRIPT_TOOLS.has(name)) return undefined;
     const identity = this.host.identity;
-    if (name === "browser_run_code_unsafe" && identity && vaultHasSites(identity.id, identity.env)) {
-      return `${name} is refused for browser identity "${identity.id}" because it has vault credentials: it runs code in the server process, which can read the secret store. Use the other browser tools, or an identity without a vault.`;
-    }
-    if (this.host.guard.holds(backendContext(backend)?.currentTab()?.page)) {
-      return `${name} is refused on this page: it holds values browser_login filled from the vault (or a password typed while recording or with the live view on). Submit the form or navigate away first.`;
-    }
+    if (name === "browser_run_code_unsafe" && identity && vaultHasSites(identity.id, identity.env)) return "vault-code";
+    const page = backendContext(backend)?.currentTab()?.page;
+    // The check of a held page's last navigation (did it load another document?) is done first.
+    await this.host.guard.settled();
+    if (this.host.guard.unconfirmed(page)) return "unconfirmed";
+    if (this.host.guard.holds(page)) return "held";
+    const nearby = await this.host.guard.holdsNearby(page);
+    if (nearby === "same") return "nearby";
+    if (nearby === "unreadable") return "unreadable";
     return undefined;
   }
 
@@ -3291,9 +3356,11 @@ export function createHost(options: HostOptions): Host {
   const actKey = atStart?.act as ActKey;
   const actOn = (sampling: boolean) => !!actFallback && actListed(actKey, actFallback, sampling);
   const captcha = identityEnv ? resolveCaptchaSource(atStart?.captcha, identityEnv) : undefined;
+  // Scripts in the page's own context: only when the environment asks for them (a bad value fails here).
+  const pageScripts = pageScriptsOn(identityEnv ?? process.env);
   const turnoTools = [
     ...(options.turnoTools ?? TURNO_TOOLS),
-    ...optInTools({ act: actOn(true), captcha: !!captcha && captcha.kind !== "none" }),
+    ...optInTools({ act: actOn(true), captcha: !!captcha && captcha.kind !== "none", pageScripts }),
   ].filter((t) => !disabled.has(t.schema.name));
   checkTurnoTools(turnoTools, tools.browserTools);
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));

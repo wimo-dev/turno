@@ -37,8 +37,9 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_SECRET_STORE` | system (default): the Keychain, the Secret Service or DPAPI; command:&lt;absolute path&gt;: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers); turno mcp daemon start writes it into the gateway's service, so run it again after a change |
 | `TURNO_BROWSER_IDLE` | turno-browser closes Chrome after this long without a tool call (default: 15m) |
 | `TURNO_BROWSER_CALL_TIMEOUT` | turno-browser answers a tool call still running after this long with what is pending, and keeps serving (default: 90s; 0: no limit; tools that wait for a person or a model are not limited) |
-| `TURNO_BROWSER_SCRIPT_TIMEOUT` | the same limit for browser_evaluate and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit) |
+| `TURNO_BROWSER_SCRIPT_TIMEOUT` | the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit) |
 | `TURNO_BROWSER_SNAPSHOT` | full: turno-browser returns page snapshots as Playwright writes them; compact: no changes on an action's result (default: compact, a table of contents for a long page, and an action that stays on the page answers with what changed) |
+| `TURNO_BROWSER_PAGE_SCRIPTS` | on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off) |
 | `TURNO_BROWSER_BACKGROUND_IDLE` | the background server of a browser identity exits after this long without a request (default: 15m; 0: never) |
 | `TURNO_BROWSER_EXIT_CHECK` | 0: turno-browser does not look up where a proxy exits (one HTTPS request to get.geojs.io through the proxy, once a day) |
 | `TURNO_LIGHTPANDA_PATH` | the Lightpanda binary turno-browser's read mode runs (default: lightpanda on PATH) |
@@ -143,14 +144,19 @@ How turno behaves:
                               serving (default: 90s; 0: no limit; tools that
                               wait for a person or a model are not limited)
   TURNO_BROWSER_SCRIPT_TIMEOUT
-                              the same limit for browser_evaluate and
-                              browser_run_code_unsafe, whose scripts may take
-                              long on purpose (default: 10m; 0: no limit)
+                              the same limit for browser_evaluate,
+                              browser_evaluate_page and browser_run_code_unsafe,
+                              whose scripts may take long on purpose (default:
+                              10m; 0: no limit)
   TURNO_BROWSER_SNAPSHOT      full: turno-browser returns page snapshots as
                               Playwright writes them; compact: no changes on an
                               action's result (default: compact, a table of
                               contents for a long page, and an action that stays
                               on the page answers with what changed)
+  TURNO_BROWSER_PAGE_SCRIPTS  on: turno-browser also lists
+                              browser_evaluate_page, which runs a function in
+                              the page's own context, where its globals and
+                              functions are (default: off)
   TURNO_BROWSER_BACKGROUND_IDLE
                               the background server of a browser identity exits
                               after this long without a request (default: 15m;
