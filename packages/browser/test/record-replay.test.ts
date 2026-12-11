@@ -439,6 +439,40 @@ describe.skipIf(reason !== undefined)(
       await later.close();
     }, 120_000);
 
+    it("replays a step on a page whose address holds a masked value, in the same server and a later one", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("learned", sb.env);
+      const client = await start("learned");
+      // A slug after a link secret's segment: masked and learned, so its mark stays in the flow.
+      const page = `${web.url}/pages/share/quarterly-report-draft`;
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      expect((await call(client, "browser_record", { action: "start", name: "learned-page" })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const [step] = readFlow("learned", "learned-page", sb.env).steps;
+      expect(step!.targets?.target?.fingerprint?.url).toMatch(/\/pages\/share\/\[masked:[\w-]+\]$/);
+      const again = await call(client, "browser_replay", {
+        flow: "learned-page",
+        params: { email: "bob@example.com" },
+      });
+      expect(again.error, again.text).toBe(false);
+      await client.close();
+
+      // A later server gives the value another mark: the page still matches.
+      const later = await start("learned");
+      expect((await call(later, "browser_navigate", { url: page })).error).toBe(false);
+      const replayed = await call(later, "browser_replay", {
+        flow: "learned-page",
+        params: { email: "carol@example.com" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: carol@example\.com/);
+      await later.close();
+    }, 120_000);
+
     it('with "sharing": "tabs", records only the session that started, and replays in its tabs', async () => {
       const web = await site();
       onTestFinished(() => web.close());

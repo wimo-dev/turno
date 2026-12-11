@@ -167,13 +167,27 @@ export function redactFingerprint(
 
 const norm = (t: string | undefined) => (t ?? "").toLowerCase();
 
+/** A URL credential's mark (`[masked:...]`): each server gives a value its own. */
+const MARK = /\[masked:[^\]]*\]/g;
+
+/**
+ * True when two page addresses, each as a flow saves it, name the same page: a mark matches any
+ * mark in its place, since a later server gives the same value another one. Where a value is
+ * masked the check is looser (`/area/<a>` and `/area/<b>` compare equal); the rest of the element's
+ * fingerprint (its role, name, label and landmark) still has to match for the step to run.
+ */
+function samePage(recorded: string, now: string): boolean {
+  return recorded.replace(MARK, "[masked]") === now.replace(MARK, "[masked]");
+}
+
 /**
  * How the element found now differs from the recorded one, in words; empty when it is the same.
  * Names compare without case; a field missing from either side is not compared, except the name.
+ * `now.url` is masked as a flow saves it (`redactFingerprint`'s address), so marks compare.
  */
 export function differences(recorded: Fingerprint, now: Fingerprint): string[] {
   const out: string[] = [];
-  if (recorded.url !== now.url) out.push(`the page is ${now.url}, not ${recorded.url}`);
+  if (!samePage(recorded.url, now.url)) out.push(`the page is ${now.url}, not ${recorded.url}`);
   if (recorded.role !== now.role) out.push(`it is a ${now.role}, not a ${recorded.role}`);
   if (norm(recorded.name) !== norm(now.name))
     out.push(`its name is ${JSON.stringify(now.name)}, not ${JSON.stringify(recorded.name)}`);
