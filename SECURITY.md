@@ -222,12 +222,17 @@ What it guards against:
   `browser_run_code_unsafe` are refused until the page navigates; `browser_run_code_unsafe`,
   which runs code in the server process, is refused for any identity that has vault
   credentials. `browser_login` also refuses to fill a page that code the agent ran may still
-  reach: a page of an origin where a script tool ran in this browser (in a batch or a replay
-  too), until the browser restarts, since such code can outlive its page; any page while a route
-  the agent added with `browser_route` is active, and afterwards a page of an origin that loaded
-  something while it was; and every page once `browser_run_code_unsafe` ran in the browser, since
-  init scripts and routes added from there cannot be listed. The refusal says what to do: start
-  the browser again, remove the routes, or let a person sign in. A password goes only into `<input type="password">`, a username and a code only
+  reach, and so does a flow that types a value from the secret store: a page of an origin where
+  a script tool ran (in a batch or a replay too), counted by the frame's own security origin so
+  an about:blank window counts with its opener's; any page while a route the agent added with
+  `browser_route` is active, and afterwards a page of an origin that loaded something while it
+  was, in any browser context; and every page once `browser_run_code_unsafe` ran, since init
+  scripts and routes added from there cannot be listed. This holds for as long as the server
+  runs, whatever the agent closes or reloads, attach mode included, since such code can outlive
+  its page and the browser. An origin that cannot be read counts as reached. The refusal says
+  what to do; nothing is filled in its place. No tool opens a `javascript:` or `vbscript:` URL,
+  which runs code in the page, and an identity whose policy turns `evaluate` off opens no `data:`
+  URL either. A password goes only into `<input type="password">`, a username and a code only
   into text inputs, also when the model names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
@@ -284,10 +289,13 @@ What it does not guard against:
   An identity policy can turn `storage`, `evaluate` and `run_code` off.
 - An agent that runs scripts. What keeps the vault's values from an agent that runs scripts in
   the browser is an identity policy that turns the script tools off (`evaluate` and
-  `run_code`). The refusal of `browser_login` on a page where the agent ran code is a second
-  defense on top of the policy, not a replacement for it: a script on the site's origin can
-  leave behind something that outlives the browser, such as a service worker in a persistent
-  profile, and turno does not see it.
+  `run_code`), together with the refusal of URLs that run code. The refusal of `browser_login`
+  on a page where the agent ran code is a second defense on top of the policy, not a
+  replacement for it. It knows only what this server saw: code a script left in a persistent
+  profile, such as a service worker, stays there after a restart, and a later server does not
+  know about it, so in a persistent profile the site's data has to be cleared before signing
+  in again. A site that runs what it reads from its own storage, which the storage tools can
+  write, is the site's own behavior and is not covered.
 
 #### Passkeys
 
