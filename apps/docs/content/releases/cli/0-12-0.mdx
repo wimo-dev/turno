@@ -1,13 +1,13 @@
 ---
 title: turno 0.12.0
-description: "turno 0.12.0 goes with turno-browser 0.17.0."
+description: "turno mcp daemon start writes TURNO_SECRET_STORE, the secret helper, into the gateway's service, and turno doctor warns when the service and the shell name different stores."
 product: cli
 version: 0.12.0
 date: 2026-12-11
 with: ["turno-browser@0.17.0","turno-core@0.7.0"]
 ---
 
-It goes with [turno-browser 0.17.0](/releases/browser/0-17-0).
+turno hands **[a secret helper](/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper)** to the gateway: `turno mcp daemon start` writes `TURNO_SECRET_STORE` into the gateway's service, and `turno doctor` warns when the installed service has another value than your shell. It goes with [turno-browser 0.17.0](/releases/browser/0-17-0).
 
 ## Upgrade
 
@@ -15,8 +15,41 @@ It goes with [turno-browser 0.17.0](/releases/browser/0-17-0).
 
 **Update `turno-cli` and `turno-browser` together**, as with every release.
 
+With `TURNO_SECRET_STORE` set in your shell, run this once so the gateway's service gets it (`turno doctor` warns until it does):
+
+```sh
+turno mcp daemon start
+```
+
 </Upgrade>
+
+## Highlights
+
+<Highlight area="Gateway" title="The secret helper, in the gateway too" href="/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper" more="A secret helper">
+
+```sh
+export TURNO_SECRET_STORE=command:/usr/local/bin/turno-secret-helper
+turno mcp daemon start
+turno doctor
+```
+
+`TURNO_SECRET_STORE=command:<absolute path>` names a program of your own that keeps every secret turno and turno-browser store in place of the Keychain, the Secret Service or DPAPI: the `keychain:` items of mcp.toml, OAuth logins, and the browser vault and the `keychain:` items of identity.json.
+
+- **The calls**: `get|set|remove <name>`, with values only on stdin and stdout. turno never falls back to the system store when the helper fails.
+- **`turno mcp daemon start`**: writes the variable into the gateway's service (the LaunchAgent or the systemd user unit), so the gateway resolves `keychain:` references in the same store as your shell.
+- **`turno doctor`**: shows the store, and warns when the installed service has another value than the shell; `turno doctor --fix` runs `turno mcp daemon start`. `turno doctor --security` fails on a value that names no store turno can use.
+- **Limits**: a helper that does not answer in 60 seconds is ended with everything it started, and one that is not executable is refused.
+
+</Highlight>
+
+## More
+
+- **`turno help environment`**: lists `TURNO_BROWSER_CODE_HELPER`, the program `browser_login` asks for a one-time code a site sends by email or SMS, and `TURNO_BROWSER_VIRTUAL_DISPLAY`, an Xvfb of its own for each turno-browser server on Linux without a display. See [Environment variables](/docs/reference/environment#how-turno-behaves).
+- **`turno browser do <id> <action> --humanize <level>`**: runs that action at another humanize level than the identity's, with no restart. See [`turno browser do`](/docs/reference/cli/browser#turno-browser-do).
+- **`turno browser scrub` and `turno browser bandwidth`**: turno-browser 0.17.0's [`scrub`](/docs/reference/cli/browser#turno-browser-scrub) and [`bandwidth`](/docs/reference/cli/browser#turno-browser-bandwidth), from turno.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/CHANGELOG.md).
+- [A secret helper](/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper), [`turno mcp daemon`](/docs/reference/cli/mcp#turno-mcp-daemon) and what `turno doctor` says: [The gateway reads secrets from another store than your shell](/docs/troubleshooting/service-secret-store-differs) and [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/secret-store-invalid).
+- [turno-browser 0.17.0](/releases/browser/0-17-0).
