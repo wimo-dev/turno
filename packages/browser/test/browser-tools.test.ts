@@ -158,15 +158,18 @@ function trapPage(n: string): string {
 
 /**
  * Pages for the tests, on 127.0.0.1. `requested` maps each path and query to when it was last
- * asked for, and `count` to how many times.
+ * asked for, `count` to how many times, and `answered` a slow API's path to when it answered
+ * (`performance.now()`).
  */
 async function site(): Promise<{
   url: string;
   requested: Map<string, number>;
   count: Map<string, number>;
+  answered: Map<string, number>;
   close(): Promise<void>;
 }> {
   const requested = new Map<string, number>();
+  const answered = new Map<string, number>();
   const count = new Map<string, number>();
   const pages: Record<string, string> = {
     "/plain": "<title>plain</title><p>plain page</p>",
@@ -269,7 +272,10 @@ async function site(): Promise<{
     }
     if (req.url === "/api/slow") {
       // Answers a while after the click that asked for it, as a busy API does.
-      setTimeout(() => res.end("loaded"), 1200);
+      setTimeout(() => {
+        answered.set(req.url!, performance.now());
+        res.end("loaded");
+      }, 1200);
       return;
     }
     const file = STATIC[req.url ?? ""];
@@ -291,6 +297,7 @@ async function site(): Promise<{
   return {
     url: `http://127.0.0.1:${port}`,
     requested,
+    answered,
     count,
     close: () => new Promise((r) => server.close(() => r())),
   };
@@ -645,6 +652,7 @@ describe.skipIf(reason !== undefined)(
         name: "browser_click",
         arguments: { target: "#load", _meta: { json: true } },
       });
+      const returned = performance.now();
       expect(res.isError ?? false, textOf(res)).toBe(false);
       const wait = (JSON.parse(textOf(res)) as { turno?: { wait?: Record<string, unknown> } }).turno?.wait;
       expect(wait, textOf(res)).toMatchObject({
@@ -654,8 +662,12 @@ describe.skipIf(reason !== undefined)(
         pending: 0,
         navigated: false,
       });
-      // The request answers 1.2 s after the click: the wait covered it.
-      expect(wait?.ms as number).toBeGreaterThanOrEqual(1_000);
+      // The request answers 1.2 s after it reached the server, and the click started it before its
+      // action ended, which is where the wait's ms count from: on a busy runner the action ends
+      // late and that count is under 1.2 s. The wait covered the request when the call came back
+      // after the server answered it (both read on this process's clock).
+      expect(web.answered.get("/api/slow"), "the server answered the click's request").toBeDefined();
+      expect(returned).toBeGreaterThanOrEqual(web.answered.get("/api/slow")!);
       expect(await call(client, "browser_click", { target: "#noop" })).not.toMatch(/turno|### Wait|settled/);
     }, 90_000);
 

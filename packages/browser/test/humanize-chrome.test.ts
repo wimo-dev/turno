@@ -152,6 +152,9 @@ describe.skipIf(reason !== undefined)(
     it("keeps Playwright's input on localhost, except that the click lands off the exact center: one move, text inserted", async () => {
       const web = await site();
       onTestFinished(() => web.close());
+      // The page reads the click in whole pixels, so a random point within half a pixel of the
+      // center on both axes reads as the center: about one run in 450. A seed fixes the point.
+      writeIdentitySettings("plain", { humanize: { level: "auto", seed: 1 } }, sb.env);
       const client = await start("plain");
       await call(client, "browser_navigate", { url: web.url });
       await call(client, "browser_click", { target: "#btn", element: "Press" });
