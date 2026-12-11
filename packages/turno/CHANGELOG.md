@@ -1,5 +1,19 @@
 # turno-cli
 
+## 0.12.0
+
+### Minor Changes
+
+- 0933903: `TURNO_SECRET_STORE=command:<absolute path>` names a secret helper, a program of your own (over a cloud secret manager, Vault or a password manager's CLI), that keeps every secret turno and turno-browser store instead of the Keychain, the Secret Service or DPAPI: the browser vault, the `keychain:` items of identity.json and mcp.toml, and OAuth logins. turno runs it as `get|set|remove <name>`, with values only on stdin and stdout, and never falls back to the system store when it fails. Both doctors show the helper, and fail on a value that names no usable store. `turno mcp daemon start` writes the variable into the gateway's service, and `turno doctor` warns when the installed service has another value than the shell. A helper that does not answer in 60 seconds is ended with everything it started, and one that is not executable is refused.
+
+### Patch Changes
+
+- 1c917ba: `browser_login` fills a one-time code a site sends by email or SMS: `TURNO_BROWSER_CODE_HELPER=command:<absolute path>` names a program of your own that prints the code, which `browser_login` runs when the page asks for a code and the vault holds no TOTP secret for the site. The helper gets the identity, the site, the page's origin and the time after which a code is new; the code is hidden from every result like a TOTP code. `turno-browser doctor` shows the helper and fails on one it cannot run; the server says so on stderr when it starts, and a code page's `Challenge` section and notification say so too. With a helper set, the `Challenge` section of a code page for such a site points the agent to `browser_login` instead of the person. A sign-in with nothing left to fill now fails with the reason instead of reporting an empty fill.
+- cd4c990: A headed Chrome on a Linux machine with no display: `TURNO_BROWSER_VIRTUAL_DISPLAY=on` or `turno-browser-mcp --virtual-display` makes each server that has no display and is not `--headless` start an Xvfb of its own (free display number, no TCP listener, a private cookie), and stop it when it exits. `turno-browser doctor` reports the setting, whether Xvfb is installed, each server's Xvfb and one left behind, which `doctor --fix` stops.
+- Updated dependencies [1c917ba]
+- Updated dependencies [0933903]
+  - turno-core@0.7.0
+
 ## 0.11.0
 
 ### Minor Changes
