@@ -242,6 +242,15 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     await ok(client, A, "browser_navigate", { url: `${web.url}/opener` });
     await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
     await ok(client, A, "browser_click", { target: "a", element: "Open popup link" });
+    // The click's wait ends once its own page is done, and Chrome can take longer than that to
+    // open the new window: A lists its tabs until the popup is there, as an agent would.
+    const deadline = Date.now() + 30_000;
+    let own = await ok(client, A, "browser_tabs", { action: "list" });
+    while (!own.includes("[popup]") && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+      own = await ok(client, A, "browser_tabs", { action: "list" });
+    }
+    expect(own, "the popup opened").toContain("[popup]");
     const list = await ok(client, B, "browser_tabs", { action: "list" });
     const popupLine = list.split("\n").find((l) => l.includes("[popup]"));
     expect(popupLine, list).toContain("(in use by session aaaaaaaa)");

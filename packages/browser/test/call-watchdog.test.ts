@@ -56,18 +56,23 @@ async function timed(client: Client, name: string, args: Record<string, unknown>
 
 /**
  * Opens `url` and waits until it loaded. Under a short call limit the first call, which also starts
- * Chrome, can end at the limit while the page goes on loading, and a script run then meets that
- * navigation: the next navigation, with Chrome up, finishes within it. The limits these tests set
- * are 5 s: a loaded macOS runner took over 2 s for each of three navigations of a local page.
+ * Chrome, can end at the limit while its navigation goes on in the browser. A second navigation of
+ * the tab only starts once that one ends, so calling browser_navigate again is never quicker: it
+ * meets the same limit while the first is still loading. The tab list answers meanwhile, so this
+ * reads it until the tab shows the page, with its title.
  */
 async function open(client: Client, url: string): Promise<void> {
-  let last = "";
-  for (let i = 0; i < 3; i++) {
-    const nav = await timed(client, "browser_navigate", { url });
-    if (!nav.isError) return;
-    last = nav.text;
+  const nav = await timed(client, "browser_navigate", { url });
+  if (!nav.isError) return;
+  expect(nav.text, "only the call limit ends the navigation").toContain("browser_navigate did not finish within");
+  const deadline = Date.now() + 60_000;
+  let list = "";
+  while (Date.now() < deadline) {
+    list = (await timed(client, "browser_tabs", { action: "list" })).text;
+    if (list.includes(`](${url})`) && !list.includes(`[](${url})`)) return;
+    await new Promise((r) => setTimeout(r, 250));
   }
-  throw new Error(`browser_navigate kept failing: ${last}`);
+  throw new Error(`${url} did not load: ${list}`);
 }
 
 async function site(): Promise<{ url: string; close(): Promise<void> }> {

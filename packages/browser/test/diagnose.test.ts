@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Page } from "patchright-core";
 import {
   type Diagnosis,
@@ -9,6 +9,7 @@ import {
   isActionabilityFailure,
   neverStable,
   resolveFailure,
+  stabilityUnanswered,
 } from "../src/diagnose.js";
 
 const TIMEOUT = `locator.click: Timeout 5000ms exceeded.
@@ -118,6 +119,17 @@ Call log:
     9 × waiting for element to be visible, enabled and stable
       - element is not stable`;
 
+/**
+ * Playwright's error when the time ran out during its first wait for the target to hold still,
+ * before any verdict: on a busy machine that first check can take the whole action timeout.
+ */
+const UNANSWERED = `TimeoutError: locator.click: Timeout 1442ms exceeded.
+Call log:
+\u001b[2m  - waiting for locator('#login')\u001b[22m
+\u001b[2m    - locator resolved to <a id="login" href="#">Sign in</a>\u001b[22m
+\u001b[2m  - attempting click action\u001b[22m
+\u001b[2m    - waiting for element to be visible, enabled and stable\u001b[22m`;
+
 describe("resolveFailure", () => {
   const result = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true });
   const textOf = (r: { content: unknown[] }) => (r.content[0] as { text: string }).text;
@@ -135,6 +147,7 @@ describe("resolveFailure", () => {
     navigatesTo?: string,
     own: string | null = "https://example.com/sign-in",
     here = "https://example.com/home",
+    answers: { motion?: "moves" | "still" | "no-frames" | "never"; findMs?: Record<string, number> } = {},
   ) => {
     const clicks: unknown[] = [];
     const listeners: ((f: unknown) => void)[] = [];
@@ -156,8 +169,16 @@ describe("resolveFailure", () => {
       off: (_: string, l: (f: unknown) => void) => listeners.splice(listeners.indexOf(l), 1),
       locator: () => ({
         count: async () => (look ? 1 : 0),
-        evaluate: async (fn: { name: string }) =>
-          fn.name === "topmostAtCenter" ? topmost : fn.name === "armLanding" ? own : look,
+        // As in Playwright, the timeout bounds finding the element only, never the evaluation.
+        evaluate: async (fn: { name: string }, _arg?: unknown, options?: { timeout?: number }) => {
+          const ms = answers.findMs?.[fn.name] ?? 0;
+          if (options?.timeout !== undefined && ms > options.timeout)
+            throw new Error(`locator.evaluate: Timeout ${options.timeout}ms exceeded.`);
+          await new Promise((r) => setTimeout(r, ms));
+          if (fn.name === "movesOnScreen")
+            return answers.motion === "never" ? new Promise(() => {}) : (answers.motion ?? "moves");
+          return fn.name === "topmostAtCenter" ? topmost : fn.name === "armLanding" ? own : look;
+        },
         elementHandle: async () => ({ ownerFrame: async () => frame, dispose: async () => {} }),
         click: async (options: unknown) => clicked(options),
         dblclick: async (options: unknown) => clicked({ dbl: true, ...(options as object) }),
@@ -177,6 +198,78 @@ describe("resolveFailure", () => {
     expect(neverStable(MOVING)).toBe(true);
     expect(neverStable(DONE)).toBe(false);
     expect(neverStable(TIMEOUT)).toBe(false);
+    expect(neverStable(UNANSWERED)).toBe(false);
+    expect(stabilityUnanswered(UNANSWERED)).toBe(true);
+    // The time can also run out between finding the target and the first check.
+    expect(stabilityUnanswered(UNANSWERED.split("\n").slice(0, 4).join("\n"))).toBe(true);
+    for (const other of [
+      MOVING,
+      DONE,
+      TIMEOUT,
+      `${UNANSWERED}\n    - element is not visible`,
+      `${UNANSWERED}\n    - element was detached from the DOM, retrying`,
+    ])
+      expect(stabilityUnanswered(other), other).toBe(false);
+  });
+
+  it("clicks a target whose time ran out before Playwright saw whether it holds still, once turno sees it move", async () => {
+    const moving = pageWith({ state: "ok", target }, true);
+    const res = await resolveFailure(moving.page, "browser_click", { target: "#login" }, result(UNANSWERED), false);
+    expect(res.isError, textOf(res)).toBeUndefined();
+    expect(textOf(res)).toMatch(
+      /^### Result\nClicked link "Sign in" \(a#login\), #login where it was: it never stopped moving/,
+    );
+    expect(moving.clicks).toHaveLength(1);
+    // Still now: no click, and the error says what it says for any target that was not ready in time.
+    const still = pageWith({ state: "ok", target }, true, undefined, undefined, undefined, undefined, {
+      motion: "still",
+    });
+    const stays = await resolveFailure(still.page, "browser_click", { target: "#login" }, result(UNANSWERED), false);
+    expect(stays.isError).toBe(true);
+    expect(textOf(stays)).toMatch(
+      /^### Error\nELEMENT_NOT_STABLE: Could not click link "Sign in" \(a#login\), #login in time/,
+    );
+    expect(still.clicks).toEqual([]);
+  });
+
+  it("gives each check before the one click as long as the click to find the target, so a slow find does not cancel it", async () => {
+    // On a busy machine each check takes 700 ms to find the target.
+    const { page, clicks } = pageWith({ state: "ok", target }, true, undefined, undefined, undefined, undefined, {
+      findMs: { inspect: 700, movesOnScreen: 700, topmostAtCenter: 700, armLanding: 700 },
+    });
+    const res = await resolveFailure(page, "browser_click", { target: "#login" }, result(UNANSWERED), false);
+    expect(res.isError, textOf(res)).toBeUndefined();
+    expect(clicks).toHaveLength(1);
+  });
+
+  it("does not click, and says so as an error, when the page draws no frames to tell whether the target moves", async () => {
+    const none = pageWith({ state: "ok", target }, true, undefined, undefined, undefined, undefined, {
+      motion: "no-frames",
+    });
+    const res = await resolveFailure(none.page, "browser_click", { target: "#login" }, result(UNANSWERED), true);
+    expect(res.isError).toBe(true);
+    expect(JSON.parse(textOf(res))).toMatchObject({ code: "ELEMENT_NOT_STABLE", clicked: false });
+    expect(JSON.parse(textOf(res)).error).toMatch(/the page drew no animation frames for 3.5 s/);
+    expect(none.clicks).toEqual([]);
+  });
+
+  it("stops waiting for a motion check that never answers, and does not click", async () => {
+    vi.useFakeTimers();
+    try {
+      const stuck = pageWith({ state: "ok", target }, true, undefined, undefined, undefined, undefined, {
+        motion: "never",
+      });
+      const pending = resolveFailure(stuck.page, "browser_click", { target: "#login" }, result(UNANSWERED), false);
+      await vi.advanceTimersByTimeAsync(5_500);
+      const res = await pending;
+      expect(res.isError).toBe(true);
+      expect(textOf(res)).toMatch(
+        /^### Error\nELEMENT_NOT_STABLE: Could not click link "Sign in" \(a#login\), #login in time: Playwright gave no verdict/,
+      );
+      expect(stuck.clicks).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers a click that was done as done, never as a failure to click again", async () => {

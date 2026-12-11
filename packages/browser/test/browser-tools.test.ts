@@ -654,8 +654,9 @@ describe.skipIf(reason !== undefined)(
         pending: 0,
         navigated: false,
       });
-      // The request answers 1.2 s after the click: the wait covered it.
-      expect(wait?.ms as number).toBeGreaterThanOrEqual(1_000);
+      // The request answers 1.2 s after the click and was still pending when the action ended: the
+      // wait covered it, as "settled" with no request pending says. Its ms count from the action's
+      // end, which on a busy runner comes after the request started, so they are not bounded here.
       expect(await call(client, "browser_click", { target: "#noop" })).not.toMatch(/turno|### Wait|settled/);
     }, 90_000);
 
