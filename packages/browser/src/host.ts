@@ -491,9 +491,12 @@ function withUrlsRestored<T>(value: T, redactor: Redactor): T {
   return mapUrls(value, (url) => redactor.restoreUrl(url));
 }
 
-/** The same arguments with their URL credentials masked again: what a recorded flow keeps on disk. */
+/**
+ * The same arguments with their URL credentials masked again: what a recorded flow keeps on disk.
+ * A path segment masked only by its shape is saved as it is, so a later server can replay it.
+ */
 function withUrlsMasked<T>(value: T, redactor: Redactor): T {
-  return mapUrls(value, (url) => redactor.text(url));
+  return mapUrls(value, (url) => redactor.flowText(url));
 }
 
 /** `value` with `fn` applied to every string under a `url` key, at any depth. */

@@ -154,4 +154,26 @@ describe("short random path segments", () => {
       "https://app.example.com/area/getting-started-guide/1234567890123456/x7Rx7Rx7Rb2Qb2Qb/view",
     );
   });
+
+  it("keeps a segment masked only by its shape as it is in what a recorded flow saves", () => {
+    const r = new Redactor();
+    const token = "Zt4kQ9wLr2Xm8Vb3Nc7Jd5Hs";
+    const url = (path: string) => `https://app.example.com/${path}`;
+    for (const path of ["payments/accept-a-payment-now", "flags/ENABLE_NEW_CHECKOUT", "posts/1234567890123456"]) {
+      expect(r.text(url(path)), path).not.toBe(url(path));
+      expect(r.flowText(url(path)), path).toBe(url(path));
+    }
+    // A random token, and a value after a link secret's word, keep their marks.
+    expect(r.flowText(url(`area/${token}`))).not.toContain(token);
+    expect(r.flowText(url("reset/7c3a7c3a7c3a7c3a"))).not.toContain("7c3a7c3a7c3a7c3a");
+    // Back on afterwards, and after a call that throws.
+    expect(r.text(url("payments/accept-a-payment-now"))).not.toContain("accept-a-payment-now");
+    const mask = new UrlMask(() => {});
+    expect(() =>
+      mask.withoutPathShapes(() => {
+        throw new Error("boom");
+      }),
+    ).toThrow("boom");
+    expect(mask.text(url("payments/accept-a-payment-now"))).not.toContain("accept-a-payment-now");
+  });
 });

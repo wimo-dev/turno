@@ -450,6 +450,8 @@ interface Marked {
 export class UrlMask {
   private readonly marks = new Map<string, string>();
   private readonly values = new Map<string, Marked>();
+  /** Off only inside `withoutPathShapes`. */
+  private pathShapes = true;
 
   /**
    * @param seen called with each new credential value, so the caller can hide it outside URLs
@@ -461,6 +463,23 @@ export class UrlMask {
     private readonly seen?: (value: string, mark: string) => void,
     private readonly markId: () => string = randomMarkId,
   ) {}
+
+  /**
+   * `fn`'s result with a path segment that only `randomSegment` would mask left as it is, unless it
+   * is learned (after a credential's or a link secret's segment): what a recorded flow keeps on
+   * disk. Such a segment is a page's name as often as a token, and a flow replayed by a later
+   * server, which never gave its mark, could not open it. A random token and a learned value keep
+   * their marks. Synchronous, and back on when `fn` returns or throws.
+   */
+  withoutPathShapes<T>(fn: () => T): T {
+    const was = this.pathShapes;
+    this.pathShapes = false;
+    try {
+      return fn();
+    } finally {
+      this.pathShapes = was;
+    }
+  }
 
   /**
    * `text` with the credentials of every URL in it replaced by their marks, each bound to the site
@@ -569,7 +588,8 @@ export class UrlMask {
           !hidden(part) &&
           !file &&
           part.length >= 16 &&
-          (randomValue(part) || (!UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
+          (randomValue(part) ||
+            ((this.pathShapes || learn) && !UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
             ? this.markOf(part, site, `path:${i}`, learn)
             : part;
         return [masked, ...params].join(";");
