@@ -7,7 +7,7 @@ import { signedInCheck, writeDetectedHealth } from "./health-detect.js";
 import { identityStateDir } from "./ids.js";
 import { IdentityError, identityDir, inUseBy, isInUse } from "./identities.js";
 import { startedChromePid } from "./lifecycle.js";
-import { CHROME_PROXY_ARGS, resolveProxy } from "./network.js";
+import { CHROME_PROXY_ARGS, componentUpdateArgs, resolveProxy } from "./network.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
@@ -154,6 +154,8 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     );
   // Read before the lock, so a missing secret leaves nothing to undo; the value goes only to Chrome.
   const proxy = settings?.proxy ? await resolveProxy(settings.proxy, env, () => {}) : undefined;
+  // Chrome's own component downloads, as the agent's sessions have them (`network.ts`).
+  const components = componentUpdateArgs(settings?.componentUpdates);
   const held = acquireRuntimeLock(id, env, { holder: "login" });
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -165,8 +167,8 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       ...identityBrowserLaunch(settings, env, names().browser),
       headless: false,
       viewport: null,
-      ...(applied.args.length || proxy || keep.length
-        ? { args: [...applied.args, ...(proxy ? CHROME_PROXY_ARGS : []), ...keep] }
+      ...(applied.args.length || proxy || keep.length || components.length
+        ? { args: [...applied.args, ...(proxy ? CHROME_PROXY_ARGS : []), ...keep, ...components] }
         : {}),
       ...(proxy ? { proxy } : {}),
       ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),

@@ -11,6 +11,7 @@ import {
   OBSERVE_SCRIPT,
   type ResolvedProxy,
   coherenceProblems,
+  componentUpdateArgs,
   majorOf,
   reducedUserAgent,
   resolveProxy,
@@ -192,6 +193,8 @@ export async function chromeNetwork(
     // Without a switch Chrome follows the system's proxy; `false` asks for direct connections.
     out.args.push("--no-proxy-server");
   }
+  // Chrome's own component downloads: through the proxy like the rest (the default), or none.
+  out.args.push(...componentUpdateArgs(settings.componentUpdates));
   const defaultVersion = byDefault ? chromeVersion(config, env) : undefined;
   const ready =
     !byDefault ||

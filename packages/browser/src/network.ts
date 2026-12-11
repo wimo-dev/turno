@@ -1,5 +1,6 @@
 import { type SecretStore, secretStore } from "turno-core/secrets";
 import { names } from "./names.js";
+import type { ComponentUpdateMode } from "./settings.js";
 
 /**
  * Opt-in network and user agent settings of an identity (identity.json format 11), both off by
@@ -200,6 +201,32 @@ export async function resolveProxy(
 export const CHROME_PROXY_ARGS: readonly string[] = Object.freeze([
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 ]);
+
+/**
+ * Chrome's arguments for `componentUpdates`. A fresh profile pulls 10-20 MB of components in its
+ * first minutes (measured 21 MB from `edgedl.me.gvt1.com` in 90 seconds), which a metered proxy
+ * bills like any page; `"off"` stops the component updater (`--disable-component-update`).
+ * There is no way around the proxy for these downloads alone: Chrome's bypass list applies to a
+ * page's requests to the same hosts too, so a page could reach them outside the proxy.
+ */
+export function componentUpdateArgs(mode: ComponentUpdateMode | undefined): string[] {
+  return mode === "off" ? ["--disable-component-update"] : [];
+}
+
+/**
+ * Why `componentUpdates: "off"` does not go with `engine` when a flag picked it (`settings.ts`
+ * refuses it for the engine identity.json names): only the Chrome turno launches takes the switch.
+ */
+export function componentUpdatesEngineClash(engine: string, mode: ComponentUpdateMode | undefined): string | undefined {
+  if (mode !== "off" || engine === "chrome") return undefined;
+  const what =
+    engine === "upstream"
+      ? "a browser turno does not launch itself (--isolated, --cdp-endpoint, --extension)"
+      : engine === "attach"
+        ? "attach mode: your own Chrome updates its components as you set it"
+        : `the ${engine} engine: it is Chrome's component updater`;
+  return `identity.json componentUpdates "off" does not go with ${what}. Remove it (turno-browser set <id> --component-updates proxy) or let turno launch Chrome.`;
+}
 
 /** The same for Firefox (Camoufox): ICE candidates only through the proxy. */
 export const FIREFOX_PROXY_PREFS: Readonly<Record<string, boolean>> = Object.freeze({
