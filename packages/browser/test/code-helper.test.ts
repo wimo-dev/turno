@@ -66,6 +66,13 @@ describe.skipIf(process.platform === "win32")("one-time code helper", () => {
     expect(String(error)).not.toContain("hunter2");
   });
 
+  it("takes a code of 4 to 32 characters only: a shorter one could not be hidden in results", async () => {
+    const short = await codeFromHelper(helper("short", "echo A7Q"), request, sb.env).catch((e: Error) => e);
+    expect(String(short)).toMatch(/printed something that is not a code \(4 to 32 letters, digits or dashes/);
+    expect(String(short)).not.toContain("A7Q");
+    expect(await codeFromHelper(helper("four", "echo A7Q2"), request, sb.env)).toBe("A7Q2");
+  });
+
   it("ends a helper that takes too long, with what it started", async () => {
     const pidFile = join(sb.home, "child.pid");
     const slow = helper("slow", `sleep 30 &\necho $! > "${pidFile}"\nwait`);

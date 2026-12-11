@@ -17,7 +17,8 @@ import { VaultError } from "./vault.js";
  * with the site key as its argument and, in its environment, `TURNO_BROWSER_IDENTITY` (the
  * identity), `TURNO_BROWSER_SITE` (the site key), `TURNO_BROWSER_ORIGIN` (the origin of the page
  * that asks) and `TURNO_BROWSER_SINCE` (an ISO time: a code sent before it is an old one; the
- * time this server last filled a sign-in of the site, or the call's own start). The helper
+ * time this server last filled the site's username, password or one-time code, else 10 minutes
+ * before the call). The helper
  * waits for the code itself, up to `CODE_HELPER_TIMEOUT_MS`, and prints it on stdout (one line).
  * Nothing on stdout means no code came; any exit status but 0 is a failure, reported with its exit
  * code only: none of the helper's output reaches the error, since it may hold the code. The code
@@ -30,8 +31,11 @@ export const CODE_HELPER_VAR = "TURNO_BROWSER_CODE_HELPER";
 /** How long a helper may wait for a code: an email can take a minute to arrive. */
 const CODE_HELPER_TIMEOUT_MS = 120_000;
 
-/** What a code may look like: letters, digits and dashes, no spaces, at most 32 characters. */
-const CODE = /^[A-Za-z0-9-]{3,32}$/;
+/**
+ * What a code may look like: letters, digits and dashes, no spaces, 4 to 32 characters. A shorter
+ * value could not be hidden: the redactor leaves values under 4 characters alone.
+ */
+const CODE = /^[A-Za-z0-9-]{4,32}$/;
 
 /**
  * The helper `TURNO_BROWSER_CODE_HELPER` names, or undefined when it names none. A value that is
@@ -102,7 +106,7 @@ export async function codeFromHelper(
   // Never in the error: a value that is not a code may still be a secret.
   if (!CODE.test(code))
     throw new VaultError(
-      "the one-time code helper printed something that is not a code (3 to 32 letters, digits or dashes on the first line)",
+      "the one-time code helper printed something that is not a code (4 to 32 letters, digits or dashes on the first line)",
     );
   return code;
 }

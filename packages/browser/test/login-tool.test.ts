@@ -602,10 +602,11 @@ describe.skipIf(reason !== undefined)(
         await store("mailed", web.url);
         vaultSetSubmit("mailed", "auto", { env: sb.env });
         const seen = join(sb.home, "seen");
+        const since = join(sb.home, "since");
         const helper = join(sb.home, "bin", "codes");
         sb.write(
           "bin/codes",
-          `#!/bin/sh\necho "$1 $2 $TURNO_BROWSER_IDENTITY $TURNO_BROWSER_ORIGIN" > "${seen}"\n[ -f "${sb.home}/no-code" ] || echo 583920\n`,
+          `#!/bin/sh\necho "$1 $2 $TURNO_BROWSER_IDENTITY $TURNO_BROWSER_ORIGIN" > "${seen}"\necho "$TURNO_BROWSER_SINCE" >> "${since}"\n[ -f "${sb.home}/no-code" ] || echo Q7A2\n`,
         );
         chmodSync(helper, 0o755);
         sb.env.TURNO_BROWSER_CODE_HELPER = `command:${helper}`;
@@ -618,9 +619,10 @@ describe.skipIf(reason !== undefined)(
         const filled = await call(client, "browser_login", { site: "local" });
         expect(filled.error, filled.text).toBe(false);
         expect(filled.text).toMatch(/Filled the one-time code/);
-        expect(new URLSearchParams(web.posted[0]).get("otp")).toBe("583920");
+        // A code of 4 characters, the shortest the helper may give, is filled and hidden.
+        expect(new URLSearchParams(web.posted[0]).get("otp")).toBe("Q7A2");
         expect(readFileSync(seen, "utf8").trim()).toBe(`code local mailed ${web.url}`);
-        assertClean(filled.text, ["583920"]);
+        assertClean(filled.text, ["Q7A2"]);
 
         // No code came: an error that says so, nothing filled or sent.
         sb.write("no-code", "");
@@ -631,6 +633,9 @@ describe.skipIf(reason !== undefined)(
           /nothing to fill on http:\/\/127\.0\.0\.1:\d+: the one-time code \(the one-time code helper had none\)/,
         );
         expect(web.posted).toHaveLength(1);
+        // The code just filled is an old one for the next call: its time moved past the first call's.
+        const [first, second] = readFileSync(since, "utf8").trim().split("\n").map(Date.parse);
+        expect(second! - first!).toBeGreaterThan(5 * 60_000);
       },
       120_000,
     );

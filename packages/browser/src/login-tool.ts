@@ -475,7 +475,8 @@ export function loginTool(): TurnoTool {
         lastField = found;
       }
 
-      if (filled.includes("username") || filled.includes("password"))
+      // A code sent before this fill is an old one, the code just typed included.
+      if (filled.includes("username") || filled.includes("password") || filled.includes("code"))
         lastFill.set(siteKey, new Date(Date.now() - 5_000));
       const names = filled.map((f) => (f === "code" ? "one-time code" : f));
       const lines = [
