@@ -213,6 +213,21 @@ export function componentUpdateArgs(mode: ComponentUpdateMode | undefined): stri
   return mode === "off" ? ["--disable-component-update"] : [];
 }
 
+/**
+ * Why `componentUpdates: "off"` does not go with `engine` when a flag picked it (`settings.ts`
+ * refuses it for the engine identity.json names): only the Chrome turno launches takes the switch.
+ */
+export function componentUpdatesEngineClash(engine: string, mode: ComponentUpdateMode | undefined): string | undefined {
+  if (mode !== "off" || engine === "chrome") return undefined;
+  const what =
+    engine === "upstream"
+      ? "a browser turno does not launch itself (--isolated, --cdp-endpoint, --extension)"
+      : engine === "attach"
+        ? "attach mode: your own Chrome updates its components as you set it"
+        : `the ${engine} engine: it is Chrome's component updater`;
+  return `identity.json componentUpdates "off" does not go with ${what}. Remove it (turno-browser set <id> --component-updates proxy) or let turno launch Chrome.`;
+}
+
 /** The same for Firefox (Camoufox): ICE candidates only through the proxy. */
 export const FIREFOX_PROXY_PREFS: Readonly<Record<string, boolean>> = Object.freeze({
   "media.peerconnection.ice.proxy_only_if_behind_proxy": true,

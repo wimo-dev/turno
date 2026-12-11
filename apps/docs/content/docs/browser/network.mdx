@@ -137,6 +137,7 @@ turno-browser set school --component-updates proxy    # through it, the default
 ```
 
 - `"proxy"` (the default): through the identity's proxy, like the rest of its traffic.
+  `turno-browser bandwidth` does not count them: they are Chrome's own, not a page's.
 - `"off"`: Chrome starts with `--disable-component-update` and fetches none (0.02 MB through the
   proxy in the same 90 seconds). What the components bring stays as the profile has it: a fresh
   profile then has no DRM module, so a page that plays protected video (and a check that looks
@@ -147,7 +148,8 @@ applies to every request to a host on it, so a page's own request to `dl.google.
 `update.googleapis.com` would leave outside the proxy as well, from your own address.
 
 Attach mode keeps your own Chrome's updates, and Camoufox and Lightpanda have no component
-updater, so `"off"` is refused there.
+updater, so `"off"` is refused there, whether identity.json names the engine or a server flag
+picks it (`--attach`, `--engine`).
 
 ### The system's proxy
 

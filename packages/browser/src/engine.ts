@@ -9,7 +9,7 @@ import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
 import { findProfileChrome, startedChromePid } from "./lifecycle.js";
 import { chromeNetwork, pinUserAgent, verifyCoherence } from "./network-chrome.js";
-import { type ResolvedProxy, networkEngineClash } from "./network.js";
+import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
 import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
@@ -657,7 +657,8 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         (settings ? networkEngineClash(engine.id, settings) : undefined) ??
         capsEngineClash(engine.id, request.config.capabilities) ??
         policyEngineClash(engine.id, settings?.policy) ??
-        permissionsEngineClash(engine.id, settings?.permissions);
+        permissionsEngineClash(engine.id, settings?.permissions) ??
+        componentUpdatesEngineClash(engine.id, settings?.componentUpdates);
       if (clash) throw new Error(clash);
       if (engine.id === "chrome")
         return await engine.launch({ ...request, config: withIdentityBrowser(request.config, settings, flags) });

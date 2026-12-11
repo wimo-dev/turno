@@ -18,6 +18,7 @@ import { addIdentity } from "../src/identities.js";
 import {
   type ObservedIdentity,
   coherenceProblems,
+  componentUpdatesEngineClash,
   networkEngineClash,
   reducedUserAgent,
   resolveProxy,
@@ -409,6 +410,29 @@ describe("combinations refused before anything starts", () => {
       expect(error).toMatch(/userAgent and proxy do not go with (attach mode|engine "lightpanda")/);
       expect(fallback.launched).toBe(0);
     }
+  });
+
+  it("refuses componentUpdates off when a flag picks attach or read mode", async () => {
+    addIdentity("cuflag", sb.env);
+    writeIdentitySettings("cuflag", { componentUpdates: "off" }, sb.env);
+    for (const [flags, what] of [
+      [{ attach: "http://127.0.0.1:9" }, /does not go with attach mode/],
+      [{ engine: "lightpanda" as const }, /does not go with the lightpanda engine/],
+    ] as const) {
+      const fallback = fake();
+      const engine = createEngine(
+        { ...chromeConfig(sb), browser: { ...chromeConfig(sb).browser, isolated: true } },
+        flags,
+        fallback,
+      );
+      const error = await engine.launch(request(sb, "cuflag")).catch((e: Error) => e.message);
+      expect(error).toMatch(what);
+      expect(error).toMatch(/componentUpdates/);
+      expect(fallback.launched).toBe(0);
+    }
+    expect(componentUpdatesEngineClash("chrome", "off")).toBeUndefined();
+    expect(componentUpdatesEngineClash("lightpanda", "proxy")).toBeUndefined();
+    expect(componentUpdatesEngineClash("upstream", "off")).toMatch(/a browser turno does not launch itself/);
   });
 });
 
