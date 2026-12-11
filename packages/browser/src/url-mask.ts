@@ -776,6 +776,8 @@ export class UrlMask {
       if (tokenLike(plain) || (path && randomSegment(plain))) {
         known.learned = true;
         this.seen?.(plain, mark);
+        // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
+        if (value !== plain) this.seen?.(value, mark);
       }
     }
     // The site is bound once, the first time turno masks the value in a URL that names its host (a

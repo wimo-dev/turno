@@ -145,6 +145,13 @@ describe("short random path segments", () => {
     }
   });
 
+  it("hides a learned segment in the rest of the text both as the page wrote it and decoded", () => {
+    const r = new Redactor();
+    expect(r.text("https://app.example.com/share/getting%2Dstarted%2Dguide")).not.toContain("guide");
+    expect(r.text("Raw: getting%2Dstarted%2Dguide")).not.toContain("guide");
+    expect(r.text("Decoded: getting-started-guide")).not.toContain("guide");
+  });
+
   it("puts a short masked segment back when the agent passes the masked URL to a call", () => {
     let n = 0;
     const r = new Redactor({ markId: () => String(++n) });
@@ -166,6 +173,7 @@ describe("short random path segments", () => {
     // A random token, and a value after a link secret's word, keep their marks.
     expect(r.flowText(url(`area/${token}`))).not.toContain(token);
     expect(r.flowText(url("reset/7c3a7c3a7c3a7c3a"))).not.toContain("7c3a7c3a7c3a7c3a");
+    expect(r.flowText(url("files/1234567890123456"))).not.toContain("1234567890123456");
     // Back on afterwards, and after a call that throws.
     expect(r.text(url("payments/accept-a-payment-now"))).not.toContain("accept-a-payment-now");
     const mask = new UrlMask(() => {});
