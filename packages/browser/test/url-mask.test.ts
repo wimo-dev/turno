@@ -15,6 +15,46 @@ const T2 = "73920184";
 const T3 = "QwErTy7890uIoPzX";
 const T4 = "Zx8Cv7Bn6Mq5Wr4Ty3Ui";
 
+/**
+ * How the time to mask a text grows with its length: the exponent of a least-squares fit of the
+ * time against the length on a log-log scale, over the text at 200, 400, 800 and 1,600 KB. Linear
+ * time gives about 1, quadratic 2. Each size is masked once to warm up, then three times, each
+ * right after the 200 KB text, and what counts is its time over that one's: a slow moment of a
+ * shared machine (another process, the garbage collector) slows both, so it cancels out, and the
+ * smallest ratio of the three is kept, since a pause in the middle of a pair only ever adds time.
+ */
+function growth(
+  mask: (text: string) => unknown,
+  text: (bytes: number) => string,
+): { exponent: number; ratios: string } {
+  const sizes = [200_000, 400_000, 800_000, 1_600_000];
+  const texts = sizes.map(text);
+  for (const t of texts) mask(t);
+  const time = (t: string) => {
+    const start = performance.now();
+    mask(t);
+    return performance.now() - start;
+  };
+  const best = sizes.map(() => Number.POSITIVE_INFINITY);
+  for (let round = 0; round < 3; round++)
+    texts.forEach((t, i) => {
+      const reference = Math.max(time(texts[0]!), 0.01);
+      best[i] = Math.min(best[i]!, time(t) / reference);
+    });
+  const xs = sizes.map(Math.log);
+  const ys = best.map(Math.log);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const [mx, my] = [mean(xs), mean(ys)];
+  const exponent = xs.reduce((a, x, i) => a + (x - mx) * (ys[i]! - my), 0) / xs.reduce((a, x) => a + (x - mx) ** 2, 0);
+  return { exponent, ratios: sizes.map((n, i) => `${n / 1000} KB ${best[i]!.toFixed(2)}x`).join(", ") };
+}
+
+/**
+ * The most the exponent may be: linear masking measured 0.9 to 1.4 here across every shape below,
+ * on a loaded machine too, and a quadratic one is 2.
+ */
+const LINEAR_AT_MOST = 1.7;
+
 describe("URL credentials in what the model reads", () => {
   it("masks parameters named like a credential, keeps the rest, and gives each value one mark", () => {
     const r = counted();
@@ -467,10 +507,8 @@ describe("URL credentials in what the model reads", () => {
       }
       return best;
     };
-    const small = time(page(200_000));
-    const large = time(page(800_000));
-    // Four times the text: about four times the time when linear, sixteen when quadratic.
-    expect(large, `200 KB ${small.toFixed(0)} ms, 800 KB ${large.toFixed(0)} ms`).toBeLessThan(small * 8 + 50);
+    const { exponent, ratios } = growth((t) => r.text(t), page);
+    expect(exponent, ratios).toBeLessThan(LINEAR_AT_MOST);
     expect(time(page(1_000_000))).toBeLessThan(3000);
     // A srcset with a great many entries, too.
     const entries = Array.from({ length: 20_000 }, (_, i) => `img${i}.png ${i % 3}x`).join(", ");
@@ -494,19 +532,16 @@ describe("URL credentials in what the model reads", () => {
     ["~/ repeated", (n: number) => "~/".repeat(n / 2)],
     ["%/ repeated", (n: number) => "%/".repeat(n / 2)],
     ["/~%(a.:- at random", (n: number) => Array.from({ length: n }, (_, i) => "/~%(a.:-"[(i * 7919) % 8]).join("")],
-  ])("takes time in proportion to the text with %s", (_, shape) => {
-    const r = new Redactor();
-    const time = (text: string) => {
-      let best = Number.POSITIVE_INFINITY;
-      for (let k = 0; k < 3; k++) {
-        const t = performance.now();
-        r.text(text);
-        best = Math.min(best, performance.now() - t);
-      }
-      return best;
-    };
-    const small = time(`${shape(200_000)} /?#@`);
-    const large = time(`${shape(800_000)} /?#@`);
-    expect(large, `200 KB ${small.toFixed(0)} ms, 800 KB ${large.toFixed(0)} ms`).toBeLessThan(small * 8 + 50);
-  });
+  ])(
+    "takes time in proportion to the text with %s",
+    (_, shape) => {
+      const r = new Redactor();
+      const { exponent, ratios } = growth(
+        (t) => r.text(t),
+        (n) => `${shape(n)} /?#@`,
+      );
+      expect(exponent, ratios).toBeLessThan(LINEAR_AT_MOST);
+    },
+    60_000,
+  );
 });
