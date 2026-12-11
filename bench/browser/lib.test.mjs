@@ -6,7 +6,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BUILTIN, configProblems, knownConfigs, readConfigsFile, resolveConfig } from "./lib/configs.mjs";
+import {
+  BUILTIN,
+  configProblems,
+  knownConfigs,
+  readConfigsFile,
+  resolveConfig,
+  taskConfig,
+  withoutOptional,
+} from "./lib/configs.mjs";
 import { compareDetector, publicDetectorsAllowed } from "./lib/public.mjs";
 import { runProcesses } from "./lib/server.mjs";
 import { bootstrapMedian, estimateTokens, median, paired, schedule } from "./lib/stats.mjs";
@@ -156,4 +164,28 @@ test("detector results are compared with plain Chrome by failed test name and ne
   assert.equal(compareDetector("tls", tls, tls).status, "pass");
   assert.equal(compareDetector("tls", { score: { ja4: "t13x", akamai: "52d8" } }, tls).status, "fail");
   assert.equal(compareDetector("tls", tls, { error: "offline" }), undefined);
+});
+
+test("a task's identity keys sit under the configuration's, and the slow task turns the last-click guard off", () => {
+  const slow = TASKS.find((t) => t.id === "slow");
+  assert.deepEqual(slow.identity, { lastClick: false });
+  const plain = { name: "default", description: "d" };
+  assert.deepEqual(taskConfig(plain, slow), {
+    ...plain,
+    identity: { lastClick: false },
+    optionalIdentity: ["lastClick"],
+  });
+  // A configuration that sets the key itself keeps its value, and the key is not optional then.
+  const own = { name: "guard", description: "d", identity: { lastClick: true, settle: "0" } };
+  assert.deepEqual(taskConfig(own, slow), { ...own, identity: { lastClick: true, settle: "0" }, optionalIdentity: [] });
+  const form = TASKS.find((t) => t.id === "form");
+  assert.equal(taskConfig(plain, form), plain);
+});
+
+test("an optional identity key a build does not know is dropped; any other unknown key is not", () => {
+  const identity = { lastClick: false, settle: "0" };
+  assert.deepEqual(withoutOptional(identity, ["lastClick"], 'identity.json: unknown key "lastClick"'), { settle: "0" });
+  assert.equal(withoutOptional(identity, ["lastClick"], 'identity.json: unknown key "settle"'), undefined);
+  assert.equal(withoutOptional(identity, [], 'identity.json: unknown key "lastClick"'), undefined);
+  assert.equal(withoutOptional(identity, ["lastClick"], "engine must be chrome"), undefined);
 });
