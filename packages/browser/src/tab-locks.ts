@@ -16,10 +16,20 @@ export interface TabLockPolicy {
   waitMs: number;
   /** A session that makes no call for this long holds nothing; 0: tabs are free between calls. */
   releaseMs: number;
+  /** What happens to a session's tabs when mcpd says it ended: left open (unset), or closed. */
+  ended?: EndedTabs;
 }
 
+/** The values of identity.json `tabLocks.ended`. */
+export const ENDED_TABS = ["keep", "close"] as const;
+export type EndedTabs = (typeof ENDED_TABS)[number];
+
 /** The defaults, documented on the browser identities page. */
-export const DEFAULT_TAB_LOCKS: Readonly<TabLockPolicy> = Object.freeze({ waitMs: 10_000, releaseMs: 5 * 60_000 });
+export const DEFAULT_TAB_LOCKS: Readonly<TabLockPolicy> = Object.freeze({
+  waitMs: 10_000,
+  releaseMs: 5 * 60_000,
+  ended: "keep",
+});
 
 /** The lock key of calls that came without a session id (a client connected without mcpd). */
 export const DIRECT_SESSION = "";
@@ -29,6 +39,14 @@ interface SessionState {
   /** Calls of this session in flight. */
   calls: number;
   lastTool?: string;
+}
+
+/** A call in flight, until `end`. */
+interface Call {
+  session: string;
+  /** Settles when the call ends. */
+  done: Promise<void>;
+  finish: () => void;
 }
 
 interface Hold {
@@ -61,6 +79,8 @@ export class TabLocks<P extends object> {
   private readonly holds = new Map<P, Hold>();
   private readonly sessions = new Map<string, SessionState>();
   private readonly waiters = new Set<() => void>();
+  private readonly calls = new Map<number, Call>();
+  private lastCall = 0;
   private readonly now: () => number;
 
   constructor(
@@ -70,21 +90,66 @@ export class TabLocks<P extends object> {
     this.now = now;
   }
 
-  /** A call of `session` starts: until it ends, the session keeps every tab it holds. */
-  begin(session: string, tool: string): void {
+  /**
+   * A call of `session` starts: until it ends, the session keeps every tab it holds. Returns the
+   * call's id, for `end`; ids grow, so a smaller id is a call that began earlier.
+   */
+  begin(session: string, tool: string): number {
     const s = this.state(session);
     s.calls++;
     s.lastTool = tool;
     s.lastSeen = this.now();
+    const id = ++this.lastCall;
+    let finish = () => {};
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    this.calls.set(id, { session, done, finish });
+    return id;
   }
 
-  /** A call of `session` ended. */
-  end(session: string): void {
+  /** The call `id` of `session` ended. */
+  end(session: string, id: number): void {
+    const call = this.calls.get(id);
+    if (!call || call.session !== session) throw new Error(`no call ${id} of ${sessionLabel(session)} in flight`);
+    this.calls.delete(id);
+    call.finish();
     const s = this.sessions.get(session);
     if (!s) return;
     s.calls = Math.max(0, s.calls - 1);
     s.lastSeen = this.now();
     this.wake();
+  }
+
+  /** The id the next call gets: every call with a smaller one began before now. */
+  get nextCall(): number {
+    return this.lastCall + 1;
+  }
+
+  /**
+   * `session` ended: nothing waits for its calls still in flight (`othersInFlight` settles them),
+   * though they keep its tabs until they end.
+   */
+  sessionEnded(session: string): void {
+    for (const call of this.calls.values()) if (call.session === session) call.finish();
+  }
+
+  /**
+   * The calls of every session but `session` in flight now; each settles when its call ends, or
+   * when its session ends.
+   */
+  othersInFlight(session: string): Promise<void>[] {
+    return [...this.calls.values()].filter((c) => c.session !== session).map((c) => c.done);
+  }
+
+  /** The calls among `ids` still in flight, but not those of `session`: settled like `othersInFlight`. */
+  inFlightOf(ids: Iterable<number>, session: string): Promise<void>[] {
+    const out: Promise<void>[] = [];
+    for (const id of ids) {
+      const call = this.calls.get(id);
+      if (call && call.session !== session) out.push(call.done);
+    }
+    return out;
   }
 
   /** Whether the session still holds its tabs: a call in flight, or one within `releaseMs`. */

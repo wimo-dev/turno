@@ -508,10 +508,13 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
       clearInterval(sweep);
       http.close();
       http.closeAllConnections();
-      for (const s of [...sessions.values()]) {
-        await endSession(s);
-        await s.transport.close().catch(() => {});
-      }
+      // Together: each session's end can wait for its tabs to close.
+      await Promise.all(
+        [...sessions.values()].map(async (s) => {
+          await endSession(s);
+          await s.transport.close().catch(() => {});
+        }),
+      );
       await shared.dispose().catch(() => {});
       removeFiles();
       process.off("exit", removeFiles);

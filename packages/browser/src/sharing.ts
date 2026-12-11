@@ -31,7 +31,11 @@ import {
  * - Upstream points a backend that has no current tab at whatever page opens next, and at a
  *   neighbour when its tab closes. Before every call turno points the session's backend at the
  *   session's own tab (the one it last worked on, else the one it last used, else a free current
- *   tab, else a new one), and locks it (`tab-locks.ts`).
+ *   tab no other session worked in, else a new one), and locks it (`tab-locks.ts`). A session
+ *   never starts in a tab another session left: that tab holds the other session's page, maybe
+ *   a form half filled in.
+ * - When mcpd says a session ended, its tabs stay open (`tabLocks.ended: "keep"`, the default)
+ *   or close (`"close"`).
  * - `browser_close` closes only the session's tabs: the browser stays for the others.
  */
 
@@ -51,6 +55,20 @@ export interface TabSharingOptions {
   createView(): Promise<SessionView>;
   policy: TabLockPolicy;
   now?: () => number;
+  /** A line for the server's log (stderr). */
+  log: (line: string) => void;
+}
+
+/** The closing of an ended session's tabs (`tabLocks.ended: "close"`). */
+interface Closing {
+  /** Calls with this id or a larger one began after the session ended: they wait for `done`. */
+  from: number;
+  /**
+   * While the close still waits for the calls under way when the session ended: those calls (and
+   * their steps) do not wait for it. Once that wait is over, every call does.
+   */
+  draining: boolean;
+  done: Promise<void>;
 }
 
 /**
@@ -77,6 +95,40 @@ export function viewConfig(config: McpConfig): McpConfig {
   return out;
 }
 
+/** Whether `promise` settled within `ms`. */
+async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      promise.then(() => true as const),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Whether `promise` settled before `signal` aborted. */
+async function settledUnlessAborted(promise: Promise<unknown>, signal?: AbortSignal): Promise<boolean> {
+  if (!signal) {
+    await promise;
+    return true;
+  }
+  if (signal.aborted) return false;
+  let onAbort = () => {};
+  const aborted = new Promise<false>((resolve) => {
+    onAbort = () => resolve(false);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise.then(() => true as const), aborted]);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+}
+
 function shortUrl(url: string): string {
   return url.length > 100 ? `${url.slice(0, 97)}...` : url;
 }
@@ -87,6 +139,21 @@ export class TabSharing {
   private readonly ready = new Map<string, SessionView>();
   /** The tab each session last worked on. */
   private readonly working = new Map<string, Page>();
+  /** The last session that held each tab: a tab another session left is not a fresh start. */
+  private readonly usedBy = new WeakMap<Page, string>();
+  /** The session that opened each tab (a new tab, or a popup of its own): not the person's. */
+  private readonly openedBy = new WeakMap<Page, string>();
+  /** The tabs each session opened, whether it still holds them or not (`ended: "close"`). */
+  private readonly opened = new Map<string, Set<Page>>();
+  /** The closes of ended sessions' tabs still under way (`ended: "close"`). */
+  private readonly closing = new Set<Closing>();
+  /**
+   * The batch steps past their wait for the tabs and still running (`stepStarted`, `stepEnded`):
+   * a close that stops waiting for the calls under way lets these end first.
+   */
+  private readonly steps = new Set<number>();
+  /** Sessions whose call is `browser_tabs new`: the tab it ends on is one they opened. */
+  private readonly opening = new Set<string>();
   private readonly watched = new WeakSet<Page>();
   private disposed = false;
 
@@ -163,7 +230,7 @@ export class TabSharing {
     const opener = await page.opener().catch(() => null);
     if (!opener) return;
     const holder = this.locks.holder(opener);
-    if (holder !== undefined) this.claim(holder, page);
+    if (holder !== undefined && this.claim(holder, page)) this.noteOpened(holder, page);
   }
 
   /**
@@ -172,6 +239,7 @@ export class TabSharing {
    */
   async before(
     session: string,
+    call: number,
     name: string,
     args: Record<string, unknown>,
     view: SessionView,
@@ -179,6 +247,12 @@ export class TabSharing {
   ): Promise<string | undefined> {
     const ctx = backendContext(view.backend);
     if (!ctx) return undefined;
+    // A tab that closes while a call reads the tab list fails the call: the closes of sessions that
+    // ended before it began end first, and so does a close that no longer waits for the calls under
+    // way when its session ended (a step of a long batch).
+    const closes = [...this.closing].filter((c) => call >= c.from || !c.draining).map((c) => c.done);
+    if (closes.length && !(await settledUnlessAborted(Promise.all(closes), signal)))
+      return "The call was cancelled while it waited for the tabs of an ended agent session to close.";
     await ctx.ensureBrowserContext();
     this.prune(session);
     if (name === "browser_tabs") {
@@ -188,9 +262,20 @@ export class TabSharing {
         // A missing index is upstream's error ("Tab 7 not found").
         return target ? await this.lock(session, ctx, target, signal) : undefined;
       }
-      if (args.action === "new") return undefined;
+      if (args.action === "new") {
+        this.opening.add(session);
+        return undefined;
+      }
     }
-    const page = this.pick(session, ctx) ?? (await ctx.newTab()).page;
+    let page = this.pick(session, ctx);
+    // A blank tab nobody worked in (the browser's first tab) is the session's from here on; a tab
+    // the person opened on a page of theirs is not.
+    if (page && !this.usedBy.has(page) && !this.openedBy.has(page) && page.url() === "about:blank")
+      this.noteOpened(session, page);
+    if (!page) {
+      page = (await ctx.newTab()).page;
+      this.noteOpened(session, page);
+    }
     this.select(ctx, page);
     return await this.lock(session, ctx, page, signal);
   }
@@ -200,7 +285,9 @@ export class TabSharing {
     const ctx = backendContext(view.backend);
     if (!ctx) return;
     const page = ctx.currentTab()?.page;
+    const opening = this.opening.delete(session);
     if (page && !page.isClosed() && this.claim(session, page)) {
+      if (opening && !this.openedBy.has(page)) this.noteOpened(session, page);
       this.working.set(session, page);
       return;
     }
@@ -233,11 +320,95 @@ export class TabSharing {
     };
   }
 
-  /** mcpd said the session ended: its tabs are free (they stay open; the tab governor parks and closes them). */
+  /**
+   * mcpd said the session ended: its tabs are free. They stay open (the tab governor parks and
+   * closes them, and no new session starts in them), or, with `tabLocks.ended: "close"`, the
+   * tabs the session opened close.
+   */
   async endSession(session: string): Promise<void> {
+    this.locks.sessionEnded(session);
     this.locks.releaseSession(session);
     this.working.delete(session);
+    this.opening.delete(session);
+    const opened = this.opened.get(session) ?? new Set<Page>();
+    this.opened.delete(session);
+    if (this.options.policy.ended === "close") await this.closeEnded(session, opened);
     await this.dropView(session);
+  }
+
+  /** The batch step `call` passed its wait for the tabs (`before`) and runs now. */
+  stepStarted(call: number): void {
+    this.steps.add(call);
+  }
+
+  /** The batch step `call` ended. */
+  stepEnded(call: number): void {
+    this.steps.delete(call);
+  }
+
+  /**
+   * Closes the tabs `session` opened, even those its locks let go of while it was idle, unless
+   * another session took one since: checked right before each close. Never a tab the person opened.
+   * The calls of other sessions already under way read the tabs, so they end first (or their
+   * session ends); calls that begin meanwhile wait for the closes. Each wait is bounded by the lock
+   * wait (`tabLocks.waitMs`), and the log says which one ran over.
+   */
+  private async closeEnded(session: string, opened: Set<Page>): Promise<void> {
+    const { waitMs } = this.options.policy;
+    const label = sessionLabel(session);
+    const from = this.locks.nextCall;
+    const inFlight = this.locks.othersInFlight(session);
+    const closes = async () => {
+      const failed: string[] = [];
+      for (const page of opened) {
+        if (page.isClosed() || this.openedBy.get(page) !== session) continue;
+        const holder = this.locks.holder(page);
+        if (holder !== undefined && holder !== session) continue;
+        if ((this.usedBy.get(page) ?? session) !== session) continue;
+        await page.close().catch((error: unknown) => failed.push((error as Error).message));
+      }
+      if (failed.length)
+        this.options.log(
+          `could not close ${failed.length} tab${failed.length === 1 ? "" : "s"} of ${label} after it ended: ${failed[0]}`,
+        );
+    };
+    const entry: Closing = { from, draining: true, done: Promise.resolve() };
+    entry.done = (async () => {
+      if (inFlight.length && !(await settledWithin(Promise.all(inFlight), waitMs)))
+        this.options.log(
+          `${label} ended while calls of other sessions were under way; they were still running after ${waitMs} ms, and its tabs close now`,
+        );
+      // A step of a call still under way waits for the close from here on, and the step already
+      // running ends first: a batch stops at its first failed step, so one that met a tab closing
+      // would end the batch. Steps are short, so this wait seldom runs long; a call on its own
+      // (a long navigation) gets no second wait.
+      entry.draining = false;
+      const running = this.locks.inFlightOf(this.steps, session);
+      if (running.length && !(await settledWithin(Promise.all(running), waitMs)))
+        this.options.log(
+          `the batch steps of other sessions under way when ${label}'s tabs were to close were still running after ${waitMs} ms; its tabs close now`,
+        );
+      if (!(await settledWithin(closes(), waitMs)))
+        this.options.log(
+          `closing the tabs of ${label} after it ended took over ${waitMs} ms; other calls no longer wait for it`,
+        );
+    })();
+    const work = entry.done;
+    this.closing.add(entry);
+    try {
+      await work;
+    } finally {
+      this.closing.delete(entry);
+    }
+  }
+
+  /** `page` is a tab `session` opened. */
+  private noteOpened(session: string, page: Page): void {
+    this.openedBy.set(page, session);
+    const pages = this.opened.get(session) ?? new Set<Page>();
+    this.opened.set(session, pages);
+    for (const p of pages) if (p.isClosed()) pages.delete(p);
+    pages.add(page);
   }
 
   /** Marks, in a tab list of a result, the tabs other sessions hold. */
@@ -277,8 +448,12 @@ export class TabSharing {
     if (usable(working)) return working;
     const own = this.locks.pagesOf(session).find((p) => !p.isClosed());
     if (own) return own;
+    // A free tab, but only one no other session worked in (the browser's first tab, a tab the
+    // person opened): a tab another session left is a new tab's job.
     const current = ctx.currentTab()?.page;
-    return usable(current) ? current : undefined;
+    if (!usable(current)) return undefined;
+    const last = this.usedBy.get(current);
+    return last === undefined || last === session ? current : undefined;
   }
 
   /** Points the backend at `page` without bringing it to the front. */
@@ -302,12 +477,14 @@ export class TabSharing {
       if (error instanceof TabLockedError) return error.message;
       throw error;
     }
+    this.usedBy.set(page, session);
     this.watch(page);
     return undefined;
   }
 
   private claim(session: string, page: Page): boolean {
     if (!this.locks.claim(session, page)) return false;
+    this.usedBy.set(page, session);
     this.watch(page);
     return true;
   }

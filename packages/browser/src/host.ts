@@ -1043,6 +1043,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           context: launched.context,
           root: { backend, config: sessionConfig },
           policy: { ...DEFAULT_TAB_LOCKS, ...tuning.tabLocks, ...this.host.tabLocks },
+          log: (line) => process.stderr.write(`turno-browser-mcp: ${line}\n`),
           createView: async () => {
             const config = viewConfig(forViews);
             const view = new BrowserBackend(config, launched.context, tools, {});
@@ -2067,7 +2068,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let browserContext: LaunchedBrowser["context"] | undefined;
     let stock: StockAccess | undefined;
     let endCall: (() => void) | undefined;
-    let shared: { sharing: TabSharing; view: SessionView; key: string } | undefined;
+    let shared: { sharing: TabSharing; view: SessionView; key: string; call: number } | undefined;
     let recording: Recording | undefined;
     let engine: string | undefined;
     let input: HumanInput | undefined;
@@ -2093,26 +2094,32 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (running.sharing) {
         // The tool works in the session's own tab, locked like a stock call's.
         const key = session ?? DIRECT_SESSION;
-        running.sharing.locks.begin(key, name);
+        const call = running.sharing.locks.begin(key, name);
         try {
           view = await running.sharing.view(key);
-          const refused = await running.sharing.before(key, name, {}, view, signal);
+          const refused = await running.sharing.before(key, call, name, {}, view, signal);
           if (refused) {
-            running.sharing.locks.end(key);
+            running.sharing.locks.end(key, call);
             endCall?.();
             return errorResult(refused, json);
           }
         } catch (error) {
-          running.sharing.locks.end(key);
+          running.sharing.locks.end(key, call);
           endCall?.();
           throw error;
         }
-        shared = { sharing: running.sharing, view, key };
+        shared = { sharing: running.sharing, view, key, call };
       }
       const { backend, governor } = running;
       const unchosenTab = () => unchosenUserTab(backend, governor, this.chosenUserTabs);
       if (running.launched.userBrowser) unchosenNow = unchosenTab;
-      stock = this.stockAccess(view, signal, session, unchosenNow ? () => unchosenTab() !== undefined : undefined);
+      stock = this.stockAccess(
+        view,
+        signal,
+        session,
+        unchosenNow ? () => unchosenTab() !== undefined : undefined,
+        shared?.call,
+      );
       recording = running.recording;
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
@@ -2174,7 +2181,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       recording?.callEnded();
       if (shared) {
         shared.sharing.after(shared.key, shared.view);
-        shared.sharing.locks.end(shared.key);
+        shared.sharing.locks.end(shared.key, shared.call);
       }
       endCall?.();
     }
@@ -2190,7 +2197,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     signal?: AbortSignal,
-    options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean } = {},
+    options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean; outerCall?: number } = {},
     session?: string,
   ): Promise<ToolResult> {
     // A batch, a replay or an act run calls stock tools here (`step`): the policy checks each
@@ -2305,12 +2312,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     signal: AbortSignal | undefined,
-    options: { snapshot?: boolean; fromSecretStore?: boolean },
+    options: { snapshot?: boolean; fromSecretStore?: boolean; outerCall?: number },
   ): Promise<ToolResult> {
     const { governor, tuning, idle } = running;
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // Counted first, so the session is active (and its backend kept) from the first await on.
-    sharing.locks.begin(key, name);
+    const call = sharing.locks.begin(key, name);
     const endCall = idle?.begin();
     governor.beginCall();
     let view: SessionView | undefined;
@@ -2320,10 +2327,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await governor.quiet();
       view = await sharing.view(key);
       const { backend, config } = view;
-      const refused = name === "browser_close" ? undefined : await sharing.before(key, name, args, view, signal);
+      const refused =
+        name === "browser_close"
+          ? undefined
+          : await sharing.before(key, options.outerCall ?? call, name, args, view, signal);
       if (refused) result = errorResult(refused, json);
       else if (name === "browser_close") result = await sharing.close(key);
       else {
+        // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
+        if (options.outerCall !== undefined) sharing.stepStarted(call);
         const why = this.refuseScript(name, backend);
         if (why) result = errorResult(why, json);
         else {
@@ -2372,7 +2384,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     } finally {
       running.recording?.callEnded();
       if (view && name !== "browser_close") sharing.after(key, view);
-      sharing.locks.end(key);
+      sharing.stepEnded(call);
+      sharing.locks.end(key, call);
       endCall?.();
       governor.endCall(view ? sharing.tabView(view) : undefined);
       restore?.();
@@ -2663,7 +2676,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * mode `hidden` is true while the current tab is one of the person's that the agent has not
    * selected: the tool then sees no current page, as its stock calls there are refused.
    */
-  private stockAccess(view: SessionView, signal?: AbortSignal, session?: string, hidden?: () => boolean): StockAccess {
+  /**
+   * The stock tools a turno tool's steps call (a batch, an act or replay run, human help). With
+   * `outerCall`, the steps wait for what that call waits for and nothing that began after it (the
+   * closing of an ended session's tabs, which waits for the call itself).
+   */
+  private stockAccess(
+    view: SessionView,
+    signal?: AbortSignal,
+    session?: string,
+    hidden?: () => boolean,
+    outerCall?: number,
+  ): StockAccess {
     const current = () => (hidden?.() ? undefined : backendContext(view.backend)?.currentTab()?.page);
     return {
       schemas: this.host.stockSchemas,
@@ -2677,7 +2701,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 !!(args._meta as { json?: boolean } | undefined)?.json,
               ),
             )
-          : this.callStock(name, args, signal, { ...options, step: true }, session),
+          : this.callStock(
+              name,
+              args,
+              signal,
+              { ...options, step: true, ...(outerCall === undefined ? {} : { outerCall }) },
+              session,
+            ),
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {
         const page = current();

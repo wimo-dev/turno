@@ -222,6 +222,154 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(await ok(client, B, "browser_snapshot")).toContain('heading "Page a"');
   }, 60_000);
 
+  it("starts a new session in a new tab, never in one an ended session left", async () => {
+    const client = await start();
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    await new Promise((r) => setTimeout(r, 100));
+    // B's first call: A's page (a form half filled in, say) is not where B starts.
+    const list = await ok(client, B, "browser_tabs", { action: "list" });
+    expect(list).toMatch(/- 0: \[a\]/);
+    expect(list).toMatch(/- 1: \(current\)/);
+    expect(await ok(client, B, "browser_snapshot")).not.toContain("Page a");
+    // The tab stays open and free: B can still pick it on purpose.
+    expect(await ok(client, B, "browser_tabs", { action: "select", index: 0 })).toMatch(/- 0: \(current\) \[a\]/);
+  }, 60_000);
+
+  it("starts a session whose tabs lapsed in its own tab again, and a new one apart", async () => {
+    const client = await start({ waitMs: 400, releaseMs: 300 });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await new Promise((r) => setTimeout(r, 500));
+    // A lapsed and holds nothing: B starts in a tab of its own all the same.
+    expect(await ok(client, B, "browser_navigate", { url: `${web.url}/b` })).toContain(`${web.url}/b`);
+    expect(await ok(client, A, "browser_snapshot")).toContain('heading "Page a"');
+    const list = await ok(client, B, "browser_tabs", { action: "list" });
+    expect(list).toMatch(/- 0: \[a\]/);
+    expect(list).toMatch(/- 1: \(current\) \[b\]/);
+  }, 60_000);
+
+  it('closes the tabs of a session that ended with tabLocks.ended "close"', async () => {
+    addIdentity("tidy", sb.env);
+    writeIdentitySettings("tidy", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
+    const client = await start(null, undefined, "tidy");
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a2` });
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    await new Promise((r) => setTimeout(r, 300));
+    const list = await ok(client, B, "browser_tabs", { action: "list" });
+    expect(list).toMatch(/- 0: \(current\) \[b\]/);
+    expect(list).not.toContain("[a]");
+    expect(list).not.toContain("[a2]");
+  }, 60_000);
+
+  it('closes the tabs of a session that went idle before it ended, with tabLocks.ended "close"', async () => {
+    addIdentity("idle", sb.env);
+    writeIdentitySettings("idle", { sharing: "tabs", tabLocks: { ended: "close", release: "500ms" } }, sb.env);
+    const client = await start(null, undefined, "idle");
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    // A goes idle past its release, and B's call lets go of A's tab before A ends.
+    await new Promise((r) => setTimeout(r, 900));
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    let list = "";
+    for (let i = 0; i < 40; i++) {
+      list = await ok(client, B, "browser_tabs", { action: "list" });
+      if (!list.includes("[a]")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(list).not.toContain("[a]");
+    expect(list).toMatch(/\(current\) \[b\]/);
+  }, 60_000);
+
+  it("answers another session's calls while an ended session's tabs close, with tabLocks.ended \"close\"", async () => {
+    addIdentity("closing", sb.env);
+    writeIdentitySettings("closing", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
+    const client = await start(null, undefined, "closing");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    for (let i = 0; i < 6; i++) await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a${i}` });
+    // B lists the tabs while A's seven close: none of its calls meets a tab half closed.
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const lists = await Promise.all([1, 2, 3].map(() => ok(client, B, "browser_tabs", { action: "list" })));
+    for (const list of lists) expect(list).not.toContain("[a");
+  }, 60_000);
+
+  it('lets another session\'s batch under way finish its steps when a session ends, with tabLocks.ended "close"', async () => {
+    addIdentity("batch", sb.env);
+    writeIdentitySettings("batch", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
+    const client = await start(null, undefined, "batch");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a1` });
+    // B's batch began before A ended: A's tabs close once it ends, and its steps after A's end do
+    // not wait for that close (which waits for the batch). Before, they did, up to the lock wait.
+    const started = performance.now();
+    const batch = as(client, B, "browser_batch", {
+      actions: [
+        { tool: "browser_evaluate", arguments: { function: "() => new Promise((r) => setTimeout(() => r(1), 800))" } },
+        { tool: "browser_tabs", arguments: { action: "list" } },
+        { tool: "browser_evaluate", arguments: { function: "() => document.title" } },
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const result = await batch;
+    expect(result.isError, result.text).toBe(false);
+    expect(performance.now() - started).toBeLessThan(6_000);
+    let list = "";
+    for (let i = 0; i < 40; i++) {
+      list = await ok(client, B, "browser_tabs", { action: "list" });
+      if (!list.includes("[a")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(list).not.toContain("[a");
+  }, 60_000);
+
+  it('answers the calls another session made before a session ended, with tabLocks.ended "close"', async () => {
+    addIdentity("inflight", sb.env);
+    writeIdentitySettings("inflight", { sharing: "tabs", tabLocks: { ended: "close" } }, sb.env);
+    const client = await start(null, undefined, "inflight");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    // The end lands a few milliseconds after B's calls began: they are reading the tabs when A's start to close.
+    for (const [i, delay] of [1, 3, 8].entries()) {
+      const ending = `${A.slice(0, -1)}${i}`;
+      await ok(client, ending, "browser_navigate", { url: `${web.url}/a` });
+      for (let k = 0; k < 6; k++) await ok(client, ending, "browser_tabs", { action: "new", url: `${web.url}/a${k}` });
+      const calls = [
+        as(client, B, "browser_tabs", { action: "list" }),
+        as(client, B, "browser_tabs", { action: "list" }),
+        as(client, B, "browser_evaluate", { function: "() => document.title" }),
+      ];
+      await new Promise((r) => setTimeout(r, delay));
+      await client.notification({ method: SESSION_ENDED_METHOD, params: { session: ending } } as never);
+      for (const r of await Promise.all(calls)) expect(r.isError, `${delay} ms: ${r.text}`).toBe(false);
+    }
+  }, 90_000);
+
+  it("lets a batch step already running when the wait runs out end before an ended session's tabs close", async () => {
+    addIdentity("steps", sb.env);
+    writeIdentitySettings("steps", { sharing: "tabs", tabLocks: { ended: "close", wait: "2s" } }, sb.env);
+    const client = await start(null, undefined, "steps");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    for (let i = 0; i < 7; i++) await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a${i}` });
+    // The wait for B's batch runs out while one of its short steps reads the tabs: that step ends
+    // before A's tabs close, and the steps after it wait for the close.
+    const batch = as(client, B, "browser_batch", {
+      actions: [
+        { tool: "browser_evaluate", arguments: { function: "() => new Promise((r) => setTimeout(() => r(1), 1950))" } },
+        ...Array.from({ length: 18 }, () => ({ tool: "browser_tabs", arguments: { action: "list" } })),
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const result = await batch;
+    expect(result.isError, result.text).toBe(false);
+    const list = await ok(client, B, "browser_tabs", { action: "list" });
+    expect(list).not.toContain("[a");
+  }, 60_000);
+
   it("takes the lock wait and the idle release from the identity's identity.json", async () => {
     addIdentity("locks", sb.env);
     writeIdentitySettings("locks", { sharing: "tabs", tabLocks: { wait: "300ms", release: "2m" } }, sb.env);
