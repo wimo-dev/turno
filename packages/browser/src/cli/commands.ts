@@ -23,6 +23,7 @@ import { execCommand } from "../agent-mcp.js";
 import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from "../destroy.js";
 import type { BrowserFunctions } from "../api.js";
 import { useNames } from "../names.js";
+import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
 import { type BrowserCliHost, type CliDeps, type Ctx, context } from "./context.js";
 import { ACTION_NAMES, DO_JSON, browserDo, doDetails, doFlagNames, doSynopsis } from "./do.js";
 import * as flowCmd from "./flows.js";
@@ -481,6 +482,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return await installBrowserCommand(c, rest, io);
       case "reputation":
         return ident.reputation(c, rest, io, (id) => checkId(c, id, "reputation"));
+      case "scrub":
+        return await scrub(c, rest, io, (id) => checkId(c, id, "scrub"));
       case "flows":
         return flowCmd.flows(c, rest, io);
       case "replay":
@@ -548,6 +551,7 @@ function examples(c: Ctx): string[] {
     `${b} add work --browser brave`,
     `${b} install-browser --dry-run`,
     `${b} reputation school --json`,
+    `${b} scrub school --dir ./.playwright-mcp --dry-run`,
     `${b} vault add school mail --url https://mail.example.com`,
     `${b} record school --flows --traces`,
     `${b} teach school --name submit-timesheet --url https://portal.example.edu/timesheet`,
@@ -698,6 +702,14 @@ agents whose config has it.`,
       flags: ["--json"],
       json: ident.REPUTATION_JSON,
       run: run("reputation"),
+    },
+    scrub: {
+      summary: "replace the vault's values in files the identity's servers already wrote (logs, snapshots, flows)",
+      synopsis: "<id> [--dir <path>]... [--dry-run] [--json]",
+      details: SCRUB_DETAILS,
+      flags: ["--dir", "--dry-run", "--json"],
+      json: SCRUB_JSON,
+      run: run("scrub"),
     },
     vault: {
       summary: "credentials browser_login fills without showing them to the agent",

@@ -1,3 +1,4 @@
+import { inspect } from "node:util";
 import type { Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
 
@@ -8,26 +9,63 @@ import type { ToolResult } from "./upstream.js";
  * snapshot (a filled textbox shows its value there), not in a network request body, a console
  * message or an evaluate result.
  *
- * Each value is matched as typed and in the encodings a page or a tool turns it into: URL and
- * form encoding, a JSON string, HTML entities. What it cannot catch is a value the page or a
- * script transforms some other way (base64, hashed, reversed), or a screenshot; the host also
- * refuses the tools that run arbitrary script on a page that holds vault values (`guard`).
+ * Each value is matched character by character, and each character other than a letter or a
+ * digit in any of the forms a page, a browser or a tool writes it in, mixed as they mix them:
+ * as typed, percent-escaped in either case and encoded twice, `+` for a space, JSON and
+ * `util.inspect` escapes (nested in a second JSON string too) and HTML entities. So a browser
+ * that escapes only some characters of an address, or a server that escapes more than
+ * `encodeURIComponent`, still shows the mark. A value longer than `MAX_PER_CHAR` (or with too many
+ * such characters, `MAX_PATTERN_SOURCE`, or none of letters and digits), a masked cookie or
+ * storage value and a sensitive field's value (the site chooses those) are matched in their
+ * whole-value encodings only (`variantsOf`). What it cannot catch is a value the page or a script
+ * transforms some other way (base64, hashed, reversed), or a screenshot; the host also refuses
+ * the tools that run arbitrary script on a page that holds vault values (`guard`).
  */
 
 /** Values shorter than this are not redacted: replacing "ab" everywhere would wreck the snapshot. */
 const MIN_LENGTH = 4;
 
+/**
+ * Longest value matched character by character. A vault value is shorter; a longer one (a key,
+ * a token) is matched in its whole-value encodings only.
+ */
+const MAX_PER_CHAR = 64;
+/**
+ * Largest per-character expression, in characters of source. Each character other than a letter
+ * or a digit adds its forms (about 300 to 500 characters, `\\` and `'` the most); past about
+ * 20,000 V8 no longer compiles the expression to native code and a text that almost matches the
+ * value costs ten times more. Under this limit, against a text that is one run of a symbol and a
+ * value made of as many of it as fit, the costliest measured were `%` and `$` at about 2 s per MB,
+ * `=` and `\\` at about 1.2 s, and every other symbol at about 1 s or less. Only values the site
+ * does not choose get a per-character expression.
+ */
+const MAX_PATTERN_SOURCE = 16_000;
+
 interface Entry {
   label: string;
   /** What the value reads in a result: `[vault: <label>]` unless set. */
   mark?: string;
+  /** The whole-value encodings (`variantsOf`), longest first. */
   variants: string[];
+  /** For a name: each of `variants` as a whole word, in any case. */
+  words?: RegExp[];
+  /**
+   * Every form of the value character by character (`patternOf`), for a value of at most
+   * `MAX_PER_CHAR` characters that is not a masked one; global, so it is reset before each use.
+   * Dropped, for the whole-value forms, if the engine fails on it.
+   */
+  pattern?: RegExp;
+  /**
+   * Letters and digits a match of `pattern` holds as they stand (`anchorOf`), lowercase for a
+   * name: a text without them is skipped without running `pattern`.
+   */
+  anchor: string;
   /**
    * A name (a user name, a field that is not a secret): matched as a whole word in any case, so
-   * "admin" hides "the admin team" and leaves "administrator" alone. Undefined: matched anywhere,
+   * "admin" hides "the admin team" and leaves "administrator" alone. False: matched anywhere,
    * as typed (a password, a key, a code).
    */
-  words?: RegExp[];
+  word: boolean;
   /** When the value stops being redacted (one-time codes); undefined: for the life of the server. */
   until?: number;
 }
@@ -63,9 +101,193 @@ export function variantsOf(value: string): string[] {
   out.add(uri.replace(/%20/g, "+"));
   // URLSearchParams also escapes these, which encodeURIComponent leaves.
   out.add(new URLSearchParams({ v: value }).toString().slice(2));
+  // Some servers write percent escapes in lowercase; a URL inside another URL's parameter is encoded twice.
+  out.add(uri.replace(/%[0-9A-F]{2}/g, (e) => e.toLowerCase()));
+  out.add(encodeURIComponent(uri));
   out.add(JSON.stringify(value).slice(1, -1));
+  // As util.inspect writes it inside quotes (a fatal error's properties, a thrown object or
+  // string): a value holding ', " and ` together gets \' for each '.
+  out.add(inspect(value).slice(1, -1));
   out.add(htmlEscape(value));
   return [...out].filter((v) => v.length >= MIN_LENGTH);
+}
+
+const ALNUM = /^[A-Za-z0-9]$/;
+
+/** Hex digits that match in either case: `2F` reads `2[Ff]`. */
+function hexOf(code: number, width: number): string {
+  return code
+    .toString(16)
+    .toUpperCase()
+    .padStart(width, "0")
+    .replace(/[A-F]/g, (d) => `[${d}${d.toLowerCase()}]`);
+}
+
+/**
+ * An ASCII character as it stands or percent-escaped (`%2F`, `%2f`, and `%252F` encoded twice).
+ * A letter or a digit only as it stands: no encoder escapes one.
+ */
+function lit(ch: string): string {
+  if (ALNUM.test(ch)) return ch;
+  return `(?:%(?:25)?${hexOf(ch.charCodeAt(0), 2)}|${escapeRegExp(ch)})`;
+}
+
+const BS = lit("\\");
+
+/**
+ * A JSON or JavaScript escape (`\"`, `\u0027`): the backslash, then `tail`, once, or nested in a
+ * second JSON string, where the backslash doubles and a `"` or `\\` after it takes one more.
+ */
+function escaped(tail: string, quoted = false): string {
+  return `(?:${BS}${BS}${quoted ? BS : ""}|${BS})${tail}`;
+}
+
+const SHORT_ESCAPES: Record<string, string> = {
+  '"': '"',
+  "'": "'",
+  "\\": "\\",
+  "/": "/",
+  "\n": "n",
+  "\r": "r",
+  "\t": "t",
+  "\b": "b",
+  "\f": "f",
+  "\v": "v",
+  "\0": "0",
+};
+
+const NAMED_ENTITIES: Record<string, string> = { "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos" };
+
+/** The forms a character other than a letter or a digit (a code point) takes, as a regular expression without groups. */
+function charForms(c: string): string {
+  const cp = c.codePointAt(0) ?? 0;
+  const forms: string[] = [];
+  // JSON's \uXXXX, as a surrogate pair above the BMP, and util.inspect's \xXX.
+  const units = [...Array(c.length).keys()].map((i) => c.charCodeAt(i));
+  forms.push(units.map((u) => escaped(`u${hexOf(u, 4)}`)).join(""));
+  if (cp <= 0xff) forms.push(escaped(`x${hexOf(cp, 2)}`));
+  const short = SHORT_ESCAPES[c];
+  if (short !== undefined) forms.push(escaped(lit(short), short === '"' || short === "\\"));
+  // HTML entities: decimal, hex and the named ones.
+  forms.push(`${lit("&")}${lit("#")}0*${cp}${lit(";")}`);
+  forms.push(`${lit("&")}${lit("#")}[Xx]0*${hexOf(cp, 1)}${lit(";")}`);
+  const name = NAMED_ENTITIES[c];
+  if (name) forms.push(`${lit("&")}${name.replace(/[a-z]/g, (l) => `[${l}${l.toUpperCase()}]`)}${lit(";")}`);
+  if (cp < 0x80) {
+    forms.push(lit(c));
+    if (c === " ") forms.push(lit("+"));
+  } else {
+    // Percent escapes of its UTF-8 bytes, or as it stands.
+    forms.push([...Buffer.from(c, "utf8")].map((b) => `%(?:25)?${hexOf(b, 2)}`).join(""));
+    forms.push(escapeRegExp(c));
+  }
+  return forms.join("|");
+}
+
+/**
+ * Every form of `value` as one global expression: first the whole-value encodings
+ * (`variantsOf`), then the value character by character (`charForms`), so a text that mixes the
+ * forms (a browser escapes a space and a quote in an address and leaves `{` and `!`) still
+ * matches. Each character's forms are tried as an atomic group (a lookahead and a back-reference:
+ * once one form matched, a later failure does not try the others), so the forms never multiply
+ * however they overlap (`\\` and `\\\\`, `%` and `%25`). The search is linear in the text; where
+ * the text almost matches the value, each position costs the length of that run times the forms
+ * of each of its characters, which `MAX_PATTERN_SOURCE` bounds. The price is that a value
+ * holding the escape of another character as typed (`%25`, `\\\\`, `&amp;`) matches only as typed
+ * or whole-value encoded. A name is matched as a whole word, in any case. Undefined when the value
+ * is only letters and digits (its whole-value forms are all there is) or the engine refuses it.
+ */
+function patternOf(value: string, variants: string[], word = false): RegExp | undefined {
+  let groups = 0;
+  const chars = [...value].map((c) => (ALNUM.test(c) ? c : `(?=(${charForms(c)}))(?:\\${++groups})`)).join("");
+  if (!groups || chars.length > MAX_PATTERN_SOURCE) return undefined;
+  const body = `(?:${[...variants.map(escapeRegExp), chars].join("|")})`;
+  try {
+    return new RegExp(word ? `${WORD_START}${body}${WORD_END}` : body, word ? "giu" : "gu");
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The longest run of ASCII letters and digits in `value`: a match holds it as it stands, since no
+ * form escapes a letter or a digit. Empty when the value has none.
+ */
+function anchorOf(value: string, word: boolean): string {
+  const runs = value.match(/[A-Za-z0-9]+/g) ?? [];
+  const longest = runs.reduce((a, b) => (b.length > a.length ? b : a), "");
+  return word ? longest.toLowerCase() : longest;
+}
+
+/**
+ * An entry for `value`; `perChar` false keeps it to the whole-value encodings: a value the site
+ * chooses (a masked cookie or storage value, a field the page can fill), whose cost on a text
+ * the site writes would otherwise be the site's to set.
+ */
+function entry(
+  value: string,
+  word: boolean,
+  perChar: boolean,
+  rest: { label: string; mark?: string; until?: number },
+): Entry {
+  const variants = variantsOf(value).sort((a, b) => b.length - a.length);
+  // Without a letter or a digit there is no anchor, and the expression would run on every text.
+  const pattern =
+    perChar && [...value].length <= MAX_PER_CHAR && /[A-Za-z0-9]/.test(value)
+      ? patternOf(value, variants, word)
+      : undefined;
+  return {
+    ...rest,
+    word,
+    variants,
+    ...(word ? { words: variants.map((v) => new RegExp(`${WORD_START}${escapeRegExp(v)}${WORD_END}`, "giu")) } : {}),
+    ...(pattern ? { pattern } : {}),
+    anchor: anchorOf(value, word),
+  };
+}
+
+/**
+ * Runs `use` on `e`'s per-character pattern. If the engine fails on it (a pattern too large for
+ * its stack), the entry drops it and keeps its whole-value forms: the result is never an error,
+ * and never one that quotes the pattern. Undefined when there is no pattern to use.
+ */
+function withPattern<T>(e: Entry, use: (pattern: RegExp) => T): T | undefined {
+  if (!e.pattern) return undefined;
+  try {
+    e.pattern.lastIndex = 0;
+    return use(e.pattern);
+  } catch {
+    delete e.pattern;
+    return undefined;
+  }
+}
+
+/** True when `e` matches in `text`. */
+function matches(e: Entry, text: string, lower: () => string): boolean {
+  if (e.pattern) {
+    if (e.anchor && !(e.word ? lower() : text).includes(e.anchor)) return false;
+    const hit = withPattern(e, (p) => p.test(text));
+    if (hit !== undefined) return hit;
+  }
+  if (e.words)
+    return e.words.some((w) => {
+      w.lastIndex = 0;
+      return w.test(text);
+    });
+  return e.variants.some((v) => text.includes(v));
+}
+
+/** `text` with every form of `e` replaced by `mark`. */
+function replaceIn(e: Entry, text: string, mark: string): string {
+  const done = withPattern(e, (p) => text.replace(p, () => mark));
+  if (done !== undefined) return done;
+  let out = text;
+  for (const [i, v] of e.variants.entries()) {
+    const w = e.words?.[i];
+    if (w) out = out.replace(w, () => mark);
+    else if (out.includes(v)) out = out.split(v).join(mark);
+  }
+  return out;
 }
 
 /** Most values read from sensitive fields kept at once; the oldest go first. */
@@ -83,11 +305,19 @@ export class Redactor {
     if (value.length < MIN_LENGTH) return;
     this.fields.delete(value);
     this.masked.delete(value);
-    this.entries.set(value, {
-      label,
-      variants: variantsOf(value),
-      ...(ttlMs !== undefined ? { until: now + ttlMs } : {}),
-    });
+    this.entries.set(
+      value,
+      entry(value, false, true, { label, ...(ttlMs !== undefined ? { until: now + ttlMs } : {}) }),
+    );
+  }
+
+  /**
+   * Redact a value read from a page (a sensitive field it shows) from now on, shown as
+   * `[vault: <label>]`, in its whole-value encodings only: the page can fill the field, so it
+   * does not choose what a per-character search costs. A value already hidden keeps its entry.
+   */
+  addFromPage(value: string, label: string): void {
+    this.addField(value, `[vault: ${label}]`);
   }
 
   /**
@@ -98,21 +328,16 @@ export class Redactor {
   addName(value: string, label: string): void {
     if (value.trim().length < MIN_LENGTH) return;
     const known = this.entries.get(value);
-    if (known && !known.words && !this.fields.has(value) && !this.masked.has(value)) return;
+    if (known && !known.word && !this.fields.has(value) && !this.masked.has(value)) return;
     this.fields.delete(value);
     this.masked.delete(value);
-    const variants = variantsOf(value.trim());
-    this.entries.set(value, {
-      label,
-      variants,
-      words: variants.map((v) => new RegExp(`${WORD_START}${escapeRegExp(v)}${WORD_END}`, "giu")),
-    });
+    this.entries.set(value, entry(value.trim(), true, true, { label }));
   }
 
   /**
    * Redact a value read from a sensitive field of a page, whoever typed it (the person, a page
    * script), shown as `mark`; `ttlMs` for a one-time code. A value the vault already hides
-   * keeps its vault label.
+   * keeps its vault label. Whole-value encodings only, as `addFromPage`.
    */
   addField(value: string, mark: string, ttlMs?: number, now: number = Date.now()): void {
     if (value.length < MIN_LENGTH) return;
@@ -121,12 +346,14 @@ export class Redactor {
     this.masked.delete(value);
     this.fields.delete(value);
     this.fields.add(value);
-    this.entries.set(value, {
-      label: "sensitive field",
-      mark,
-      variants: variantsOf(value),
-      ...(ttlMs !== undefined ? { until: now + ttlMs } : {}),
-    });
+    this.entries.set(
+      value,
+      entry(value, false, false, {
+        label: "sensitive field",
+        mark,
+        ...(ttlMs !== undefined ? { until: now + ttlMs } : {}),
+      }),
+    );
     for (const old of this.fields) {
       if (this.fields.size <= MAX_FIELD_VALUES) break;
       this.fields.delete(old);
@@ -149,7 +376,7 @@ export class Redactor {
     }
     if (this.entries.has(value)) return;
     this.masked.add(value);
-    this.entries.set(value, { label: "masked value", mark, variants: variantsOf(value) });
+    this.entries.set(value, entry(value, false, false, { label: "masked value", mark }));
     for (const old of this.masked) {
       if (this.masked.size <= MAX_MASKED_VALUES) break;
       this.masked.delete(old);
@@ -173,22 +400,18 @@ export class Redactor {
    */
   labelsIn(text: string, which: (label: string) => boolean, now: number = Date.now()): string[] {
     const found = new Set<string>();
+    let low: string | undefined;
+    const lower = () => (low ??= text.toLowerCase());
     for (const e of this.entries.values()) {
       if ((e.until !== undefined && now > e.until) || !which(e.label)) continue;
-      const hit = e.words
-        ? e.words.some((w) => {
-            w.lastIndex = 0;
-            return w.test(text);
-          })
-        : e.variants.some((v) => text.includes(v));
-      if (hit) found.add(e.label);
+      if (matches(e, text, lower)) found.add(e.label);
     }
     return [...found];
   }
 
   text(text: string, now: number = Date.now()): string {
     if (!this.entries.size || !text) return text;
-    const pairs: [string, string, RegExp | undefined][] = [];
+    const live: [string, Entry][] = [];
     for (const [value, e] of this.entries) {
       if (e.until !== undefined && now > e.until) {
         this.entries.delete(value);
@@ -196,14 +419,16 @@ export class Redactor {
         this.masked.delete(value);
         continue;
       }
-      for (const [i, v] of e.variants.entries()) pairs.push([v, e.mark ?? `[vault: ${e.label}]`, e.words?.[i]]);
+      live.push([value, e]);
     }
-    // Longest first, so a value inside another value's encoding is handled by the longer one.
-    pairs.sort((a, b) => b[0].length - a[0].length);
+    // Longest first, so a value inside another value is handled by the longer one.
+    live.sort((a, b) => b[0].length - a[0].length);
     let out = text;
-    for (const [v, mark, word] of pairs) {
-      if (word) out = out.replace(word, () => mark);
-      else if (out.includes(v)) out = out.split(v).join(mark);
+    let low: string | undefined;
+    for (const [, e] of live) {
+      if (!matches(e, out, () => (low ??= out.toLowerCase()))) continue;
+      out = replaceIn(e, out, e.mark ?? `[vault: ${e.label}]`);
+      low = undefined;
     }
     return out;
   }
@@ -255,4 +480,51 @@ export class VaultGuard {
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
   }
+}
+
+/** The redactors each patched stream applies, in the order they asked. */
+const streamRedactors = new WeakMap<NodeJS.WritableStream, Set<Redactor>>();
+
+/**
+ * Passes what is written to `stream` (the server's stderr, which a background server keeps in
+ * `server.log`) through `redactor` until the returned function is called: a line about a page
+ * (a failed health check, a launch error) may hold a URL with a vault value in it.
+ */
+export function redactStream(stream: NodeJS.WritableStream, redactor: Redactor): () => void {
+  let set = streamRedactors.get(stream);
+  if (!set) {
+    const active = new Set<Redactor>();
+    set = active;
+    streamRedactors.set(stream, active);
+    const write = stream.write.bind(stream) as (...args: unknown[]) => boolean;
+    stream.write = ((chunk: unknown, ...rest: unknown[]) => {
+      if (active.size && (typeof chunk === "string" || Buffer.isBuffer(chunk))) {
+        let text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        for (const r of active) text = r.text(text);
+        return write(text, ...rest);
+      }
+      return write(chunk, ...rest);
+    }) as NodeJS.WritableStream["write"];
+    if (stream === process.stderr) redactFatal(stream);
+  }
+  set.add(redactor);
+  return () => set.delete(redactor);
+}
+
+/**
+ * Node prints an uncaught error (or an unhandled rejection, which it raises as one) with a write
+ * of its own that a patched `stream.write` never sees, so its message (a URL, a body) would land
+ * in `server.log` in clear. While nothing else handles them, this prints the error, as
+ * `util.inspect` shows it, through the patched stream and exits with the code Node uses for one (1).
+ */
+function redactFatal(stream: NodeJS.WritableStream): void {
+  const fatal = (error: unknown) => {
+    // Another handler owns the error: it prints through the patched stream, and decides.
+    if (process.listenerCount("uncaughtException") > 1) return;
+    // As Node prints it: the stack with the cause and the error's own properties, and a thrown
+    // object by its fields rather than "[object Object]".
+    stream.write(`${inspect(error)}\n`);
+    process.exit(1);
+  };
+  process.on("uncaughtException", fatal);
 }

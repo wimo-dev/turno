@@ -98,7 +98,7 @@ import {
 import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
-import { Redactor, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
+import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { StorageGuard } from "./storage-guard.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
@@ -2938,6 +2938,8 @@ export function createHost(options: HostOptions): Host {
     ? new VaultRedaction(options.identity, redactor, options.vaultStore)
     : undefined;
   void vaultRedaction?.refresh();
+  // What the server says on stderr (server.log for a background server) leaves through it too.
+  if (options.identity) redactStream(process.stderr, redactor);
   const guard = new VaultGuard();
   const live = options.identity ? liveServerFor(options, options.identity, redactor, guard) : undefined;
   const shared = {
@@ -3167,7 +3169,14 @@ function createServer(host: Host, shared?: SharedBackend): Server {
       );
       return mergeTextParts(result) as CallToolResult;
     } catch (error) {
-      return { content: [{ type: "text", text: `### Error\n${host.redact(String(error))}` }], isError: true };
+      let text: string;
+      try {
+        text = host.redact(String(error));
+      } catch {
+        // Never the raw error: it may hold a value the redactor was hiding.
+        text = "The tool failed, and its error could not be redacted, so it is not shown.";
+      }
+      return { content: [{ type: "text", text: `### Error\n${text}` }], isError: true };
     }
   });
   server.fallbackNotificationHandler = async (notification) => {

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,8 @@ const reason = chromeUnavailable();
 const USERNAME = "alice.vault@example.com";
 const PASSWORD = 'Pa55 w0rd&<"secret">';
 const TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+/** A data URL a page keeps in its storage: 64 KB, thousands of +, / and =. */
+const BIG = `data:image/png;base64,${Buffer.from(Array.from({ length: 48_000 }, (_, i) => (i * 7919) % 256)).toString("base64")}`;
 
 let sb: Sandbox;
 const running: StdioClientTransport[] = [];
@@ -75,6 +77,8 @@ function assertClean(text: string, codes: string[] = []): void {
     encodeURIComponent(USERNAME),
     encodeURIComponent(PASSWORD),
     new URLSearchParams({ p: PASSWORD }).toString().slice(2),
+    // As a browser escapes a value a page writes into its address as it is.
+    new URL(`http://x.example/?r=${PASSWORD}`).search.slice(3),
     TOTP_SECRET,
     ...codes,
   ].filter((v) => text.includes(v));
@@ -102,6 +106,17 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
       <script>const n = {}; document.addEventListener("keydown", (e) => { if (!e.isTrusted || !e.target.name) return;
         n[e.target.name] = (n[e.target.name] || 0) + 1; document.getElementById("keys").textContent = "keys " + Object.entries(n).map(([k, v]) => k + "=" + v).join(" "); }, true);</script>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
+    // A page whose address and links carry a stored value under a parameter named for something
+    // else, and an API that answers with it.
+    "/form": `<title>Form</title><a href="${"?"}ref=${encodeURIComponent(PASSWORD)}&amp;page=2">next</a>
+      <script>console.log("at " + location.href); fetch("/whoami").then((r) => r.text()).then((t) => document.title = "ready");</script>`,
+    // A page that writes the value into its own address and a request as it is, unencoded: the
+    // browser escapes only some of its characters.
+    "/raw": `<title>Raw</title><p id="out"></p><script>const v = ${JSON.stringify(PASSWORD).replace(/</g, "\\u003c")};
+      history.replaceState(null, "", "/raw?ref=" + v + "&step=2");
+      fetch("/ping?ref=" + v).then(() => { document.getElementById("out").textContent = "done"; });</script>`,
+    "/big": `<title>Big</title><p id="out"></p><script>localStorage.setItem("img", ${JSON.stringify(BIG)});
+      document.getElementById("out").textContent = localStorage.getItem("img");</script>`,
     "/echo": `<title>Echo</title><form method="post" action="/session"><label>Email <input id="user" name="user"></label><label>Password <input type="password" name="pw"></label>
       <button type="button" onclick="document.getElementById('out').textContent = document.getElementById('user').value + ' / ' + document.querySelector('[name=pw]').value">Show</button></form><p id="out"></p>`,
   };
@@ -116,6 +131,18 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         res.setHeader("content-type", "text/html; charset=utf-8");
         res.end("<title>Welcome</title><h1>Signed in</h1>");
       });
+      return;
+    }
+    if (req.url === "/go") {
+      // A redirect whose Location carries the value as it is.
+      res.statusCode = 302;
+      res.setHeader("location", `/raw?ref=${PASSWORD}&from=go`);
+      res.end();
+      return;
+    }
+    if (req.url === "/whoami") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ user: USERNAME, echo: PASSWORD }));
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
@@ -235,6 +262,80 @@ describe.skipIf(reason !== undefined)(
       const snapshot = await call(client, "browser_snapshot");
       expect(snapshot.text).toContain("Signed in as [vault: local username]");
       assertClean(snapshot.text);
+    }, 120_000);
+
+    it("hides a vault value a site puts in its URL under any name, in every result and every file it writes", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("echo", web.url);
+      const client = await start("echo");
+      const address = `${web.url}/form?ref=${encodeURIComponent(PASSWORD)}&step=2`;
+      const opened = await call(client, "browser_navigate", { url: address });
+      expect(opened.text).toContain("ref=[vault: local password]");
+      await call(client, "browser_wait_for", { text: "next" });
+      const requests = await call(client, "browser_network_requests", { static: true });
+      const whoami = /(\d+)\. \[GET\] [^\n]*\/whoami/.exec(requests.text)?.[1];
+      expect(whoami, requests.text).toBeDefined();
+      // The API's answer saved to a file: upstream writes it as it came.
+      const saved = await call(client, "browser_network_request", {
+        index: Number(whoami),
+        part: "response-body",
+        filename: "whoami.json",
+      });
+      for (const t of [
+        opened.text,
+        requests.text,
+        saved.text,
+        (await call(client, "browser_tabs", { action: "list" })).text,
+        (await call(client, "browser_snapshot")).text,
+        (await call(client, "browser_evaluate", { function: "() => location.href" })).text,
+        (await call(client, "browser_console_messages")).text,
+      ])
+        assertClean(t);
+      // Every file the server wrote in the workspace: snapshots, the console log, the saved body.
+      const files = readdirSync(sb.home, { recursive: true, withFileTypes: true })
+        .filter((d) => d.isFile() && /\.playwright-mcp|whoami/.test(join(d.parentPath, d.name)))
+        .map((d) => join(d.parentPath, d.name));
+      expect(files.some((f) => f.endsWith("whoami.json"))).toBe(true);
+      expect(files.length).toBeGreaterThan(2);
+      for (const f of files) assertClean(readFileSync(f, "utf8"));
+    }, 120_000);
+
+    it("hides a vault value a page writes into its address unencoded, as the browser escapes it", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("raw", web.url);
+      const client = await start("raw");
+      // Through a redirect whose Location holds the value as it is, then the page's own rewrite.
+      const opened = await call(client, "browser_navigate", { url: `${web.url}/go` });
+      expect(opened.text).toContain("ref=[vault: local password]");
+      await call(client, "browser_wait_for", { text: "done" });
+      const requests = await call(client, "browser_network_requests", { static: true });
+      expect(requests.text).toMatch(/\/ping\?ref=\[vault: local password\]/);
+      for (const t of [
+        opened.text,
+        requests.text,
+        (await call(client, "browser_tabs", { action: "list" })).text,
+        (await call(client, "browser_snapshot")).text,
+      ])
+        assertClean(t);
+    }, 120_000);
+
+    it("masks a large value a page keeps in storage, and every result still works", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("big", web.url);
+      const client = await start("big");
+      await call(client, "browser_navigate", { url: `${web.url}/big` });
+      // A storage call masks what the page keeps; the page also shows the value in its text.
+      const listed = await call(client, "browser_localstorage_list");
+      expect(listed.error, listed.text.slice(0, 200)).toBe(false);
+      for (const name of ["browser_snapshot", "browser_tabs"]) {
+        const res = await call(client, name, name === "browser_tabs" ? { action: "list" } : {});
+        expect(res.error, `${name}: ${res.text.slice(0, 200)}`).toBe(false);
+        expect(res.text.includes(BIG.slice(30, 1030)), name).toBe(false);
+        expect(res.text.length, name).toBeLessThan(20_000);
+      }
     }, 120_000);
 
     it("submits by default, and neither the result nor the page after it shows a value", async () => {

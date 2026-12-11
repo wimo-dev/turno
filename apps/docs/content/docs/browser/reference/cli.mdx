@@ -51,6 +51,8 @@ Sign-ins and sessions
               encrypted with a passphrase
   import      replace an identity's session and settings with an export (asks
               first), or create it
+  scrub       replace the vault's values in files the identity's servers already
+              wrote (logs, snapshots, flows)
 
 Flows and recordings
   record      what an identity records (flows, traces, screenshots); turn it on
@@ -686,6 +688,26 @@ file that asks for anything else is refused as damaged.
 
 Examples:
   $ turno-browser import school.session --as school-laptop
+```
+
+## turno-browser scrub
+
+```text
+Usage:
+  turno-browser scrub <id> [--dir <path>]... [--dry-run] [--json]
+    replace the vault's values in files the identity's servers already wrote
+    (logs, snapshots, flows)
+
+Replaces the identity's vault values (user names, passwords, passkey keys, in the forms pages
+and URLs give them) with the marks a tool result shows, [vault: <site> password], in the files
+its servers already wrote: the state folder (the background server's server.log and its
+.playwright-mcp snapshots and logs, recordings, caches) and its saved flows. --dir adds a folder,
+such as the .playwright-mcp of a project an agent ran the server from. Servers redact what they
+write once they know a value; scrub is for files written before that. Files that are not text
+(screenshots, traces, PDFs) are listed, not rewritten. Stop the identity's servers first.
+
+Examples:
+  $ turno-browser scrub school --dir ./.playwright-mcp --dry-run
 ```
 
 ## turno-browser record
