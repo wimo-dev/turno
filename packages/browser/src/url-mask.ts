@@ -22,7 +22,7 @@ import { credentialKey, tokenLike } from "./storage-mask.js";
  *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way;
  * - a path segment that looks random loses it (a UUID stays: it names a record). It is hidden in
  *   the rest of the text too only when a segment before it names a credential or a link that
- *   carries a secret (`/reset/<uid>/<token>`, `/files/<id>`: `learnedSegment`), so a page title
+ *   carries a secret (`/reset/<uid>/<token>`, `/files/<id>`: `secretBefore`), so a page title
  *   that repeats a segment of a plain path stays readable;
  * - the password of the user info always goes.
  *
@@ -321,42 +321,38 @@ function credentialName(name: string): boolean {
  * Words of a path segment after which a link's secret, not a page's name, almost always follows:
  * one-time links (`/reset/<token>`, `/invite/<org>/<token>`), short and shared links (`/s/<id>`),
  * signed downloads (`/files/<id>`), webhooks and callbacks, and links that sign in, pay or
- * unsubscribe. A closed list: a word counts as one of the segment's words (`password-reset`), and
- * one of one or two letters (`s`, `dl`) or written in pieces (`sign-in`, `magic-link`) only as the
- * whole segment.
+ * unsubscribe. A closed list: a word counts as one of the segment's words (`password-reset`).
  */
 const LINK_SECRET_WORDS: ReadonlySet<string> = new Set(
   [
     "reset resets magic magiclink invite invites invited invitation invitations verify verified",
     "verification confirm confirmed confirmation activate activated activation token tokens login logins",
-    "share shared shares sharing s d l r dl download downloads file files attachment attachments",
-    "webhook webhooks hook hooks callback callbacks unsubscribe join accept claim guest signin access pay",
+    "share shared shares sharing download downloads file files attachment attachments webhook webhooks",
+    "hook hooks callback callbacks unsubscribe join accept claim guest signin access pay",
   ]
     .join(" ")
     .split(" "),
 );
 
-/** True when a path segment names a credential (`credentialKey`) or is a link secret's word. */
+/** Link secrets' segments that count only as the whole segment, in any case: `/s/<id>`, `/sign-in/<t>`. */
+const LINK_SECRET_SEGMENTS: ReadonlySet<string> = new Set(["s", "d", "l", "r", "dl", "sign-in", "magic-link"]);
+
+/**
+ * True when a path segment names a credential (`credentialKey`) or a link that carries a secret
+ * (`LINK_SECRET_WORDS`, `LINK_SECRET_SEGMENTS`, any case). A masked segment after one is hidden in
+ * the rest of the text too (learned, like a value under a credential's name). Any other masked
+ * segment, one at the root included, is hidden inside URLs only, so a page title that repeats it
+ * (a page's own name, which can pass the random rule) stays readable; a page that prints such a
+ * token in its text shows it there.
+ */
 function secretBefore(segment: string): boolean {
   const plain = decoded(segment.split(";")[0] ?? "");
   if (!plain) return false;
-  const words = wordsOf(plain);
   return (
     credentialKey(plain) ||
-    words.some((w) => w.length > 2 && LINK_SECRET_WORDS.has(w)) ||
-    LINK_SECRET_WORDS.has(words.join(""))
+    LINK_SECRET_SEGMENTS.has(plain.toLowerCase()) ||
+    wordsOf(plain).some((w) => LINK_SECRET_WORDS.has(w))
   );
-}
-
-/**
- * Whether a masked path segment is hidden in the rest of the text too (learned, like a value under
- * a credential's name): when any segment before it (`before`) names a credential or is a link
- * secret's word (`secretBefore`, any case). Any other masked segment, one at the root included, is
- * hidden inside URLs only, so a page title that repeats it (a page's own name, which can pass the
- * random rule) stays readable; a page that prints such a token in its text shows it there.
- */
-function learnedSegment(before: readonly string[]): boolean {
-  return before.some(secretBefore);
 }
 
 /** True when a value looks random enough to be a credential, whatever it is called. */
@@ -556,14 +552,21 @@ export class UrlMask {
     // Path segments, after the authority of an absolute URL.
     const pathAt = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(head)?.[0].length ?? 0;
     const segments = head.slice(pathAt).split("/");
+    // A link without a scheme (`//files.example.com/<t>`) starts with its host, which names no link.
+    const hostAt = pathAt === 0 && head.startsWith("//") ? 2 : -1;
+    // Whether a segment so far names a credential or a link secret: one pass, so a long path costs
+    // as many checks as it has segments.
+    let secret = false;
     const path = segments
       .map((segment, i) => {
+        const learn = secret;
+        if (!secret && i !== hostAt && secretBefore(segment)) secret = true;
         const [part = "", ...params] = segment.split(";");
         // A file name with a hash in it (`app-8f3K9dL2.js`) is a build's, not a credential.
         const file = /\.[a-z0-9]{1,5}$/i.test(part);
         const masked =
           !hidden(part) && !file && part.length >= 16 && randomValue(part)
-            ? this.markOf(part, site, `path:${i}`, learnedSegment(segments.slice(0, i)))
+            ? this.markOf(part, site, `path:${i}`, learn)
             : part;
         return [masked, ...params].join(";");
       })

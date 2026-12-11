@@ -105,6 +105,44 @@ describe("path segments and the rest of the text", () => {
     }
   });
 
+  it("counts a short link word only as the whole segment, and a link's host as no segment", () => {
+    const r = new Redactor();
+    const shown = ["x-s/{t}", "s1/{t}", "re-set/{t}", "d-l/{t}", "sign_in/{t}"];
+    const hidden = ["S/{t}", "Sign-In/{t}", "magic-link/{t}"];
+    for (const [i, path] of [...shown, ...hidden].entries()) {
+      const secret = token(60 + i);
+      expect(r.text(`https://app.example.com/${path.replace("{t}", secret)}`), path).not.toContain(secret);
+      const out = r.text(`Your link: ${secret}`);
+      if (shown.includes(path)) expect(out, path).toBe(`Your link: ${secret}`);
+      else expect(out, path).not.toContain(secret);
+    }
+    const t = token(70);
+    expect(r.text(`<a href="//files.example.com/${t}/view">`)).not.toContain(t);
+    expect(r.text(`Your link: ${t}`)).toBe(`Your link: ${t}`);
+  });
+
+  it("masks a path of 5,000 random segments in time that grows with its length, not its square", () => {
+    const next = random(5000);
+    const segments = Array.from({ length: 5_000 }, () => {
+      let t = "";
+      for (let k = 0; k < 20; k++) t += BASE62[Math.floor(next() * BASE62.length)];
+      return t;
+    });
+    // No earlier segment names a link secret, so a check per earlier segment would read them all.
+    const url = `https://app.example.com/area/${segments.join("/")}`;
+    const mask = new UrlMask(() => {});
+    mask.text(url);
+    // Best of three after a warm-up. One pass took about 0.25 s here; a check per earlier segment
+    // took 2.8 s at 1,000 segments and 5.1 s at 2,000, so the bound sits far from both.
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now();
+      mask.text(url);
+      best = Math.min(best, performance.now() - start);
+    }
+    expect(best).toBeLessThan(5_000);
+  });
+
   it("hides a value under a credential's name, and a vault value, in the rest of the text too", () => {
     const r = new Redactor();
     r.add("SilverMeadowArchive", "app password");
