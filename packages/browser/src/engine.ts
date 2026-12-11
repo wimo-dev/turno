@@ -13,6 +13,7 @@ import { type ResolvedProxy, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
 import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
+import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
 import { noteSessionCookies, sessionCookieArgs, tidyRestoredTabs, watchSessionCookies } from "./session-cookies.js";
@@ -367,6 +368,13 @@ const chromeEngine: Engine = {
       // Without the bar Chrome puts on its first tab for the launch switches (`startup-tab.ts`).
       await replaceStartupTab(context);
       try {
+        // Before any page of the agent's asks: a prompt in a window waits for a person.
+        await applyPermissions(context, settings?.permissions);
+      } catch (err) {
+        await browser.close().catch(() => {});
+        throw err;
+      }
+      try {
         await browser.bind(title, { workspaceDir: clientInfo.cwd });
       } catch (err) {
         await browser.close().catch(() => {});
@@ -648,7 +656,8 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         (record ? recordEngineClash(engine.id, record) : undefined) ??
         (settings ? networkEngineClash(engine.id, settings) : undefined) ??
         capsEngineClash(engine.id, request.config.capabilities) ??
-        policyEngineClash(engine.id, settings?.policy);
+        policyEngineClash(engine.id, settings?.policy) ??
+        permissionsEngineClash(engine.id, settings?.permissions);
       if (clash) throw new Error(clash);
       if (engine.id === "chrome")
         return await engine.launch({ ...request, config: withIdentityBrowser(request.config, settings, flags) });
