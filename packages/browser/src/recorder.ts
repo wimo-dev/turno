@@ -341,7 +341,7 @@ export function plainUrl(url: string): string | undefined {
  * with a URL credential's mark in place of its value (`Redactor.flowText`, then each further
  * redactor, such as the vault's values read for a recording). Undefined when it has none.
  */
-function savedPageUrl(url: string, ...redactors: readonly Pick<Redactor, "flowText">[]): string | undefined {
+export function savedPageUrl(url: string, ...redactors: readonly Pick<Redactor, "flowText">[]): string | undefined {
   const plain = plainUrl(url);
   return plain === undefined ? undefined : redactors.reduce((out, r) => r.flowText(out), plain);
 }

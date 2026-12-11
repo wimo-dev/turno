@@ -14,7 +14,15 @@ import {
 } from "./flows.js";
 import { existsSync } from "node:fs";
 import type { SecretStore } from "turno-core/secrets";
-import { Draft, type ElementInfo, type Slot, elementInfoInPage, locatorsOf, plainUrl } from "./recorder.js";
+import {
+  Draft,
+  type ElementInfo,
+  type Slot,
+  elementInfoInPage,
+  locatorsOf,
+  plainUrl,
+  savedPageUrl,
+} from "./recorder.js";
 import type { Redactor } from "./redact.js";
 import { LOGIN_SELECTORS, type LoginField } from "./login-tool.js";
 import { type PasskeyOp, type PasskeyProbe, type PasskeyReport, createPasskeyProbe, passkeyKind } from "./passkey.js";
@@ -584,9 +592,10 @@ export class TeachSession {
     const first = page ?? pages[pages.length - 1] ?? (await this.context.newPage());
     if (url) {
       await first.goto(url, { waitUntil: "domcontentloaded" });
-      // Without its query and fragment, as every address a flow keeps (they can carry tokens).
-      const at = plainUrl(first.url()) ?? new URL(url).origin;
-      this.add({ tool: "browser_navigate", args: { url: at } }, [], { detail: shortUrl(at) });
+      // Without its query and fragment, and a URL credential as its mark, as every address a flow
+      // keeps (they can carry tokens); the panel shows the person the address as it is.
+      const at = this.pageUrl(first.url()) ?? new URL(url).origin;
+      this.add({ tool: "browser_navigate", args: { url: at } }, [], { detail: shortUrl(first.url()) });
     }
     this.lastPage = first;
     await first.bringToFront().catch(() => {});
@@ -707,11 +716,12 @@ export class TeachSession {
         if (this.stopped) return;
         setTimeout(() => {
           this.toTab(page);
+          const at = this.pageUrl(page.url());
           this.add(
             {
               tool: "browser_file_upload",
               args: { paths: [""] },
-              ...(plainUrl(page.url()) ? { url: plainUrl(page.url()) } : {}),
+              ...(at ? { url: at } : {}),
             },
             [
               {
@@ -825,19 +835,24 @@ export class TeachSession {
     return { page, doc: this.docs.get(page) ?? 0 };
   }
 
+  /** A page's address as the flow keeps it (`savedPageUrl`): a URL credential reads its mark. */
+  private pageUrl(url: string): string | undefined {
+    return savedPageUrl(url, this.redactor, this.vault);
+  }
+
   /** A navigation of a tab's top document: a step when the person typed the address. */
   private async navigated(page: Page, cdp: CDPSession, url: string): Promise<void> {
     if (this.stopped) return;
     const history = await cdp.send("Page.getNavigationHistory").catch(() => undefined);
     const entry = history?.entries[history.currentIndex];
     if (!entry || !TYPED.has(entry.transitionType) || !/^https?:/.test(url)) return;
-    const at = plainUrl(entry.url || url);
+    const at = this.pageUrl(entry.url || url);
     if (!at) return;
     this.toTab(page);
     this.add(
       { tool: "browser_navigate", args: { url: at } },
       [],
-      { detail: shortUrl(at) },
+      { detail: shortUrl(entry.url || url) },
       { place: this.placeOf(page) },
     );
   }
@@ -879,7 +894,7 @@ export class TeachSession {
     }
     const target = this.targetOf(r.el, url);
     const label = target.description;
-    const plain = plainUrl(url);
+    const plain = this.pageUrl(url);
     const at = plain ? { url: plain } : {};
     if (r.kind === "click") {
       // Without a form a button submits nothing: on a page that signs in from script, it is a
