@@ -1,0 +1,172 @@
+---
+title: turno-browser 0.17.0
+description: "A credential in any URL of a tool result reads a random mark, the vault's values stay out of the files turno writes, and browser_login fills extra fields and one-time codes from a helper."
+product: browser
+version: 0.17.0
+date: 2026-12-11
+with: ["turno-core@0.7.0","turno-cli@0.12.0"]
+---
+
+In every URL of a tool result, **[a credential reads a random mark](/docs/browser/vault#tokens-in-urls)**, and the vault's values stay out of the files the server writes; **[`turno-browser scrub`](/docs/browser/reference/cli#turno-browser-scrub)** cleans the files written while a server did not know them. `browser_login` fills **[extra named fields](/docs/browser/vault#extra-fields)** of the vault, and **[a one-time code a site sends by email or SMS](/docs/browser/vault#codes-sent-by-email-or-sms-a-one-time-code-helper)** that a program of yours fetches. **[`turno-browser-mcp --connect`](/docs/browser/actions#the-background-server)** gives a stdio agent the identity's background browser, and **[a secret helper](/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper)** keeps every secret turno and turno-browser store in a secret manager of yours. It came out with [turno 0.12.0](/releases/cli/0-12-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+`turno-browser scrub` replaces the vault's values in the files the identity's servers already wrote. A server redacts what it writes once it knows a value; scrub is for files written ahead of that. Stop the identity's servers, then:
+
+```sh
+turno-browser scrub school --dir ./.playwright-mcp --dry-run
+turno-browser scrub school --dir ./.playwright-mcp
+```
+
+</Upgrade>
+
+## Highlights
+
+<Highlight area="Browser" title="A credential in a URL reads a mark" href="/docs/browser/vault#tokens-in-urls" more="Tokens in URLs">
+
+```text
+https://app.example.com/orders?page=2&session=[masked:k3Xq9ZpL2w]
+```
+
+In every URL of a tool result, an error or a file the server writes (the tab list, a navigation's page URL, a snapshot's links, an evaluate result, a saved snapshot), these read a random mark such as `[masked:k3Xq9ZpL2w]`, nested and encoded URLs included:
+
+- **Parameters**: a query or fragment parameter named like a credential (`token`, `session`, `sid`, `auth`, `sig`, `code`, `key`, `password`, ...) or holding a random-looking value.
+- **Paths and user info**: a random path segment, and the password of `user:password@`.
+- **What stays readable**: plain values such as `page=2`, a record's UUID and a search's words.
+- **Back into a call**: a masked URL the agent passes back as a call's `url` gets its values again only on the site its URL names, in the same parameter, path segment or user info. A mark anywhere else is an error.
+- **Relative links**: masked in a snapshot wherever a URL stands. They name no site, so the agent clicks them by their ref.
+- **Recorded flows**: keep the marks, not the values.
+
+</Highlight>
+
+<Highlight area="Browser" title="Vault values stay out of the files turno writes" href="/docs/browser/reference/cli#turno-browser-scrub" more="turno-browser scrub">
+
+```sh
+turno-browser scrub school --dir ./.playwright-mcp --dry-run
+```
+
+- **The server's log**: its stderr (a background server's `server.log`) goes through the redactor, a fatal error that ends the server included.
+- **Any mix of encodings**: a vault value of up to 64 characters (fewer when most are symbols) is matched as typed, in percent escapes in either case and encoded twice, with `+` for a space, in JSON and `util.inspect` escapes and in HTML entities. A site that repeats the password in its address under any name shows the mark.
+- **From the first call**: the MCP server reads its identity's vault as it starts, and again after `vault add` or `vault rm`, so a page that shows a stored username ahead of any `browser_login` shows `[vault: <site> username]`.
+- **`turno-browser scrub <id> [--dir <path>]... [--dry-run] [--json]`**: replaces the vault's values in the identity's state folder (`server.log`, `.playwright-mcp` snapshots and logs), its flows, and the folders given. Files that are not text are listed, not rewritten.
+
+</Highlight>
+
+<Highlight area="Browser" title="Extra named fields in the vault" href="/docs/browser/vault#extra-fields" more="Extra fields">
+
+```sh
+turno-browser vault add work app --url https://app.example.com/login --field pin --field profile:choice
+```
+
+A vault site holds up to 8 extra named fields: `--field <name>` for a secret (a PIN, an account code) and `--field <name>:choice` for a value to choose (a profile), asked or read from stdin after the password.
+
+- **Where each one goes**: into the page field the agent names by ref in the `fields` argument of `browser_login`, else into the one field of the sign-in form whose name or id holds the field's name as a whole token, or whose autocomplete, label or placeholder holds it as a whole word. Two matches are refused, and a search box never counts.
+- **A secret field**: goes only into a password input, or a tel input that itself says the field's name and whose autocomplete is not `tel`, `tel-*` or `postal-code`, so a contact phone never takes it. It needs 4 characters at least, reads `[vault: <site> secret <name>]` in every result, and a recorded trace that holds it is deleted.
+- **A choice**: goes into a select (the option whose value or label is the stored value) or a text field.
+- **`vault list`**: shows only the names.
+
+</Highlight>
+
+<Highlight area="Browser" title="One-time codes: the vault, a helper or the person" href="/docs/browser/vault#codes-sent-by-email-or-sms-a-one-time-code-helper" more="One-time code helper">
+
+```sh
+export TURNO_BROWSER_CODE_HELPER=command:/usr/local/bin/my-code-helper
+turno-browser doctor
+```
+
+A sign-in page that asks for a one-time code is a [challenge kind](/docs/browser/identities#reputation-log) of its own, `code`, in English, Spanish and Portuguese. Its `Challenge` section says where the code comes from and who types it, and the agent is told never to guess a code.
+
+- **A TOTP code**: `browser_login` fills it from the vault, when the vault keeps the site's TOTP secret and the policy does not turn TOTP off.
+- **A code by email or SMS**: goes to the person, who gets a notification. With `TURNO_BROWSER_CODE_HELPER=command:<absolute path>` set, it goes to a program of yours that prints it: `browser_login` runs it when the page asks for a code and the vault holds no TOTP secret for the site, and the `Challenge` section points the agent to `browser_login`.
+- **What the helper gets**: the identity, the site, the page's origin and the time after which a code is new. The code is hidden from every result like a TOTP code.
+- **`turno-browser doctor`**: shows the helper and fails on one it cannot run.
+- **Which pages count**: a page with a field for the code. A promo code field or a card's security code stays a normal page, and code pages are not written to the reputation log.
+
+</Highlight>
+
+<Highlight area="Browser" title="Session cookies kept, and one browser for every agent run" href="/docs/browser/identities#sign-ins-that-end-when-chrome-closes" more="Sign-ins that end when Chrome closes">
+
+```sh
+turno-browser set school --keep-session-cookies true
+turno-browser-mcp --connect school --headless
+```
+
+- **`--keep-session-cookies true`** (identity.json `keepSessionCookies`): keeps cookies without an expiry when Chrome closes, so a site that signs in with one still knows the identity after an idle close or after the `login` window closes. It is Chrome's own session restore, which also reopens the last session's tabs; turno closes the blank ones.
+- **`show` and `status`**: say when a site you sign in to (by hand, in the vault, the health check) rests on session cookies, never another site and never a cookie's name or value.
+- **The mock keychain**: whoever can read the profile folder can use a session kept this way; `"keychain": "system"` ties it to the system's store.
+- **Known issue on Windows**: when Chrome restores a kept session, it sometimes does not finish starting, about 1 launch in 100 under load, and the call that launched it can take minutes to answer. With the setting off, Chrome starts as usual.
+- **[`turno-browser-mcp --connect <id>`](/docs/browser/actions#the-background-server)**: a stdio MCP server that relays every call to the identity's background server, starting it when none runs. An agent that speaks only stdio shares the browser `turno-browser do` uses, and a login kept in session cookies lasts from one agent run to the next. Each bridge is one session with the identity's sharing rules; `--headless` and `--background-idle <duration>` apply to a server it starts.
+
+</Highlight>
+
+<Highlight area="Browser" title="A secret helper for every secret" href="/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper" more="A secret helper">
+
+```sh
+export TURNO_SECRET_STORE=command:/usr/local/bin/turno-secret-helper
+turno-browser doctor
+```
+
+`TURNO_SECRET_STORE=command:<absolute path>` names a program of your own, over a secret manager or a password manager's command line, that keeps every secret turno and turno-browser store in place of the Keychain, the Secret Service or DPAPI: the browser vault, the `keychain:` items of identity.json and mcp.toml, and OAuth logins.
+
+- **The calls**: `get|set|remove <name>`, with values only on stdin and stdout. turno never falls back to the system store when the helper fails.
+- **`turno-browser doctor`**: shows the helper, and fails on a value that names no usable store.
+- **Limits**: a helper that does not answer in 60 seconds is ended with everything it started, and one that is not executable is refused.
+- **The gateway**: what turno does with the variable is on the [turno 0.12.0](/releases/cli/0-12-0) page.
+
+</Highlight>
+
+<Highlight area="Browser" title="Bytes per host, and when each cookie expires" href="/docs/browser/identities#bandwidth" more="Bandwidth">
+
+```sh
+turno-browser bandwidth school --since 7d
+turno-browser bandwidth school --since 30m --json
+```
+
+- **`turno-browser bandwidth <id> [--since 30m|24h|7d] [--json]`**: requests, received (headers plus the compressed body, as they came over the connection) and sent per host over a window, the busiest host first. The server and the `login` window write the counts to `bandwidth.jsonl` in the identity's state folder.
+- **What counts**: a download counts its file and a WebSocket its frame payloads; a response from Chrome's cache or the resource cache is not counted. A request cut off midway is not seen, so a counting proxy reads more where large transfers are cut off.
+- **`browser_cookie_list`**: each line ends with when its cookie expires (`expires: <UTC time>`) or `session` for a cookie Chrome drops when it closes, so an agent can tell whether a sign-in outlives a restart of the browser.
+
+</Highlight>
+
+## More
+
+- **The vault and the process list**: `vault add --username-stdin` reads the username from the first line of stdin, ahead of the password, and a terminal asks for it. `--username <name>` works for scripts and warns that any user of the machine can read it in the process list.
+- **Challenge pages in English, Spanish and Portuguese**: captchas, "verify it's you", access denied and rate limits, a locked account (in the [reputation log](/docs/browser/identities#reputation-log), a log of the challenges each site showed, counted in `turno-browser reputation`, and the agent is told to stop signing in) and a session that ended (the agent is pointed to `browser_login`; not logged). A sign-in by hand also finds Spanish and Portuguese sign-out links (`cerrar-sesion`, `encerrar-sessao`) and `logoff`.
+- **Humanize for one call**: `_meta.humanize` (`off`, `light`, `full`, `adaptive` or `auto`) in a tool call's arguments holds for everything that call does, `browser_batch` and `browser_login` included, with no restart; `turno-browser do <id> <action> --humanize <level>` sends it. A value that is not a level fails the call. See [Human-like input](/docs/browser/actions#human-like-input).
+- **What each server does and costs**: `status`, `show` and `background status` (text and `--json`) report each running server's engine and browser pid, when the browser launched and how long the launch took, the pages open and parked, the last navigation, and the memory of the server's process tree (PSS on Linux, RSS on macOS, not measured on Windows), split into server and browser. See [What a running browser costs](/docs/browser/identities#what-a-running-browser-costs).
+- **A headed Chrome on Linux without a display**: `TURNO_BROWSER_VIRTUAL_DISPLAY=on` or `turno-browser-mcp --virtual-display` makes each server that has no display and is not `--headless` start an Xvfb of its own (free display number, no TCP listener, a private cookie) and stop it when it exits. `turno-browser doctor` reports the setting, whether Xvfb is installed, each server's Xvfb and one left behind, which `doctor --fix` stops. See [the docs](/docs/browser/engines#a-headed-chrome-on-a-server-without-a-display).
+- **`turno-browser/page`**: the compact snapshot, the changes after an action (`SnapshotTracker`, `snapshotDelta`), `readPart`, `tableOfContents` and the wait after an action (`settleAfter`), for a program that drives a Playwright or patchright page in its own process, with no MCP server. See [Use it from your code](/docs/browser/library).
+- **`settleAfter` options**: `graceMs`, `requestCapMs`, `navigationCapMs`, `quietCapMs` and `quietFrames`; `ignoreRequests` leaves analytics and beacon requests out, with `TELEMETRY_REQUESTS` as a starting list; `onReport` hears how each wait ended (`SettleReport`), which the MCP server adds to a JSON result as `turno.wait`. `SettleRequest` includes `url()`. See [Timings, telemetry and the report](/docs/browser/library#timings-telemetry-and-the-report).
+- **`browser_batch` for pages**: a `browser_find` or `browser_evaluate` action returns its result on its line, so `[browser_navigate, browser_find]` for each page reads them all in one call. An agent that opens pages one call at a time gets that hint once per session, in the result of its third `browser_navigate` after its last batch (`turno.hint` in JSON). See [Actions](/docs/browser/actions#actions).
+- **The changes after an action, on forms**: an element whose own line changed (a value typed, a box checked, the focus) is that line alone, and an element whose content changed writes each stretch of children that did not change as one `- unchanged [children=4-9]` line. A status line or an error message that changes in a form's container is a few lines. See [Snapshots](/docs/browser/actions#snapshots).
+- **Read mode**: the Lightpanda engine runs `browser_read`, so an agent reads a long page's parts by ref there as on Chrome, and `turno-browser-mcp --engine lightpanda --isolated` starts the same server as without the flag. `--identity` with `--isolated` is refused, with the reason. See [Read mode](/docs/browser/engines#read-mode-lightpanda).
+
+## Fixes
+
+- **Blocking and Chrome's HTTP cache**: blocking images, fonts, media, trackers or patterns keeps Chrome's own HTTP cache, so a warm reload loads cached files from it, and a cross-site iframe or a worker is blocked too. With the disk cache, or any other route in the context, Chrome's cache stays off.
+- **A click that opens a dialog**: in a Chrome with a window the call returns with the dialog, and `browser_handle_dialog` answers it. Only a dialog on the call's tab or its family (a popup it opened, or its opener) counts; calls in other tabs run on.
+- **Styled radios and checkboxes**: the compact snapshot keeps the ref of a wrapper whose control has none of its own, so the agent has a ref to click.
+- **The session health check in iframes**: it finds its text or selector in any iframe of the page of the same site (`inbox.example.com` in `www.example.com`), one the page adds after it loads included; a frame of another site never counts. The docs give the form of a snapshot ref: `e12` on a tab's first page, `f3e12` once the tab has gone on to another page and in an iframe, so a script matches `ref=(f\d+)?e\d+`.
+- **A vault username**: hidden where it stands as a whole word, in any case, so the username `admin` leaves "administrator" readable, and hidden right after an escape (`?next=%2Fusers%2Fadmin`). When the secret store cannot be read, the server says so on stderr and every result carries a `Vault` note until a later read succeeds.
+- **The virtual display sweep**: it finds a display a server left running when the temporary folder's path holds a space, and `turno-browser doctor` lists only this user's Xvfb processes.
+- **Read mode with humanize set**: a server started with `--engine lightpanda` for an identity whose `humanize` is set, or with `--humanize` and `--engine lightpanda` together, reads with humanize off and says so once, in its first result and on stderr.
+
+## Changed behavior
+
+- **A click that loads a slow page**: when the page has not answered by the action timeout, the result says the click was done and not to click again.
+- **A click on a moving target**: a target that never stops moving (a carousel, a looping animation) is clicked once where it is, when it is the topmost element at its center; a click that reaches another element is cancelled and reported as `ELEMENT_NOT_STABLE` naming that element. The result says `Clicked` only when turno saw the click reach the target or the page went to the target's own link or form address.
+- **Calls that run long**: a tool call still running after 90 seconds is answered with an error that says what was pending and what the page shows, and the server keeps serving (`TURNO_BROWSER_CALL_TIMEOUT` sets the limit, `"0"` removes it). `browser_evaluate` and `browser_run_code_unsafe` have a limit of 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`). Tools that wait for a person, a model or a condition you named are not limited. See [Dialogs and calls that do not finish](/docs/browser/actions#dialogs-and-calls-that-do-not-finish).
+- **A sign-in with nothing left to fill**: `browser_login` fails with `nothing to fill` and the reason.
+- **identity.json format 15**: a file with `keepSessionCookies` set is written as format 15. turno-browser 0.16.2 reads up to format 14 and refuses it with "update turno-browser".
+
+## Links
+
+- Full changelog: [turno-browser](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/CHANGELOG.md).
+- [Tokens in URLs](/docs/browser/vault#tokens-in-urls), [extra fields](/docs/browser/vault#extra-fields), [the one-time code helper](/docs/browser/vault#codes-sent-by-email-or-sms-a-one-time-code-helper), [a secret helper](/docs/browser/vault#on-a-server-or-in-a-container-a-secret-helper), [sign-ins that end when Chrome closes](/docs/browser/identities#sign-ins-that-end-when-chrome-closes), [the background server](/docs/browser/actions#the-background-server) and [bandwidth](/docs/browser/identities#bandwidth).
+- The commands [`scrub`](/docs/browser/reference/cli#turno-browser-scrub), [`bandwidth`](/docs/browser/reference/cli#turno-browser-bandwidth), [`vault add`](/docs/browser/reference/cli#turno-browser-vault-add) and [`turno-browser-mcp`](/docs/browser/reference/cli#turno-browser-mcp).
+- What `turno-browser doctor` says: [The one-time code helper cannot run](/docs/troubleshooting/browser-code-helper-unusable) and [TURNO_SECRET_STORE names no usable store](/docs/troubleshooting/browser-secret-store-invalid).
+- [turno 0.12.0](/releases/cli/0-12-0).
