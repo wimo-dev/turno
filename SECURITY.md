@@ -227,13 +227,16 @@ What it guards against:
   an about:blank window counts with its opener's; any page while a route the agent added with
   `browser_route` is active, and afterwards a page of an origin that loaded something while it
   was, in any browser context; and every page once `browser_run_code_unsafe` ran, since init
-  scripts and routes added from there cannot be listed. This holds for as long as the server
-  runs, whatever the agent closes or reloads, attach mode included, since such code can outlive
-  its page and the browser. An origin that cannot be read counts as reached. The refusal says
-  what to do; nothing is filled in its place. No tool opens a `javascript:` or `vbscript:` URL,
-  which runs code in the page, and an identity whose policy turns `evaluate` off opens no `data:`
-  URL either. A password goes only into `<input type="password">`, a username and a code only
-  into text inputs, also when the model names the field.
+  scripts and routes added from there cannot be listed. This holds until the server restarts,
+  whatever the agent closes or reloads, attach mode included, since such code can outlive its
+  page; in attach mode the person also closes the site's tabs or restarts Chrome before signing
+  in again. A frame that does not answer counts with its URL's origin; one with no URL of its
+  own that does not answer while a script runs counts as every origin. The refusal says what to
+  do; nothing is filled in its place. `browser_navigate`, `browser_tabs` and the steps of a
+  batch or a replay refuse a `javascript:` or `vbscript:` URL in a `url` argument, which runs
+  code in the page, and, for an identity whose policy turns `evaluate` off, a `data:` URL too.
+  A password goes only into `<input type="password">`, a username and a code only into text
+  inputs, also when the model names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,

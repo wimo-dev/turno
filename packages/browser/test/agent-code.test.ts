@@ -2,14 +2,31 @@ import type { Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import { AgentCode, codeUrlRefusal } from "../src/agent-code.js";
 
-/** A page with no frame, in a context that only takes listeners: enough for the route rules. */
-function page(): Page {
-  const context = { on: () => context };
+type FakeFrame = { url: string; answer: "origin" | "busy" | "gone" };
+
+/** One context that only takes listeners, shared by the fake pages, as tabs of one browser are. */
+const context = { on: () => context };
+
+/**
+ * A page in that context with these frames: one answers with its URL's origin (about:blank
+ * with `https://opener.example`), one never answers, one goes away while it is read.
+ */
+function page(frames: FakeFrame[] = []): Page {
   return {
     context: () => context,
-    frames: () => [],
+    frames: () =>
+      frames.map((f) => ({
+        url: () => f.url,
+        isDetached: () => f.answer === "gone",
+        evaluate: () =>
+          f.answer === "busy"
+            ? new Promise(() => {})
+            : f.answer === "gone"
+              ? Promise.reject(new Error("Frame was detached"))
+              : Promise.resolve(f.url.startsWith("about:") ? "https://opener.example" : new URL(f.url).origin),
+      })),
     isClosed: () => false,
-    url: () => "about:blank",
+    url: () => frames[0]?.url ?? "about:blank",
   } as unknown as Page;
 }
 
@@ -38,6 +55,14 @@ describe("codeUrlRefusal", () => {
     for (const url of ["https://example.com/javascript:x", "/path?u=javascript:x", "about:blank"])
       expect(codeUrlRefusal("browser_navigate", { url }, true)).toBeUndefined();
   });
+
+  it("leaves a batch check's expect.url alone: it reads the page's URL and opens nothing", () => {
+    const step = (expectUrl: string, url = "https://example.com/") => ({
+      actions: [{ tool: "browser_navigate", arguments: { url }, expect: { url: expectUrl } }],
+    });
+    expect(codeUrlRefusal("browser_batch", step("javascript:"), true)).toBeUndefined();
+    expect(codeUrlRefusal("browser_batch", step("data:", "javascript:1"), true)).toMatch(/javascript: URL/);
+  });
 });
 
 describe("AgentCode routes", () => {
@@ -58,7 +83,50 @@ describe("AgentCode routes", () => {
 
   it("counts every page once browser_run_code_unsafe ran", async () => {
     const code = new AgentCode();
-    code.scriptRuns("browser_run_code_unsafe", undefined);
+    await code.scriptRuns("browser_run_code_unsafe", undefined);
     expect(await code.refusal(page(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
+  });
+});
+
+describe("AgentCode origins", () => {
+  const signIn = (url = "https://login.example") => page([{ url, answer: "origin" }]);
+
+  it("counts a frame that does not answer by its URL's origin, not as every origin", async () => {
+    const code = new AgentCode();
+    await code.scriptRuns("browser_evaluate", page([{ url: "https://app.example/", answer: "busy" }]));
+    expect(await code.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+    expect(await code.refusal(signIn("https://app.example/in"), "browser_login", "a")).toMatch(
+      /ran on https:\/\/app\.example\./,
+    );
+  });
+
+  it("refuses nothing for a slow frame while no origin is noted, and reads no frame", async () => {
+    const code = new AgentCode();
+    const started = Date.now();
+    expect(await code.refusal(page([{ url: "about:blank", answer: "busy" }]), "browser_login", "a")).toBeUndefined();
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("counts every origin for a frame with no URL of its own that does not answer, or that goes away", async () => {
+    for (const frame of [
+      { url: "about:blank", answer: "busy" },
+      { url: "https://app.example/", answer: "gone" },
+    ] as const) {
+      const code = new AgentCode();
+      await code.scriptRuns("browser_evaluate", page([{ url: "https://app.example/", answer: "origin" }, frame]));
+      expect(await code.refusal(signIn(), "browser_login", "a"), frame.answer).toMatch(/so every origin counts/);
+    }
+  });
+
+  it("says the refusal lasts until the server restarts, and what the person does in their own Chrome", async () => {
+    const code = new AgentCode();
+    await code.scriptRuns("browser_evaluate", signIn());
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
+      /until this server restarts.*In a persistent profile, a service worker/,
+    );
+    code.userBrowser = true;
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
+      /until this server restarts.*closes this site's tabs or restarts Chrome/,
+    );
   });
 });

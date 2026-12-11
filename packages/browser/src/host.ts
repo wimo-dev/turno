@@ -994,6 +994,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       };
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
+      this.host.agentCode.userBrowser = launched.userBrowser === true;
       this.host.agentCode.watch(launched.context);
       try {
         await backend.initialize(clientInfo);
@@ -1798,12 +1799,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     args: Record<string, unknown>,
     page: Page | undefined,
     options: { fromSecretStore?: boolean },
+    session: string,
   ): Promise<string | undefined> {
     if (!page) return undefined;
     if (name === "browser_click") return await this.refuseLastClick(args, page);
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
     if (options.fromSecretStore)
-      return await this.host.agentCode.refusal(page, `${name} with a value from the secret store`, DIRECT_SESSION);
+      return await this.host.agentCode.refusal(page, `${name} with a value from the secret store`, session);
     if (!TYPING_TOOLS.has(name)) return undefined;
     const kind = await typesIntoSensitive(page, name, args).catch(() => undefined);
     return kind ? sensitiveRefusal(name, kind) : undefined;
@@ -2222,7 +2224,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const endCall = idle?.begin();
     const { backend, config } = running;
     const refused =
-      this.refuseScript(name, backend) ??
+      (await this.refuseScript(name, backend)) ??
       (launched.userBrowser
         ? (refuseUserTabClose(name, args, backend, governor) ??
           refuseUnchosenUserTab(name, backend, governor, this.chosenUserTabs))
@@ -2247,7 +2249,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
       const refusedField =
         refuseDuringCeremony(running, name) ??
-        (await this.refuseSensitive(name, args, backendContext(backend)?.currentTab()?.page, options));
+        (await this.refuseSensitive(
+          name,
+          args,
+          backendContext(backend)?.currentTab()?.page,
+          options,
+          session ?? DIRECT_SESSION,
+        ));
       if (refusedField) result = errorResult(refusedField, json);
       else {
         const pending = await this.beforeStock(
@@ -2337,7 +2345,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (refused) result = errorResult(refused, json);
       else if (name === "browser_close") result = await sharing.close(key);
       else {
-        const why = this.refuseScript(name, backend);
+        const why = await this.refuseScript(name, backend);
         if (why) result = errorResult(why, json);
         else {
           this.noteAgentCode(name, args, key, backend);
@@ -2354,7 +2362,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const tabs = sharing.tabView(view);
           await governor.prepare(name, args, tabs);
           const refusedField =
-            refuseDuringCeremony(running, name) ?? (await this.refuseSensitive(name, args, tabs.current(), options));
+            refuseDuringCeremony(running, name) ??
+            (await this.refuseSensitive(name, args, tabs.current(), options, key));
           if (refusedField) result = errorResult(refusedField, json);
           else {
             const pending = await this.beforeStock(running, key, name, args, tabs.current());
@@ -2651,7 +2660,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * identity that has vault credentials at all. A script that is not refused here is noted in
    * `agentCode`, whatever happens to the call next.
    */
-  private refuseScript(name: string, backend: BrowserBackendInstance): string | undefined {
+  private async refuseScript(name: string, backend: BrowserBackendInstance): Promise<string | undefined> {
     if (!SCRIPT_TOOLS.has(name)) return undefined;
     const identity = this.host.identity;
     if (name === "browser_run_code_unsafe" && identity && vaultHasSites(identity.id, identity.env)) {
@@ -2662,7 +2671,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return `${name} is refused on this page: it holds values browser_login filled from the vault (or a password typed while recording or with the live view on). Submit the form or navigate away first.`;
     }
     // Not refused here: the script may run, and browser_login no longer fills what it can reach.
-    this.host.agentCode.scriptRuns(name, page);
+    await this.host.agentCode.scriptRuns(name, page);
     return undefined;
   }
 
