@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { readProcTable } from "turno-core/process";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   forgetLastSessionTabs,
+  launchWithoutLastSessionTabs,
   loginSessionNote,
   readSessionCookieNote,
   sessionCookieArgs,
@@ -63,6 +64,62 @@ describe("keepSessionCookies in identity.json", () => {
     forgetLastSessionTabs(profile, { keepSessionCookies: true });
     forgetLastSessionTabs(join(sb.home, "none"), { keepSessionCookies: true });
   });
+
+  it("removes the saved tabs of every profile folder, the one Chrome picked when it is not Default too", () => {
+    const profile = join(sb.home, "profile");
+    for (const p of ["Default", "Profile 1"]) {
+      mkdirSync(join(profile, p, "Sessions"), { recursive: true });
+      writeFileSync(join(profile, p, "Sessions", "Tabs_1"), "tabs");
+    }
+    writeFileSync(join(profile, "Local State"), "{}");
+    forgetLastSessionTabs(profile, { keepSessionCookies: true });
+    expect(existsSync(join(profile, "Default", "Sessions"))).toBe(false);
+    expect(existsSync(join(profile, "Profile 1", "Sessions"))).toBe(false);
+    expect(readFileSync(join(profile, "Local State"), "utf8")).toBe("{}");
+  });
+
+  it("launches each time without the saved tabs, a launch right after another on the profile too", async () => {
+    const profile = join(sb.home, "profile");
+    const saved = join(profile, "Default", "Sessions");
+    const seen: boolean[] = [];
+    // Each launch finds what is saved, then Chrome saves its own tab when it closes.
+    const launch = async () => {
+      seen.push(existsSync(saved));
+      mkdirSync(saved, { recursive: true });
+      writeFileSync(join(saved, "Session_1"), "tabs");
+      return "context";
+    };
+    const kept = { keepSessionCookies: true };
+    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
+    expect(await launchWithoutLastSessionTabs(profile, kept, "school", launch)).toBe("context");
+    expect(seen).toEqual([false, false]);
+    // Without the setting, Chrome's saved tabs are left as they are.
+    await launchWithoutLastSessionTabs(profile, {}, "school", launch);
+    expect(seen).toEqual([false, false, true]);
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "fails with the identity's name when the saved tabs cannot be removed, and does not launch",
+    async () => {
+      const profile = join(sb.home, "profile");
+      mkdirSync(join(profile, "Default", "Sessions"), { recursive: true });
+      writeFileSync(join(profile, "Default", "Sessions", "Tabs_1"), "tabs");
+      chmodSync(join(profile, "Default"), 0o500);
+      let launched = false;
+      try {
+        await expect(
+          launchWithoutLastSessionTabs(profile, { keepSessionCookies: true }, "school", async () => {
+            launched = true;
+          }),
+        ).rejects.toThrow(
+          /^keepSessionCookies of identity "school": could not remove the tabs Chrome saved of the last session/,
+        );
+      } finally {
+        chmodSync(join(profile, "Default"), 0o700);
+      }
+      expect(launched).toBe(false);
+    },
+  );
 
   it("is refused when it is not a boolean, and with attach or an engine that is not Chrome", () => {
     const write = (v: object) => {

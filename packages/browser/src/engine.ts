@@ -17,7 +17,7 @@ import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
 import {
-  forgetLastSessionTabs,
+  launchWithoutLastSessionTabs,
   noteSessionCookies,
   sessionCookieArgs,
   watchSessionCookies,
@@ -284,8 +284,6 @@ const chromeEngine: Engine = {
     let browser: Browser;
     try {
       if (await profileLocked5Times(userDataDir)) throw profileInUse(identity, userDataDir);
-      // Session restore brings back the session cookies, without the last session's tabs.
-      forgetLastSessionTabs(userDataDir, settings);
       const ignore = config.browser.launchOptions.ignoreDefaultArgs;
       const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
       const applied = launchSettings(
@@ -345,7 +343,11 @@ const chromeEngine: Engine = {
       };
       const open = async (options: typeof launchOptions) => {
         try {
-          return await playwright()[config.browser.browserName].launchPersistentContext(userDataDir, options);
+          // Every launch, the one after a failed user agent check too: session restore brings back
+          // the session cookies, without the last session's tabs (`session-cookies.ts`).
+          return await launchWithoutLastSessionTabs(userDataDir, settings, identity?.id, () =>
+            playwright()[config.browser.browserName].launchPersistentContext(userDataDir, options),
+          );
         } catch (err) {
           throw launchError(err as Error, config, userDataDir, options.channel as string | undefined);
         }
