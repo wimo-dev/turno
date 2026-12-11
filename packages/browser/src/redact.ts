@@ -1,6 +1,8 @@
 import { inspect } from "node:util";
 import type { Page } from "patchright-core";
 import type { ToolResult } from "./upstream.js";
+import { tokenLike } from "./storage-mask.js";
+import { STAND_IN, UrlMask, standIn } from "./url-mask.js";
 
 /**
  * Keeps vault values out of everything the model reads. Once `browser_login` fills a
@@ -299,6 +301,19 @@ export class Redactor {
   private readonly entries = new Map<string, Entry>();
   private readonly fields = new Set<string>();
   private readonly masked = new Set<string>();
+  /** Credentials in the query and fragment of URLs (`url-mask.ts`): masked in every text. */
+  private readonly urls: UrlMask;
+
+  /** @param options.markId a new URL mark's id (`url-mask.ts`); random unless a test sets it. */
+  constructor(options: { markId?: () => string } = {}) {
+    // A value the URL mask learns may hold a vault value's stand-in (`alice.<token>` read as
+    // `<stand-in>.<token>`): each piece around the stand-ins that reads as a token is learned, so
+    // it is hidden in the page's text too, where the stand-in never shows.
+    this.urls = new UrlMask((value, mark) => {
+      if (!value.includes("\u{E000}")) this.addMasked(value, mark);
+      else for (const part of value.split(STAND_IN)) if (tokenLike(part)) this.addMasked(part, mark);
+    }, options.markId);
+  }
 
   /** Redact `value` from now on, shown as `[vault: <label>]`; `ttlMs` for a one-time code. */
   add(value: string, label: string, ttlMs?: number, now: number = Date.now()): void {
@@ -409,9 +424,20 @@ export class Redactor {
     return [...found];
   }
 
+  /**
+   * A URL the agent passes to a call, with the URL credentials it was shown masked put back.
+   * Throws for a mark this server never gave or a value shown on another site.
+   */
+  restoreUrl(url: string): string {
+    return this.urls.restore(url);
+  }
+
   text(text: string, now: number = Date.now()): string {
-    if (!this.entries.size || !text) return text;
-    const live: [string, Entry][] = [];
+    if (!text) return text;
+    // The vault's own values first, so one inside a URL reads as the vault value it is.
+    if (!this.entries.size) return this.urls.text(text);
+    const first: [string, Entry][] = [];
+    const later: [string, Entry][] = [];
     for (const [value, e] of this.entries) {
       if (e.until !== undefined && now > e.until) {
         this.entries.delete(value);
@@ -419,23 +445,34 @@ export class Redactor {
         this.masked.delete(value);
         continue;
       }
-      live.push([value, e]);
+      (this.masked.has(value) ? later : first).push([value, e]);
     }
+    const markOf = (e: Entry) => e.mark ?? `[vault: ${e.label}]`;
     // Longest first, so a value inside another value is handled by the longer one.
-    live.sort((a, b) => b[0].length - a[0].length);
-    let out = text;
-    let low: string | undefined;
-    for (const [, e] of live) {
-      if (!matches(e, out, () => (low ??= out.toLowerCase()))) continue;
-      out = replaceIn(e, out, e.mark ?? `[vault: ${e.label}]`);
-      low = undefined;
-    }
-    return out;
+    const replace = (from: string, list: [string, Entry][], mark: (e: Entry) => string) => {
+      let out = from;
+      let low: string | undefined;
+      for (const [, e] of list.sort((x, y) => y[0].length - x[0].length)) {
+        if (!matches(e, out, () => (low ??= out.toLowerCase()))) continue;
+        out = replaceIn(e, out, mark(e));
+        low = undefined;
+      }
+      return out;
+    };
+    // A vault mark has a space in it (`[vault: <label>]`), and a URL ends at a space: the vault
+    // values first take a stand-in without one, which the URL mask reads as already hidden and not
+    // random, so the rest of a URL around one is still read; the marks go in after. A page that
+    // writes a stand-in itself only gets a mark's label in its place, never a value.
+    const marks = [...new Set(first.map(([, e]) => markOf(e)))];
+    let out = this.urls.text(replace(text, first, (e) => standIn(marks.indexOf(markOf(e)))));
+    for (const [i, mark] of marks.entries()) out = out.split(standIn(i)).join(mark);
+    // Cookie, storage and URL values after the URLs: a URL that holds one is masked as a URL, so
+    // its mark learns the URL's site; only what is left outside URLs takes the plain mark.
+    return replace(out, later, markOf);
   }
 
   /** A tool result with every text part (and any string in structured content) redacted. */
   result(result: ToolResult, now: number = Date.now()): ToolResult {
-    if (!this.entries.size) return result;
     const content = result.content.map((part) =>
       part.type === "text" ? { ...part, text: this.text((part as { text: string }).text, now) } : part,
     );
