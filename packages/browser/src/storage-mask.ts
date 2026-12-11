@@ -66,41 +66,32 @@ function randomRun(run: string): boolean {
   return shannon(run) >= 3;
 }
 
-/** Words of one or two letters a slug's piece may be (`how-to-...`, `...-a-...`). */
-const SHORT_WORDS = new Set("a am an as at be by do go he if in is it me my no of ok on or so to up us we".split(" "));
-
 /**
- * True when a slug's piece reads as a word: a short word of `SHORT_WORDS`, or three letters or
- * more with a vowel (`y` counts), no five consonants in a row, `q` only before `u`, and at most one
- * of the letters words seldom use (`j k q x z`).
- */
-function wordPiece(piece: string): boolean {
-  const w = piece.toLowerCase();
-  if (w.length < 3) return SHORT_WORDS.has(w);
-  return /[aeiouy]/.test(w) && !/[^aeiouy]{5}/.test(w) && !/q(?!u)/.test(w) && !/[jkqxz].*[jkqxz]/.test(w);
-}
-
-/**
- * True when a whole path segment of 16 to 23 characters looks random by a rule looser than
- * `randomRun`'s, which a short token can fail when some of its characters repeat. Over-masking a
- * path segment hides it inside the URL only, so this side leans to masking:
+ * True when a whole path segment of 16 characters or more (letters, digits, `-`, `_`, base64's
+ * `+`, and `=` padding at the end) looks random by a rule looser than `randomRun`'s, which a token
+ * from a short alphabet (hex, base32) or a short token can fail when some of its characters
+ * repeat. A masked path segment reads a mark inside the URL, and the mark goes back to the page
+ * when the agent hands it to a tool, so this side leans to masking:
  *
- * - two of lowercase, uppercase and digits, at least three letters (a timestamp such as
- *   `20261211T103000Z` stays readable), and characters spread over 2.25 bits each or more: the
- *   least spread of 10,000,000 random base62 tokens of 16 characters had 2.6;
- * - letters of one case and no `-` or `_`: random (words run together, `privacypolicyupdate`, are
- *   masked too);
- * - letters of one case with `-` or `_`: random unless every piece reads as a word
- *   (`wordPiece`), so a slug (`getting-started-guide`) stays readable.
- *
- * Digits alone (with `-` or `_`) are a number or a date and stay readable.
+ * - two of lowercase, uppercase and digits, a letter other than `T` and `Z` (so a timestamp such
+ *   as `20261211T103000Z` stays readable, and hex does not), and characters spread over 1.25 bits
+ *   each or more: the least spread of 10,000,000 random hex tokens of 16 characters had 1.5, and
+ *   base62's had 2.6;
+ * - letters of one case without `-` or `_` (words run together, `privacypolicyupdate`, too);
+ * - letters of one case with `-` or `_`, up to 23 characters: a dashed slug of this length
+ *   (`getting-started-guide`) reads a mark too, as no test of its shape tells it from random
+ *   letters often enough. A longer one stays readable: random tokens that long hold a digit or both
+ *   cases;
+ * - 16 to 19 digits and nothing else, as a random hex token can be all digits (20 or more already
+ *   count, as account and device numbers). Digits with `-` or `_` (a date) stay readable.
  */
-export function shortRandomSegment(segment: string): boolean {
-  if (!/^[A-Za-z0-9_-]{16,23}$/.test(segment)) return false;
-  const { classes } = alphabetBits(segment);
-  if (classes >= 2) return (segment.match(/[A-Za-z]/g)?.length ?? 0) >= 3 && shannon(segment) >= 2.25;
-  if (/\d/.test(segment)) return false;
-  return !/[-_]/.test(segment) || !segment.split(/[-_]/).every(wordPiece);
+export function randomSegment(segment: string): boolean {
+  const token = segment.replace(/={1,2}$/, "");
+  if (token.length < 16 || !/^[A-Za-z0-9_+-]+$/.test(token)) return false;
+  const { classes } = alphabetBits(token);
+  if (classes >= 2) return /[A-SU-Ya-su-y]/.test(token) && shannon(token) >= 1.25;
+  if (/[A-Za-z]/.test(token)) return !/[-_]/.test(token) || token.length <= 23;
+  return /^\d{16,19}$/.test(token);
 }
 
 function decoded(value: string): string {

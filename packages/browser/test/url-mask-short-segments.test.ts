@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { shortRandomSegment } from "../src/storage-mask.js";
+import { Redactor } from "../src/redact.js";
+import { randomSegment } from "../src/storage-mask.js";
 import { UrlMask } from "../src/url-mask.js";
 
 /**
  * A random path segment of 16 to 23 characters reads a mark even when some of its characters
- * repeat (`shortRandomSegment`), while a slug, a timestamp or a number stays readable. The sweep is
- * seeded, so a failure names a token that fails again.
+ * repeat (`randomSegment`). The sweep is seeded, so a failure names a token that fails again.
  */
 
 /** A small seeded generator. */
@@ -20,23 +20,30 @@ function random(seed: number): () => number {
   };
 }
 
-const BASE62 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const LOWER = UPPER.toLowerCase();
+const DIGITS = "0123456789";
+const ALPHABETS: Record<string, string> = {
+  base62: UPPER + LOWER + DIGITS,
+  base64url: `${UPPER}${LOWER}${DIGITS}-_`,
+  "hex (lowercase)": `${DIGITS}abcdef`,
+  "hex (uppercase)": `${DIGITS}ABCDEF`,
+  base32: `${UPPER}234567`,
+  base36: LOWER + DIGITS,
+};
 const SEED = 20261211;
 const LENGTHS = [16, 17, 18, 19, 20, 21, 22, 23, 24, 32, 64];
-/** Tokens per alphabet and length: 1,000,000 with `TURNO_SLOW_TESTS=1` (about 9 minutes), else 5,000. */
-const PER_ROW = process.env.TURNO_SLOW_TESTS === "1" ? 1_000_000 : 5_000;
+/** Tokens per alphabet and length: 1,000,000 with `TURNO_SLOW_TESTS=1` (about 30 minutes), else 2,000. */
+const PER_ROW = process.env.TURNO_SLOW_TESTS === "1" ? 1_000_000 : 2_000;
 
 describe("short random path segments", () => {
   it(
-    `masks every random base62 and base64url token of ${LENGTHS.join(", ")} characters in a path (seed ${SEED})`,
+    `masks every random ${Object.keys(ALPHABETS).join(", ")} token of ${LENGTHS.join(", ")} characters in a path (seed ${SEED})`,
     () => {
       const next = random(SEED);
       const rows: string[] = [];
       const shown: string[] = [];
-      for (const [name, alphabet] of [
-        ["base62", BASE62],
-        ["base64url", `${BASE62}-_`],
-      ] as const)
+      for (const [name, alphabet] of Object.entries(ALPHABETS))
         for (const length of LENGTHS) {
           const mask = new UrlMask(() => {});
           let row = 0;
@@ -53,37 +60,59 @@ describe("short random path segments", () => {
       console.info(`short path segments, seed ${SEED}:\n${rows.join("\n")}`);
       expect(shown).toEqual([]);
     },
-    PER_ROW > 5_000 ? 1_800_000 : 30_000,
+    PER_ROW > 2_000 ? 3_600_000 : 60_000,
   );
 
-  it("masks a short token whose characters repeat, and letters of one case that do not read as words", () => {
+  it("masks short tokens, one-case letters with or without dashes, and numbers of 16 to 19 digits", () => {
     const mask = new UrlMask(() => {});
-    for (const segment of ["x7Rx7Rx7Rb2Qb2Qb", "qzkvbtrmwplxhfjd", "QZKVBTRMWPLXHFJD", "kx-qmzb_wfplrtah"]) {
+    for (const segment of [
+      "x7Rx7Rx7Rb2Qb2Qb",
+      "7c3a7c3a7c3a7c3a",
+      "QZKVBTRMWPLXHFJD",
+      "kx-qmzb_wfplrtah",
+      "getting-started-guide",
+      "ANNUAL_REPORT_DRAFT",
+      "privacypolicyupdate",
+      "1234567890123456",
+      "1234567890123456789",
+      "Ab3dE5fG7hJ9kL1+mN==",
+    ]) {
       expect(mask.text(`https://app.example.com/area/${segment}/view`), segment).toMatch(
         /\/area\/\[masked:[\w-]+\]\/view$/,
       );
     }
   });
 
-  it("keeps a slug, a timestamp and a number readable", () => {
+  it("keeps a timestamp, a dated path and a shorter or longer slug readable", () => {
     const mask = new UrlMask(() => {});
     for (const segment of [
-      "getting-started-guide",
-      "annual_report_summary",
-      "ANNUAL_REPORT_DRAFT",
-      "how-to-reset-a-router",
       "20261211T103000Z",
       "2026-12-11T10-30-00",
-      "1234567890123456",
+      "2026-12-11-10-30-00",
+      "getting-started",
+      "a-longer-guide-to-getting-started",
     ]) {
       const url = `https://app.example.com/area/${segment}/view`;
       expect(mask.text(url), segment).toBe(url);
     }
   });
 
-  it("judges only whole segments of 16 to 23 characters", () => {
-    expect(shortRandomSegment("x7Rx7Rx7Rb2Qb2Q")).toBe(false);
-    expect(shortRandomSegment("x7Rx7Rx7Rb2Qb2Qbx7Rx7Rx7R")).toBe(false);
-    expect(shortRandomSegment("x7Rx7Rx7Rb2Qb2Q.b")).toBe(false);
+  it("judges whole segments of 16 characters or more, and leaves a UUID and a long slug readable", () => {
+    expect(randomSegment("x7Rx7Rx7Rb2Qb2Q")).toBe(false);
+    expect(randomSegment("x7Rx7Rx7Rb2Qb2Q.b")).toBe(false);
+    expect(randomSegment("7c3a7c3a7c3a7c3a7c3a7c3a7c3a7c3a")).toBe(true);
+    expect(randomSegment("a-longer-guide-to-getting-started")).toBe(false);
+    const url = "https://app.example.com/orders/123e4567-e89b-12d3-a456-426614174000/view";
+    expect(new UrlMask(() => {}).text(url)).toBe(url);
+  });
+
+  it("puts a short masked segment back when the agent passes the masked URL to a call", () => {
+    let n = 0;
+    const r = new Redactor({ markId: () => String(++n) });
+    const shown = r.text("https://app.example.com/area/getting-started-guide/1234567890123456/x7Rx7Rx7Rb2Qb2Qb/view");
+    expect(shown).toBe("https://app.example.com/area/[masked:1]/[masked:2]/[masked:3]/view");
+    expect(r.restoreUrl(shown)).toBe(
+      "https://app.example.com/area/getting-started-guide/1234567890123456/x7Rx7Rx7Rb2Qb2Qb/view",
+    );
   });
 });
