@@ -98,6 +98,7 @@ turno-browser-mcp --connect school --headless
 - **`--keep-session-cookies true`** (identity.json `keepSessionCookies`): keeps cookies without an expiry when Chrome closes, so a site that signs in with one still knows the identity after an idle close or after the `login` window closes. It is Chrome's own session restore, which also reopens the last session's tabs; turno closes the blank ones.
 - **`show` and `status`**: say when a site you sign in to (by hand, in the vault, the health check) rests on session cookies, never another site and never a cookie's name or value.
 - **The mock keychain**: whoever can read the profile folder can use a session kept this way; `"keychain": "system"` ties it to the system's store.
+- **Known issue on Windows**: when Chrome restores a kept session, it sometimes does not finish starting, about 1 launch in 100 under load, and the call that launched it can take minutes to answer. With the setting off, Chrome starts as usual.
 - **[`turno-browser-mcp --connect <id>`](/docs/browser/actions#the-background-server)**: a stdio MCP server that relays every call to the identity's background server, starting it when none runs. An agent that speaks only stdio shares the browser `turno-browser do` uses, and a login kept in session cookies lasts from one agent run to the next. Each bridge is one session with the identity's sharing rules; `--headless` and `--background-idle <duration>` apply to a server it starts.
 
 </Highlight>
