@@ -77,7 +77,8 @@ name and the method it signed in with: `method: "password"` for a recorded or ta
 sign-in, which replays with the password even after the site starts offering passkeys, and
 `method: "passkey"` for a passkey. A flow with a passkey sign-in is saved in flow format 3, which
 an older turno-browser refuses instead of signing in with the password. A `browser_navigate` step keeps its address without query string or fragment (they
-can carry tokens).
+can carry tokens), and every page address a recorded or taught flow saves keeps a credential-like
+value as its mark, not the value (see [tokens in URLs](/docs/browser/vault#tokens-in-urls)).
 Replay needs the sensitive values again; a value written `keychain:<item>` is read from the secret
 store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or
 one-time code field an agent's `browser_replay` types only such a value; a plain one is refused
