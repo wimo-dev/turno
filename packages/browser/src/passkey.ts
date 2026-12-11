@@ -272,6 +272,25 @@ export interface PasskeyProbe {
 /** How long the wrapper stays after an action: a page asks for a passkey once its click handler has fetched a challenge. */
 const PASSKEY_GRACE_MS = 3000;
 
+/**
+ * How long an action waits for a child frame's arming. The frame answering a trivial script
+ * first (`unlessSilent`) is not enough: it can go silent before the arming's own round trips.
+ */
+const CHILD_ARM_MS = 2_000;
+
+/** Whether `promise` settles within `ms`. */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([promise.then(() => true as const), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface ArmedFrame {
   handle: JSHandle<ProbeState | undefined>;
   page: Page;
@@ -344,8 +363,9 @@ export function createPasskeyProbe(
   };
 
   // One arming at a time per frame. A child frame that does not answer (a cross-site iframe whose
-  // script never yields, `frame-answer.ts`) is not waited for: its arming stays queued in the
-  // frame and runs when the frame answers again, instead of one more queuing up per action.
+  // script never yields, `frame-answer.ts`), or whose arming does not finish within
+  // `CHILD_ARM_MS`, is not waited for: its arming stays queued in the frame and runs when the frame
+  // answers again, instead of one more queuing up per action.
   const arming = new Map<Frame, Promise<void>>();
   const armOnce = (page: Page, frame: Frame, only?: (frame: Frame) => boolean): Promise<void> => {
     let running = arming.get(frame);
@@ -371,9 +391,14 @@ export function createPasskeyProbe(
       .catch(() => {});
   };
 
+  // All frames at once: a frame that went silent puts its originals back when it answers again,
+  // and does not hold the others' back.
   const disarm = async (page: Page): Promise<void> => {
-    for (const [, armed] of frames)
-      if (armed.page === page) await armed.handle.evaluate((s) => s?.restore()).catch(() => {});
+    await Promise.all(
+      [...frames.values()]
+        .filter((armed) => armed.page === page)
+        .map((armed) => armed.handle.evaluate((s) => s?.restore()).catch(() => {})),
+    );
   };
 
   return {
@@ -397,7 +422,11 @@ export function createPasskeyProbe(
           .map(async (f) => {
             const started = armOnce(page, f, only);
             if (f === main) return await started;
-            const answered = await unlessSilent(f as unknown as ProbeFrame, () => started.then(() => true), false);
+            const answered = await unlessSilent(
+              f as unknown as ProbeFrame,
+              () => settlesWithin(started, CHILD_ARM_MS),
+              false,
+            );
             // Armed late, once the frame answers: by then the action may be over and disarmed.
             if (!answered && !lateArms.has(started)) {
               lateArms.add(started);
