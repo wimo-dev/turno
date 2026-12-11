@@ -9,6 +9,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { withoutOptional } from "./configs.mjs";
 import { estimateTokens } from "./stats.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -278,7 +279,14 @@ export async function startServer(config, { headed = false } = {}) {
   if (config.identity && Object.keys(config.identity).length) {
     const settings = await import(pathToFileURL(join(dirname(bin), "..", "settings.js")).href);
     try {
-      settings.writeIdentitySettings(IDENTITY, config.identity, env);
+      try {
+        settings.writeIdentitySettings(IDENTITY, config.identity, env);
+      } catch (err) {
+        // A task's own key this build does not know: it has nothing to turn off (`taskConfig`).
+        const rest = withoutOptional(config.identity, config.optionalIdentity ?? [], String(err?.message ?? err));
+        if (!rest) throw err;
+        if (Object.keys(rest).length) settings.writeIdentitySettings(IDENTITY, rest, env);
+      }
     } catch (err) {
       cleanupHome();
       const msg = String(err?.message ?? err);

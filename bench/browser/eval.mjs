@@ -56,7 +56,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { auditActions, clickTimings } from "./lib/audit.mjs";
-import { isHeaded, knownConfigs, readConfigsFile, resolveConfig } from "./lib/configs.mjs";
+import { isHeaded, knownConfigs, readConfigsFile, resolveConfig, taskConfig } from "./lib/configs.mjs";
 import { startSite } from "./lib/fixtures.mjs";
 import { runInfo } from "./lib/run-info.mjs";
 import { DEFAULT_BIN, UnsupportedConfig, buildVersions, memorySampler, startServer, warmUp } from "./lib/server.mjs";
@@ -166,7 +166,8 @@ async function runOne({ task, config, round }) {
   let server;
   try {
     try {
-      server = await startServer(driver ? drivenConfig(config) : config, { headed: isHeaded(config, values.headed) });
+      const run = taskConfig(config, task);
+      server = await startServer(driver ? drivenConfig(run) : run, { headed: isHeaded(config, values.headed) });
     } catch (err) {
       if (err instanceof UnsupportedConfig) return { ...base, status: "unsupported", detail: err.message };
       return { ...base, status: "error", detail: err.message };

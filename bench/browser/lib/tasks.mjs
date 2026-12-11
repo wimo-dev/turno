@@ -69,7 +69,8 @@ function expectBody(actual, expected) {
 /**
  * A task: `start` (a path on the fixture site) and `goal` (the request in words) are what a
  * model-driven run gets (see --driver in eval.mjs); `run` is the scripted run, and `check` reads
- * what the site received, the same way for both.
+ * what the site received, the same way for both. `identity`, when a task has it, holds
+ * identity.json keys the task needs on the throwaway identity (`taskConfig` in configs.mjs).
  */
 
 export const TASKS = [
@@ -148,6 +149,9 @@ export const TASKS = [
     start: "/slow",
     goal: "Wait for the order total, then confirm the order.",
     title: "Wait for a slow page and its late data, then confirm the order",
+    // The task measures waiting, not the guard that holds a final click (a purchase, an order)
+    // for the person: with that guard on, "Confirm order" never reaches the site.
+    identity: { lastClick: false },
     async run({ agent, site }) {
       await agent.must("browser_navigate", { url: `${site.url}/slow` });
       await agent.must("browser_wait_for", { text: "Order total" });

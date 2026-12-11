@@ -177,6 +177,32 @@ export function resolveConfig(name, known) {
 }
 
 /** Whether a configuration runs headed, given the run's own `--headed`. */
+/**
+ * The configuration a task runs with: the task's identity.json keys under the configuration's (a
+ * configuration that sets the same key keeps its value). The task's other keys are optional: a
+ * build that does not know one has nothing to turn off, so `startServer` drops it
+ * (`withoutOptional`) instead of reporting the configuration unsupported.
+ */
+export function taskConfig(config, task) {
+  if (!task.identity) return config;
+  const own = config.identity ?? {};
+  return {
+    ...config,
+    identity: { ...task.identity, ...own },
+    optionalIdentity: Object.keys(task.identity).filter((k) => !(k in own)),
+  };
+}
+
+/**
+ * `identity` without the keys a build's error names as unknown, when every one of them is
+ * optional; undefined when the error is about anything else.
+ */
+export function withoutOptional(identity, optional, message) {
+  const unknown = [...message.matchAll(/unknown key "([^"]+)"/g)].map((m) => m[1]);
+  if (!unknown.length || unknown.some((k) => !optional.includes(k))) return undefined;
+  return Object.fromEntries(Object.entries(identity).filter(([k]) => !unknown.includes(k)));
+}
+
 export function isHeaded(config, headedFlag) {
   return config.headed ?? headedFlag;
 }
