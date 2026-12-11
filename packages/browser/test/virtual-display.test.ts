@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { ProcTable } from "turno-core/process";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type VirtualDisplay,
   findTurnoXvfbs,
@@ -16,8 +16,13 @@ import {
   virtualDisplayWanted,
   xauthorityEntry,
 } from "../src/virtual-display.js";
+import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// Pages with given markup: tools refuse a data: URL that shows a document.
+const pages = await htmlPages();
+afterAll(() => pages.close());
 
 /** The virtual display a server starts for a headed Chrome on a Linux machine without one. */
 
@@ -188,7 +193,7 @@ describe.skipIf(chrome !== undefined)(
       });
       const client = new Client({ name: "virtual-display-test", version: "0.0.0" });
       await client.connect(transport);
-      await client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,<title>v</title>" } });
+      await client.callTool({ name: "browser_navigate", arguments: { url: pages.url("<title>v</title>") } });
       const res = await client.callTool({
         name: "browser_evaluate",
         arguments: { function: "() => navigator.userAgent + ' ' + screen.width + 'x' + screen.height" },

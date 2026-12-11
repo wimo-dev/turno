@@ -708,7 +708,7 @@ describe.skipIf(reason !== undefined)(
         expect(web.posted).toEqual([]);
       }, 120_000);
 
-      it("opens no URL that runs code, with or without a policy, and no data: URL when the policy turns scripts off", async () => {
+      it("opens no URL that runs code, with or without a policy: javascript:, vbscript:, a data: document, a blob:", async () => {
         const web = await site();
         onTestFinished(() => web.close());
         await store("scheme", web.url);
@@ -720,6 +720,15 @@ describe.skipIf(reason !== undefined)(
           expect(navigated.error, navigated.text).toBe(true);
           expect(navigated.text).toMatch(/does not open a (javascript|vbscript): URL/);
         }
+        const document = await call(client, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
+        expect(document.error, document.text).toBe(true);
+        expect(document.text).toMatch(/does not open a data: URL that shows a document/);
+        const blob = await call(client, "browser_tabs", {
+          action: "new",
+          url: `blob:${web.url}/0b9a7c2e-1d3f-4e5a-8b6c-7d8e9f0a1b2c`,
+        });
+        expect(blob.error, blob.text).toBe(true);
+        expect(blob.text).toMatch(/does not open a blob: URL/);
         const tab = await call(client, "browser_tabs", { action: "new", url: `javascript:${code}` });
         expect(tab.error, tab.text).toBe(true);
         const batch = await call(client, "browser_batch", {
@@ -738,7 +747,7 @@ describe.skipIf(reason !== undefined)(
         expect(js.text).toMatch(/does not open a javascript: URL/);
         const data = await call(strict, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
         expect(data.error, data.text).toBe(true);
-        expect(data.text).toMatch(/does not open a data: URL for this identity: its policy turns scripts off/);
+        expect(data.text).toMatch(/does not open a data: URL that shows a document/);
       }, 120_000);
     });
 

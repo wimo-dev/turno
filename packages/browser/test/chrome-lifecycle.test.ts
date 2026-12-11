@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { findBrowser } from "../src/browsers.js";
 import { runDoctor } from "../src/doctor.js";
@@ -17,8 +17,13 @@ import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { type TurnoTool, turnoZod } from "../src/tools.js";
 import { upstream } from "../src/upstream.js";
+import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses, sandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// Pages with given markup: tools refuse a data: URL that shows a document.
+const pages = await htmlPages();
+afterAll(() => pages.close());
 
 /**
  * Lifecycle tests against a real Google Chrome: the idle limit of the generated
@@ -82,7 +87,7 @@ async function start(id: string, env: Record<string, string> = {}): Promise<Runn
 async function navigate(r: Running): Promise<void> {
   const res = await r.client.callTool({
     name: "browser_navigate",
-    arguments: { url: "data:text/html,<title>turno</title>ok" },
+    arguments: { url: pages.url("<title>turno</title>ok") },
   });
   expect(res.isError ?? false, JSON.stringify(res.content)).toBe(false);
 }
@@ -201,9 +206,9 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     60_000,
   );
 
-  it("drives stock tools end to end through the host: navigate and snapshot a data: page", async () => {
+  it("drives stock tools end to end through the host: navigate and snapshot a local page", async () => {
     const r = await start("e2e");
-    const page = "data:text/html,<title>turno host</title><h1>Hello from turno</h1><button>Press me</button>";
+    const page = pages.url("<title>turno host</title><h1>Hello from turno</h1><button>Press me</button>");
     const nav = await r.client.callTool({ name: "browser_navigate", arguments: { url: page } });
     expect(nav.isError ?? false, JSON.stringify(nav.content)).toBe(false);
     expect((nav.content as { text: string }[])[0]!.text).toContain("- Page Title: turno host");
@@ -258,7 +263,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     try {
       const nav = await client.callTool({
         name: "browser_navigate",
-        arguments: { url: "data:text/html,<title>same context</title>ok" },
+        arguments: { url: pages.url("<title>same context</title>ok") },
       });
       expect(nav.isError ?? false, JSON.stringify(nav.content)).toBe(false);
       const pid = chromePid("inproc");
@@ -305,7 +310,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     });
 
     const second = await start("locked");
-    const res = await second.client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,second" } });
+    const res = await second.client.callTool({ name: "browser_navigate", arguments: { url: pages.url("second") } });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toContain(
       `browser identity "locked" is in use by turno-browser-mcp (pid ${r.pid}, Chrome pid ${pid})`,
@@ -338,7 +343,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     onTestFinished(() => web.close());
     writeIdentitySettings("health", { health: { url: `${web.url}/signed-out`, text: "Welcome back" } }, sb.env);
     const r = await start("health");
-    const res = await r.client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,hi" } });
+    const res = await r.client.callTool({ name: "browser_navigate", arguments: { url: pages.url("hi") } });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(
       /NEEDS_AUTH: browser identity "health" is not signed in: the page did not show "Welcome back"/,
@@ -355,7 +360,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
 
     // The proof in a frame of another site does not count.
     writeIdentitySettings("health", { health: { url: `${web.url}/framed-other`, text: "Welcome back" } }, sb.env);
-    const other = await r.client.callTool({ name: "browser_navigate", arguments: { url: "data:text/html,hi" } });
+    const other = await r.client.callTool({ name: "browser_navigate", arguments: { url: pages.url("hi") } });
     expect(other.isError, textOf(other)).toBe(true);
     expect(readHealth("health", sb.env)).toMatchObject({ status: "needs_auth", url: `${web.url}/framed-other` });
     expect(

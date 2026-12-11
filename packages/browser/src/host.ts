@@ -1598,7 +1598,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const off = this.host.offTools.get(name);
     if (off) return off;
     // With or without a policy: a URL that runs code is no navigation (`agent-code.ts`).
-    const code = codeUrlRefusal(name, args, disabledTools(policy).has("browser_evaluate"));
+    const code = codeUrlRefusal(name, args);
     if (code) return code;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy, cwd: this.info().cwd, env: identity.env }, name, args);

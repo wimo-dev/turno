@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Browser } from "patchright-core";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { writeFlow } from "../src/flows.js";
 import { playwright } from "../src/upstream.js";
@@ -19,7 +19,12 @@ import {
   stopSandboxProcesses,
   waitFor,
 } from "./helpers/chrome.js";
+import { htmlPages } from "./helpers/html-pages.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// Pages with given markup: tools refuse a data: URL that shows a document.
+const pages = await htmlPages();
+afterAll(() => pages.close());
 
 /**
  * Attach mode against a real Google Chrome that the test starts itself, the way a user's Chrome
@@ -171,7 +176,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(tabs).toContain("User tab");
     expect(tabs).toMatch(/\(current\) \[\]\(about:blank\)/);
 
-    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title><p>agent page</p>" });
+    await call(client, "browser_navigate", { url: pages.url("<title>Agent</title><p>agent page</p>") });
     expect(urls(user)).toContain(USER_PAGE);
     expect(urls(user).some((u) => u.includes("Agent"))).toBe(true);
 
@@ -186,13 +191,13 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     const user = await watch(dir);
     await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
     const client = await start(["--attach", dir], { TURNO_BROWSER_IDLE: "2s" });
-    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title>a" });
+    await call(client, "browser_navigate", { url: pages.url("<title>Agent</title>a") });
     expect(urls(user)).toHaveLength(2);
     expect(await waitFor(() => urls(user).length === 1, 15_000)).toBe(true);
     expect(urls(user)).toEqual([USER_PAGE]);
 
     // The next call attaches again with a fresh tab of its own.
-    await call(client, "browser_navigate", { url: "data:text/html,<title>Again</title>b" });
+    await call(client, "browser_navigate", { url: pages.url("<title>Again</title>b") });
     expect(urls(user)).toHaveLength(2);
     await running.pop()!.close();
     expect(await waitFor(() => urls(user).length === 1, 15_000)).toBe(true);
@@ -242,7 +247,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     await call(client, "browser_tabs", { action: "close" });
     const res = await client.callTool({
       name: "browser_navigate",
-      arguments: { url: "data:text/html,<title>Agent</title>a" },
+      arguments: { url: pages.url("<title>Agent</title>a") },
     });
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/current tab .* is one of the person's own tabs.*browser_tabs new/s);
@@ -253,7 +258,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(urls(user)).toEqual([USER_PAGE]);
 
     await call(client, "browser_tabs", { action: "new" });
-    await call(client, "browser_navigate", { url: "data:text/html,<title>Agent</title>b" });
+    await call(client, "browser_navigate", { url: pages.url("<title>Agent</title>b") });
     expect(urls(user)).toContain(USER_PAGE);
     await call(client, "browser_tabs", { action: "select", index: 0 });
     expect(await call(client, "browser_snapshot")).toContain("the user's own page");
@@ -465,7 +470,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     const dir = await startUserChrome();
     const client = await start(["--attach", dir, "--humanize", "light"]);
     await call(client, "browser_navigate", {
-      url: "data:text/html,<title>Agent</title><button onclick=\"document.title='clicked'\">Go</button>",
+      url: pages.url(`<title>Agent</title><button onclick="document.title='clicked'">Go</button>`),
     });
     const ref = /button "Go" \[ref=([^\]]+)\]/.exec(await call(client, "browser_snapshot"))![1]!;
     await call(client, "browser_click", { element: "Go", target: ref });

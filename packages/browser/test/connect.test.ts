@@ -5,11 +5,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { backgroundStatus, startBackground, stopBackground } from "../src/client.js";
 import { startedChromePid } from "../src/lifecycle.js";
+import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// Pages with given markup: tools refuse a data: URL that shows a document.
+const pages = await htmlPages();
+afterAll(() => pages.close());
 
 /**
  * `turno-browser-mcp --connect <id>`: a stdio MCP server that relays to the identity's background
@@ -59,7 +64,7 @@ async function bridge(name: string): Promise<Client> {
   return client;
 }
 
-const page = (title: string) => `data:text/html,<title>${title}</title><p>${title}</p>`;
+const page = (title: string) => pages.url(`<title>${title}</title><p>${title}</p>`);
 
 async function titleOf(client: Client): Promise<string | undefined> {
   const res = await client.callTool({ name: "browser_snapshot", arguments: {} });

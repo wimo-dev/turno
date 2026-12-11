@@ -39,29 +39,45 @@ describe("codeUrlRefusal", () => {
       "\u0001javascript:1",
       "vbscript:x",
     ])
-      expect(codeUrlRefusal("browser_navigate", { url }, false), JSON.stringify(url)).toMatch(/does not open a/);
+      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toMatch(/does not open a/);
     expect(
-      codeUrlRefusal(
-        "browser_batch",
-        { actions: [{ tool: "browser_navigate", arguments: { url: "javascript:1" } }] },
-        false,
-      ),
+      codeUrlRefusal("browser_batch", { actions: [{ tool: "browser_navigate", arguments: { url: "javascript:1" } }] }),
     ).toMatch(/javascript: URL/);
   });
 
-  it("refuses a data: URL only when the policy turns scripts off, and lets pages through", () => {
-    expect(codeUrlRefusal("browser_navigate", { url: "data:text/html,<p>hi</p>" }, false)).toBeUndefined();
-    expect(codeUrlRefusal("browser_navigate", { url: "data:text/html,<p>hi</p>" }, true)).toMatch(/data: URL/);
-    for (const url of ["https://example.com/javascript:x", "/path?u=javascript:x", "about:blank"])
-      expect(codeUrlRefusal("browser_navigate", { url }, true)).toBeUndefined();
+  it("refuses a data: URL that shows a document and any blob: URL, and lets pages and inert data through", () => {
+    for (const url of [
+      "data:text/html,<p>hi</p>",
+      " DATA:Text/HTML;base64,PHA+",
+      "data:image/svg+xml,<svg onload=1>",
+      "data:application/xhtml+xml,<p/>",
+      "data:text/xml,<a/>",
+      "data:text/html",
+    ])
+      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toMatch(
+        /data: URL that shows a document/,
+      );
+    expect(codeUrlRefusal("browser_tabs", { action: "new", url: "blob:https://example.com/0f6c" })).toMatch(
+      /blob: URL/,
+    );
+    for (const url of [
+      "data:text/plain,hello",
+      "data:,hello",
+      "data:image/png;base64,iVBORw0KGgo=",
+      "data:application/json,{}",
+      "https://example.com/data:text/html,x",
+      "/path?u=javascript:x",
+      "about:blank",
+    ])
+      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toBeUndefined();
   });
 
   it("leaves a batch check's expect.url alone: it reads the page's URL and opens nothing", () => {
     const step = (expectUrl: string, url = "https://example.com/") => ({
       actions: [{ tool: "browser_navigate", arguments: { url }, expect: { url: expectUrl } }],
     });
-    expect(codeUrlRefusal("browser_batch", step("javascript:"), true)).toBeUndefined();
-    expect(codeUrlRefusal("browser_batch", step("data:", "javascript:1"), true)).toMatch(/javascript: URL/);
+    expect(codeUrlRefusal("browser_batch", step("javascript:"))).toBeUndefined();
+    expect(codeUrlRefusal("browser_batch", step("data:", "javascript:1"))).toMatch(/javascript: URL/);
   });
 });
 
@@ -118,15 +134,15 @@ describe("AgentCode origins", () => {
     }
   });
 
-  it("says the refusal lasts until the server restarts, and what the person does in their own Chrome", async () => {
+  it("says the refusal lasts while the server runs, that a restart does not clear a persistent profile, and what the person does in their own Chrome", async () => {
     const code = new AgentCode();
     await code.scriptRuns("browser_evaluate", signIn());
     expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
-      /until this server restarts.*In a persistent profile, a service worker/,
+      /while this server runs.*A restart does not clear what a script stored in a persistent profile/,
     );
     code.userBrowser = true;
     expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
-      /until this server restarts.*closes this site's tabs or restarts Chrome/,
+      /while this server runs.*closes this site's tabs or restarts Chrome/,
     );
   });
 });

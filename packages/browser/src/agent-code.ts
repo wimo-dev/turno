@@ -6,7 +6,7 @@ import type { BrowserContext, Frame, Page, Request } from "patchright-core";
  *
  * A script the agent runs can leave code behind that outlives its call, its document and even
  * the browser: a timer, a listener, a window it opened, a service worker kept in the profile. So
- * a page of an origin where a script tool ran is not filled until this server restarts: neither
+ * a page of an origin where a script tool ran is not filled while this server runs: neither
  * a navigation nor `browser_close` clears it, in any browser context (an isolated one included)
  * and in attach mode alike. The same holds for an origin that loaded something while
  * a route the agent added (`browser_route`) was active, since a route can change what a page
@@ -88,10 +88,10 @@ export class AgentCode {
    */
   async refusal(page: Page, what: string, session: string): Promise<string | undefined> {
     await Promise.all([...this.reads]);
-    const after = `This holds until this server restarts, whatever the agent closes or reloads, since such code can outlive its page. ${
+    const after = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
       this.userBrowser
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
-        : "In a persistent profile, a service worker a script registered outlives the server too: there, the person clears this site's data before signing in again."
+        : "A restart does not clear what a script stored in a persistent profile (an identity's), such as a service worker: there, the person clears this site's data before signing in again."
     }`;
     if (this.everywhere === "server-code")
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
@@ -129,19 +129,40 @@ export class AgentCode {
 /**
  * Why a call is refused for a `url` argument (at any depth: a navigation, a new tab, a batch
  * step; a batch check's `expect.url`, which only reads the page's URL, is not one) that runs
- * code instead of loading a page: `javascript:` and `vbscript:` always, and a
- * `data:` URL, which carries a page of the agent's own, when the identity's policy turns
- * scripts off.
+ * code instead of loading a page, with or without a policy: `javascript:` and `vbscript:`; a
+ * `data:` URL that shows a document (only plain text, images, audio, video, JSON and PDF are
+ * let through), which is a page the agent writes, scripts included; and a `blob:` URL, content a
+ * page created that runs with that page's origin.
  */
-export function codeUrlRefusal(name: string, args: unknown, scriptsOff: boolean): string | undefined {
+export function codeUrlRefusal(name: string, args: unknown): string | undefined {
   for (const url of urlArgs(args)) {
     const scheme = schemeOf(url);
     if (scheme === "javascript" || scheme === "vbscript")
       return `${name} does not open a ${scheme}: URL: it runs code in the page instead of loading one. To run a script, use browser_evaluate if the identity's policy allows it.`;
-    if (scheme === "data" && scriptsOff)
-      return `${name} does not open a data: URL for this identity: its policy turns scripts off, and a data: URL is a page the agent writes, scripts included.`;
+    if (scheme === "data" && !inertData(url))
+      return `${name} does not open a data: URL that shows a document: it is a page the agent writes, scripts included. Serve the page from a local server instead; plain text, images, audio, video, JSON and PDF data: URLs open.`;
+    if (scheme === "blob")
+      return `${name} does not open a blob: URL: it is content a page created, and it runs with that page's origin.`;
   }
   return undefined;
+}
+
+/** Media types a `data:` URL may carry without showing a document that runs scripts. */
+const INERT_DATA =
+  /^(?:text\/plain|text\/csv|application\/json|application\/pdf|audio\/[\w.+-]+|video\/[\w.+-]+|image\/(?:png|jpeg|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon))$/;
+
+/**
+ * Whether a `data:` URL shows no document that runs scripts: its media type (before any `;` or
+ * the comma, spaces and controls ignored as the browser does) is one of `INERT_DATA`, or empty,
+ * which the browser reads as plain text.
+ */
+function inertData(url: string): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the URL parser strips these too.
+  const cleaned = url.replace(/^[\u0000- ]+/, "").replace(/[\t\n\r]/g, "");
+  const head = cleaned.slice(cleaned.indexOf(":") + 1).split(",", 1)[0] ?? "";
+  const type = (head.split(";", 1)[0] ?? "").trim().toLowerCase();
+  if (!cleaned.includes(",")) return false;
+  return type === "" || INERT_DATA.test(type);
 }
 
 /** The scheme of `url` as a browser reads it: leading spaces and controls, tabs and newlines ignored. */
