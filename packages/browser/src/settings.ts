@@ -88,8 +88,9 @@ import { parseDuration, parseSize } from "./units.js";
  *   it off (the live view stays: `turno-browser live <id>`).
  * - `keepSessionCookies` (format 15): `true` keeps cookies without an expiry (session cookies)
  *   when Chrome closes, so a site that signs in with one still knows the identity after an idle
- *   close. It is Chrome's own session restore (`--restore-last-session`), which also reopens the
- *   tabs of the last session (`session-cookies.ts`). Off by default, as in a fresh Chrome.
+ *   close. It is Chrome's own session restore (`--restore-last-session`), without the tabs of the
+ *   last session, which turno removes before each launch (`session-cookies.ts`). Off by default,
+ *   as in a fresh Chrome.
  * - `permissions` (format 15): what the identity's sites may use without asking, like
  *   `{ "notifications": "deny", "geolocation": { "grant": ["https://maps.example"] } }`: `deny` or
  *   `ask` for every site, or a grant for the sites named, per name
