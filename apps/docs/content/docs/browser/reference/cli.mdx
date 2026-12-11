@@ -262,8 +262,8 @@ Sign-in:
   --keep-session-cookies true|false
                                   true: keep cookies without an expiry when Chrome closes, so a
                                   site that signs in with one still knows the identity after an
-                                  idle close. It is Chrome's own session restore, which also
-                                  reopens the last session's tabs (each loads its page again).
+                                  idle close. It is Chrome's own session restore, without the
+                                  last session's tabs (turno removes them before each start).
                                   With the mock keychain, whoever can read the profile folder can
                                   use such a session; "keychain": "system" in identity.json ties
                                   it to the system's store. false (default): Chrome drops them on exit, as

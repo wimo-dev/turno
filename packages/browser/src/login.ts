@@ -12,10 +12,10 @@ import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import {
+  forgetLastSessionTabs,
   loginSessionNote,
   sessionCookieArgs,
   signInHosts,
-  tidyRestoredTabs,
   writeSessionCookieNote,
 } from "./session-cookies.js";
 import { BandwidthMeter } from "./bandwidth.js";
@@ -157,8 +157,10 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     const applied = launchSettings(settings, [], systemTimezone());
-    // Chrome's session restore keeps the sign-in's session cookies when the window closes.
+    // Chrome's session restore keeps the sign-in's session cookies when the window closes, and
+    // brings them back without the last session's tabs.
     const keep = sessionCookieArgs(settings);
+    forgetLastSessionTabs(dir, settings);
     const { chromium } = await import("patchright-core");
     const ctx = await chromium.launchPersistentContext(dir, {
       ...identityBrowserLaunch(settings, env, names().browser),
@@ -176,7 +178,6 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
       env: { ...chromeEnv(env), ...applied.env },
     });
     // Before the tabs are watched: closing the first one must not read as the person leaving.
-    await tidyRestoredTabs(ctx);
     await replaceStartupTab(ctx);
     // A sign-in moves bytes through the identity's proxy too.
     const meter = new BandwidthMeter(id, env).attach(ctx);

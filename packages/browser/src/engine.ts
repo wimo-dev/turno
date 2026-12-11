@@ -15,7 +15,12 @@ import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
-import { noteSessionCookies, sessionCookieArgs, tidyRestoredTabs, watchSessionCookies } from "./session-cookies.js";
+import {
+  forgetLastSessionTabs,
+  noteSessionCookies,
+  sessionCookieArgs,
+  watchSessionCookies,
+} from "./session-cookies.js";
 import {
   type IdentitySettings,
   keychainArgs,
@@ -278,6 +283,8 @@ const chromeEngine: Engine = {
     let browser: Browser;
     try {
       if (await profileLocked5Times(userDataDir)) throw profileInUse(identity, userDataDir);
+      // Session restore brings back the session cookies, without the last session's tabs.
+      forgetLastSessionTabs(userDataDir, settings);
       const ignore = config.browser.launchOptions.ignoreDefaultArgs;
       const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
       const applied = launchSettings(
@@ -357,8 +364,6 @@ const chromeEngine: Engine = {
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
       }
-      // A restored session brings back the blank tab of every earlier launch.
-      await tidyRestoredTabs(context);
       // With the setting off: which sign-ins end with Chrome, for show and status.
       if (identity && settings?.keepSessionCookies !== true)
         watchSessionCookies(context, identity.id, identity.env, () =>
