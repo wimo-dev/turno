@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Page } from "patchright-core";
 import {
   type Diagnosis,
+  actionUnfinished,
   actionWasDone,
   coveredBeforeCall,
   explainFailure,
@@ -147,7 +148,12 @@ describe("resolveFailure", () => {
     navigatesTo?: string,
     own: string | null = "https://example.com/sign-in",
     here = "https://example.com/home",
-    answers: { motion?: "moves" | "still" | "no-frames" | "never"; findMs?: Record<string, number> } = {},
+    answers: {
+      motion?: "moves" | "still" | "no-frames" | "never";
+      findMs?: Record<string, number>;
+      /** The click throws this once it is made (and has sent the frame to `navigatesTo`, if any). */
+      clickThrows?: Error;
+    } = {},
   ) => {
     const clicks: unknown[] = [];
     const listeners: ((f: unknown) => void)[] = [];
@@ -163,6 +169,7 @@ describe("resolveFailure", () => {
       clicks.push(options);
       if (navigatesTo)
         for (const l of listeners) l({ isNavigationRequest: () => true, frame: () => frame, url: () => navigatesTo });
+      if (answers.clickThrows) throw answers.clickThrows;
     };
     const page = {
       on: (_: string, l: (f: unknown) => void) => listeners.push(l),
@@ -362,6 +369,93 @@ describe("resolveFailure", () => {
       const r = await resolveFailure(self.page, "browser_click", { target: "#login" }, result(MOVING), false);
       expect(r.isError, own).toBe(true);
       expect(textOf(r)).toMatch(/goes to this same page, so a reload of it proves nothing/);
+    }
+  });
+
+  it("reports the one click as made when Playwright says it was sent before it threw, as unconfirmed when it was being sent, and as not made otherwise", async () => {
+    // Playwright sent the click, then waited for the page it started, which ran out the click's time.
+    const late = new Error(`locator.click: Timeout 2000ms exceeded.
+Call log:
+  - waiting for locator('#login')
+    - locator resolved to <a id="login" href="/sign-in">Sign in</a>
+  - attempting click action
+    - scrolling into view if needed
+    - done scrolling
+    - forcing action
+    - performing click action
+    - click action done
+    - waiting for scheduled navigations to finish`);
+    // The target went away before the click was sent: Playwright was still looking for it.
+    const lost = new Error(`locator.click: Timeout 2000ms exceeded.
+Call log:
+  - waiting for locator('#login')`);
+    // A handler of the page held it while Playwright was sending the click: it may have run.
+    const held = new Error(late.message.replace(/\n\s*- click action done[\s\S]*$/, ""));
+    expect(actionUnfinished(held.message)).toBe(true);
+    for (const other of [late, lost]) expect(actionUnfinished(other.message)).toBe(false);
+    const gone = new Error("Execution context was destroyed");
+    const neighbour = "https://example.com/next-slide";
+    const own = "https://example.com/sign-in";
+    const run = async (
+      navigatesTo: string | undefined,
+      clickThrows: Error,
+      seen: { armed: boolean; seen?: boolean; outside?: string } | Error = gone,
+    ) => {
+      const p = pageWith({ state: "ok", target }, true, seen, navigatesTo, undefined, undefined, { clickThrows });
+      const res = await resolveFailure(p.page, "browser_click", { target: "#login" }, result(MOVING), false);
+      expect(p.clicks).toHaveLength(1);
+      expect(p.listeners).toHaveLength(0);
+      return res;
+    };
+    // To a neighbour's address: made, but unconfirmed, and the page it started is still loading,
+    // so the agent is told to wait for it, not to look at the page from before the click.
+    const other = await run(neighbour, late);
+    expect(other.isError).toBe(true);
+    expect(textOf(other)).toMatch(
+      /ELEMENT_NOT_STABLE: .*turno clicked once where it was, but cannot confirm the click reached it: .*a page started loading during the click, but not at the target's own link or form address\. The click may have done something else\. That page had not answered .* keeps loading in this tab/s,
+    );
+    expect(textOf(other)).toMatch(
+      /\nNext: wait for that page to load \(browser_wait_for\) before a snapshot; do not click #login again\.$/,
+    );
+    expect(textOf(other)).not.toMatch(/take a snapshot/);
+    // To the target's own address: the same evidence as a click that did not throw.
+    const mine = await run(own, late);
+    expect(mine.isError).toBeUndefined();
+    expect(textOf(mine)).toMatch(
+      /Clicked .* The page is going to the target's own address, and had not answered .*keeps loading in this tab/s,
+    );
+    expect(textOf(mine)).toMatch(/\nNext: wait for that page to load \(browser_wait_for\)/);
+    // Being sent when the time ran out: unconfirmed whatever turno saw or the page did, and the
+    // agent waits instead of clicking again.
+    for (const navigatesTo of [neighbour, own, undefined]) {
+      const unsure = await run(navigatesTo, held, { armed: true, seen: true });
+      expect(unsure.isError, String(navigatesTo)).toBe(true);
+      expect(textOf(unsure)).toMatch(
+        /ELEMENT_NOT_STABLE: .*turno started one click where it was, but cannot confirm it reached the target: the page had not taken the whole click/,
+      );
+      expect(textOf(unsure)).toMatch(
+        /\nNext: wait for the page to settle \(browser_wait_for\) before a snapshot; do not click #login again\.$/,
+      );
+      expect(textOf(unsure)).not.toMatch(/take a snapshot|Clicked |GONE/);
+    }
+    // Cancelled on another element while a page started loading: the click did not start it, and
+    // the target never got it, so the agent waits and then decides.
+    const cancelled = await run(neighbour, late, { armed: true, outside: "link “Next slide”" });
+    expect(cancelled.isError).toBe(true);
+    expect(textOf(cancelled)).toMatch(
+      /landed on link “Next slide” instead\. turno cancelled that click, .*\. A page started loading meanwhile and had not answered .*keeps loading in this tab/s,
+    );
+    expect(textOf(cancelled)).toMatch(
+      /\nNext: wait for that page to load \(browser_wait_for\), then see whether #login still needs a click\.$/,
+    );
+    expect(textOf(cancelled)).not.toMatch(/click started|do not click/);
+    // Not sent: a navigation the page made by itself meanwhile (a timer, a meta refresh), even to
+    // the target's own address, is no proof of a click, and neither is a throw with none.
+    for (const navigatesTo of [neighbour, own, undefined]) {
+      const not = await run(navigatesTo, lost);
+      expect(not.isError, String(navigatesTo)).toBe(true);
+      expect(textOf(not)).toMatch(/^### Error\nELEMENT_(GONE|NOT_STABLE): Could not click/);
+      expect(textOf(not)).not.toMatch(/clicked once|Clicked /);
     }
   });
 

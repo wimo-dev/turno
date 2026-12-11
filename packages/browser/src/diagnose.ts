@@ -386,6 +386,21 @@ export function actionWasDone(error: string): boolean {
 }
 
 /**
+ * True when the time ran out while Playwright was sending the action: the call log says
+ * "performing click action" and never "click action done". Sending the press and release waits for
+ * the page to take each one, so a handler that holds the page (or a busy machine) keeps the log
+ * there: the press may have reached the page, and the action may have run.
+ */
+export function actionUnfinished(error: string): boolean {
+  const log = stripAnsi(error);
+  return (
+    /Timeout \d+ms exceeded/.test(log) &&
+    /^\s*(?:\S+\s+)?- performing (?!trial )[\w ]+ action\b/m.test(log) &&
+    !actionWasDone(error)
+  );
+}
+
+/**
  * True when the time ran out because the target never held still: the call log says "element is
  * not stable", and never that the action ran.
  */
@@ -519,13 +534,16 @@ function landing(): { armed: boolean; seen?: boolean; outside?: string } {
  * there, so the click reached it even when turno saw none of its events); or nowhere turno could
  * confirm (nothing seen, and no navigation to the target's address). An own address that is the
  * page's own (`href="#"`, a form that posts to itself) proves nothing: any reload goes there, so
- * the click is unconfirmed with `ownIsHere`.
+ * the click is unconfirmed with `ownIsHere`. `loading`: the click was made, and a page that started
+ * loading during it had not answered when the click's time ran out, so the tab still shows the page
+ * from before it. `unfinished`: the page had not taken the whole click when its time ran out
+ * (`actionUnfinished`), so whether it reached anything is unconfirmed.
  */
 type MovingClick =
-  | { d: Diagnosis; outcome: "landed" | "navigated" }
+  | { d: Diagnosis; outcome: "landed" | "navigated"; loading: boolean }
   | { d: Diagnosis; outcome: "unseen" }
-  | { d: Diagnosis; outcome: "unconfirmed"; ownIsHere: boolean }
-  | { d: Diagnosis; outcome: "cancelled"; landedOn: string };
+  | { d: Diagnosis; outcome: "unconfirmed"; ownIsHere: boolean; loading: boolean; unfinished: boolean }
+  | { d: Diagnosis; outcome: "cancelled"; landedOn: string; loading: boolean };
 
 /** Two addresses are the same one but for the fragment (and a form's query, which a GET adds). */
 function sameAddress(sent: string, own: string): boolean {
@@ -611,13 +629,38 @@ async function clickMoving(
         ? { modifiers: args.modifiers as ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[] }
         : {}),
     };
-    if (args.doubleClick === true) await locator.dblclick(options);
-    else await locator.click(options);
-    const seen = await frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const);
-    if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside };
-    if (seen.armed && seen.seen) return { d, outcome: "landed" };
+    let loading = false;
+    let unfinished = false;
+    try {
+      if (args.doubleClick === true) await locator.dblclick(options);
+      else await locator.click(options);
+    } catch (error) {
+      // Once the press and release are sent, Playwright's call log says "click action done" and
+      // it waits for a page that started loading meanwhile (a link's, a script's of the page, a
+      // frame's that targets the top page): a slow one runs out the click's time. That click was
+      // made, and that page is still loading. With "performing click action" and no "done", the
+      // page was still taking the press or the release (a handler that holds it): the click may
+      // have run, so it is not tried again. With neither line the click was never sent: a target
+      // that went away keeps Playwright waiting for it, and a navigation the page starts on its own
+      // meanwhile (a timer, a meta refresh) is no proof of a click.
+      const message = error instanceof Error ? error.message : String(error);
+      if (actionWasDone(message)) loading = true;
+      else if (actionUnfinished(message)) unfinished = true;
+      else throw error;
+    }
+    // Bounded: a page that still holds its main thread answers no script until it lets go.
+    const seen = await within(
+      frame.evaluate(landing, undefined, undefined, true).catch(() => ({ armed: false }) as const),
+      MOVING_CLICK_MS,
+      { armed: false } as const,
+    );
+    if (seen.armed && seen.outside !== undefined) return { d, outcome: "cancelled", landedOn: seen.outside, loading };
+    if (unfinished) return { d, outcome: "unconfirmed", ownIsHere, loading: false, unfinished };
+    if (seen.armed && seen.seen) return { d, outcome: "landed", loading };
     const wentToOwn = typeof own === "string" && !ownIsHere && sentTo.some((url) => sameAddress(url, own));
-    return wentToOwn ? { d, outcome: "navigated" } : { d, outcome: "unconfirmed", ownIsHere };
+    return wentToOwn
+      ? { d, outcome: "navigated", loading }
+      : { d, outcome: "unconfirmed", ownIsHere, loading, unfinished };
   } catch {
     return undefined;
   } finally {
@@ -672,22 +715,41 @@ export async function resolveFailure(
         ],
       };
     }
+    // A page that started loading during the click is still loading: the tab shows the page from
+    // before the click until it answers, so a snapshot now would show the target untouched and
+    // invite a second click. Whether the click started that page is not known (the page may have
+    // navigated by itself meanwhile), so the messages say only that one started.
+    const loading = clicked !== undefined && "loading" in clicked && clicked.loading;
+    const untilLoaded =
+      "had not answered when the click's time ran out: it keeps loading in this tab, and until it does, the tab shows the page from before the click.";
+    const waitNext = `Next: wait for that page to load (browser_wait_for) before a snapshot; do not click ${target} again.`;
     if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
       const what = `${named(clicked.d.target)}, ${target}`;
       const message =
         clicked.outcome === "cancelled"
           ? [
-              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click, so that element's handlers and links did not run (a script of the page that listens before turno may still have seen it).`,
-              "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
+              `ELEMENT_NOT_STABLE: ${what} kept moving, and the one click turno made where it was landed on ${clicked.landedOn} instead. turno cancelled that click, so that element's handlers and links did not run (a script of the page that listens before turno may still have seen it).${loading ? ` A page started loading meanwhile and ${untilLoaded}` : ""}`,
+              loading
+                ? `Next: wait for that page to load (browser_wait_for), then see whether ${target} still needs a click.`
+                : "Next: wait until the target stops (browser_wait_for, or a snapshot to see the page) before clicking it again.",
             ].join("\n")
-          : [
-              `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and ${
-                clicked.ownIsHere
-                  ? "the target's link or form goes to this same page, so a reload of it proves nothing"
-                  : "the page did not go to the target's own link or form address"
-              }. The click may have done something else.`,
-              "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
-            ].join("\n");
+          : clicked.unfinished
+            ? [
+                `ELEMENT_NOT_STABLE: ${what} kept moving. turno started one click where it was, but cannot confirm it reached the target: the page had not taken the whole click when its time ran out (a script of the page held it). A script of the page may still be handling the click, or a page it started may be loading: until then, the tab can show the page from before the click.`,
+                `Next: wait for the page to settle (browser_wait_for) before a snapshot; do not click ${target} again.`,
+              ].join("\n")
+            : [
+                `ELEMENT_NOT_STABLE: ${what} kept moving. turno clicked once where it was, but cannot confirm the click reached it: turno saw none of the click's events on the target, and ${
+                  clicked.ownIsHere
+                    ? `the target's link or form goes to this same page, so a reload of it proves nothing. The click may have done something else.${loading ? ` A page started loading during the click and ${untilLoaded}` : ""}`
+                    : loading
+                      ? `a page started loading during the click, but not at the target's own link or form address. The click may have done something else. That page ${untilLoaded}`
+                      : "the page did not go to the target's own link or form address. The click may have done something else."
+                }`,
+                loading
+                  ? waitNext
+                  : "Next: take a snapshot (browser_snapshot) to see whether it worked before clicking again.",
+              ].join("\n");
       const extra = clicked.outcome === "cancelled" ? { landedOn: clicked.landedOn } : { confirmed: false };
       return {
         isError: true,
@@ -706,10 +768,12 @@ export async function resolveFailure(
         [
           `Clicked ${named(clicked.d.target)}, ${target} where it was: it never stopped moving (a carousel or an animation), so turno checked that it was the topmost element at its center and clicked there once${
             clicked.outcome === "navigated"
-              ? ". The page went to the target's own address"
-              : ", and the click reached it"
-          }.`,
-          "Next: take a snapshot (browser_snapshot) to see what the click did.",
+              ? loading
+                ? `. The page is going to the target's own address, and ${untilLoaded}`
+                : ". The page went to the target's own address."
+              : `, and the click reached it.${loading ? ` A page started loading during the click and ${untilLoaded}` : ""}`
+          }`,
+          loading ? waitNext : "Next: take a snapshot (browser_snapshot) to see what the click did.",
         ].join("\n"),
         json,
       );
