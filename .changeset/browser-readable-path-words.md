@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-The URL mask leaves a path segment or a plainly named parameter made of readable words (`/help/TermsOfUseOverview`, `?view=QuietHarborLantern`) as it is, so a page title that repeats such a name stays readable too. Each piece of the name, cut at a capital, a dash or an underscore, must read as a word; random tokens never do, and a value under a credential's name or from the vault stays hidden whatever its shape.
+A masked path segment is hidden in the rest of a tool result, a page title included, only when the segment before it names a credential or a one-time link (`/reset/<token>`, `/invite/<token>`, `/session/<id>`). Any other masked segment is hidden inside URLs only, so a page whose own name looks random to the URL mask keeps its title readable in the tab list.
