@@ -76,9 +76,10 @@ in since, and never for a tab you opened yourself. The other sessions' calls alr
 when the session ends finish first (the steps of a `browser_batch` among them), unless their own
 session ends too, and calls that start meanwhile wait for the tabs to close. Each wait lasts up to
 the lock wait (10 seconds by default); past it the tabs close anyway or stop holding other calls,
-and the server's log says which wait ran over, as it does for a tab that could not close. A call
-still running when the wait for it runs out can fail at that moment, as the tabs close under it;
-its next steps wait for the close.
+and the server's log says which wait ran over, as it does for a tab that could not close. When
+the wait for a `browser_batch` runs out, the step it is running ends first (for up to the lock
+wait again), and its next steps wait for the close. Any other call still running then can fail at
+that moment, as the tabs close under it.
 
 A session that only went quiet (no call for the release time) keeps its tabs open either way,
 since it may come back to them.

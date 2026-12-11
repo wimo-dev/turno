@@ -2334,6 +2334,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (refused) result = errorResult(refused, json);
       else if (name === "browser_close") result = await sharing.close(key);
       else {
+        // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
+        if (options.outerCall !== undefined) sharing.stepStarted(call);
         const why = this.refuseScript(name, backend);
         if (why) result = errorResult(why, json);
         else {
@@ -2382,6 +2384,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     } finally {
       running.recording?.callEnded();
       if (view && name !== "browser_close") sharing.after(key, view);
+      sharing.stepEnded(call);
       sharing.locks.end(key, call);
       endCall?.();
       governor.endCall(view ? sharing.tabView(view) : undefined);

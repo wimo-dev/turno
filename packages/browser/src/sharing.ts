@@ -147,6 +147,11 @@ export class TabSharing {
   private readonly opened = new Map<string, Set<Page>>();
   /** The closes of ended sessions' tabs still under way (`ended: "close"`). */
   private readonly closing = new Set<Closing>();
+  /**
+   * The batch steps past their wait for the tabs and still running (`stepStarted`, `stepEnded`):
+   * a close that stops waiting for the calls under way lets these end first.
+   */
+  private readonly steps = new Set<number>();
   /** Sessions whose call is `browser_tabs new`: the tab it ends on is one they opened. */
   private readonly opening = new Set<string>();
   private readonly watched = new WeakSet<Page>();
@@ -331,6 +336,16 @@ export class TabSharing {
     await this.dropView(session);
   }
 
+  /** The batch step `call` passed its wait for the tabs (`before`) and runs now. */
+  stepStarted(call: number): void {
+    this.steps.add(call);
+  }
+
+  /** The batch step `call` ended. */
+  stepEnded(call: number): void {
+    this.steps.delete(call);
+  }
+
   /**
    * Closes the tabs `session` opened, even those its locks let go of while it was idle, unless
    * another session took one since: checked right before each close. Never a tab the person opened.
@@ -363,9 +378,16 @@ export class TabSharing {
         this.options.log(
           `${label} ended while calls of other sessions were under way; they were still running after ${waitMs} ms, and its tabs close now`,
         );
-      // A step of a call still under way waits for the close from here on: only the step already
-      // running can meet a tab closing.
+      // A step of a call still under way waits for the close from here on, and the step already
+      // running ends first: a batch stops at its first failed step, so one that met a tab closing
+      // would end the batch. Steps are short, so this wait seldom runs long; a call on its own
+      // (a long navigation) gets no second wait.
       entry.draining = false;
+      const running = this.locks.inFlightOf(this.steps, session);
+      if (running.length && !(await settledWithin(Promise.all(running), waitMs)))
+        this.options.log(
+          `the batch steps of other sessions under way when ${label}'s tabs were to close were still running after ${waitMs} ms; its tabs close now`,
+        );
       if (!(await settledWithin(closes(), waitMs)))
         this.options.log(
           `closing the tabs of ${label} after it ended took over ${waitMs} ms; other calls no longer wait for it`,

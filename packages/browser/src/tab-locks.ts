@@ -142,6 +142,16 @@ export class TabLocks<P extends object> {
     return [...this.calls.values()].filter((c) => c.session !== session).map((c) => c.done);
   }
 
+  /** The calls among `ids` still in flight, but not those of `session`: settled like `othersInFlight`. */
+  inFlightOf(ids: Iterable<number>, session: string): Promise<void>[] {
+    const out: Promise<void>[] = [];
+    for (const id of ids) {
+      const call = this.calls.get(id);
+      if (call && call.session !== session) out.push(call.done);
+    }
+    return out;
+  }
+
   /** Whether the session still holds its tabs: a call in flight, or one within `releaseMs`. */
   active(session: string): boolean {
     const s = this.sessions.get(session);

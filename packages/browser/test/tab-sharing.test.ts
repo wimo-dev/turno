@@ -347,6 +347,29 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     }
   }, 90_000);
 
+  it("lets a batch step already running when the wait runs out end before an ended session's tabs close", async () => {
+    addIdentity("steps", sb.env);
+    writeIdentitySettings("steps", { sharing: "tabs", tabLocks: { ended: "close", wait: "2s" } }, sb.env);
+    const client = await start(null, undefined, "steps");
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    for (let i = 0; i < 7; i++) await ok(client, A, "browser_tabs", { action: "new", url: `${web.url}/a${i}` });
+    // The wait for B's batch runs out while one of its short steps reads the tabs: that step ends
+    // before A's tabs close, and the steps after it wait for the close.
+    const batch = as(client, B, "browser_batch", {
+      actions: [
+        { tool: "browser_evaluate", arguments: { function: "() => new Promise((r) => setTimeout(() => r(1), 1950))" } },
+        ...Array.from({ length: 18 }, () => ({ tool: "browser_tabs", arguments: { action: "list" } })),
+      ],
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const result = await batch;
+    expect(result.isError, result.text).toBe(false);
+    const list = await ok(client, B, "browser_tabs", { action: "list" });
+    expect(list).not.toContain("[a");
+  }, 60_000);
+
   it("takes the lock wait and the idle release from the identity's identity.json", async () => {
     addIdentity("locks", sb.env);
     writeIdentitySettings("locks", { sharing: "tabs", tabLocks: { wait: "300ms", release: "2m" } }, sb.env);

@@ -160,6 +160,21 @@ describe("tab locks", () => {
     expect(locks.othersInFlight(A)).toEqual([]);
   });
 
+  it("gives only the named calls still in flight, and none of the ended session's", async () => {
+    const locks = new TabLocks<object>({ waitMs: 0, releaseMs: 0 });
+    const a = locks.begin(A, "browser_tabs");
+    const b1 = locks.begin(B, "browser_tabs");
+    const b2 = locks.begin(B, "browser_evaluate");
+    expect(locks.inFlightOf([a, b1, b2], A)).toHaveLength(2);
+    locks.end(B, b1);
+    const left = locks.inFlightOf([a, b1, b2], A);
+    expect(left).toHaveLength(1);
+    locks.end(B, b2);
+    await Promise.all(left);
+    expect(locks.inFlightOf([a, b1, b2], A)).toEqual([]);
+    locks.end(A, a);
+  });
+
   it("names a client connected without mcpd plainly", () => {
     expect(sessionLabel(DIRECT_SESSION)).toBe("the client connected without mcpd");
     expect(sessionLabel(A)).toBe("session aaaaaaaa");
