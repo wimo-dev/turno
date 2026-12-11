@@ -168,6 +168,59 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     }
   }, 120_000);
 
+  it("saves a random token in a page's address as a mark, and a fresh server's replay still matches the page", async () => {
+    const token = "Zt4kQ9wLr2Xm8Vb3Nc7Jd5Hs";
+    const page = url.replace(/\/order$/, `/area/${token}`);
+    const { flow, file } = await teach(
+      "token-page",
+      async (p) => {
+        await p.getByLabel("Name").click();
+        await p.keyboard.type("Ada");
+        await p.getByLabel("Gift wrap").click();
+        await p.getByRole("button", { name: "Order" }).click();
+        await expect.poll(() => p.textContent("#out")).toBe("Ordered Ada as a gift");
+      },
+      page,
+    );
+    const mark = /\/area\/\[masked:[\w-]+\]$/;
+    expect(flow.steps[0]).toMatchObject({ tool: "browser_navigate" });
+    expect(flow.steps[0]!.args.url).toMatch(mark);
+    for (const step of flow.steps.slice(1)) {
+      expect(step.url).toMatch(mark);
+      for (const target of Object.values(step.targets ?? {}))
+        expect(target.fingerprint?.url ?? "").not.toContain(token);
+    }
+    expect(readFileSync(file, "utf8")).not.toContain(token);
+    const typed = flow.params.find((p) => !p.sensitive);
+
+    // A fresh server never gave the mark: the agent opens the page itself and replays the person's steps.
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [bin, "--identity", "teach", "--headless"],
+      env: sb.env as Record<string, string>,
+      cwd: sb.home,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "teach-replay", version: "0.0.0" });
+    await client.connect(transport);
+    try {
+      const text = async (name: string, args: Record<string, unknown>) =>
+        ((await client.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content
+          .map((c) => c.text ?? "")
+          .join("\n");
+      await text("browser_navigate", { url: page });
+      const replayed = await text("browser_replay", {
+        flow: "token-page",
+        from: 2,
+        params: { [typed!.name]: "Grace" },
+      });
+      expect(replayed).not.toMatch(/failed/i);
+      expect(await text("browser_snapshot", {})).toContain("Ordered Grace as a gift");
+    } finally {
+      await transport.close();
+    }
+  }, 120_000);
+
   it("keeps the start address without its query and fragment", async () => {
     const { flow, file } = await teach(
       "magic-link",

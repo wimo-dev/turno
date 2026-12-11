@@ -1188,6 +1188,11 @@ export class VaultValues {
   text(text: string): string {
     return this.redactor.text(text);
   }
+
+  /** `text` as `text` hides it, a URL as a recorded flow saves it (`Redactor.flowText`). */
+  flowText(text: string): string {
+    return this.redactor.flowText(text);
+  }
 }
 
 /**

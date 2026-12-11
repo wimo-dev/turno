@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { wordsOf } from "./sensitive.js";
-import { credentialKey, tokenLike } from "./storage-mask.js";
+import { credentialKey, randomSegment, tokenLike } from "./storage-mask.js";
 
 /**
  * Credentials in the URLs the model reads. Signed-in web apps put session tokens, signatures and
@@ -20,10 +20,11 @@ import { credentialKey, tokenLike } from "./storage-mask.js";
  *   signature), whatever its name. Short plain values stay readable (`page=2`, `lang=es`), and so
  *   do a record's UUID and a search box's words (`?id=<uuid>`, `?q=...`). A value that is itself
  *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way;
- * - a path segment that looks random loses it (a UUID stays: it names a record). It is hidden in
- *   the rest of the text too only when a segment before it names a credential or a link that
- *   carries a secret (`/reset/<uid>/<token>`, `/files/<id>`: `secretBefore`), so a page title
- *   that repeats a segment of a plain path stays readable;
+ * - a path segment that looks random loses it (a UUID stays: it names a record), and so does one of
+ *   16 characters or more that a looser rule calls random (`randomSegment`). It is hidden in the
+ *   rest of the text too only when a segment before it names a credential or a link that carries
+ *   a secret (`/reset/<uid>/<token>`, `/files/<id>`: `secretBefore`), so a page title that
+ *   repeats a segment of a plain path stays readable;
  * - the password of the user info always goes.
  *
  * Each value gets a mark, `[masked:k3Xq9ZpL2w]`, the same every time it shows up; marks are
@@ -449,6 +450,8 @@ interface Marked {
 export class UrlMask {
   private readonly marks = new Map<string, string>();
   private readonly values = new Map<string, Marked>();
+  /** Off only inside `withoutPathShapes`. */
+  private pathShapes = true;
 
   /**
    * @param seen called with each new credential value, so the caller can hide it outside URLs
@@ -460,6 +463,23 @@ export class UrlMask {
     private readonly seen?: (value: string, mark: string) => void,
     private readonly markId: () => string = randomMarkId,
   ) {}
+
+  /**
+   * `fn`'s result with a path segment that only `randomSegment` would mask left as it is, unless it
+   * is learned (after a credential's or a link secret's segment): what a recorded flow keeps on
+   * disk. Such a segment is a page's name as often as a token, and a flow replayed by a later
+   * server, which never gave its mark, could not open it. A random token and a learned value keep
+   * their marks. Synchronous, and back on when `fn` returns or throws.
+   */
+  withoutPathShapes<T>(fn: () => T): T {
+    const was = this.pathShapes;
+    this.pathShapes = false;
+    try {
+      return fn();
+    } finally {
+      this.pathShapes = was;
+    }
+  }
 
   /**
    * `text` with the credentials of every URL in it replaced by their marks, each bound to the site
@@ -565,7 +585,11 @@ export class UrlMask {
         // A file name with a hash in it (`app-8f3K9dL2.js`) is a build's, not a credential.
         const file = /\.[a-z0-9]{1,5}$/i.test(part);
         const masked =
-          !hidden(part) && !file && part.length >= 16 && randomValue(part)
+          !hidden(part) &&
+          !file &&
+          part.length >= 16 &&
+          (randomValue(part) ||
+            ((this.pathShapes || learn) && !UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
             ? this.markOf(part, site, `path:${i}`, learn)
             : part;
         return [masked, ...params].join(";");
@@ -746,10 +770,14 @@ export class UrlMask {
     // Learned the first time it shows up where a credential stands, whether turno met it before
     // in a plain place or not (`/files/<t>`, then `?session=<t>`).
     if (credential && !known.learned) {
-      const plain = decoded(value);
-      if (tokenLike(plain)) {
+      // A `+` in a path is the segment's own character; only a query reads it as a space.
+      const path = place.startsWith("path:");
+      const plain = path ? percentDecoded(value) : decoded(value);
+      if (tokenLike(plain) || (path && randomSegment(plain))) {
         known.learned = true;
         this.seen?.(plain, mark);
+        // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
+        if (value !== plain) this.seen?.(value, mark);
       }
     }
     // The site is bound once, the first time turno masks the value in a URL that names its host (a

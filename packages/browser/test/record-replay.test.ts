@@ -148,7 +148,8 @@ async function site(): Promise<{ url: string; posted: string[]; variant: { v: Va
       });
       return;
     }
-    res.end(new URL(req.url ?? "/", "http://x").pathname === "/login" ? login() : "<title>404</title>");
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    res.end(path === "/login" || /^\/(pages|area)\//.test(path) ? login() : "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -375,6 +376,135 @@ describe.skipIf(reason !== undefined)(
       expect(steps.find((s) => s.tool === "browser_login")?.args).toEqual({ site: "local", method: "password" });
       expect(steps.some((s) => s.tool === "browser_type")).toBe(false);
       await client.close();
+    }, 120_000);
+
+    it("saves a path segment masked only by its shape as it is, so a later server replays it, and keeps a random token's mark", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("shapes", sb.env);
+      const client = await start("shapes");
+      expect((await call(client, "browser_record", { action: "start", name: "shapes" })).error).toBe(false);
+      const slug = `${web.url}/payments/accept-a-payment-now`;
+      const flag = `${web.url}/flags/ENABLE_NEW_CHECKOUT`;
+      const token = "Zt4kQ9wLr2Xm8Vb3Nc7Jd5Hs";
+      for (const url of [slug, flag, `${web.url}/area/${token}`]) {
+        const res = await call(client, "browser_navigate", { url });
+        expect(res.error, res.text).toBe(false);
+        // The agent reads every one of them masked.
+        expect(res.text).not.toContain(url);
+      }
+      const stopped = await call(client, "browser_record", { action: "stop" });
+      expect(stopped.error, stopped.text).toBe(false);
+      const flow = readFlow("shapes", "shapes", sb.env);
+      expect(flow.steps.map((st) => st.args.url)).toEqual([
+        slug,
+        flag,
+        expect.stringMatching(new RegExp(`^${web.url}/area/\\[masked:[\\w-]+\\]$`)),
+      ]);
+      expect(allText(flowsDir("shapes", sb.env))).not.toContain(token);
+      await client.close();
+
+      // A later server never gave the token's mark: it opens the two pages and stops at the token's step.
+      const later = await start("shapes");
+      const replayed = await call(later, "browser_replay", { flow: "shapes" });
+      expect(replayed.text).toMatch(/Step 3 of 3 \(browser_navigate[^\n]*\) failed/);
+      expect(replayed.text).toMatch(/^1\. browser_navigate[^\n]*: ok/m);
+      expect(replayed.text).toMatch(/^2\. browser_navigate[^\n]*: ok/m);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/\/flags\/\[masked:/);
+      await later.close();
+    }, 120_000);
+
+    it("replays a step taken on a page whose path is masked only by its shape, in the same server and a later one", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("slugs", sb.env);
+      const client = await start("slugs");
+      const page = `${web.url}/pages/accept-a-payment-now`;
+      expect((await call(client, "browser_record", { action: "start", name: "slug-page" })).error).toBe(false);
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const flow = readFlow("slugs", "slug-page", sb.env);
+      expect(flow.steps[1]!.targets?.target?.fingerprint?.url).toBe(page);
+      const again = await call(client, "browser_replay", { flow: "slug-page", params: { email: "bob@example.com" } });
+      expect(again.error, again.text).toBe(false);
+      await client.close();
+
+      const later = await start("slugs");
+      const replayed = await call(later, "browser_replay", { flow: "slug-page", params: { email: "bob@example.com" } });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: bob@example\.com/);
+      await later.close();
+    }, 120_000);
+
+    it("replays a step on a page whose address holds a masked value, in the same server and a later one", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("learned", sb.env);
+      const client = await start("learned");
+      // A slug after a link secret's segment: masked and learned, so its mark stays in the flow.
+      const page = `${web.url}/pages/share/quarterly-report-draft`;
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      expect((await call(client, "browser_record", { action: "start", name: "learned-page" })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const [step] = readFlow("learned", "learned-page", sb.env).steps;
+      expect(step!.targets?.target?.fingerprint?.url).toMatch(/\/pages\/share\/\[masked:[\w-]+\]$/);
+      const again = await call(client, "browser_replay", {
+        flow: "learned-page",
+        params: { email: "bob@example.com" },
+      });
+      expect(again.error, again.text).toBe(false);
+      await client.close();
+
+      // A later server gives the value another mark: the page still matches.
+      const later = await start("learned");
+      expect((await call(later, "browser_navigate", { url: page })).error).toBe(false);
+      const replayed = await call(later, "browser_replay", {
+        flow: "learned-page",
+        params: { email: "carol@example.com" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: carol@example\.com/);
+      await later.close();
+    }, 120_000);
+
+    it("saves a mark for a random token in the page address of a step, and a later server still matches the page", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("tokens", sb.env);
+      const client = await start("tokens");
+      const token = "Zt4kQ9wLr2Xm8Vb3Nc7Jd5Hs";
+      const page = `${web.url}/area/${token}`;
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      expect((await call(client, "browser_record", { action: "start", name: "token-page" })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const [step] = readFlow("tokens", "token-page", sb.env).steps;
+      const mark = /\/area\/\[masked:[\w-]+\]$/;
+      expect(step!.url).toMatch(mark);
+      expect(step!.targets?.target?.fingerprint?.url).toMatch(mark);
+      expect(allText(flowsDir("tokens", sb.env))).not.toContain(token);
+      const again = await call(client, "browser_replay", { flow: "token-page", params: { email: "bob@example.com" } });
+      expect(again.error, again.text).toBe(false);
+      await client.close();
+
+      // A later server gives the token another mark: the page still matches.
+      const later = await start("tokens");
+      expect((await call(later, "browser_navigate", { url: page })).error).toBe(false);
+      const replayed = await call(later, "browser_replay", {
+        flow: "token-page",
+        params: { email: "carol@example.com" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: carol@example\.com/);
+      await later.close();
     }, 120_000);
 
     it('with "sharing": "tabs", records only the session that started, and replays in its tabs', async () => {

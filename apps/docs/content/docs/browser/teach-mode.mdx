@@ -127,7 +127,8 @@ The rules for values are those of `browser_record`:
   setting or the identity's policy says `browser_login` does not submit, or it filled nothing). So
   the flow follows those settings as they are at replay. A flow with such a step is saved in flow
   format 2, which an older turno-browser refuses instead of submitting twice.
-- Addresses keep no query string or fragment (they can carry tokens).
+- Addresses keep no query string or fragment (they can carry tokens), and a credential-like value
+  in a page address is saved as its mark, not the value.
 
 ## Review and save
 
