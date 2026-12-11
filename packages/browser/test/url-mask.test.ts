@@ -17,11 +17,13 @@ const T4 = "Zx8Cv7Bn6Mq5Wr4Ty3Ui";
 
 /**
  * How the time to mask a text grows with its length: the exponent of a least-squares fit of the
- * time against the length on a log-log scale, over the text at 200, 400, 800 and 1,600 KB. Linear
- * time gives about 1, quadratic 2. Each size is masked once to warm up, then three times, each
- * right after the 200 KB text, and what counts is its time over that one's: a slow moment of a
- * shared machine (another process, the garbage collector) slows both, so it cancels out, and the
- * smallest ratio of the three is kept, since a pause in the middle of a pair only ever adds time.
+ * time per text against the length on a log-log scale, over the text at 200, 400, 800 and 1,600 KB.
+ * Linear time gives about 1, quadratic 2. Each size is timed as a batch of the same total length,
+ * 1,600 KB (the 200 KB text masked 8 times, the 1,600 KB one once), so a busy machine that shares
+ * the CPU slows every batch alike: timed one text each, the short ones fit between two turns of
+ * another process and the long ones never do, which steepens the fit. Each size is masked once to
+ * warm up, then timed in three rounds that go through every size, and its quickest batch counts,
+ * since a pause only ever adds time.
  */
 function growth(
   mask: (text: string) => unknown,
@@ -30,17 +32,16 @@ function growth(
   const sizes = [200_000, 400_000, 800_000, 1_600_000];
   const texts = sizes.map(text);
   for (const t of texts) mask(t);
-  const time = (t: string) => {
-    const start = performance.now();
-    mask(t);
-    return performance.now() - start;
-  };
-  const best = sizes.map(() => Number.POSITIVE_INFINITY);
+  const largest = sizes[sizes.length - 1]!;
+  const quickest = sizes.map(() => Number.POSITIVE_INFINITY);
   for (let round = 0; round < 3; round++)
     texts.forEach((t, i) => {
-      const reference = Math.max(time(texts[0]!), 0.01);
-      best[i] = Math.min(best[i]!, time(t) / reference);
+      const times = largest / sizes[i]!;
+      const start = performance.now();
+      for (let k = 0; k < times; k++) mask(t);
+      quickest[i] = Math.min(quickest[i]!, (performance.now() - start) / times);
     });
+  const best = quickest.map((q) => q / Math.max(quickest[0]!, 0.001));
   const xs = sizes.map(Math.log);
   const ys = best.map(Math.log);
   const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
@@ -542,6 +543,8 @@ describe("URL credentials in what the model reads", () => {
       );
       expect(exponent, ratios).toBeLessThan(LINEAR_AT_MOST);
     },
-    60_000,
+    // The slowest shape takes 15 s on two idle cores, and up to 140 s when four busy processes
+    // share them.
+    240_000,
   );
 });
