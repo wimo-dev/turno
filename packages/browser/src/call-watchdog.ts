@@ -15,7 +15,7 @@ import { parseDuration } from "./units.js";
  * Tools that wait by design are left alone: for a person (a person step, a passkey, a sign-in
  * waiting for approval), for a model (act, extract, observe), for a condition the agent named
  * (`browser_wait_for`), for a solver, or for many steps (batch, replay). The tools that run a
- * script (`browser_evaluate`, `browser_run_code_unsafe`) have a longer limit of their own
+ * script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) have a longer limit of their own
  * (`TURNO_BROWSER_SCRIPT_TIMEOUT`, 10 minutes), since a bulk fetch or a download can take long;
  * a dialog still answers them at once. A call held while the person has the browser (the live
  * view's pause) is not counted against the limit either.
@@ -70,6 +70,8 @@ export function scriptTimeoutMs(env: NodeJS.ProcessEnv): number {
 export interface OpenDialog {
   type: string;
   message: string;
+  /** The message is not shown: a script may have put a filled vault value in it. */
+  withheld?: boolean;
 }
 
 /** What the answer to a call that ran over says. */
@@ -97,7 +99,9 @@ export function stuckMessage(s: Stuck): string {
   ];
   for (const d of s.dialogs)
     lines.push(
-      `- the page shows an "${d.type}" dialog with message "${d.message}": the page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`,
+      d.withheld
+        ? `- the page shows an "${d.type}" dialog whose message is withheld: the page, or a tab near it, holds values browser_login filled from the vault, and a script ran there, so the message may show them. The page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`
+        : `- the page shows an "${d.type}" dialog with message "${d.message}": the page runs no script until it is answered, which holds any call that waits on it. Answer it with browser_handle_dialog.`,
     );
   if (!s.dialogs.length)
     lines.push("Look at the page with browser_snapshot or browser_tabs before you try the call again.");

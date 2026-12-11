@@ -680,6 +680,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly fieldsRead = new WeakMap<Page, number>();
   /** The dialogs each page shows, oldest first, for the call watchdog's answer (`call-watchdog.ts`). */
   private readonly openDialogs = new WeakMap<Page, OpenDialog[]>();
+  /**
+   * Messages of dialogs a script tool's call was answered with while their page held filled vault
+   * values, or was near one that did: no result shows them, upstream's modal state included.
+   */
+  private readonly withheldDialogs = new Set<string>();
   /** Pages that show a dialog now, for a call to find one in its tab's family. */
   private readonly dialogPages = new Set<Page>();
   /** Each popup's opener, once known (`page.opener()`). */
@@ -1303,13 +1308,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (shows(page)) wake?.();
       })
       .catch(() => {});
-    return await watchCall(
+    const answered = await watchCall(
       this.callUnwatched(name, args, signal, session, sample, client, progress),
       limit,
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
       async (reason) =>
-        this.host.redactor.result(errorResult(await this.stuck(name, key, limit, reason, shown(callPage)), json)),
+        this.host.redactor.result(
+          errorResult(await this.stuck(name, key, limit, reason, shown(callPage), callPage), json),
+        ),
       // Answering the dialog may take a while (a navigation it lets go on); waiting tools wait.
       UNWATCHED_TOOLS.has(name) || name === "browser_handle_dialog"
         ? undefined
@@ -1336,6 +1343,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             },
           },
     );
+    // A script that opened a dialog and returned (upstream ends `browser_evaluate` then): the
+    // dialog's message is left out of the results that would repeat it.
+    if (SCRIPT_TOOLS.has(name)) await this.withholdDialogsNearFill(shown(callPage), callPage).catch(() => {});
+    return this.withoutWithheldDialogs(answered);
   }
 
   /**
@@ -1389,6 +1400,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     limit: number,
     reason: "limit" | "dialog",
     shown: Page | undefined,
+    callPage?: Page,
   ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     const page =
@@ -1406,6 +1418,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     } catch {
       url = undefined;
     }
+    if (SCRIPT_TOOLS.has(name)) await this.withholdDialogsNearFill(page, callPage);
     return stuckMessage({
       tool: name,
       limitMs: limit,
@@ -1414,6 +1427,50 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
       reason,
     });
+  }
+
+  /**
+   * After a script tool's call: the dialogs open on `shown` count as withheld when it, or the
+   * call's tab `callPage`, holds filled vault values, may still, or is near a page that does. The
+   * script may have put a value in a dialog's message, which no redaction would match.
+   */
+  private async withholdDialogsNearFill(shown: Page | undefined, callPage: Page | undefined): Promise<void> {
+    const dialogs = shown ? (this.openDialogs.get(shown) ?? []) : [];
+    if (!dialogs.length || dialogs.every((d) => d.withheld)) return;
+    const guard = this.host.guard;
+    // As `scriptRisk` judges the page a script runs on.
+    const near = async (page: Page | undefined) => {
+      if (page === undefined || guard.holds(page) || guard.unconfirmed(page)) return page !== undefined;
+      const nearby = await guard.holdsNearby(page);
+      return nearby === "same" || nearby === "unreadable";
+    };
+    await guard.settled();
+    if (!(await near(shown)) && !(await near(callPage))) return;
+    for (const d of dialogs) {
+      d.withheld = true;
+      if (d.message) this.withheldDialogs.add(d.message);
+    }
+  }
+
+  /**
+   * `result` without the messages of withheld dialogs (`withheldDialogs`), wherever it repeats
+   * them: upstream lists an open dialog with its message in a snapshot's or tab list's modal state.
+   */
+  private withoutWithheldDialogs(result: ToolResult): ToolResult {
+    if (!this.withheldDialogs.size) return result;
+    const swaps: [string, string][] = [];
+    for (const m of this.withheldDialogs) {
+      const shown = `dialog with message "${m}"`;
+      const hidden = "dialog whose message is withheld (a script may have put a vault value in it)";
+      swaps.push([shown, hidden], [JSON.stringify(shown).slice(1, -1), JSON.stringify(hidden).slice(1, -1)]);
+    }
+    const swap = (text: string) => swaps.reduce((t, [from, to]) => t.split(from).join(to), text);
+    return {
+      ...result,
+      content: result.content.map((part) =>
+        part.type === "text" && typeof part.text === "string" ? { ...part, text: swap(part.text) } : part,
+      ),
+    };
   }
 
   private async callUnwatched(
