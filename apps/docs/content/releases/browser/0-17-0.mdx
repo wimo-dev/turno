@@ -146,8 +146,6 @@ turno-browser bandwidth school --since 30m --json
 
 ## Fixes
 
-- **A click that loads a slow page**: when the page has not answered by the action timeout, the result says the click was done and not to click again.
-- **A click on a moving target**: a target that never stops moving (a carousel, a looping animation) is clicked once where it is, when it is the topmost element at its center; a click that reaches another element is cancelled and reported as `ELEMENT_NOT_STABLE` naming that element. The result says `Clicked` only when turno saw the click reach the target or the page went to the target's own link or form address.
 - **Blocking and Chrome's HTTP cache**: blocking images, fonts, media, trackers or patterns keeps Chrome's own HTTP cache, so a warm reload loads cached files from it, and a cross-site iframe or a worker is blocked too. With the disk cache, or any other route in the context, Chrome's cache stays off.
 - **A click that opens a dialog**: in a Chrome with a window the call returns with the dialog, and `browser_handle_dialog` answers it. Only a dialog on the call's tab or its family (a popup it opened, or its opener) counts; calls in other tabs run on.
 - **Styled radios and checkboxes**: the compact snapshot keeps the ref of a wrapper whose control has none of its own, so the agent has a ref to click.
@@ -158,6 +156,8 @@ turno-browser bandwidth school --since 30m --json
 
 ## Changed behavior
 
+- **A click that loads a slow page**: when the page has not answered by the action timeout, the result says the click was done and not to click again.
+- **A click on a moving target**: a target that never stops moving (a carousel, a looping animation) is clicked once where it is, when it is the topmost element at its center; a click that reaches another element is cancelled and reported as `ELEMENT_NOT_STABLE` naming that element. The result says `Clicked` only when turno saw the click reach the target or the page went to the target's own link or form address.
 - **Calls that run long**: a tool call still running after 90 seconds is answered with an error that says what was pending and what the page shows, and the server keeps serving (`TURNO_BROWSER_CALL_TIMEOUT` sets the limit, `"0"` removes it). `browser_evaluate` and `browser_run_code_unsafe` have a limit of 10 minutes (`TURNO_BROWSER_SCRIPT_TIMEOUT`). Tools that wait for a person, a model or a condition you named are not limited. See [Dialogs and calls that do not finish](/docs/browser/actions#dialogs-and-calls-that-do-not-finish).
 - **A sign-in with nothing left to fill**: `browser_login` fails with `nothing to fill` and the reason.
 - **identity.json format 15**: a file with `keepSessionCookies` set is written as format 15. turno-browser 0.16.2 reads up to format 14 and refuses it with "update turno-browser".
