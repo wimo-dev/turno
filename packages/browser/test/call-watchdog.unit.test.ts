@@ -150,6 +150,37 @@ describe("call watchdog", () => {
     ).toBe("done");
   });
 
+  it("asks, once the grace ran out, whether the dialog still holds a call that may have moved", async () => {
+    const dialogs = (holds: boolean) => ({
+      open: () => true,
+      on: () => () => {},
+      graceMs: 20,
+      stillHolds: async () => holds,
+    });
+    // The call left the tab with the dialog (a new tab): only the limit ends it.
+    const t0 = performance.now();
+    expect(
+      await watchCall(
+        new Promise<string>(() => {}),
+        200,
+        () => false,
+        (why) => why,
+        dialogs(false),
+      ),
+    ).toBe("limit");
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(190);
+    // It is still on that tab: the dialog answers it.
+    expect(
+      await watchCall(
+        new Promise<string>(() => {}),
+        5_000,
+        () => false,
+        (why) => why,
+        dialogs(true),
+      ),
+    ).toBe("dialog");
+  });
+
   it("says when a dialog, not the limit, cut a call short", () => {
     expect(
       stuckMessage({
