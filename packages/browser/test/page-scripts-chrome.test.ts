@@ -180,6 +180,11 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       `document.getElementById("show").onclick = () => { document.getElementById("pw").type = "text"; };`,
     ],
     // Fields in no form.
+    // A sign-in with an extra secret field in a tel input, which is no password-like field.
+    "/login-pin": [
+      "text/html",
+      `<title>Sign in</title><script src="/report.js"></script>${form('<label>PIN <input name="pin" type="tel" inputmode="numeric"></label>')}`,
+    ],
     "/login-loose": [
       "text/html",
       `<title>Sign in</title><script src="/report.js"></script>
@@ -493,11 +498,11 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       addIdentity("shapes", sb.env);
-      const shapes = ["/login-shadow", "/login-toggle", "/login-loose", "/login-stop"];
+      const shapes = ["/login-shadow", "/login-toggle", "/login-loose", "/login-pin", "/login-stop"];
       await vaultAdd(
         "shapes",
         "local",
-        { urls: shapes.map((p) => `${web.url}${p}`), username: USERNAME, password: PASSWORD },
+        { urls: shapes.map((p) => `${web.url}${p}`), username: USERNAME, password: PASSWORD, fields: { pin: "4815" } },
         { env: sb.env },
       );
       vaultSetSubmit("shapes", "confirm", { env: sb.env });

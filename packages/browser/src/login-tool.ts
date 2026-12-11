@@ -432,8 +432,12 @@ export function loginTool(): TurnoTool {
       if (code) vault.redactor.add(code, `${siteKey} one-time code`, CODE_REDACT_MS);
       redactFields(vault.redactor, siteKey, credential.fields, site.choices);
       vault.guard.mark(page);
-      // The exact fields filled are emptied if their document goes into the back/forward cache.
-      await vault.guard.markFields(fields.values());
+      // The exact fields filled are emptied as their document is hidden or unloaded, the extra
+      // fields that hold a secret included (a PIN in a tel input is no password-like field).
+      await vault.guard.markFields([
+        ...fields.values(),
+        ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)).map((e) => e.locator),
+      ]);
 
       const values: Record<Field, string | undefined> = {
         username: credential.username,
