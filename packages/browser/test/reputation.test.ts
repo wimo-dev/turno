@@ -7,6 +7,7 @@ import {
   needsPerson,
   readChallenges,
   vaultAnswersCode,
+  helperAnswersCode,
   recordChallenge,
   reputationPath,
   reputationReport,
@@ -301,5 +302,17 @@ describe("who answers a challenge page", () => {
     // The identity's policy turns TOTP off, or the vault has none for the site.
     expect(vaultAnswersCode(app, hosts, true)).toBe(false);
     expect(vaultAnswersCode(app, ["other.example"], false)).toBe(false);
+  });
+
+  it("answers a code through the person's helper for a site the vault keeps without a TOTP secret", () => {
+    const email = { kind: "code" as const, site: "login.portal.example", markers: ["channel: email"] };
+    const hosts = ["portal.example"];
+    expect(helperAnswersCode(email, hosts, false, true)).toBe(true);
+    expect(helperAnswersCode({ ...email, markers: ["channel: sms"] }, hosts, false, true)).toBe(true);
+    // No helper, the policy turns one-time codes off, the vault has no such site, or not a code page.
+    expect(helperAnswersCode(email, hosts, false, false)).toBe(false);
+    expect(helperAnswersCode(email, hosts, true, true)).toBe(false);
+    expect(helperAnswersCode(email, ["other.example"], false, true)).toBe(false);
+    expect(helperAnswersCode({ ...email, kind: "captcha" }, hosts, false, true)).toBe(false);
   });
 });

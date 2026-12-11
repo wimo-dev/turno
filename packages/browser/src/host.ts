@@ -117,6 +117,7 @@ import {
   type PageChallenge,
   needsPerson,
   vaultAnswersCode,
+  helperAnswersCode,
   recordChallenge,
   watchChallenges,
 } from "./reputation.js";
@@ -167,7 +168,8 @@ import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } f
 import { SnapshotDeltas } from "./snapshot-delta.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
-import { VaultRedaction, vaultHasSites, vaultTotpHosts } from "./vault.js";
+import { codeHelper } from "./code-helper.js";
+import { VaultRedaction, vaultHasSites, vaultHostsWithoutTotp, vaultTotpHosts } from "./vault.js";
 import { VaultAuthenticators } from "./virtual-authenticator.js";
 import { recordedLoginMethod } from "./login-passkey.js";
 import {
@@ -415,17 +417,43 @@ const CHALLENGE_SHOWS: Record<ChallengeKind, string> = {
 };
 
 /**
+ * The one-time code helper as the host sees it: set and usable, unset, or set with a value that
+ * cannot be used (`problem`, the reason). Such a helper answers no code page; the agent, the
+ * person and the server's stderr are told instead.
+ */
+function codeHelperState(env: NodeJS.ProcessEnv): { set: boolean; problem?: string } {
+  try {
+    return { set: codeHelper(env) !== undefined };
+  } catch (err) {
+    return { set: false, problem: (err as Error).message };
+  }
+}
+
+/** What the agent and the person read about a one-time code helper that cannot be used. */
+function helperProblemNote(problem: string): string {
+  return `The one-time code helper is set but cannot be used (${problem}), so browser_login cannot ask it: the person should run turno-browser doctor.`;
+}
+
+/**
  * What the agent reads when the page it ended on is a challenge (`reputation.ts`), and which way
  * it goes: a captcha widget to the configured solver (`solver` says where its key came from),
  * anything else, or any captcha without a solver key, to a person.
  */
-function challengeNote(event: PageChallenge, solver: string | undefined, codeInVault = false): string {
+function challengeNote(
+  event: PageChallenge,
+  solver: string | undefined,
+  codeBy?: "vault" | "helper",
+  helperProblem?: string,
+): string {
   if (event.kind === "code") {
     const from = event.markers.filter((m) => m.startsWith("channel: ")).map((m) => m.slice("channel: ".length));
     const sent = from.length ? ` (${from.join(" or ")})` : "";
-    if (codeInVault)
+    if (codeBy === "helper")
+      return `This page (${event.site}) asks for a one-time code${sent}. The person set a one-time code helper and the vault keeps this site's sign-in: call browser_login, which asks the helper for the code and waits for it. If it fails or finds none, ask the person, and never type a guessed code, which can lock the account.`;
+    if (codeBy === "vault")
       return `This page (${event.site}) asks for a one-time code${sent}. The vault keeps this site's one-time code secret: call browser_login, which types the current code.`;
-    return `This page (${event.site}) asks for a one-time code${sent}. Only the account's owner has it: ask the person for it (with browser_request_human, if this server offers it), and never type a guessed code, which can lock the account.`;
+    const unusable = helperProblem ? ` ${helperProblemNote(helperProblem)}` : "";
+    return `This page (${event.site}) asks for a one-time code${sent}. Only the account's owner has it: ask the person for it (with browser_request_human, if this server offers it), and never type a guessed code, which can lock the account.${unusable}`;
   }
   if (event.kind === "signed-out")
     return `This page (${event.site}) says the session ended. Sign in again with browser_login if the vault has this site; otherwise ask the person (with browser_request_human, if this server offers it).`;
@@ -1532,9 +1560,32 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         vaultTotpHosts(identity.id, identity.env),
         this.host.policy?.disabled?.includes("totp") === true,
       );
-    if (needsPerson(event.kind, this.host.solver !== undefined, codeInVault))
-      this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS[event.kind]}.`);
-    return withTrailer(result, "Challenge", challengeNote(event, this.host.solver, codeInVault), "challenge", json);
+    const helper = event.kind === "code" && identity !== undefined ? codeHelperState(identity.env) : { set: false };
+    const codeByHelper =
+      event.kind === "code" &&
+      identity !== undefined &&
+      !codeInVault &&
+      helperAnswersCode(
+        event,
+        vaultHostsWithoutTotp(identity.id, identity.env),
+        this.host.policy?.disabled?.includes("totp") === true,
+        helper.set,
+      );
+    const codeBy = codeInVault ? "vault" : codeByHelper ? "helper" : undefined;
+    // A helper that cannot be used is said where the page's way changes: to the agent and the person.
+    const helperProblem = codeBy === undefined ? helper.problem : undefined;
+    if (needsPerson(event.kind, this.host.solver !== undefined, codeBy !== undefined))
+      this.notify(
+        "a person may be needed",
+        `${event.site} ${CHALLENGE_SHOWS[event.kind]}.${helperProblem ? ` ${helperProblemNote(helperProblem)}` : ""}`,
+      );
+    return withTrailer(
+      result,
+      "Challenge",
+      challengeNote(event, this.host.solver, codeBy, helperProblem),
+      "challenge",
+      json,
+    );
   }
 
   /** Values of a page's sensitive fields join the redactor, shown as `[sensitive field]`. */
@@ -3162,6 +3213,9 @@ export function createHost(options: HostOptions): Host {
   // What the server says on stderr (server.log for a background server) leaves through it too.
   if (options.identity) redactStream(process.stderr, redactor);
   const guard = new VaultGuard();
+  // A one-time code helper the variable names wrongly is said once as the server starts.
+  const helperProblem = options.identity ? codeHelperState(options.identity.env).problem : undefined;
+  if (helperProblem) process.stderr.write(`turno-browser-mcp: ${helperProblemNote(helperProblem)}\n`);
   const live = options.identity ? liveServerFor(options, options.identity, redactor, guard) : undefined;
   const shared = {
     config,

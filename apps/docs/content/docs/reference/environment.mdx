@@ -51,6 +51,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_NOTIFY` | off: turno-browser shows no notification of the system, for any identity |
 | `TURNO_BROWSER_VIRTUAL_DISPLAY` | on: on Linux without a display, each turno-browser server that is not headless starts an Xvfb of its own for a headed Chrome (same as --virtual-display) |
 | `TURNO_XVFB_PATH` | the Xvfb that virtual display runs (default: Xvfb on PATH) |
+| `TURNO_BROWSER_CODE_HELPER` | command:&lt;absolute path&gt;: the program browser_login asks for a one-time code a site sends by email or SMS, when the vault holds no TOTP secret for it |
 
 ## Set by turno for the agents it starts (read them, do not set them)
 
@@ -64,6 +65,10 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_MCPD_SERVICE` | set by the mcpd service file (LaunchAgent or systemd unit) |
 | `TURNO_BROWSER_PROMPTED_PARAMS` | set by turno browser replay for the server it starts: the parameters typed at its hidden prompt |
 | `TURNO_BROWSER_ACT_CHILD` | set by turno-browser for the Claude Code CLI or Codex it runs: a turno-browser under it never runs one again |
+| `TURNO_BROWSER_IDENTITY` | set by turno-browser for the one-time code helper it runs: the identity that asks |
+| `TURNO_BROWSER_SITE` | for the one-time code helper: the vault site the code is for |
+| `TURNO_BROWSER_ORIGIN` | for the one-time code helper: the origin of the page that asks for the code |
+| `TURNO_BROWSER_SINCE` | for the one-time code helper: an ISO time; a code sent before it is an old one |
 
 ## Standard variables turno honors
 
@@ -181,6 +186,9 @@ How turno behaves:
                               --virtual-display)
   TURNO_XVFB_PATH             the Xvfb that virtual display runs (default: Xvfb
                               on PATH)
+  TURNO_BROWSER_CODE_HELPER   command:<absolute path>: the program browser_login
+                              asks for a one-time code a site sends by email or
+                              SMS, when the vault holds no TOTP secret for it
 
 Set by turno for the agents it starts (read them, do not set them):
   TURNO_PROFILE            the profile a launcher opened
@@ -197,6 +205,14 @@ Set by turno for the agents it starts (read them, do not set them):
   TURNO_BROWSER_ACT_CHILD  set by turno-browser for the Claude Code CLI or Codex
                            it runs: a turno-browser under it never runs one
                            again
+  TURNO_BROWSER_IDENTITY   set by turno-browser for the one-time code helper it
+                           runs: the identity that asks
+  TURNO_BROWSER_SITE       for the one-time code helper: the vault site the code
+                           is for
+  TURNO_BROWSER_ORIGIN     for the one-time code helper: the origin of the page
+                           that asks for the code
+  TURNO_BROWSER_SINCE      for the one-time code helper: an ISO time; a code
+                           sent before it is an old one
 
 Standard variables turno honors:
   NO_COLOR            set and not empty: no colors (no-color.org)

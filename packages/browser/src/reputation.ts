@@ -294,12 +294,6 @@ export interface WatchOptions {
 }
 
 /**
- * Whether a challenge page needs the person (a notification, and the page kept for a person
- * step): not a captcha a configured solver answers, and not a session that ended, which the
- * agent signs in to again with browser_login (it asks the person itself when the vault has no
- * credentials for the site).
- */
-/**
  * Whether browser_login can answer a code page from the vault: the page asks for a code an
  * authenticator app makes (not one sent by email or text message, which a TOTP cannot be), the
  * vault keeps a TOTP secret for the page's site (`totpHosts`, a parent or child domain counts),
@@ -312,14 +306,40 @@ export function vaultAnswersCode(
 ): boolean {
   if (page.kind !== "code" || totpOff) return false;
   if (page.markers.some((m) => m === "channel: email" || m === "channel: sms")) return false;
-  const site = page.site;
-  return totpHosts.some((h) => h === site || site.endsWith(`.${h}`) || h.endsWith(`.${site}`));
+  return sameSite(page.site, totpHosts);
 }
 
-export function needsPerson(kind: ChallengeKind, solver: boolean, codeInVault = false): boolean {
+/**
+ * Whether browser_login can answer a code page through the person's one-time code helper
+ * (`code-helper.ts`): one is set (`helperSet`), the vault keeps a sign-in without a TOTP secret
+ * for the page's site (`hostsWithoutTotp`), and the identity's policy does not turn one-time codes
+ * off. That is when browser_login asks the helper, whatever channel the page names.
+ */
+export function helperAnswersCode(
+  page: { kind: ChallengeKind; site: string; markers: readonly string[] },
+  hostsWithoutTotp: readonly string[],
+  totpOff: boolean,
+  helperSet: boolean,
+): boolean {
+  if (page.kind !== "code" || totpOff || !helperSet) return false;
+  return sameSite(page.site, hostsWithoutTotp);
+}
+
+/** Whether `site` is one of `hosts`, or a parent or child domain of one. */
+function sameSite(site: string, hosts: readonly string[]): boolean {
+  return hosts.some((h) => h === site || site.endsWith(`.${h}`) || h.endsWith(`.${site}`));
+}
+
+/**
+ * Whether a challenge page needs the person (a notification, and the page kept for a person
+ * step): not a captcha a configured solver answers, and not a session that ended, which the
+ * agent signs in to again with browser_login (it asks the person itself when the vault has no
+ * credentials for the site).
+ */
+export function needsPerson(kind: ChallengeKind, solver: boolean, codeByLogin = false): boolean {
   if (kind === "signed-out") return false;
-  // A one-time code the vault keeps (TOTP) is browser_login's to type.
-  if (kind === "code") return !codeInVault;
+  // A one-time code the vault keeps (TOTP), or one the person's helper finds, is browser_login's to type.
+  if (kind === "code") return !codeByLogin;
   return kind !== "captcha" || !solver;
 }
 
