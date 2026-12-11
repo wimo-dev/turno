@@ -20,7 +20,8 @@ import { credentialKey, tokenLike } from "./storage-mask.js";
  *   signature), whatever its name. Short plain values stay readable (`page=2`, `lang=es`), and so
  *   do a record's UUID and a search box's words (`?id=<uuid>`, `?q=...`). A value that is itself
  *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way;
- * - a path segment that looks random loses it (a UUID stays: it names a record);
+ * - a path segment that looks random loses it (a UUID stays: it names a record, and so does a name
+  made of readable words, `QuietHarborLantern`: `readableWords`);
  * - the password of the user info always goes.
  *
  * Each value gets a mark, `[masked:k3Xq9ZpL2w]`, the same every time it shows up; marks are
@@ -314,10 +315,46 @@ function credentialName(name: string): boolean {
   return !ABOUT.has(wordsOf(plain).at(-1) ?? "") && credentialKey(plain);
 }
 
+/** Two-letter words a name made of words may hold (`TermsOfUse`, `MyAccount`). */
+const SHORT_WORDS = new Set("am an as at be by do go he if in is it me my no of ok on or so to up us we".split(" "));
+
+/**
+ * True when `piece` reads as a word: letters only, a capital only first, three letters or more (or
+ * a two-letter word of `SHORT_WORDS`), a vowel (`y` counts) for every five letters at least and at
+ * most seven in ten, no five consonants in a row, `q` only before `u`, and at most one of the
+ * letters English words seldom use (`j k q x z`: about 1 in 100 letters of English text, 5 in 26
+ * of a random string's). A random string cut at its capitals gives pieces of one or two letters,
+ * or ones that fail one of these, far more often than not (`url-mask-words.test.ts` measures it).
+ */
+function wordLike(piece: string): boolean {
+  if (!/^[A-Z]?[a-z]+$/.test(piece)) return false;
+  const word = piece.toLowerCase();
+  if (word.length < 3) return SHORT_WORDS.has(word);
+  if (/[^aeiouy]{5}/.test(word) || /q(?!u)/.test(word) || /[jkqxz].*[jkqxz]/.test(word)) return false;
+  const vowels = word.replace(/[^aeiouy]/g, "").length / word.length;
+  return vowels >= 0.2 && vowels <= 0.7;
+}
+
+/**
+ * True when `value` is made of readable words: letters only, and each piece, cut at a capital, a
+ * dash or an underscore, reads as a word (`wordLike`): `QuietHarborLantern`, `Terms-Of-Use`. Such
+ * a name is a page's or a section's, not a credential, so a path segment or a plainly named
+ * parameter holding one stays readable. A name with a digit in it is read by the random rule.
+ * A credential's name (`?session=...`) masks a value whatever its shape, and a vault value is
+ * hidden by the redactor, which never asks this.
+ */
+export function readableWords(value: string): boolean {
+  if (!/^[A-Za-z]+(?:[-_][A-Za-z]+)*$/.test(value)) return false;
+  return value
+    .split(/[-_]/)
+    .flatMap((part) => part.split(/(?=[A-Z])/))
+    .every(wordLike);
+}
+
 /** True when a value looks random enough to be a credential, whatever it is called. */
 function randomValue(value: string): boolean {
   const plain = decoded(value);
-  return !UUID.test(plain) && tokenLike(value);
+  return !UUID.test(plain) && !readableWords(plain) && tokenLike(value);
 }
 
 /**

@@ -198,14 +198,16 @@ What it guards against:
   address under a parameter named for something else (`?ref=...`) shows the mark there too, also
   when the page writes it unencoded and the browser escapes only some of its characters. Inside a
   value the URL mask hides whole (a URL encoded in `?next=`, or a longer token), it shows that
-  value's `[masked:...]` mark instead. A password, a secret extra field, a passkey key or a one-time
-  code is hidden anywhere, inside other text too; a username or a `choice` field only where it
-  stands as a whole word, in any case, so the username `admin` does not break "administrator"; an
-  escape right before it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a JSON string) counts as a
-  boundary. A value shorter than 4 characters is never hidden, so `vault add` refuses a shorter
-  secret field. One-time codes stay redacted for 10 minutes. When the secret store cannot be read (a
-  locked keychain, a failing helper), the server says so on stderr and in a `Vault` note on every
-  result until a later read succeeds, since those results may show a value.
+  value's `[masked:...]` mark instead. A vault value is hidden whatever its shape, one made of
+  readable words too, which the URL mask itself leaves readable in a path segment or under a plain
+  parameter name. A password, a secret extra field, a passkey key or a one-time code is hidden
+  anywhere, inside other text too; a username or a `choice` field only where it stands as a whole
+  word, in any case, so the username `admin` does not break "administrator"; an escape right before
+  it (`%2F` in `?next=%2Fusers%2Fadmin`, `\n` in a JSON string) counts as a boundary. A value
+  shorter than 4 characters is never hidden, so `vault add` refuses a shorter secret field. One-time
+  codes stay redacted for 10 minutes. When the secret store cannot be read (a locked keychain, a
+  failing helper), the server says so on stderr and in a `Vault` note on every result until a later
+  read succeeds, since those results may show a value.
 - **Leaking into files.** The same redactor covers what the server writes: the snapshots,
   console logs and saved bodies in `.playwright-mcp`, flows, and its stderr (the background
   server's `server.log`), a fatal error that ends the server included. Screenshots, PDFs, videos
