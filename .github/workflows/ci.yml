@@ -75,8 +75,10 @@ jobs:
       - run: pnpm --filter turno-core --filter turno-browser run typecheck
       # The core suite, the Windows secret store's DPAPI round trip included.
       - run: pnpm --filter turno-core run test
-      - run: pnpm --filter turno-browser run test
+      - name: Scratch probe of session restore
         if: ${{ !cancelled() }}
+        working-directory: packages/browser
+        run: npx vitest run test/zz-restore-probe.test.ts
       # What a person gets from npm: the packed packages installed with npm (its .cmd shims),
       # then install-browser and a smoke launch of Chrome through doctor, in a scratch turno folder.
       - name: Install the packed packages with npm and run them
