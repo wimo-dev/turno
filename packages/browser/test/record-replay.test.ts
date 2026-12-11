@@ -280,6 +280,19 @@ describe.skipIf(reason !== undefined)(
       expect(repeated.text).toMatch(/The element #go finds now is not the one this action was recorded on/);
       expect(web.posted).toHaveLength(2);
 
+      // After a script of the agent ran on the site, a value from the secret store is not typed there.
+      web.variant.v = "normal";
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const ran = await call(client, "browser_evaluate", { function: "() => document.title" });
+      expect(ran.error, ran.text).toBe(false);
+      const reached = await call(client, "browser_replay", {
+        flow: "sign-in",
+        params: { password: "keychain:flow-password" },
+      });
+      expect(reached.error).toBe(true);
+      expect(reached.text).toMatch(/with a value from the secret store puts no vault value into this page/);
+      expect(web.posted).toHaveLength(2);
+
       const listed = await call(client, "browser_flows");
       expect(listed.text).toMatch(
         /- sign-in: 4 steps, starts at http:\/\/127\.0\.0\.1:\d+\/login; params email, password \(sensitive, required\)/,

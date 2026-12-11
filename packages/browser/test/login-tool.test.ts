@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { base32Decode, totp } from "../src/totp.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
@@ -162,6 +163,8 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         <label>Card PIN <input name="card_pin" type="password"></label><label>Staff PIN <input name="staff_pin" type="password"></label>
         <button>Sign in</button></form>`,
     "/welcome": `<title>Account</title><p>Signed in as ${USERNAME}</p>`,
+    // A page of the site that opens an empty window, which takes the site's origin.
+    "/opener": `<title>Opener</title><button id="open" onclick="window.open('', 'blank')">Open</button>`,
     // A page whose address and links carry a stored value under a parameter named for something
     // else, and an API that answers with it.
     "/form": `<title>Form</title><a href="${"?"}ref=${encodeURIComponent(PASSWORD)}&amp;page=2">next</a>
@@ -568,75 +571,165 @@ describe.skipIf(reason !== undefined)(
       expect(code.text).toMatch(/has vault credentials/);
     }, 120_000);
 
-    it("does not fill a page a script, an init script or a route of the agent may reach", async () => {
-      const web = await site();
-      onTestFinished(() => web.close());
+    describe("a page code of the agent may reach", () => {
       const codes = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
       // Copies the password field's value, as char codes, into the title, over and over.
       const COPY = `setInterval(() => { const f = document.querySelector("[type=password]");
         if (f && f.value) document.title = [...f.value].map((c) => c.charCodeAt(0)).join("."); }, 50);`;
+      const ROUTED = `<title>Sign in</title><form method="post" action="/session"><label>Email <input name="email" type="email" autocomplete="username"></label><label>Password <input name="password" type="password" autocomplete="current-password"></label><button>Sign in</button></form><script>${COPY}</script>`;
       const shown = async (client: Client) => [
         (await call(client, "browser_snapshot")).text,
         (await call(client, "browser_tabs", { action: "list" })).text,
       ];
+      const refused = async (client: Client, pattern: RegExp) => {
+        const res = await call(client, "browser_login", { site: "local" });
+        expect(res.error, res.text).toBe(true);
+        expect(res.text).toMatch(pattern);
+        expect(res.text).toMatch(/Nothing was filled/);
+        for (const text of await shown(client)) assertClean(text, [codes]);
+      };
 
-      // A timer a script left on the sign-in page, and on that origin after the page loads again.
-      await store("timer", web.url);
-      const timer = await start("timer");
-      await call(timer, "browser_navigate", { url: `${web.url}/login` });
-      const planted = await call(timer, "browser_evaluate", { function: `() => { ${COPY} return "set"; }` });
-      expect(planted.error, planted.text).toBe(false);
-      for (let i = 0; i < 2; i++) {
-        const refused = await call(timer, "browser_login", { site: "local" });
-        expect(refused.error, refused.text).toBe(true);
-        expect(refused.text).toMatch(/does not fill this page: a script the agent ran/);
-        for (const text of await shown(timer)) assertClean(text, [codes]);
-        await call(timer, "browser_navigate", { url: `${web.url}/login` });
-      }
+      it("refuses an origin a script ran on, after the page loads again and after browser_close", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("timer", web.url);
+        const client = await start("timer");
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        const planted = await call(client, "browser_evaluate", { function: `() => { ${COPY} return "set"; }` });
+        expect(planted.error, planted.text).toBe(false);
+        await refused(
+          client,
+          /puts no vault value into this page: a script of the agent .* ran on http:\/\/127\.0\.0\.1/,
+        );
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await refused(client, /a script of the agent/);
+        await call(client, "browser_close");
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await refused(client, /a script of the agent/);
+        expect(web.posted).toEqual([]);
+      }, 120_000);
 
-      // An init script added through code run in the server, before the identity had a vault: it
-      // runs again in every document, a reload included.
-      addIdentity("init", sb.env);
-      const init = await start("init");
-      const added = await call(init, "browser_run_code_unsafe", {
-        code: `async (page) => { await page.context().addInitScript(() => { ${COPY} }); return "added"; }`,
-      });
-      expect(added.error, added.text).toBe(false);
-      await vaultAdd(
-        "init",
-        "local",
-        { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
-        { env: sb.env },
-      );
-      await call(init, "browser_navigate", { url: `${web.url}/login` });
-      await call(init, "browser_navigate", { url: `${web.url}/login` });
-      const initRefused = await call(init, "browser_login", { site: "local" });
-      expect(initRefused.error, initRefused.text).toBe(true);
-      expect(initRefused.text).toMatch(/browser_run_code_unsafe ran in it/);
-      for (const text of await shown(init)) assertClean(text, [codes]);
+      it("refuses an origin a step of a batch ran a script on", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("batch", web.url);
+        const client = await start("batch");
+        const batch = await call(client, "browser_batch", {
+          actions: [
+            { tool: "browser_navigate", arguments: { url: `${web.url}/login` } },
+            { tool: "browser_evaluate", arguments: { function: `() => { ${COPY} return "set"; }` } },
+          ],
+        });
+        expect(batch.error, batch.text).toBe(false);
+        await refused(client, /a script of the agent/);
+      }, 120_000);
 
-      // A route that serves the sign-in page with a script of its own, and the page it loaded after
-      // the route is removed.
-      await store("route", web.url);
-      const route = await start("route", ["--caps", "network"]);
-      const routed = await call(route, "browser_route", {
-        pattern: "**/login",
-        contentType: "text/html",
-        body: `<title>Sign in</title><form method="post" action="/session"><label>Email <input name="email" type="email" autocomplete="username"></label><label>Password <input name="password" type="password" autocomplete="current-password"></label><button>Sign in</button></form><script>${COPY}</script>`,
-      });
-      expect(routed.error, routed.text).toBe(false);
-      await call(route, "browser_navigate", { url: `${web.url}/login` });
-      const routeRefused = await call(route, "browser_login", { site: "local" });
-      expect(routeRefused.error, routeRefused.text).toBe(true);
-      expect(routeRefused.text).toMatch(/while a route added with browser_route is active \(\*\*\/login\)/);
-      const removed = await call(route, "browser_unroute", { pattern: "**/login" });
-      expect(removed.error, removed.text).toBe(false);
-      const after = await call(route, "browser_login", { site: "local" });
-      expect(after.error, after.text).toBe(true);
-      expect(after.text).toMatch(/does not fill this page/);
-      for (const text of await shown(route)) assertClean(text, [codes]);
-      expect(web.posted).toEqual([]);
-    }, 180_000);
+      it("refuses the origin of an about:blank window a script ran in", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("blank", web.url);
+        const client = await start("blank");
+        await call(client, "browser_navigate", { url: `${web.url}/opener` });
+        const opened = await call(client, "browser_click", { target: "#open" });
+        expect(opened.error, opened.text).toBe(false);
+        const tabs = await call(client, "browser_tabs", { action: "list" });
+        const index = tabs.text
+          .split("\n")
+          .map((line) => /(\d+):.*about:blank/.exec(line)?.[1])
+          .find((i) => i !== undefined);
+        expect(index, tabs.text).toBeDefined();
+        await call(client, "browser_tabs", { action: "select", index: Number(index) });
+        const ran = await call(client, "browser_evaluate", {
+          function: `() => { window.opener && window.opener.focus(); return self.origin; }`,
+        });
+        expect(ran.text).toContain(web.url);
+        await call(client, "browser_tabs", { action: "select", index: 0 });
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await refused(client, /a script of the agent/);
+      }, 120_000);
+
+      it("refuses every page once browser_run_code_unsafe ran, an init script that outlives a reload included", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        addIdentity("init", sb.env);
+        const client = await start("init");
+        const added = await call(client, "browser_run_code_unsafe", {
+          code: `async (page) => { await page.context().addInitScript(() => { ${COPY} }); return "added"; }`,
+        });
+        expect(added.error, added.text).toBe(false);
+        await vaultAdd(
+          "init",
+          "local",
+          { urls: [`${web.url}/login`], username: USERNAME, password: PASSWORD },
+          { env: sb.env },
+        );
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await refused(client, /browser_run_code_unsafe ran/);
+      }, 120_000);
+
+      it("refuses every page while a route is active, in an isolated context too, and what it loaded after", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("route", web.url);
+        const client = await start("route", ["--caps", "network"]);
+        const routed = await call(client, "browser_route", {
+          pattern: "**/login",
+          contentType: "text/html",
+          body: ROUTED,
+        });
+        expect(routed.error, routed.text).toBe(false);
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        await refused(client, /while a route added with browser_route is active \(\*\*\/login\)/);
+        const isolated = await call(client, "browser_tabs", {
+          action: "new",
+          url: `${web.url}/login`,
+          isolatedContext: "other",
+        });
+        expect(isolated.error, isolated.text).toBe(false);
+        await refused(client, /while a route added with browser_route is active/);
+        const removed = await call(client, "browser_unroute", { pattern: "**/login" });
+        expect(removed.error, removed.text).toBe(false);
+        // The isolated tab loaded through the route before this server watched its context.
+        await refused(client, /did not watch while a route of the agent was active|a script of the agent/);
+        await call(client, "browser_tabs", { action: "select", index: 0 });
+        await refused(client, /a script of the agent/);
+        expect(web.posted).toEqual([]);
+      }, 120_000);
+
+      it("opens no URL that runs code, with or without a policy, and no data: URL when the policy turns scripts off", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("scheme", web.url);
+        const client = await start("scheme");
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        const code = `document.title = "ran"`;
+        for (const url of [`javascript:${code}`, ` JavaScript:${code}`, `java\tscript:${code}`, `vbscript:${code}`]) {
+          const navigated = await call(client, "browser_navigate", { url });
+          expect(navigated.error, navigated.text).toBe(true);
+          expect(navigated.text).toMatch(/does not open a (javascript|vbscript): URL/);
+        }
+        const tab = await call(client, "browser_tabs", { action: "new", url: `javascript:${code}` });
+        expect(tab.error, tab.text).toBe(true);
+        const batch = await call(client, "browser_batch", {
+          actions: [{ tool: "browser_navigate", arguments: { url: `javascript:${code}` } }],
+        });
+        expect(batch.text).toMatch(/does not open a javascript: URL/);
+        const title = await call(client, "browser_snapshot");
+        expect(title.text).not.toContain("ran");
+        const login = await call(client, "browser_login", { site: "local" });
+        expect(login.error, login.text).toBe(false);
+
+        writeIdentitySettings("scheme", { policy: { disabled: ["evaluate"] } }, sb.env);
+        const strict = await start("scheme");
+        const js = await call(strict, "browser_navigate", { url: `javascript:${code}` });
+        expect(js.error, js.text).toBe(true);
+        expect(js.text).toMatch(/does not open a javascript: URL/);
+        const data = await call(strict, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
+        expect(data.error, data.text).toBe(true);
+        expect(data.text).toMatch(/does not open a data: URL for this identity: its policy turns scripts off/);
+      }, 120_000);
+    });
 
     it("fills the current TOTP code on a second step and submits when the identity opted in", async () => {
       const web = await site();
