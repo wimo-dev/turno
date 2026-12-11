@@ -711,7 +711,14 @@ function armClearOnCache(field?: Element): void {
     );
   }
   for (const el of found()) store.filled.add(el);
-  if (field) store.filled.add(field);
+  if (field) {
+    store.filled.add(field);
+    // Partial hardening, for when the emptying above never runs (a listener of the page's that
+    // stops the event first): the browser does not restore a field whose autocomplete is off into
+    // the document it loads on going back. A password is never restored, and keeps its own value.
+    if (field.tagName === "INPUT" && (field as HTMLInputElement).type !== "password")
+      field.setAttribute("autocomplete", "off");
+  }
 }
 
 /** How long reading a frame's origin may take; past it the origin counts as unreadable. */

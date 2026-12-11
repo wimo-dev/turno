@@ -228,7 +228,9 @@ What it guards against:
   or unloaded (whatever their type by then, in an open shadow root or in no form), so going back
   to it restores no value, and a filled document that comes back from the back/forward cache
   holds the page again. A script's result, or its error, is withheld when the page, or a tab
-  near it, comes to hold filled values while the script runs.
+  near it, comes to hold filled values while the script runs. When a dialog answers a script's
+  call on such a page, or near one, its message is left out of that result and of the snapshots
+  and tab lists that would repeat it.
   `browser_run_code_unsafe`,
   which runs code in the server process, is refused for any identity that has vault
   credentials. A password goes only into `<input type="password">`, a username and a code only
@@ -289,7 +291,10 @@ What it does not guard against:
   page is not kept in the back/forward cache (it opened a window, or the browser dropped the
   entry, which can happen under memory pressure), going back loads a new document that is not
   held, and the browser may restore into it the text fields that were filled, such as the
-  username (not a password). A password typed by a person in a step is guarded the same way, by
+  username or a secret extra field in a tel input, like a PIN (not a password). Each filled field
+  other than a password gets `autocomplete="off"` when it is filled, which keeps the browser from
+  restoring it; that is partial hardening, since a script in the page can change the attribute
+  back. A password typed by a person in a step is guarded the same way, by
   the hold.
 - A script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) can
   transform a cookie or token before returning it, a screenshot shows what the page shows, and a trace the agent starts with

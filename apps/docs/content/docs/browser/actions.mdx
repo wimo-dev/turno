@@ -284,9 +284,14 @@ stands (a script there, an about:blank popup included, could reach the filled fr
 `window.opener`), like `browser_evaluate`. A filled page empties the
 fields that were filled as it is hidden or unloaded, going back to it from the back/forward
 cache holds the page again, and a result, or an error, is withheld when the page comes to hold
-filled values while the function runs. A page that stops the emptying is protected only by the
+filled values while the function runs. When a dialog answers the call on such a page, or near
+one, its message is left out of that result and of the snapshots and tab lists that would repeat
+it. A page that stops the emptying is protected only by the
 hold: if it is not kept in that cache, going back loads a new document that is not held, and
-the browser may restore the username into it (not a password). An [identity policy](/docs/browser/policy) that lists `evaluate` turns both
+the browser may restore into it the username or a secret extra field in a tel input, like a
+PIN (not a password). Each filled field other than a password gets `autocomplete="off"`, which
+keeps the browser from restoring it, but a script in the page can change that back, so it is
+partial hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both
 off. Any other value of the variable than `on` or `off` stops the server with an error.
 
 ## From the shell
