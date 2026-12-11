@@ -6,15 +6,16 @@ import type { BrowserContext, Frame, Page, Request } from "patchright-core";
  *
  * A script the agent runs can leave code behind that outlives its call, its document and even
  * the browser: a timer, a listener, a window it opened, a service worker kept in the profile. So
- * a page of an origin where a script tool ran is not filled for as long as this server runs:
- * neither a navigation nor `browser_close` clears it, in any browser context (an isolated one
- * included) and in attach mode alike. The same holds for an origin that loaded something while
+ * a page of an origin where a script tool ran is not filled until this server restarts: neither
+ * a navigation nor `browser_close` clears it, in any browser context (an isolated one included)
+ * and in attach mode alike. The same holds for an origin that loaded something while
  * a route the agent added (`browser_route`) was active, since a route can change what a page
  * loads, and for every origin once the agent ran code in the server process
  * (`browser_run_code_unsafe`), which can add init scripts and routes that turno cannot list.
  * While a route the agent added is active, no page is filled at all. An origin is the frame's
- * own security origin (an about:blank window has its opener's); one that cannot be read counts
- * as every origin.
+ * own security origin (an about:blank window has its opener's). A frame that does not answer
+ * counts with its URL's origin; one with no URL of its own (about:blank, srcdoc) that does not
+ * answer while a script runs counts as every origin.
  *
  * None of this is a guarantee against an agent that runs scripts: an identity policy that turns
  * the script tools off is (`policy.ts`). This is a second defense, and it knows only what this
@@ -33,6 +34,8 @@ export class AgentCode {
   private readonly contexts = new WeakMap<BrowserContext, { blind: boolean }>();
   /** Origin reads still running, awaited before a refusal is decided. */
   private readonly reads = new Set<Promise<void>>();
+  /** The browser is the person's own Chrome (attach mode): code left there outlives this server. */
+  userBrowser = false;
 
   /** Watches a browser context's requests: one loaded while an agent's route is active counts. */
   watch(context: BrowserContext): void {
@@ -44,19 +47,24 @@ export class AgentCode {
     });
   }
 
-  /** A script tool is about to run on `page`: its frames' origins count from now on. */
-  scriptRuns(name: string, page: Page | undefined): void {
+  /**
+   * A script tool is about to run on `page`: its frames' origins count from now on. Resolves
+   * once they are read, before the script runs and can move a frame elsewhere; a frame that goes
+   * away while it is read counts as every origin, since it is not known where it went.
+   */
+  async scriptRuns(name: string, page: Page | undefined): Promise<void> {
     if (name === "browser_run_code_unsafe") this.everywhere ??= "server-code";
     if (!page) return;
     this.watch(page.context());
     for (const origin of urlOrigins(page)) this.origins.add(origin);
-    const read: Promise<void> = securityOrigins(page)
+    const read: Promise<void> = securityOrigins(page, "unreadable")
       .then((found) => {
         if (found === undefined) this.everywhere ??= "unreadable";
         else for (const origin of found) this.origins.add(origin);
       })
       .finally(() => this.reads.delete(read));
     this.reads.add(read);
+    await read;
   }
 
   /** A session asks for a route: it counts from now, until a call that removes it succeeds. */
@@ -80,12 +88,15 @@ export class AgentCode {
    */
   async refusal(page: Page, what: string, session: string): Promise<string | undefined> {
     await Promise.all([...this.reads]);
-    const after =
-      "This holds for as long as this server runs, whatever the agent closes or reloads, since such code can outlive its page and the browser. Sign in in a session where no script of the agent ran on this site; in a persistent profile, the person clears this site's data first.";
+    const after = `This holds until this server restarts, whatever the agent closes or reloads, since such code can outlive its page. ${
+      this.userBrowser
+        ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
+        : "In a persistent profile, a service worker a script registered outlives the server too: there, the person clears this site's data before signing in again."
+    }`;
     if (this.everywhere === "server-code")
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
     if (this.everywhere === "unreadable")
-      return `${what} puts no vault value into a page in this browser: a script of the agent ran on a page whose origin could not be read, so every origin counts. Nothing was filled. ${after}`;
+      return `${what} puts no vault value into a page in this browser: a script of the agent ran on a page with a frame whose origin could not be read (one with no URL of its own that did not answer, or one that went away while it was read), so every origin counts. Nothing was filled. ${after}`;
     const active = [...this.routes.entries()].filter(([, own]) => own.size > 0);
     if (active.length) {
       const own = this.routes.get(session);
@@ -99,7 +110,9 @@ export class AgentCode {
       if (this.routedOnce)
         return `${what} puts no vault value into this page: it is in a browser context this server did not watch while a route of the agent was active, so what it loaded is not known. Nothing was filled. ${after}`;
     }
-    const found = await securityOrigins(page);
+    // Nothing to match yet: no origin is read, so a frame slow to answer refuses nothing.
+    if (this.origins.size === 0) return undefined;
+    const found = await securityOrigins(page, "gone");
     if (found === undefined)
       return `${what} puts no vault value into this page: the origin of one of its frames could not be read. Nothing was filled; try again once the page has loaded.`;
     const reached = [...new Set([...urlOrigins(page), ...found])].filter((origin) => this.origins.has(origin));
@@ -115,7 +128,8 @@ export class AgentCode {
 
 /**
  * Why a call is refused for a `url` argument (at any depth: a navigation, a new tab, a batch
- * step) that runs code instead of loading a page: `javascript:` and `vbscript:` always, and a
+ * step; a batch check's `expect.url`, which only reads the page's URL, is not one) that runs
+ * code instead of loading a page: `javascript:` and `vbscript:` always, and a
  * `data:` URL, which carries a page of the agent's own, when the identity's policy turns
  * scripts off.
  */
@@ -138,12 +152,13 @@ function schemeOf(url: string): string | undefined {
   return match ? match[1]!.toLowerCase() : undefined;
 }
 
-function urlArgs(value: unknown, out: string[] = []): string[] {
+function urlArgs(value: unknown, out: string[] = [], parent?: string): string[] {
   if (Array.isArray(value)) for (const v of value) urlArgs(v, out);
   else if (value && typeof value === "object")
     for (const [k, v] of Object.entries(value)) {
-      if (k === "url" && typeof v === "string") out.push(v);
-      else urlArgs(v, out);
+      if (k === "url" && typeof v === "string") {
+        if (parent !== "expect") out.push(v);
+      } else urlArgs(v, out, k);
     }
   return out;
 }
@@ -167,28 +182,43 @@ function urlOrigins(page: Page): string[] {
   return [...out];
 }
 
-/** How long reading a frame's origin may take; past it the origin counts as unreadable. */
+/** How long reading a frame's origin may take; past it the frame's URL decides. */
 const ORIGIN_READ_MS = 1000;
 
 /**
- * The security origins of a page's frames, read in each frame's isolated world (`self.origin`:
- * an about:blank window has its opener's), or undefined when one cannot be read. A frame with
- * an opaque origin reaches no other page and is left out.
+ * The origin of a frame that did not answer, from its URL: an http(s): or blob: document's
+ * security origin is its URL's, and a data: document's is opaque (null). A frame with no URL
+ * of its own (about:blank, srcdoc) can have its opener's or parent's origin: undefined.
  */
-async function securityOrigins(page: Page): Promise<string[] | undefined> {
+function originByUrl(url: string): string | null | undefined {
+  const scheme = schemeOf(url);
+  if (scheme === "data") return null;
+  if (scheme === "http" || scheme === "https" || scheme === "blob") return origin(url);
+  return undefined;
+}
+
+/**
+ * The security origins of a page's frames, read in each frame's isolated world (`self.origin`:
+ * an about:blank window has its opener's), or undefined when one cannot be read. A frame that
+ * does not answer in time (busy, or paused) counts with its URL's origin when its URL gives it.
+ * A frame with an opaque origin reaches no other page and is left out. A frame that goes away
+ * while it is read is left out (`gone`), or makes the read fail (`unreadable`).
+ */
+async function securityOrigins(page: Page, detached: "gone" | "unreadable"): Promise<string[] | undefined> {
   if (page.isClosed()) return [];
   const read = async (frame: Frame): Promise<string | null | undefined> => {
     let timer: NodeJS.Timeout | undefined;
     try {
-      return await Promise.race([
+      const answer = await Promise.race([
         frame.evaluate(() => self.origin, undefined, undefined, true),
-        new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), ORIGIN_READ_MS);
+        new Promise<"no answer">((resolve) => {
+          timer = setTimeout(() => resolve("no answer"), ORIGIN_READ_MS);
         }),
       ]);
+      return answer === "no answer" ? originByUrl(frame.url()) : answer;
     } catch {
-      // A frame that went away while it was read: it reaches nothing now.
-      return frame.isDetached() ? null : undefined;
+      if (frame.isDetached()) return detached === "gone" ? null : undefined;
+      return originByUrl(frame.url());
     } finally {
       clearTimeout(timer);
     }
