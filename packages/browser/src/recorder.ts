@@ -337,6 +337,16 @@ export function plainUrl(url: string): string | undefined {
 }
 
 /**
+ * The address of the page a step ran on, as a flow saves it: without its query and fragment, and
+ * with a URL credential's mark in place of its value (`Redactor.flowText`, then each further
+ * redactor, such as the vault's values read for a recording). Undefined when it has none.
+ */
+function savedPageUrl(url: string, ...redactors: readonly Pick<Redactor, "flowText">[]): string | undefined {
+  const plain = plainUrl(url);
+  return plain === undefined ? undefined : redactors.reduce((out, r) => r.flowText(out), plain);
+}
+
+/**
  * How long a read of the vault's values that failed (a locked store, a cancelled prompt) stands
  * before the store is asked again: each read starts the store's program once per site.
  */
@@ -575,7 +585,7 @@ export class FlowRecorder {
         typed(`fields.${i}.value`, f.value, `fields.${i}.target`);
       });
     }
-    const url = page ? plainUrl(page.url()) : undefined;
+    const url = page ? savedPageUrl(page.url(), this.redactor, vault) : undefined;
     if (url) step.url = url;
     return { step, slots, ...(refused ? { refused } : {}) };
   }

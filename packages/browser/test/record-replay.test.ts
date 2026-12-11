@@ -149,7 +149,7 @@ async function site(): Promise<{ url: string; posted: string[]; variant: { v: Va
       return;
     }
     const path = new URL(req.url ?? "/", "http://x").pathname;
-    res.end(path === "/login" || path.startsWith("/pages/") ? login() : "<title>404</title>");
+    res.end(path === "/login" || /^\/(pages|area)\//.test(path) ? login() : "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -466,6 +466,40 @@ describe.skipIf(reason !== undefined)(
       expect((await call(later, "browser_navigate", { url: page })).error).toBe(false);
       const replayed = await call(later, "browser_replay", {
         flow: "learned-page",
+        params: { email: "carol@example.com" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(later, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: carol@example\.com/);
+      await later.close();
+    }, 120_000);
+
+    it("saves a mark for a random token in the page address of a step, and a later server still matches the page", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("tokens", sb.env);
+      const client = await start("tokens");
+      const token = "Zt4kQ9wLr2Xm8Vb3Nc7Jd5Hs";
+      const page = `${web.url}/area/${token}`;
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      expect((await call(client, "browser_record", { action: "start", name: "token-page" })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const [step] = readFlow("tokens", "token-page", sb.env).steps;
+      const mark = /\/area\/\[masked:[\w-]+\]$/;
+      expect(step!.url).toMatch(mark);
+      expect(step!.targets?.target?.fingerprint?.url).toMatch(mark);
+      expect(allText(flowsDir("tokens", sb.env))).not.toContain(token);
+      const again = await call(client, "browser_replay", { flow: "token-page", params: { email: "bob@example.com" } });
+      expect(again.error, again.text).toBe(false);
+      await client.close();
+
+      // A later server gives the token another mark: the page still matches.
+      const later = await start("tokens");
+      expect((await call(later, "browser_navigate", { url: page })).error).toBe(false);
+      const replayed = await call(later, "browser_replay", {
+        flow: "token-page",
         params: { email: "carol@example.com" },
       });
       expect(replayed.error, replayed.text).toBe(false);
