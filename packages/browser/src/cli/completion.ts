@@ -28,6 +28,7 @@ const IDENTITY_FIRST = new Set([
   "do",
   "reputation",
   "scrub",
+  "bandwidth",
   "status",
 ]);
 
