@@ -141,51 +141,61 @@ describe("PasskeyWatch", () => {
 
 describe("createPasskeyProbe with a frame that does not answer", () => {
   /**
-   * A page whose main frame shows no sign-in page and whose child frame shows one but answers no
-   * script until `release()`, as a cross-site iframe whose script loops does.
+   * A frame on a sign-in page. Every script it is asked to run answers `true` (the answer probe
+   * ignores the value, and the sign-in check reads it as a sign-in page) once `answering` settles;
+   * its probe state runs the wrapper's calls on fake methods, and `restore` waits for `restoring`.
    */
-  function busyPage() {
-    let release!: () => void;
-    const released = new Promise<void>((r) => {
-      release = r;
-    });
-    const seen = { signIn: 0, restored: 0 };
-    const handle = {
-      evaluate: (fn: (...a: unknown[]) => unknown) => {
-        const src = String(fn);
-        if (src.includes("next")) return new Promise(() => {});
-        if (src.includes("restore")) {
-          seen.restored++;
-          return Promise.resolve();
-        }
-        return Promise.resolve(true);
+  function signInFrame(answering: Promise<unknown>, arming: Promise<unknown>, restoring: () => Promise<unknown>) {
+    const seen = { armed: 0, restored: 0 };
+    const state = {
+      next: () => new Promise(() => {}),
+      arm: () => {},
+      pending: new Set<string>(),
+      restore: () => {
+        seen.restored++;
+        return restoring();
       },
+    };
+    const handle = {
+      evaluate: async (fn: (s: typeof state, arg?: unknown) => unknown, arg?: unknown) => await fn(state, arg),
       dispose: () => Promise.resolve(),
     };
-    const child = {
-      evaluate: async (fn: unknown, _arg?: unknown, _options?: unknown, isolated?: boolean) => {
-        await released;
-        if (isolated && String(fn).includes("=> 1")) return 1;
-        seen.signIn++;
+    const frame = {
+      evaluate: async () => {
+        await answering;
         return true;
       },
       evaluateHandle: async () => {
-        await released;
+        await arming;
+        seen.armed++;
         return handle;
       },
     };
-    const main = { evaluate: async () => false };
+    return { frame, seen };
+  }
+
+  const pageOf = (main: object, child: object) => {
     const page = {
       isClosed: () => false,
       once: () => page,
       mainFrame: () => main,
       frames: () => [main, child],
-    } as unknown as Page;
-    return { page, release, seen };
-  }
+    };
+    return page as unknown as Page;
+  };
+  const noSignIn = { evaluate: async () => false };
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((r) => {
+      open = r;
+    });
+    return { opened, open };
+  };
 
   it("does not wait for it, arms it once it answers, and puts the originals back when the action is over", async () => {
-    const { page, release, seen } = busyPage();
+    const silent = gate();
+    const { frame, seen } = signInFrame(silent.opened, silent.opened, async () => {});
+    const page = pageOf(noSignIn, frame);
     const probe = createPasskeyProbe(() => {}, 50);
     const started = performance.now();
     const done = await probe.arm(page);
@@ -196,9 +206,38 @@ describe("createPasskeyProbe with a frame that does not answer", () => {
     done();
     again();
     await new Promise((r) => setTimeout(r, 100));
-    release();
+    silent.open();
     await expect.poll(() => seen.restored).toBe(1);
-    expect(seen.signIn).toBe(1);
+    expect(seen.armed).toBe(1);
+  });
+
+  it("does not wait for a frame that answers and then goes silent before it is armed", async () => {
+    const silent = gate();
+    const { frame, seen } = signInFrame(Promise.resolve(), silent.opened, async () => {});
+    const probe = createPasskeyProbe(() => {}, 50);
+    const started = performance.now();
+    const done = await probe.arm(pageOf(noSignIn, frame));
+    expect(performance.now() - started).toBeLessThan(3_000);
+    done();
+    await new Promise((r) => setTimeout(r, 100));
+    silent.open();
+    await expect.poll(() => seen.restored).toBe(1);
+    expect(seen.armed).toBe(1);
+  });
+
+  it("puts the originals back in the other frames while an armed frame went silent", async () => {
+    const later = gate();
+    // The child is armed first, then goes silent: its restore never answers.
+    const child = signInFrame(Promise.resolve(), Promise.resolve(), () => new Promise(() => {}));
+    const main = signInFrame(Promise.resolve(), later.opened, async () => {});
+    const probe = createPasskeyProbe(() => {}, 50);
+    const arming = probe.arm(pageOf(main.frame, child.frame));
+    await expect.poll(() => child.seen.armed).toBe(1);
+    later.open();
+    const done = await arming;
+    done();
+    await expect.poll(() => main.seen.restored).toBe(1);
+    expect(child.seen.restored).toBe(1);
   });
 });
 
