@@ -1,0 +1,205 @@
+---
+title: Tokens in URLs and vault values in the server's files
+description: In turno-browser 0.17.0 a credential in a URL reads a random mark in tool results, errors and saved snapshots, and goes back into a URL only on the site and in the place it was shown. The server's log passes through the vault redactor, which matches a value across encodings, and turno-browser scrub cleans the files written while the server did not hold a value.
+date: 2026-12-11
+tags: [research]
+product: browser
+releases: ["turno-browser@0.17.0"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. An identity is one Chrome profile your agent uses, with your sign-ins. Its [vault](/docs/browser/vault) keeps a username, a password and other values per site in the OS secret store (or a secret helper you name), and `browser_login` fills them into a sign-in page without the agent seeing them.
+
+An agent's results and the files a server writes are text that goes to a model and to disk, and a credential should not be in that text. [turno-browser 0.17.0](/releases/browser/0-17-0) works on two places where one can stand in it. The first is a URL. Signed-in web apps keep session tokens, signatures and one-time codes in the address (`/app?session=...`, `#access_token=...`, `/reset/<token>`), and the tab list, a navigation's result, a snapshot's links and an evaluate result all show addresses. The second is a vault value that a page or a log repeats: in the server's stderr, which a background server keeps in `server.log`, and in files written while the server did not hold that value.
+
+## What in a URL reads a mark
+
+In a URL that a tool result, an error or a file the server writes shows, three things read a mark:
+
+- a query or fragment parameter whose name reads like a credential (`token`, `session`, `sid`, `auth`, `sig`, `code`, `key`, `password`, ...), or whose value looks random, unless the name is a search box's;
+- a path segment that looks random, such as a JWT or a long random token;
+- the password of `user:password@`, always.
+
+The parameter keeps its name and loses its value:
+
+```text
+https://app.example.com/orders?page=2&session=[masked:k3Xq9ZpL2w]
+```
+
+Short plain values stay readable (`page=2`, `lang=es`). So do the words of a search (`q`, `query`, `search` and a few other names) and a build's hashed file names such as `app-8f3K9dL2mQ7xR4tZ1vB6.js`. A UUID stays readable in a path and in a parameter whose name is not a credential's, because it names a record; under `session=` it reads a mark like any other value. A value that is itself a URL (`next=/home?token=...`, as written or percent-encoded) is read the same way, eight levels deep, unless the value as a whole looks random: then it reads one mark, and the credential inside it is still hidden wherever else it shows up. Past eight levels, the rest of the value reads one mark.
+
+This is not a rule that hides every value of a URL. The agent still needs to read which page it is on, which record it opened and what it searched for, so the rule has to separate a credential from an ordinary value without a list of sites.
+
+## Telling a credential from a plain value
+
+Each parameter goes through two tests, one on its name and one on its value. The name test splits the name into words, so `newPassword`, `new-password` and `new_password` are the same words, and looks for a word that marks a credential, the same words the cookie masking uses (`sess`, `auth`, `token`, `jwt`, `csrf`, `secret`, `key` and others). A name whose last word is about a credential without holding one stays readable: `token_type`, `token_endpoint`. The value test asks whether the value looks random, and a UUID never does. This excerpt, like every code and test excerpt in this post, is turno-browser 0.17.0:
+
+```ts title="packages/browser/src/url-mask.ts"
+/** True when a parameter's name reads like a credential. */
+function credentialName(name: string): boolean {
+  const plain = decoded(name);
+  return !ABOUT.has(wordsOf(plain).at(-1) ?? "") && credentialKey(plain);
+}
+
+/** True when a value looks random enough to be a credential, whatever it is called. */
+function randomValue(value: string): boolean {
+  const plain = decoded(value);
+  return !UUID.test(plain) && tokenLike(value);
+}
+```
+
+A parameter reads a mark when its name passes, or when its value passes and its name is not one of the search names. What counts as random is a run of at least 16 characters of the kind tokens are made of (base64, base64url, hex, a JWT's dots) that passes this check:
+
+```ts title="packages/browser/src/storage-mask.ts"
+/**
+ * True when `run` looks random: at least 64 bits by its alphabet, characters spread like a
+ * random string's (not `aaaa...` or a date), and two of lowercase, uppercase and digits, so long
+ * words joined by dashes (`dismissed-onboarding-banner`) stay readable. A run of 20 or more
+ * digits counts too (account and device numbers).
+ */
+function randomRun(run: string): boolean {
+  const { bits, classes } = alphabetBits(run);
+  if (/^\d{20,}$/.test(run)) return true;
+  if (classes < 2) return false;
+  if (run.length * bits < 64) return false;
+  return shannon(run) >= 3;
+}
+```
+
+The 64 bits are counted from the alphabet the run uses, and the spread of its characters must reach 3 bits each. A path segment needs 16 characters as well, and one that ends in a file extension is a build's file name, not a credential. One of the unit tests shows the line on a callback URL:
+
+```ts title="packages/browser/test/url-mask.test.ts"
+  it("masks a random-looking value whatever its name, and leaves plain values readable", () => {
+    const r = counted();
+    expect(r.text("https://a.example/cb?state=8f3K9dL2mQ7xR4tZ1vB6&q=blue+shoes&lang=es&v=2")).toBe(
+      "https://a.example/cb?state=[masked:1]&q=blue+shoes&lang=es&v=2",
+    );
+  });
+```
+
+`state` is not a credential's name, but its value is random, so it reads a mark. The tests write marks as counted numbers (`[masked:1]`) so the expected text can be spelled out; the server's marks are random. Another test passes a random-looking value under `q` next to a UUID under `id`, and both stay as written.
+
+The two tests also differ outside URLs. A value masked under a credential's name that also looks random is hidden wherever it shows next, in a page's text or an evaluate result. A random value under a plain name is masked inside URLs only, so an order number in the page's prose stays readable.
+
+## Where URLs are read
+
+Every result and error of the server leaves through the same redactor, so the URL rule applies to the tab list, a navigation's page URL, a snapshot's links, an evaluate result that returns `location.href`, and the snapshot file a navigation saves. A real-Chrome test navigates to `/app?session=...&sig=...&page=2`, then checks the navigation's result, the tab list, the snapshot, three evaluate results and every file the server wrote in its workspace for those two values and the signatures of the page's two links, and finds none.
+
+Most links in a snapshot have no host, so a relative link is masked too, wherever a URL stands: a snapshot's `/url:`, an attribute that holds a URL (`href`, `src`, `action`, `formaction`, `srcset`, `data-url` and others), as written or escaped inside a JSON string, a JSON key named for a URL (`downloadUrl`, `next_url`), a CSS `url(...)`, and a quoted target on its own that starts with `./` or `../` or has a `?` or `#` parameter, as `getAttribute` returns it. A URL escaped in a JSON or script string (`\/` for `/`, `\u0026` for `&`) is read unescaped.
+
+The text is cut into runs of the characters a URL is made of in one pass, and each run is read once from its start, so, as the comment in `url-mask.ts` says, "the time grows with the text's size whatever the text holds."
+
+## Giving a value back only where it was shown
+
+The agent can still open a link it read. A masked URL passed back as a call's `url` (`browser_navigate`, a new tab, a batch step) gets its values again ahead of the browser, so the site receives the real token and the model keeps reading the mark. Two conditions decide whether a value goes back:
+
+- the same site, meaning the scheme, host and port that the URL it was shown in names;
+- the same place in the URL: the same parameter (inside the same parameter, for a URL nested in one), the same path segment, or the password of the user info.
+
+The site is bound the first time turno masks the value in a URL that names its host, and never learned later: not from a mark a page writes into its own text, and not from the page a value reached. Anything else is an error, and the browser does not open the URL. This test shows both sides:
+
+```ts title="packages/browser/test/url-mask.test.ts"
+  it("puts a value back only into the place it was shown in: its site, its parameter, its segment", () => {
+    const r = counted();
+    r.text(`Page URL: https://app.example.com/app?token=${T1}`);
+    r.text(`- /url: https://app.example.com/login?next=/app?token=${T2}`);
+    r.text(`https://app.example.com/reset/${T3}`);
+    expect(r.restoreUrl("https://app.example.com/other?token=[masked:1]")).toBe(
+      `https://app.example.com/other?token=${T1}`,
+    );
+    expect(r.restoreUrl("https://app.example.com/login?next=/app?token=[masked:2]")).toBe(
+      `https://app.example.com/login?next=/app?token=${T2}`,
+    );
+    expect(r.restoreUrl("https://app.example.com/reset/[masked:3]")).toBe(`https://app.example.com/reset/${T3}`);
+    for (const url of [
+      // Another parameter, the same parameter nested in another, another segment.
+      "https://app.example.com/app?x=[masked:1]",
+      "https://app.example.com/login?next=https://app.example.com/app?token=[masked:1]",
+      "https://app.example.com/app?token=[masked:2]",
+      "https://app.example.com/reset/a/[masked:3]",
+      "https://app.example.com/[masked:1]",
+    ])
+      expect(() => r.restoreUrl(url), url).toThrow(/only put back where it was shown/);
+    // ...
+  });
+```
+
+For a parameter the page's path does not matter: the token shown under `/app?token=` goes back under `/other?token=` on the same site. A mark inside another value, or one the server never gave, is an error too. As a second check, a mark that sits inside a URL to another site carried in the link, in a parameter or in its path, is refused even in its own place.
+
+Marks are random, 60 bits written as 10 characters, so a page cannot guess one it was never shown. The same value reads the same mark each time it shows up. The mask keeps up to 4,096 values and forgets the oldest first; a mark for a forgotten value is an error that tells the agent to open the link from the page again.
+
+A relative link names no site, and which site's page it was read on cannot be told reliably: a page can change site, close its tab or swap a frame between turno reading the text and labelling it. So a value shown only in relative links never goes back into a URL; once the same value shows in an absolute URL, it can go back into that URL's site and place. The agent clicks such a link by its ref, which opens it in the page with the real values, and passing its mark to `browser_navigate` is an error that says so. In the real-Chrome test, the typed link is refused, then a click on the link's ref reaches the site with the real signature.
+
+A recorded flow keeps URLs with their marks, not their values. Replaying it in a later server, which never gave those marks, stops at that step with an error.
+
+## Vault values in the server's own files
+
+The redactor that keeps vault values out of results also wraps the server's stderr, which a background server keeps in `server.log`. A line about a page, such as a failed health check or a launch error, can hold a URL. A fatal error that ends the server goes through the same redactor.
+
+The server reads its identity's vault as it starts, so a page that shows a stored username ahead of any `browser_login` (a session kept from an earlier day, "Signed in as ...") reads `[vault: <site> username]`. Ahead of each call it checks the vault's index file and reads the secret store again only when the index changed, which `vault add` and `vault remove` do, or 30 seconds after a read that failed. A value once hidden stays hidden, because a site removed from the vault may still be on a page. While the secret store cannot be read, the server says so on stderr and every result carries a `Vault` note.
+
+## One value in many encodings
+
+A site can repeat a password in its own address under a parameter named for something else, and a browser escapes only some characters of an address it writes. So a vault value is matched character by character. Each character other than a letter or a digit can take any of its forms, mixed in one match: as typed, percent escapes in either case and encoded twice, `+` for a space, JSON and `util.inspect` escapes (also nested in a second JSON string) and HTML entities in decimal, hex or by name. A letter or a digit matches only as typed, because no encoder escapes one. The redactor tests write one value, ``it's "a" {b} c!$@~é<``, in eleven forms, including the query, path and fragment a browser writes for it and JSON inside JSON, and expect `[vault: app password]` in each.
+
+Each character's forms are tried as an atomic group, so once one form has matched, a later failure does not try the others, and the forms do not multiply where they overlap (`%` and `%25`, `\` and `\\`). The cost of that expression is bounded. A vault value of up to 64 characters is matched this way, fewer when most of its characters are symbols; a longer value is matched in its whole-value encodings only. In a URL, the vault values are replaced first, so a password echoed under `?ref=` reads `ref=[vault: <site> password]`, and the URL rule then masks the credentials around it.
+
+## A username as a whole word
+
+A password is hidden anywhere, inside other text too. A username is hidden where it stands as a whole word, in any case, because a short username is often an ordinary word as well. A word starts after a character that is not a letter or a digit, or after an escape that ends in one, such as `%2F` or `\n`, so a username right after an escape is still hidden:
+
+```ts title="packages/browser/test/vault.test.ts"
+    const redactor = new Redactor();
+    await new VaultRedaction({ id: "work", env: sb.env }, redactor, opts().store).refresh();
+    expect(redactor.text("Contact the Admin team or the administrator; signed in as admin.")).toBe(
+      "Contact the [vault: intranet username] team or the administrator; signed in as [vault: intranet username].",
+    );
+    // An escape right before it ends in a letter or a digit, and is a boundary all the same.
+    for (const [text, hidden] of [
+      ["?next=%2Fusers%2Fadmin", "?next=%2Fusers%2F[vault: intranet username]"],
+      ["?next=%252Fusers%252Fadmin", "?next=%252Fusers%252F[vault: intranet username]"],
+      ["q=%22admin%22&x=%20admin", "q=%22[vault: intranet username]%22&x=%20[vault: intranet username]"],
+      ['{"note":"hello\\nadmin"}', '{"note":"hello\\n[vault: intranet username]"}'],
+      ['{"note":"\\u0022admin\\tadmin"}', '{"note":"\\u0022[vault: intranet username]\\t[vault: intranet username]"}'],
+      ["%2Fadministrator xadmin admin2", "%2Fadministrator xadmin admin2"],
+    ] as const)
+      expect(redactor.text(text), text).toBe(hidden);
+```
+
+`browser_act` refuses an instruction that holds a vault value, and the same test checks that "click the administrator link" holds none and "type ADMIN in the box" holds one.
+
+## Files already written: `turno-browser scrub`
+
+A server redacts what it writes once it holds a value. [`turno-browser scrub`](/docs/browser/reference/cli#turno-browser-scrub) is for the files written ahead of that, such as a site added to the vault after a snapshot was saved. Stop the identity's servers, then list and clean:
+
+```sh
+turno-browser scrub school --dir ./.playwright-mcp --dry-run
+turno-browser scrub school --dir ./.playwright-mcp
+```
+
+It reads the identity's state folder (the background server's `server.log` and its `.playwright-mcp` snapshots and logs, recordings, caches), its saved flows, and each folder given with `--dir`, such as the `.playwright-mcp` of a project an agent ran the server from. Each vault value (usernames, passwords, extra fields, passkey keys) is replaced, in the forms pages and URLs give it, by the mark a tool result shows, a username in any case. A rewritten file keeps its permissions. `--dry-run` counts what would change and writes nothing, and `--json` also lists the files it skipped.
+
+Some files are only listed. A file that holds a NUL byte in its first 8 KB, or that is not valid UTF-8, is not text, so screenshots, traces and PDFs are not rewritten; a file larger than 64 MB is listed without being read. The Chrome profile is not under these folders and is never read. `scrub` refuses to run while the identity is in use, so no file changes while it is cleaned, and it changes nothing when the secret store could not be read for every site of the vault.
+
+## What this does not cover
+
+These limits are in the code and the docs:
+
+- A vault value shorter than 4 characters is not hidden.
+- A value a page or a script transforms some other way (base64, a hash, reversed) is not caught, and a screenshot shows what the page shows. The [password fields section](/docs/browser/vault#password-fields-and-credentials) of the vault docs and the post on [hiding typed passwords](/blog/hiding-typed-passwords-from-results) cover the related guards.
+- A vault value longer than 64 characters, or with too many symbols, is matched only in its whole-value encodings.
+- A random value under a plain name is masked inside URLs only.
+- Some text is not read as a link: a bare word in prose (`dl?token=...` with no quote or attribute in front of it), a quoted path without a parameter (`"reset/<token>"`) and a stylesheet's own text.
+- Traces, videos and the picture of the page in the live view are not masked; the live view's tab list and timeline show addresses without their query and fragment.
+- `scrub` lists files that are not text and does not rewrite them.
+
+## Sources
+
+- [`packages/browser/src/url-mask.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/url-mask.ts): what reads a mark, how a text is read for URLs, `restore` and where a value may go back.
+- [`packages/browser/src/storage-mask.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/storage-mask.ts): `tokenLike`, `randomRun` and `credentialKey`.
+- [`packages/browser/src/redact.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/redact.ts): the per-character match, its limits, the whole-word username and the redaction of stderr.
+- [`packages/browser/src/vault.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/vault.ts): `VaultRedaction`, the vault read as the server starts and when its index changes.
+- [`packages/browser/src/host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/host.ts): the refresh ahead of each call, masked URLs restored in a call's arguments and masked again for a recorded flow.
+- [`packages/browser/src/scrub.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/scrub.ts) and [`packages/browser/src/cli/scrub.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/cli/scrub.ts): `turno-browser scrub`.
+- Tests: [`url-mask.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/url-mask.test.ts), [`url-mask-chrome.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/url-mask-chrome.test.ts), [`redact.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/redact.test.ts), [`vault.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/vault.test.ts) and [`scrub.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/scrub.test.ts).
+- Docs: [Tokens in URLs](/docs/browser/vault#tokens-in-urls), [Vault, sign-in and secrets](/docs/browser/vault) and [`turno-browser scrub`](/docs/browser/reference/cli#turno-browser-scrub).
+- Release page: [turno-browser 0.17.0](/releases/browser/0-17-0).
