@@ -598,13 +598,16 @@ describe.skipIf(reason !== undefined)(
         { env: sb.env },
       );
       vaultSetSubmit("shapes", "confirm", { env: sb.env });
-      const client = await start("shapes");
+      let client = await start("shapes");
       // Every text field's value as char codes, open shadow roots included.
       const READ_ALL = `() => { const out = []; const walk = (r) => { for (const el of r.querySelectorAll("*")) {
         if (el.tagName === "INPUT") out.push([...el.value].map((c) => c.charCodeAt(0)).join("."));
         if (el.shadowRoot) walk(el.shadowRoot); } }; walk(document); return out.join("|"); }`;
       const LEAK = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
       for (const shape of shapes) {
+        // A new server per shape: when Chrome drops the cache entry the scripts below run on the
+        // site, and the next browser_login on that server refuses it, as it should.
+        if (shape !== shapes[0]) client = await restart("shapes");
         await call(client, "browser_navigate", { url: `${web.url}${shape}` });
         const filled = await call(client, "browser_login", { site: "local" });
         expect(filled.error, `${shape}: ${filled.text}`).toBe(false);

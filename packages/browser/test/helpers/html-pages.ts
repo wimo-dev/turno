@@ -3,8 +3,10 @@ import { once } from "node:events";
 
 /**
  * A local server for tests that need a page with given markup: `url(html)` is a page on
- * 127.0.0.1 that serves exactly that HTML. Tools refuse a `data:` URL that shows a document, so
- * the tests open these instead.
+ * 127.0.0.1 that serves exactly that HTML, with an origin of its own as a site's page has (a
+ * `data:` document's is opaque, and a policy that turns the script tools off refuses one). Any
+ * other path, such as the `/favicon.ico` Chrome asks for, gets an empty 204, so no failed load
+ * shows up in the console.
  *
  * The server runs in its own process, so a test that blocks its event loop (a `spawnSync` of
  * the CLI that makes Chrome load one of these pages) does not keep it from answering.
@@ -19,7 +21,7 @@ const { createServer } = require("node:http");
 const server = createServer((req, res) => {
   const html = new URL(req.url ?? "/", "http://localhost").searchParams.get("html");
   if (html === null) {
-    res.writeHead(404).end();
+    res.writeHead(204).end();
     return;
   }
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(html);

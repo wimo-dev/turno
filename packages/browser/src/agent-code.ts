@@ -37,6 +37,35 @@ export class AgentCode {
   private readonly reads = new Set<Promise<void>>();
   /** The browser is the person's own Chrome (attach mode): code left there outlives this server. */
   userBrowser = false;
+  /** browser_login calls that are filling now (`fillStarts`). */
+  private fills = 0;
+  /** Script tools let run so far (`scriptRuns`), so a fill can tell whether one ran meanwhile. */
+  private scriptsRun = 0;
+
+  /**
+   * browser_login starts: until `end`, every script tool is refused (`fillRefusal`), on any page,
+   * so a script sent right after it cannot run while values go in. `scriptRan` tells whether one
+   * ran since anyway.
+   */
+  fillStarts(): { scriptRan(): boolean; end(): void } {
+    this.fills++;
+    const at = this.scriptsRun;
+    let ended = false;
+    return {
+      scriptRan: () => this.scriptsRun !== at,
+      end: () => {
+        if (ended) return;
+        ended = true;
+        this.fills--;
+      },
+    };
+  }
+
+  /** Why a script tool does not run now: browser_login is filling a page. */
+  fillRefusal(name: string): string | undefined {
+    if (this.fills === 0) return undefined;
+    return `${name} is refused while browser_login fills a page: a script could read the values as they go in. Call it again once browser_login has returned.`;
+  }
 
   /** Watches a browser context's requests: one loaded while an agent's route is active counts. */
   watch(context: BrowserContext): void {
@@ -54,6 +83,7 @@ export class AgentCode {
    * away while it is read counts as every origin, since it is not known where it went.
    */
   async scriptRuns(name: string, page: Page | undefined): Promise<void> {
+    this.scriptsRun++;
     if (name === "browser_run_code_unsafe") this.everywhere ??= "server-code";
     if (!page) return;
     this.watch(page.context());
@@ -92,7 +122,7 @@ export class AgentCode {
     const after = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
       this.userBrowser
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
-        : "With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts, and this server does not know about it then: the person clears the site's data before signing in again."
+        : "With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts, and a later server does not know about it: the person clears the site's data before signing in again."
     } What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off (evaluate and run_code).`;
     if (this.everywhere === "server-code")
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
@@ -129,19 +159,20 @@ export class AgentCode {
 
 /**
  * Why a call is refused for a `url` argument (at any depth: a navigation, a new tab, a batch
- * step; a batch check's `expect.url`, which only reads the page's URL, is not one) that runs
- * code instead of loading a page, with or without a policy: `javascript:` and `vbscript:`; a
- * `data:` URL that shows a document (`INERT_DATA` lists what is let through), which is a page
- * the agent writes, scripts included; and a `blob:` URL, content a
- * page created that runs with that page's origin.
+ * step; a batch check's `expect.url` and `browser_request_human`'s `until.url`, which only match
+ * the page's URL, are not one). With or without a policy: `javascript:` and `vbscript:`, which
+ * run code in the page, and a `blob:` URL, content a page created that runs with that page's
+ * origin. When the identity's policy turns the script tools off (`scriptsOff`): a `data:` URL
+ * that shows a document (`INERT_DATA` lists what is let through), a page the agent writes,
+ * scripts included. Without one it opens: its origin is opaque, so it reaches no other page.
  */
-export function codeUrlRefusal(name: string, args: unknown): string | undefined {
+export function codeUrlRefusal(name: string, args: unknown, scriptsOff: boolean): string | undefined {
   for (const url of urlArgs(args)) {
     const scheme = schemeOf(url);
     if (scheme === "javascript" || scheme === "vbscript")
       return `${name} does not open a ${scheme}: URL: it runs code in the page instead of loading one. To run a script, use browser_evaluate or browser_evaluate_page if the identity's policy allows it.`;
-    if (scheme === "data" && !inertData(url))
-      return `${name} does not open a data: URL that shows a document: it is a page the agent writes, scripts included. Serve the page from a local server instead; a data: URL opens with no media type or as plain text, CSV, JSON, PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image.`;
+    if (scheme === "data" && scriptsOff && !inertData(url))
+      return `${name} does not open a data: URL that shows a document for this identity: its policy turns the script tools off, and such a page is one the agent writes, scripts included. A data: URL opens with no media type or as plain text, CSV, JSON, PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image.`;
     if (scheme === "blob")
       return `${name} does not open a blob: URL: it is content a page created, and it runs with that page's origin.`;
   }
@@ -179,7 +210,7 @@ function urlArgs(value: unknown, out: string[] = [], parent?: string): string[] 
   else if (value && typeof value === "object")
     for (const [k, v] of Object.entries(value)) {
       if (k === "url" && typeof v === "string") {
-        if (parent !== "expect") out.push(v);
+        if (parent !== "expect" && parent !== "until") out.push(v);
       } else urlArgs(v, out, k);
     }
   return out;

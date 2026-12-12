@@ -18,7 +18,9 @@ import type { Sandbox } from "./sandbox.js";
 /**
  * A file-backed stand-in for the macOS `security` and libsecret `secret-tool` commands, put
  * first on the sandbox PATH. Items live under `<sandbox>/fake-secrets/`, never in a real
- * Keychain. `failWrites(true)` makes every store fail, like a locked Keychain.
+ * Keychain. `failWrites(true)` makes every store fail, like a locked Keychain, and
+ * `FAKE_SECRETS_SLOW_MS` in the environment of the process that runs them makes every command
+ * wait that long first.
  *
  * On Windows the store is the real one: DPAPI files under the sandbox's LOCALAPPDATA,
  * encrypted for the account that runs the tests, so nothing reaches the account's own store.
@@ -43,6 +45,9 @@ const cli = path.basename(process.argv[1]);
 const args = process.argv.slice(2);
 const stdin = () => { try { return fs.readFileSync(0, "utf8"); } catch { return ""; } };
 const failing = () => fs.existsSync(path.join(dir, ".fail-writes"));
+// A slow store, as a Keychain that takes its time: every command waits this long first.
+const slow = Number(process.env.FAKE_SECRETS_SLOW_MS || 0);
+if (slow > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow);
 function words(line) {
   const out = []; let i = 0;
   while (i < line.length) {

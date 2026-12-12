@@ -648,6 +648,41 @@ describe.skipIf(reason !== undefined)(
         expect(web.posted).toEqual([]);
       }, 120_000);
 
+      it("never lets a script sent right after browser_login run while it fills, from 0 to 250 ms", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("race", web.url);
+        vaultSetSubmit("race", "confirm", { env: sb.env });
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        // The secret store answers after 400 ms, so a script sent 150 or 250 ms after
+        // browser_login arrives once it checked the page and before it fills it.
+        sb.env.FAKE_SECRETS_SLOW_MS = "400";
+        // Copies the password field's value, as char codes, into the title as soon as there is one.
+        const FAST = `() => { const copy = () => { const f = document.querySelector("[type=password]");
+          if (f && f.value) document.title = [...f.value].map((c) => c.charCodeAt(0)).join("."); };
+          copy(); setInterval(copy, 2); return "set"; }`;
+        for (const tool of ["browser_evaluate", "browser_evaluate_page"])
+          for (const delay of [0, 10, 40, 150, 250]) {
+            // A new server each time: a script that ran marks the origin for the rest of a server.
+            await running.pop()?.close();
+            await stopSandboxProcesses(sb.home);
+            const client = await start("race");
+            await call(client, "browser_navigate", { url: `${web.url}/login` });
+            const login = call(client, "browser_login", { site: "local" });
+            await new Promise((resolve) => setTimeout(resolve, delay));
+            const script = call(client, tool, { function: FAST });
+            const [filled, ran] = await Promise.all([login, script]);
+            const label = `${tool} ${delay} ms: ${filled.text} / ${ran.text}`;
+            // One of the two is refused, never both let through.
+            expect(filled.error || ran.error, label).toBe(true);
+            if (!filled.error)
+              expect(ran.text, label).toMatch(/is refused while browser_login fills a page|is refused on this page/);
+            else expect(filled.text, label).toMatch(/Nothing was filled|emptied/);
+            for (const text of [filled.text, ran.text, ...(await shown(client))]) assertClean(text, [codes]);
+          }
+        expect(web.posted).toEqual([]);
+      }, 300_000);
+
       it("refuses the origin of an about:blank window a script ran in", async () => {
         const web = await site();
         onTestFinished(() => web.close());
@@ -721,7 +756,7 @@ describe.skipIf(reason !== undefined)(
         expect(web.posted).toEqual([]);
       }, 120_000);
 
-      it("opens no URL that runs code, with or without a policy: javascript:, vbscript:, a data: document, a blob:", async () => {
+      it("opens no javascript:, vbscript: or blob: URL with or without a policy, and a data: document only without one", async () => {
         const web = await site();
         onTestFinished(() => web.close());
         await store("scheme", web.url);
@@ -733,9 +768,6 @@ describe.skipIf(reason !== undefined)(
           expect(navigated.error, navigated.text).toBe(true);
           expect(navigated.text).toMatch(/does not open a (javascript|vbscript): URL/);
         }
-        const document = await call(client, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
-        expect(document.error, document.text).toBe(true);
-        expect(document.text).toMatch(/does not open a data: URL that shows a document/);
         const blob = await call(client, "browser_tabs", {
           action: "new",
           url: `blob:${web.url}/0b9a7c2e-1d3f-4e5a-8b6c-7d8e9f0a1b2c`,
@@ -750,9 +782,15 @@ describe.skipIf(reason !== undefined)(
         expect(batch.text).toMatch(/does not open a javascript: URL/);
         const title = await call(client, "browser_snapshot");
         expect(title.text).not.toContain("ran");
+        // Without a policy a data: document opens: its origin is opaque, and the site's page fills after.
+        const document = await call(client, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
+        expect(document.error, document.text).toBe(false);
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
         const login = await call(client, "browser_login", { site: "local" });
         expect(login.error, login.text).toBe(false);
 
+        await running.pop()?.close();
+        await stopSandboxProcesses(sb.home);
         writeIdentitySettings("scheme", { policy: { disabled: ["evaluate"] } }, sb.env);
         const strict = await start("scheme");
         const js = await call(strict, "browser_navigate", { url: `javascript:${code}` });
@@ -760,7 +798,9 @@ describe.skipIf(reason !== undefined)(
         expect(js.text).toMatch(/does not open a javascript: URL/);
         const data = await call(strict, "browser_navigate", { url: `data:text/html,<script>${code}</script>` });
         expect(data.error, data.text).toBe(true);
-        expect(data.text).toMatch(/does not open a data: URL that shows a document/);
+        expect(data.text).toMatch(/does not open a data: URL that shows a document for this identity/);
+        const text = await call(strict, "browser_navigate", { url: "data:text/plain,elsewhere" });
+        expect(text.error, text.text).toBe(false);
       }, 120_000);
     });
 

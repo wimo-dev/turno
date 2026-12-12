@@ -31,35 +31,48 @@ function page(frames: FakeFrame[] = []): Page {
 }
 
 describe("codeUrlRefusal", () => {
-  it("refuses a URL that runs code at any depth, however the scheme is written", () => {
-    for (const url of [
-      "javascript:void 0",
-      " JAVASCRIPT:void 0",
-      "java\nscript:void 0",
-      "\u0001javascript:1",
-      "vbscript:x",
-    ])
-      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toMatch(/does not open a/);
-    expect(
-      codeUrlRefusal("browser_batch", { actions: [{ tool: "browser_navigate", arguments: { url: "javascript:1" } }] }),
-    ).toMatch(/javascript: URL/);
+  it("refuses a URL that runs code at any depth, however the scheme is written, with or without a policy", () => {
+    for (const scriptsOff of [false, true]) {
+      for (const url of [
+        "javascript:void 0",
+        " JAVASCRIPT:void 0",
+        "java\nscript:void 0",
+        "\u0001javascript:1",
+        "vbscript:x",
+      ])
+        expect(codeUrlRefusal("browser_navigate", { url }, scriptsOff), JSON.stringify(url)).toMatch(/does not open a/);
+      expect(
+        codeUrlRefusal(
+          "browser_batch",
+          { actions: [{ tool: "browser_navigate", arguments: { url: "javascript:1" } }] },
+          scriptsOff,
+        ),
+      ).toMatch(/javascript: URL/);
+      expect(
+        codeUrlRefusal("browser_tabs", { action: "new", url: "blob:https://example.com/0f6c" }, scriptsOff),
+      ).toMatch(/blob: URL/);
+    }
   });
 
-  it("refuses a data: URL that shows a document and any blob: URL, and lets pages and inert data through", () => {
-    for (const url of [
-      "data:text/html,<p>hi</p>",
-      " DATA:Text/HTML;base64,PHA+",
-      "data:image/svg+xml,<svg onload=1>",
-      "data:application/xhtml+xml,<p/>",
-      "data:text/xml,<a/>",
-      "data:text/html",
-    ])
-      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toMatch(
-        /data: URL that shows a document/,
+  const documents = [
+    "data:text/html,<p>hi</p>",
+    " DATA:Text/HTML;base64,PHA+",
+    "data:image/svg+xml,<svg onload=1>",
+    "data:application/xhtml+xml,<p/>",
+    "data:text/xml,<a/>",
+    "data:text/html",
+  ];
+
+  it("opens a data: document without a policy: its origin is opaque", () => {
+    for (const url of documents)
+      expect(codeUrlRefusal("browser_navigate", { url }, false), JSON.stringify(url)).toBeUndefined();
+  });
+
+  it("refuses a data: document when the policy turns the script tools off, and lets pages and inert data through", () => {
+    for (const url of documents)
+      expect(codeUrlRefusal("browser_navigate", { url }, true), JSON.stringify(url)).toMatch(
+        /data: URL that shows a document for this identity: its policy turns the script tools off/,
       );
-    expect(codeUrlRefusal("browser_tabs", { action: "new", url: "blob:https://example.com/0f6c" })).toMatch(
-      /blob: URL/,
-    );
     for (const url of [
       "data:text/plain,hello",
       "data:,hello",
@@ -69,15 +82,16 @@ describe("codeUrlRefusal", () => {
       "/path?u=javascript:x",
       "about:blank",
     ])
-      expect(codeUrlRefusal("browser_navigate", { url }), JSON.stringify(url)).toBeUndefined();
+      expect(codeUrlRefusal("browser_navigate", { url }, true), JSON.stringify(url)).toBeUndefined();
   });
 
-  it("leaves a batch check's expect.url alone: it reads the page's URL and opens nothing", () => {
+  it("leaves a batch check's expect.url and browser_request_human's until.url alone: they match the page's URL and open nothing", () => {
     const step = (expectUrl: string, url = "https://example.com/") => ({
       actions: [{ tool: "browser_navigate", arguments: { url }, expect: { url: expectUrl } }],
     });
-    expect(codeUrlRefusal("browser_batch", step("javascript:"))).toBeUndefined();
-    expect(codeUrlRefusal("browser_batch", step("data:", "javascript:1"))).toMatch(/javascript: URL/);
+    expect(codeUrlRefusal("browser_batch", step("javascript:"), true)).toBeUndefined();
+    expect(codeUrlRefusal("browser_batch", step("data:", "javascript:1"), true)).toMatch(/javascript: URL/);
+    expect(codeUrlRefusal("browser_request_human", { reason: "x", until: { url: "blob:*" } }, true)).toBeUndefined();
   });
 });
 

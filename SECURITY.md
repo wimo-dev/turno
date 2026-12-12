@@ -250,17 +250,19 @@ What it guards against:
   listed. This holds while the server runs, whatever the agent closes or reloads, attach mode
   included, since such code can outlive its page. With an identity that has a persistent profile,
   something a script left installed for a site, such as a service worker, can stay active after
-  the browser restarts, and the next server does not know about it, so the person clears the
-  site's data before signing in again; in attach mode the person also closes the site's tabs or
-  restarts Chrome before signing in again. A frame that does not answer counts with its URL's
-  origin; one with no URL of its own that does not answer while a script runs counts as every
-  origin. The refusal says what to do; nothing is filled in its place. `browser_navigate`,
-  `browser_tabs` and the steps of a batch or a replay refuse, with or without a policy, a `url`
-  argument that runs code instead of loading a page: a `javascript:` or `vbscript:` URL, a `data:`
-  URL that shows a document, and any `blob:` URL. A `data:` URL opens only with no media type or
-  as plain text, CSV, JSON, PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image.
-  A password goes only into `<input type="password">`, a username and a code only into text
-  inputs, also when the model names the field.
+  the browser restarts, and a later server does not know about it, so the person clears the site's
+  data before signing in again; in attach mode the person also closes the site's tabs or restarts
+  Chrome before signing in again. A frame that does not answer counts with its URL's origin; one
+  with no URL of its own that does not answer while a script runs counts as every origin. The
+  refusal says what to do; nothing is filled in its place. `browser_navigate`, `browser_tabs` and
+  the steps of a batch or a replay refuse, with or without a policy, a `url` argument that runs
+  code in a page's origin: a `javascript:` or `vbscript:` URL, and any `blob:` URL. A `data:` URL
+  that shows a document opens without a policy, since its origin is opaque and it reaches no other
+  page. Under a policy that turns `evaluate` off it is refused, as a page the agent writes,
+  scripts included; a `data:` URL then opens only with no media type or as plain text, CSV, JSON,
+  PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image. A password goes only into
+  `<input type="password">`, a username and a code only into text inputs, also when the model
+  names the field.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,

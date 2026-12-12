@@ -50,7 +50,7 @@ turno-browser set shop --no-policy
 | `localhost:*` | `localhost` on any port |
 | `dev.example.com:8443` | that host on that port |
 
-Every main-frame navigation of every tab is checked, whoever starts it: `browser_navigate`, `browser_tabs` with `new`, a link the agent clicks, a form, a page script that changes `location`, and a popup a page opens with `window.open`. A tab may also show `about:blank` and a `blob:` URL of an allowed site; `data:`, `file:` and other schemes are refused.
+Every main-frame navigation of every tab is checked, whoever starts it: `browser_navigate`, `browser_tabs` with `new`, a link the agent clicks, a form, a page script that changes `location`, and a popup a page opens with `window.open`. A tab may also show `about:blank` and a `blob:` URL of an allowed site that the page opens (the agent's own `browser_navigate` and `browser_tabs` open none, see the [vault page](/docs/browser/vault)); `data:`, `file:` and other schemes are refused.
 
 A blocked navigation fails the tool call with an error that names the host and the allowed list:
 
@@ -97,7 +97,7 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
 
 ### `browser_evaluate` under a policy
 
-`browser_evaluate` stays available unless the policy lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Two things it can do that the other tools cannot: read any value of the page (the values of password and one-time code fields are hidden from results only as typed, not in another encoding), and send data to any host with `fetch`, since subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`. The same holds for [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context), which runs in the page's own context and is listed only when the server's environment turns it on.
+`browser_evaluate` stays available unless the policy lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Two things it can do that the other tools cannot: read any value of the page (the values of password and one-time code fields are hidden from results only as typed, not in another encoding), and send data to any host with `fetch`, since subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`. With `evaluate` off, `browser_navigate`, `browser_tabs` and the steps of a batch or a replay also refuse a `data:` URL that shows a document, which is a page the agent writes, scripts included. The same holds for [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context), which runs in the page's own context and is listed only when the server's environment turns it on.
 
 ## Auto submit
 

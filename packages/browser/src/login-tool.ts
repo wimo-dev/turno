@@ -58,6 +58,11 @@ export interface VaultAccess {
    * a script tool that ran on its origin, a route the agent added, code run in the server.
    */
   refuseFill?: (page: Page) => Promise<string | undefined>;
+  /**
+   * Whether a script tool ran since this call began. None should: the host refuses them while
+   * browser_login runs. Checked again once the page is held and once the values are in.
+   */
+  scriptRan?: () => boolean;
   /** The secret store (tests inject a fake); default: this machine's. */
   store?: SecretStore;
   /**
@@ -252,6 +257,9 @@ async function namedField(page: Page, target: string, field: Field, site: VaultS
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const scriptDuringFill =
+  "browser_login puts no vault value into this page: a script of the agent ran while it was filling.";
+
 /** The tool. Its schema is built on first use, so importing the registry does not load the bundle. */
 export function loginTool(): TurnoTool {
   let built: ToolSchema | undefined;
@@ -441,10 +449,14 @@ export function loginTool(): TurnoTool {
       vault.guard.mark(page);
       // The exact fields filled are emptied as their document is hidden or unloaded, the extra
       // fields that hold a secret included (a PIN in a tel input is no password-like field).
-      await vault.guard.markFields([
+      const secretFields = [
         ...fields.values(),
         ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)).map((e) => e.locator),
-      ]);
+      ];
+      await vault.guard.markFields(secretFields);
+      // The page is held now: what ran on it since the first check refuses the fill here.
+      const late = (await vault.refuseFill?.(page)) ?? (vault.scriptRan?.() ? scriptDuringFill : undefined);
+      if (late) throw new VaultError(late);
 
       const values: Record<Field, string | undefined> = {
         username: credential.username,
@@ -488,6 +500,10 @@ export function loginTool(): TurnoTool {
         lastField = found;
       }
 
+      if (vault.scriptRan?.()) {
+        for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
+        throw new VaultError(`${scriptDuringFill} The filled fields were emptied; nothing was submitted.`);
+      }
       // A code sent before this fill is an old one, the code just typed included.
       if (filled.includes("username") || filled.includes("password") || filled.includes("code"))
         lastFill.set(siteKey, new Date(Date.now() - 5_000));

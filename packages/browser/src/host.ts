@@ -1597,8 +1597,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A tool of a capability left out (in attach mode, the ones that act on the whole browser).
     const off = this.host.offTools.get(name);
     if (off) return off;
-    // With or without a policy: a URL that runs code is no navigation (`agent-code.ts`).
-    const code = codeUrlRefusal(name, args);
+    // A URL that runs code is no navigation; a data: document only with a policy (`agent-code.ts`).
+    const code = codeUrlRefusal(name, args, disabledTools(policy).has("browser_evaluate"));
     if (code) return code;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy, cwd: this.info().cwd, env: identity.env }, name, args);
@@ -2206,6 +2206,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const scriptRefused = scriptView ? await this.refuseScript(name, scriptView.backend) : undefined;
       if (scriptRefused) return errorResult(scriptRefused, json);
       await recording?.beforeCall();
+      // While browser_login runs, the script tools are refused (`AgentCode.fillStarts`); it ends
+      // in the finally around the call below, with nothing that can throw in between.
+      const fill = name === "browser_login" && this.host.identity ? this.host.agentCode.fillStarts() : undefined;
       const context = {
         config: this.host.config,
         clientInfo,
@@ -2228,6 +2231,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 guard: this.host.guard,
                 refuseFill: (page: Page) =>
                   this.host.agentCode.refusal(page, "browser_login", session ?? DIRECT_SESSION),
+                ...(fill ? { scriptRan: fill.scriptRan } : {}),
                 ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}),
                 ...(secretHook ? { beforeFill: (page: Page) => secretHook(page) } : {}),
                 ...(input ? { input } : {}),
@@ -2239,7 +2243,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             }
           : {}),
       };
-      const handled = await tool.handle(context, parsed.params);
+      let handled: ToolResult;
+      try {
+        handled = await tool.handle(context, parsed.params);
+      } finally {
+        fill?.end();
+      }
       const result = (scriptView ? await this.withheldScript(name, scriptView.backend, json) : undefined) ?? handled;
       // A script may have read or set a session cookie or storage item: its value joins the
       // redactor before the result leaves, as after a stock call.
@@ -2774,8 +2783,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const risk = await this.scriptRisk(name, backend);
     if (!risk) {
       // Not refused: a script tool may run, and browser_login no longer fills what it can reach.
-      if (SCRIPT_TOOLS.has(name))
+      if (SCRIPT_TOOLS.has(name)) {
+        // Checked and noted with no await between, so a browser_login that starts either way
+        // sees the script, or the script sees it (`AgentCode.fillStarts`).
+        const filling = this.host.agentCode.fillRefusal(name);
+        if (filling) return filling;
         await this.host.agentCode.scriptRuns(name, backendContext(backend)?.currentTab()?.page);
+      }
       return undefined;
     }
     if (risk === "vault-code") {
