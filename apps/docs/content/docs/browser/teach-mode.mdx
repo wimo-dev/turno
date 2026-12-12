@@ -128,7 +128,10 @@ The rules for values are those of `browser_record`:
   the flow follows those settings as they are at replay. A flow with such a step is saved in flow
   format 2, which an older turno-browser refuses instead of submitting twice.
 - Addresses keep no query string or fragment (they can carry tokens), and a credential-like value
-  in a page address is saved as its mark, not the value.
+  or a vault value in a page address is saved as its mark, not the value (see
+  [tokens in URLs](/docs/browser/vault#tokens-in-urls)). A taught flow whose start address holds
+  such a value stops at that first step when a later server replays it, and in any server for a
+  vault value; after opening the page, `browser_replay` with `from: 2` runs the rest.
 
 ## Review and save
 
