@@ -186,6 +186,12 @@ export const DOCTOR_CHECKS = [
     why: "A remote server with `auth = \"oauth\"` has no usable login for a profile variant: nobody logged in yet, or the authorization server rejected the refresh token. Calls fail until you log in again.",
     fix: "turno mcp login <server> (with --profile <p> for a variant). When turno cannot read the secret store at all, install one (macOS Keychain or secret-tool).",
   },
+  {
+    id: "secret-store-invalid-doctor",
+    source: DOCTOR,
+    match: "TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve",
+    skip: "same finding as secret-store-invalid, which turno doctor --security reports with the same text",
+  },
   { id: "status-port-holder", source: DOCTOR, match: "not usable on port", skip: "used by turno status; doctor reports the gateway through the checks in mcpd/health.ts" },
   // turno doctor: gateway
   {

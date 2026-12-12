@@ -394,8 +394,8 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
     );
   }
   const { secretStoreLabel, secretStoreProblem } = await import("../security.js");
-  const store = secretStoreLabel(env);
   const storeProblem = secretStoreProblem(env);
+  const store = storeProblem ? "" : secretStoreLabel(env);
   if (storeProblem)
     add("system", "fail", "secret store: TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve", {
       manual: `${storeProblem}; set TURNO_SECRET_STORE to system, or to command: and the absolute path of an executable secret helper`,
