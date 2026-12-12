@@ -248,6 +248,11 @@ describe("turno doctor --security", () => {
     expect(lines.join("\n")).toMatch(
       /x +secret store: TURNO_SECRET_STORE names no store turno can use.*\n +manual: TURNO_SECRET_STORE is "vault"/,
     );
+    const doctorIo = fakeIo({ ...sb.env, TURNO_SECRET_STORE: "vault" });
+    await doctor(doctorIo);
+    expect(doctorIo.lines.join("\n")).toMatch(
+      /x +secret store: TURNO_SECRET_STORE names no store turno can use.*\n +manual: TURNO_SECRET_STORE is "vault"/,
+    );
     const bin = sb.write("helper/secret-helper", "#!/bin/sh\n", 0o755);
     expect((await security({ ...sb.env, TURNO_SECRET_STORE: `command:${bin}` })).lines.join("\n")).toContain(
       `secret store: secret helper ${bin}`,

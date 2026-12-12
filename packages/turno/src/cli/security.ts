@@ -76,6 +76,11 @@ function secretStoreCheck(env: NodeJS.ProcessEnv): Check {
   });
 }
 
+/** Why `TURNO_SECRET_STORE` names no store turno can use, or undefined when it names one or is unset. */
+export function secretStoreProblem(env: NodeJS.ProcessEnv): string | undefined {
+  return storeOrProblem(env).problem;
+}
+
 /** "macOS Keychain (security)" or "Secret Service (secret-tool)", or "none", for doctor and status. */
 export function secretStoreLabel(env: NodeJS.ProcessEnv): string {
   const { store, problem } = storeOrProblem(env);
