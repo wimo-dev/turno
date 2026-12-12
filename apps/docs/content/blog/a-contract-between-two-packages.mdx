@@ -1,0 +1,142 @@
+---
+title: "Two packages, one contract: API_VERSION and the formats of identity.json"
+description: turno-cli loads turno-browser as a separate install and knows its functions only through types the build erases. It compares turno-browser's API version as it loads it, and a browser command stops on one that does not fit with one line that says what to update; an older turno-browser refuses an identity.json with a higher format number the same way.
+date: 2026-12-13
+tags: [research]
+releases: ["turno-browser@0.3.0", "turno-cli@0.3.0", "turno-browser@0.11.0", "turno-browser@0.14.0", "turno-cli@0.7.0", "turno-browser@0.15.0", "turno-cli@0.9.0", "turno-browser@0.16.0", "turno-cli@0.10.0", "turno-browser@0.17.0"]
+---
+
+turno switches accounts in coding agents and keeps the conversation, the MCP sign-ins and the browser session; its intended use is separate work and personal accounts. Its browser package, turno-browser, is an MCP server that lets a coding agent drive the Chrome installed on your machine; a browser identity is one persistent Chrome profile that an agent drives, with settings that stay the same between sessions. turno-cli checks the version of turno-browser's API each time it loads the package, and a turno-browser that does not fit stops a browser command with one line that names what to update. The cost is strictness: turno-cli refuses a turno-browser one minor version behind even for a browser command that would not use the new member.
+
+The two are separate npm packages. turno-cli loads turno-browser at run time, in `turno browser`, `turno identity` and shell completion, and knows its functions only through types that the build erases. Without a check, a mismatch between the two installed versions would surface in the middle of a command.
+
+So turno-browser exports a version number for its API, a test in its repository lists the members of its API object, and turno-cli compares the number as it loads the package. turno-browser also gives each identity's settings file, `identity.json`, a format number: an older turno-browser refuses a file whose format number is above the one it reads, with a line that says to update turno-browser. This post describes both checks as they are in turno-cli 0.12.0 and turno-browser 0.17.0.
+
+## An optional package, typed at compile time
+
+Since turno-cli 0.2.0, `turno-cli` does not pull in `turno-browser` and `turno-fonts` (see its [release page](/releases/cli/0-2-0)), and the [install page](/docs/get-started/install#the-browser-package-optional) says turno works without it. In turno-cli's `package.json`, turno-browser appears only under `devDependencies`, as `workspace:*`; the file has no optional or peer dependencies.
+
+The loader, `loadOptional` in `packages/turno/src/cli/optional.ts`, imports the package by name from where turno is installed. If it is not there, the loader looks in the global groups of pnpm 11 and later, when turno itself sits in one, and then in the folder `npm root --global` prints, which, in the words of the code's comment, a Homebrew or npx install of turno cannot see on its own. The npm folder came with turno-cli 0.2.0 and the pnpm groups with 0.3.0.
+
+`packages/turno/src/cli/commands/browser.ts` imports `API_VERSION`, `BrowserApi` and five other types from `"turno-browser"` with `import type`, which, its comment says, the build erases. So turno-cli is compiled against the turno-browser of the same repository and runs against whichever one the machine has.
+
+## The version number and its rule
+
+turno-browser exports the functions turno-cli calls as one frozen object, `api`, and next to it the constant that versions it. In turno-browser 0.17.0:
+
+```ts title="packages/browser/src/api.ts"
+export const API_VERSION = Object.freeze({ major: 1, minor: 18 } as const);
+```
+
+The comment above it states the rule:
+
+> - `minor` goes up when a member is added; a CLI that needs the new member refuses an older package with one message that says to update it.
+> - `major` goes up when a member is removed or renamed, or its arguments, result or meaning change; an older CLI then refuses this package and says to update turno.
+
+With `as const`, the constant's type is the literal `{ readonly major: 1; readonly minor: 18 }` rather than two numbers, which the check in turno-cli relies on.
+
+The contract dates from turno-browser 0.3.0, the first tag whose `api.ts` exports the `api` object and `API_VERSION`. Two more steps, for the credential vault and session export, came in the same release, so the 0.3.0 tag has API 1.2. The major has stayed at 1. Each row below was read from `API_VERSION` at the turno-browser tag and from `BROWSER_API` at the turno-cli tags; releases that kept the number are left out.
+
+| turno-browser | API | What the steps since the previous row added | First turno-cli that needs it |
+| --- | --- | --- | --- |
+| 0.3.0 | 1.2 | the typed `api` object (1.0), the credential vault (1.1), session export and import (1.2) | 0.3.0 |
+| 0.4.0 | 1.10 | `identity.json` keys: `humanize` (1.3), `sharing` (1.4), `engine` and `attach` (1.5), `record` with saved flows, replay and recordings (1.6), `act` and `captcha` (1.7), `tabLocks` (1.8), `live` with the live view (1.9), `userAgent` and `proxy` (1.10) | 0.4.0 |
+| 0.5.0 | 1.12 | the background server of an identity (1.11); `cli`, the identity commands themselves (1.12) | 0.5.0 |
+| 0.7.0 | 1.13 | `readLoginRecord`, `profileHasCookies`, and the sites `loginIdentity` returns | 0.5.2 |
+| 0.9.0 | 1.14 | the `browser` key: `detectBrowsers`, `browserLabel`, `profileLastVersion`, `browserSwitchProblem`, `installBrowser` | 0.6.0 |
+| 0.12.0 | 1.15 | `liveTeach`, teach mode | 0.6.3 |
+| 0.14.0 | 1.16 | `serve <id>`, which a host of `cli` can offer (turno-cli's `turno browser serve`) | 0.7.0 (0.8.0 and 0.8.1 need the same) |
+| 0.15.0 | 1.17 | the vault's passkeys: `vaultPasskeys`, `vaultPasskeyAdd`, `vaultRemovePasskeys`, `vaultImportPasskeys`, `passkeyLabel`, and `password` and `passkeys` in each site of `vaultList` | 0.9.0 |
+| 0.16.0 | 1.18 | `vaultExportPasskeys`, an optional `withVault` for `exportSession`, and what `importSession` restored of the vault | 0.10.0 |
+
+## Checks inside the repository
+
+`packages/browser/test/api.test.ts` holds the list of members, `MEMBERS`, which its comment calls the contract. Two tests in the file make three checks:
+
+- `API_VERSION` equals `{ major: 1, minor: 18 }`, is frozen, and both parts are integers.
+- The sorted keys of `api` equal the sorted `MEMBERS` list, and `api` is frozen. The list has 61 names: the 20 of the first version, then the rest under a comment for the step that added them.
+- Each member of `api` is the same value (`toBe`) as the package's export of that name.
+
+A member added to `api` or taken out of it fails the second check until `MEMBERS` is edited to match. The third check fails for an entry that points to a wrapper or a copy instead of the exported function.
+
+On turno-cli's side, the version it was built for is one line:
+
+```ts title="packages/turno/src/cli/commands/browser.ts"
+export const BROWSER_API: typeof API_VERSION = { major: 1, minor: 18 };
+```
+
+`typeof API_VERSION` is the literal type above, so the object on this line has to hold the same two numbers to type-check. turno-cli's test `is built against the API_VERSION of the workspace turno-browser` also checks that the two are equal. The line has been there since turno-cli 0.3.0, then with 1.2.
+
+## What turno checks and prints at run time
+
+`loadBrowser` hands `BROWSER_API` to `loadOptional`, which compares it with the installed package's `API_VERSION` before any subcommand runs. The comparison, `apiMismatch`, accepts the same major with at least the minor turno-cli was built for, so an older turno-cli accepts a newer minor; the function is the same at every turno-cli tag from 0.3.0 to 0.12.0. After the number, `isBrowserPackage` looks for `ENGINES`, `listIdentities` and `cli`, which its comment calls the calls every subcommand needs.
+
+When the package is missing, `turno browser <command>` prints this on stderr and exits with 1:
+
+```text
+turno: turno-browser is not installed: npm install --global turno-browser
+```
+
+`turno browser` alone, or with `--help`, prints its usage instead, whose footer names the same install command, and exits with 0. `turno identity list` still lists service accounts, shows the same text as a warning under the browser identities, and exits with 0. `turno identity add browser:<id>` prints the line, then `turno: browser identities need turno-browser`, and exits with 2, turno's code for a usage error.
+
+When the package is there but does not fit, the loader throws an error that turno prints as one line, with exit code 1. With turno-cli 0.12.0, which needs 1.18:
+
+```text
+turno: turno-browser is too old for this turno (it has no API_VERSION, this turno needs 1.18 or a later 1.x); update it: npm install --global turno-browser@latest
+turno: turno-browser is too old for this turno (its API is 1.17, this turno needs 1.18 or a later 1.x); update it: npm install --global turno-browser@latest
+turno: turno-browser is too new for this turno (its API is 2.0, this turno speaks 1.x); update turno: turno upgrade
+turno: this turno-browser is too old or not a turno-browser for this turno; update it: npm install --global turno-browser@latest
+```
+
+The first line is what turno-browser 0.2.0 and older get, and the second what turno-browser 0.15.0 and 0.15.1 get. No released turno-browser up to 0.17.0 has API 2.0; the third line is the message for one, as turno-cli's test expects it. The fourth comes from `isBrowserPackage`. Under `--json`, the error is a JSON line on stderr instead.
+
+## The same idea for a file
+
+Each identity keeps its settings in `identity.json`, next to its Chrome profile folder rather than inside it. `settings.ts` follows what it calls turno's state-file convention, which `packages/turno/src/core/state-file.ts` spells out: "A file without one is format 1 (everything written before versioning). A file whose version is above the reader's is from a newer turno and is not read." turno-browser 0.17.0 reads up to format 15. The reader checks the version before any other key; above 15 it reports that one problem, and `readIdentitySettings` turns it into this error:
+
+```text
+identity.json of "<id>" (<path>) is format <n>, from a newer turno-browser (this one reads up to 15); update turno-browser
+```
+
+The wording is the same in each turno-browser from 0.3.0, the release that added the file, to 0.17.0; only the format it reads up to changes. turno-browser 0.10.1 reads up to 13, and the [0.11.0 release page](/releases/browser/0-11-0) says that identity.json "moves to format 14" when a value is `auto` or `false`, or when it sets `notify` or `lastClick`, and that "turno-browser 0.10 refuses a format 14 file". `turno browser doctor` reports the problem as a failing row, and the fix on [its troubleshooting page](/docs/troubleshooting/browser-identity-json-invalid) says: "For a newer format, update turno-browser".
+
+The writer keeps that refusal rare. `writeIdentitySettings` sets `version` from the newest key the file uses, and only an `auto` value, a `false` for a key that had no off value, or a key of format 14 makes it 14; a `keepSessionCookies` key makes it 15, which turno-browser 0.16.2 and older refuse. One test is named "writes format 2 only while a browser key (tabs, backgroundThrottling) is set"; another clears every format 14 value and gets format 1 back. An identity that never used a newer setting keeps a lower number, so an older release's version check passes. Each format below is listed with the first turno-browser whose `IDENTITY_FORMAT_VERSION` reaches it, and the keys and values it had at that tag:
+
+| Format | First turno-browser that reads it | What it added |
+| --- | --- | --- |
+| 1 | 0.3.0 | the file: `timezone`, `languages`, `locale`, `region`, `health` |
+| 2 | 0.3.0 | `tabs`, `backgroundThrottling`, `settle`, `block`, `cache` |
+| 3 | 0.3.0 | `keychain` |
+| 4 to 11 | 0.4.0 | `humanize` (4), `sharing` (5), `engine` and `attach` (6), `record` (7), `act` and `captcha` (8), `tabLocks` (9), `live` (10), `userAgent`, `proxy` and a new `engine` value (11) |
+| 12 | 0.7.0 | `cursor` |
+| 13 | 0.9.0 | `resources`, `policy`, `browser` |
+| 14 | 0.11.0 | `"auto"` for `live.enabled`, `resources`, `humanize.level` and `userAgent`; `false` for seven keys that had no off value; `notify` and `lastClick` |
+| 15 | 0.17.0 | `keepSessionCookies` |
+
+turno-cli does not read or write the file itself: since API 1.12, `turno browser` and the browser part of `turno identity` run turno-browser's own commands through `cli`, and turno-cli's source names `identity.json` only in a help summary. The format check runs in whichever turno-browser is installed.
+
+## Updating both
+
+The [turno-cli 0.10.0 release page](/releases/cli/0-10-0) says under Upgrade: "Update `turno-cli` and `turno-browser` together: turno 0.10.0 needs turno-browser's API 1.18 or a later 1.x, which turno-browser 0.16.0 brings." The [turno-browser 0.16.0 page](/releases/browser/0-16-0) says the same from its side, and the [browser's get-started page](/docs/browser/get-started#with-turno) installs both at once:
+
+```sh
+npm install --global turno-cli turno-browser
+```
+
+They are updated apart: `turno upgrade` updates turno with the tool that installed it ([install page](/docs/get-started/install#update)), and its code has no step for turno-browser. By the comparison above, the order matters one way. A turno-cli that needs a newer minor, updated first, refuses the older turno-browser until it follows. A turno-browser updated first passes the older turno-cli's check while the major stays the same.
+
+## Limits
+
+The number covers only the module turno-cli loads at run time: in turno-cli's source, `API_VERSION` appears only in `browser.ts` and `optional.ts`. `turno-browser-mcp`, the MCP server an agent talks to, is a separate program started as a command, and the number plays no part there. `turno-browser/page`, a second entry point of the package since 0.17.0, is not covered by `API_VERSION`; its names and shapes follow the package's semver.
+
+The compile-time line covers only the turno-browser of the same repository. A turno-cli and a turno-browser built from different commits meet first at the run-time check.
+
+## Sources
+
+- [`packages/browser/src/api.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/browser/src/api.ts) and [`packages/browser/test/api.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/browser/test/api.test.ts) at turno-cli@0.12.0 (the same files as at turno-browser@0.17.0).
+- [`packages/turno/src/cli/commands/browser.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/cli/commands/browser.ts), [`packages/turno/src/cli/optional.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/cli/optional.ts), [`packages/turno/src/cli/commands/identity.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/cli/commands/identity.ts) and [`packages/turno/src/cli/main.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/cli/main.ts); exit codes in [`packages/core/src/cli/exit.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/core/src/cli/exit.ts).
+- Tests: [`packages/turno/test/optional.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/test/optional.test.ts), [`packages/turno/test/cli-browser-identity.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/test/cli-browser-identity.test.ts), [`packages/turno/test/cli-browser.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/test/cli-browser.test.ts), [`packages/browser/test/settings.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/browser/test/settings.test.ts).
+- [`packages/browser/src/settings.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/browser/src/settings.ts) and [`packages/turno/src/core/state-file.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/src/core/state-file.ts).
+- [`packages/turno/package.json`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.0/packages/turno/package.json).
+- Release pages: turno-cli [0.2.0](/releases/cli/0-2-0), [0.3.0](/releases/cli/0-3-0), [0.7.0](/releases/cli/0-7-0), [0.9.0](/releases/cli/0-9-0) and [0.10.0](/releases/cli/0-10-0); turno-browser [0.3.0](/releases/browser/0-3-0), [0.11.0](/releases/browser/0-11-0), [0.14.0](/releases/browser/0-14-0), [0.15.0](/releases/browser/0-15-0), [0.16.0](/releases/browser/0-16-0) and [0.17.0](/releases/browser/0-17-0).
+- Docs: [Install](/docs/get-started/install), [turno-browser: get started](/docs/browser/get-started#with-turno), [An identity's identity.json is invalid](/docs/troubleshooting/browser-identity-json-invalid).
