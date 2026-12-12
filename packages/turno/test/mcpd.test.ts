@@ -327,6 +327,23 @@ describe("call lifecycle", () => {
     expect(manager.list().map((i) => i.upstream.inflightByClient())).toEqual([{}]);
   });
 
+  it("drops a resource subscribe cancelled while its server is still starting", async () => {
+    await boot(fixtureToml("fx"));
+    await connect("fx"); // learns the tools
+    await manager.stopAll();
+    writeFileSync(startDelayFile, "1500");
+    const b = await connect("fx"); // warm cache: nothing starts yet
+    const ac = new AbortController();
+    const sub = b.subscribeResource({ uri: "test://cancelled" }, { signal: ac.signal });
+    await waitFor(() => spawns() === 2, "the server process");
+    ac.abort();
+    await expect(sub).rejects.toThrow();
+    // Stdio keeps order: had the subscribe been sent upstream, the server would log it before this echo.
+    expect(await callText(b, "echo", { text: "up" })).toBe("up");
+    expect(events().filter((e) => e.startsWith("subscribe"))).toEqual([]);
+    expect(manager.list()[0]?.subscriptions.size).toBe(0);
+  });
+
   it("cancels and settles the calls of a session that goes away", async () => {
     await boot(fixtureToml("fx"));
     const a = await connect("fx");

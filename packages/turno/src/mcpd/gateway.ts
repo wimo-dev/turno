@@ -362,7 +362,7 @@ class ClientSession implements ClientHandle {
         this.reply(
           id,
           method === "resources/subscribe"
-            ? await manager.subscribe(this, uri, id)
+            ? await manager.subscribe(this, uri, id, () => state.cancelled)
             : await manager.unsubscribe(this, uri, id),
         );
         return;

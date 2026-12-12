@@ -428,10 +428,15 @@ export class InstanceManager {
     }
   }
 
-  /** resources/subscribe: one upstream subscription per URI and instance, many client subscribers. */
-  async subscribe(client: ClientHandle, uri: string, originId: Id): Promise<Outcome> {
+  /**
+   * resources/subscribe: one upstream subscription per URI and instance, many client subscribers.
+   * `cancelled` works as in `forward`: a subscribe cancelled while the instance starts is not sent.
+   */
+  async subscribe(client: ClientHandle, uri: string, originId: Id, cancelled?: () => boolean): Promise<Outcome> {
     const inst = await this.acquire(client);
     if ("error" in inst || "result" in inst) return inst as Outcome;
+    // Nothing awaits between this check and the call below, so a later cancellation finds it upstream.
+    if (cancelled?.()) return rpcError(ErrorCode.RequestCancelled, "cancelled by the client");
     let subs = inst.subscriptions.get(uri);
     if (!subs) {
       const out = await inst.upstream.call("resources/subscribe", { uri }, client, originId);

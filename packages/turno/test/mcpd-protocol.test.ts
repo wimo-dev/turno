@@ -18,6 +18,7 @@ import { CLIENT_META, type CallStage, SESSION_META } from "../src/mcpd/middlewar
 import {
   MODERN_PROTOCOL_VERSION,
   StatelessClient,
+  type StatelessFront,
   decodeHeaderValue,
   modernErrorCode,
   paramHeaderProblem,
@@ -38,12 +39,14 @@ let port: number;
 let manifest: Manifest;
 let eventsLog: string;
 let toolsFile: string;
+let spawnLog: string;
+let startDelayFile: string;
 let children: ChildProcess[] = [];
 let legacy: Client[] = [];
 let skew = 0;
 
 function fixtureToml(name: string, extra = ""): string {
-  const env = `{ FIXTURE_EVENTS = ${JSON.stringify(eventsLog)}, FIXTURE_TOOLS_FILE = ${JSON.stringify(toolsFile)}, FIXTURE_ACCOUNT = "plain" }`;
+  const env = `{ FIXTURE_EVENTS = ${JSON.stringify(eventsLog)}, FIXTURE_TOOLS_FILE = ${JSON.stringify(toolsFile)}, FIXTURE_LOG = ${JSON.stringify(spawnLog)}, FIXTURE_START_DELAY_FILE = ${JSON.stringify(startDelayFile)}, FIXTURE_ACCOUNT = "plain" }`;
   return `[server.${name}]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(FIXTURE)}]\nenv = ${env}\n${extra}\n`;
 }
 
@@ -213,11 +216,22 @@ const events = () => {
   }
 };
 const inflight = () => (manager?.list() ?? []).reduce((n, i) => n + i.upstream.inflight, 0);
+const spawns = () => {
+  try {
+    return readFileSync(spawnLog, "utf8").split("\n").filter(Boolean).length;
+  } catch {
+    return 0;
+  }
+};
+/** The stateless clients the gateway keeps (private: a test looks at their listen streams). */
+const statelessClients = () => (gw as unknown as { front: StatelessFront }).front.list();
 
 beforeEach(() => {
   sb = sandbox();
   eventsLog = join(sb.home, "events.log");
   toolsFile = join(sb.home, "tools.txt");
+  spawnLog = join(sb.home, "spawn.log");
+  startDelayFile = join(sb.home, "start-delay.txt");
   children = [];
 });
 
@@ -444,6 +458,26 @@ describe("MCP 2026-07-28 (stateless) requests", () => {
     await waitFor(() => inflight() === 0, "the call to settle");
   });
 
+  it("drops a call whose client closes the response while a cold description starts the server", async () => {
+    await boot(fixtureToml("fx"));
+    writeFileSync(startDelayFile, "1500");
+    const abort = new AbortController();
+    const pending = post(
+      "fx",
+      "tools/call",
+      { name: "hang", arguments: { ms: 10_000 } },
+      { signal: abort.signal },
+    ).catch(() => undefined);
+    await waitFor(() => spawns() === 1, "the server process");
+    abort.abort();
+    await pending;
+    // Stdio keeps order: had the hang been sent upstream, the server would log it before this echo.
+    const r = await rpc("fx", "tools/call", { name: "echo", arguments: { text: "up" } });
+    expect(r.last.result.content[0].text).toBe("up");
+    expect(events().filter((e) => e.startsWith("hang"))).toEqual([]);
+    expect(inflight()).toBe(0);
+  });
+
   it("refuses server-to-client requests for a stateless client instead of hanging", async () => {
     await boot(fixtureToml("fx"));
     const started = Date.now();
@@ -499,6 +533,28 @@ describe("MCP 2026-07-28 (stateless) requests", () => {
 
     await sub.close();
     await waitFor(() => events().includes("unsubscribe file:///watched"), "the upstream unsubscribe");
+  });
+
+  it("does not subscribe for a listen stream closed while a cold description starts the server", async () => {
+    await boot(fixtureToml("fx"));
+    writeFileSync(startDelayFile, "1500");
+    const abort = new AbortController();
+    const pending = post(
+      "fx",
+      "subscriptions/listen",
+      { notifications: { resourceSubscriptions: ["file:///watched"] } },
+      { signal: abort.signal },
+      "sub-cold",
+    ).catch(() => undefined);
+    await waitFor(() => spawns() === 1, "the server process");
+    abort.abort();
+    await pending;
+    // Stdio keeps order: a subscribe sent upstream would be logged before this echo returns.
+    const r = await rpc("fx", "tools/call", { name: "echo", arguments: { text: "up" } });
+    expect(r.last.result.content[0].text).toBe("up");
+    expect(statelessClients().reduce((n, c) => n + c.listeners.size, 0)).toBe(0);
+    expect(events().filter((e) => e.startsWith("subscribe"))).toEqual([]);
+    expect(manager?.list()[0]?.subscriptions.size).toBe(0);
   });
 
   it("tells a listen stream when the tool list changes", async () => {

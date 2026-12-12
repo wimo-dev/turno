@@ -649,11 +649,34 @@ export class StatelessFront {
     client: StatelessClient,
   ): Promise<void> {
     const manager = this.opts.manager;
+    // Our own id for the call, so two requests of one client never collide upstream.
+    const internal = `h${++this.seq}`;
+    let settled = false;
+    let closed = false;
+    // Listen before the first await: a describe on a cold cache starts the server, and the
+    // client may close the request meanwhile.
+    res.on("close", () => {
+      if (settled) return;
+      closed = true;
+      // Closing the response is the cancellation signal in this revision.
+      try {
+        manager
+          .existing(client)
+          ?.upstream.notify(
+            "notifications/cancelled",
+            { requestId: internal, reason: "the client closed the request" },
+            client,
+          );
+      } catch {
+        /* the server left the manifest; nothing to cancel */
+      }
+    });
     if (method === "tools/call") {
       // The Mcp-Param-* headers are this revision's transport check, so they come before the
       // call middleware (whose first stage is the tool filter).
       const tool = typeof params.name === "string" ? params.name : "";
       const d = await manager.describe(client);
+      if (closed) return;
       const def = (d.tools ?? []).find((t) => isObject(t) && t.name === tool);
       const problem = def ? paramHeaderProblem(def, params.arguments, req.headers) : undefined;
       if (problem) {
@@ -674,28 +697,8 @@ export class StatelessFront {
       stream: meta.progressToken !== undefined || logLevel !== undefined,
       ...(logLevel ? { logLevel } : {}),
     };
-    // Our own id for the call, so two requests of one client never collide upstream.
-    const internal = `h${++this.seq}`;
     client.calls.set(internal, call);
     if (call.stream) openSse(res);
-    let settled = false;
-    let closed = false;
-    res.on("close", () => {
-      if (settled) return;
-      closed = true;
-      // Closing the response is the cancellation signal in this revision.
-      try {
-        manager
-          .existing(client)
-          ?.upstream.notify(
-            "notifications/cancelled",
-            { requestId: internal, reason: "the client closed the request" },
-            client,
-          );
-      } catch {
-        /* the server left the manifest; nothing to cancel */
-      }
-    });
     let outcome: Outcome;
     try {
       outcome =
@@ -720,7 +723,14 @@ export class StatelessFront {
   ): Promise<void> {
     const manager = this.opts.manager;
     const asked = isObject(params.notifications) ? params.notifications : {};
+    let open = true;
+    // Listen before the first await: a describe on a cold cache starts the server, and the
+    // client may close the stream meanwhile.
+    res.on("close", () => {
+      open = false;
+    });
     const d = await manager.describe(client);
+    if (!open) return;
     const caps = d.capabilities;
     const filter: Listener["filter"] = {};
     if (asked.toolsListChanged === true && caps.tools) filter.toolsListChanged = true;
@@ -732,7 +742,6 @@ export class StatelessFront {
     const listener = new Listener(res, id, filter);
     openSse(res);
     client.listeners.add(listener);
-    let open = true;
     const subscribed: string[] = [];
     // Drop upstream subscriptions no other stream of this client still wants.
     const release = (list: string[]) => {
@@ -742,7 +751,6 @@ export class StatelessFront {
       }
     };
     res.on("close", () => {
-      open = false;
       if (listener.timer) clearInterval(listener.timer);
       client.listeners.delete(listener);
       release([...subscribed]);
@@ -750,12 +758,13 @@ export class StatelessFront {
     const subscribes = isObject(caps.resources) && caps.resources.subscribe === true;
     if (uris.length && subscribes) {
       for (const uri of uris) {
-        const out = await manager.subscribe(client, uri, `h${++this.seq}`);
-        if ("error" in out)
-          this.opts.log?.(
-            `${client.ctx.serverName}: subscriptions/listen could not subscribe to a resource: ${out.error.message}`,
-          );
-        else if (!open) release([uri]);
+        const out = await manager.subscribe(client, uri, `h${++this.seq}`, () => !open);
+        if ("error" in out) {
+          if (open)
+            this.opts.log?.(
+              `${client.ctx.serverName}: subscriptions/listen could not subscribe to a resource: ${out.error.message}`,
+            );
+        } else if (!open) release([uri]);
         else subscribed.push(uri);
       }
       if (subscribed.length) filter.resourceSubscriptions = [...subscribed];
