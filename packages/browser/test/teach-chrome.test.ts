@@ -193,7 +193,8 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
     expect(readFileSync(file, "utf8")).not.toContain(token);
     const typed = flow.params.find((p) => !p.sensitive);
 
-    // A fresh server never gave the mark: the agent opens the page itself and replays the person's steps.
+    // A fresh server never gave the mark: the navigation stops with an error, and the agent opens
+    // the page itself and replays the person's steps from the next one.
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [bin, "--identity", "teach", "--headless"],
@@ -208,6 +209,11 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
         ((await client.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content
           .map((c) => c.text ?? "")
           .join("\n");
+      const stopped = await text("browser_replay", { flow: "token-page", params: { [typed!.name]: "Grace" } });
+      expect(stopped).toMatch(
+        /Step 1 of \d+ \(.*\) failed: \[masked:[\w-]+\] in .* is not a value this browser masked/,
+      );
+      expect(stopped).toContain('"from": 2');
       await text("browser_navigate", { url: page });
       const replayed = await text("browser_replay", {
         flow: "token-page",
