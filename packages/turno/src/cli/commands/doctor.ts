@@ -397,9 +397,14 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
   const storeProblem = secretStoreProblem(env);
   const store = storeProblem ? "" : secretStoreLabel(env);
   if (storeProblem)
-    add("system", "fail", "secret store: TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve", {
-      manual: `${storeProblem}; set TURNO_SECRET_STORE to system, or to command: and the absolute path of an executable secret helper`,
-    });
+    add(
+      "system",
+      "fail",
+      "secret store: TURNO_SECRET_STORE names no store turno can use, so keychain: references cannot resolve",
+      {
+        manual: `${storeProblem}; set TURNO_SECRET_STORE to system, or to command: and the absolute path of an executable secret helper`,
+      },
+    );
   else if (store === "none")
     add("system", "info", "secret store: none (keychain: references cannot resolve; env: ones work)", {
       manual: "install secret-tool (libsecret) to use keychain: references",
