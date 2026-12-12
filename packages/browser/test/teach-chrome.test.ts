@@ -6,15 +6,16 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { type Browser, chromium } from "patchright-core";
 import type { SecretStore } from "turno-core/secrets";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { flowPath, readFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
 import { Redactor } from "../src/redact.js";
 import { chromeEnv } from "../src/settings.js";
 import { SENSITIVE_MARK } from "../src/sensitive.js";
 import { TeachSession } from "../src/teach.js";
-import { vaultAdd } from "../src/vault.js";
+import { vaultAdd, vaultRemove } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -217,6 +218,66 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
       await text("browser_navigate", { url: page });
       const replayed = await text("browser_replay", {
         flow: "token-page",
+        from: 2,
+        params: { [typed!.name]: "Grace" },
+      });
+      expect(replayed).not.toMatch(/failed/i);
+      expect(await text("browser_snapshot", {})).toContain("Ordered Grace as a gift");
+    } finally {
+      await transport.close();
+    }
+  }, 120_000);
+
+  it("saves a vault value in the start address as its mark, and replay stops at that navigation instead of opening the mark", async () => {
+    // A store the replaying server reads too: it hides the vault's values from its first call on.
+    // Its sign-in page is elsewhere, so no step here signs in to it; its values are hidden anywhere.
+    fakeSecretStore(sb);
+    const username = "gracehopper";
+    const site = { urls: ["https://profile.example.com/login"], username, password: "Pr0file pass-word" };
+    await vaultAdd("teach", "profile", site, { env: sb.env });
+    onTestFinished(() => vaultRemove("teach", "profile", { env: sb.env }).then(() => {}));
+    const page = url.replace(/\/order$/, `/area/${username}`);
+    const { flow, file } = await teach(
+      "vault-page",
+      async (p) => {
+        await p.getByLabel("Name").click();
+        await p.keyboard.type("Ada");
+        await p.getByLabel("Gift wrap").click();
+        await p.getByRole("button", { name: "Order" }).click();
+        await expect.poll(() => p.textContent("#out")).toBe("Ordered Ada as a gift");
+      },
+      page,
+    );
+    const mark = /\/area\/\[vault: profile username\]$/;
+    expect(flow.steps[0]).toMatchObject({ tool: "browser_navigate" });
+    expect(flow.steps[0]!.args.url).toMatch(mark);
+    for (const step of flow.steps.slice(1)) expect(step.url).toMatch(mark);
+    expect(readFileSync(file, "utf8")).not.toContain(username);
+    const typed = flow.params.find((p) => !p.sensitive);
+
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [bin, "--identity", "teach", "--headless"],
+      env: sb.env as Record<string, string>,
+      cwd: sb.home,
+      stderr: "pipe",
+    });
+    const client = new Client({ name: "teach-replay", version: "0.0.0" });
+    await client.connect(transport);
+    try {
+      const text = async (name: string, args: Record<string, unknown>) =>
+        ((await client.callTool({ name, arguments: args })) as { content: { text?: string }[] }).content
+          .map((c) => c.text ?? "")
+          .join("\n");
+      // The navigation stops: the browser does not open the mark as an address.
+      const stopped = await text("browser_replay", { flow: "vault-page", params: { [typed!.name]: "Grace" } });
+      expect(stopped).toMatch(/Step 1 of \d+ \(.*\) failed: the address .* holds a vault value's mark/);
+      expect(stopped).toContain('"from": 2');
+      expect(stopped).not.toMatch(/Page URL: .*vault/);
+      // The agent opens the page itself; the rest of the steps match it.
+      await text("browser_navigate", { url: page });
+      const replayed = await text("browser_replay", {
+        flow: "vault-page",
         from: 2,
         params: { [typed!.name]: "Grace" },
       });

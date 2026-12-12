@@ -109,6 +109,30 @@ interface RunContext {
   depth: number;
 }
 
+/** A vault value's mark (`[vault: <site> username]`), as a flow saves it or percent-encoded. */
+const VAULT_MARK = /(?:\[|%5B)vault(?::|%3A)/i;
+
+/**
+ * The first string under a `url` key, at any depth, that holds a vault value's mark. Replay never
+ * puts a vault value into an address: a flow file names the address, so it could send the value
+ * anywhere. Such a step stops instead of opening the mark as text.
+ */
+function vaultMarkedUrl(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    for (const v of value) {
+      const found = vaultMarkedUrl(v);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (!value || typeof value !== "object") return undefined;
+  for (const [k, v] of Object.entries(value)) {
+    const found = k === "url" && typeof v === "string" ? (VAULT_MARK.test(v) ? v : undefined) : vaultMarkedUrl(v);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /**
  * The method a `browser_login` step signs in with: the one it names, else `password` when the
  * person's own submit of the sign-in follows it (`FlowStep.signInSubmit`, which only a sign-in
@@ -179,6 +203,12 @@ async function runStep(
     return { ok: true, note: `${inner.steps.length} steps` };
   }
   const args = fillParams(step.args, values) as Record<string, unknown>;
+  const marked = vaultMarkedUrl(args);
+  if (marked !== undefined)
+    return {
+      ok: false,
+      message: `the address ${marked} holds a vault value's mark, and replay never puts a vault value into an address: open the page yourself`,
+    };
   const used: string[] = [];
   let checked = 0;
   for (const [path, target] of Object.entries(step.targets ?? {})) {

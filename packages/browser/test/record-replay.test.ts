@@ -507,6 +507,56 @@ describe.skipIf(reason !== undefined)(
       await later.close();
     }, 120_000);
 
+    it("saves a vault value in a navigation's address as its mark, and replay stops at that navigation", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("vault-path", sb.env);
+      const username = "gracehopper";
+      // Its sign-in page is elsewhere; the server hides its values anywhere from its first call on.
+      await vaultAdd(
+        "vault-path",
+        "profile",
+        { urls: ["https://profile.example.com/login"], username, password: VAULT_PASSWORD },
+        { env: sb.env },
+      );
+      const client = await start("vault-path");
+      const page = `${web.url}/area/${username}`;
+      expect((await call(client, "browser_record", { action: "start", name: "vault-page" })).error).toBe(false);
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      const snap = (await call(client, "browser_snapshot")).text;
+      const typed = await call(client, "browser_type", { target: ref(snap, "textbox", "Email"), text: EMAIL });
+      expect(typed.error, typed.text).toBe(false);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const steps = readFlow("vault-path", "vault-page", sb.env).steps;
+      // As the browser writes the address, its spaces escaped or not.
+      const mark = /\/area\/\[vault:(?: |%20)profile(?: |%20)username\]$/;
+      expect(steps.map((s) => s.tool)).toEqual(["browser_navigate", "browser_type"]);
+      expect(steps[0]!.args.url).toMatch(mark);
+      expect(steps[1]!.url).toMatch(mark);
+      expect(allText(flowsDir("vault-path", sb.env))).not.toContain(username);
+
+      // The navigation stops: the browser does not open the mark as an address.
+      expect((await call(client, "browser_navigate", { url: `${web.url}/login` })).error).toBe(false);
+      const stopped = await call(client, "browser_replay", {
+        flow: "vault-page",
+        params: { email: "bob@example.com" },
+      });
+      expect(stopped.error).toBe(true);
+      expect(stopped.text).toMatch(/Step 1 of 2 \(.*\) failed: the address .* holds a vault value's mark/);
+      expect(stopped.text).toContain('"from": 2');
+      expect(stopped.text).toMatch(/Page URL: .*\/login$/m);
+      // The agent opens the page itself; the next step matches it.
+      expect((await call(client, "browser_navigate", { url: page })).error).toBe(false);
+      const replayed = await call(client, "browser_replay", {
+        flow: "vault-page",
+        from: 2,
+        params: { email: "carol@example.com" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      expect((await call(client, "browser_snapshot")).text).toMatch(/textbox "Email"[^\n]*: carol@example\.com/);
+      await client.close();
+    }, 120_000);
+
     it('with "sharing": "tabs", records only the session that started, and replays in its tabs', async () => {
       const web = await site();
       onTestFinished(() => web.close());
