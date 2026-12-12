@@ -331,7 +331,7 @@ describe("call lifecycle", () => {
     await boot(fixtureToml("fx"));
     await connect("fx"); // learns the tools
     await manager.stopAll();
-    writeFileSync(startDelayFile, "1500");
+    writeFileSync(startDelayFile, "3000");
     const b = await connect("fx"); // warm cache: nothing starts yet
     const ac = new AbortController();
     const sub = b.subscribeResource({ uri: "test://cancelled" }, { signal: ac.signal });

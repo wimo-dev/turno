@@ -680,6 +680,7 @@ export class StatelessFront {
       const def = (d.tools ?? []).find((t) => isObject(t) && t.name === tool);
       const problem = def ? paramHeaderProblem(def, params.arguments, req.headers) : undefined;
       if (problem) {
+        settled = true;
         sendJson(res, 400, errorBody(id, ModernErrorCode.HeaderMismatch, `Header mismatch: ${problem}`));
         return;
       }

@@ -460,7 +460,7 @@ describe("MCP 2026-07-28 (stateless) requests", () => {
 
   it("drops a call whose client closes the response while a cold description starts the server", async () => {
     await boot(fixtureToml("fx"));
-    writeFileSync(startDelayFile, "1500");
+    writeFileSync(startDelayFile, "3000");
     const abort = new AbortController();
     const pending = post(
       "fx",
@@ -537,7 +537,7 @@ describe("MCP 2026-07-28 (stateless) requests", () => {
 
   it("does not subscribe for a listen stream closed while a cold description starts the server", async () => {
     await boot(fixtureToml("fx"));
-    writeFileSync(startDelayFile, "1500");
+    writeFileSync(startDelayFile, "3000");
     const abort = new AbortController();
     const pending = post(
       "fx",
