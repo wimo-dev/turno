@@ -19,7 +19,8 @@ import type { BrowserContext, Frame, Page, Request } from "patchright-core";
  *
  * None of this is a guarantee against an agent that runs scripts: an identity policy that turns
  * the script tools off is (`policy.ts`). This is a second defense, and it knows only what this
- * server saw: code an earlier server's session left in a persistent profile is not known.
+ * server saw: with a persistent profile, something a script left installed for a site (a service
+ * worker) can stay active after the browser restarts, and a later server does not know about it.
  */
 export class AgentCode {
   /** Origins a script tool ran on, or that loaded something while an agent's route was active. */
@@ -91,8 +92,8 @@ export class AgentCode {
     const after = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
       this.userBrowser
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
-        : "A restart does not clear what a script stored in a persistent profile (an identity's), such as a service worker: there, the person clears this site's data before signing in again."
-    }`;
+        : "With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts, and this server does not know about it then: the person clears the site's data before signing in again."
+    } What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off (evaluate and run_code).`;
     if (this.everywhere === "server-code")
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
     if (this.everywhere === "unreadable")
@@ -117,7 +118,7 @@ export class AgentCode {
       return `${what} puts no vault value into this page: the origin of one of its frames could not be read. Nothing was filled; try again once the page has loaded.`;
     const reached = [...new Set([...urlOrigins(page), ...found])].filter((origin) => this.origins.has(origin));
     if (reached.length)
-      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}. Nothing was filled. ${after}`;
+      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}. Nothing was filled. ${after}`;
     return undefined;
   }
 
@@ -130,17 +131,17 @@ export class AgentCode {
  * Why a call is refused for a `url` argument (at any depth: a navigation, a new tab, a batch
  * step; a batch check's `expect.url`, which only reads the page's URL, is not one) that runs
  * code instead of loading a page, with or without a policy: `javascript:` and `vbscript:`; a
- * `data:` URL that shows a document (only plain text, images, audio, video, JSON and PDF are
- * let through), which is a page the agent writes, scripts included; and a `blob:` URL, content a
+ * `data:` URL that shows a document (`INERT_DATA` lists what is let through), which is a page
+ * the agent writes, scripts included; and a `blob:` URL, content a
  * page created that runs with that page's origin.
  */
 export function codeUrlRefusal(name: string, args: unknown): string | undefined {
   for (const url of urlArgs(args)) {
     const scheme = schemeOf(url);
     if (scheme === "javascript" || scheme === "vbscript")
-      return `${name} does not open a ${scheme}: URL: it runs code in the page instead of loading one. To run a script, use browser_evaluate if the identity's policy allows it.`;
+      return `${name} does not open a ${scheme}: URL: it runs code in the page instead of loading one. To run a script, use browser_evaluate or browser_evaluate_page if the identity's policy allows it.`;
     if (scheme === "data" && !inertData(url))
-      return `${name} does not open a data: URL that shows a document: it is a page the agent writes, scripts included. Serve the page from a local server instead; plain text, images, audio, video, JSON and PDF data: URLs open.`;
+      return `${name} does not open a data: URL that shows a document: it is a page the agent writes, scripts included. Serve the page from a local server instead; a data: URL opens with no media type or as plain text, CSV, JSON, PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image.`;
     if (scheme === "blob")
       return `${name} does not open a blob: URL: it is content a page created, and it runs with that page's origin.`;
   }

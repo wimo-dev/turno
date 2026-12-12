@@ -134,15 +134,19 @@ describe("AgentCode origins", () => {
     }
   });
 
-  it("says the refusal lasts while the server runs, that a restart does not clear a persistent profile, and what the person does in their own Chrome", async () => {
+  it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {
     const code = new AgentCode();
     await code.scriptRuns("browser_evaluate", signIn());
-    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
-      /while this server runs.*A restart does not clear what a script stored in a persistent profile/,
+    const policy =
+      /What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off/;
+    const profile = await code.refusal(signIn(), "browser_login", "a");
+    expect(profile).toMatch(
+      /while this server runs.*With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts/,
     );
+    expect(profile).toMatch(policy);
     code.userBrowser = true;
-    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
-      /while this server runs.*closes this site's tabs or restarts Chrome/,
-    );
+    const own = await code.refusal(signIn(), "browser_login", "a");
+    expect(own).toMatch(/while this server runs.*closes this site's tabs or restarts Chrome/);
+    expect(own).toMatch(policy);
   });
 });

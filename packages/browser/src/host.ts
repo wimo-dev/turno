@@ -2774,7 +2774,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const risk = await this.scriptRisk(name, backend);
     if (!risk) {
       // Not refused: a script tool may run, and browser_login no longer fills what it can reach.
-      if (SCRIPT_TOOLS.has(name)) await this.host.agentCode.scriptRuns(name, backendContext(backend)?.currentTab()?.page);
+      if (SCRIPT_TOOLS.has(name))
+        await this.host.agentCode.scriptRuns(name, backendContext(backend)?.currentTab()?.page);
       return undefined;
     }
     if (risk === "vault-code") {

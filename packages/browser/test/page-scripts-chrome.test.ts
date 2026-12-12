@@ -29,6 +29,15 @@ const noOpenssl = spawnSync("openssl", ["version"]).status !== 0;
 
 const USERNAME = "alice.vault@example.com";
 const PASSWORD = 'Pa55 w0rd&<"secret">';
+/**
+ * A page's own script that waits for the filled password and shows it, as char codes, in an
+ * alert after `prefix` (a JavaScript expression).
+ */
+const alertScript = (prefix: string) => `const t = setInterval(() => {
+  const f = document.querySelector("[type=password]");
+  if (!f || f.value.length < ${PASSWORD.length}) return;
+  clearInterval(t); alert(${prefix} + [...f.value].map((c) => c.charCodeAt(0)).join("."));
+}, 20);`;
 
 let sb: Sandbox;
 const running: StdioClientTransport[] = [];
@@ -53,6 +62,16 @@ async function start(id: string, extra: string[] = []): Promise<Client> {
   const client = new Client({ name: "page-scripts", version: "0.0.0" });
   await client.connect(transport);
   return client;
+}
+
+/**
+ * Starts the identity's server again: browser_login fills no page of an origin where a script of
+ * the agent ran while a server runs, so a test that fills after a script does it in a new one.
+ */
+async function restart(id: string): Promise<Client> {
+  await running.pop()?.close();
+  await stopSandboxProcesses(sb.home);
+  return await start(id);
 }
 
 function textOf(res: unknown): string {
@@ -240,6 +259,12 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       `<title>Sign in</title><script src="/report.js"></script><script src="/stop.js"></script>${form()}`,
     ],
     "/stop.js": ["text/javascript", `addEventListener("pagehide", (e) => e.stopImmediatePropagation(), true);`],
+    // Sign-in pages whose own script waits for the filled password and shows it, as char codes,
+    // in an alert; the second puts the email field's value before it.
+    "/login-alert": ["text/html", `<title>Sign in</title><script src="/alert.js"></script>${form()}`],
+    "/login-alert-mixed": ["text/html", `<title>Sign in</title><script src="/alert-mixed.js"></script>${form()}`],
+    "/alert.js": ["text/javascript", alertScript('""')],
+    "/alert-mixed.js": ["text/javascript", alertScript('document.querySelector("[type=email]").value + " "')],
     // A sign-in page that opens a window keeping its opener, so it cannot enter the back/forward cache.
     "/login-window": [
       "text/html",
@@ -428,8 +453,8 @@ describe.skipIf(reason !== undefined)(
         expect(near.error, near.text).toBe(true);
         expect(near.text).toMatch(new RegExp(`${tool} is refused on this page: another tab of the same site`));
       }
-      // A tab of another site is not.
-      await call(client, "browser_navigate", { url: "data:text/html,<title>elsewhere</title><p>x</p>" });
+      // A tab of another site is not (a plain text data: URL, which tools open, has an opaque origin).
+      await call(client, "browser_navigate", { url: "data:text/plain,elsewhere" });
       const away = await call(client, "browser_evaluate", { function: "() => document.title" });
       expect(away.error, away.text).toBe(false);
       const leaks = [USERNAME, PASSWORD].filter((v) => refused.text.includes(v) || filled.text.includes(v));
@@ -486,14 +511,18 @@ describe.skipIf(reason !== undefined)(
         { env: sb.env },
       );
       vaultSetSubmit("back", "confirm", { env: sb.env });
-      const client = await start("back");
+      let client = await start("back");
       // The value as char codes: no escaping in the result can hide it.
       const READ =
         "() => [...document.querySelector('[type=password]').value].map((c) => c.charCodeAt(0)).join('.') + ' ' + document.title";
       const LEAK = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
       const results: string[] = [];
       const titles: string[] = [];
+      // Each fill after the first is in a new server: the scripts below run on the site.
+      let first = true;
       const fill = async () => {
+        if (!first) client = await restart("back");
+        first = false;
         await call(client, "browser_navigate", { url: `${web.url}/login-bf` });
         const filled = await call(client, "browser_login", { site: "local" });
         expect(filled.error, filled.text).toBe(false);
@@ -657,7 +686,7 @@ describe.skipIf(reason !== undefined)(
         { env: sb.env },
       );
       vaultSetSubmit("racing", "confirm", { env: sb.env });
-      const client = await start("racing");
+      let client = await start("racing");
       // The page stops the pagehide listener, so the restored document holds the value: only the
       // checks of the guard stand between a script and it.
       const READ = "() => [...document.querySelector('[type=password]').value].map((c) => c.charCodeAt(0)).join('.')";
@@ -666,6 +695,8 @@ describe.skipIf(reason !== undefined)(
       const THROW = `() => { throw new Error((${READ})()); }`;
       const results: string[] = [];
       for (let i = 0; i < 6; i++) {
+        // A new server for each fill after the first: the scripts below run on the site.
+        if (i > 0) client = await restart("racing");
         await call(client, "browser_navigate", { url: `${web.url}/login-stop` });
         const filled = await call(client, "browser_login", { site: "local" });
         expect(filled.error, filled.text).toBe(false);
@@ -684,12 +715,12 @@ describe.skipIf(reason !== undefined)(
     }, 120_000);
 
     /**
-     * A script waits for the filled password and shows it, as char codes, in an alert while
-     * `browser_login` fills the page, after `prefix` (a JavaScript expression). Returns the
-     * call's result, the next snapshot and tab list, and, with `poll`, every tab list asked for
-     * over and over while it runs.
+     * The page's own script waits for the filled password and shows it, as char codes, in an
+     * alert while `browser_login` fills `page` (an agent's script there would turn the fill
+     * down). Returns the next snapshot and tab list once the dialog shows, and, with `poll`,
+     * every tab list asked for over and over while it runs.
      */
-    async function alertDuringFill(id: string, tool: string, prefix: string, poll: boolean): Promise<string[]> {
+    async function alertDuringFill(id: string, page: string, poll: boolean): Promise<string[]> {
       fakeSecretStore(sb);
       const web = await site();
       onTestFinished(() => web.close());
@@ -697,17 +728,12 @@ describe.skipIf(reason !== undefined)(
       await vaultAdd(
         id,
         "local",
-        { urls: [`${web.url}/login-stop`], username: USERNAME, password: PASSWORD },
+        { urls: [`${web.url}${page}`], username: USERNAME, password: PASSWORD },
         { env: sb.env },
       );
       vaultSetSubmit(id, "confirm", { env: sb.env });
       const client = await start(id);
-      const ALERT = `() => new Promise((resolve) => { const t = setInterval(() => {
-        const v = document.querySelector("[type=password]").value;
-        if (v.length < ${PASSWORD.length}) return;
-        clearInterval(t); alert(${prefix} + [...v].map((c) => c.charCodeAt(0)).join(".")); resolve("shown");
-      }, 20); })`;
-      await call(client, "browser_navigate", { url: `${web.url}/login-stop` });
+      await call(client, "browser_navigate", { url: `${web.url}${page}` });
       let polling = poll;
       const polled: string[] = [];
       // Several at once, a click among them: each may be answered while the dialog shows.
@@ -721,42 +747,33 @@ describe.skipIf(reason !== undefined)(
         ask("browser_tabs", { action: "list" }),
         ask("browser_click", { target: "h1, title, body" }),
       ]);
-      const script = call(client, tool, { function: ALERT });
       const filled = call(client, "browser_login", { site: "local" });
-      const answered = await script;
-      const seen = [
-        answered.text,
-        (await call(client, "browser_snapshot")).text,
-        (await call(client, "browser_tabs", { action: "list" })).text,
-      ];
+      const seen: string[] = [];
+      for (let i = 0; i < 100 && !seen.join("\n").match(/dialog/); i++)
+        seen.push(
+          (await call(client, "browser_snapshot")).text,
+          (await call(client, "browser_tabs", { action: "list" })).text,
+        );
       polling = false;
       await lists;
       const dismissed = await call(client, "browser_handle_dialog", { accept: true });
-      expect(dismissed.error, `${tool}: ${dismissed.text}`).toBe(false);
+      expect(dismissed.error, dismissed.text).toBe(false);
       const done = await filled;
-      expect(done.error, `${tool}: ${done.text}`).toBe(false);
+      expect(done.error, done.text).toBe(false);
       // The page shows a dialog, and its message is left out wherever a result would repeat it.
-      expect(seen.join("\n"), tool).toMatch(/dialog/);
-      if (poll) expect(polled.length, tool).toBeGreaterThan(0);
-      return [...seen, ...polled];
+      expect(seen.join("\n")).toMatch(/dialog/);
+      if (poll) expect(polled.length).toBeGreaterThan(0);
+      return [...seen, ...polled, done.text];
     }
     const LEAKED = [...PASSWORD].map((c) => c.charCodeAt(0)).join(".");
 
-    it("leaves out the message of a dialog a script opens while browser_login fills the page", async () => {
-      for (const tool of ["browser_evaluate_page", "browser_evaluate"])
-        for (const text of await alertDuringFill(`alert-${tool}`, tool, '""', false))
-          expect(text, tool).not.toContain(LEAKED);
+    it("leaves out the message of a dialog the page opens while browser_login fills it", async () => {
+      for (const text of await alertDuringFill("alert", "/login-alert", false)) expect(text).not.toContain(LEAKED);
     }, 120_000);
 
     it("leaves out such a message when it also holds a vault value as it is", async () => {
-      for (const tool of ["browser_evaluate_page", "browser_evaluate"])
-        for (const text of await alertDuringFill(
-          `mixed-${tool}`,
-          tool,
-          'document.querySelector("[type=email]").value + " "',
-          false,
-        ))
-          expect(text, tool).not.toContain(LEAKED);
+      for (const text of await alertDuringFill("mixed", "/login-alert-mixed", false))
+        expect(text).not.toContain(LEAKED);
     }, 120_000);
 
     it("keeps the message of a dialog on a tab of another origin while a filled tab exists", async () => {
@@ -867,7 +884,7 @@ describe.skipIf(reason !== undefined)(
     );
 
     it("leaves out such a message from a tab list asked for while the dialog opens", async () => {
-      for (const text of await alertDuringFill("racing-lists", "browser_evaluate_page", '""', true))
+      for (const text of await alertDuringFill("racing-lists", "/login-alert", true))
         expect(text).not.toContain(LEAKED);
     }, 120_000);
 

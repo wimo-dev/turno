@@ -635,6 +635,19 @@ describe.skipIf(reason !== undefined)(
         await refused(client, /a script of the agent/);
       }, 120_000);
 
+      it("refuses an origin browser_evaluate_page ran on", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("ownctx", web.url);
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        const client = await start("ownctx");
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        const planted = await call(client, "browser_evaluate_page", { function: `() => { ${COPY} return "set"; }` });
+        expect(planted.error, planted.text).toBe(false);
+        await refused(client, /a script of the agent \(browser_evaluate, browser_evaluate_page,/);
+        expect(web.posted).toEqual([]);
+      }, 120_000);
+
       it("refuses the origin of an about:blank window a script ran in", async () => {
         const web = await site();
         onTestFinished(() => web.close());
