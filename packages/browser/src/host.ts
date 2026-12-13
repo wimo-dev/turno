@@ -815,6 +815,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly watch: BrowserWatch;
   /** The person step a call waits for in pieces (`step-wait.ts`), with the watch's pause. */
   private readonly steps: StepTable<StepResultOf>;
+  /** How the person step in `steps` holds the browser, as `runStep` reports it (`stepHolds`). */
+  private stepHold: { step?: OpenStep<StepResultOf>; since?: number; released: boolean } | undefined;
 
   constructor(
     private readonly host: {
@@ -2879,6 +2881,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
       : undefined;
     if (!unseen) this.notify(click ? said.title.toLowerCase() : "your turn", params.instruction);
+    const hold: { step?: OpenStep<StepResultOf>; since?: number; released: boolean } = { released: false };
     // The step runs on its own: a call that stops waiting leaves it up for the next one.
     const stop = new AbortController();
     const run = runStep(params, {
@@ -2894,6 +2897,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       currentPage: () => stock.currentPage(),
       locale: running.locale,
       cue: click ? "last-click" : this.challengeUrls.get(page) === page.url() ? "captcha" : "step",
+      held: (since) => {
+        if (since !== undefined) hold.since = since;
+      },
+      released: () => {
+        hold.released = true;
+      },
     });
     const step = this.steps.open(
       { by: HUMAN_STEP_TOOL, instruction: params.instruction, timeoutMs: params.timeoutMs },
@@ -2901,6 +2910,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       () => stop.abort(),
     );
     if ("busy" in step) return errorResult(stepBusyMessage(step.busy, Date.now() - step.busy.began), json);
+    hold.step = step;
+    this.stepHold = hold;
     return await wait(step);
   }
 
@@ -2957,7 +2968,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       // A call that passed the hold before a person step opened: the step checked for this state
       // with no await before it opened, so code that could reach every page does not start under it.
-      if (name === "browser_run_code_unsafe" && this.steps.running) {
+      if (name === "browser_run_code_unsafe" && this.stepHolds()) {
         pin?.release();
         return `${name} is refused while a person step (${HUMAN_STEP_TOOL}) is open: code run there can reach every page, where the person may type a password. Call it again once the step has ended.`;
       }
@@ -3019,6 +3030,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * Whether a person step holds the browser now: from the moment it opens until `runStep` lets
+   * the held calls resume (or the person resumes them), so a call that resumes with them is not
+   * refused as if the step still ran. A step `runStep` does not run (a passkey prompt) holds
+   * while it runs.
+   */
+  private stepHolds(): boolean {
+    const running = this.steps.running;
+    if (!running) return false;
+    const hold = this.stepHold;
+    if (!hold || hold.step !== running) return true;
+    if (hold.released) return false;
+    return hold.since === undefined || this.watch.gate.paused?.since === hold.since;
+  }
+
+  /**
    * Before a stock call runs: the browser context of its tab is watched (`agentCode`), and a
    * route it asks for counts from now, so a load while the call runs, or a call that fails
    * midway, is covered. A route is removed only after a `browser_unroute` that succeeded. Returns
@@ -3034,7 +3060,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (page) this.host.agentCode.watch(page.context());
     if (name !== "browser_route") return undefined;
     const baseURL = this.host.config.browser?.contextOptions?.baseURL;
-    const now = this.host.guard.holdsAny() ? "filled" : this.steps.running ? "step" : undefined;
+    const now = this.host.guard.holdsAny() ? "filled" : this.stepHolds() ? "step" : undefined;
     const refused = this.host.agentCode.routeRefusal(args, now, typeof baseURL === "string" ? baseURL : undefined);
     if (refused) return refused;
     this.host.agentCode.routeAsked(session, args.pattern);

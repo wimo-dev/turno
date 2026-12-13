@@ -66,6 +66,8 @@ export class AgentCode {
   private readonly filledSites = new Set<string>();
   /** `browser_run_code_unsafe` ran, or an origin could not be read: every page counts. */
   private everywhere: "server-code" | "unreadable" | undefined;
+  /** `browser_run_code_unsafe` ran, whatever `everywhere` held before: person steps do not start. */
+  private serverCode = false;
   /** A route was active at some point: a context watched only later may have missed a load. */
   private routedOnce = false;
   /** Contexts whose requests are watched; `blind` when watching began after a route was active. */
@@ -170,7 +172,10 @@ export class AgentCode {
         return end;
       },
     };
-    if (name === "browser_run_code_unsafe") this.everywhere ??= "server-code";
+    if (name === "browser_run_code_unsafe") {
+      this.serverCode = true;
+      this.everywhere ??= "server-code";
+    }
     if (page) {
       this.watch(page.context());
       await this.note(page);
@@ -284,11 +289,11 @@ export class AgentCode {
 
   /**
    * Why `what` (a person step) does not start in this browser, or undefined: once
-   * browser_run_code_unsafe ran (`everywhere`), code of the agent can be on every page, where the
+   * browser_run_code_unsafe ran (`serverCode`), code of the agent can be on every page, where the
    * person may type a password, until this server ends.
    */
   serverCodeRefusal(what: string): string | undefined {
-    if (this.everywhere !== "server-code") return undefined;
+    if (!this.serverCode) return undefined;
     return `${what} starts no step in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list, where the person may type a password. Nothing was started. This holds while this server runs, whatever the agent closes or reloads: restart the server, or use another identity, for a step.${
       this.userBrowser
         ? " This is the person's own Chrome, where that code outlives this server too: the person also closes the tabs the agent used or restarts Chrome first."
@@ -340,7 +345,7 @@ export class AgentCode {
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
         : "With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts, and a later server does not know about it: the person clears the site's data before signing in again."
     } What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off (evaluate and run_code).`;
-    if (this.everywhere === "server-code")
+    if (this.serverCode)
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
     if (this.everywhere === "unreadable")
       return `${what} puts no vault value into a page in this browser: a script of the agent ran on a page with a frame whose origin could not be read (one with no URL of its own that did not answer, or one that went away while it was read), so every origin counts. Nothing was filled. ${after}`;

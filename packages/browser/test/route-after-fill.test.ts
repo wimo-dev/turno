@@ -1,4 +1,4 @@
-import { type Server, createServer } from "node:http";
+import { type Server, createServer, request } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -6,6 +6,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
+import { liveLink, liveStatus } from "../src/live-client.js";
+import { SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -41,10 +43,10 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(id: string): Promise<Client> {
+async function start(id: string, flags: string[] = []): Promise<Client> {
   const transport = new StdioClientTransport({
     command: process.execPath,
-    args: [bin, "--identity", id, "--headless", "--caps", "network"],
+    args: [bin, "--identity", id, "--headless", "--caps", "network", ...flags],
     env: sb.env as Record<string, string>,
     cwd: sb.home,
     stderr: "pipe",
@@ -59,11 +61,94 @@ async function call(
   client: Client,
   name: string,
   args: Record<string, unknown> = {},
+  session?: string,
 ): Promise<{ text: string; error: boolean }> {
-  const res = await client.callTool({ name, arguments: args });
+  const res = await client.callTool(
+    { name, arguments: args, ...(session ? { _meta: { [SESSION_META_KEY]: session } } : {}) },
+    undefined,
+    { timeout: 120_000 },
+  );
   const text = ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
   expect([USERNAME, PASSWORD].filter((v) => text.includes(v)).length, "vault values in a tool result").toBe(0);
   return { text, error: Boolean(res.isError) };
+}
+
+async function until<T>(get: () => Promise<T> | T, ok: (v: T) => boolean, ms = 15_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await get();
+    if (ok(v) || Date.now() > end) return v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/**
+ * Opens the live view as the person does (a headless Chrome opens a person step only while the
+ * view is open): signs in with a one-time link and keeps what its event stream sent.
+ */
+async function openView(id: string): Promise<{ events(): string; resume(): Promise<void> }> {
+  const link = new URL(await liveLink(id, sb.env));
+  const port = Number(link.port);
+  const cookie = await new Promise<string>((resolve, reject) => {
+    request({ host: "127.0.0.1", port, path: `/${link.search}`, headers: { host: link.host } }, (res) => {
+      res.resume();
+      resolve(String(res.headers["set-cookie"]).split(";")[0]!);
+    })
+      .on("error", reject)
+      .end();
+  });
+  let events = "";
+  const stream = request({ host: "127.0.0.1", port, path: "/events", headers: { host: `127.0.0.1:${port}`, cookie } });
+  stream.on("response", (res) =>
+    res.on("data", (c: Buffer) => {
+      events += c.toString("utf8");
+    }),
+  );
+  stream.on("error", () => {});
+  stream.end();
+  onTestFinished(() => {
+    stream.destroy();
+  });
+  await until(
+    () => liveStatus(id, sb.env),
+    (s) => (s?.viewers ?? 0) > 0,
+  );
+  return {
+    events: () => events,
+    resume: () =>
+      new Promise<void>((resolve, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            method: "POST",
+            path: "/resume",
+            headers: {
+              host: `127.0.0.1:${port}`,
+              cookie,
+              origin: `http://127.0.0.1:${port}`,
+              "x-turno-live": "1",
+              "content-type": "application/json",
+            },
+          },
+          (res) => {
+            res.resume();
+            res.on("end", () => (res.statusCode === 200 ? resolve() : reject(new Error(`resume: ${res.statusCode}`))));
+          },
+        );
+        req.on("error", reject);
+        req.end("{}");
+      }),
+  };
+}
+
+/** Waits until a person step holds the browser. */
+async function stepStarted(id: string): Promise<void> {
+  const s = await until(
+    () => liveStatus(id, sb.env),
+    (v) => v?.paused?.by === "browser_request_human",
+  );
+  expect(s?.paused?.by).toBe("browser_request_human");
 }
 
 /**
@@ -250,7 +335,8 @@ describe.skipIf(reason !== undefined)(
       const web = await site();
       onTestFinished(() => web.close());
       await store("human", web.url);
-      const client = await start("human");
+      const client = await start("human", ["--live"]);
+      const view = await openView("human");
       const routed = await call(client, "browser_route", bodyRoute("https://cdn.elsewhere.example/**"));
       expect(routed.error, routed.text).toBe(false);
       await call(client, "browser_navigate", { url: `${web.url}/login` });
@@ -264,8 +350,13 @@ describe.skipIf(reason !== undefined)(
       expect(plain.error, plain.text).toBe(false);
       const removed = await call(client, "browser_unroute", { pattern: "https://cdn.elsewhere.example/**" });
       expect(removed.error, removed.text).toBe(false);
-      const after = await call(client, "browser_request_human", step);
-      expect(after.text).not.toMatch(/does not start while a route/);
+      const after = await call(client, "browser_request_human", { ...step, waitMs: 1_000 });
+      expect(after.error, after.text).toBe(false);
+      expect(after.text).toMatch(/^### Person step still open/);
+      await stepStarted("human");
+      await view.resume();
+      const ended = await call(client, "browser_request_human", { continue: true });
+      expect(ended.text).toMatch(/^### Person step\nThe step ended after/);
     }, 120_000);
 
     it("starts no person step once browser_run_code_unsafe ran, and a fresh server does", async () => {
@@ -283,10 +374,46 @@ describe.skipIf(reason !== undefined)(
       expect(refused.text).toMatch(/restart the server, or use another identity/);
       await client.close();
 
-      const fresh = await start("code");
+      const fresh = await start("code", ["--live"]);
+      const view = await openView("code");
       await call(fresh, "browser_navigate", { url: `${web.url}/login` });
-      const after = await call(fresh, "browser_request_human", step);
-      expect(after.text).not.toMatch(/starts no step in this browser/);
+      const after = await call(fresh, "browser_request_human", { ...step, waitMs: 1_000 });
+      expect(after.error, after.text).toBe(false);
+      expect(after.text).toMatch(/^### Person step still open/);
+      await stepStarted("code");
+      await view.resume();
+      const ended = await call(fresh, "browser_request_human", { continue: true });
+      expect(ended.text).toMatch(/^### Person step\nThe step ended after/);
+    }, 120_000);
+
+    it("lets a route and browser_run_code_unsafe held behind a step run once the step ends", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("held", sb.env);
+      const client = await start("held", ["--live", "--sharing", "session"]);
+      const view = await openView("held");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const first = await call(client, "browser_request_human", { instruction: "Look at the page", waitMs: 1_000 });
+      expect(first.text).toMatch(/^### Person step still open/);
+      await stepStarted("held");
+      const routed = call(client, "browser_route", bodyRoute("https://cdn.elsewhere.example/**"), "other");
+      const ran = call(client, "browser_run_code_unsafe", { code: "async (page) => page.url()" }, "third");
+      await until(
+        () => liveStatus("held", sb.env),
+        (s) => s?.waiting === 2,
+      );
+      expect((await liveStatus("held", sb.env))?.waiting).toBe(2);
+      // The person hands the browser back: the held calls go on at once, before the step has
+      // read that it ended.
+      await view.resume();
+      const ended = await call(client, "browser_request_human", { continue: true });
+      expect(ended.text).toMatch(/The step ended after \d+s/);
+      const route = await routed;
+      expect(route.error, route.text).toBe(false);
+      expect(route.text).not.toMatch(/while a person step/);
+      const code = await ran;
+      expect(code.error, code.text).toBe(false);
+      expect(code.text).not.toMatch(/while a person step/);
     }, 120_000);
 
     it("adds a route with a status alone, or request headers alone, before and after a fill", async () => {

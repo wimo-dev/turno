@@ -383,6 +383,10 @@ export interface StepDeps {
   banner?: { title: string; hint: string };
   /** What the step is for, as the live view and Chrome's highlight show it (default: a step). */
   cue?: HumanCueKind;
+  /** The step holds the browser: its pause began at `since`. */
+  held?(since: number | undefined): void;
+  /** The step lets the browser go: called right before the held calls resume. */
+  released?(): void;
   pollMs?: number;
   drainMs?: number;
   now?: () => number;
@@ -482,6 +486,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     return { error: `the browser is paused (${by}); call again once it is resumed` };
   }
   const mine = watch.gate.paused?.since;
+  deps.held?.(mine);
   if (deps.session !== undefined) watch.follow(deps.session, page);
 
   // Calls that started before the pause finish first: their input is the agent's, not the person's.
@@ -557,6 +562,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     }
   } catch (error) {
     // Never leave the browser held: the calls waiting for the step go on.
+    deps.released?.();
     if (ours()) watch.resume();
     throw error;
   } finally {
@@ -573,6 +579,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   if (totals.sensitive && !page.isClosed()) deps.guard.mark(page);
   const after = await watch.tabStates();
   const liveInputs = watch.gate.inputsOf(mine);
+  deps.released?.();
   if (ours()) watch.resume();
   const current = deps.currentPage() ?? (page.isClosed() ? undefined : page);
   const { lines } = describeChanges(

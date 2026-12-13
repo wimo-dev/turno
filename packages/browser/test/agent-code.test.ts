@@ -156,6 +156,20 @@ describe("AgentCode origins", () => {
     }
   });
 
+  it("refuses a person step once browser_run_code_unsafe ran, also after a frame left every origin counting", async () => {
+    const code = new AgentCode();
+    const gone = page([
+      { url: "https://app.example/", answer: "origin" },
+      { url: "https://app.example/", answer: "gone" },
+    ]);
+    await ran(code, "browser_evaluate", gone);
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/so every origin counts/);
+    expect(code.serverCodeRefusal("browser_request_human")).toBeUndefined();
+    await ran(code, "browser_run_code_unsafe", undefined);
+    expect(code.serverCodeRefusal("browser_request_human")).toMatch(/browser_run_code_unsafe ran/);
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
+  });
+
   it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {
     const code = new AgentCode();
     await ran(code, "browser_evaluate", signIn());
