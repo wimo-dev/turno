@@ -494,6 +494,25 @@ describe("server-to-client routing", () => {
     expect(asked).toEqual(["A"]);
   });
 
+  it("refuses a request that names no call when several sessions use the server, even with one call in flight", async () => {
+    await boot(fixtureToml("fx"));
+    const asked: string[] = [];
+    const model = (who: string) => () => (
+      asked.push(who), { model: who, role: "assistant", content: { type: "text", text: "ok" } }
+    );
+    const a = await connectWith("fx", { sample: model("A") });
+    const b = await connectWith("fx", { sample: model("B") });
+    expect(await callText(a, "sampleFor", { after: 300 })).toBe("scheduled");
+    // Only B's call is in flight when A's late request comes.
+    const busyB = callText(b, "hang", { ms: 800 });
+    await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
+    expect(events().find((e) => e.startsWith("late-sample"))).toMatch(
+      /late-sample error .*cannot tell which one.*scope = "session".*relatedRequestId/,
+    );
+    expect(await busyB).toBe("woke");
+    expect(asked).toEqual([]);
+  });
+
   it("refuses a request it cannot tie to one of a session's two calls in flight", async () => {
     await boot(fixtureToml("fx"));
     const asked: string[] = [];

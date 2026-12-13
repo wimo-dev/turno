@@ -615,6 +615,7 @@ export class InstanceManager {
       ...(server.kind === "stdio" && k.scope !== "session"
         ? { isolateHint: 'set scope = "session" (or exclusive = true) for this server in mcp.toml' }
         : {}),
+      sessions: () => (inst ? inst.clients.size : 0),
       onBroadcast: (method, params) => this.onBroadcast(inst, method, params),
       onClose: (reason) => {
         if (this.instances.get(k.key) === inst) this.instances.delete(k.key);

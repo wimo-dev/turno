@@ -56,6 +56,8 @@ export interface UpstreamOptions {
   localRoots?: () => Record<string, unknown> | undefined;
   /** How to give each session its own process, added to a refusal; undefined when the server has no such setting. */
   isolateHint?: string;
+  /** Sessions that joined the instance. With more than one, a server request must name its call. */
+  sessions?: () => number;
   /** Diagnostics (routing refusals). */
   log?: (line: string) => void;
 }
@@ -320,9 +322,9 @@ export class Upstream {
   /**
    * The call a server-to-client message belongs to. Stdio carries no link between a server
    * request and the call that caused it, so: a related request id in `_meta` names the call,
-   * and it must still be in flight; else the message belongs to the one call in flight from a
-   * session. Anything else is refused rather than sent to a guess. Calls mcpd makes on its own
-   * (lists, subscriptions) belong to no session and are not counted.
+   * and it must still be in flight; else, with one session on the instance, the message belongs
+   * to that session's one call in flight. Anything else is refused rather than sent to a guess.
+   * Calls mcpd makes on its own (lists, subscriptions) belong to no session and are not counted.
    */
   private route(method: string, params: Record<string, unknown> | undefined): Route {
     const meta = params?._meta as Record<string, unknown> | undefined;
@@ -334,6 +336,16 @@ export class Upstream {
       return { code: ErrorCode.Ambiguous, error: `the call this ${method} names is not in flight on ${this.label}` };
     }
     const calls = [...this.pending].filter(([, p]) => p.origin);
+    const sessions = this.opts.sessions?.() ?? 1;
+    if (sessions > 1 && calls.length > 0) {
+      const hint = this.opts.isolateHint ? `${this.opts.isolateHint}, or use` : "use";
+      return {
+        code: ErrorCode.Ambiguous,
+        error:
+          `${this.label} is used by ${sessions} sessions and this ${method} does not name its call (relatedRequestId in _meta), so turno cannot tell which one it belongs to. ` +
+          `To relay such requests, ${hint} a server that sets relatedRequestId.`,
+      };
+    }
     if (calls.length === 1) {
       const [[call, p]] = calls as [[Id, Pending & { origin: ClientPort }]];
       return { origin: p.origin, call, ...(p.originId !== undefined ? { originId: p.originId } : {}) };
