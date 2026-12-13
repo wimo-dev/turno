@@ -66,9 +66,15 @@ export interface StockAccess {
   currentPage(): Page | undefined;
   /**
    * A wait for a dialog in another page of the current tab's family (a popup of the tab, or its
-   * opener), which holds the tab's scripts; undefined without a tab.
+   * opener), which holds the tab's scripts; undefined without a tab. With `own`, a dialog of the
+   * tab itself counts too.
    */
-  familyDialog?(): FamilyDialogWait | undefined;
+  familyDialog?(own?: boolean): FamilyDialogWait | undefined;
+  /**
+   * The page of the current tab's family that shows a dialog now, the tab itself (`own`) or
+   * another, with its dialogs: no script of the tab runs until they are answered.
+   */
+  shownDialog?(): { url: string; own: boolean; dialogs: readonly OpenDialog[] } | undefined;
   /**
    * Why the session's browser calls are held right now (the user paused the agent in the live
    * view), or undefined. A tool that runs several steps stops before its next one.

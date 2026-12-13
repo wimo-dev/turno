@@ -87,6 +87,11 @@ What the model gets and can do is fixed by turno, not by the model:
   steer it can at worst click and type on that page. A call that would type into a password or
   one-time code field is refused.
 - The result lists every step, what the model said it was for, how it ended and the budget used.
+- The model cannot answer a dialog. When the tab shows one (an alert, a confirm), or a popup of
+  the tab or the page that opened it does, the tab runs no script until it is answered, so the
+  page cannot be read: `browser_act`, `browser_extract` and `browser_observe` stop there, and the
+  result lists the dialog under `### Modal state`. Answer it with `browser_handle_dialog`, then
+  call again.
 
 What it costs: every call sends the instruction and the page's content (what the snapshot shows,
 including the text of your signed-in pages) to the model's provider, and a model can misread a

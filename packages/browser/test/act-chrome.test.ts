@@ -114,6 +114,21 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
+    const query = new URL(req.url ?? "/", "http://x").searchParams;
+    if (path === "/opener") {
+      // The button opens a popup that alerts as it loads, its page answered `after` ms later.
+      const after = query.get("after") ?? "0";
+      res.end(`<title>opener</title><button onclick="window.open('/popup?after=${after}')">Open quote</button>`);
+      return;
+    }
+    if (path === "/popup") {
+      setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), Number(query.get("after")));
+      return;
+    }
+    if (path === "/own") {
+      res.end(`<title>own</title><button onclick="setTimeout(() => alert('Left open'))">Open quote</button>`);
+      return;
+    }
     res.end(
       path === "/form" ? FORM : path === "/captcha" ? CAPTCHA : path === "/covered" ? COVERED : "<title>404</title>",
     );
@@ -221,6 +236,54 @@ describe.skipIf(reason !== undefined)(
       expect(file).not.toContain("Current page");
       expect(file.includes(PAGE_SECRET), "page secret in the flow").toBe(false);
     }, 90_000);
+
+    // The model cannot answer a dialog (it calls input tools only), and the dialog holds the tab's
+    // scripts, the reads of the page for the model too: the run stops and says which dialog it is.
+    it.each([
+      ["a popup the step opens alerts as it loads", "opener?after=0", "in another page of this tab's family"],
+      ["the popup's page answers 400 ms late", "opener?after=400", "in another page of this tab's family"],
+      ["the tab itself alerts", "own", "in the tab"],
+    ])(
+      "stops when %s, with the dialog, instead of waiting on it",
+      async (_, path, where) => {
+        const site = await web(() => "");
+        onTestFinished(() => site.close());
+        addIdentity("pop", sb.env);
+        writeIdentitySettings("pop", { act: {} }, sb.env);
+        const client = await start("pop", (prompt) =>
+          /^1\. /m.test(prompt)
+            ? JSON.stringify({ done: true, success: true, summary: "opened" })
+            : JSON.stringify({
+                tool: "browser_click",
+                arguments: { target: ref(prompt, "button", "Open quote"), element: "Open quote" },
+                why: "test",
+              }),
+        );
+        await call(client, "browser_navigate", { url: `${site.url}/${path}` });
+        const started = Date.now();
+        const acted = await Promise.race([
+          call(client, "browser_act", { instruction: "Open the quote" }),
+          new Promise<{ text: string; error: boolean }>((r) =>
+            setTimeout(() => r({ text: "no answer within 30 s", error: true }), 30_000),
+          ),
+        ]);
+        expect(Date.now() - started, acted.text).toBeLessThan(10_000);
+        expect(acted.error, acted.text).toBe(true);
+        expect(acted.text).toMatch(/1\. browser_click e\d+ \(Open quote\): ok/);
+        expect(acted.text).toContain("so the page cannot be read until it is answered");
+        expect(acted.text).toContain(`["alert" dialog with message "Left open"] ${where}`);
+        // So do browser_extract and browser_observe, which read the page the same way.
+        for (const tool of ["browser_extract", "browser_observe"]) {
+          const read = await call(client, tool, { instruction: "The quote" });
+          expect(read.error, read.text).toBe(true);
+          expect(read.text).toContain("so the page cannot be read until it is answered");
+          expect(read.text).toContain(`["alert" dialog with message "Left open"] ${where}`);
+        }
+        const answered = await call(client, "browser_handle_dialog", { accept: true });
+        expect(answered.error, answered.text).toBe(false);
+      },
+      90_000,
+    );
 
     it("types its steps with humanize and hears at once which element covers a button", async () => {
       const site = await web(() => "");

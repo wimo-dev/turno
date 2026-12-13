@@ -3185,9 +3185,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
       },
       currentPage: current,
-      familyDialog: () => {
+      familyDialog: (own = false) => {
         const page = current();
-        return page ? this.familyDialog(page, true) : undefined;
+        return page ? this.familyDialog(page, !own) : undefined;
+      },
+      shownDialog: () => {
+        const page = current();
+        const shown = page ? this.dialogIn(page) : undefined;
+        return shown
+          ? { url: shown.url(), own: shown === page, dialogs: this.openDialogs.get(shown) ?? [] }
+          : undefined;
       },
     };
   }

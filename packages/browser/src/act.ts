@@ -1,6 +1,7 @@
 import { type ActKey, chainModel, resolveAct } from "./act-chain.js";
 import { type ActModel, ModelError, estimateTokens, resolveModel } from "./act-model.js";
 import { clip, sections, textOf } from "./batch.js";
+import type { OpenDialog } from "./call-watchdog.js";
 import { type ActBudget, actBudget } from "./opt-in-settings.js";
 import type { Redactor } from "./redact.js";
 import { pageFields, secretValues } from "./sensitive.js";
@@ -62,6 +63,27 @@ const MAX_INSTRUCTION = 2_000;
 type Ctx = Parameters<TurnoTool["handle"]>[0];
 
 class ActStop extends Error {}
+
+/** A dialog holds the tab's scripts: the model cannot read the page until it is answered. */
+class ActHeld extends ActStop {
+  constructor(readonly shown: { url: string; own: boolean; dialogs: readonly OpenDialog[] }) {
+    super(
+      `${shown.own ? "the tab shows a dialog" : `another page of the tab's family (${shown.url}) shows a dialog, which holds the tab's scripts`}, so the page cannot be read until it is answered; answer it with browser_handle_dialog, then call again`,
+    );
+  }
+}
+
+/** The dialogs that stopped the run, as a result's modal state lists them. */
+function heldDialogLines(shown: ActHeld["shown"]): string[] {
+  const where = shown.own ? "in the tab" : `in another page of this tab's family (${shown.url})`;
+  const said = (d: OpenDialog) =>
+    d.withheld ? `"${d.type}" dialog whose message is withheld` : `"${d.type}" dialog with message "${d.message}"`;
+  const lines = shown.dialogs.map((d) => `- [${said(d)}] ${where}: can be handled by browser_handle_dialog`);
+  return [
+    "### Modal state",
+    ...(lines.length ? lines : [`- [a dialog] ${where}: can be handled by browser_handle_dialog`]),
+  ];
+}
 
 /** The tools as the model reads them: `browser_click(target: string, element?: string, ...)`. */
 function toolSignatures(schemas: ReadonlyMap<string, ZodObject>, tools: readonly string[]): string {
@@ -171,9 +193,25 @@ interface Run {
 
 /** The current tab as the model reads it: page, dialog and snapshot, sensitive values hidden. */
 async function pageForModel(run: Run, reserve: number): Promise<{ text: string; note: string }> {
-  const page = run.stock.currentPage();
-  if (page) for (const f of await pageFields(page)) if (f.kind) run.redactor.addFromPage(f.value, "sensitive value");
-  const snap = await run.stock.call("browser_snapshot", {}, { snapshot: true });
+  const shown = run.stock.shownDialog?.();
+  if (shown) throw new ActHeld(shown);
+  // A dialog that opens while the page is read holds the read until it is answered.
+  const wait = run.stock.familyDialog?.(true);
+  const reading = (async () => {
+    const page = run.stock.currentPage();
+    if (page) for (const f of await pageFields(page)) if (f.kind) run.redactor.addFromPage(f.value, "sensitive value");
+    return await run.stock.call("browser_snapshot", {}, { snapshot: true });
+  })();
+  let snap: ToolResult | undefined;
+  try {
+    snap = wait ? await Promise.race([reading, wait.shown.then(() => undefined)]) : await reading;
+  } finally {
+    wait?.stop();
+  }
+  if (!snap) {
+    reading.catch(() => {});
+    throw new ActHeld(run.stock.shownDialog?.() ?? { url: "", own: false, dialogs: [] });
+  }
   if (snap.isError) throw new ActStop(`the page snapshot failed: ${clip(textOf(snap))}`);
   const parts = sections(textOf(snap));
   let text = run.redactor.text(
@@ -314,6 +352,16 @@ function budgetLine(run: Run, steps?: number): string {
 }
 
 async function pageLines(stock: StockAccess): Promise<string[]> {
+  const shown = stock.shownDialog?.();
+  // The tab's own dialog holds its title too.
+  if (shown?.own) {
+    const page = stock.currentPage();
+    return [...(page ? ["### Page", `- Page URL: ${page.url()}`] : []), ...heldDialogLines(shown)];
+  }
+  if (shown) {
+    const page = await stock.page();
+    return [...(page ? ["### Page", `- Page URL: ${page.url}`] : []), ...heldDialogLines(shown)];
+  }
   const page = await stock.page();
   return page ? ["### Page", `- Page URL: ${page.url}`, ...(page.title ? [`- Page Title: ${page.title}`] : [])] : [];
 }
