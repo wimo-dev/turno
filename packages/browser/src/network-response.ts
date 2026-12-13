@@ -31,6 +31,9 @@ export async function missingResponse(
  * - a body still arriving: upstream's read waits for its end, so the call does not come back
  *   until the server finishes. Finished means the browser context reported the request as
  *   finished or failed (`requestfinished`, `requestfailed`), which `finished` holds;
+ * - a body cut off before its end (the request failed after its response came, as when the
+ *   connection closes before the length the headers announced): the error says it did not arrive
+ *   in full, with the browser's reason;
  * - a body the browser no longer holds (it keeps only a limited amount of response bodies for
  *   the DevTools protocol, so a large one or an older one can be gone): reading it fails.
  *
