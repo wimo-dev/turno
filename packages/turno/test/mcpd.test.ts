@@ -13,6 +13,7 @@ import {
   CallToolRequestSchema,
   CreateMessageRequestSchema,
   ElicitRequestSchema,
+  ElicitationCompleteNotificationSchema,
   ListToolsRequestSchema,
   ResourceUpdatedNotificationSchema,
   ToolListChangedNotificationSchema,
@@ -100,12 +101,14 @@ async function boot(toml: string, o: BootOpts = {}): Promise<void> {
 interface ConnectOpts {
   headers?: Record<string, string>;
   elicit?: () => unknown;
+  /** The elicitation capability to declare with `elicit` (form only by default). */
+  elicitModes?: Record<string, unknown>;
   sample?: () => unknown;
 }
 
 async function connectWith(server: string, o: ConnectOpts = {}): Promise<Client> {
   const caps: Record<string, unknown> = {};
-  if (o.elicit) caps.elicitation = { form: {} };
+  if (o.elicit) caps.elicitation = o.elicitModes ?? { form: {} };
   if (o.sample) caps.sampling = {};
   const client = new Client({ name: "test", version: "1" }, { capabilities: caps });
   if (o.elicit) {
@@ -255,6 +258,8 @@ describe("mcpd gateway", () => {
     const b = await connect("fx");
     expect(await callText(a, "counter")).toBe("1");
     await expect(b.callTool({ name: "counter", arguments: {} })).rejects.toThrow(/in use by another session/);
+    // A refused session does not join the instance, so it gets none of its messages.
+    expect(manager.list()[0]?.clients.size).toBe(1);
     advance(450);
     expect(await callText(b, "counter")).toBe("2");
   });
@@ -467,6 +472,77 @@ describe("server-to-client routing", () => {
     expect(JSON.parse(await fromA).error).toMatch(/cannot tell which one/);
     expect(asked).toEqual([]);
     expect(await fromB).toBe("woke");
+  });
+
+  it("sends a request tied to one session's call to that session only, also once the call has ended", async () => {
+    await boot(fixtureToml("fx"));
+    const asked: string[] = [];
+    const model = (who: string) => () => (
+      asked.push(who), { model: who, role: "assistant", content: { type: "text", text: "ok" } }
+    );
+    const a = await connectWith("fx", { sample: model("A") });
+    const b = await connectWith("fx", { sample: model("B") });
+    const busyB = callText(b, "hang", { ms: 600 });
+    expect(JSON.parse(await callText(a, "sampleFor", { related: true, wait: 200 })).model).toBe("A");
+    await busyB;
+    // The request names A's call, which has ended: it must not go to B, the one session busy then.
+    const laterB = callText(b, "hang", { ms: 800 });
+    expect(await callText(a, "sampleFor", { related: true, after: 200 })).toBe("scheduled");
+    await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
+    expect(events().find((e) => e.startsWith("late-sample"))).toMatch(/late-sample error .*not in flight/);
+    expect(await laterB).toBe("woke");
+    expect(asked).toEqual(["A"]);
+  });
+
+  it("refuses a request it cannot tie to one of a session's two calls in flight", async () => {
+    await boot(fixtureToml("fx"));
+    const asked: string[] = [];
+    const a = await connectWith("fx", {
+      sample: () => (asked.push("A"), { model: "m", role: "assistant", content: { type: "text", text: "ok" } }),
+    });
+    const other = callText(a, "hang", { ms: 600 });
+    expect(JSON.parse(await callText(a, "sampleFor", { related: true, wait: 200 })).model).toBe("m");
+    await other;
+    const again = callText(a, "hang", { ms: 600 });
+    expect(JSON.parse(await callText(a, "sampleFor", { wait: 200 })).error).toMatch(/cannot tell which one/);
+    await again;
+    expect(asked).toEqual(["A"]);
+  });
+
+  it("refuses a request that comes when no call is in flight", async () => {
+    await boot(fixtureToml("fx"));
+    const asked: string[] = [];
+    const a = await connectWith("fx", {
+      sample: () => (asked.push("A"), { model: "m", role: "assistant", content: { type: "text", text: "ok" } }),
+    });
+    expect(await callText(a, "sampleFor", { after: 200 })).toBe("scheduled");
+    await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
+    expect(events().find((e) => e.startsWith("late-sample"))).toMatch(/late-sample error .*no call/);
+    expect(asked).toEqual([]);
+  });
+
+  it("delivers an elicitation's completion only to the session that answered it", async () => {
+    await boot(fixtureToml("fx"));
+    const got: { a: string[]; b: string[] } = { a: [], b: [] };
+    const opts = { elicit: () => ({ action: "accept" }), elicitModes: { form: {}, url: {} } };
+    const a = await connectWith("fx", opts);
+    const b = await connectWith("fx", opts);
+    a.setNotificationHandler(
+      ElicitationCompleteNotificationSchema,
+      async (n) => void got.a.push(n.params.elicitationId),
+    );
+    b.setNotificationHandler(
+      ElicitationCompleteNotificationSchema,
+      async (n) => void got.b.push(n.params.elicitationId),
+    );
+    expect(JSON.parse(await callText(a, "askUrl", { id: "e1", completeAfter: 200 }))).toEqual({ action: "accept" });
+    // B is the one session with a call in flight when the completion comes.
+    const busyB = callText(b, "hang", { ms: 600 });
+    await waitFor(() => got.a.includes("e1"), "the completion on A");
+    expect(await busyB).toBe("woke");
+    // An id no session started goes nowhere; a notification sent during a call arrives before its result.
+    expect(await callText(a, "complete", { id: "unknown" })).toBe("sent");
+    expect(got).toEqual({ a: ["e1"], b: [] });
   });
 
   it("offers elicitation upstream only when the client supports it", async () => {

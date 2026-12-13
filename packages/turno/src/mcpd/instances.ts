@@ -371,7 +371,8 @@ export class InstanceManager {
   async acquire(client: ClientHandle): Promise<Instance | Outcome> {
     let inst: Instance;
     try {
-      inst = await this.instanceFor(client, true);
+      // Joined below, once the lease check lets this session in.
+      inst = await this.instanceFor(client, false);
     } catch (err) {
       if (err instanceof ServerGoneError) return rpcError(ErrorCode.Unavailable, err.message);
       return rpcError(ErrorCode.Unavailable, `could not start ${client.ctx.serverName}: ${(err as Error).message}`);
@@ -610,7 +611,10 @@ export class InstanceManager {
         inst && inst.scope !== "shared" && inst.workdirKnown
           ? { roots: [{ uri: pathToFileURL(inst.workdir).href, name: basename(inst.workdir) || inst.workdir }] }
           : undefined,
-      attached: () => (inst ? [...inst.clients] : []),
+      // A remote server through mcpd is always shared: it has no setting that separates sessions.
+      ...(server.kind === "stdio" && k.scope !== "session"
+        ? { isolateHint: 'set scope = "session" (or exclusive = true) for this server in mcp.toml' }
+        : {}),
       onBroadcast: (method, params) => this.onBroadcast(inst, method, params),
       onClose: (reason) => {
         if (this.instances.get(k.key) === inst) this.instances.delete(k.key);

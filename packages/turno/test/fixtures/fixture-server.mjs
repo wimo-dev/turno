@@ -28,6 +28,13 @@ const tools = [
   { name: "slow", description: "Report progress", inputSchema: { type: "object", properties: { steps: { type: "number" } } } },
   { name: "hang", description: "Wait ms milliseconds unless cancelled", inputSchema: { type: "object", properties: { ms: { type: "number" } } } },
   { name: "sample", description: "Ask the client's model", inputSchema: { type: "object", properties: {} } },
+  {
+    name: "sampleFor",
+    description: "Ask the client's model after wait ms (or after the call, when after is set), naming this call when related",
+    inputSchema: { type: "object", properties: { related: { type: "boolean" }, wait: { type: "number" }, after: { type: "number" } } },
+  },
+  { name: "askUrl", description: "URL elicitation, completed after completeAfter ms", inputSchema: { type: "object", properties: { id: { type: "string" }, completeAfter: { type: "number" } } } },
+  { name: "complete", description: "Send an elicitation completion", inputSchema: { type: "object", properties: { id: { type: "string" } } } },
   { name: "roots", description: "List the client's roots", inputSchema: { type: "object", properties: {} } },
   { name: "touch", description: "Report a resource update", inputSchema: { type: "object", properties: { uri: { type: "string" } } } },
   { name: "meta", description: "The _meta of this call", inputSchema: { type: "object", properties: {} } },
@@ -126,6 +133,41 @@ server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
         return text({ error: err.message });
       }
     }
+    case "sampleFor": {
+      const a = req.params.arguments ?? {};
+      const ask = () =>
+        server.createMessage({
+          messages: [{ role: "user", content: { type: "text", text: "hi" } }],
+          maxTokens: 10,
+          ...(a.related ? { _meta: { relatedRequestId: extra.requestId } } : {}),
+        });
+      if (a.after !== undefined) {
+        setTimeout(() => {
+          ask().then(
+            (r) => event(`late-sample ${r.model}`),
+            (err) => event(`late-sample error ${err.message}`),
+          );
+        }, Number(a.after));
+        return text("scheduled");
+      }
+      await new Promise((r) => setTimeout(r, Number(a.wait ?? 0)));
+      try {
+        const r = await ask();
+        return text({ model: r.model, text: r.content.text });
+      } catch (err) {
+        return text({ error: err.message });
+      }
+    }
+    case "askUrl": {
+      const id = String(req.params.arguments?.id ?? "e1");
+      const r = await server.elicitInput({ mode: "url", message: "Sign in", url: "https://example.test/sign-in", elicitationId: id });
+      const done = () => void server.notification({ method: "notifications/elicitation/complete", params: { elicitationId: id } }).catch(() => {});
+      setTimeout(done, Number(req.params.arguments?.completeAfter ?? 0));
+      return text({ action: r.action });
+    }
+    case "complete":
+      await server.notification({ method: "notifications/elicitation/complete", params: { elicitationId: String(req.params.arguments?.id ?? "") } });
+      return text("sent");
     case "roots": {
       try {
         return text(await server.listRoots());
