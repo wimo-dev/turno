@@ -510,6 +510,11 @@ export const STAND_IN = /\u{E000}[\u{E001}-\u{E00A}]+\u{E000}/gu;
  * ends a URL at), nor a held URL's place.
  */
 const RUN = /[^\s"'<>\x60\u{E000}-\u{E00B}]+/gu;
+/**
+ * A run that is a host, or starts with one and goes on with a query or a fragment: labels joined by
+ * dots, the last of two letters or more, and a port or not (`app.example.com:8080?x=1`).
+ */
+const HOST_RUN = /^(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,63}(?::\d{1,5})?(?:[?#]|$)/u;
 /** What holds a URL's place while `outside` works on the rest of a text. */
 const URL_HELD = "\u{E00B}";
 const URL_HELD_AT = /\u{E00B}\u{E000}([\u{E001}-\u{E00A}]+)\u{E000}\u{E00B}/gu;
@@ -637,14 +642,18 @@ export class UrlMask {
    * one, by its place there, and a word replaced in a URL's names or path would break it. So is
    * every run without a space that holds a `/` (or `%2F`), which `text` does not read as a URL: a
    * host and path with no scheme (`app.example.com/x`, `localhost:3000/x`), a path on its own in
-   * prose or JSON (`/x/y`), a markdown reference's target, a URL encoded whole.
+   * prose or JSON (`/x/y`), a markdown reference's target, a URL encoded whole; and every run that
+   * is a host, or starts with one and goes on with a query or a fragment (`x.example.com`,
+   * `app.example.com?x=1`, `app.example.com#x`).
    */
   outside(text: string, fn: (prose: string) => string): string {
     const urls: string[] = [];
     // Private-use characters only, as a stand-in (`standIn`): no value matches inside one, and each
     // edge is a word boundary, as the URL's own edge is.
     const hold = (url: string) => `${URL_HELD}${standIn(urls.push(url) - 1)}${URL_HELD}`;
-    const held = this.scan(text, hold).replace(RUN, (run) => (/\/|%2f/i.test(run) ? hold(run) : run));
+    const held = this.scan(text, hold).replace(RUN, (run) =>
+      /\/|%2f/i.test(run) || HOST_RUN.test(run) ? hold(run) : run,
+    );
     if (!urls.length) return fn(text);
     return fn(held).replace(URL_HELD_AT, (all, i: string) => {
       const n = Number([...i].map((c) => (c.codePointAt(0) ?? 0) - 0xe001).join(""));

@@ -241,6 +241,10 @@ describe("URL credentials in what the model reads", () => {
       '{"b":"/administrators/list"}',
       "[id]: /administrators/list",
       "https%3A%2F%2Fapp.example.com%2Fhunter42%2Fu",
+      "app.example.com?next=administrators",
+      "app.example.com#hunter42",
+      "hunter42.example.com",
+      "administrators.example.com:8080?a=1",
     ])
       expect(r.text(text), text).toBe(text);
     expect(r.text("hunter42 and administrators")).toBe("[masked:1] and [masked]");
@@ -248,6 +252,12 @@ describe("URL credentials in what the model reads", () => {
     expect(r.restoreUrl("https://app.example.com/administrators/list")).toBe(
       "https://app.example.com/administrators/list",
     );
+    for (const url of [
+      "https://app.example.com?next=administrators",
+      "https://app.example.com#hunter42",
+      "https://hunter42.example.com/",
+    ])
+      expect(r.restoreUrl(url), url).toBe(url);
   });
 
   it("reads totp, hotp, passcode and otp as a secret's name, pass as a credential's whole name only", () => {
