@@ -13,15 +13,17 @@ import type { UpstreamTab } from "./upstream.js";
  * - the requests the action started have finished, and none started for `GRACE_MS`, or none
  *   started at all in that window;
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
- * - no element, attribute or text of the page changed for two animation frames;
+ * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
+ *   whichever comes first: a page behind its popup draws few frames, a hidden one none);
  * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
  *   `DOMContentLoaded`, through its redirects, and its DOM was still for two animation frames too.
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
  *   Playwright reports the popup's page only after that request is answered, so the request is
  *   matched to the address on the context in between. A popup another page opens is not this
  *   action's, and one whose first answer opens no page (failed, 204, 205) is dropped. The events
- *   come on a CDP session set up beside the action, never before it: Chrome does not finish the
- *   setup while a dialog shows, and the action may be what answers it. A popup a frame of another
+ *   come on a CDP session of the page that the first action waits for, `SESSION_WAIT_MS` at most:
+ *   Chrome does not finish the setup while a dialog shows, and the action may be what answers
+ *   it. A popup a frame of another
  *   site opens is announced on that frame's session, so it counts only once Playwright reports it.
  *
  * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
@@ -56,6 +58,14 @@ const QUIET_FRAMES = 2;
 const MAX_FRAMES = 8;
 /** The longest the wait sleeps without looking at the tab again. */
 const POLL_MS = 50;
+/**
+ * The longest a page's first action waits for the session that hears its popups. On a fresh page
+ * the session was ready in 3 ms at the median and 18 ms at most over 80 setups on an idle Linux
+ * machine, and in 10 ms at the median and 54 ms at most over 80 with twice as many busy processes
+ * as cores: twice that worst case. The action waits only that long when the session cannot be
+ * ready, which happens while a dialog shows (and then the action may be what answers it).
+ */
+const SESSION_WAIT_MS = 100;
 /** The resource types upstream waits to finish (body read), not only to answer. */
 const FINISHED_TYPES = new Set(["document", "stylesheet", "script", "xhr", "fetch"]);
 
@@ -299,9 +309,13 @@ async function settleWith<T>(
   stop: () => boolean,
   onReport?: (report: SettleReport) => void,
 ): Promise<T> {
-  // Not awaited: the session's setup does not finish while a dialog shows, and the action may be
-  // what closes it. Its events reach the watch from whenever the setup is done.
-  const watch = new ActionWatch(page, timings, windowOpens(page));
+  // A single input event (a mouse click at a point, a key) reaches the page sooner than the
+  // session's setup, so the action waits for it, but no longer than `SESSION_WAIT_MS`: the setup
+  // does not finish while a dialog shows, and the action may be what answers it. Its events reach
+  // the watch from whenever the setup is done.
+  const opens = windowOpens(page);
+  if (opens && !opens.ready) await opens.settled(SESSION_WAIT_MS);
+  const watch = new ActionWatch(page, timings, opens);
   let result: T;
   try {
     result = await callback();
@@ -322,6 +336,10 @@ async function settleWith<T>(
 /** Hears each `Page.windowOpen` of a page: the address of a popup it opens, before the popup exists. */
 interface WindowOpens {
   listeners: Set<(url: string) => void>;
+  /** True once the session hears the events (`Page.enable` answered), or failed for good. */
+  ready: boolean;
+  /** Resolves once `ready`, or after `ms`, whichever comes first. */
+  settled(ms: number): Promise<void>;
 }
 
 const WINDOW_OPENS = new WeakMap<object, WindowOpens>();
@@ -329,20 +347,18 @@ const WINDOW_OPENS = new WeakMap<object, WindowOpens>();
 /**
  * The page's `Page.windowOpen` events, on a CDP session of its own made once per page. The session
  * is set up in the background: its listeners hear the events once `Page.enable` is done, which
- * never happens while a dialog shows. Undefined for a page without `context()`; outside Chromium
+ * never happens while a dialog shows, so an action waits for it only `SESSION_WAIT_MS`. Undefined for a page without `context()`; outside Chromium
  * the session fails and no event comes. Either way the wait sees a popup only once Playwright
  * reports its page.
  */
 function windowOpens(page: SettlePage): WindowOpens | undefined {
-  let opens = WINDOW_OPENS.get(page);
+  const opens = WINDOW_OPENS.get(page);
   if (opens) return opens;
   const context = page.context?.();
   const newSession = context?.newCDPSession?.bind(context);
   if (!newSession) return undefined;
   const listeners = new Set<(url: string) => void>();
-  opens = { listeners };
-  WINDOW_OPENS.set(page, opens);
-  void (async () => {
+  const setup = (async () => {
     const session = await newSession(page);
     session.on("Page.windowOpen", ({ url }) => {
       for (const listener of listeners) listener(url);
@@ -351,7 +367,20 @@ function windowOpens(page: SettlePage): WindowOpens | undefined {
   })().catch(() => {
     // Not Chromium (Firefox, WebKit), or the page closed meanwhile.
   });
-  return opens;
+  const made: WindowOpens = {
+    listeners,
+    ready: false,
+    async settled(ms) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([setup, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))]);
+      clearTimeout(timer);
+    },
+  };
+  void setup.then(() => {
+    made.ready = true;
+  });
+  WINDOW_OPENS.set(page, made);
+  return made;
 }
 
 /** Resolves with `promise`, or with undefined once `stop` holds (checked every `POLL_MS`). */
@@ -712,12 +741,17 @@ class ActionWatch {
 
 /**
  * Runs in the utility world of a frame: resolves `true` once no node of the document (or of an
- * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A hidden
- * page renders no frames, so it counts 16 ms timer ticks instead. Self-contained, as Playwright
- * serializes it.
+ * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A frame is
+ * the next animation frame or a 50 ms timer, whichever comes first: a page behind its own popup
+ * may get one frame a second. A hidden page renders no frames, so it counts 16 ms ticks instead,
+ * timed by messages to itself: Chrome slows its timers to one a second. Self-contained, as
+ * Playwright serializes it.
  */
 function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise<boolean> {
+  const FRAME_FALLBACK_MS = 50;
+  const HIDDEN_TICK_MS = 16;
   return new Promise((resolve) => {
+    const channel = new MessageChannel();
     let dirty = false;
     let calm = 0;
     const observer = new MutationObserver(() => {
@@ -737,6 +771,7 @@ function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (still: boolean) => {
       observer.disconnect();
+      channel.port1.close();
       clearTimeout(timer);
       resolve(still);
     };
@@ -749,9 +784,28 @@ function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise
       if (calm >= frames) finish(true);
       else next();
     };
+    // The next frame or a 50 ms timer, whichever comes first; a hidden page draws none.
     const next = () => {
-      if (document.visibilityState === "hidden") setTimeout(tick, 16);
-      else requestAnimationFrame(tick);
+      let ticked = false;
+      let fallback: ReturnType<typeof setTimeout> | undefined;
+      const once = () => {
+        if (ticked) return;
+        ticked = true;
+        clearTimeout(fallback);
+        tick();
+      };
+      if (document.visibilityState === "hidden") {
+        // Chrome runs a hidden page's timers once a second; its messages it does not slow down.
+        const until = performance.now() + HIDDEN_TICK_MS;
+        channel.port1.onmessage = () => {
+          if (performance.now() >= until) once();
+          else channel.port2.postMessage(0);
+        };
+        channel.port2.postMessage(0);
+        return;
+      }
+      fallback = setTimeout(once, FRAME_FALLBACK_MS);
+      requestAnimationFrame(once);
     };
     next();
   });

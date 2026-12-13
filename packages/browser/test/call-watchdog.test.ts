@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 import { startXvfb, xvfbMissing } from "./helpers/xvfb.js";
@@ -102,6 +103,32 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       const after = Number(new URL(req.url, "http://x").searchParams.get("after") ?? 0);
       // The alert opens as the popup loads: the popup is not done loading until it is answered.
       setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), after);
+      return;
+    }
+    if (req.url?.startsWith("/long")) {
+      // A page whose snapshot takes a while; its button opens a popup that alerts `d` ms after it
+      // loaded, while the batch takes its snapshot.
+      const d = new URL(req.url, "http://x").searchParams.get("d") ?? "0";
+      res.end(
+        `<title>long</title><button id="pop" onclick="window.open('/tardy?d=${d}')">Open quote</button>` +
+          Array.from(
+            { length: 3000 },
+            (_, i) => `<div><a href="#${i}">Item ${i}</a> <span>Text ${i}</span></div>`,
+          ).join(""),
+      );
+      return;
+    }
+    if (req.url?.startsWith("/tardy")) {
+      const d = Number(new URL(req.url, "http://x").searchParams.get("d") ?? 0);
+      res.end(`<title>late</title><p>Quote</p><script>setTimeout(() => alert("Late"), ${d})</script>`);
+      return;
+    }
+    if (req.url === "/quiet-opener") {
+      res.end(`<title>opener</title><button id="pop" onclick="window.open('/quote')">Open quote</button>`);
+      return;
+    }
+    if (req.url === "/quote") {
+      setTimeout(() => res.end("<title>quote</title><p>Quote ready</p>"), 700);
       return;
     }
     if (req.url === "/alert") {
@@ -355,6 +382,50 @@ describe.skipIf(reason !== undefined)(
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
         expect(answered.isError, answered.text).toBe(false);
         expect(answered.ms).toBeLessThan(10_000);
+      },
+      120_000,
+    );
+
+    // The popup's dialog opens while the batch takes its snapshot of the tab, which then cannot finish.
+    it("returns a batch whose popup shows an alert while the batch takes its snapshot, with the alert", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/long?d=300` });
+      const batch = await timed(client, "browser_batch", {
+        snapshot: true,
+        actions: [{ tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } }],
+      });
+      expect(batch.isError, batch.text).toBe(false);
+      expect(batch.ms).toBeLessThan(10_000);
+      expect(batch.text).toContain('["alert" dialog with message "Late"] in another page of this tab\'s family');
+      expect(batch.text).toContain("No snapshot was taken");
+      const answered = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(answered.isError, answered.text).toBe(false);
+      expect(answered.ms).toBeLessThan(10_000);
+    }, 120_000);
+
+    // Once the popup is in front, the opener draws a frame a second (live view on) or none at all
+    // (hidden, live view off): the wait must not count on its frames.
+    it.each([true, false])(
+      "waits for a popup that answers after settle about as long as it takes (live view %s)",
+      async (live) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        writeIdentitySettings("work", { live: { enabled: live } }, sb.env);
+        const client = await start();
+        await timed(client, "browser_navigate", { url: `${web.url}/quiet-opener` });
+        const res = await client.callTool({
+          name: "browser_click",
+          arguments: { target: "#pop", element: "Open quote", _meta: { json: true } },
+        });
+        expect(res.isError ?? false, textOf(res)).toBe(false);
+        const wait = (JSON.parse(textOf(res)) as { turno?: { wait?: { ms: number; popups: number } } }).turno?.wait;
+        // The popup answers 700 ms after the click. Counting the opener's frames took 2.4 s with the
+        // live view and 3.7 s without it.
+        expect(wait, textOf(res)).toMatchObject({ outcome: "settled", popups: 1 });
+        expect(wait!.ms).toBeGreaterThanOrEqual(650);
+        expect(wait!.ms).toBeLessThan(1_800);
       },
       120_000,
     );

@@ -436,6 +436,35 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     };
   }
 
+  // A single input event reaches the page sooner than the session that hears the popup is set up:
+  // the first action on a page waits for that session.
+  it.each(["mouse.click", "keyboard.press"] as const)(
+    "waits for the popup a page's first action opens, when that action is a %s",
+    async (how) => {
+      const site = await popupSite();
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.goto(`${site.url}/`);
+      const box = (await page.locator("#slow").boundingBox())!;
+      if (how === "keyboard.press") await page.focus("#slow");
+      const waited: SettleReport[] = [];
+      await settleAfter(
+        page,
+        () =>
+          how === "mouse.click"
+            ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+            : page.keyboard.press("Enter"),
+        { onReport: (r) => waited.push(r) },
+      );
+      // `/slow` answers 1.5 s after it is asked for, long after `settle`.
+      expect(waited[0]).toMatchObject({ outcome: "settled", popups: 1 });
+      expect(waited[0]!.ms).toBeGreaterThanOrEqual(1_400);
+      await context.close();
+      await site.close();
+    },
+    20_000,
+  );
+
   it("waits for a popup through its redirects, and not for an answer that opens no page", async () => {
     const site = await popupSite();
     const context = await browser.newContext();

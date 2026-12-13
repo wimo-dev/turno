@@ -187,14 +187,17 @@ agent has not selected, the result says only `The page closed its own tab after 
 
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
-`DOMContentLoaded`, and nothing on the page changed for two animation frames. A popup the action
+`DOMContentLoaded`, and nothing on the page changed for two animation frames (each the next frame
+or 50 ms, whichever comes first, as a page behind its popup draws few). A popup the action
 opens is part of it: the wait goes on, through the popup's redirects, until the popup has reached
 `DOMContentLoaded` and its page is still, up to the limit below, so the result lists the new tab.
 A dialog the popup shows ends the wait, as one on the page does. It holds the tab's scripts too, so
-the tab's own result cannot be read until it is answered: a tool call is answered with an error
-that shows the dialog ([Dialogs and calls that do not finish](#dialogs-and-calls-that-do-not-finish)),
-and `browser_batch` returns its steps with the dialog under `### Modal state` and no snapshot. A popup
-another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
+the tab's own result cannot be read until it is answered: a call the call limit applies to is
+answered with an error that shows the dialog ([Dialogs and calls that do not finish](#dialogs-and-calls-that-do-not-finish)),
+and a call of a tool that limit leaves alone (listed there: `browser_act`, `browser_replay`,
+`browser_wait_for` and others) is not. `browser_batch`, one of those, returns its steps with the
+dialog under `### Modal state` and no snapshot, also when the dialog opens while it takes the
+snapshot. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
 waited for. Neither is a popup that a frame of another site opens (a sign-in or payment button in
 an iframe): the frame says it opens it, not the page, so the result lists it only when it came
 within `settle`, as before. Playwright waits its fixed `settle` and no more, so a popup slower than that comes

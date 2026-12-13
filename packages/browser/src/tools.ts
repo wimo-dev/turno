@@ -3,6 +3,7 @@ import { actTool, extractTool, observeTool } from "./act.js";
 import type { ActFallback } from "./act-chain.js";
 import type { ActModel, Sampler } from "./act-model.js";
 import type { OpenDialog } from "./call-watchdog.js";
+import type { FamilyDialogWait } from "./tab-titles.js";
 import { batchTool } from "./batch.js";
 import { type CaptchaSolver, solveCaptchaTool } from "./captcha.js";
 import type { CliSpawn } from "./cli-model.js";
@@ -63,6 +64,11 @@ export interface StockAccess {
   page(): Promise<{ url: string; title: string; heldBy?: { url: string; dialogs: readonly OpenDialog[] } } | undefined>;
   /** The current tab itself (`browser_login` fills it). */
   currentPage(): Page | undefined;
+  /**
+   * A wait for a dialog in another page of the current tab's family (a popup of the tab, or its
+   * opener), which holds the tab's scripts; undefined without a tab.
+   */
+  familyDialog?(): FamilyDialogWait | undefined;
   /**
    * Why the session's browser calls are held right now (the user paused the agent in the live
    * view), or undefined. A tool that runs several steps stops before its next one.

@@ -230,7 +230,6 @@ async function check(stock: StockAccess, expect: Expect, target: string | undefi
   }
 }
 
-/** The tool. Its schema is built on first use, so importing the registry does not load the bundle. */
 /**
  * The dialogs another page of the tab's family shows (a popup the batch opened, or the tab's
  * opener): the tab runs no script until they are answered, so the batch says so in place of a
@@ -248,6 +247,25 @@ function heldLines(held: { url: string; dialogs: readonly OpenDialog[] }, snapsh
   return lines;
 }
 
+/**
+ * The snapshot after the last action, or undefined when a dialog opens meanwhile in another page of
+ * the tab's family: it holds the tab's scripts, so the snapshot would not finish until the dialog
+ * is answered. The snapshot left behind finishes then, and its result is dropped.
+ */
+async function finalSnapshot(stock: StockAccess): Promise<ToolResult | undefined> {
+  const snap = stock.call("browser_snapshot", {}, { snapshot: true });
+  const wait = stock.familyDialog?.();
+  if (!wait) return snap;
+  try {
+    const taken = await Promise.race([snap, wait.shown.then(() => undefined)]);
+    if (!taken) snap.catch(() => {});
+    return taken;
+  } finally {
+    wait.stop();
+  }
+}
+
+/** The tool. Its schema is built on first use, so importing the registry does not load the bundle. */
 export function batchTool(): TurnoTool {
   let schema: ToolSchema | undefined;
   return {
@@ -328,12 +346,18 @@ export function batchTool(): TurnoTool {
       if (failure) out.push("### Error", failure);
       if (said.length) out.push("### Note", ...said);
       out.push("### Batch", ...lines);
-      const page = await stock.page();
-      const held = page?.heldBy;
+      let page = await stock.page();
+      let held = page?.heldBy;
+      const snapshotAsked = params.snapshot === true || failure !== undefined;
       // The page at the failure comes back with it, so the next step needs no snapshot call. A
-      // dialog in another page of the tab's family holds the tab's scripts: no snapshot then.
-      if ((params.snapshot === true || failure) && !held) {
-        const snap = await stock.call("browser_snapshot", {}, { snapshot: true });
+      // dialog in another page of the tab's family holds the tab's scripts: no snapshot then,
+      // whether it shows already or opens while the snapshot is taken.
+      const snap = snapshotAsked && !held ? await finalSnapshot(stock) : undefined;
+      if (snapshotAsked && !held && !snap) {
+        page = await stock.page();
+        held = page?.heldBy;
+      }
+      if (snap) {
         const parts = sections(textOf(snap));
         const governor = parts.get("Tab governor");
         if (governor) notes.push(governor);
@@ -344,7 +368,7 @@ export function batchTool(): TurnoTool {
       } else {
         if (page)
           out.push("### Page", `- Page URL: ${page.url}`, ...(page.title ? [`- Page Title: ${page.title}`] : []));
-        if (held) out.push("### Modal state", ...heldLines(held, params.snapshot === true || failure !== undefined));
+        if (held) out.push("### Modal state", ...heldLines(held, snapshotAsked));
       }
       if (notes.length) out.push("### Tab governor", ...notes);
       return {
