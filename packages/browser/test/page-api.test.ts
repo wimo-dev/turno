@@ -355,6 +355,43 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
+  it("waits for a popup the action opens until it loaded, however late its page answers", async () => {
+    const page = await browser.newPage();
+    // Routed on the context: a popup's requests are not the opener page's.
+    await page.context().route("https://app.test/**", async (route) => {
+      if (route.request().url().endsWith("/quote")) {
+        await new Promise((r) => setTimeout(r, 700));
+        await route.fulfill({ contentType: "text/html", body: "<title>Quote</title><p>Quote ready.</p>" });
+        return;
+      }
+      await route.fulfill({
+        contentType: "text/html",
+        body: `<button onclick="window.open('/quote')">Open quote</button>`,
+      });
+    });
+    await page.goto("https://app.test/");
+    const popup = page.waitForEvent("popup");
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { onReport: (r) => reports.push(r) });
+    // Answered 700 ms after the click, past `settle`: the wait ended once the popup had loaded.
+    const opened = await popup;
+    expect(opened.url()).toBe("https://app.test/quote");
+    expect(await opened.title()).toBe("Quote");
+    expect(reports[0]).toMatchObject({ outcome: "settled", requests: 0, popups: 1, navigated: false });
+    expect(reports[0]!.ms).toBeGreaterThanOrEqual(600);
+    expect(reports[0]!.ceilingMs).toBe(500 + 10_000 + 500);
+
+    // A popup the page opens on its own, later, is not the action's.
+    await page.setContent(
+      `<button onclick="setTimeout(() => window.open('https://app.test/quote'), 900)">Later</button>`,
+    );
+    const later: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { onReport: (r) => later.push(r) });
+    expect(later[0]).toMatchObject({ outcome: "settled", popups: 0 });
+    expect(later[0]!.ms).toBeLessThan(800);
+    await page.context().close();
+  });
+
   it("reports a wait its signal ended as stopped", async () => {
     const page = await browser.newPage();
     await page.setContent(

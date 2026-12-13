@@ -187,12 +187,16 @@ agent has not selected, the result says only `The page closed its own tab after 
 
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
-`DOMContentLoaded`, and nothing on the page changed for two animation frames. On a page that
-reacts at once that takes a few frames, not Playwright's fixed 500 ms. The most it can take is
-the longest Playwright's wait can ever be, not what Playwright would have waited on that page:
-`settle` (500 ms by default) when the action started no request; with requests, `settle`, up to
-5 s for them and `settle` again; after a navigation, `settle`, up to 10 s and `settle` again, one
-`settle` longer than Playwright, which returns once the page reaches `load`. A page that changes
+`DOMContentLoaded`, and nothing on the page changed for two animation frames. A popup the action
+opens is part of it: the wait goes on until the popup has reached `DOMContentLoaded` and its page
+is still, so the result lists the new tab and a dialog the popup opens as it loads, however late
+its server answers. Playwright waits its fixed `settle` and no more, so a popup slower than that
+comes after the result. On a page that reacts at once that takes a few frames, not Playwright's
+fixed 500 ms. The most it can take is the longest Playwright's wait can ever be, not what
+Playwright would have waited on that page: `settle` (500 ms by default) when the action started
+no request; with requests, `settle`, up to 5 s for them and `settle` again; after a navigation,
+or once the action opened a popup, `settle`, up to 10 s and `settle` again (after a navigation
+one `settle` longer than Playwright, which returns once the page reaches `load`). A page that changes
 its DOM on every animation frame never looks done, so the wait runs to that limit. On a local
 page whose text changes every frame (2026-11-30, Chrome 158 headless, load average about 4, three clicks each, against
 612479e, the commit before this wait), a click that sent one quick request took about 6.1 s

@@ -74,7 +74,10 @@ that keeps the base on its own; it returns `undefined` when nothing changed.
 
 `settleAfter(page, action, options)` runs `action` and returns its result once the page
 is done with it: the requests the action started have finished, a navigation has reached
-`DOMContentLoaded`, and the DOM was still for two animation frames. The ceiling and its costs are
+`DOMContentLoaded`, and the DOM was still for two animation frames. A popup the action opens
+(`window.open`, a link with `target="_blank"`) is waited for too, until its page has reached
+`DOMContentLoaded` and its DOM was still, however late its server answers; a popup the page opens
+later than `settle` after the action is not the action's. The ceiling and its costs are
 the server's, in [Actions](/docs/browser/actions#actions); `settle`
 (500 ms by default) sets it. An aborted `signal` ends the wait early, and the action's result
 still comes back. An action that throws is rethrown at once.
@@ -93,7 +96,7 @@ is an error, before the action runs.
 | `settle` | 500 | A request that starts later than this after the action is not its; the ceiling is counted from it |
 | `graceMs` | 100 | How long after the action, or its last request, a new request still counts as its |
 | `requestCapMs` | 5000 | The longest wait for the action's requests, between two `settle` |
-| `navigationCapMs` | 10000 | The same after a navigation of the top document |
+| `navigationCapMs` | 10000 | The same after a navigation of the top document, or once the action opened a popup |
 | `quietCapMs` | `settle` | The ceiling when the action started no request: how long the DOM may keep changing |
 | `quietFrames` | 2 | Animation frames without a DOM change that make the page still |
 | `ignoreRequests` | none | Requests left out of the wait: a string matches anywhere in the URL, a RegExp as it is |
@@ -112,21 +115,23 @@ await settleAfter(page, () => page.locator("aria-ref=e8").click(), {
   quietCapMs: 2_000,
   onReport: (r) => console.log(r),
 });
-// { ms: 412, outcome: "settled", ceilingMs: 6000, requests: 1, ignored: 2, pending: 0, navigated: false }
+// { ms: 412, outcome: "settled", ceilingMs: 6000, requests: 1, ignored: 2, pending: 0, navigated: false, popups: 0 }
 ```
 
 - `outcome`: `settled` when the page was done, `unsettled` when the ceiling came first, `stopped`
   when the signal ended it, `closed` when the page closed.
 - `cause`, only when unsettled: what was still going. `requests` means the action's requests
-  were still open, `load` means a navigation had not reached `DOMContentLoaded`, and `dom` means
-  the page kept changing. On a page that animates after a click that starts no request, `dom` at
+  were still open, `load` means a navigation or a popup had not reached `DOMContentLoaded`, and
+  `dom` means the page, or a popup, kept changing. On a page that animates after a click that starts no request, `dom` at
   `ceilingMs` 500 says to raise `quietCapMs`.
 - `ms` is counted from the end of the action. `requests` and `ignored` are what the wait counted
-  and left out. `pending` is what was still open when it ended.
+  and left out. `pending` is what was still open when it ended. `popups` is how many popups the
+  action opened; the popup's own requests are not in `requests`.
 
 The MCP server waits with the defaults and adds the same report to a JSON result (`_meta.json`)
 as `turno.wait`, so a program that drives the server can see where an action's time went.
 
-The page type is structural (`SettlePage`): a page of either library fits without a cast.
+The page type is structural (`SettlePage`, with `SettleContext` for its browser context, where a
+popup's first request shows before its page does): a page of either library fits without a cast.
 
 These exports follow semver with the package.

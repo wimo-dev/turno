@@ -22,6 +22,7 @@ export {
 } from "./snapshot-compact.js";
 export { type SnapshotDelta, SnapshotTracker, type SnapshotView, snapshotDelta } from "./snapshot-delta.js";
 export {
+  type SettleContext,
   type SettleFrame,
   type SettleOptions,
   type SettlePage,

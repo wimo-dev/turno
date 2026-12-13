@@ -90,8 +90,18 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       );
       return;
     }
-    if (req.url === "/opener") {
-      res.end(`<title>opener</title><button id="pop" onclick="window.open('/alert')">Open quote</button>`);
+    if (req.url?.startsWith("/opener")) {
+      // The popup is answered `after` ms later, as a slow site's would be.
+      const after = new URL(req.url, "http://x").searchParams.get("after") ?? "0";
+      res.end(
+        `<title>opener</title><button id="pop" onclick="window.open('/popup?after=${after}')">Open quote</button>`,
+      );
+      return;
+    }
+    if (req.url?.startsWith("/popup")) {
+      const after = Number(new URL(req.url, "http://x").searchParams.get("after") ?? 0);
+      // The alert opens as the popup loads: the popup is not done loading until it is answered.
+      setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), after);
       return;
     }
     if (req.url === "/alert") {
@@ -293,29 +303,34 @@ describe.skipIf(reason !== undefined)(
       expect(answered.ms).toBeLessThan(10_000);
     }, 120_000);
 
-    it("returns a click whose popup shows an alert, with the alert, and the next calls answer it", async () => {
-      const web = await site();
-      onTestFinished(() => web.close());
-      const client = await start();
-      await timed(client, "browser_navigate", { url: `${web.url}/opener` });
-      // The popup's alert blocks the opener's scripts too: the click is the opener's call.
-      const click = await timed(client, "browser_click", { target: "#pop", element: "Open quote" });
-      expect(click.ms).toBeLessThan(10_000);
-      expect(click.text).toContain('"alert" dialog with message "Left open"');
-      expect(click.text).not.toContain("ELEMENT_GONE");
-      const answered = await timed(client, "browser_handle_dialog", { accept: true });
-      expect(answered.isError, answered.text).toBe(false);
-      expect(answered.ms).toBeLessThan(10_000);
-      // It says it answered on the popup, and how to go back.
-      expect(answered.text).toContain("this session now works in tab 1");
-      expect(answered.text).toContain("browser_tabs select 0 goes back");
-      const tabs = await timed(client, "browser_tabs", { action: "list" });
-      expect(tabs.isError, tabs.text).toBe(false);
-      expect(tabs.ms).toBeLessThan(10_000);
-      const snap = await timed(client, "browser_snapshot");
-      expect(snap.isError, snap.text).toBe(false);
-      expect(snap.ms).toBeLessThan(10_000);
-    }, 120_000);
+    // A popup that answers late still belongs to the click: the wait after it waits for the popup.
+    it.each([0, 400])(
+      "returns a click whose popup shows an alert, with the alert, and the next calls answer it (popup answered after %i ms)",
+      async (after) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start();
+        await timed(client, "browser_navigate", { url: `${web.url}/opener?after=${after}` });
+        // The popup's alert blocks the opener's scripts too: the click is the opener's call.
+        const click = await timed(client, "browser_click", { target: "#pop", element: "Open quote" });
+        expect(click.ms).toBeLessThan(10_000);
+        expect(click.text).toContain('"alert" dialog with message "Left open"');
+        expect(click.text).not.toContain("ELEMENT_GONE");
+        const answered = await timed(client, "browser_handle_dialog", { accept: true });
+        expect(answered.isError, answered.text).toBe(false);
+        expect(answered.ms).toBeLessThan(10_000);
+        // It says it answered on the popup, and how to go back.
+        expect(answered.text).toContain("this session now works in tab 1");
+        expect(answered.text).toContain("browser_tabs select 0 goes back");
+        const tabs = await timed(client, "browser_tabs", { action: "list" });
+        expect(tabs.isError, tabs.text).toBe(false);
+        expect(tabs.ms).toBeLessThan(10_000);
+        const snap = await timed(client, "browser_snapshot");
+        expect(snap.isError, snap.text).toBe(false);
+        expect(snap.ms).toBeLessThan(10_000);
+      },
+      120_000,
+    );
 
     // The first call starts Chrome, so its tab does not exist yet when it begins: the watchdog
     // finds the tab when the dialog opens, or the call waits out the whole limit.

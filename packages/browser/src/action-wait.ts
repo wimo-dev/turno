@@ -13,14 +13,17 @@ import type { UpstreamTab } from "./upstream.js";
  * - the requests the action started have finished, and none started for `GRACE_MS`, or none
  *   started at all in that window;
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
- * - no element, attribute or text of the page changed for two animation frames.
+ * - no element, attribute or text of the page changed for two animation frames;
+ * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
+ *   `DOMContentLoaded`, and its DOM was still for two animation frames too.
  *
  * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
  * this page: `settle`, the request cap and `settle` again whenever the action started requests.
- * After a navigation that is one `settle` longer than upstream, which returns at `load`. A page
+ * After a navigation that is one `settle` longer than upstream, which returns at `load`; a popup
+ * gets the same ceiling, where upstream waits only its fixed `settle` and not for the popup. A page
  * whose DOM changes on every frame never looks still, so its wait runs to the ceiling.
  * A request counts as the action's when it starts within `settle` of it, as upstream counts
- * them, so a page that polls in the background does not hold the wait open.
+ * them, so a page that polls in the background does not hold the wait open; so does a popup.
  *
  * The DOM check runs in patchright's utility world (an isolated world), never in the page's own:
  * the page sees no global, no element and no wrapped function, and the observer is gone when the
@@ -59,13 +62,27 @@ export interface SettlePage {
   on(event: "request", listener: (request: SettleRequest) => void): unknown;
   on(event: "framenavigated", listener: (frame: SettleFrame) => void): unknown;
   on(event: "close", listener: () => void): unknown;
+  on(event: "popup", listener: (popup: SettlePage) => void): unknown;
   off(event: "request", listener: (request: SettleRequest) => void): unknown;
   off(event: "framenavigated", listener: (frame: SettleFrame) => void): unknown;
   off(event: "close", listener: () => void): unknown;
+  off(event: "popup", listener: (popup: SettlePage) => void): unknown;
   mainFrame(): SettleFrame;
   frames(): SettleFrame[];
   isClosed(): boolean;
   waitForLoadState(state: "domcontentloaded", options: { timeout: number }): Promise<unknown>;
+  context(): SettleContext;
+}
+
+/**
+ * The parts of a page's browser context the wait uses: a popup's first request is seen there
+ * when the action opens it, while its page is reported only once that request is answered.
+ */
+export interface SettleContext {
+  on(event: "request", listener: (request: SettleRequest) => void): unknown;
+  on(event: "page", listener: (page: SettlePage) => void): unknown;
+  off(event: "request", listener: (request: SettleRequest) => void): unknown;
+  off(event: "page", listener: (page: SettlePage) => void): unknown;
 }
 
 /** The parts of a frame the wait uses. */
@@ -97,7 +114,10 @@ export interface SettleOptions {
   graceMs?: number;
   /** The longest wait for the action's requests, after `settle` (5,000 ms by default; `settle` again comes after it). */
   requestCapMs?: number;
-  /** The same after a navigation of the top document, for its `load` (10,000 ms by default). */
+  /**
+   * The same after a navigation of the top document, for its `load`, or once the action opened
+   * a popup, for the popup's `DOMContentLoaded` (10,000 ms by default).
+   */
   navigationCapMs?: number;
   /**
    * The ceiling when the action started no request (`settle` by default): how long the DOM may
@@ -126,7 +146,10 @@ export interface SettleReport {
    * `stopped`: the signal (or, in the MCP server, a dialog) ended it. `closed`: the page closed.
    */
   outcome: "settled" | "unsettled" | "stopped" | "closed";
-  /** When unsettled, what was still going: the action's requests, a navigation's load, or the DOM. */
+  /**
+   * When unsettled, what was still going: the action's requests, a navigation's or a popup's
+   * load, or the DOM of the page or of a popup.
+   */
   cause?: "requests" | "load" | "dom";
   /** The ceiling the wait had in the end, in milliseconds from the end of the action. */
   ceilingMs: number;
@@ -138,6 +161,8 @@ export interface SettleReport {
   pending: number;
   /** True when the action navigated the top document. */
   navigated: boolean;
+  /** Popups the action opened, which the wait waited for too. */
+  popups: number;
 }
 
 /**
@@ -273,6 +298,17 @@ class ActionWatch {
   private activity = 0;
   private navigated = false;
   private committed = false;
+  /** Popups the action opened, and those already loaded and still. */
+  private readonly popups = new Set<SettlePage>();
+  private readonly donePopups = new Set<SettlePage>();
+  /**
+   * First requests of new pages that started within `settle` of the action and whose page is not
+   * reported yet: Playwright reports a popup once its document commits, after its answer.
+   */
+  private readonly opening = new Set<SettleRequest>();
+  /** Pages reported while one of those requests was open: one of them is the action's popup. */
+  private readonly opened = new WeakSet<SettlePage>();
+  private readonly context: SettleContext;
   private wake: (() => void) | undefined;
   private readonly onRequest = (request: SettleRequest) => this.request(request);
   private readonly onNavigated = (frame: SettleFrame) => {
@@ -281,6 +317,39 @@ class ActionWatch {
     this.bump();
   };
   private readonly onClose = () => this.bump();
+  private readonly onPopup = (popup: SettlePage) => {
+    // Opened too long after the action, by no request the action started: the page's own doing.
+    if (!this.opened.has(popup) && this.late()) return;
+    this.popups.add(popup);
+    this.bump();
+  };
+  private readonly onContextRequest = (request: SettleRequest) => {
+    if (this.late() || !request.isNavigationRequest()) return;
+    // The first request of a page that does not exist yet has no frame to give.
+    try {
+      request.frame();
+      return;
+    } catch {}
+    this.opening.add(request);
+    void request
+      .response()
+      .catch(() => null)
+      .then((response) => {
+        // Failed: no page will come for it.
+        if (!response && this.opening.delete(request)) this.bump();
+      });
+    this.bump();
+  };
+  private readonly onContextPage = (page: SettlePage) => {
+    const first = this.opening.values().next();
+    if (first.done) return;
+    // The page of the oldest open first request. Playwright emits the context's page event
+    // before the opener's popup event, so the popup handler, which runs next, keeps it when it is
+    // this page's.
+    this.opening.delete(first.value);
+    this.opened.add(page);
+    this.bump();
+  };
 
   private readonly settle: number;
 
@@ -292,12 +361,24 @@ class ActionWatch {
     page.on("request", this.onRequest);
     page.on("framenavigated", this.onNavigated);
     page.on("close", this.onClose);
+    page.on("popup", this.onPopup);
+    this.context = page.context();
+    this.context.on("request", this.onContextRequest);
+    this.context.on("page", this.onContextPage);
+  }
+
+  /** Too long after the action for a request or a popup to be its, as upstream counts requests. */
+  private late(): boolean {
+    return this.actionEnd > 0 && performance.now() > this.actionEnd + this.settle;
   }
 
   dispose(): void {
     this.page.off("request", this.onRequest);
     this.page.off("framenavigated", this.onNavigated);
     this.page.off("close", this.onClose);
+    this.page.off("popup", this.onPopup);
+    this.context.off("request", this.onContextRequest);
+    this.context.off("page", this.onContextPage);
     this.wake?.();
   }
 
@@ -311,7 +392,7 @@ class ActionWatch {
   private request(request: SettleRequest): void {
     const now = performance.now();
     // Started too long after the action: the page's own traffic, as upstream sees it.
-    if (this.actionEnd && now > this.actionEnd + this.settle) return;
+    if (this.late()) return;
     if (this.timings.ignore.length) {
       const url = request.url();
       if (this.timings.ignore.some((p) => (typeof p === "string" ? url.includes(p) : p.test(url)))) {
@@ -341,13 +422,15 @@ class ActionWatch {
   /** The time upstream's wait would end by at the latest, from what the action started so far. */
   private ceiling(): number {
     const t = this.timings;
-    if (!this.tracked) return this.actionEnd + t.quietCap;
-    return this.actionEnd + this.settle + (this.navigated ? t.navigationCap : t.requestCap) + this.settle;
+    const popup = this.popups.size > 0 || this.opening.size > 0;
+    if (!this.tracked && !popup) return this.actionEnd + t.quietCap;
+    const cap = this.navigated || popup ? t.navigationCap : t.requestCap;
+    return this.actionEnd + this.settle + cap + this.settle;
   }
 
   /** The requests are done: none pending and none started in the last `GRACE_MS` (capped by `settle`). */
   private networkDone(now: number): boolean {
-    if (this.pending.size) return false;
+    if (this.pending.size || this.opening.size) return false;
     const grace = Math.min(this.timings.grace, this.settle);
     const since = Math.max(this.actionEnd, this.lastRequest);
     return now >= since + grace || now >= this.actionEnd + this.settle;
@@ -399,6 +482,7 @@ class ActionWatch {
    */
   private cause(): NonNullable<SettleReport["cause"]> {
     if (this.pending.size) return "requests";
+    if (this.opening.size) return "load";
     return this.phase === "requests" ? "dom" : this.phase;
   }
 
@@ -413,7 +497,42 @@ class ActionWatch {
       ignored: this.ignored,
       pending: this.pending.size,
       navigated: this.navigated,
+      popups: this.popups.size,
     };
+  }
+
+  /**
+   * Waits for each popup of the action not yet done: its `DOMContentLoaded`, then two still frames.
+   * `busy` when one kept changing until the ceiling, `gone` when its document went away during the
+   * check (it navigated again: the next round checks it again), `quiet` otherwise. A popup that
+   * closed is done.
+   */
+  private async popupsDone(stop: () => boolean): Promise<"quiet" | "busy" | "gone"> {
+    for (const popup of this.popups) {
+      if (this.donePopups.has(popup)) continue;
+      if (popup.isClosed()) {
+        this.donePopups.add(popup);
+        continue;
+      }
+      this.phase = "load";
+      await this.until(
+        popup
+          .waitForLoadState("domcontentloaded", { timeout: Math.max(1, this.ceiling() - performance.now()) })
+          .catch(() => {}),
+        stop,
+      );
+      if (stop()) return "quiet";
+      this.phase = "dom";
+      const quiet = await this.until(
+        domQuiet(popup, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames),
+        stop,
+      );
+      if (stop()) return "quiet";
+      if (quiet === "busy") return "busy";
+      if (quiet === "gone" && !popup.isClosed()) return "gone";
+      this.donePopups.add(popup);
+    }
+    return "quiet";
   }
 
   /** Waits until the action's work is done, the ceiling passes, or `halt` holds, and says which. */
@@ -432,7 +551,8 @@ class ActionWatch {
         const grace = Math.min(this.timings.grace, this.settle);
         const graceEnd = Math.min(Math.max(this.actionEnd, this.lastRequest) + grace, this.actionEnd + this.settle);
         // In slices, so a dialog that opens meanwhile (upstream answers the call at once) ends it too.
-        await this.next(Math.min(POLL_MS, (this.pending.size ? this.ceiling() : graceEnd) - now));
+        const open = this.pending.size || this.opening.size;
+        await this.next(Math.min(POLL_MS, (open ? this.ceiling() : graceEnd) - now));
       }
       if (stop()) return end();
       if (this.committed) {
@@ -450,8 +570,15 @@ class ActionWatch {
       const quiet = await this.until(dom, stop);
       if (stop()) return end();
       // Still for two frames, with nothing started or finished since the check began.
-      if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now()))
-        return this.report("settled");
+      if (quiet === "quiet" && this.activity === before && this.networkDone(performance.now())) {
+        const popups = await this.popupsDone(stop);
+        if (stop()) return end();
+        if (popups === "busy") return this.report("unsettled");
+        // A popup, a request or a commit came while the popups were checked: look again.
+        if (popups === "quiet" && this.activity === before) return this.report("settled");
+        if (popups === "gone") await this.next(16);
+        continue;
+      }
       // The page was busy until the ceiling (an endless animation).
       if (quiet === "busy") return this.report("unsettled");
       if (quiet === "gone") await this.next(16);
