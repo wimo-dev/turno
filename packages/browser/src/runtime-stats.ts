@@ -175,7 +175,7 @@ function processStartMs(pid: number, platform: NodeJS.Platform = process.platfor
  * alive and its process did not start after the server did (a pid the system gave to another
  * process since). Where the start is not known (Windows), alive is enough.
  */
-function serverAlive(pid: number, startedAt: string): boolean {
+export function serverAlive(pid: number, startedAt: string): boolean {
   if (!pidAlive(pid)) return false;
   const started = processStartMs(pid);
   return started === undefined || started <= Date.parse(startedAt) + START_SLACK_MS;

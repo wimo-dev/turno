@@ -2,14 +2,15 @@ import { randomBytes } from "node:crypto";
 import { type FSWatcher, readFileSync, readdirSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths, ensurePrivateDir } from "turno-core/paths";
-import { pidAlive } from "turno-core/process";
+import { serverAlive } from "./runtime-stats.js";
 
 /**
  * TURNO_BROWSER_MAX_BROWSERS: how many browsers turno-browser runs at once on this machine, across
  * its servers. Each running browser holds a file in <state>/browser/slots named after its process;
  * a launch past the cap leaves a ticket there and waits, first come first served, until a browser
  * closes or its process is gone (a change in the folder wakes it; a backoff up to 2 s notices a
- * process that died without a word).
+ * process that died without a word). Each file holds its process's start, so a pid the system
+ * gave to another process since does not hold a slot (Linux, macOS; on Windows a live pid does).
  */
 
 function maxBrowsers(env: NodeJS.ProcessEnv): number | undefined {
@@ -27,13 +28,18 @@ function entries(dir: string): { name: string; slot: boolean; label: string }[] 
   for (const name of readdirSync(dir)) {
     const m = /^(slot|wait)-(\d+)-(\d+)-[0-9a-f]+$/.exec(name);
     if (!m) continue;
-    if (!pidAlive(Number(m[3]))) {
+    let text: string;
+    try {
+      text = readFileSync(join(dir, name), "utf8");
+    } catch {
+      continue; // released meanwhile
+    }
+    const [startedAt = "", label = ""] = text.split("\n");
+    if (!serverAlive(Number(m[3]), startedAt)) {
       rmSync(join(dir, name), { force: true });
       continue;
     }
-    try {
-      out.push({ name, at: Number(m[2]), slot: m[1] === "slot", label: readFileSync(join(dir, name), "utf8") });
-    } catch {} // released meanwhile
+    out.push({ name, at: Number(m[2]), slot: m[1] === "slot", label });
   }
   return out.sort((a, b) => a.at - b.at || a.name.localeCompare(b.name));
 }
@@ -56,7 +62,11 @@ export async function browserSlot(
   const ticket = join(dir, `wait-${id}`);
   const slot = join(dir, `slot-${id}`);
   const release = () => rmSync(slot, { force: true });
-  writeFileSync(ticket, label);
+  const text = `${new Date(Date.now() - process.uptime() * 1000).toISOString()}\n${label}`;
+  writeFileSync(ticket, text);
+  // A process that exits while it waits takes its ticket with it.
+  const dropTicket = () => rmSync(ticket, { force: true });
+  process.once("exit", dropTicket);
   let wake = () => {};
   const abort = () => wake();
   signal?.addEventListener("abort", abort);
@@ -81,11 +91,12 @@ export async function browserSlot(
         wake = () => resolve(clearTimeout(timer));
       });
     }
-    writeFileSync(slot, label);
+    writeFileSync(slot, text);
   } finally {
     signal?.removeEventListener("abort", abort);
     watcher?.close();
-    rmSync(ticket, { force: true });
+    process.off("exit", dropTicket);
+    dropTicket();
   }
   process.once("exit", release);
   return () => {

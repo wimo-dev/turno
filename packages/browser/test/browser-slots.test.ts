@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { browserSlot } from "../src/browser-slots.js";
 
@@ -48,12 +49,24 @@ describe("browserSlot", () => {
     a();
   });
 
-  it("frees the slot of a process that is gone, and does nothing without a cap", async () => {
+  it("a process that exits while it waits leaves no ticket", async () => {
+    const e = env("1");
+    const a = await browserSlot("alpha", e, () => {});
+    const built = pathToFileURL(fileURLToPath(new URL("../dist/browser-slots.js", import.meta.url))).href;
+    const script = `import(${JSON.stringify(built)}).then((m) => m.browserSlot("beta", process.env, () => process.exit(0)))`;
+    expect(spawnSync(process.execPath, ["-e", script], { env: { ...process.env, ...e } }).status).toBe(0);
+    expect(readdirSync(join(e.TURNO_STATE_DIR!, "browser", "slots")).map((f) => f.slice(0, 5))).toEqual(["slot-"]);
+    a();
+  });
+
+  it("frees the slot of a process that is gone or whose pid another process has, and does nothing without a cap", async () => {
     const e = env("1");
     const dead = spawnSync(process.execPath, ["-e", ""]).pid!;
     const dir = join(e.TURNO_STATE_DIR!, "browser", "slots");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `slot-1-${dead}-ab`), "gone");
+    writeFileSync(join(dir, `slot-1-${dead}-ab`), "2026-01-01T00:00:00.000Z\ngone");
+    // pid 1 runs, but it started after this slot's process did: the pid is another process's now.
+    if (process.platform !== "win32") writeFileSync(join(dir, "slot-2-1-cd"), "2000-01-01T00:00:00.000Z\nreused");
     const waited: string[] = [];
     (await browserSlot("next", e, (m) => waited.push(m)))();
     await browserSlot("free", env(), () => waited.push("no cap"));

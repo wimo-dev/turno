@@ -48,6 +48,10 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
   TURNO_BROWSER_IDLE=15m   close Chrome after this long without a tool call (headed too); the
                            next call opens it again with the same profile. "0" keeps it open.
                            --idle-timeout <ms> and a --config of your own take precedence.
+  TURNO_BROWSER_MAX_BROWSERS=<n>
+                           run at most n browsers at once on this machine, across servers; a
+                           launch past it waits until one closes, first come first served, and
+                           says which browsers run (on stderr and as the call's progress).
   TURNO_BROWSER_CALL_TIMEOUT=90s
                            answer a tool call that has not finished after this long with what
                            is still pending (a dialog the page shows, say), and go on serving.
