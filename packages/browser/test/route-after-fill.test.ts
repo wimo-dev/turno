@@ -441,6 +441,67 @@ describe.skipIf(reason !== undefined)(
       expect(ended.text).toContain(`The person was told: ${STEP_SCRIPT_NOTICE}`);
     }, 120_000);
 
+    it("tells the person whenever a script sent with the step ran on the step's page", async () => {
+      addIdentity("race", sb.env);
+      const client = await start("race", ["--live"]);
+      const view = await openView("race");
+      const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      let before = 0;
+      for (const first of ["script", "step"] as const)
+        for (const gap of [0, 5, 10]) {
+          // A new site each time: an origin a script ran on counts for the server's life.
+          const web = await site();
+          onTestFinished(() => web.close());
+          await call(client, "browser_navigate", { url: `${web.url}/login` });
+          const mark = view.events().length;
+          let settled = false;
+          const script = () =>
+            call(client, "browser_evaluate", { function: "() => document.title" }).finally(() => {
+              settled = true;
+            });
+          const step = () => call(client, "browser_request_human", { instruction: "Sign in", waitMs: 1_000 });
+          let ran: ReturnType<typeof script>;
+          let opened: ReturnType<typeof step>;
+          if (first === "script") {
+            ran = script();
+            await sleep(gap);
+            opened = step();
+          } else {
+            opened = step();
+            await sleep(gap);
+            ran = script();
+          }
+          expect((await opened).text, `${first} first, ${gap} ms`).toMatch(/^### Person step still open/);
+          await stepStarted("race");
+          // The script either ran before the step held the browser, or waits behind the step.
+          await until(
+            () => liveStatus("race", sb.env),
+            (v) => settled || v?.waiting === 1,
+          );
+          const early = settled;
+          if (early) {
+            before++;
+            await until(
+              () => view.events().slice(mark),
+              (e) => e.includes(STEP_SCRIPT_NOTICE),
+            );
+            expect(view.events().slice(mark), `${first} first, ${gap} ms: live view`).toContain(STEP_SCRIPT_NOTICE);
+          }
+          await view.resume();
+          const ended = await call(client, "browser_request_human", { continue: true });
+          expect(ended.text).toMatch(/The step ended after \d+s/);
+          if (early)
+            expect(ended.text, `${first} first, ${gap} ms: result`).toContain(
+              `The person was told: ${STEP_SCRIPT_NOTICE}`,
+            );
+          else expect(ended.text, `${first} first, ${gap} ms: held`).not.toContain("The person was told");
+          const result = await ran;
+          expect(result.error, result.text).toBe(false);
+        }
+      // Otherwise the test saw no script run before a step held the browser.
+      expect(before).toBeGreaterThan(0);
+    }, 240_000);
+
     it("tells the person on an about:blank window a page the agent ran a script on opened", async () => {
       const web = await site();
       onTestFinished(() => web.close());

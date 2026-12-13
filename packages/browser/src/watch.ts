@@ -1,5 +1,6 @@
 import type { Page } from "patchright-core";
 import { DEFAULT_LIVE_WAIT_MS, PauseGate, type PauseHold, type TabState } from "./live.js";
+import type { HumanCue } from "./live-effects.js";
 import type { LiveBrowser } from "./live-server.js";
 
 /**
@@ -32,6 +33,8 @@ export interface BrowserWatch {
   pause(by: string, front?: boolean, hold?: PauseHold): Promise<boolean>;
   /** Ends the pause and lets the held calls go; false when there was none. */
   resume(): boolean;
+  /** A person step that holds the browser now has `cue`: the live view shows it again. */
+  recue?(cue: HumanCue): void;
 }
 
 /** The tab's title, or "" when the page does not answer within a second. */

@@ -2865,9 +2865,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? await this.lastClickOf(page, params.target).catch(() => undefined)
         : undefined;
     const said = uiStrings(running.locale).lastClick;
-    // Said, not refused: a script of the agent counts on this page, as browser_login reads it
-    // (`AgentCode.scriptCountsOn`). Read before the checks below, which run with no await.
-    const notice = await this.host.agentCode.scriptCountsOn(page).catch(() => true);
     // From these checks to `steps.open` below nothing awaits: a route asked for meanwhile sees the
     // step open (`noteAgentCode`), or the step sees the route; browser_run_code_unsafe waits
     // behind an open step.
@@ -2900,7 +2897,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       currentPage: () => stock.currentPage(),
       locale: running.locale,
       cue: click ? "last-click" : this.challengeUrls.get(page) === page.url() ? "captcha" : "step",
-      ...(notice ? { notice } : {}),
+      // Said, not refused: a script of the agent counts on this page, as browser_login reads it.
+      notice: (p) => this.host.agentCode.scriptCountsOn(p),
       held: (since) => {
         if (since !== undefined) hold.since = since;
       },

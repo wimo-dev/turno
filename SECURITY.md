@@ -300,8 +300,10 @@ What it guards against:
   browser context watched only after a route was active, and every page once an origin could not
   be read or while a script of the agent still runs). The step says so instead: to the person in
   the live view and to the agent in the result, both drawn by turno, and on the page's banner
-  while the page shows it. The notice follows the page the step opens on. To avoid that, use
-  another identity, or restart the server before a person step on such an origin.
+  while the page shows it. The notice follows the page the step opens on, read again once the
+  calls that started before the step have ended, so a script that ran there before the step held
+  the browser counts. To avoid that, use another identity, or restart the server before a person
+  step on such an origin.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,

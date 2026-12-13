@@ -503,6 +503,19 @@ export class LiveServer implements BrowserWatch {
     );
   }
 
+  /** A person step that holds the browser now has `cue`: the live view shows it again. */
+  recue(cue: HumanCue): void {
+    const paused = this.gate.paused;
+    if (!paused?.step) return;
+    this.stage.paused({
+      by: paused.by,
+      step: true,
+      cue,
+      ...(cue.page ? { tab: this.idOf(cue.page) } : {}),
+      ...(cue.page && cue.page === this.cast?.page && this.frameScroll ? { scroll: this.frameScroll } : {}),
+    });
+  }
+
   /** Pauses the agent. `front`: bring the shown tab to the front of a headed window. */
   async pause(by: string, front = false, hold: PauseHold = {}): Promise<boolean> {
     if (!this.gate.start(by, this.tabStates(), hold)) return false;
