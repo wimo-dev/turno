@@ -492,6 +492,8 @@ turno-browser do school end
 turno-browser background
 # stop one and its Chrome
 turno-browser background stop school
+# after an upgrade, once no request is in flight
+turno-browser background restart school --when-idle
 ```
 
 The background server is `turno-browser-mcp --identity <id> --background`. The first `do` starts
@@ -505,6 +507,16 @@ session's call gets an error that names the holder; the hold ends with the sessi
 process exits, or after 5 minutes without a call), its own tabs with `"sharing": "tabs"`. It exits
 after 15 minutes without a request, or on `turno-browser background stop <id>`, closing Chrome
 first. `turno-browser doctor` lists a running background server under its identity.
+
+After an upgrade, a background server keeps running the version it started with.
+`turno-browser background restart <id>` stops it, as `stop` does (its Chrome closes and its
+sessions end), and starts the installed version with the idle limit and headless Chrome it had (a
+server from before it recorded headless needs `--headless` again). With `--when-idle`, the server
+stops once no request is in flight, so the calls under way finish first, and restart waits for that
+as long as they take; a session that holds the browser between calls is not waited for and ends
+as the server stops. A server started by a turno-browser version without `--when-idle` cannot
+wait: restart says so and leaves it running. If another server starts while restart waits (a
+`do` command can start one), restart says so and leaves that one running.
 
 While the background server of an identity runs, it alone drives that identity's browser. A
 `turno-browser-mcp` that an agent or mcpd started for the same identity answers each call that

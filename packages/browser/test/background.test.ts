@@ -1,8 +1,8 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -516,6 +516,25 @@ describe("the background server as a program, through the client", () => {
     expect(answer).toBe(202);
     await waitFor(() => server.reasons.length > 0, 5_000);
     expect(server.reasons).toEqual(["stop requested by its client"]);
+  });
+
+  it("restarts with the idle limit it had through background restart --when-idle", async () => {
+    const first = await startBackground(ID, { env, bin, args: ["--headless", "--background-idle", "7m"] });
+    const cli = join(dirname(bin), "..", "cli", "main.js");
+    expect(first.state.headless).toBe(true);
+    const r = spawnSync(process.execPath, [cli, "background", "restart", ID, "--when-idle"], {
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stdout).toContain(`restarted the background server of "${ID}": pid ${first.state.pid}`);
+    const now = backgroundStatus(ID, { env });
+    expect(now?.pid).not.toBe(first.state.pid);
+    expect(now?.idleMs).toBe(7 * 60_000);
+    expect(now?.headless).toBe(true);
+    // This process started it, so it is reaped once spawnSync gives the event loop back.
+    expect(await waitFor(() => !alive(first.state.pid), 5_000)).toBe(true);
   });
 
   it("opens a session and starts the server on the way when it is not running", async () => {

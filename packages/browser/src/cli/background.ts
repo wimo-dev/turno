@@ -12,7 +12,9 @@ import {
   parseFlags,
   str,
 } from "turno-core/cli";
+import { DEFAULT_BACKGROUND_IDLE_MS } from "../background.js";
 import type { BackgroundState } from "../background-state.js";
+import { stopBackgroundWhenIdle } from "../client.js";
 import { type ServerView, serverViews } from "../runtime-stats.js";
 import type { Ctx } from "./context.js";
 import { serverLine } from "./identity.js";
@@ -20,7 +22,8 @@ import { serverLine } from "./identity.js";
 /**
  * `turno-browser background`: the background server of each identity, the turno-browser-mcp
  * that `turno-browser do` starts to reach the identity's browser from the shell. `status` shows
- * which run, `start` starts one ahead, `stop` stops one (it closes its Chrome first).
+ * which run, `start` starts one ahead, `stop` stops one (it closes its Chrome first), `restart`
+ * stops one and starts it again with the turno-browser installed now.
  */
 
 /** `background status --json`: one element per running server. */
@@ -146,11 +149,57 @@ async function stop(c: Ctx, args: string[], io: Io): Promise<number> {
   return 0;
 }
 
+const RESTART_FLAGS: FlagSpec = { "when-idle": { type: "boolean" }, headless: { type: "boolean" } };
+
+async function restart(c: Ctx, args: string[], io: Io): Promise<number> {
+  const p = parseFlags(args, RESTART_FLAGS, 1);
+  const id = checkId(c, p.positionals[0], "restart");
+  const old = c.api.backgroundStatus(id, { env: io.env });
+  if (!old) {
+    io.out(`no background server of "${id}" runs`);
+    return 0;
+  }
+  try {
+    if (bool(p, "when-idle")) {
+      io.out(`the background server of "${id}" (pid ${old.pid}) stops once no request is in flight`);
+      await stopBackgroundWhenIdle(id, { env: io.env });
+    } else await c.api.stopBackground(id, { env: io.env });
+  } catch (err) {
+    return fail((err as Error).message);
+  }
+  // The idle limit and headless Chrome it ran with (a server from before it wrote headless takes
+  // --headless again).
+  const startArgs = [
+    ...(old.idleMs !== DEFAULT_BACKGROUND_IDLE_MS ? ["--background-idle", `${Math.ceil(old.idleMs / 1000)}s`] : []),
+    ...(bool(p, "headless") || old.headless ? ["--headless"] : []),
+  ];
+  let started: Awaited<ReturnType<Ctx["api"]["startBackground"]>>;
+  try {
+    started = await c.api.startBackground(id, { env: io.env, args: startArgs });
+  } catch (err) {
+    return fail((err as Error).message);
+  }
+  // Right after a SIGKILL the old pid can still be found, dying.
+  if (!started.started && started.state.pid === old.pid)
+    return fail(`the background server of "${id}" (pid ${old.pid}) has not exited yet; run restart again`);
+  const now = `pid ${started.state.pid} (turno-browser ${started.state.version})`;
+  io.out(
+    started.started
+      ? `restarted the background server of "${id}": pid ${old.pid} (turno-browser ${old.version}) stopped, ${now} runs`
+      : `the background server of "${id}" (pid ${old.pid}) stopped, and another one, ${now}, started meanwhile (a do command can start one) and runs with its own settings`,
+  );
+  return 0;
+}
+
 const BACKGROUND_FOOTER = `The background server of an identity is the turno-browser-mcp that \`do\` starts to reach the
 identity's browser from the shell, on a socket in a folder only you can enter. While it runs it
 alone drives the identity's browser: an agent's server for the same identity answers with an
 error that names it. It exits after 15 minutes without a request (start --idle, or
-TURNO_BROWSER_BACKGROUND_IDLE), and stop closes its Chrome first.`;
+TURNO_BROWSER_BACKGROUND_IDLE), and stop closes its Chrome first. restart starts it again
+after an upgrade, with the idle limit and headless Chrome it had; --when-idle waits until no
+request is in flight, not for a session that holds the browser between calls, which ends as
+the server stops (a server from before turno-browser had --when-idle cannot wait: restart it
+without it).`;
 
 /** The `background` group. */
 export function backgroundCommand(c: Ctx): Command {
@@ -173,6 +222,12 @@ export function backgroundCommand(c: Ctx): Command {
       summary: "stop an identity's background server and its Chrome",
       synopsis: "<id>",
       run: (args, io) => stop(c, args, io),
+    },
+    restart: {
+      summary: "stop an identity's background server and start the installed version",
+      synopsis: "<id> [--when-idle] [--headless]",
+      flags: ["--when-idle", "--headless"],
+      run: (args, io) => restart(c, args, io),
     },
   };
   return group(`${c.names.subject}background`, "the background server do uses", subs, {

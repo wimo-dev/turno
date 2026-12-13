@@ -1012,12 +1012,19 @@ Usage:
                                       ahead of the first do
   turno-browser background stop <id>  stop an identity's background server and
                                       its Chrome
+  turno-browser background restart <id> [--when-idle] [--headless]
+                                      stop an identity's background server and
+                                      start the installed version
 
 The background server of an identity is the turno-browser-mcp that `do` starts to reach the
 identity's browser from the shell, on a socket in a folder only you can enter. While it runs it
 alone drives the identity's browser: an agent's server for the same identity answers with an
 error that names it. It exits after 15 minutes without a request (start --idle, or
-TURNO_BROWSER_BACKGROUND_IDLE), and stop closes its Chrome first.
+TURNO_BROWSER_BACKGROUND_IDLE), and stop closes its Chrome first. restart starts it again
+after an upgrade, with the idle limit and headless Chrome it had; --when-idle waits until no
+request is in flight, not for a session that holds the browser between calls, which ends as
+the server stops (a server from before turno-browser had --when-idle cannot wait: restart it
+without it).
 
 Examples:
   $ turno-browser background status
@@ -1056,6 +1063,14 @@ Usage:
 
 Examples:
   $ turno-browser background stop school
+```
+
+### turno-browser background restart
+
+```text
+Usage:
+  turno-browser background restart <id> [--when-idle] [--headless]
+    stop an identity's background server and start the installed version
 ```
 
 ## turno-browser status
