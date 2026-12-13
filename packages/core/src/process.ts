@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { basename } from "node:path";
 import { loadAssembly, windowsPowerShell, windowsPowerShellEnv } from "./secrets.js";
 
 /**
@@ -78,43 +79,82 @@ const WINDOWS_PROC_SCRIPT = [
   "[Console]::Out.Write($b.ToString())",
 ].join("; ");
 
+/** How the process table is read: the command, its limits and the parser of its output. */
+export interface ProcTableCommand {
+  file: string;
+  args: readonly string[];
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  parse: (stdout: string) => ProcTable;
+}
+
+/** The command that reads the process table on `platform`: PowerShell's WMI on Windows, else `ps`. */
+export function procTableCommand(platform: NodeJS.Platform = process.platform): ProcTableCommand {
+  if (platform === "win32")
+    return {
+      // By its full path: the PATH an agent hands a server can leave System32 out.
+      file: windowsPowerShell(process.env),
+      args: ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROC_SCRIPT],
+      env: windowsPowerShellEnv(process.env),
+      timeoutMs: 15_000,
+      parse: parseWindowsProcTable,
+    };
+  return {
+    file: "ps",
+    args: ["-A", "-ww", "-o", "pid=,ppid=,pgid=,command="],
+    env: { PATH: process.env.PATH || "/bin:/usr/bin", LC_ALL: "C" },
+    timeoutMs: 5000,
+    parse: parseProcTable,
+  };
+}
+
+/** Why a command run with `execFileSync` failed, in one line: a timeout, a missing file, an exit. */
+function failureReason(err: unknown, command: ProcTableCommand): string {
+  const e = err as NodeJS.ErrnoException & { status?: number | null; signal?: NodeJS.Signals | null; stderr?: unknown };
+  const name = basename(command.file);
+  if (e.code === "ETIMEDOUT") return `${name} timed out after ${command.timeoutMs / 1000} s`;
+  if (e.code === "ENOENT") return `${name} was not found`;
+  if (e.code === "ENOBUFS") return `${name} wrote more than the 64 MiB the read takes`;
+  const stderr = typeof e.stderr === "string" ? e.stderr : Buffer.isBuffer(e.stderr) ? e.stderr.toString("utf8") : "";
+  const first = stderr
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find(Boolean);
+  const said = first ? `: ${first.length > 200 ? `${first.slice(0, 200)}...` : first}` : "";
+  if (typeof e.status === "number") return `${name} exited with code ${e.status}${said}`;
+  if (e.signal) return `${name} was ended by ${e.signal}${said}`;
+  return `${name} could not run: ${e.message ?? String(err)}`;
+}
+
+/**
+ * The process table, or why it could not be read: the command timed out, was not found, or
+ * exited with a code (with the first line it wrote to stderr).
+ */
+export function readProcTableWithReason(
+  platform: NodeJS.Platform = process.platform,
+  command: ProcTableCommand = procTableCommand(platform),
+): { table: ProcTable; error?: undefined } | { table?: undefined; error: string } {
+  try {
+    const out = execFileSync(command.file, [...command.args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      env: command.env,
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: command.timeoutMs,
+    });
+    return { table: command.parse(out) };
+  } catch (err) {
+    return { error: failureReason(err, command) };
+  }
+}
+
 /**
  * Every process with its full command line, or undefined when the table cannot be read (no
- * `ps`; on Windows, no PowerShell).
+ * `ps`; on Windows, no PowerShell; or the read failed: `readProcTableWithReason` says why).
  */
 export function readProcTable(platform: NodeJS.Platform = process.platform): ProcTable | undefined {
-  if (platform === "win32") {
-    try {
-      // By its full path: the PATH an agent hands a server can leave System32 out.
-      const out = execFileSync(
-        windowsPowerShell(process.env),
-        ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PROC_SCRIPT],
-        {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          windowsHide: true,
-          env: windowsPowerShellEnv(process.env),
-          maxBuffer: 64 * 1024 * 1024,
-          timeout: 15_000,
-        },
-      );
-      return parseWindowsProcTable(out);
-    } catch {
-      return undefined;
-    }
-  }
-  try {
-    const out = execFileSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,pgid=,command="], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      env: { PATH: process.env.PATH || "/bin:/usr/bin", LC_ALL: "C" },
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 5000,
-    });
-    return parseProcTable(out);
-  } catch {
-    return undefined;
-  }
+  return readProcTableWithReason(platform).table;
 }
 
 /**

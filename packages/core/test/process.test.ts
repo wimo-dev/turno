@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
+import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  type ProcTableCommand,
   parentIsInit,
   parseProcTable,
   parseWindowsProcTable,
   pidAlive,
-  readProcTable,
+  readProcTableWithReason,
   signalProcess,
   treeKillCommand,
 } from "../src/process.js";
@@ -45,10 +47,36 @@ describe("process helpers", () => {
   });
 
   it("reads this process from the real process table", () => {
-    const t = readProcTable();
-    if (!t && process.platform !== "win32") return; // no ps here; Windows always has PowerShell
-    expect(t?.get(process.pid)?.ppid).toBe(process.ppid);
-    expect(t?.get(process.pid)?.command).toMatch(/node/i);
+    const read = readProcTableWithReason();
+    // No ps here; Windows always has PowerShell.
+    if (read.error?.endsWith("was not found") && process.platform !== "win32") return;
+    // A failed read says why: a timeout, a missing command, or its exit code and stderr.
+    expect(read.error, "the process table could not be read").toBeUndefined();
+    expect(read.table?.get(process.pid)?.ppid).toBe(process.ppid);
+    expect(read.table?.get(process.pid)?.command).toMatch(/node/i);
+  });
+
+  it("says why the process table could not be read", () => {
+    const node = (code: string, timeoutMs = 10_000): ProcTableCommand => ({
+      file: process.execPath,
+      args: ["-e", code],
+      env: process.env,
+      timeoutMs,
+      parse: parseProcTable,
+    });
+    const name = basename(process.execPath);
+    expect(readProcTableWithReason(process.platform, node("setTimeout(() => {}, 30000)", 300)).error).toBe(
+      `${name} timed out after 0.3 s`,
+    );
+    const failing = node(`process.stderr.write("\\nps: illegal option -- w\\nusage: ps"); process.exit(3)`);
+    expect(readProcTableWithReason(process.platform, failing).error).toBe(
+      `${name} exited with code 3: ps: illegal option -- w`,
+    );
+    const missing = { ...node(""), file: "turno-no-such-command" };
+    expect(readProcTableWithReason(process.platform, missing).error).toBe("turno-no-such-command was not found");
+    const read = readProcTableWithReason(process.platform, node(`process.stdout.write("  1  0  1 init\\n")`));
+    expect(read.error).toBeUndefined();
+    expect(read.table?.get(1)?.command).toBe("init");
   });
 
   it("tells a live process from a gone one, and signals without throwing", async () => {
