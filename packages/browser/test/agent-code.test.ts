@@ -180,6 +180,14 @@ describe("AgentCode origins", () => {
     expect(await code.refusal(blank, "browser_login", "a")).toMatch(/a script of the agent/);
     expect(await code.scriptCountsOn(blank)).toBe(true);
     expect(await code.scriptCountsOn(signIn())).toBe(false);
+    // A script of the agent that still runs may reach any page.
+    const running = await code.scriptRuns(
+      "browser_evaluate",
+      page([{ url: "https://opener.example/", answer: "origin" }]),
+    );
+    expect(await code.scriptCountsOn(signIn())).toBe(true);
+    await running.ended();
+    expect(await code.scriptCountsOn(signIn())).toBe(false);
     // A context first watched after a route of the agent was active counts whole.
     const routed = new AgentCode();
     routed.routeAsked("a", "**/login");

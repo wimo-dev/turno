@@ -281,13 +281,16 @@ export class AgentCode {
 
   /**
    * Whether a script of the agent counts on `page`, read as `refusal` reads it for browser_login:
-   * every origin counts; or the page is in a context first watched after a route of the agent was
+   * a script of the agent still runs; every origin counts; or the page is in a context first watched after a route of the agent was
    * active; or a frame's origin, by URL or by its own security origin (an about:blank window
    * counts with the page that opened it), is one a script ran on or that loaded something while a
    * route was active. A frame that goes away while it is read counts. Changes nothing.
    */
   async scriptCountsOn(page: Page): Promise<boolean> {
+    await Promise.allSettled([...this.ending]);
     await Promise.all([...this.reads]);
+    // A script still running (its call may be answered already) may reach any page.
+    if (this.running.size > 0) return true;
     if (this.everywhere !== undefined) return true;
     const watched = this.contexts.get(page.context());
     if (this.routedOnce && (!watched || watched.blind)) return true;
