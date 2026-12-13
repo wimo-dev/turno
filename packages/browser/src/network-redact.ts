@@ -43,6 +43,10 @@ const EXACT = new Set([
   "samlresponse",
   "jwt",
   "otp",
+  "totp",
+  "hotp",
+  "pass",
+  "passcode",
 ]);
 /** A word anywhere in the name. */
 const WORD =

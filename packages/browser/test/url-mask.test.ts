@@ -100,6 +100,151 @@ describe("URL credentials in what the model reads", () => {
     expect(out).toBe(`"[masked:1]" and ${T2}`);
   });
 
+  it("hides a value a URL teaches in the rest of the same text", () => {
+    const r = counted();
+    expect(r.text(`https://app.example.com/app?session=${T1} then "${T1}" in the page`)).toBe(
+      'https://app.example.com/app?session=[masked:1] then "[masked:1]" in the page',
+    );
+  });
+
+  it("hides a plain value under a secret's name as a whole word, and an everyday word under another name nowhere else", () => {
+    const r = counted();
+    // A long password of letters only: hidden in the text by a mark that names no URL.
+    expect(r.text("https://app.example.com/login?user=ana&password=sunshine said sunshine, not sunshines")).toBe(
+      "https://app.example.com/login?user=ana&password=[masked:1] said [masked], not sunshines",
+    );
+    expect(r.text("Sunshine")).toBe("[masked]");
+    // With a digit or a symbol: by its own mark.
+    expect(r.text("https://app.example.com/x?client_secret=kettle7&otp=4821 kettle7 4821 48210")).toBe(
+      "https://app.example.com/x?client_secret=[masked:2]&otp=[masked:3] [masked:2] [masked:3] 48210",
+    );
+    // The user info's password is one too.
+    expect(r.text("https://ana:lantern9@app.example.com/ then lantern9")).toBe(
+      "https://ana:[masked:4]@app.example.com/ then [masked:4]",
+    );
+    // A value such a name holds that is not a secret, or one too short to hide in a text.
+    expect(r.text("https://app.example.com/x?auth=basic&remember_token=null&pwd=abc basic null abc")).toBe(
+      "https://app.example.com/x?auth=[masked:5]&remember_token=[masked:6]&pwd=[masked:7] basic null abc",
+    );
+    // Credential names that also hold everyday words: masked in the URL, never hidden in the text.
+    expect(
+      r.text("https://app.example.com/x?code=home&key=layout&sig=73920184&state=open home layout 73920184 open"),
+    ).toBe(
+      "https://app.example.com/x?code=[masked:8]&key=[masked:9]&sig=[masked:10]&state=open home layout 73920184 open",
+    );
+  });
+
+  it("hides a word of letters only by an unnumbered mark when it is long, and not at all when it is short", () => {
+    const r = counted();
+    expect(r.text("https://app.example.com/login?password=welcome Welcome back!")).toBe(
+      "https://app.example.com/login?password=[masked:1] Welcome back!",
+    );
+    expect(r.text("https://app.example.com/data?apikey=demo Examples are for demo purposes.")).toBe(
+      "https://app.example.com/data?apikey=[masked:2] Examples are for demo purposes.",
+    );
+    const long = r.text("https://app.example.com/login?password=correcthorsebattery then correcthorsebattery");
+    expect(long).toBe("https://app.example.com/login?password=[masked:3] then [masked]");
+    expect(r.text("https://app.example.com/login?password=hunter42 then hunter42")).toBe(
+      "https://app.example.com/login?password=[masked:4] then [masked:4]",
+    );
+  });
+
+  it("never replaces a hidden word inside a later URL, nor learns a value that reads as a name", () => {
+    const r = counted();
+    // A placeholder equal to its name, or a credential's name: masked in the URL, learned nowhere.
+    expect(r.text("https://app.example.com/docs?api_key=API_KEY&password=password Set API_KEY and password")).toBe(
+      "https://app.example.com/docs?api_key=[masked:1]&password=[masked:2] Set API_KEY and password",
+    );
+    const later = r.text(`https://app.example.com/v1/items?api_key=${T1}&page=2`);
+    expect(later).toBe("https://app.example.com/v1/items?api_key=[masked:3]&page=2");
+    expect(r.restoreUrl(later)).toBe(`https://app.example.com/v1/items?api_key=${T1}&page=2`);
+    // A word hidden in the text stays as it is in a later URL's path and names.
+    expect(r.text("https://app.example.com/x?password=admin42 admin42")).toBe(
+      "https://app.example.com/x?password=[masked:4] [masked:4]",
+    );
+    expect(r.text("https://app.example.com/x?password=administrators administrators")).toBe(
+      "https://app.example.com/x?password=[masked:5] [masked]",
+    );
+    expect(r.text("https://app.example.com/x?password=admin admin")).toBe(
+      "https://app.example.com/x?password=[masked:6] admin",
+    );
+    const urls = `https://app.example.com/admin42/users?admin42=1 https://app.example.com/administrators/admin/list?view=administrators&token=${T2}`;
+    const out = r.text(`${urls} by admin42`);
+    expect(out).toBe(
+      "https://app.example.com/admin42/users?admin42=1 https://app.example.com/administrators/admin/list?view=administrators&token=[masked:7] by [masked:4]",
+    );
+    const [first = "", second = ""] = out.split(" ");
+    expect(r.restoreUrl(first)).toBe("https://app.example.com/admin42/users?admin42=1");
+    expect(r.restoreUrl(second)).toBe(
+      `https://app.example.com/administrators/admin/list?view=administrators&token=${T2}`,
+    );
+  });
+
+  it("hides a value in the text only under a name whose last word says it is a secret", () => {
+    const r = counted();
+    // Names that describe a credential: masked in the URL, never hidden in the text.
+    expect(
+      r.text(
+        "https://app.example.com/x?auth_provider=idp42&auth_method=mail7&password_policy=level3x&passwordless=magic9 idp42 mail7 level3x magic9",
+      ),
+    ).toBe(
+      "https://app.example.com/x?auth_provider=[masked:1]&auth_method=[masked:2]&password_policy=[masked:3]&passwordless=[masked:4] idp42 mail7 level3x magic9",
+    );
+    expect(
+      r.text(
+        "https://app.example.com/x?api_key=kettle7&access_token=fern42&client_secret=pine88&user_password=oak123&x_auth=elm9x kettle7 fern42 pine88 oak123 elm9x",
+      ),
+    ).toBe(
+      "https://app.example.com/x?api_key=[masked:5]&access_token=[masked:6]&client_secret=[masked:7]&user_password=[masked:8]&x_auth=[masked:9] [masked:5] [masked:6] [masked:7] [masked:8] [masked:9]",
+    );
+  });
+
+  it("reads totp, hotp, passcode and otp as a secret's name, pass as a credential's whole name only", () => {
+    const r = counted();
+    expect(
+      r.text(
+        "https://app.example.com/x?totp=482193&hotp=771204&PassCode=2468&otp=4821&pass=premium 482193 771204 2468 4821 premium",
+      ),
+    ).toBe(
+      "https://app.example.com/x?totp=[masked:1]&hotp=[masked:2]&PassCode=[masked:3]&otp=[masked:4]&pass=[masked:5] [masked:1] [masked:2] [masked:3] [masked:4] premium",
+    );
+    // A name that holds one of them inside a longer word is a plain name.
+    expect(
+      r.text(
+        "https://app.example.com/x?passenger=marigold&compass=north&surpass=meadow&boarding_pass=river marigold north meadow river",
+      ),
+    ).toBe(
+      "https://app.example.com/x?passenger=marigold&compass=north&surpass=meadow&boarding_pass=river marigold north meadow river",
+    );
+  });
+
+  it("reads a markdown link's target, with no scheme or relative, as a URL", () => {
+    const r = counted();
+    expect(r.text(`[Reset](//app.example.com/reset/${T4}) and [Reset](/reset/${T4}), then ${T4}`)).toBe(
+      "[Reset](//app.example.com/reset/[masked:1]) and [Reset](/reset/[masked:1]), then [masked:1]",
+    );
+  });
+
+  it("learns a secret in the path of a URL held in a parameter, and only after a secret's segment", () => {
+    for (const next of [
+      `https://app.example.com/reset/${T4}`,
+      `/reset/${T4}`,
+      encodeURIComponent(`https://app.example.com/reset/${T4}`),
+      encodeURIComponent(`/reset/${T4}`),
+    ]) {
+      const r = counted();
+      expect(r.text(`https://app.example.com/login?next=${next}`)).toBe(
+        "https://app.example.com/login?next=[masked:2]",
+      );
+      expect(r.text(`Reset link: ${T4}`), next).toBe("Reset link: [masked:1]");
+    }
+    const r = counted();
+    expect(r.text(`https://app.example.com/login?next=/docs/${T4}`)).toBe(
+      "https://app.example.com/login?next=[masked:1]",
+    );
+    expect(r.text(`Page: ${T4}`)).toBe(`Page: ${T4}`);
+  });
+
   it("masks results with no vault value in play, structured content included", () => {
     const r = counted();
     const result: ToolResult = {

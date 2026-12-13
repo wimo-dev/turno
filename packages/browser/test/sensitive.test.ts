@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { REDACTED, credentialName, redactNetworkText } from "../src/network-redact.js";
 import { Redactor } from "../src/redact.js";
 import { SENSITIVE_MARK, fieldKind, maskSnapshot, maskSnapshotJSON, secretField } from "../src/sensitive.js";
+import { cookieMaskReason } from "../src/storage-mask.js";
 
 const field = (o: Partial<{ type: string; autocomplete: string; name: string; id: string }>) => ({
   type: "text",
@@ -172,6 +173,34 @@ describe("credentials in network output", () => {
       "authorization_endpoint",
     ])
       expect(credentialName(name), name).toBe(false);
+  });
+
+  it("reads pass, totp and hotp as a credential's whole name in headers, fields and cookies, never inside a longer word", () => {
+    for (const name of ["pass", "Pass", "totp", "TOTP", "hotp", "passcode", "PassCode", "otp"])
+      expect(credentialName(name), name).toBe(true);
+    for (const name of ["passenger", "compass", "surpass", "boarding_pass", "pass_through", "passport"])
+      expect(credentialName(name), name).toBe(false);
+    const out = redactNetworkText(
+      [
+        "    totp: 482193",
+        "    pass: kettle7",
+        "    passenger: ana",
+        "",
+        "pass=kettle7&hotp=771204&compass=north",
+      ].join("\n"),
+    );
+    expect(out).toBe(
+      [
+        `    totp: ${REDACTED}`,
+        `    pass: ${REDACTED}`,
+        "    passenger: ana",
+        "",
+        `pass=${REDACTED}&hotp=${REDACTED}&compass=north`,
+      ].join("\n"),
+    );
+    expect(cookieMaskReason({ name: "pass", value: "kettle7", httpOnly: false })).toBeDefined();
+    expect(cookieMaskReason({ name: "totp", value: "482193", httpOnly: false })).toBeDefined();
+    expect(cookieMaskReason({ name: "boarding_pass", value: "row12", httpOnly: false })).toBeUndefined();
   });
 
   it("redacts header values, keeping the scheme and cookie names", () => {

@@ -309,8 +309,8 @@ export class Redactor {
     // A value the URL mask learns may hold a vault value's stand-in (`alice.<token>` read as
     // `<stand-in>.<token>`): each piece around the stand-ins that reads as a token is learned, so
     // it is hidden in the page's text too, where the stand-in never shows.
-    this.urls = new UrlMask((value, mark) => {
-      if (!value.includes("\u{E000}")) this.addMasked(value, mark);
+    this.urls = new UrlMask((value, mark, word) => {
+      if (!value.includes("\u{E000}")) this.addMasked(value, mark, word);
       else for (const part of value.split(STAND_IN)) if (tokenLike(part)) this.addMasked(part, mark);
     }, options.markId);
   }
@@ -379,9 +379,10 @@ export class Redactor {
   /**
    * Mask a cookie or web storage value from now on, shown as `mark` (`storage-mask.ts`): a
    * session cookie read by any tool, `document.cookie` included. A value the vault or a
-   * sensitive field already hides keeps its label.
+   * sensitive field already hides keeps its label. `word` hides it only where it stands as a
+   * whole word: a plain value a URL held under a secret's name (`?password=sunshine`).
    */
-  addMasked(value: string, mark: string): void {
+  addMasked(value: string, mark: string, word = false): void {
     if (value.length < MIN_LENGTH) return;
     if (this.masked.has(value)) {
       // Seen again: it moves to the end, so the values still in the browser are the last to go.
@@ -391,7 +392,7 @@ export class Redactor {
     }
     if (this.entries.has(value)) return;
     this.masked.add(value);
-    this.entries.set(value, entry(value, false, false, { label: "masked value", mark }));
+    this.entries.set(value, entry(value, word, false, { label: "masked value", mark }));
     for (const old of this.masked) {
       if (this.masked.size <= MAX_MASKED_VALUES) break;
       this.masked.delete(old);
@@ -443,9 +444,7 @@ export class Redactor {
   text(text: string, now: number = Date.now()): string {
     if (!text) return text;
     // The vault's own values first, so one inside a URL reads as the vault value it is.
-    if (!this.entries.size) return this.urls.text(text);
     const first: [string, Entry][] = [];
-    const later: [string, Entry][] = [];
     for (const [value, e] of this.entries) {
       if (e.until !== undefined && now > e.until) {
         this.entries.delete(value);
@@ -453,7 +452,7 @@ export class Redactor {
         this.masked.delete(value);
         continue;
       }
-      (this.masked.has(value) ? later : first).push([value, e]);
+      if (!this.masked.has(value)) first.push([value, e]);
     }
     const markOf = (e: Entry) => e.mark ?? `[vault: ${e.label}]`;
     // Longest first, so a value inside another value is handled by the longer one.
@@ -472,11 +471,24 @@ export class Redactor {
     // random, so the rest of a URL around one is still read; the marks go in after. A page that
     // writes a stand-in itself only gets a mark's label in its place, never a value.
     const marks = [...new Set(first.map(([, e]) => markOf(e)))];
-    let out = this.urls.text(replace(text, first, (e) => standIn(marks.indexOf(markOf(e)))));
+    let out = this.urls.text(first.length ? replace(text, first, (e) => standIn(marks.indexOf(markOf(e)))) : text);
     for (const [i, mark] of marks.entries()) out = out.split(standIn(i)).join(mark);
     // Cookie, storage and URL values after the URLs: a URL that holds one is masked as a URL, so
-    // its mark learns the URL's site; only what is left outside URLs takes the plain mark.
-    return replace(out, later, markOf);
+    // its mark learns the URL's site; only what is left outside URLs takes the plain mark. Listed
+    // once the URLs are read, so a value a URL of this very text taught is hidden in the rest of it.
+    // A value hidden as a whole word only outside URLs: inside one the URL mask hides it by its
+    // place, and the same word in a later URL's names or path (`?api_key=...`, `/admin/`) is not it.
+    const later: [string, Entry][] = [];
+    const words: [string, Entry][] = [];
+    for (const value of this.masked) {
+      const e = this.entries.get(value);
+      if (e) (e.word ? words : later).push([value, e]);
+    }
+    if (later.length) out = replace(out, later, markOf);
+    if (!words.length) return out;
+    let low: string | undefined;
+    const found = words.filter(([, e]) => matches(e, out, () => (low ??= out.toLowerCase())));
+    return found.length ? this.urls.outside(out, (prose) => replace(prose, found, markOf)) : out;
   }
 
   /** A tool result with every text part (and any string in structured content) redacted. */

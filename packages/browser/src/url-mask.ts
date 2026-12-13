@@ -10,16 +10,25 @@ import { credentialKey, randomSegment, tokenLike } from "./storage-mask.js";
  * network list, an evaluate result) would hand them to the model, its logs and its transcript.
  *
  * In every URL of a text (with a scheme, a path starting with `/` that has a query or a fragment,
- * the target of a snapshot link's `/url:`, of an attribute or a JSON key that holds a URL or of a
- * CSS `url(...)`, relative or not, as written or escaped in JSON, or a relative target in quotes on
- * its own, as `getAttribute` returns it; a URL nested in a parameter is read `MAX_NESTING` deep):
+ * the target of a snapshot link's `/url:`, of an attribute or a JSON key that holds a URL, of a
+ * CSS `url(...)` or of a markdown link's `](`, relative or not, as written or escaped in JSON, or a
+ * relative target in quotes on its own, as `getAttribute` returns it; a URL nested in a parameter
+ * is read `MAX_NESTING` deep):
  *
  * - a query or fragment parameter keeps its name and loses its value when the name reads like a
  *   credential (`token`, `session`, `sid`, `auth`, `sig`, `code`, `key`, `password`, ...
  *   as for cookies, `storage-mask.ts`) or the value looks random (a session identifier, a JWT, a
  *   signature), whatever its name. Short plain values stay readable (`page=2`, `lang=es`), and so
  *   do a record's UUID and a search box's words (`?id=<uuid>`, `?q=...`). A value that is itself
- *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way;
+ *   a URL or a path with a query (`next=/home?token=...`, encoded or not) is read the same way.
+ *   A value under a credential's name is hidden in the rest of the text too, the whole of the
+ *   text it shows up in included, when it looks random; under a name whose last word says it is
+ *   a secret (`secretName`: a password, a secret, a token, an API key, a one-time password), also
+ *   when it does not, as a whole word outside URLs only (`learnedAsWord`, `UrlMask.outside`), so
+ *   `?code=home` hides no `home` but `?password=hunter42` hides `hunter42`. A word of letters only
+ *   is hidden so only when it is long, by `UNNUMBERED_MARK`; a value that reads as a name
+ *   (`nameLike`) never is. In a URL held in a value masked whole (`next=/reset/<token>`), the
+ *   random segments after a secret's segment are hidden in the rest of the text too;
  * - a path segment that looks random loses it (a UUID stays: it names a record), and so does one of
  *   16 characters or more that a looser rule calls random (`randomSegment`). It is hidden in the
  *   rest of the text too only when a segment before it names a credential or a link that carries
@@ -155,8 +164,8 @@ function attributeBefore(t: string, at: number): "srcset" | "url" | undefined {
 /**
  * What ends just before `at`, where a URL would start: an attribute that holds one and its `=`
  * (`href="`, `src = '`, `href=\"` in an escaped string, `data-url=`), a JSON key named for one
- * (`"downloadUrl": "`), a snapshot link's `/url:`, a CSS `url(`; or a srcset's `srcset="`. Read
- * back a bounded number of characters.
+ * (`"downloadUrl": "`), a snapshot link's `/url:`, a CSS `url(`, a markdown link's `](`; or a
+ * srcset's `srcset="`. Read back a bounded number of characters.
  */
 function placeBefore(t: string, at: number): Place | undefined {
   const inside = backOverSpaces(t, at);
@@ -180,6 +189,8 @@ function placeBefore(t: string, at: number): Place | undefined {
   }
   if (c === "(") {
     const u = j - 1;
+    // A markdown link's target, `[text](target)`, as a page's text or a reader's markdown writes it.
+    if (t[u - 1] === "]") return "target";
     if (u < 3 || t.slice(u - 3, u).toLowerCase() !== "url") return undefined;
     return u === 3 || !isWordCode(t.charCodeAt(u - 4)) ? "target" : undefined;
   }
@@ -290,6 +301,70 @@ const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#@\s:]*):([^/?#@\s]*)@/i;
 const ABOUT = new Set(["endpoint", "uri", "url", "type", "expires", "expiry", "expiration", "in", "name", "hint"]);
 /** Names of what a person typed to search: their words are not a credential, however they look. */
 const SEARCH = new Set(["q", "query", "search", "s", "keyword", "keywords", "term", "terms"]);
+/**
+ * Values a parameter named like a credential holds that are not one (`?auth=basic`,
+ * `?remember_token=null`): masked in the URL like any other, never hidden in the rest of the text.
+ */
+const NOT_SECRET: ReadonlySet<string> = new Set(
+  [
+    "true false yes no on off none null nil undefined empty blank unset unknown default",
+    "basic bearer digest redacted masked hidden placeholder enabled disabled required optional",
+  ]
+    .join(" ")
+    .split(" "),
+);
+/** Shortest value under a secret's name (`secretName`) that is hidden in the rest of the text too. */
+const MIN_LEARNED = 4;
+/**
+ * The end of a credential's name (its words joined) that says its value is a secret, whatever the
+ * value looks like: a password, a secret, a token, an API key, a JWT, a one-time password
+ * (`password`, `userpassword`, `access_token`, `x_auth`, `PassCode`, `totp`). Only the end: a name
+ * that describes the credential (`auth_provider`, `password_policy`, `passwordless`, `tokenizer`)
+ * holds no secret.
+ */
+const SECRET_WORD =
+  /(?:passw(?:or)?d|passcode|passphrase|secret|token|apikey|credential|pwd|auth|authorization|jwt|otp)s?$/;
+/**
+ * Fewest characters of a value made only of letters under a secret's name that is hidden in the
+ * rest of the text: a shorter one is as likely an everyday word the page also uses in prose.
+ */
+const MIN_LETTERS_LEARNED = 8;
+/**
+ * The mark a value made only of letters gets outside URLs (`UrlMask` `markOf`): the same for every such
+ * value, so nothing ties a word hidden in prose to the URL that held it.
+ */
+const UNNUMBERED_MARK = "[masked]";
+/** `<word>_key` names of a secret key (`api_key`, `private_key`). */
+const SECRET_KEY_OWNERS: ReadonlySet<string> = new Set([
+  "api",
+  "access",
+  "private",
+  "secret",
+  "client",
+  "subscription",
+  "auth",
+  "signing",
+]);
+/** `<word>_code` names of a one-time code (`verification_code`, `otp_code`, `one_time_code`). */
+const SECRET_CODE_OWNERS: ReadonlySet<string> = new Set([
+  "otp",
+  "mfa",
+  "totp",
+  "sms",
+  "verification",
+  "confirmation",
+  "security",
+  "recovery",
+  "backup",
+  "reset",
+  "login",
+  "device",
+  "user",
+  "time",
+]);
+
+/** Whether a masked value is hidden in the rest of the text too (`UrlMask.markOf`). */
+type Learn = "no" | "random" | "any";
 
 /** Most values kept for marks at once; the oldest go first. */
 const MAX_VALUES = 4096;
@@ -356,6 +431,49 @@ function secretBefore(segment: string): boolean {
   );
 }
 
+/**
+ * True when a credential's name says its value is a secret whatever it looks like (`password`,
+ * `client_secret`, `access_token`, `api_key`, `auth`, `otp`, `totp`, `verification_code`). The other
+ * credential names (`code`, `key`, `sig`, `session`, `sid`, `ticket`, `pass`, ...) also hold
+ * everyday words (`?code=home`), so under them only a value that looks random is hidden outside
+ * URLs.
+ */
+function secretName(name: string): boolean {
+  const words = wordsOf(decoded(name));
+  if (SECRET_WORD.test(words.join(""))) return true;
+  const [before = "", last = ""] = words.slice(-2);
+  return (
+    words.length > 1 &&
+    ((last === "key" && SECRET_KEY_OWNERS.has(before)) || (last === "code" && SECRET_CODE_OWNERS.has(before)))
+  );
+}
+
+/**
+ * True when a value under a secret's name (`secretName`) that does not look random is still
+ * hidden in the rest of the text: four characters or more, a letter or a digit among them, and not
+ * one of the values such a name holds that are not a secret (`NOT_SECRET`); made only of letters,
+ * `MIN_LETTERS_LEARNED` letters or more. It is hidden as a whole word, so a short one never hides
+ * inside a longer number or word.
+ */
+function learnedAsWord(plain: string): boolean {
+  if (/^\p{L}+$/u.test(plain) && plain.length < MIN_LETTERS_LEARNED) return false;
+  return plain.length >= MIN_LEARNED && /[\p{L}\p{N}]/u.test(plain) && !NOT_SECRET.has(plain.toLowerCase());
+}
+
+/**
+ * True when a value reads as a name rather than a secret: its parameter's name or one of that
+ * name's words, in any case and with any separators (`?api_key=API_KEY`, `?password=password`), or
+ * a credential's name of its own. Such a value is a placeholder, and hidden in the rest of the text
+ * it would hide the names of every later URL and prose that talks about it.
+ */
+function nameLike(value: string, name: string): boolean {
+  const plain = decoded(value);
+  const joined = wordsOf(plain).join("");
+  if (!joined) return false;
+  const words = wordsOf(decoded(name));
+  return joined === words.join("") || words.includes(joined) || credentialKey(plain);
+}
+
 /** True when a value looks random enough to be a credential, whatever it is called. */
 function randomValue(value: string): boolean {
   const plain = decoded(value);
@@ -372,6 +490,9 @@ export function standIn(index: number): string {
 }
 /** Every stand-in (`standIn`) in a text. */
 export const STAND_IN = /\u{E000}[\u{E001}-\u{E00A}]+\u{E000}/gu;
+/** What holds a URL's place while `outside` works on the rest of a text. */
+const URL_HELD = "\u{E00B}";
+const URL_HELD_AT = /\u{E00B}\u{E000}([\u{E001}-\u{E00A}]+)\u{E000}\u{E00B}/gu;
 /** A value that is wholly one mark another rule writes, or one stand-in. */
 const OTHER_MARK = /^(?:\[(?:redacted|masked)\]|%5B(?:redacted|masked)%5D|\u{E000}[\u{E001}-\u{E00A}]+\u{E000})$/iu;
 
@@ -455,12 +576,13 @@ export class UrlMask {
 
   /**
    * @param seen called with each new credential value, so the caller can hide it outside URLs
-   *   too (in a page's text, an evaluate result). A random value under a name that is not a
+   *   too (in a page's text, an evaluate result); `word` when it is to be hidden only where it
+   *   stands as a whole word (`learnedAsWord`). A random value under a name that is not a
    *   credential's stays inside URLs.
    * @param markId a new mark's id; random unless a test sets it.
    */
   constructor(
-    private readonly seen?: (value: string, mark: string) => void,
+    private readonly seen?: (value: string, mark: string, word: boolean) => void,
     private readonly markId: () => string = randomMarkId,
   ) {}
 
@@ -486,6 +608,28 @@ export class UrlMask {
    * its URL names; a path without a host binds none.
    */
   text(text: string): string {
+    return this.scan(text, (url, srcset) => (srcset ? this.srcset(url) : this.one(url)));
+  }
+
+  /**
+   * `fn` applied to `text` with every URL in it (as `text` finds them) set aside, so what `fn`
+   * changes is only outside URLs: a value hidden as a whole word is the URL mask's to handle inside
+   * one, by its place there, and a word replaced in a URL's names or path would break it.
+   */
+  outside(text: string, fn: (prose: string) => string): string {
+    const urls: string[] = [];
+    // Private-use characters only, as a stand-in (`standIn`): no value matches inside one, and each
+    // edge is a word boundary, as the URL's own edge is.
+    const held = this.scan(text, (url) => `${URL_HELD}${standIn(urls.push(url) - 1)}${URL_HELD}`);
+    if (!urls.length) return fn(text);
+    return fn(held).replace(URL_HELD_AT, (all, i: string) => {
+      const n = Number([...i].map((c) => (c.codePointAt(0) ?? 0) - 0xe001).join(""));
+      return urls[n] ?? all;
+    });
+  }
+
+  /** `text` with each URL in it replaced by `url(<the URL>, <whether it is a srcset's value>)`. */
+  private scan(text: string, url: (match: string, srcset: boolean) => string): string {
     if (!text || !/[?#@/]/.test(text)) return text;
     let out = "";
     let done = 0;
@@ -502,7 +646,7 @@ export class UrlMask {
         const end = regionEnd(text, s);
         const value = text.slice(s, end);
         if (place === "srcset" || (quoteAt(text, end) && quotedSrcset(value))) {
-          out += text.slice(done, s) + this.srcset(value);
+          out += text.slice(done, s) + url(value, true);
           done = end;
           PIECE.lastIndex = end;
           continue;
@@ -513,7 +657,7 @@ export class UrlMask {
           ? s
           : urlStartIn(text, s, e);
       if (start === undefined) continue;
-      out += text.slice(done, start) + this.one(text.slice(start, e));
+      out += text.slice(done, start) + url(text.slice(start, e), false);
       done = e;
     }
     return out + text.slice(done);
@@ -567,7 +711,9 @@ export class UrlMask {
     let head = cut < 0 ? url : url.slice(0, cut);
     const rest = cut < 0 ? "" : url.slice(cut);
     head = head.replace(USERINFO, (all, scheme: string, user: string, password: string) =>
-      hidden(password) ? all : `${scheme}${user}:${this.markOf(password, site, "userinfo", true)}@`,
+      hidden(password)
+        ? all
+        : `${scheme}${user}:${this.markOf(password, site, "userinfo", nameLike(password, user) ? "random" : "any")}@`,
     );
     // Path segments, after the authority of an absolute URL.
     const pathAt = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(head)?.[0].length ?? 0;
@@ -590,7 +736,7 @@ export class UrlMask {
           part.length >= 16 &&
           (randomValue(part) ||
             ((this.pathShapes || learn) && !UUID.test(percentDecoded(part)) && randomSegment(percentDecoded(part))))
-            ? this.markOf(part, site, `path:${i}`, learn)
+            ? this.markOf(part, site, `path:${i}`, learn ? "random" : "no")
             : part;
         return [masked, ...params].join(";");
       })
@@ -619,7 +765,7 @@ export class UrlMask {
     const nested = (!enc && /[?#]/.test(value)) || /%3F|%23/i.test(value);
     // Past the depth a value is read to, what is left goes whole (closed, not open).
     if (nested && depth >= MAX_NESTING)
-      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, false, enc)}`;
+      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, "no", enc)}`;
     const inside = (v: string) => {
       const inner = `${place}>`;
       let out = v;
@@ -634,13 +780,39 @@ export class UrlMask {
       return out;
     };
     if (credential || (!SEARCH.has(decoded(name).toLowerCase()) && randomValue(value))) {
-      // A value masked whole that holds a URL with a credential in it (`next=%2Fcb%3Ftoken%3D...`):
-      // that credential is learned too, so it is hidden wherever else it shows up.
+      // A value masked whole that holds a URL with a credential in it (`next=%2Fcb%3Ftoken%3D...`,
+      // `next=/reset/<token>`): that credential is learned too, so it is hidden wherever else it
+      // shows up.
       if (nested) inside(value);
-      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, credential, enc)}`;
+      this.learnPath(value);
+      const learn = !credential ? "no" : secretName(name) && !nameLike(value, name) ? "any" : "random";
+      return `${lead}${name}${eq}${this.markOf(value, site, `param:${place}`, learn, enc)}`;
     }
     // A URL or a path with a query inside the value, as written or encoded.
     return nested ? `${lead}${name}${eq}${inside(value)}` : all;
+  }
+
+  /**
+   * Learns the random segments that follow a secret's segment (`secretBefore`) in the path of a
+   * URL held in a value masked whole (`next=https://app.example/reset/<token>`, `next=/reset/<t>`,
+   * encoded or not), as `url` learns them in a URL of its own. Learned only: the segment binds no
+   * site, so its mark never goes back into a URL.
+   */
+  private learnPath(value: string): void {
+    const plain = unwrapped(value);
+    const authority = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*/i.exec(plain)?.[0].length;
+    const at = authority ?? (plain.startsWith("/") ? 0 : -1);
+    if (at < 0) return;
+    const tail = plain.slice(at);
+    const cut = tail.search(/[?#]/);
+    let secret = false;
+    for (const segment of (cut < 0 ? tail : tail.slice(0, cut)).split("/")) {
+      const learn = secret;
+      if (!secret && secretBefore(segment)) secret = true;
+      const part = segment.split(";")[0] ?? "";
+      if (learn && !hidden(part) && !/\.[a-z0-9]{1,5}$/i.test(part) && part.length >= 16 && randomValue(part))
+        this.markOf(part, undefined, "", "random");
+    }
   }
 
   /**
@@ -749,7 +921,13 @@ export class UrlMask {
     }
   }
 
-  private markOf(value: string, site: string | undefined, place: string, credential: boolean, enc = false): string {
+  /**
+   * The mark of `value`, shown in `place` of a URL of `site`. `learn`: whether it is hidden in the
+   * rest of the text too, never (`no`), when it looks random (`random`: a credential's name, a
+   * segment after a secret's), or also as a whole word when it does not (`any`: a secret's name,
+   * the user info's password, `learnedAsWord`).
+   */
+  private markOf(value: string, site: string | undefined, place: string, learn: Learn, enc = false): string {
     let mark = this.marks.get(value);
     if (mark) {
       // Seen again: it moves to the end, so the values still in use are the last to go.
@@ -769,15 +947,19 @@ export class UrlMask {
     const known = this.values.get(mark)!;
     // Learned the first time it shows up where a credential stands, whether turno met it before
     // in a plain place or not (`/files/<t>`, then `?session=<t>`).
-    if (credential && !known.learned) {
+    if (learn !== "no" && !known.learned) {
       // A `+` in a path is the segment's own character; only a query reads it as a space.
       const path = place.startsWith("path:");
       const plain = path ? percentDecoded(value) : decoded(value);
-      if (tokenLike(plain) || (path && randomSegment(plain))) {
+      const random = tokenLike(plain) || (path && randomSegment(plain));
+      if (random || (learn === "any" && learnedAsWord(plain))) {
         known.learned = true;
-        this.seen?.(plain, mark);
+        // A word of letters only takes the mark every such word takes: the page may use it in its
+        // own prose, and a numbered mark there would tie that prose to this URL.
+        const shown = !random && /^\p{L}+$/u.test(plain) ? UNNUMBERED_MARK : mark;
+        this.seen?.(plain, shown, !random);
         // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
-        if (value !== plain) this.seen?.(value, mark);
+        if (value !== plain) this.seen?.(value, shown, !random);
       }
     }
     // The site is bound once, the first time turno masks the value in a URL that names its host (a
