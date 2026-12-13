@@ -37,7 +37,7 @@ import * as teachCmd from "./teach.js";
 import * as session from "./session.js";
 import { vaultCommand } from "./vault.js";
 import { BACKGROUND_JSON, backgroundCommand } from "./background.js";
-import { SESSIONS_JSON, TABS_JSON, tabsCommand } from "./tabs.js";
+import { SESSIONS_JSON, TABS_DETAILS, TABS_JSON, tabsCommand } from "./tabs.js";
 import { secretCommand } from "./secret.js";
 import { SETUP_DETAILS, SETUP_JSON, setup } from "./setup.js";
 import { STATUS_JSON, status } from "./status.js";
@@ -628,8 +628,9 @@ function subcommands(c: Ctx): Record<string, Sub> {
         },
         tabs: {
           summary: "the tabs of an identity's background server and whose they are, without a session",
-          synopsis: "<id> [--json]",
-          flags: ["--json"],
+          synopsis: "<id> [--close-blank] [--close-ended] [--json]",
+          details: TABS_DETAILS,
+          flags: ["--close-blank", "--close-ended", "--json"],
           json: TABS_JSON,
           run: (args, io) => tabsCommand(c, "tabs", args, io),
         },
