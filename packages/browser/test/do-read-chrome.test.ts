@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { sections } from "../src/batch.js";
-import { READ_FUNCTION } from "../src/cli/do.js";
 import { stopBackground } from "../src/client.js";
 import { addIdentity } from "../src/identities.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
@@ -14,11 +13,15 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
  * `turno-browser do read` against a real Google Chrome, through the built CLI and its background
- * server: it prints what it printed when it ran its function (`READ_FUNCTION`, still the
- * Camoufox path) with browser_evaluate, on the bench's pages and on a page with a table and a
- * form; reading a page runs no script of the agent, so `do login` still fills there; a script
- * the agent asks for (`do call browser_evaluate`) still counts.
+ * server: it prints what it printed when it ran its function (`READ_FUNCTION`) with
+ * browser_evaluate, on the bench's pages and on a page with a table and a form; reading a page
+ * runs no script of the agent, so `do login` still fills there; a script the agent asks for
+ * (`do call browser_evaluate`) still counts.
  */
+
+/** The function `do read` ran with browser_evaluate before browser_read read the text itself. */
+const READ_FUNCTION =
+  "(element) => { const node = element || document.body || document.documentElement; if (!node) return ''; const text = typeof node.innerText === 'string' ? node.innerText : node.textContent; return String(text || '').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim(); }";
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const root = join(pkg, "..", "..");

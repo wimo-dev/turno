@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
-import { type DoTransport, READ_FUNCTION, browserDo } from "../../src/cli/do.js";
+import { type DoTransport, browserDo } from "../../src/cli/do.js";
 import { readTool } from "../../src/read-tool.js";
 import { ctx, fakeIo } from "./helpers.js";
 
@@ -44,12 +44,9 @@ describe("do --humanize", () => {
   });
 });
 
-/** The text the old function returned through browser_evaluate, as upstream wrote its result. */
-const EVALUATED = `### Result\n${JSON.stringify("Hello\n\nworld")}\n### Ran Playwright code\n\`\`\`js\nawait page.evaluate('...');\n\`\`\``;
-
 /**
  * A transport whose server runs on `engine`: browser_read is the real tool, on a browser with no
- * page (Camoufox refuses `text: true` before it reads one), and browser_evaluate answers as upstream.
+ * page; any other tool is a failure of the test.
  */
 function onEngine(engine: string): {
   transport: DoTransport;
@@ -76,7 +73,7 @@ function onEngine(engine: string): {
           call: async (tool, args) => {
             calls.push({ tool, args });
             if (tool === "browser_read") return await readTool().handle(context, args);
-            return { content: [{ type: "text", text: EVALUATED }] };
+            throw new Error(`do read called ${tool}`);
           },
           end: async () => {},
         }),
@@ -86,33 +83,13 @@ function onEngine(engine: string): {
 }
 
 describe("do read", () => {
-  it("on Camoufox, reads with browser_evaluate and the same function, and prints what it printed before", async () => {
-    const { transport, calls } = onEngine("camoufox");
+  it.each(["chrome", "camoufox"])("on %s, reads with browser_read alone and runs no script", async (engine) => {
+    const { transport, calls } = onEngine(engine);
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read"], io)).toBe(0);
-    expect(io.lines).toEqual(["Hello", "", "world"]);
-    expect(io.errors).toEqual([]);
-    expect(await browserDo(c, ["school", "read", "e7", "--json"], io)).toBe(0);
-    expect(JSON.parse(io.lines.slice(3).join("\n"))).toMatchObject({
-      tool: "browser_evaluate",
-      result: "Hello\n\nworld",
-    });
-    expect(calls.map((x) => [x.tool, x.args])).toEqual([
-      ["browser_read", { text: true }],
-      ["browser_evaluate", { function: READ_FUNCTION }],
-      ["browser_read", { text: true, target: "e7" }],
-      ["browser_evaluate", { function: READ_FUNCTION, target: "e7" }],
-    ]);
-  });
-
-  it("on Chrome, stops at browser_read's error and runs no script", async () => {
-    const { transport, calls } = onEngine("chrome");
-    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
-    const io = fakeIo({});
-    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(await browserDo(c, ["school", "read", "e7"], io)).toBe(1);
     expect(io.errors.join("\n")).toMatch(/There is no page to read/);
-    expect(calls.map((x) => x.tool)).toEqual(["browser_read"]);
+    expect(calls).toEqual([{ tool: "browser_read", args: { text: true, target: "e7" } }]);
   });
 });
 
@@ -152,6 +129,44 @@ describe("do read against a server from before browser_read's text", () => {
     expect(io.lines).toEqual([]);
     expect(io.errors.join("\n")).toBe(
       "error: the background server of school is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with `turno-browser background stop school`; the next command starts the current one",
+    );
+    expect(calls).toEqual(["browser_read"]);
+  });
+
+  it("fails the same way when that server refuses the text on Camoufox, and runs no script", async () => {
+    const calls: string[] = [];
+    const transport: DoTransport = {
+      help: { intro: "", session: "", output: "" },
+      flags: {},
+      target: async (id) => ({
+        head: { identity: id, server: null, profile: null },
+        info: () => ({ name: "default", ownerPid: 1, owner: "test", resumed: false }),
+        describe: () => ({ open: false, lines: [] }),
+        end: async () => false,
+        session: async (fn) =>
+          await fn({
+            resumed: false,
+            call: async (tool) => {
+              calls.push(tool);
+              return {
+                isError: true,
+                content: [
+                  {
+                    type: "text",
+                    text: "### Error\nbrowser_read with text: true is not available with the Camoufox engine: it reads the text in Patchright's isolated script world, and Camoufox runs on stock Playwright. Use browser_snapshot, or browser_read without text.",
+                  },
+                ],
+              };
+            },
+            end: async () => {},
+          }),
+      }),
+    };
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(io.errors.join("\n")).toBe(
+      "error: the server of school is from an older turno-browser: it does not read the page's text on Camoufox. Restart it",
     );
     expect(calls).toEqual(["browser_read"]);
   });

@@ -11,16 +11,10 @@ import { type ToolSchema, upstream } from "./upstream.js";
  * time, so it reads the page as it is now; refs are upstream's and do not change.
  *
  * With `text: true` it returns the page's text instead (`pageText`): turno reads it itself, in
- * Patchright's isolated script world, so it runs no script of the agent, marks no origin
- * (`agent-code.ts`), and a getter the page overrides does not change it. The result goes through
- * the same masking as every other result.
+ * Patchright's isolated script world (Playwright's utility world on Camoufox, `camoufoxText`), so
+ * it runs no script of the agent, marks no origin (`agent-code.ts`), and a getter the page
+ * overrides does not change it. The result goes through the same masking as every other result.
  */
-
-/**
- * How browser_read's refusal of `text: true` on Camoufox starts: `turno-browser do read` reads
- * with `browser_evaluate` there instead.
- */
-export const TEXT_REFUSED_ON_CAMOUFOX = "browser_read with text: true is not available with the Camoufox engine";
 
 /** How long a target has to be on the page for a text read. */
 const TARGET_MS = 5_000;
@@ -42,8 +36,42 @@ function pageText(element: Element | undefined): string {
     .trim();
 }
 
-/** The text of the page or of `target` on it, read in the isolated world. */
-async function readText(page: Page, target: string): Promise<string> {
+/** `pageText`'s trimming, for text read in Node. */
+function tidy(text: string): string {
+  return text
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * The same text on Camoufox, which runs on stock Playwright: its evaluate takes no isolated-world
+ * argument, but `innerText()` and `textContent()` run in Playwright's utility world, so a getter
+ * or prototype the page overrides does not change what they return. Before it reads, Playwright
+ * dispatches two DOM events (`__playwright_reset_targets__` on the document,
+ * `__playwright_mark_target__` on the element), as for any locator action, and a listener of the
+ * page runs inside that dispatch: the page can see the read and change its text just before it.
+ * Every text accessor of stock Playwright's client does this (`innerText`, `textContent`, and the
+ * same on an element handle); the ones that do not dispatch them run in the page's own world. The page is the
+ * first body (`document.body`), or the root element when there is none; an element that is not
+ * HTML (an SVG part) has no innerText and gives its textContent.
+ */
+async function camoufoxText(page: Page, target: string): Promise<string> {
+  const locator = target
+    ? page.locator(`aria-ref=${target}`).first()
+    : page.locator(":root, :root > body:first-of-type").last();
+  try {
+    // biome-ignore lint/performance/useDomNodeTextContent: the visible text is the point here
+    return tidy(await locator.innerText({ timeout: TARGET_MS }));
+  } catch (error) {
+    if (!/Node is not an HTMLElement/.test((error as Error).message ?? "")) throw error;
+    return tidy((await locator.textContent({ timeout: TARGET_MS })) ?? "");
+  }
+}
+
+/** The text of the page or of `target` on it, read without a script of the agent. */
+async function readText(page: Page, target: string, engine: string | undefined): Promise<string> {
+  if (engine === "camoufox") return await camoufoxText(page, target);
   if (!target) return await page.evaluate(pageText, undefined, undefined, true);
   const locator = page.getByRef(target).first();
   return await locator.evaluate(pageText, undefined, { timeout: TARGET_MS }, true);
@@ -88,15 +116,11 @@ export function readTool(): TurnoTool {
       const target = typeof params.target === "string" ? params.target.trim() : "";
       const full = params.full === true;
       if (params.text === true) {
-        if (ctx.engine === "camoufox")
-          return failure(
-            `${TEXT_REFUSED_ON_CAMOUFOX}: it reads the text in Patchright's isolated script world, and Camoufox runs on stock Playwright. Use browser_snapshot, or browser_read without text.`,
-          );
         const page = stock.currentPage();
         if (!page) return failure("There is no page to read. Open one with browser_navigate.");
         let text: string;
         try {
-          text = await readText(page, target);
+          text = await readText(page, target, ctx.engine);
         } catch (error) {
           const message = (error as Error).message ?? String(error);
           if (target && /Timeout \d+ms exceeded/.test(message))

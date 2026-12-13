@@ -20,7 +20,6 @@ import {
   str,
 } from "turno-core/cli";
 import { HUMANIZE_LEVELS } from "../humanize.js";
-import { TEXT_REFUSED_ON_CAMOUFOX } from "../read-tool.js";
 import type { Ctx } from "./context.js";
 
 /**
@@ -149,14 +148,6 @@ interface Action {
   build(pos: string[], p: Parsed, stdin: () => Promise<string>): Call | Promise<Call>;
 }
 
-/**
- * `read` on the Camoufox engine, which refuses browser_read's text: the visible text of the page,
- * or of one element, read with `browser_evaluate` (a script of the agent). The same function as
- * browser_read's text (`read-tool.ts`). Works in read mode too (no layout: textContent).
- */
-export const READ_FUNCTION =
-  "(element) => { const node = element || document.body || document.documentElement; if (!node) return ''; const text = typeof node.innerText === 'string' ? node.innerText : node.textContent; return String(text || '').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim(); }";
-
 const DEFAULT_MAX_CHARS = 20_000;
 
 function int(p: Parsed, name: string): number | undefined {
@@ -207,7 +198,6 @@ const ACTIONS: Record<string, Action> = {
     max: 1,
     shape: "read",
     // turno reads the text itself (browser_read's text): no script of the agent runs in the page.
-    // Camoufox refuses it, and the call goes to browser_evaluate with READ_FUNCTION instead.
     build: ([ref]) => ({ tool: "browser_read", args: { text: true, ...(ref ? { target: ref } : {}) } }),
   },
   find: {
@@ -693,15 +683,8 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const cl = call!;
   const timeout = timeoutS * 1000;
   return await t.session(async (s) => {
-    let tool = cl.tool;
-    let result = await s.call(tool, { ...cl.args, ...meta }, timeout);
-    if (action === "read" && result.isError === true && textOf(contentOf(result)).includes(TEXT_REFUSED_ON_CAMOUFOX)) {
-      // Camoufox has no isolated world for browser_read's text: read with browser_evaluate, which
-      // counts as a script of the agent, so the next browser_login there is refused.
-      tool = "browser_evaluate";
-      const target = cl.args.target;
-      result = await s.call(tool, { function: READ_FUNCTION, ...(target ? { target } : {}), ...meta }, timeout);
-    }
+    const tool = cl.tool;
+    const result = await s.call(tool, { ...cl.args, ...meta }, timeout);
     const closing = action === "close" && result.isError !== true;
     if (closing) await s.end();
     const content = contentOf(result);
@@ -710,15 +693,24 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       out: str(p, "out"),
       identity: id,
     });
-    if (action === "read" && tool === "browser_read" && r.ok && !sections(textOf(content)).has("Result")) {
-      // A server older than browser_read's text ignores `text` and answers with a snapshot.
+    // A server older than browser_read's text ignores `text` and answers with a snapshot; one
+    // older than its text on Camoufox refuses it there.
+    const older =
+      action !== "read"
+        ? undefined
+        : r.ok && !sections(textOf(content)).has("Result")
+          ? "it answered browser_read with a snapshot, not the page's text"
+          : !r.ok && textOf(content).includes("browser_read with text: true is not available with the Camoufox engine")
+            ? "it does not read the page's text on Camoufox"
+            : undefined;
+    if (older) {
       r.ok = false;
       r.page = null;
       r.result = null;
       r.error =
         head.server === "background"
-          ? `the background server of ${id} is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with \`${b} background stop ${id}\`; the next command starts the current one`
-          : `the server of ${id} is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it`;
+          ? `the background server of ${id} is from an older turno-browser: ${older}. Restart it with \`${b} background stop ${id}\`; the next command starts the current one`
+          : `the server of ${id} is from an older turno-browser: ${older}. Restart it`;
     }
     if (r.ok && bool(p, "snapshot") && act!.shape === "page" && !closing) {
       const snap = await s.call("browser_snapshot", {}, timeout).catch(() => undefined);

@@ -18,15 +18,8 @@ function textOf(result: unknown): string {
 }
 
 describe("browser_read text", () => {
-  it("is refused on Camoufox, saying what to use instead", async () => {
-    const result = await readTool().handle(context("camoufox"), { text: true });
-    expect((result as { isError?: boolean }).isError).toBe(true);
-    expect(textOf(result)).toMatch(/not available with the Camoufox engine/);
-    expect(textOf(result)).toContain("Use browser_snapshot, or browser_read without text.");
-  });
-
-  it("says when there is no page to read", async () => {
-    const result = await readTool().handle(context("chrome"), { text: true });
+  it.each(["chrome", "camoufox"])("on %s, says when there is no page to read", async (engine) => {
+    const result = await readTool().handle(context(engine), { text: true });
     expect((result as { isError?: boolean }).isError).toBe(true);
     expect(textOf(result)).toMatch(/There is no page to read/);
   });

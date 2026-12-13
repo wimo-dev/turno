@@ -56,12 +56,36 @@ const LOGIN = `<title>Sign in</title><form onsubmit="event.preventDefault()">
 <label>Password <input name="password" type="password" autocomplete="current-password"></label>
 <button>Sign in</button></form>`;
 
+/**
+ * A page whose own scripts change what `innerText` and `textContent` return, with an SVG part
+ * (not an HTML element: it has no innerText) and a second body added to the root element.
+ */
+const SPOOF = `<title>spoof</title><h1>Real heading</h1><p>Real text</p>
+<svg width="200" height="40"><text id="label" x="0" y="20">Chart label</text></svg>
+<script>
+document.documentElement.appendChild(document.createElement("body")).append("Second body text");
+for (const [proto, key] of [[HTMLElement.prototype, "innerText"], [Node.prototype, "textContent"]])
+  Object.defineProperty(proto, key, { get: () => "spoofed", configurable: true });
+</script>`;
+
+/** The function `do read` ran with browser_evaluate before browser_read read the text itself. */
+const READ_FUNCTION =
+  "(element) => { const node = element || document.body || document.documentElement; if (!node) return ''; const text = typeof node.innerText === 'string' ? node.innerText : node.textContent; return String(text || '').replace(/[ \\t]+\\n/g, '\\n').replace(/\\n{3,}/g, '\\n\\n').trim(); }";
+
 let web: Server;
 let base = "";
 beforeAll(async () => {
   web = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
-    res.end(req.url === "/second" ? "<title>second</title><p>Second page</p>" : req.url === "/login" ? LOGIN : PAGE);
+    res.end(
+      req.url === "/second"
+        ? "<title>second</title><p>Second page</p>"
+        : req.url === "/login"
+          ? LOGIN
+          : req.url === "/spoof"
+            ? SPOOF
+            : PAGE,
+    );
   });
   await new Promise<void>((r) => web.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${(web.address() as { port: number }).port}`;
@@ -317,5 +341,53 @@ describe.skipIf(reason)("the camoufox engine with a real Firefox build", () => {
     const refused = await call(solver, "browser_solve_captcha", {});
     expect(refused.error).toBe(true);
     expect(refused.text).toMatch(/browser_solve_captcha is not available with the Camoufox engine/);
+  }, 120_000);
+
+  it("reads the page's text with browser_read out of the page scripts' reach, so browser_login fills after it", async () => {
+    addIdentity("reader", sb.env);
+    writeIdentitySettings("reader", { engine: "camoufox" }, sb.env);
+    await vaultAdd(
+      "reader",
+      "local",
+      { urls: [`${base}/login`], username: "ada@example.com", password: "pw" },
+      {
+        env: sb.env,
+      },
+    );
+    const client = await start(["--identity", "reader"]);
+    const text = async (args: Record<string, unknown> = {}) => {
+      const r = await call(client, "browser_read", { text: true, ...args });
+      expect(r.error, r.text).toBe(false);
+      return JSON.parse(r.text.replace(/^### Result\n/, "")) as string;
+    };
+
+    // Reading runs no script of the agent: browser_login still fills the page it read.
+    expect((await call(client, "browser_navigate", { url: `${base}/login` })).error).toBe(false);
+    expect(await text()).toMatch(/^Email\s+Password\s+Sign in$/);
+    const login = await call(client, "browser_login", { site: "local" });
+    expect(login.error, login.text).toBe(false);
+
+    // The page's own getters do not reach it, and an SVG part gives its text content.
+    expect((await call(client, "browser_navigate", { url: `${base}/spoof` })).error).toBe(false);
+    const page = await text();
+    expect(page).toContain("Real heading\n\nReal text");
+    expect(page).not.toContain("spoofed");
+    // The page is its first body, as document.body is.
+    expect(page).not.toContain("Second body text");
+    // The whole snapshot, with the refs of the parts a compact one leaves out.
+    const snap = (await call(client, "browser_read", { full: true })).text;
+    expect(await text({ target: ref(snap, "heading", "Real heading") })).toBe("Real heading");
+    const svg = /img "Chart label" \[ref=([^\]]+)\]|img \[ref=([^\]]+)\]: Chart label/.exec(snap);
+    expect(svg, snap).not.toBeNull();
+    expect(await text({ target: svg![1] ?? svg![2] })).toBe("Chart label");
+
+    // The same text the function `do read` ran with browser_evaluate printed.
+    expect((await call(client, "browser_navigate", { url: base })).error).toBe(false);
+    const read = await text();
+    const evaluated = await call(client, "browser_evaluate", { function: READ_FUNCTION });
+    expect(evaluated.error, evaluated.text).toBe(false);
+    expect(read).toBe(JSON.parse(evaluated.text.split("\n### ")[0]!.replace(/^### Result\n/, "")));
+    expect(read).toContain("Camoufox page");
+    await call(client, "browser_close");
   }, 120_000);
 });

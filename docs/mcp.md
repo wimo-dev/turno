@@ -389,8 +389,8 @@ destinations and repeated rows are left out (48 to 69% fewer tokens on three pub
 page still long once compact comes back as a table of contents, and `browser_read` reads a part by
 ref, or the whole page with `full: true`; `TURNO_BROWSER_SNAPSHOT=full` turns this off.
 `browser_read` with `text: true` returns the page's visible text, or an element's, which turno
-reads in the page's isolated world without running a script of the agent (not available with the
-Camoufox engine). After an
+reads in the page's isolated world without running a script of the agent (Playwright's utility
+world with the Camoufox engine). After an
 action that stays on the page, the result carries what changed since the last snapshot, by ref,
 when that is under half the compact page; `TURNO_BROWSER_SNAPSHOT=compact` turns that off.
 Next to the stock Playwright MCP tools, turno-browser lists `browser_batch`, which runs several
