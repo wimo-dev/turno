@@ -121,6 +121,13 @@ describe("turno-browser/page without a browser", () => {
 
 const reason = chromeUnavailable();
 
+/**
+ * A page whose text changes in every task, for good: a MessageChannel runs the loop, so it goes
+ * on when Chrome draws no frame (an animation-frame loop stops then, and the wait calls the page
+ * still) and when the page is hidden (Chrome runs a hidden page's timers once a second).
+ */
+const ENDLESS = `<p id="t">0</p><script>let n = 0; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById("t").textContent = ++n; c.port2.postMessage(0); }; c.port2.postMessage(0);</script>`;
+
 describe("settleAfter's options without a browser", () => {
   /** A page with no frames and no traffic: enough to check options before anything runs. */
   const inert = { on() {}, off() {} } as unknown as SettlePage;
@@ -331,11 +338,9 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("ends early when its signal aborts, and rethrows the action's error", async () => {
     const page = await browser.newPage();
-    await page.setContent(
-      `<p id="t">0</p><script>let n = 0; (function f() { document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`,
-    );
+    await page.setContent(ENDLESS);
     const started = performance.now();
-    // An endless animation holds the wait to its ceiling; the signal ends it first.
+    // A page that never stops changing holds the wait to its ceiling; the signal ends it first.
     await settleAfter(page, async () => {}, { signal: AbortSignal.timeout(150) });
     expect(performance.now() - started).toBeLessThan(450);
     await expect(
@@ -390,10 +395,12 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("names the DOM as what was still changing at the cap, and a longer quiet cap waits it out", async () => {
     const page = await browser.newPage();
-    // A click that starts no request, after which the page changes on every frame for 900 ms,
-    // counted from when the page gets the click (`data-clicked-at`).
+    // A click that starts no request, after which the page changes its text in every task for
+    // 900 ms, counted from when the page gets the click (`data-clicked-at`), with the loop of
+    // ENDLESS: one in animation frames stops when Chrome draws none, and the wait rightly calls
+    // the page still then (342 to 370 ms after the click with another tab in front).
     await page.setContent(
-      `<p id="t">0</p><button onclick="const at = performance.now(); this.dataset.clickedAt = at; let n = 0; const end = at + 900; (function f() { document.getElementById('t').textContent = ++n; if (performance.now() < end) requestAnimationFrame(f); })()">Go</button>`,
+      `<p id="t">0</p><button onclick="const at = performance.now(); this.dataset.clickedAt = at; let n = 0; const end = at + 900; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (performance.now() < end) c.port2.postMessage(0); }; c.port2.postMessage(0)">Go</button>`,
     );
     const cut: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { onReport: (r) => cut.push(r) });
@@ -633,9 +640,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("reports a wait its signal ended as stopped", async () => {
     const page = await browser.newPage();
-    await page.setContent(
-      `<p id="t">0</p><script>let n = 0; (function f() { document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`,
-    );
+    await page.setContent(ENDLESS);
     const reports: SettleReport[] = [];
     await settleAfter(page, async () => {}, { signal: AbortSignal.timeout(150), onReport: (r) => reports.push(r) });
     expect(reports[0]?.outcome).toBe("stopped");
