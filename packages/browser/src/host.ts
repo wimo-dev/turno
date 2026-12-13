@@ -1803,11 +1803,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       for (const tab of context.tabs()) {
         installFamilyTitleRace(tab, (p) => this.familyDialog(p));
         if (adaptive)
-          installAdaptiveWait(tab, (report) => {
-            const list = waits.get(tab.page);
-            if (list) list.push(report);
-            else waits.set(tab.page, [report]);
-          });
+          installAdaptiveWait(
+            tab,
+            (report) => {
+              const list = waits.get(tab.page);
+              if (list) list.push(report);
+              else waits.set(tab.page, [report]);
+            },
+            () => this.dialogIn(tab.page) !== undefined,
+          );
       }
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
       const acting = context.currentTab()?.page;

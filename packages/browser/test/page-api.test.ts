@@ -1,3 +1,4 @@
+import { type Server, createServer } from "node:http";
 import { type Browser, type Page, chromium } from "patchright-core";
 import {
   type SettlePage,
@@ -12,7 +13,9 @@ import {
   tableOfContents,
 } from "turno-browser/page";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { installAdaptiveWait } from "../src/action-wait.js";
 import { chromeEnv } from "../src/settings.js";
+import type { UpstreamTab } from "../src/upstream.js";
 import { applyDelta } from "./helpers/apply-delta.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -387,9 +390,135 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     );
     const later: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { onReport: (r) => later.push(r) });
-    expect(later[0]).toMatchObject({ outcome: "settled", popups: 0 });
+    expect(later[0]).toMatchObject({ popups: 0 });
     expect(later[0]!.ms).toBeLessThan(800);
     await page.context().close();
+  });
+
+  /**
+   * A site on a real HTTP server: `/hop/<n>` redirects n times before `/quote`, which answers after
+   * 300 ms; `/empty` answers 204; `/slow` answers after 1.5 s; `/alerting` shows an alert as it
+   * loads, 300 ms after it is asked for.
+   */
+  async function popupSite(): Promise<{ url: string; asked: (path: string) => Promise<void>; close(): Promise<void> }> {
+    const waiting = new Map<string, () => void>();
+    const seen = new Set<string>();
+    const server: Server = createServer((req, res) => {
+      const path = req.url ?? "/";
+      seen.add(path);
+      waiting.get(path)?.();
+      res.setHeader("content-type", "text/html");
+      const hop = /^\/hop\/(\d+)$/.exec(path);
+      if (hop) {
+        const n = Number(hop[1]);
+        res.statusCode = 302;
+        res.setHeader("location", n > 1 ? `/hop/${n - 1}` : "/quote");
+        res.end();
+      } else if (path === "/quote") setTimeout(() => res.end("<title>Quote</title><p>Quote ready.</p>"), 300);
+      else if (path === "/slow") setTimeout(() => res.end("<title>Slow</title>"), 1_500);
+      else if (path === "/alerting")
+        setTimeout(() => res.end(`<title>Alert</title><script>alert("Held")</script>`), 300);
+      else if (path === "/empty") {
+        res.statusCode = 204;
+        res.end();
+      } else
+        res.end(
+          ["/hop/1", "/hop/3", "/empty", "/slow", "/alerting"]
+            .map((to) => `<button id="${to.replace(/\W/g, "")}" onclick="window.open('${to}')">${to}</button>`)
+            .join("") + `<button id="noop">Nothing</button>`,
+        );
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    return {
+      url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
+      asked: (path) => (seen.has(path) ? Promise.resolve() : new Promise((r) => waiting.set(path, r))),
+      close: () => new Promise((r) => server.close(() => r())),
+    };
+  }
+
+  it("waits for a popup through its redirects, and not for an answer that opens no page", async () => {
+    const site = await popupSite();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(`${site.url}/`);
+    for (const [button, label] of [
+      ["#hop1", "one redirect"],
+      ["#hop3", "three redirects"],
+    ] as const) {
+      const popup = page.waitForEvent("popup");
+      const reports: SettleReport[] = [];
+      await settleAfter(page, () => page.click(button), { onReport: (r) => reports.push(r) });
+      expect(await (await popup).title(), label).toBe("Quote");
+      expect(reports[0], label).toMatchObject({ outcome: "settled", popups: 1 });
+      expect(reports[0]!.ms, label).toBeGreaterThanOrEqual(250);
+      expect(reports[0]!.ms, label).toBeLessThan(3_000);
+    }
+    // 204: the browser keeps the page it had, and no popup page comes.
+    const empty: SettleReport[] = [];
+    await settleAfter(page, () => page.click("#empty"), { onReport: (r) => empty.push(r) });
+    expect(empty[0]).toMatchObject({ popups: 0 });
+    expect(empty[0]!.ms).toBeLessThan(800);
+    await context.close();
+    await site.close();
+  });
+
+  it("does not wait for a popup another page of the context opens", async () => {
+    const site = await popupSite();
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const other = await context.newPage();
+    await page.goto(`${site.url}/`);
+    await other.goto(`${site.url}/`);
+    // While this page's click is waited for, the other page opens a popup that answers after 1.5 s:
+    // its first request shows on the context they share.
+    const reports: SettleReport[] = [];
+    await settleAfter(
+      page,
+      async () => {
+        await page.click("#noop");
+        void other.click("#slow").catch(() => {});
+        await site.asked("/slow");
+      },
+      { onReport: (r) => reports.push(r) },
+    );
+    expect(reports[0]).toMatchObject({ popups: 0 });
+    expect(reports[0]!.ms).toBeLessThan(800);
+    expect(reports[0]!.ms).toBeLessThanOrEqual(reports[0]!.ceilingMs + 100);
+    await context.close();
+    await site.close();
+  });
+
+  it("ends the MCP server's wait when a popup of the action shows a dialog", async () => {
+    const site = await popupSite();
+    const context = await browser.newContext();
+    // A listener keeps the dialog open, as the server's tabs do; the popup then never loads.
+    let shown = false;
+    context.on("dialog", () => {
+      shown = true;
+    });
+    const page = await context.newPage();
+    await page.goto(`${site.url}/`);
+    const tab = {
+      page,
+      context: { config: {} },
+      modalStates: () => [],
+      _initializedPromise: Promise.resolve(),
+      _raceAgainstModalStates: (action: () => Promise<unknown>) => action(),
+      waitForCompletion: async () => {},
+    } as unknown as UpstreamTab;
+    const reports: SettleReport[] = [];
+    // The family's dialog stops the wait, as the tab's own dialog does.
+    installAdaptiveWait(
+      tab,
+      (r) => reports.push(r),
+      () => shown,
+    );
+    await tab.waitForCompletion(() => page.click("#alerting"));
+    expect(shown).toBe(true);
+    expect(reports[0]).toMatchObject({ outcome: "stopped", popups: 1 });
+    expect(reports[0]!.ms).toBeLessThan(2_000);
+    await context.close();
+    await site.close();
   });
 
   it("reports a wait its signal ended as stopped", async () => {

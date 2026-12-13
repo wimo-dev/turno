@@ -188,10 +188,12 @@ agent has not selected, the result says only `The page closed its own tab after 
 After an action, turno waits only until the page is done with it: the requests the action
 started have finished (or none started within 100 ms), a navigation of the page has reached
 `DOMContentLoaded`, and nothing on the page changed for two animation frames. A popup the action
-opens is part of it: the wait goes on until the popup has reached `DOMContentLoaded` and its page
-is still, so the result lists the new tab and a dialog the popup opens as it loads, however late
-its server answers. Playwright waits its fixed `settle` and no more, so a popup slower than that
-comes after the result. On a page that reacts at once that takes a few frames, not Playwright's
+opens is part of it: the wait goes on, through the popup's redirects, until the popup has reached
+`DOMContentLoaded` and its page is still, up to the limit below, so the result lists the new tab.
+A dialog the popup shows ends the wait, as one on the page does, and the call reports it. A popup
+another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
+waited for. Playwright waits its fixed `settle` and no more, so a popup slower than that comes
+after the result. On a page that reacts at once that takes a few frames, not Playwright's
 fixed 500 ms. The most it can take is the longest Playwright's wait can ever be, not what
 Playwright would have waited on that page: `settle` (500 ms by default) when the action started
 no request; with requests, `settle`, up to 5 s for them and `settle` again; after a navigation,
