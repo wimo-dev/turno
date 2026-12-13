@@ -100,6 +100,17 @@ in one call costs the agent one round trip instead of one per field. The line of
 batch of `browser_navigate` and `browser_find` pairs reads one value from each of several pages
 in one call.
 
+A browser tool reports some things once, in the result of the call that sees them: the Page
+section's console count (`- Console: 1 errors, 0 warnings`), a status that is not 2xx or a crashed
+page, and the Events section's lines (new console entries, downloads). In a text result, a turno
+tool that runs browser tools as steps (`browser_batch`, `browser_replay`, `browser_act`,
+`browser_extract`, `browser_observe`, `browser_read`'s snapshot) passes them on: its Page section
+gets the Page lines of the last step that reported them when it names the same page, and its Events
+section holds every step's lines, the console entries that follow each other in one log file joined
+into one range. The call after it does not report them again. A JSON result does not carry them,
+and neither does a result whose page is not the one the step reported on (the tool navigated away
+from it): the count of a page left behind is not passed on.
+
 An agent that opens pages one call at a time gets a hint toward this once per session: the
 result of its third successful `browser_navigate` since its last batch carries a `Hint` section
 (`turno.hint` in JSON) with an example of such a batch. The example reads with `browser_find`, or

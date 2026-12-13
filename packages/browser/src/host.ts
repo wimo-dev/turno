@@ -117,6 +117,7 @@ import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
 import { StorageGuard } from "./storage-guard.js";
+import { StepReports } from "./step-reports.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
 import { STORAGE_WRITE_TOOLS, maskStorageStateText } from "./storage-mask.js";
@@ -2271,6 +2272,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const clientInfo = this.info();
     let browserContext: LaunchedBrowser["context"] | undefined;
     let stock: StockAccess | undefined;
+    // What the tool's stock steps report once, for its result.
+    const reports = new StepReports();
+    const reportOptions = () => {
+      let current: string | undefined;
+      try {
+        current = stock?.currentPage()?.url();
+      } catch {
+        // A pinned page that went away: no current tab to name.
+      }
+      return { json, mask: (text: string) => this.host.redactor.text(text), current };
+    };
     let endCall: (() => void) | undefined;
     let shared: { sharing: TabSharing; view: SessionView; key: string; call: number } | undefined;
     let recording: Recording | undefined;
@@ -2326,6 +2338,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         session,
         unchosenNow ? () => unchosenTab() !== undefined : undefined,
         shared?.call,
+        reports,
       );
       recording = running.recording;
       if (name === HUMAN_STEP_TOOL) {
@@ -2412,9 +2425,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         }
         await recording?.afterStep({ tool: name, ok: !result.isError, screenshot: false });
       }
-      return unchosenNow ? this.withUserTabNote(result, unchosenNow(), json) : result;
+      // What its steps reported once (the console count, new console entries) reaches the agent.
+      const reported = reports.apply(result, reportOptions());
+      return unchosenNow ? this.withUserTabNote(reported, unchosenNow(), json) : reported;
     } catch (error) {
-      const failed = errorResult(String(error), json);
+      const failed = reports.apply(errorResult(String(error), json), reportOptions());
       return unchosenNow ? this.withUserTabNote(failed, unchosenNow(), json) : failed;
     } finally {
       this.endScripts(script);
@@ -3115,6 +3130,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     session?: string,
     hidden?: () => boolean,
     outerCall?: number,
+    reports?: StepReports,
   ): StockAccess {
     const current = () => {
       if (hidden?.()) return undefined;
@@ -3143,7 +3159,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               signal,
               { ...options, step: true, ...(outerCall === undefined ? {} : { outerCall }) },
               session,
-            ),
+            ).then((result) => {
+              reports?.note(result);
+              return result;
+            }),
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {
         const page = current();
