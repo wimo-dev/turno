@@ -33,6 +33,13 @@ export interface BackgroundState {
   startedAt: string;
   /** Exits after this long without a request; 0 never. */
   idleMs: number;
+  /**
+   * True when it takes `POST /shutdown?when=idle`: it stops once no request is in flight. Absent
+   * in servers of turno-browser versions before it, which stop at once on any `/shutdown`.
+   */
+  stopWhenIdle?: true;
+  /** Started with `--headless` (or `PLAYWRIGHT_MCP_HEADLESS`): `background restart` keeps it. */
+  headless?: true;
   /** Absent while the server starts; then where it listens. */
   transport?: "socket" | "tcp";
   /** `transport: "socket"`: the Unix socket. */

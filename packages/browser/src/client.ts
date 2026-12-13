@@ -245,12 +245,14 @@ export async function backgroundTabs(
 }
 
 /**
- * Asks the server to stop over its own transport (`POST /shutdown`). Windows has no SIGTERM:
- * `process.kill` there ends the process at once, before it closes Chrome.
+ * Asks the server to stop over its own transport (`POST /shutdown`), at once or, with `whenIdle`,
+ * once no request is in flight. Windows has no SIGTERM: `process.kill` there ends the process at
+ * once, before it closes Chrome.
  */
-async function requestShutdown(state: BackgroundState): Promise<boolean> {
+async function requestShutdown(state: BackgroundState, whenIdle = false): Promise<boolean> {
+  const path = whenIdle ? "/shutdown?when=idle" : "/shutdown";
   try {
-    const res = await plainRequest(state, "/shutdown", "POST", 5000);
+    const res = await plainRequest(state, path, "POST", 5000);
     await res.body?.cancel();
     return res.status === 202;
   } catch {
@@ -288,6 +290,27 @@ export async function stopBackground(
     }
   }
   if (readBackgroundState(id, env)?.pid === state.pid && !pidAlive(state.pid)) removeBackgroundFiles(id, env);
+  return true;
+}
+
+/**
+ * Asks the identity's background server to stop once no request is in flight, and resolves when
+ * it stopped: true, or false when none ran. It waits as long as the requests under way take.
+ * Throws for a server of a turno-browser version that stops at once on any `/shutdown`.
+ */
+export async function stopBackgroundWhenIdle(id: string, options: BackgroundClientOptions = {}): Promise<boolean> {
+  assertIdentityId(id);
+  const env = envOf(options);
+  const state = liveBackground(id, env);
+  if (!state) return false;
+  if (!state.stopWhenIdle)
+    throw new BackgroundError(
+      `the background server of "${id}" (pid ${state.pid}, turno-browser ${state.version}) cannot wait for its requests to end before it stops; stop it at once, or let it exit on its idle limit`,
+    );
+  if (!state.transport || !(await requestShutdown(state, true)))
+    throw new BackgroundError(`the background server of "${id}" (pid ${state.pid}) did not take the request to stop`);
+  // It removes its state file as it closes; a server killed meanwhile leaves the pid behind.
+  while (readBackgroundState(id, env)?.pid === state.pid && pidAlive(state.pid)) await sleep(100);
   return true;
 }
 

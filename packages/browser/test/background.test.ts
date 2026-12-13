@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,7 @@ import {
   openBackgroundSession,
   startBackground,
   stopBackground,
+  stopBackgroundWhenIdle,
 } from "../src/client.js";
 import type { Engine, LaunchRequest } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
@@ -370,6 +372,47 @@ describe("the background server in process", () => {
     await server.closed;
   });
 
+  it("stops once no request is in flight when asked to stop when idle", async () => {
+    let entered!: () => void;
+    const running = new Promise<void>((r) => {
+      entered = r;
+    });
+    let release!: () => void;
+    const held = new Promise<void>((r) => {
+      release = r;
+    });
+    const tool = sessionTool(() => {
+      entered();
+      return held;
+    });
+    const server = await startInProcess({ tools: [tool] });
+    expect(readBackgroundState(ID, env)?.stopWhenIdle).toBe(true);
+    const s = await openBackgroundSession(ID, { env, start: false });
+    const call = s.callTool("turno_test_session");
+    await running;
+    let stopped = false;
+    const stopping = stopBackgroundWhenIdle(ID, { env }).then((r) => {
+      stopped = true;
+      return r;
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect([stopped, server.reasons]).toEqual([false, []]);
+    release();
+    expect((await call).isError ?? false).toBe(false);
+    expect(await stopping).toBe(true);
+    expect(server.reasons).toEqual(["stop requested by its client once no request was in flight"]);
+    expect(existsSync(backgroundStatePath(ID, env))).toBe(false);
+  });
+
+  it("refuses to wait for a server that would stop at once, and leaves it running", async () => {
+    const server = await startInProcess();
+    const file = backgroundStatePath(ID, env);
+    const { stopWhenIdle: _, ...older } = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify(older));
+    await expect(stopBackgroundWhenIdle(ID, { env })).rejects.toThrow("cannot wait for its requests to end");
+    expect(server.reasons).toEqual([]);
+  });
+
   it("refuses to start while another background server of the identity runs", async () => {
     const other = bystander();
     mkdirSync(backgroundDir(ID, env), { recursive: true });
@@ -455,6 +498,24 @@ describe("the background server as a program, through the client", () => {
     expect(existsSync(backgroundStatePath(ID, env))).toBe(false);
     expect(existsSync(backgroundSocketPath(ID, env))).toBe(false);
     expect(await stopBackground(ID, { env })).toBe(false);
+  });
+
+  // On Windows, stopBackground stops a server with this request (there is no SIGTERM): an answer
+  // lost to the server's own closing reads as no answer, and the client then kills it, Chrome open.
+  it("answers a request to stop before it closes the request's connection", async () => {
+    const server = await startInProcess();
+    const socketPath = readBackgroundState(ID, env)!.socket!;
+    const answer = await new Promise<number | string>((resolve) => {
+      const req = httpRequest({ socketPath, path: "/shutdown", method: "POST" }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on("error", (e: NodeJS.ErrnoException) => resolve(e.code ?? e.message));
+      req.end();
+    });
+    expect(answer).toBe(202);
+    await waitFor(() => server.reasons.length > 0, 5_000);
+    expect(server.reasons).toEqual(["stop requested by its client"]);
   });
 
   it("opens a session and starts the server on the way when it is not running", async () => {

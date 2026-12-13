@@ -303,6 +303,8 @@ await runHost(built.args, {
           try {
             await serveBackground(host, {
               identity,
+              headless:
+                built.args.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? ""),
               idleMs: backgroundIdleMs(
                 readIdentitySettings(identity.id, identity.env),
                 built.tuning,

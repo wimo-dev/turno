@@ -135,6 +135,8 @@ export interface BackgroundOptions {
   idleMs: number;
   /** The identity's sharing mode now (the flag, else identity.json, else "session"). */
   sharing: () => SharingMode;
+  /** Chrome runs headless (`--headless`): written to the state, so a restart keeps it. */
+  headless?: boolean;
   /** "auto" (default): a Unix socket (a named pipe on Windows) where it can, else loopback with a token. */
   transport?: "auto" | "socket" | "tcp";
   /** With `"sharing": "session"`, how long an idle session keeps the browser. */
@@ -191,7 +193,7 @@ function privateDir(id: string, env: NodeJS.ProcessEnv): string {
  * started at once never both run. Refuses while another background server runs, or while
  * another process holds the identity's runtime lock (its Chrome is open).
  */
-function claim(id: string, env: NodeJS.ProcessEnv, idleMs: number): BackgroundState {
+function claim(id: string, env: NodeJS.ProcessEnv, idleMs: number, headless: boolean): BackgroundState {
   privateDir(id, env);
   const file = backgroundStatePath(id, env);
   const state: BackgroundState = {
@@ -201,6 +203,8 @@ function claim(id: string, env: NodeJS.ProcessEnv, idleMs: number): BackgroundSt
     version: PACKAGE_VERSION,
     startedAt: new Date().toISOString(),
     idleMs,
+    stopWhenIdle: true,
+    ...(headless ? { headless: true as const } : {}),
   };
   for (let attempt = 0; ; attempt++) {
     try {
@@ -278,7 +282,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
   const { id, env } = identity;
   const log = options.log ?? ((line: string) => process.stderr.write(`turno-browser-mcp: ${line}\n`));
   const leaseMs = options.leaseMs ?? DEFAULT_LEASE_MS;
-  const state = claim(id, env, idleMs);
+  const state = claim(id, env, idleMs, options.headless === true);
   const stateFile = backgroundStatePath(id, env);
   const socketPath = backgroundSocketPath(id, env);
   const tokenFile = backgroundTokenPath(id, env);
@@ -298,6 +302,8 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
   let holder: { session: Session; since: number } | undefined;
   let lastActivity = Date.now();
   let active = 0;
+  /** A client asked it to stop once no request is in flight (`POST /shutdown?when=idle`). */
+  let stopWhenIdle = false;
   let closing: Promise<void> | undefined;
   let resolveClosed!: () => void;
   const closed = new Promise<void>((r) => {
@@ -418,10 +424,15 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
       reply(res, 401, "unauthorized");
       return;
     }
-    const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const pathname = url.pathname;
     if (pathname === "/shutdown" && req.method === "POST") {
+      // when=idle: it stops as the last request in flight ends, this one included. The answer goes
+      // first: closing ends every connection, this one too.
+      const whenIdle = url.searchParams.get("when") === "idle";
+      if (whenIdle) stopWhenIdle = true;
       res.writeHead(202).end();
-      void close("stop requested by its client");
+      if (!whenIdle) void close("stop requested by its client");
       return;
     }
     if (pathname === "/tabs" && req.method === "GET") {
@@ -480,6 +491,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
     res.once("close", () => {
       if (!reads) lastActivity = Date.now();
       if (counts) active--;
+      if (stopWhenIdle && active === 0) void close("stop requested by its client once no request was in flight");
     });
     const port = (http.address() as AddressInfo | null)?.port ?? 0;
     handle(req, res, port).catch((error) => {
