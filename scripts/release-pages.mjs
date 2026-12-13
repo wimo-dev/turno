@@ -161,8 +161,8 @@ export function renderPage({
     ...(withTags.length ? [`with: ${JSON.stringify(withTags)}`] : []),
     "---",
   ].join("\n");
-  const intro = [first ? description : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
-  const body = [intro.filter(Boolean).join(" ") || description];
+  const intro = [first ? mdxText(description) : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
+  const body = [intro.filter(Boolean).join(" ") || mdxText(description)];
   const together = product === "cli" && withTags.some((t) => t.startsWith("turno-browser@"));
   if (upgrade.length || together) {
     const items = [

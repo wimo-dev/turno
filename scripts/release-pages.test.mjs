@@ -99,3 +99,16 @@ test("dates the release in UTC by default, and never after the UTC day", () => {
   assert.equal(releaseDay(lateUtc, "Pacific/Auckland"), "2026-12-01");
   assert.equal(releaseDay(new Date("2026-12-02T01:00:00Z"), "America/Los_Angeles"), "2026-12-01");
 });
+
+test("escapes the opening paragraph, which loses its code marks", () => {
+  const page = renderPage({
+    product: "browser",
+    title: "turno-browser",
+    package: "turno-browser",
+    dir: "browser",
+    version: "0.18.0",
+    date: "2026-12-13",
+    section: "### Minor Changes\n\n- aaaaaaa: `x` (`turno-browser set <id> {a}`) does it.",
+  });
+  assert.match(page, /\n\nx \(turno-browser set \\<id> \\{a}\) does it\.\n/);
+});
