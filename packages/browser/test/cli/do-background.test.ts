@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseFlags } from "turno-core/cli";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,6 +25,8 @@ interface Fake {
   failNext: boolean;
   /** What each command told `owner`: whether its session is named. */
   named: boolean[];
+  /** The folder the next command runs in. */
+  cwd: string;
 }
 
 function fake(): Fake {
@@ -35,6 +37,7 @@ function fake(): Fake {
     server: { pid: 4242 },
     failNext: false,
     named: [],
+    cwd: "/work/a",
     deps: undefined!,
   };
   let next = 0;
@@ -55,6 +58,7 @@ function fake(): Fake {
       return OWNER;
     },
     identityExists: (id) => id === "school",
+    cwd: () => f.cwd,
     backgroundStatus: () => (f.server ? state() : undefined),
     async openBackgroundSession(_id, options = {}) {
       f.opened.push(options);
@@ -135,6 +139,28 @@ describe("the background transport of do", () => {
     expect(f.ended).toEqual(["s1"]);
     expect(existsSync(savedFile())).toBe(false);
     expect(await second.end()).toBe(false);
+  });
+
+  it("warns when one session gets commands from two folders within seconds, and not otherwise", async () => {
+    const f = fake();
+    const run = async (cwd: string) => {
+      f.cwd = cwd;
+      const io = fakeIo(sb.env);
+      const t = await backgroundTransport(f.deps).target("school", p(), io);
+      await t.session(async (s) => await s.call("browser_snapshot", {}, 1000));
+      return io.errors;
+    };
+    expect(await run("/work/a")).toEqual([]);
+    expect(await run("/work/a")).toEqual([]);
+    const [warning, ...rest] = await run("/work/b");
+    expect(rest).toEqual([]);
+    expect(warning).toMatch(
+      /^warning: session default of school ran a command from \/work\/a \d+s ago and this one is from \/work\/b: two agents may be sharing it\. Give each its own session with TURNO_BROWSER_SESSION=<name> or --session <name>\.$/,
+    );
+    // Long enough apart, a change of folder is one agent moving on.
+    const saved = JSON.parse(readFileSync(savedFile(), "utf8"));
+    writeFileSync(savedFile(), JSON.stringify({ ...saved, usedAt: new Date(Date.now() - 11_000).toISOString() }));
+    expect(await run("/work/a")).toEqual([]);
   });
 
   it("tells the owner lookup whether the session is named", async () => {

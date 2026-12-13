@@ -194,6 +194,7 @@ describe("turno-browser", () => {
         `claude mcp add --scope user browser-school -- ${MCP.join(" ")} --identity school`,
         "",
         "--scope user adds it to every project; leave it out to add it to the current folder only.",
+        "Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do school <action>.",
         "Start a new agent session to load it. Sign in to your sites once with turno-browser login school.",
         "",
       ].join("\n"),

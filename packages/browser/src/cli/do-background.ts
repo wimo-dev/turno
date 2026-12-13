@@ -37,6 +37,8 @@ export interface BackgroundDoDeps {
   identityExists: typeof identityExists;
   backgroundStatus: typeof backgroundStatus;
   openBackgroundSession: typeof openBackgroundSession;
+  /** The folder this command runs in. */
+  cwd(): string;
 }
 
 export const defaultBackgroundDoDeps: BackgroundDoDeps = {
@@ -44,6 +46,7 @@ export const defaultBackgroundDoDeps: BackgroundDoDeps = {
   identityExists,
   backgroundStatus,
   openBackgroundSession,
+  cwd: () => process.cwd(),
 };
 
 const HELP = {
@@ -79,7 +82,12 @@ interface SavedSession {
   name: string;
   createdAt: string;
   usedAt: string;
+  /** The folder the last command ran in. */
+  cwd?: string;
 }
+
+/** Two commands of one session from two folders this close together are likely two agents sharing it. */
+const SHARED_WITHIN_MS = 10_000;
 
 /** Where the sessions of `do` are saved: the background server's private folder. */
 function sessionsDir(id: string, env: NodeJS.ProcessEnv): string {
@@ -200,6 +208,12 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
           withLock(file, env, async () => {
             let saved: SavedSession | undefined = current();
             if (!saved) dropSaved(file); // another server, or none: that session is gone
+            const cwd = api.cwd();
+            const ago = saved ? Date.now() - Date.parse(saved.usedAt) : Number.POSITIVE_INFINITY;
+            if (saved?.cwd && saved.cwd !== cwd && ago < SHARED_WITHIN_MS)
+              io.err(
+                `warning: session ${name} of ${id} ran a command from ${tildify(saved.cwd, env)} ${Math.round(ago / 1000)}s ago and this one is from ${tildify(cwd, env)}: two agents may be sharing it. Give each its own session with TURNO_BROWSER_SESSION=<name> or --session <name>.`,
+              );
             let s: BackgroundSession;
             try {
               s = await api.openBackgroundSession(id, {
@@ -244,6 +258,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
                     name,
                     createdAt: saved?.createdAt ?? now,
                     usedAt: now,
+                    cwd,
                   };
                   writePrivateFile(file, `${JSON.stringify(next, null, 2)}\n`, env);
                 }

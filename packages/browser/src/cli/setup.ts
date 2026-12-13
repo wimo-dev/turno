@@ -111,7 +111,10 @@ export function setupConfig(agent: SetupAgent, id: string, command: string, lead
         file: null,
         shell: shellLine(AGENTS["claude-code"].add!(server, command, args)),
         config: null,
-        notes: ["--scope user adds it to every project; leave it out to add it to the current folder only."],
+        notes: [
+          "--scope user adds it to every project; leave it out to add it to the current folder only.",
+          `Subagents that run turno-browser do share the agent's session and tab; give each its own: TURNO_BROWSER_SESSION=<subagent> turno-browser do ${id} <action>.`,
+        ],
       };
     case "codex":
       return {

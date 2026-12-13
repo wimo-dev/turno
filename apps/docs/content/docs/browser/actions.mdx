@@ -468,6 +468,11 @@ example two subagents each in its own tab; `session` shows which one a command w
 A script's shell (`bash run.sh`) owns the commands of one run, so each run is a new session,
 unless the session has a name: then the session belongs to whoever runs the script, every run
 continues it in the same tab, and it stays open after the script ends (`end` closes it).
+Subagents of one agent share its session unless each sets its own name
+(`TURNO_BROWSER_SESSION=<subagent> turno-browser do ...`; `setup claude-code` prints the pattern).
+With the background server, a command from another folder than the one before it, less than 10
+seconds after it, in the same session prints a `warning:` on stderr that names both folders: likely
+two agents sharing one session by mistake. The command still runs.
 
 | The identity | What a CLI session does |
 |---|---|
