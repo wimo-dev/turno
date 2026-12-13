@@ -339,9 +339,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("names the DOM as what was still changing at the cap, and a longer quiet cap waits it out", async () => {
     const page = await browser.newPage();
-    // A click that starts no request, after which the page changes on every frame for 900 ms.
+    // A click that starts no request, after which the page changes on every frame for 900 ms,
+    // counted from when the page gets the click (`data-clicked-at`).
     await page.setContent(
-      `<p id="t">0</p><button onclick="let n = 0; const end = performance.now() + 900; (function f() { document.getElementById('t').textContent = ++n; if (performance.now() < end) requestAnimationFrame(f); })()">Go</button>`,
+      `<p id="t">0</p><button onclick="const at = performance.now(); this.dataset.clickedAt = at; let n = 0; const end = at + 900; (function f() { document.getElementById('t').textContent = ++n; if (performance.now() < end) requestAnimationFrame(f); })()">Go</button>`,
     );
     const cut: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { onReport: (r) => cut.push(r) });
@@ -349,8 +350,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
     const waited: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => waited.push(r) });
+    // The report's time runs from when the click returned, later than the page got it by however
+    // long the runner took; the page's own clock says whether the wait outlasted the 900 ms.
+    const sinceClick = await page.evaluate(
+      () => performance.now() - Number(document.querySelector("button")!.dataset.clickedAt),
+    );
     expect(waited[0]).toMatchObject({ outcome: "settled", requests: 0, ceilingMs: 3_000 });
-    expect(waited[0]!.ms).toBeGreaterThanOrEqual(850);
+    expect(sinceClick).toBeGreaterThanOrEqual(900);
     expect(waited[0]!.ms).toBeLessThan(2_500);
     await page.close();
   });
