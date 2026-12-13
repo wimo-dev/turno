@@ -89,12 +89,26 @@ async function call(
   return { text: textOf(res), error: Boolean(res.isError) };
 }
 
-/** Selects the tab whose line in the tab list contains `what`. */
+/** How long `selectTab` reads the tab list again for a tab that is not in it yet. */
+const TAB_WAIT_MS = 10_000;
+
+/**
+ * Selects the tab whose line in the tab list contains `what`, reading the list again until it
+ * shows that line, for up to `TAB_WAIT_MS`: a tab a click opens can reach the list after the
+ * click's call returned, since the wait after an action does not hold for every popup (not for
+ * one a frame of another site opens, for one).
+ */
 async function selectTab(client: Client, what: string): Promise<void> {
-  const list = await call(client, "browser_tabs", { action: "list" });
-  const line = list.text.split("\n").find((l) => l.includes(what));
+  const deadline = Date.now() + TAB_WAIT_MS;
+  let list = await call(client, "browser_tabs", { action: "list" });
+  let line = list.text.split("\n").find((l) => l.includes(what));
+  while (!line && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 100));
+    list = await call(client, "browser_tabs", { action: "list" });
+    line = list.text.split("\n").find((l) => l.includes(what));
+  }
   const index = line ? /(\d+)/.exec(line)?.[1] : undefined;
-  if (index === undefined) throw new Error(`no tab with ${what}:\n${list.text}`);
+  if (index === undefined) throw new Error(`no tab with ${what} after ${TAB_WAIT_MS} ms:\n${list.text}`);
   const selected = await call(client, "browser_tabs", { action: "select", index: Number(index) });
   expect(selected.error, selected.text).toBe(false);
 }
