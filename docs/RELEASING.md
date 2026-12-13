@@ -44,7 +44,11 @@ to `main`, in four jobs:
    "chore(release): version packages", which bumps versions, writes each `CHANGELOG.md` and
    (through `scripts/sync-server-json.mjs`) the version in `packages/browser/server.json`.
    It cannot publish. A pull request opened with the workflow token starts no workflows, so
-   close and reopen it to run `ci` before merging.
+   close and reopen it to run `ci` before merging. That also runs the short bench
+   (`short-bench.yml`, about 10 minutes; also by hand from the Actions tab): the 11-task
+   evaluation suite on local pages, this build paired against the turno-browser on npm. It
+   fails when a task passes fewer runs or a total goes over a limit of
+   `bench/browser/gate.mjs`, and it writes the table to the job summary.
 2. **build** (after that pull request is merged): `pnpm check`, `pnpm pack:check`, then
    `scripts/release-plan.mjs` packs every public package whose version is not on npm yet and
    writes a CycloneDX SBOM per package. The tarballs go up as a workflow artifact. This job
@@ -189,7 +193,7 @@ Releases after that need nothing by hand. The same steps apply to any other new 
     "Egress allow lists" below.
   - Audit mode: the build job and the macOS and Windows smoke jobs of `standalone.yml` (GitHub's
     macOS and Windows runners support only audit mode), and the Linux jobs of `ci.yml`,
-    `install.yml`, `bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
+    `install.yml`, `bench.yml`, `short-bench.yml`, `docs.yml`, `scorecard.yml` and `zizmor.yml`.
   - None: the macOS jobs of `ci.yml`, `install.yml` and `bench.yml`, and the Windows job of
     `ci.yml`.
 - Dependencies: pnpm waits three days before installing a newly published version

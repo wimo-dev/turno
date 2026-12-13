@@ -15,6 +15,7 @@ import {
   taskConfig,
   withoutOptional,
 } from "./lib/configs.mjs";
+import { LIMITS, gate } from "./gate.mjs";
 import { compareDetector, publicDetectorsAllowed } from "./lib/public.mjs";
 import { runProcesses } from "./lib/server.mjs";
 import { bootstrapMedian, estimateTokens, median, paired, schedule } from "./lib/stats.mjs";
@@ -188,4 +189,27 @@ test("an optional identity key a build does not know is dropped; any other unkno
   assert.equal(withoutOptional(identity, ["lastClick"], 'identity.json: unknown key "settle"'), undefined);
   assert.equal(withoutOptional(identity, [], 'identity.json: unknown key "lastClick"'), undefined);
   assert.equal(withoutOptional(identity, ["lastClick"], "engine must be chrome"), undefined);
+});
+
+test("the gate fails on fewer passed runs and on a total above its limit", () => {
+  const cell = (ok, wallMs) => ({ ok, runs: 3, wallMs, calls: 5, tokens: 400, observationTokens: 90, peakMiB: 1600 });
+  const report = (okB, wallB) => ({
+    rounds: 3,
+    configs: [{ name: "npm" }, { name: "build" }],
+    results: [],
+    summary: {
+      cells: { form: { npm: cell(3, 1000), build: cell(okB, wallB) } },
+      paired: {
+        all: Object.fromEntries(
+          Object.keys(LIMITS).map((m) => [
+            m,
+            { n: 3, a: 1000, b: m === "wallMs" ? wallB : 1000, delta: m === "wallMs" ? wallB - 1000 : 0 },
+          ]),
+        ),
+      },
+    },
+  });
+  assert.equal(gate(report(3, 1090)).ok, true);
+  assert.match(gate(report(2, 1000)).failures.join(), /form: 2\/3 runs passed/);
+  assert.match(gate(report(3, 1110)).failures.join(), /wallMs: \+11%, limit \+10%/);
 });

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -76,6 +77,9 @@ async function open(client: Client, url: string): Promise<void> {
   throw new Error(`${url} did not load: ${list}`);
 }
 
+/** When the site last answered `/quote`, in this process's clock. */
+let quoteAnsweredAt = 0;
+
 async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
     res.setHeader("content-type", "text/html");
@@ -105,6 +109,14 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), after);
       return;
     }
+    if (req.url === "/prompt-opener") {
+      // The popup alerts from the click's own handler, before the click's last step (Playwright's,
+      // in the opener) has run: what a popup that alerts as it loads does on a busy machine.
+      res.end(
+        `<title>opener</title><button id="pop" onclick="const w = window.open('about:blank'); w.eval('alert(\\'Left open\\')')">Open quote</button>`,
+      );
+      return;
+    }
     if (req.url?.startsWith("/long")) {
       // A page whose snapshot takes a while; its button opens a popup that alerts `d` ms after it
       // loaded, while the batch takes its snapshot.
@@ -128,7 +140,10 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       return;
     }
     if (req.url === "/quote") {
-      setTimeout(() => res.end("<title>quote</title><p>Quote ready</p>"), 700);
+      setTimeout(() => {
+        quoteAnsweredAt = performance.now();
+        res.end("<title>quote</title><p>Quote ready</p>");
+      }, 700);
       return;
     }
     if (req.url === "/alert") {
@@ -148,6 +163,44 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       // or during the checks turno runs after it.
       const after = Number(req.url.slice("/early?after=".length));
       res.end(`<title>early</title><p>Home</p><script>setTimeout(() => alert("Pick a profile"), ${after})</script>`);
+      return;
+    }
+    if (req.url === "/coop-popup") {
+      // Its own browsing context group: the opener stays, cut off (`window.opener` is null).
+      res.setHeader("cross-origin-opener-policy", "same-origin");
+      res.end(`<title>coop</title><script>alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/coop-opener") {
+      res.end(`<title>opener</title><button id="open" onclick="window.open('/coop-popup')">Open</button>`);
+      return;
+    }
+    if (req.url === "/frame-alert-on-message") {
+      res.end(`<title>frame</title><script>onmessage = () => alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/frame-alert") {
+      res.end(`<title>frame</title><script>alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/other-site-frame" || req.url === "/frame-popup") {
+      // A frame of another site (the same server under another host name), in a renderer of its own.
+      const other = `http://${String(req.headers.host).replace("127.0.0.1", "localhost")}`;
+      const frame = req.url === "/frame-popup" ? "/frame-alert" : "/frame-alert-on-message";
+      res.end(`<title>framed</title><iframe src="${other}${frame}"></iframe>`);
+      return;
+    }
+    if (req.url === "/frame-popup-opener") {
+      res.end(`<title>opener</title><button id="open" onclick="window.open('/frame-popup')">Open</button>`);
+      return;
+    }
+    if (req.url === "/other-site-opener") {
+      // The same server under another host name: another site, so the popup gets a renderer of its own.
+      const other = `http://${String(req.headers.host).replace("127.0.0.1", "localhost")}/later`;
+      // A blank popup first, then the other site in it: the popup's opener is known from the start.
+      res.end(
+        `<title>opener</title><button id="open" onclick="const w = window.open('about:blank'); w.location.href = '${other}'">Open</button>`,
+      );
       return;
     }
     if (req.url === "/later") {
@@ -376,7 +429,9 @@ describe.skipIf(reason !== undefined)(
         });
         expect(batch.isError, batch.text).toBe(false);
         expect(batch.ms).toBeLessThan(10_000);
-        expect(batch.text).toContain("1. browser_click #pop: ok");
+        // The click's wait ends on the alert and returns it; on a busy machine the alert can open
+        // before the click's last step instead, and the batch answers with it a second later.
+        expect(batch.text).toMatch(/1\. browser_click #pop: (ok|did not finish once a dialog opened)/);
         expect(batch.text).toContain('["alert" dialog with message "Left open"] in another page of this tab\'s family');
         if (snapshot) expect(batch.text).toContain("No snapshot was taken");
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
@@ -385,6 +440,69 @@ describe.skipIf(reason !== undefined)(
       },
       120_000,
     );
+
+    // The popup's alert opens before the click's last step, which then cannot finish: the batch
+    // answers with the alert a second later instead of failing the click at its 5 s timeout.
+    it("returns a batch whose click's popup alerts before the click is done, with the alert, and runs no further action", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/prompt-opener` });
+      const batch = await timed(client, "browser_batch", {
+        actions: [{ tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } }],
+      });
+      expect(batch.isError, batch.text).toBe(false);
+      expect(batch.ms).toBeLessThan(10_000);
+      expect(batch.text).toContain("1. browser_click #pop: did not finish once a dialog opened");
+      expect(batch.text).toContain('["alert" dialog with message "Left open"] in another page of this tab\'s family');
+      const answered = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(answered.isError, answered.text).toBe(false);
+      expect(answered.ms).toBeLessThan(10_000);
+
+      // With an action after it: that one would be held too, so it does not run.
+      await timed(client, "browser_navigate", { url: `${web.url}/prompt-opener` });
+      const two = await timed(client, "browser_batch", {
+        actions: [
+          { tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } },
+          { tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } },
+        ],
+      });
+      expect(two.isError, two.text).toBe(true);
+      expect(two.ms).toBeLessThan(10_000);
+      expect(two.text).toContain(
+        "Action 1 of 2 (browser_click #pop) did not finish once a dialog opened in another page of this tab's family; the last action did not run.",
+      );
+      expect(two.text).not.toContain("2. browser_click");
+      expect(two.text).toContain('["alert" dialog with message "Left open"] in another page of this tab\'s family');
+      const again = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(again.isError, again.text).toBe(false);
+    }, 120_000);
+
+    // A wait by time is not held by the dialog, and a call of its own of browser_wait_for is not
+    // answered with it: in a batch it runs to its end too.
+    it("lets a batch's wait run to its end when a popup alerts during it, as a call of its own does", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/prompt-opener` });
+      const batch = await timed(client, "browser_batch", {
+        snapshot: false,
+        actions: [
+          {
+            tool: "browser_evaluate",
+            arguments: { function: "() => { setTimeout(() => window.open('/later'), 300); return 'soon'; }" },
+          },
+          { tool: "browser_wait_for", arguments: { time: 2.5 } },
+          { tool: "browser_wait_for", arguments: { time: 0.1 } },
+        ],
+      });
+      expect(batch.isError, batch.text).toBe(false);
+      expect(batch.text).not.toContain("did not finish once a dialog opened");
+      expect(batch.text).toMatch(/2\. browser_wait_for[^\n]*: ok/);
+      expect(batch.text).toMatch(/3\. browser_wait_for[^\n]*: ok/);
+      const answered = await timed(client, "browser_handle_dialog", { accept: true });
+      expect(answered.isError, answered.text).toBe(false);
+    }, 120_000);
 
     // The popup's dialog opens while the batch takes its snapshot of the tab, which then cannot finish.
     it("returns a batch whose popup shows an alert while the batch takes its snapshot, with the alert", async () => {
@@ -415,16 +533,22 @@ describe.skipIf(reason !== undefined)(
         writeIdentitySettings("work", { live: { enabled: live } }, sb.env);
         const client = await start();
         await timed(client, "browser_navigate", { url: `${web.url}/quiet-opener` });
+        quoteAnsweredAt = 0;
         const res = await client.callTool({
           name: "browser_click",
           arguments: { target: "#pop", element: "Open quote", _meta: { json: true } },
         });
+        const returnedAt = performance.now();
         expect(res.isError ?? false, textOf(res)).toBe(false);
         const wait = (JSON.parse(textOf(res)) as { turno?: { wait?: { ms: number; popups: number } } }).turno?.wait;
-        // The popup answers 700 ms after the click. Counting the opener's frames took 2.4 s with the
-        // live view and 3.7 s without it.
         expect(wait, textOf(res)).toMatchObject({ outcome: "settled", popups: 1 });
-        expect(wait!.ms).toBeGreaterThanOrEqual(650);
+        // The site answers the popup 700 ms after its request, which comes while the click still
+        // runs: the wait, counted from the click's end, can be shorter than 700 ms. It waited for
+        // the popup when the click returned after the answer.
+        expect(quoteAnsweredAt, "the popup was not answered before the click returned").toBeGreaterThan(0);
+        expect(returnedAt).toBeGreaterThanOrEqual(quoteAnsweredAt);
+        // About as long as it takes: counting the opener's frames took 2.4 s with the live view and
+        // 3.7 s without it.
         expect(wait!.ms).toBeLessThan(1_800);
       },
       120_000,
@@ -445,6 +569,48 @@ describe.skipIf(reason !== undefined)(
         expect(nav.ms).toBeLessThan(10_000);
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
         expect(answered.isError, answered.text).toBe(false);
+      },
+      120_000,
+    );
+
+    // A popup of another site, one of the tab's origin that COOP cut off from it, and a frame of
+    // another site (in the tab, or in a popup of the tab's origin) run in a renderer of their own:
+    // their alert holds nothing of the tab, so the tab's web storage is read after the call as with
+    // no dialog. `then` runs in the tab once the value is kept: it has the frame alert, or keeps the
+    // tab's renderer at work a moment so that the read takes a while.
+    const busy = "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 400); })";
+    it.each([
+      ["a popup of another site", "/other-site-opener", ""],
+      ["a popup of the tab's origin that COOP cut off", "/coop-opener", ""],
+      ["a frame of another site in the tab", "/other-site-frame", "frames[0].postMessage('go', '*')"],
+      ["a frame of another site in a popup of the tab's origin", "/frame-popup-opener", busy],
+    ])(
+      "reads the value a tab keeps in web storage while %s shows an alert",
+      async (_, path, then) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start();
+        await timed(client, "browser_navigate", { url: `${web.url}${path}` });
+        if (path.endsWith("-opener")) {
+          await timed(client, "browser_click", { target: "#open", element: "Open" });
+          // The opener's tab list does not show the popup's dialog: the popup's tab does, once selected.
+          let seen = "";
+          for (let i = 0; i < 40 && !seen.includes("Session about to end"); i++) {
+            const tabs = await timed(client, "browser_tabs", { action: "list" });
+            if (tabs.text.includes("- 1:"))
+              seen = (await timed(client, "browser_tabs", { action: "select", index: 1 })).text;
+            if (!seen.includes("Session about to end")) await new Promise((r) => setTimeout(r, 50));
+          }
+          expect(seen).toContain("Session about to end");
+          await timed(client, "browser_tabs", { action: "select", index: 0 });
+        }
+        const token = randomBytes(24).toString("base64url");
+        const kept = await timed(client, "browser_evaluate", {
+          function: `() => { localStorage.setItem("session", ${JSON.stringify(token)}); ${then}; return "value:" + ${JSON.stringify(token)}; }`,
+        });
+        expect(kept.isError, kept.text).toBe(false);
+        expect(kept.text).not.toContain(token);
+        expect(kept.text).toContain("value:[masked]");
       },
       120_000,
     );

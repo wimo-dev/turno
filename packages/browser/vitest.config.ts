@@ -6,6 +6,8 @@ export default defineConfig({
     // A throwaway HOME for the whole run that fails the run if anything lands in it, and one
     // build of dist/ before any file starts the server from it.
     globalSetup: ["test/helpers/global-setup.ts", "test/helpers/build-dist.ts"],
+    // One retry for the tests in scripts/flake-quarantine.json only; the rest get none.
+    setupFiles: ["../../scripts/flake-quarantine-setup.mjs"],
     testTimeout: 30_000,
     hookTimeout: 30_000,
     pool: "forks",
