@@ -331,6 +331,13 @@ describe("the words of the first steps", () => {
   });
 
   it("gives a next step for a stale ref or text where a ref goes", () => {
+    expect(
+      errorHint(
+        "No element on the page has the ref e99 now. Take a snapshot for the current refs.",
+        "turno-browser",
+        "s",
+      ),
+    ).toContain("refs change with the page");
     expect(errorHint("Ref e99 not found in the current page snapshot.", "turno-browser", "s")).toContain(
       "turno-browser do s snapshot",
     );

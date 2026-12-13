@@ -408,7 +408,7 @@ function errorText(parts: Map<string, string>, whole: string): string {
 
 /** A next step for the errors a first `do` meets most: a ref from an old snapshot, or text where a ref goes. */
 export function errorHint(error: string, browser: string, id: string): string | undefined {
-  if (/^Ref \S+ not found/.test(error))
+  if (/^Ref \S+ not found/.test(error) || /^No element on the page has the ref /.test(error))
     return `refs change with the page: \`${browser} do ${id} snapshot\` prints the current ones`;
   if (/does not match any elements/.test(error))
     return `pass a ref from \`${browser} do ${id} snapshot\` (like e12), or find one by its text with \`${browser} do ${id} find "<text>"\``;
@@ -710,6 +710,16 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       out: str(p, "out"),
       identity: id,
     });
+    if (tool === "browser_read" && r.ok && !sections(textOf(content)).has("Result")) {
+      // A server older than browser_read's text ignores `text` and answers with a snapshot.
+      r.ok = false;
+      r.page = null;
+      r.result = null;
+      r.error =
+        head.server === "background"
+          ? `the background server of ${id} is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with \`${b} background stop ${id}\`; the next command starts the current one`
+          : `the server of ${id} is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it`;
+    }
     if (r.ok && bool(p, "snapshot") && act!.shape === "page" && !closing) {
       const snap = await s.call("browser_snapshot", {}, timeout).catch(() => undefined);
       const sc = (Array.isArray(snap?.content) ? snap.content : []) as ContentItem[];

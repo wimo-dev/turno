@@ -92,6 +92,9 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     case "browser_evaluate":
       return text(`### Result\n${JSON.stringify(`Hello from ${page.url}\n\ntyped: ${page.typed}`)}\n${ran}`);
     case "browser_read":
+      // A server from before browser_read's text: it ignores `text` and answers with the snapshot.
+      if (process.env.FAKE_OLD_READ)
+        return text(`${pageSection()}\n### Snapshot\n\`\`\`yaml\n- paragraph [ref=e6]: Hello\n\`\`\``);
       if (args.text !== true) return text("### Error\nthis fake reads only the text (text: true)", true);
       return text(`### Result\n${JSON.stringify(`Hello from ${page.url}\n\ntyped: ${page.typed}`)}`);
     case "browser_find":

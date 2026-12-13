@@ -115,3 +115,44 @@ describe("do read", () => {
     expect(calls.map((x) => x.tool)).toEqual(["browser_read"]);
   });
 });
+
+describe("do read against a server from before browser_read's text", () => {
+  it("fails loudly, says to stop the background server, and runs no script", async () => {
+    const calls: string[] = [];
+    const transport: DoTransport = {
+      help: { intro: "", session: "", output: "" },
+      flags: {},
+      target: async (id) => ({
+        head: { identity: id, server: "background", profile: null },
+        info: () => ({ name: "default", ownerPid: 1, owner: "test", resumed: false }),
+        describe: () => ({ open: false, lines: [] }),
+        end: async () => false,
+        session: async (fn) =>
+          await fn({
+            resumed: false,
+            // It ignores `text` and answers with the page and its snapshot.
+            call: async (tool) => {
+              calls.push(tool);
+              return {
+                content: [
+                  {
+                    type: "text",
+                    text: "### Page\n- Page URL: https://example.com/\n- Page Title: x\n### Snapshot\n```yaml\n- paragraph [ref=e2]: Hello\n```",
+                  },
+                ],
+              };
+            },
+            end: async () => {},
+          }),
+      }),
+    };
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "read"], io)).toBe(1);
+    expect(io.lines).toEqual([]);
+    expect(io.errors.join("\n")).toBe(
+      "error: the background server of school is from an older turno-browser: it answered browser_read with a snapshot, not the page's text. Restart it with `turno-browser background stop school`; the next command starts the current one",
+    );
+    expect(calls).toEqual(["browser_read"]);
+  });
+});
