@@ -22,6 +22,31 @@ import type { BrowserContext, Frame, Page, Request } from "patchright-core";
  * server saw: with a persistent profile, something a script left installed for a site (a service
  * worker) can stay active after the browser restarts, and a later server does not know about it.
  */
+/**
+ * A script call let run (`AgentCode.scriptRuns`). `answered` once its caller no longer waits for
+ * it (the call watchdog answered, or the client cancelled): the script may still run in the page,
+ * but a tab the agent moves to from then on is not one it ran on. `ended` once the call is over:
+ * its page is read again. The call's result need not wait for `ended`: a refusal waits for it.
+ */
+export interface ScriptCall {
+  answered(): void;
+  ended(): Promise<void>;
+}
+
+/** A script call that has not ended: what it may have reached, and whether it still collects it. */
+interface RunningScript {
+  page: Page | undefined;
+  /** Pages that became the current tab, or showed a new document, while it was collecting. */
+  moved: Set<Page>;
+  collecting: boolean;
+  answered: boolean;
+}
+
+/** Upstream's tab list (`upstream.ts` `UpstreamContext`): every change of current tab goes through it. */
+interface TabList {
+  _setCurrentTab(tab: { page: Page } | undefined): void;
+}
+
 export class AgentCode {
   /** Origins a script tool ran on, or that loaded something while an agent's route was active. */
   private readonly origins = new Set<string>();
@@ -41,6 +66,12 @@ export class AgentCode {
   private fills = 0;
   /** Script tools let run so far (`scriptRuns`), so a fill can tell whether one ran meanwhile. */
   private scriptsRun = 0;
+  /** Script calls let run that have not ended yet (`scriptRuns` to `ScriptCall.ended`). */
+  private readonly running = new Set<RunningScript>();
+  /** Script calls ending: their last notes, awaited before a refusal is decided. */
+  private readonly ending = new Set<Promise<void>>();
+  /** Tab lists whose changes of current tab are noted while a script call runs. */
+  private readonly tabLists = new WeakSet<TabList>();
 
   /**
    * browser_login starts: until `end`, every script tool is refused (`fillRefusal`), on any page,
@@ -67,7 +98,10 @@ export class AgentCode {
     return `${name} is refused while browser_login fills a page: a script could read the values as they go in. Call it again once browser_login has returned.`;
   }
 
-  /** Watches a browser context's requests: one loaded while an agent's route is active counts. */
+  /**
+   * Watches a browser context: a request loaded while an agent's route is active counts, and so
+   * does a document any of its pages shows while a script call runs.
+   */
   watch(context: BrowserContext): void {
     if (this.contexts.has(context)) return;
     this.contexts.set(context, { blind: this.routedOnce });
@@ -75,18 +109,65 @@ export class AgentCode {
       if (!this.routing()) return;
       for (const origin of requestOrigins(request)) this.origins.add(origin);
     });
+    const navigations = (page: Page) =>
+      page.on("framenavigated", (frame) => {
+        const collecting = [...this.running].filter((call) => call.collecting);
+        if (!collecting.length) return;
+        const o = origin(frame.url());
+        if (o) this.origins.add(o);
+        for (const call of collecting) call.moved.add(page);
+      });
+    for (const page of context.pages()) navigations(page);
+    context.on("page", navigations);
   }
 
   /**
-   * A script tool is about to run on `page`: its frames' origins count from now on. Resolves
-   * once they are read, before the script runs and can move a frame elsewhere; a frame that goes
-   * away while it is read counts as every origin, since it is not known where it went.
+   * A script tool is about to run on `page`, the page it was checked on, of `tabs`: its frames'
+   * origins count from now on. Resolves once they are read; a frame that goes away while it is
+   * read counts as every origin, since it is not known where it went. The script runs on `page`
+   * only (the host pins it), but until its caller is answered, a page that becomes the current
+   * tab or shows a new document counts too; and until the call `ended`, browser_login fills no
+   * page (`refusal`).
    */
-  async scriptRuns(name: string, page: Page | undefined): Promise<void> {
+  async scriptRuns(name: string, page: Page | undefined, tabs?: TabList): Promise<ScriptCall> {
     this.scriptsRun++;
+    const running: RunningScript = { page, moved: new Set(), collecting: true, answered: false };
+    this.running.add(running);
+    if (tabs) this.watchTabs(tabs);
+    let done: Promise<void> | undefined;
+    const call: ScriptCall = {
+      answered: () => {
+        if (!running.collecting) return;
+        running.collecting = false;
+        running.answered = true;
+      },
+      ended: () => {
+        if (done) return done;
+        // Nothing the agent does from here on is the script's.
+        running.collecting = false;
+        const end = (async () => {
+          try {
+            for (const p of new Set([...(page ? [page] : []), ...running.moved])) await this.note(p);
+          } finally {
+            this.running.delete(running);
+          }
+        })();
+        done = end;
+        this.ending.add(end);
+        void end.finally(() => this.ending.delete(end)).catch(() => {});
+        return end;
+      },
+    };
     if (name === "browser_run_code_unsafe") this.everywhere ??= "server-code";
-    if (!page) return;
-    this.watch(page.context());
+    if (page) {
+      this.watch(page.context());
+      await this.note(page);
+    }
+    return call;
+  }
+
+  /** The origins of `page`'s frames count from now on (`scriptRuns`). */
+  private async note(page: Page): Promise<void> {
     for (const origin of urlOrigins(page)) this.origins.add(origin);
     const read: Promise<void> = securityOrigins(page, "unreadable")
       .then((found) => {
@@ -96,6 +177,20 @@ export class AgentCode {
       .finally(() => this.reads.delete(read));
     this.reads.add(read);
     await read;
+  }
+
+  /** A tab that becomes the current one while a script call collects counts (`scriptRuns`). */
+  private watchTabs(tabs: TabList): void {
+    if (this.tabLists.has(tabs)) return;
+    this.tabLists.add(tabs);
+    const set = tabs._setCurrentTab.bind(tabs);
+    tabs._setCurrentTab = (tab) => {
+      set(tab);
+      const collecting = [...this.running].filter((call) => call.collecting);
+      if (!collecting.length || !tab) return;
+      for (const o of urlOrigins(tab.page)) this.origins.add(o);
+      for (const call of collecting) call.moved.add(tab.page);
+    };
   }
 
   /** A session asks for a route: it counts from now, until a call that removes it succeeds. */
@@ -118,7 +213,13 @@ export class AgentCode {
    * it. `what` names the value ("browser_login", "a value from the secret store").
    */
   async refusal(page: Page, what: string, session: string): Promise<string | undefined> {
+    await Promise.allSettled([...this.ending]);
     await Promise.all([...this.reads]);
+    const over = [...this.running].find((call) => call.answered);
+    if (over)
+      return `${what} puts no vault value into a page while a script of the agent is still running: its call was already answered (it ran over its time limit, or it was cancelled), and the script still runs in ${tabUrl(over.page)}. Navigating or closing that tab ends it. Nothing was filled.`;
+    if (this.running.size > 0)
+      return `${what} puts no vault value into a page while a script of the agent is still running: what it reaches is known only once it returns. Nothing was filled; call it again once the script has returned.`;
     const after = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
       this.userBrowser
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
@@ -214,6 +315,15 @@ function urlArgs(value: unknown, out: string[] = [], parent?: string): string[] 
       } else urlArgs(v, out, k);
     }
   return out;
+}
+
+/** The tab a script runs in, for a refusal: by its address. */
+function tabUrl(page: Page | undefined): string {
+  try {
+    return page && !page.isClosed() ? `the tab at ${page.url()}` : "a tab that is closing";
+  } catch {
+    return "a tab that is closing";
+  }
 }
 
 function origin(url: string): string | undefined {

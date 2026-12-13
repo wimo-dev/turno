@@ -14,7 +14,7 @@ import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
-// Pages with given markup: tools refuse a data: URL that shows a document.
+// Pages with given markup, each on an origin of its own.
 const pages = await htmlPages();
 afterAll(() => pages.close());
 

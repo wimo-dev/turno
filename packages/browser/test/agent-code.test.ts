@@ -5,7 +5,7 @@ import { AgentCode, codeUrlRefusal } from "../src/agent-code.js";
 type FakeFrame = { url: string; answer: "origin" | "busy" | "gone" };
 
 /** One context that only takes listeners, shared by the fake pages, as tabs of one browser are. */
-const context = { on: () => context };
+const context = { on: () => context, pages: () => [] };
 
 /**
  * A page in that context with these frames: one answers with its URL's origin (about:blank
@@ -28,6 +28,11 @@ function page(frames: FakeFrame[] = []): Page {
     isClosed: () => false,
     url: () => frames[0]?.url ?? "about:blank",
   } as unknown as Page;
+}
+
+/** A script call that ran and ended on the page it was checked on. */
+async function ran(code: AgentCode, name: string, p: Page | undefined): Promise<void> {
+  await (await code.scriptRuns(name, p)).ended();
 }
 
 describe("codeUrlRefusal", () => {
@@ -113,7 +118,7 @@ describe("AgentCode routes", () => {
 
   it("counts every page once browser_run_code_unsafe ran", async () => {
     const code = new AgentCode();
-    await code.scriptRuns("browser_run_code_unsafe", undefined);
+    await ran(code, "browser_run_code_unsafe", undefined);
     expect(await code.refusal(page(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
   });
 });
@@ -123,7 +128,7 @@ describe("AgentCode origins", () => {
 
   it("counts a frame that does not answer by its URL's origin, not as every origin", async () => {
     const code = new AgentCode();
-    await code.scriptRuns("browser_evaluate", page([{ url: "https://app.example/", answer: "busy" }]));
+    await ran(code, "browser_evaluate", page([{ url: "https://app.example/", answer: "busy" }]));
     expect(await code.refusal(signIn(), "browser_login", "a")).toBeUndefined();
     expect(await code.refusal(signIn("https://app.example/in"), "browser_login", "a")).toMatch(
       /ran on https:\/\/app\.example\./,
@@ -143,14 +148,14 @@ describe("AgentCode origins", () => {
       { url: "https://app.example/", answer: "gone" },
     ] as const) {
       const code = new AgentCode();
-      await code.scriptRuns("browser_evaluate", page([{ url: "https://app.example/", answer: "origin" }, frame]));
+      await ran(code, "browser_evaluate", page([{ url: "https://app.example/", answer: "origin" }, frame]));
       expect(await code.refusal(signIn(), "browser_login", "a"), frame.answer).toMatch(/so every origin counts/);
     }
   });
 
   it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {
     const code = new AgentCode();
-    await code.scriptRuns("browser_evaluate", signIn());
+    await ran(code, "browser_evaluate", signIn());
     const policy =
       /What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off/;
     const profile = await code.refusal(signIn(), "browser_login", "a");
@@ -162,5 +167,82 @@ describe("AgentCode origins", () => {
     const own = await code.refusal(signIn(), "browser_login", "a");
     expect(own).toMatch(/while this server runs.*closes this site's tabs or restarts Chrome/);
     expect(own).toMatch(policy);
+  });
+});
+
+describe("AgentCode while a script call runs", () => {
+  const signIn = (url = "https://login.example") => page([{ url, answer: "origin" }]);
+  const other = () => page([{ url: "https://other.example/", answer: "origin" }]);
+  const tabList = () => ({ _setCurrentTab: (_tab: { page: Page } | undefined) => {} });
+
+  it("fills no page until the call ends", async () => {
+    const code = new AgentCode();
+    const call = await code.scriptRuns("browser_evaluate", other());
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
+      /while a script of the agent is still running: what it reaches is known only once it returns/,
+    );
+    await call.ended();
+    await call.ended();
+    expect(await code.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+  });
+
+  it("counts a tab that becomes the current one while the call collects, and its page again at its end", async () => {
+    const code = new AgentCode();
+    const tabs = tabList();
+    const checked = other();
+    const call = await code.scriptRuns("browser_evaluate", checked, tabs);
+    // The tab changes there and back before the call ends.
+    tabs._setCurrentTab({ page: signIn() });
+    tabs._setCurrentTab({ page: checked });
+    await call.ended();
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/ran on https:\/\/login\.example\./);
+    expect(await code.refusal(signIn("https://other.example"), "browser_login", "a")).toMatch(/ran on https:\/\/other/);
+    // Once no script call runs, a tab change counts for nothing.
+    tabs._setCurrentTab({ page: signIn("https://later.example") });
+    expect(await code.refusal(signIn("https://later.example"), "browser_login", "a")).toBeUndefined();
+  });
+
+  it("stops collecting as the call ends, before its last notes are read", async () => {
+    const code = new AgentCode();
+    const tabs = tabList();
+    const call = await code.scriptRuns("browser_evaluate", other(), tabs);
+    const ending = call.ended();
+    // The agent moves to the sign-in tab while the last notes are being read.
+    tabs._setCurrentTab({ page: signIn() });
+    await ending;
+    expect(await code.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+  });
+
+  it("stops collecting once its caller is answered, and names the tab the script still runs in", async () => {
+    const code = new AgentCode();
+    const tabs = tabList();
+    const stuck = page([{ url: "https://stuck.example/x", answer: "origin" }]);
+    const call = await code.scriptRuns("browser_evaluate", stuck, tabs);
+    call.answered();
+    // The agent goes on: to the sign-in tab, and back.
+    tabs._setCurrentTab({ page: signIn() });
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
+      /its call was already answered .* still runs in the tab at https:\/\/stuck\.example\/x\. Navigating or closing that tab ends it\./,
+    );
+    await call.ended();
+    expect(await code.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+    expect(await code.refusal(signIn("https://stuck.example"), "browser_login", "a")).toMatch(/ran on https:\/\/stuck/);
+  });
+
+  it("counts a document a page shows meanwhile", async () => {
+    const listeners: ((frame: { url(): string }) => void)[] = [];
+    const navigating = {
+      ...signIn("https://other.example"),
+      on: (_event: string, listener: (frame: { url(): string }) => void) => listeners.push(listener),
+    };
+    const own = { on: () => own, pages: () => [navigating] };
+    const p = { ...navigating, context: () => own } as unknown as Page;
+    const code = new AgentCode();
+    const call = await code.scriptRuns("browser_evaluate", p);
+    for (const listener of listeners) listener({ url: () => "https://login.example/" });
+    await call.ended();
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/ran on https:\/\/login\.example\./);
+    for (const listener of listeners) listener({ url: () => "https://later.example/" });
+    expect(await code.refusal(signIn("https://later.example"), "browser_login", "a")).toBeUndefined();
   });
 });

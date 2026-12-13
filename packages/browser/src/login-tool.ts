@@ -59,10 +59,11 @@ export interface VaultAccess {
    */
   refuseFill?: (page: Page) => Promise<string | undefined>;
   /**
-   * Whether a script tool ran since this call began. None should: the host refuses them while
-   * browser_login runs. Checked again once the page is held and once the values are in.
+   * browser_login starts filling (`AgentCode.fillStarts`): until `end`, the host refuses every
+   * script tool. `scriptRan` tells whether one ran since anyway; the fill checks it once the page
+   * is held and once the values are in.
    */
-  scriptRan?: () => boolean;
+  fillStarts?: () => { scriptRan(): boolean; end(): void };
   /** The secret store (tests inject a fake); default: this machine's. */
   store?: SecretStore;
   /**
@@ -271,267 +272,275 @@ export function loginTool(): TurnoTool {
       return built;
     },
     async handle(ctx, params) {
-      const vault = ctx.vault;
-      if (!vault) throw new VaultError("browser_login needs a browser identity: this server runs without --identity");
-      const devtools = vault.devtools?.();
-      if (devtools)
-        throw new VaultError(
-          `browser_login is off while you record ${devtools} with the devtools capability (it would keep the filled values); stop it first`,
-        );
-      const recording = recordingReason(ctx.config);
-      if (recording)
-        throw new VaultError(
-          `browser_login is off while this server records ${recording} (it would keep the filled values); start it without that option`,
-        );
-      const { id, env } = vault.identity;
-      const siteKey = params.site as string;
-      const found = vaultSite(id, siteKey, env);
-      if (!found)
-        throw new VaultError(
-          `identity "${id}" has no credentials for "${siteKey}" in its vault; the person adds them with: ${commandNames().browser} vault add ${id} ${siteKey} --url <sign-in page>`,
-        );
-      const { site } = found;
-      // The policy wins over the vault's own submit setting.
-      const submit = vault.policy?.autoSubmit === false ? "confirm" : found.submit;
-      const totpOff = vault.policy?.disabled?.includes("totp") === true;
-      const page = ctx.stock?.currentPage();
-      if (!page) throw new VaultError("no page is open; navigate to the sign-in page first");
-      if (!originAllowed(site, page.url())) {
-        throw new VaultError(
-          `this page is on ${safeOrigin(page.url())}, not on an origin "${siteKey}" was stored for (${site.origins.join(", ")}); navigate to its sign-in page first`,
-        );
-      }
-      const reached = await vault.refuseFill?.(page);
-      if (reached) throw new VaultError(reached);
-      const frames = page.frames().filter((f) => originAllowed(site, f.url()));
-      const store = { env, ...(vault.store ? { store: vault.store } : {}) };
-
-      const method = (params.method as "auto" | "passkey" | "password" | undefined) ?? "auto";
-      const unavailable =
-        method === "password" ? undefined : passkeyUnavailable(vault.authenticators, vault.policy, ctx.engine);
-      if (method === "passkey" && unavailable)
-        throw new VaultError(`browser_login cannot use a passkey: ${unavailable}`);
-      if (method === "passkey" && site.passkeys === 0)
-        throw new VaultError(
-          `"${siteKey}" holds no passkey in the vault of identity "${id}": sign in with method "password"`,
-        );
-      let read: Credential | undefined;
-      if (method !== "password" && !unavailable && site.passkeys > 0 && vault.authenticators) {
-        read = await readCredential(id, siteKey, store);
-        const usable = usablePasskeys(page, site, read, vault.policy);
-        const wanted =
-          method === "passkey" ||
-          read.password === undefined ||
-          params.ref !== undefined ||
-          (usable.length > 0 && (await offersPasskey(page, site, usable, vault.authenticators)));
-        if (wanted) {
-          const json = vault.json === true;
-          if (!usable.length) return rpMismatch({ page, siteKey, credential: read, site, json });
-          const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
-          return await signInWithPasskey(
-            {
-              page,
-              siteKey,
-              site,
-              identity: id,
-              credential: read,
-              authenticators: vault.authenticators,
-              policy: vault.policy,
-              submits: submit === "auto",
-              ref: params.ref as string | undefined,
-              usernameField: params.usernameField as string | undefined,
-              redact: (value, label) => vault.redactor.add(value, label),
-              hold: (held) => vault.guard.mark(held),
-              ...(vault.beforeFill ? { beforeFill: vault.beforeFill } : {}),
-              human: (locator) => (humanized ? humanized.wrapLocator(locator, page) : locator),
-              env,
-              json,
-              snapshot: async () =>
-                ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined,
-            },
-            usable,
-          );
-        }
-      }
-
-      const fields = new Map<Field, Locator>();
-      for (const field of ["username", "password", "code"] as const) {
-        const named = params[`${field}Field`] as string | undefined;
-        const locator = named ? await namedField(page, named, field, site) : await findField(frames, field);
-        if (locator) fields.set(field, locator);
-      }
-      // The extra fields are looked for in the form of the password (else the username, else the
-      // code), never in a neighbouring form of the page: a username found by a loose selector may
-      // be in another form when the sign-in form has none.
-      const anchor = fields.get("password") ?? fields.get("username") ?? fields.get("code");
-      const extras = await extraFields(
-        page,
-        frames,
-        site,
-        siteKey,
-        params.fields as Record<string, string> | undefined,
-        anchor,
-        [fields.get("username"), fields.get("code")].filter((l): l is Locator => !!l),
-      );
-      // A PIN in a password input before the password was found first as the password: the
-      // password is the next password input of that same form. With none there, a page that has
-      // no other password input at all asks for the PIN alone (a second step); one that has
-      // another, in a different form, is a form to set a PIN before the sign-in form, and
-      // nothing is filled until the model names the fields.
-      const password = fields.get("password");
-      if (password && !params.passwordField)
-        for (const extra of extras.found)
-          if (await same(extra.locator, password)) {
-            const taken = extras.found.map((e) => e.locator);
-            const next = await nextPassword(password, frames, taken);
-            if (next) fields.set("password", next);
-            else if (!(await findField(frames, "password", taken))) fields.delete("password");
-            else
-              throw new VaultError(
-                `the first password input of the page took the ${extra.name}, and its form has no other password input, while another form of the page has one; nothing was filled. Take a snapshot and pass the sign-in form's fields by ref: passwordField, usernameField, and fields (for example {"${extra.name}": "e12"})`,
-              );
-            break;
-          }
-      if (!fields.size && !extras.found.length) {
-        throw new VaultError(
-          `found no username, password, one-time code${site.fields.length ? " or extra" : ""} field on ${safeOrigin(page.url())}; take a snapshot and pass the field's ref as usernameField, passwordField, codeField${site.fields.length ? ` or in fields (a secret field: a password input, or a tel input that says the field's name)` : ""}`,
-        );
-      }
-
-      const credential: Credential = read ?? (await readCredential(id, siteKey, store));
-      if (credential.password === undefined || credential.username === undefined)
-        throw new VaultError(
-          `"${siteKey}" holds passkeys only, no password${unavailable ? `, and ${unavailable.replace(/: sign in with method "password"$/, "")}` : ': sign in with method "passkey"'}`,
-        );
-      const skipped: string[] = [];
-      if (extras.missing.length)
-        skipped.push(
-          `the ${list(extras.missing)} (no field of the page matched; ${refHint(extras.missing.some((n) => !site.choices.includes(n)))})`,
-        );
-      let code: string | undefined;
-      if (fields.has("code")) {
-        if (totpOff) {
-          fields.delete("code");
-          skipped.push("the one-time code (the identity's policy turns TOTP off)");
-        } else if (!credential.totp) {
-          const helper = codeHelper(env);
-          if (!helper) {
-            fields.delete("code");
-            skipped.push(
-              "the one-time code (no TOTP secret is stored for this site, and no one-time code helper is set)",
-            );
-          } else {
-            const since = lastFill.get(siteKey) ?? new Date(Date.now() - CODE_LOOKBACK_MS);
-            code = await codeFromHelper(
-              helper,
-              { identity: id, site: siteKey, origin: safeOrigin(page.url()), since },
-              env,
-            );
-            if (!code) {
-              fields.delete("code");
-              skipped.push("the one-time code (the one-time code helper had none)");
-            }
-          }
-        } else {
-          const left = totpSecondsLeft(credential.totp);
-          if (left < MIN_CODE_SECONDS) await sleep(left * 1000 + 200);
-          code = totp(credential.totp);
-        }
-      }
-      if (!fields.size && !extras.found.length)
-        throw new VaultError(`nothing to fill on ${safeOrigin(page.url())}: ${skipped.join("; ")}`);
-      await vault.beforeFill?.(page);
-      // Redact first: from here on no result or error of this server shows a value.
-      vault.redactor.addName(credential.username, `${siteKey} username`);
-      vault.redactor.add(credential.password, `${siteKey} password`);
-      if (code) vault.redactor.add(code, `${siteKey} one-time code`, CODE_REDACT_MS);
-      redactFields(vault.redactor, siteKey, credential.fields, site.choices);
-      vault.guard.mark(page);
-      // The exact fields filled are emptied as their document is hidden or unloaded, the extra
-      // fields that hold a secret included (a PIN in a tel input is no password-like field).
-      const secretFields = [
-        ...fields.values(),
-        ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)).map((e) => e.locator),
-      ];
-      await vault.guard.markFields(secretFields);
-      // The page is held now: what ran on it since the first check refuses the fill here.
-      const late = (await vault.refuseFill?.(page)) ?? (vault.scriptRan?.() ? scriptDuringFill : undefined);
-      if (late) throw new VaultError(late);
-
-      const values: Record<Field, string | undefined> = {
-        username: credential.username,
-        password: credential.password,
-        code,
-      };
-      const filled: string[] = [];
-      let last: Locator | undefined;
-      let lastField: Locator | undefined;
-      // With humanize on, the fields are clicked into and typed key by key (`human-input.ts`).
-      const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
-      // The extra fields go first: a profile chosen in a select may change the form around it,
-      // and Enter then goes into the username, password or code, as before.
-      for (const extra of extras.found) {
-        const value = credential.fields?.[extra.name];
-        if (value === undefined)
+      // From here to its end, the script tools are refused on every page (`AgentCode.fillStarts`),
+      // for this tool and a flow's browser_login step alike.
+      const fill = ctx.vault?.fillStarts?.();
+      const scriptRan = () => fill?.scriptRan() === true;
+      try {
+        const vault = ctx.vault;
+        if (!vault) throw new VaultError("browser_login needs a browser identity: this server runs without --identity");
+        const devtools = vault.devtools?.();
+        if (devtools)
           throw new VaultError(
-            `the secret store item of "${siteKey}" holds no value for its field ${extra.name}; add the site again with ${commandNames().browser} vault add`,
+            `browser_login is off while you record ${devtools} with the devtools capability (it would keep the filled values); stop it first`,
           );
-        const typed = humanized ? humanized.wrapLocator(extra.locator, page) : extra.locator;
-        try {
-          await fillExtra(extra, value, typed);
-        } catch (error) {
-          throw new VaultError(`could not fill the ${extra.name} field: ${vault.redactor.text(firstLine(error))}`);
+        const recording = recordingReason(ctx.config);
+        if (recording)
+          throw new VaultError(
+            `browser_login is off while this server records ${recording} (it would keep the filled values); start it without that option`,
+          );
+        const { id, env } = vault.identity;
+        const siteKey = params.site as string;
+        const found = vaultSite(id, siteKey, env);
+        if (!found)
+          throw new VaultError(
+            `identity "${id}" has no credentials for "${siteKey}" in its vault; the person adds them with: ${commandNames().browser} vault add ${id} ${siteKey} --url <sign-in page>`,
+          );
+        const { site } = found;
+        // The policy wins over the vault's own submit setting.
+        const submit = vault.policy?.autoSubmit === false ? "confirm" : found.submit;
+        const totpOff = vault.policy?.disabled?.includes("totp") === true;
+        const page = ctx.stock?.currentPage();
+        if (!page) throw new VaultError("no page is open; navigate to the sign-in page first");
+        if (!originAllowed(site, page.url())) {
+          throw new VaultError(
+            `this page is on ${safeOrigin(page.url())}, not on an origin "${siteKey}" was stored for (${site.origins.join(", ")}); navigate to its sign-in page first`,
+          );
         }
-        filled.push(extra.name);
-        if (!extra.select) {
-          last = typed;
-          lastField = extra.locator;
-        }
-      }
-      for (const [field, found] of fields) {
-        const locator = humanized ? humanized.wrapLocator(found, page) : found;
-        try {
-          await locator.fill(values[field]!, { timeout: 5_000 });
-        } catch (error) {
-          throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
-        }
-        filled.push(field);
-        last = locator;
-        lastField = found;
-      }
+        const reached = await vault.refuseFill?.(page);
+        if (reached) throw new VaultError(reached);
+        const frames = page.frames().filter((f) => originAllowed(site, f.url()));
+        const store = { env, ...(vault.store ? { store: vault.store } : {}) };
 
-      if (vault.scriptRan?.()) {
-        for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
-        throw new VaultError(`${scriptDuringFill} The filled fields were emptied; nothing was submitted.`);
-      }
-      // A code sent before this fill is an old one, the code just typed included.
-      if (filled.includes("username") || filled.includes("password") || filled.includes("code"))
-        lastFill.set(siteKey, new Date(Date.now() - 5_000));
-      const names = filled.map((f) => (f === "code" ? "one-time code" : f));
-      const lines = [
-        `Filled the ${list(names)} of "${siteKey}" from the vault of identity "${id}" on ${safeOrigin(page.url())}. The values are hidden as [vault: ...] in every result.`,
-      ];
-      if (skipped.length) lines.push(`Not filled: ${skipped.join("; ")}.`);
-      if (submit === "auto" && last) {
-        // Enter sends a form only from a field of one; without a form the page may act on it or not.
-        const inForm = await lastField!
-          .evaluate((el) => !!(el as HTMLInputElement).form, undefined, { timeout: 2_000 })
-          .catch(() => false);
-        const before = page.url();
-        await last.press("Enter", { timeout: 5_000 });
-        await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
-        if (inForm || page.url() !== before)
-          lines.push(`${SUBMITTED} (this identity submits sign-ins itself). Check the page below for the result.`);
-        else
-          lines.push(
-            `${PRESSED} in the last filled field, which is in no form, and the page stayed at its address: if it did not sign in, click its sign-in button yourself (it is in the snapshot below).`,
+        const method = (params.method as "auto" | "passkey" | "password" | undefined) ?? "auto";
+        const unavailable =
+          method === "password" ? undefined : passkeyUnavailable(vault.authenticators, vault.policy, ctx.engine);
+        if (method === "passkey" && unavailable)
+          throw new VaultError(`browser_login cannot use a passkey: ${unavailable}`);
+        if (method === "passkey" && site.passkeys === 0)
+          throw new VaultError(
+            `"${siteKey}" holds no passkey in the vault of identity "${id}": sign in with method "password"`,
           );
-      } else {
-        lines.push("Nothing was submitted: click the sign-in button yourself (it is in the snapshot below).");
+        let read: Credential | undefined;
+        if (method !== "password" && !unavailable && site.passkeys > 0 && vault.authenticators) {
+          read = await readCredential(id, siteKey, store);
+          const usable = usablePasskeys(page, site, read, vault.policy);
+          const wanted =
+            method === "passkey" ||
+            read.password === undefined ||
+            params.ref !== undefined ||
+            (usable.length > 0 && (await offersPasskey(page, site, usable, vault.authenticators)));
+          if (wanted) {
+            const json = vault.json === true;
+            if (!usable.length) return rpMismatch({ page, siteKey, credential: read, site, json });
+            const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
+            return await signInWithPasskey(
+              {
+                page,
+                siteKey,
+                site,
+                identity: id,
+                credential: read,
+                authenticators: vault.authenticators,
+                policy: vault.policy,
+                submits: submit === "auto",
+                ref: params.ref as string | undefined,
+                usernameField: params.usernameField as string | undefined,
+                redact: (value, label) => vault.redactor.add(value, label),
+                hold: (held) => vault.guard.mark(held),
+                ...(vault.beforeFill ? { beforeFill: vault.beforeFill } : {}),
+                human: (locator) => (humanized ? humanized.wrapLocator(locator, page) : locator),
+                env,
+                json,
+                snapshot: async () =>
+                  ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined,
+              },
+              usable,
+            );
+          }
+        }
+
+        const fields = new Map<Field, Locator>();
+        for (const field of ["username", "password", "code"] as const) {
+          const named = params[`${field}Field`] as string | undefined;
+          const locator = named ? await namedField(page, named, field, site) : await findField(frames, field);
+          if (locator) fields.set(field, locator);
+        }
+        // The extra fields are looked for in the form of the password (else the username, else the
+        // code), never in a neighbouring form of the page: a username found by a loose selector may
+        // be in another form when the sign-in form has none.
+        const anchor = fields.get("password") ?? fields.get("username") ?? fields.get("code");
+        const extras = await extraFields(
+          page,
+          frames,
+          site,
+          siteKey,
+          params.fields as Record<string, string> | undefined,
+          anchor,
+          [fields.get("username"), fields.get("code")].filter((l): l is Locator => !!l),
+        );
+        // A PIN in a password input before the password was found first as the password: the
+        // password is the next password input of that same form. With none there, a page that has
+        // no other password input at all asks for the PIN alone (a second step); one that has
+        // another, in a different form, is a form to set a PIN before the sign-in form, and
+        // nothing is filled until the model names the fields.
+        const password = fields.get("password");
+        if (password && !params.passwordField)
+          for (const extra of extras.found)
+            if (await same(extra.locator, password)) {
+              const taken = extras.found.map((e) => e.locator);
+              const next = await nextPassword(password, frames, taken);
+              if (next) fields.set("password", next);
+              else if (!(await findField(frames, "password", taken))) fields.delete("password");
+              else
+                throw new VaultError(
+                  `the first password input of the page took the ${extra.name}, and its form has no other password input, while another form of the page has one; nothing was filled. Take a snapshot and pass the sign-in form's fields by ref: passwordField, usernameField, and fields (for example {"${extra.name}": "e12"})`,
+                );
+              break;
+            }
+        if (!fields.size && !extras.found.length) {
+          throw new VaultError(
+            `found no username, password, one-time code${site.fields.length ? " or extra" : ""} field on ${safeOrigin(page.url())}; take a snapshot and pass the field's ref as usernameField, passwordField, codeField${site.fields.length ? ` or in fields (a secret field: a password input, or a tel input that says the field's name)` : ""}`,
+          );
+        }
+
+        const credential: Credential = read ?? (await readCredential(id, siteKey, store));
+        if (credential.password === undefined || credential.username === undefined)
+          throw new VaultError(
+            `"${siteKey}" holds passkeys only, no password${unavailable ? `, and ${unavailable.replace(/: sign in with method "password"$/, "")}` : ': sign in with method "passkey"'}`,
+          );
+        const skipped: string[] = [];
+        if (extras.missing.length)
+          skipped.push(
+            `the ${list(extras.missing)} (no field of the page matched; ${refHint(extras.missing.some((n) => !site.choices.includes(n)))})`,
+          );
+        let code: string | undefined;
+        if (fields.has("code")) {
+          if (totpOff) {
+            fields.delete("code");
+            skipped.push("the one-time code (the identity's policy turns TOTP off)");
+          } else if (!credential.totp) {
+            const helper = codeHelper(env);
+            if (!helper) {
+              fields.delete("code");
+              skipped.push(
+                "the one-time code (no TOTP secret is stored for this site, and no one-time code helper is set)",
+              );
+            } else {
+              const since = lastFill.get(siteKey) ?? new Date(Date.now() - CODE_LOOKBACK_MS);
+              code = await codeFromHelper(
+                helper,
+                { identity: id, site: siteKey, origin: safeOrigin(page.url()), since },
+                env,
+              );
+              if (!code) {
+                fields.delete("code");
+                skipped.push("the one-time code (the one-time code helper had none)");
+              }
+            }
+          } else {
+            const left = totpSecondsLeft(credential.totp);
+            if (left < MIN_CODE_SECONDS) await sleep(left * 1000 + 200);
+            code = totp(credential.totp);
+          }
+        }
+        if (!fields.size && !extras.found.length)
+          throw new VaultError(`nothing to fill on ${safeOrigin(page.url())}: ${skipped.join("; ")}`);
+        await vault.beforeFill?.(page);
+        // Redact first: from here on no result or error of this server shows a value.
+        vault.redactor.addName(credential.username, `${siteKey} username`);
+        vault.redactor.add(credential.password, `${siteKey} password`);
+        if (code) vault.redactor.add(code, `${siteKey} one-time code`, CODE_REDACT_MS);
+        redactFields(vault.redactor, siteKey, credential.fields, site.choices);
+        vault.guard.mark(page);
+        // The exact fields filled are emptied as their document is hidden or unloaded, the extra
+        // fields that hold a secret included (a PIN in a tel input is no password-like field).
+        const secretFields = [
+          ...fields.values(),
+          ...extras.found.filter((e) => !e.select && !site.choices.includes(e.name)).map((e) => e.locator),
+        ];
+        await vault.guard.markFields(secretFields);
+        // The page is held now: what ran on it since the first check refuses the fill here.
+        const late = (await vault.refuseFill?.(page)) ?? (scriptRan() ? scriptDuringFill : undefined);
+        if (late) throw new VaultError(late);
+
+        const values: Record<Field, string | undefined> = {
+          username: credential.username,
+          password: credential.password,
+          code,
+        };
+        const filled: string[] = [];
+        let last: Locator | undefined;
+        let lastField: Locator | undefined;
+        // With humanize on, the fields are clicked into and typed key by key (`human-input.ts`).
+        const humanized = vault.input && vault.input.levelFor(page) !== "off" ? vault.input : undefined;
+        // The extra fields go first: a profile chosen in a select may change the form around it,
+        // and Enter then goes into the username, password or code, as before.
+        for (const extra of extras.found) {
+          const value = credential.fields?.[extra.name];
+          if (value === undefined)
+            throw new VaultError(
+              `the secret store item of "${siteKey}" holds no value for its field ${extra.name}; add the site again with ${commandNames().browser} vault add`,
+            );
+          const typed = humanized ? humanized.wrapLocator(extra.locator, page) : extra.locator;
+          try {
+            await fillExtra(extra, value, typed);
+          } catch (error) {
+            throw new VaultError(`could not fill the ${extra.name} field: ${vault.redactor.text(firstLine(error))}`);
+          }
+          filled.push(extra.name);
+          if (!extra.select) {
+            last = typed;
+            lastField = extra.locator;
+          }
+        }
+        for (const [field, found] of fields) {
+          const locator = humanized ? humanized.wrapLocator(found, page) : found;
+          try {
+            await locator.fill(values[field]!, { timeout: 5_000 });
+          } catch (error) {
+            throw new VaultError(`could not fill the ${field} field: ${vault.redactor.text(firstLine(error))}`);
+          }
+          filled.push(field);
+          last = locator;
+          lastField = found;
+        }
+
+        if (scriptRan()) {
+          for (const field of secretFields) await field.fill("", { timeout: 5_000 }).catch(() => {});
+          throw new VaultError(`${scriptDuringFill} The filled fields were emptied; nothing was submitted.`);
+        }
+        // A code sent before this fill is an old one, the code just typed included.
+        if (filled.includes("username") || filled.includes("password") || filled.includes("code"))
+          lastFill.set(siteKey, new Date(Date.now() - 5_000));
+        const names = filled.map((f) => (f === "code" ? "one-time code" : f));
+        const lines = [
+          `Filled the ${list(names)} of "${siteKey}" from the vault of identity "${id}" on ${safeOrigin(page.url())}. The values are hidden as [vault: ...] in every result.`,
+        ];
+        if (skipped.length) lines.push(`Not filled: ${skipped.join("; ")}.`);
+        if (submit === "auto" && last) {
+          // Enter sends a form only from a field of one; without a form the page may act on it or not.
+          const inForm = await lastField!
+            .evaluate((el) => !!(el as HTMLInputElement).form, undefined, { timeout: 2_000 })
+            .catch(() => false);
+          const before = page.url();
+          await last.press("Enter", { timeout: 5_000 });
+          await page.waitForLoadState("domcontentloaded", { timeout: 10_000 }).catch(() => {});
+          if (inForm || page.url() !== before)
+            lines.push(`${SUBMITTED} (this identity submits sign-ins itself). Check the page below for the result.`);
+          else
+            lines.push(
+              `${PRESSED} in the last filled field, which is in no form, and the page stayed at its address: if it did not sign in, click its sign-in button yourself (it is in the snapshot below).`,
+            );
+        } else {
+          lines.push("Nothing was submitted: click the sign-in button yourself (it is in the snapshot below).");
+        }
+        const snapshot = ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined;
+        const text = [`### Result`, ...lines].join("\n");
+        return { content: [{ type: "text", text }, ...(snapshot?.content ?? [])] };
+      } finally {
+        fill?.end();
       }
-      const snapshot = ctx.stock ? await ctx.stock.call("browser_snapshot", {}, { snapshot: true }) : undefined;
-      const text = [`### Result`, ...lines].join("\n");
-      return { content: [{ type: "text", text }, ...(snapshot?.content ?? [])] };
     },
   };
 }

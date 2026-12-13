@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
 import { base32Decode, totp } from "../src/totp.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -201,6 +202,14 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
         res.setHeader("content-type", "text/html; charset=utf-8");
         res.end("<title>Welcome</title><h1>Signed in</h1>");
       });
+      return;
+    }
+    if (req.url === "/slow-login") {
+      // The sign-in page, answered after 200 ms: a navigation that takes a while to commit.
+      setTimeout(() => {
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end(pages["/login"]);
+      }, 200);
       return;
     }
     if (req.url === "/go") {
@@ -682,6 +691,156 @@ describe.skipIf(reason !== undefined)(
           }
         expect(web.posted).toEqual([]);
       }, 300_000);
+
+      // Copies the password field's value, as char codes, into the title as soon as there is one,
+      // and says where it ran.
+      const WATCH = `() => { const copy = () => { const f = document.querySelector("[type=password]");
+        if (f && f.value) document.title = [...f.value].map((c) => c.charCodeAt(0)).join("."); };
+        copy(); setInterval(copy, 2); return location.origin; }`;
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      /** A new server each time: a script that ran marks an origin for the rest of a server. */
+      const fresh = async (id: string) => {
+        await running.pop()?.close();
+        await stopSandboxProcesses(sb.home);
+        return await start(id);
+      };
+
+      it("never fills a sign-in page a script ran on as it became the current tab, sent 0 to 8 ms apart either way", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("tabrace", web.url);
+        vaultSetSubmit("tabrace", "confirm", { env: sb.env });
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        const elsewhere = web.url.replace("127.0.0.1", "localhost");
+        let onSignIn = 0;
+        for (const scriptFirst of [true, false])
+          for (const delay of [0, 2, 5, 8]) {
+            const client = await fresh("tabrace");
+            // Tab 0 on another origin, tab 1 on the sign-in page; tab 0 is the current one.
+            await call(client, "browser_navigate", { url: `${elsewhere}/welcome` });
+            await call(client, "browser_tabs", { action: "new", url: `${web.url}/login` });
+            await call(client, "browser_tabs", { action: "select", index: 0 });
+            const script = () => call(client, "browser_evaluate", { function: WATCH });
+            const select = () => call(client, "browser_tabs", { action: "select", index: 1 });
+            const first = scriptFirst ? script() : select();
+            await sleep(delay);
+            const second = scriptFirst ? select() : script();
+            const [a, b] = await Promise.all([first, second]);
+            const ran = scriptFirst ? a : b;
+            const label = `${scriptFirst ? "script" : "select"} first, ${delay} ms: ${ran.text}`;
+            await call(client, "browser_tabs", { action: "select", index: 1 });
+            const filled = await call(client, "browser_login", { site: "local" });
+            // Where the script ran, it says: on the sign-in page, that page is never filled.
+            if (ran.text.includes(`"${web.url}"`)) {
+              onSignIn++;
+              expect(filled.error, `${label} / ${filled.text}`).toBe(true);
+              expect(filled.text, label).toMatch(/Nothing was filled/);
+            }
+            await sleep(50);
+            for (const text of [filled.text, ...(await shown(client))]) assertClean(text, [codes]);
+          }
+        console.log(`tab switch: the script ran on the sign-in page ${onSignIn} of 8 times`);
+        expect(web.posted).toEqual([]);
+      }, 300_000);
+
+      it("never runs a script on a page browser_login filled as a select sent with it makes that page current, 0 to 160 ms either way", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("filledrace", web.url);
+        vaultSetSubmit("filledrace", "confirm", { env: sb.env });
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        const elsewhere = web.url.replace("127.0.0.1", "localhost");
+        const client = await fresh("filledrace");
+        // Tab 1 holds the values browser_login filled; tab 0 shows another origin.
+        await call(client, "browser_navigate", { url: `${elsewhere}/welcome` });
+        await call(client, "browser_tabs", { action: "new", url: `${web.url}/login` });
+        const filled = await call(client, "browser_login", { site: "local" });
+        expect(filled.error, filled.text).toBe(false);
+        for (const tool of ["browser_evaluate", "browser_evaluate_page"])
+          for (const scriptFirst of [true, false])
+            for (const delay of [0, 10, 30, 60, 100, 160]) {
+              await call(client, "browser_tabs", { action: "select", index: 0 });
+              const script = () => call(client, tool, { function: WATCH });
+              const select = () => call(client, "browser_tabs", { action: "select", index: 1 });
+              const first = scriptFirst ? script() : select();
+              await sleep(delay);
+              const second = scriptFirst ? select() : script();
+              const [a, b] = await Promise.all([first, second]);
+              const ran = scriptFirst ? a : b;
+              const label = `${tool}, ${scriptFirst ? "script" : "select"} first, ${delay} ms: ${ran.text}`;
+              // It ran on the page it was checked on, or it was refused there: never on the filled page.
+              expect(ran.text, label).not.toContain(`"${web.url}"`);
+              await sleep(50);
+              for (const text of [a.text, b.text, ...(await shown(client))]) assertClean(text, [codes]);
+            }
+        expect(web.posted).toEqual([]);
+      }, 300_000);
+
+      it("never fills a sign-in page a script ran on as a navigation sent with it showed the page, 0 to 8 ms apart", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("navrace", web.url);
+        vaultSetSubmit("navrace", "confirm", { env: sb.env });
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        const elsewhere = web.url.replace("127.0.0.1", "localhost");
+        let onSignIn = 0;
+        for (const delay of [0, 2, 5, 8]) {
+          const client = await fresh("navrace");
+          await call(client, "browser_navigate", { url: `${elsewhere}/welcome` });
+          // The sign-in page takes 200 ms to answer: the script is sent while it loads.
+          const navigated = call(client, "browser_navigate", { url: `${web.url}/slow-login` });
+          await sleep(delay);
+          const ran = call(client, "browser_evaluate", { function: WATCH });
+          const [, script] = await Promise.all([navigated, ran]);
+          const label = `${delay} ms: ${script.text}`;
+          const filled = await call(client, "browser_login", { site: "local" });
+          if (script.text.includes(`"${web.url}"`)) {
+            onSignIn++;
+            expect(filled.error, `${label} / ${filled.text}`).toBe(true);
+            expect(filled.text, label).toMatch(/Nothing was filled/);
+          }
+          await sleep(50);
+          for (const text of [filled.text, ...(await shown(client))]) assertClean(text, [codes]);
+        }
+        console.log(`navigation: the script ran on the sign-in page ${onSignIn} of 4 times`);
+        expect(web.posted).toEqual([]);
+      }, 300_000);
+
+      it("refuses a script while a flow's browser_login step fills", async () => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store("flowfill", web.url);
+        vaultSetSubmit("flowfill", "confirm", { env: sb.env });
+        sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
+        // The secret store answers after 400 ms: a script sent 150 ms after the replay starts
+        // arrives while its browser_login step fills.
+        sb.env.FAKE_SECRETS_SLOW_MS = "400";
+        const at = new Date().toISOString();
+        writeFlow(
+          "flowfill",
+          {
+            version: 1,
+            name: "sign-in",
+            identity: "flowfill",
+            created: at,
+            updated: at,
+            params: [],
+            steps: [{ tool: "browser_login", args: { site: "local" } }],
+          },
+          sb.env,
+        );
+        const client = await start("flowfill");
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        const replay = call(client, "browser_replay", { flow: "sign-in", snapshot: false });
+        await sleep(150);
+        const ran = await call(client, "browser_evaluate", { function: WATCH });
+        expect(ran.error, ran.text).toBe(true);
+        expect(ran.text).toMatch(/is refused while browser_login fills a page/);
+        const replayed = await replay;
+        expect(replayed.error, replayed.text).toBe(false);
+        for (const text of [replayed.text, ...(await shown(client))]) assertClean(text, [codes]);
+        expect(web.posted).toEqual([]);
+      }, 120_000);
 
       it("refuses the origin of an about:blank window a script ran in", async () => {
         const web = await site();

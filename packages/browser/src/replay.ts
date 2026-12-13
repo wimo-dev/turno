@@ -33,7 +33,8 @@ import { names } from "./names.js";
  * Parameters: a sensitive one (no stored value) must be given. A value written
  * `keychain:<item>` is read from the secret store (`turno secret set <item>`), so the model
  * never sees it; every sensitive or secret-store value joins the redactor, and before one goes
- * into a page the recording stops its trace and holds the page like a vault fill.
+ * into a page the page is held like a vault fill, and a recording stops its trace; the step then
+ * types into that page only (`ToolContext.typeSecret`).
  */
 
 /** Longest wait for one step's element, in seconds. */
@@ -253,13 +254,14 @@ async function runStep(
   const parsed = schema.safeParse(args);
   if (!parsed.success) return { ok: false, message: `invalid arguments: ${stock.formatError(parsed.error)}` };
   const secrets = paramRefs(step.args).filter((name) => secret.has(name));
-  if (secrets.length) await ctx.recording?.pauseForSecret(stock.currentPage());
   // A password or one-time code field takes only a value the agent did not pass.
   const fromSecretStore = secrets.length > 0 && secrets.every((name) => trusted.has(name));
-  const result = await stock.call(step.tool, args, {
-    snapshot: false,
-    ...(fromSecretStore ? { fromSecretStore } : {}),
-  });
+  const type = () =>
+    stock.call(step.tool, args, {
+      snapshot: false,
+      ...(fromSecretStore ? { fromSecretStore } : {}),
+    });
+  const result = secrets.length && ctx.typeSecret ? await ctx.typeSecret(stock.currentPage(), type) : await type();
   if (result.isError) return { ok: false, message: sections(textOf(result)).get("Error") ?? textOf(result) };
   const note = [
     ...(used.length ? [`found by ${used.join(", ")}`] : []),

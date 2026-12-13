@@ -83,8 +83,13 @@ interface TurnoToolContext {
   vault?: VaultAccess;
   /** The session's flow recorder; set by the host when it serves an identity. */
   recorder?: FlowRecorder;
-  /** The browser's recording (traces, screenshots), when identity.json asks for one. */
-  recording?: { pauseForSecret(page: Page | undefined): Promise<void> };
+  /**
+   * How a flow types a sensitive or secret-store value into `page` (`type` is the step's stock
+   * call): the page is held like a page browser_login filled, a recording or the live view stops
+   * showing it, and the step acts on that page only, or fails without typing once it closed or
+   * showed another document. Set by the host when it serves an identity.
+   */
+  typeSecret?: (page: Page | undefined, type: () => Promise<ToolResult>) => Promise<ToolResult>;
   /** MCP sampling, routed to the calling session; set when the client offers it. */
   sample?: Sampler;
   /** The engine running the browser ("chrome", "lightpanda", "attach"), once it runs. */

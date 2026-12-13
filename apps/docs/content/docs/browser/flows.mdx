@@ -83,6 +83,11 @@ Replay needs the sensitive values again; a value written `keychain:<item>` is re
 store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or
 one-time code field an agent's `browser_replay` types only such a value; a plain one is refused
 there, as the agent's own typing is ([password fields](/docs/browser/vault#password-fields-and-credentials)).
+A page a replay types a sensitive or secret-store value into is held like a page `browser_login`
+filled, whether or not a recording or the live view is on: the script tools are refused there
+until it shows another document. The replay types such a value only into the page it holds, and
+the step does not type if, when the tool takes that page, it closed or showed another document
+since it was held.
 
 ```sh
 # saved flows and their parameters

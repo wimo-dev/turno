@@ -313,6 +313,134 @@ describe.skipIf(reason !== undefined)(
       expect(new URLSearchParams(web.posted[2]).get("password") === PASSWORD_2).toBe(true);
     }, 120_000);
 
+    it("holds a page a flow typed a value from the secret store into, any field, with nothing recording", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("typed", sb.env);
+      // With the live view off and nothing recorded, only the replay holds the page.
+      writeIdentitySettings(
+        "typed",
+        { live: { enabled: false }, record: { traces: false, screenshots: false } },
+        sb.env,
+      );
+      store.write("flow-password", PASSWORD_2);
+      const at = new Date().toISOString();
+      writeFlow(
+        "typed",
+        {
+          version: 1,
+          name: "password",
+          identity: "typed",
+          created: at,
+          updated: at,
+          params: [{ name: "password", sensitive: true, description: "Password" }],
+          // Into a field that is not password-like, which nothing else holds.
+          steps: [
+            {
+              tool: "browser_type",
+              args: { text: { $param: "password" } },
+              targets: {
+                target: {
+                  description: "Email",
+                  locators: [{ kind: "role", selector: 'internal:role=textbox[name="Email"s]' }],
+                },
+              },
+            },
+          ],
+        },
+        sb.env,
+      );
+      const client = await start("typed");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const replayed = await call(client, "browser_replay", {
+        flow: "password",
+        params: { password: "keychain:flow-password" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      const read = await call(client, "browser_evaluate", {
+        function: "() => document.querySelector('[name=email]').value",
+      });
+      expect(read.error, read.text).toBe(true);
+      expect(read.text).toMatch(/browser_evaluate is refused on this page: it holds values browser_login filled/);
+      expect(leaks(read.text, [PASSWORD_2])).toBe(0);
+      expect(web.posted).toEqual([]);
+    }, 120_000);
+
+    it("types a value from the secret store only into the page it holds, with a tab select sent alongside, 0 to 160 ms", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("pinned", sb.env);
+      // With the live view off and nothing recorded, only the replay holds the page.
+      writeIdentitySettings(
+        "pinned",
+        { live: { enabled: false }, record: { traces: false, screenshots: false } },
+        sb.env,
+      );
+      store.write("flow-password", PASSWORD_2);
+      const at = new Date().toISOString();
+      writeFlow(
+        "pinned",
+        {
+          version: 1,
+          name: "password",
+          identity: "pinned",
+          created: at,
+          updated: at,
+          params: [{ name: "password", sensitive: true, description: "Password" }],
+          steps: [
+            {
+              tool: "browser_type",
+              args: { text: { $param: "password" } },
+              targets: {
+                target: {
+                  description: "Email",
+                  locators: [{ kind: "role", selector: 'internal:role=textbox[name="Email"s]' }],
+                },
+              },
+            },
+          ],
+        },
+        sb.env,
+      );
+      const codes = [...PASSWORD_2].map((c) => c.charCodeAt(0)).join(".");
+      const READ = "() => [...document.querySelector('[name=email]').value].map((c) => c.charCodeAt(0)).join('.')";
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const elsewhere = web.url.replace("127.0.0.1", "localhost");
+      let notTyped = 0;
+      for (const delay of [0, 10, 30, 60, 100, 160])
+        for (let round = 0; round < 3; round++) {
+          // A new server each time: a script that ran on an origin keeps the value out of it.
+          for (const t of running.splice(0)) await t.close().catch(() => {});
+          await stopSandboxProcesses(sb.home);
+          const client = await start("pinned");
+          // The sign-in page in two tabs, on two origins; tab 0 is the current one.
+          await call(client, "browser_navigate", { url: `${web.url}/login` });
+          await call(client, "browser_tabs", { action: "new", url: `${elsewhere}/login` });
+          await call(client, "browser_tabs", { action: "select", index: 0 });
+          const replay = call(client, "browser_replay", {
+            flow: "password",
+            params: { password: "keychain:flow-password" },
+          });
+          await sleep(delay);
+          const selected = call(client, "browser_tabs", { action: "select", index: 1 });
+          const [replayed, select] = await Promise.all([replay, selected]);
+          const label = `${delay} ms, round ${round}: ${replayed.text}`;
+          if (replayed.error) {
+            expect(replayed.text, label).toMatch(/did not go ahead|Nothing was done/);
+            notTyped++;
+          }
+          // Then a script reads the field of each tab, one at a time: where the value is, the page is held.
+          for (const index of [0, 1]) {
+            await call(client, "browser_tabs", { action: "select", index });
+            const read = await call(client, "browser_evaluate", { function: READ });
+            expect(read.text.includes(codes), `${label} / tab ${index}`).toBe(false);
+          }
+          for (const text of [replayed.text, select.text]) expect(leaks(text, [PASSWORD_2]), label).toBe(0);
+        }
+      console.log(`tab select with a replay: the step did not type ${notTyped} of 18 times`);
+      expect(web.posted).toEqual([]);
+    }, 600_000);
+
     it("keeps vault values and passwords out of traces, screenshots and flows of an identity that records", async () => {
       const web = await site();
       onTestFinished(() => web.close());
