@@ -332,7 +332,7 @@ without `filename`, is an error when the request has no response:
 No response has arrived for request #4 yet, so there is no response body to return. Wait for it (browser_wait_for, for what the page shows once it has the answer), then call browser_network_request again: browser_network_requests lists the request with its status once it has one.
 ```
 
-A request that failed says so, with Chrome's error (`Request #5 failed (net::ERR_EMPTY_RESPONSE)
+A request that failed says so, with the browser's error (`Request #5 failed (net::ERR_EMPTY_RESPONSE)
 and got no response`). With `filename`, no file is written. Playwright's own tool returns an empty
 result for both, which reads as a response with nothing in it. The request's details without
 `part` need no response, and come back while it waits.

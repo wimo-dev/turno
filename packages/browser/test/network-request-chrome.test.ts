@@ -110,7 +110,7 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     expect(body.text).toContain("browser_wait_for");
     const headers = await call(client, "browser_network_request", { index: held, part: "response-headers" });
     expect(headers.isError, headers.text).toBe(true);
-    expect(headers.text).toContain("no response headers to return");
+    expect(headers.text).toContain("so there are no response headers to return.");
     const saved = await call(client, "browser_network_request", {
       index: held,
       part: "response-body",

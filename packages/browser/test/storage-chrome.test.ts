@@ -154,6 +154,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     // The echoed session cookie, masked.
     expect(apiBody.error, apiBody.text).toBe(false);
     expect(apiBody.text).toContain('"echo"');
+    expect(apiBody.text).not.toContain('"echo":null');
     results.push(apiBody);
     results.push(await call(client, "browser_network_request", { index: 1, part: "response-headers" }));
     results.push(
