@@ -326,13 +326,23 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
   }, 90_000);
 
   // Measurement only (draft, not for merge): what holds the profile once the first server exited.
-  it.each([1, 2, 3, 4, 5, 6])(
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])(
     "DIAG runtime lock after the server exits, run %i",
     async (run) => {
       const { readProcTable } = await import("turno-core/process");
+      const { spawn } = await import("node:child_process");
+      const { cpus } = await import("node:os");
       const r = await start("locked");
       await navigate(r);
       const pid = chromePid("locked");
+      // Runs 3 to 10 with every core busy while the server closes, as on a loaded runner.
+      const burners =
+        run > 2
+          ? cpus().map(() => spawn(process.execPath, ["-e", "for(;;){}"], { stdio: "ignore", windowsHide: true }))
+          : [];
+      onTestFinished(() => {
+        for (const b of burners) b.kill("SIGKILL");
+      });
       const t0 = performance.now();
       const at = () => Math.round(performance.now() - t0);
       const log: string[] = [];
