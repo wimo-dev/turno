@@ -149,9 +149,10 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     expect(readFileSync(files[0]!, "utf8")).toBe('{"orders":3}');
   }, 120_000);
 
-  it("says a redirect has no body, a body the browser no longer holds, and a body still arriving, at once", async () => {
+  it("says a redirect has no body, a body the browser no longer holds, one cut off, and one still arriving, at once", async () => {
     // `/hop` redirects to `/landing`; `/big` is larger than Chrome keeps of a response's body;
-    // `/stream` sends its headers and a first chunk, and the rest only once the test releases it.
+    // `/cut` promises 1000 bytes and closes the connection after 4; `/stream` sends its headers
+    // and a first chunk, and the rest only once the test releases it.
     let streaming: ServerResponse | undefined;
     const server: Server = createServer((req, res) => {
       if (req.url === "/hop") {
@@ -169,6 +170,12 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
         res.end("x".repeat(BIG));
         return;
       }
+      if (req.url === "/cut") {
+        res.writeHead(200, { "content-type": "text/plain", "content-length": "1000" });
+        res.write("part");
+        setTimeout(() => res.destroy(), 50);
+        return;
+      }
       if (req.url === "/stream") {
         res.writeHead(200, { "content-type": "text/plain" });
         res.write("first chunk\n");
@@ -179,6 +186,7 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
       res.end(`<title>Orders</title><p>Orders</p><script>
         fetch("/hop").then((r) => r.text()).then(() => document.body.append("hop read"));
         fetch("/big").then((r) => r.text()).then(() => document.body.append("big read"));
+        fetch("/cut").then((r) => r.text()).catch(() => document.body.append("cut failed"));
         fetch("/stream").then(() => document.body.append("stream started"));
       </script>`);
     });
@@ -195,11 +203,12 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     await call(client, "browser_navigate", { url: `${url}/` });
     await call(client, "browser_wait_for", { text: "hop read" });
     await call(client, "browser_wait_for", { text: "big read" });
+    await call(client, "browser_wait_for", { text: "cut failed" });
     await call(client, "browser_wait_for", { text: "stream started" });
     const list = (await call(client, "browser_network_requests", { static: true })).text;
     const index = (path: string) => Number(new RegExp(`(\\d+)\\. \\[GET\\] [^\\n]*${path} `).exec(list)?.[1]);
-    const [hop, landing, big, stream] = ["/hop", "/landing", "/big", "/stream"].map(index);
-    for (const i of [hop, landing, big, stream]) expect(i, list).toBeGreaterThan(0);
+    const [hop, landing, big, cut, stream] = ["/hop", "/landing", "/big", "/cut", "/stream"].map(index);
+    for (const i of [hop, landing, big, cut, stream]) expect(i, list).toBeGreaterThan(0);
 
     // A redirect has no body: the request it led to is named.
     const redirect = await call(client, "browser_network_request", { index: hop, part: "response-body" });
@@ -226,6 +235,13 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     expect(evictedSave.isError, evictedSave.text).toBe(true);
     expect(evictedSave.text).toContain("so there is no response body to save");
     expect(written("big.txt")).toEqual([]);
+
+    // A body cut off: the browser's error says why, not the browser's limit.
+    const partial = await call(client, "browser_network_request", { index: cut, part: "response-body" });
+    expect(partial.isError, partial.text).toBe(true);
+    expect(partial.text).toContain(
+      `The body of the response to request #${cut} did not arrive in full (net::ERR_CONTENT_LENGTH_MISMATCH), so there is no response body to return.`,
+    );
 
     // A body still arriving: the call answers now, while the server still holds the rest.
     const arriving = await call(client, "browser_network_request", { index: stream, part: "response-body" });

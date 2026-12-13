@@ -60,12 +60,17 @@ export async function unreadableBody(
   if (status === 204 || status === 304 || (status >= 100 && status < 200)) return undefined;
   if (!finished.has(request))
     return `The body of the response to request #${index} is still arriving, so there is no response body to ${verb} yet. Wait for the page to have it (browser_wait_for, for what the page shows then), then call browser_network_request again.`;
+  // The request failed after its headers: the body was cut off (a connection closed early, a
+  // navigation that aborted it), and the browser holds only what came.
+  const failure = request.failure()?.errorText;
+  if (failure)
+    return `The body of the response to request #${index} did not arrive in full (${failure}), so there is no response body to ${verb}.`;
   // Read once here and once more by upstream: only for a finished body that is not a redirect.
   try {
     await response.body();
     return undefined;
   } catch (error) {
-    // A redirect the page did not follow (`fetch` with `redirect: "manual"`).
+    // A 3xx whose body cannot be read and that led to no request the browser reported.
     if (status >= 300 && status < 400)
       return `Request #${index} was answered with a redirect (${status}), which has no body, so there is no response body to ${verb}.`;
     return `The browser no longer holds the body of the response to request #${index} (${(error as Error).message.split("\n")[0]}), so there is no response body to ${verb}. It keeps only a limited amount of response bodies; the page has to request it again.`;

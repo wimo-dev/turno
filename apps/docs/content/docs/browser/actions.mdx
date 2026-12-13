@@ -347,6 +347,10 @@ cannot be read:
   the body is not all there (`… is still arriving, so there is no response body to return yet.`).
   Playwright's own tool waits for the end of the body, so the call does not come back until the
   server finishes. Its headers come back as usual.
+- **A body that did not arrive in full.** The request failed after its headers: the connection
+  closed before the end of the body, or a navigation aborted it. The message gives the browser's
+  error (`The body of the response to request #4 did not arrive in full
+  (net::ERR_CONTENT_LENGTH_MISMATCH), …`).
 - **A body the browser no longer holds.** The browser keeps only a limited amount of response
   bodies, so a large one, or an older one on a busy page, can be gone. Reading it fails, and the
   message says so with the browser's error (`The browser no longer holds the body of the response
