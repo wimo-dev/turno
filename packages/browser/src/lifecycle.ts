@@ -81,7 +81,10 @@ export interface ProfileChrome {
   /** The PID in the lock: the browser process, and the leader of its process group. */
   pid: number;
   pgid: number;
-  /** False when only helpers are left in the group. */
+  /**
+   * False when only helpers are left in the group. On Windows, false when the process table
+   * still lists the browser process but it has ended: it is going, with the profile's lockfile.
+   */
   leaderAlive: boolean;
   owner: ChromeOwner;
 }
@@ -104,6 +107,8 @@ export interface FindOptions {
 /**
  * Windows: the browser process for this profile from the process table, while a Chrome holds
  * the profile's lockfile. A parent that is not in the table has exited: the Chrome is an orphan.
+ * A browser process the table lists but `process.kill(pid, 0)` no longer finds has ended and is
+ * still going (`leaderAlive` false): it keeps the lockfile until it leaves the table.
  */
 function findWindowsProfileChrome(userDataDir: string, opts: FindOptions): ProfileChrome | undefined {
   if (!(opts.locked ?? windowsProfileLocked)(userDataDir)) return undefined;
@@ -113,7 +118,7 @@ function findWindowsProfileChrome(userDataDir: string, opts: FindOptions): Profi
   const leader = [...table.values()].find((p) => usesProfile(p.command, userDataDir) && isBrowserProcess(p.command));
   if (!leader) return undefined;
   const owner: ChromeOwner = leader.ppid === self ? "self" : parentIsInit(leader.ppid, table) ? "orphan" : "other";
-  return { pid: leader.pid, pgid: leader.pid, leaderAlive: true, owner };
+  return { pid: leader.pid, pgid: leader.pid, leaderAlive: (opts.alive ?? processAlive)(leader.pid), owner };
 }
 
 /**
@@ -216,8 +221,11 @@ export async function stopChrome(
 }
 
 export interface SweepResult {
-  /** `none`: nothing holds the profile; `in-use`: a live process drives it, left alone. */
-  action: "none" | "in-use" | "exited" | "killed" | "survived";
+  /**
+   * `none`: nothing holds the profile; `in-use`: a live process drives it, left alone; `ending`
+   * (Windows): its Chrome has ended and is still going, so there is nothing to stop.
+   */
+  action: "none" | "in-use" | "ending" | "exited" | "killed" | "survived";
   pid?: number;
 }
 
@@ -226,7 +234,39 @@ export async function sweepOrphan(userDataDir: string, opts: FindOptions & StopO
   const found = findProfileChrome(userDataDir, opts);
   if (!found) return { action: "none" };
   if (found.owner !== "orphan") return { action: "in-use", pid: found.pid };
+  if (!found.leaderAlive && (opts.platform ?? process.platform) === "win32")
+    return { action: "ending", pid: found.pid };
   return { action: await stopChrome(found, opts), pid: found.pid };
+}
+
+/**
+ * Windows: how long a launch waits for a Chrome that has already ended to let go of the
+ * profile. When the MCP SDK kills a server, Windows ends the server's Chrome with it (the job
+ * object Node puts its children in), but the browser process stays in the process table,
+ * holding the profile's lockfile, until it has finished going. On GitHub's Windows runners that
+ * took 0.26 to 0.70 s idle, and 7.3 to 51.4 s after the client closed with every core kept busy
+ * (32 runs); the wait itself needed up to about 38 s. The wait ends when the lockfile goes; 60 s
+ * covers the slowest. It starts after the launch's five checks of the lock, so a Chrome that is
+ * still there gets its error about 65 s into the launch, plus the reads of the process table (one
+ * before the wait, one for the error; a second or two each as a rule, 15 s at most). With reads
+ * that slow the error can pass the 90 s call limit, and the call ends with that limit's error.
+ */
+const ENDING_WAIT_MS = 60_000;
+
+/**
+ * Windows: waits while the Chrome that holds this profile has ended but is still going (see
+ * `ENDING_WAIT_MS`), and says whether the lockfile went. False at once when no Chrome holds the
+ * profile, or the one that does is running; and on every other system.
+ */
+export async function waitForEndingChrome(
+  userDataDir: string,
+  opts: FindOptions & { waitMs?: number } = {},
+): Promise<boolean> {
+  if ((opts.platform ?? process.platform) !== "win32") return false;
+  const found = findProfileChrome(userDataDir, opts);
+  if (!found || found.leaderAlive) return false;
+  const locked = opts.locked ?? windowsProfileLocked;
+  return waitUntil(() => !locked(userDataDir), opts.waitMs ?? ENDING_WAIT_MS);
 }
 
 export interface ShutdownOptions {

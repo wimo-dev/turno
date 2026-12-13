@@ -544,6 +544,12 @@ function identityChecks(
         .replace(/^browser identity "[^"]+" is /, "")
         .replace(/\. .*$/, ""),
     });
+  } else if (chrome && !chrome.leaderAlive && process.platform === "win32") {
+    // Windows: a Chrome that has ended keeps the profile until it is gone; there is nothing to stop.
+    add({
+      level: "info",
+      text: `Chrome pid ${chrome.pid} has ended and holds this profile until it finishes shutting down`,
+    });
   } else if (chrome?.owner === "orphan") {
     add({
       level: "warn",

@@ -11,6 +11,7 @@ import {
   stopChrome,
   sweepOrphan,
   usesProfile,
+  waitForEndingChrome,
 } from "../src/lifecycle.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -262,10 +263,11 @@ describe("on Windows", () => {
   const profile = "C:\\Users\\a\\AppData\\Local\\turno\\data\\browser\\identities\\work";
   const winTable = (rows: [number, number, string][]): ProcTable =>
     new Map(rows.map(([pid, ppid, command]) => [pid, { pid, ppid, pgid: pid, command }]));
-  const opts = (t: ProcTable, locked = true) => ({
+  const opts = (t: ProcTable, locked = true, alive = true) => ({
     platform: "win32" as const,
     table: t,
     locked: () => locked,
+    alive: () => alive,
     selfPid: 7,
   });
 
@@ -287,6 +289,33 @@ describe("on Windows", () => {
     expect(findProfileChrome(profile, opts(t))?.owner).toBe("other");
     t.get(900)!.ppid = 7;
     expect(findProfileChrome(profile, opts(t))?.owner).toBe("self");
+  });
+
+  it("tells a Chrome that has ended and is still going from a running one, and leaves it to go", async () => {
+    const t = winTable([[900, 4444, `${WIN_CHROME} --user-data-dir=${profile} --remote-debugging-pipe`]]);
+    expect(findProfileChrome(profile, opts(t, true, false))).toEqual({
+      pid: 900,
+      pgid: 900,
+      leaderAlive: false,
+      owner: "orphan",
+    });
+    const killTree = vi.fn();
+    expect(await sweepOrphan(profile, { ...opts(t, true, false), killTree })).toEqual({ action: "ending", pid: 900 });
+    expect(killTree).not.toHaveBeenCalled();
+  });
+
+  it("waits for an ended Chrome to let go of the profile, and not for a running one", async () => {
+    const t = winTable([[900, 4444, `${WIN_CHROME} --user-data-dir=${profile} --remote-debugging-pipe`]]);
+    let checks = 0;
+    const goesAfter3 = { ...opts(t, true, false), locked: () => ++checks <= 3, waitMs: 5_000 };
+    expect(await waitForEndingChrome(profile, goesAfter3)).toBe(true);
+    expect(checks).toBe(4);
+    expect(await waitForEndingChrome(profile, { ...opts(t, true, false), waitMs: 100 })).toBe(false);
+    const running = { ...opts(t), locked: vi.fn(() => true), waitMs: 5_000 };
+    const started = Date.now();
+    expect(await waitForEndingChrome(profile, running)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(await waitForEndingChrome(profile, { ...opts(t, true, false), platform: "linux" as const })).toBe(false);
   });
 
   it("closes the tree's windows, then ends the tree with taskkill", async () => {
