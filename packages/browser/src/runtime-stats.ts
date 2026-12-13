@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { replaceFileSync } from "turno-core/paths";
 import { type ProcTable, pidAlive, readProcTable } from "turno-core/process";
 import { identityStateDir } from "./ids.js";
@@ -31,9 +32,15 @@ export interface BrowserStats {
   lastNavigationAt: string | null;
 }
 
+/** This package's package.json: its version, and when it was written (installed). */
+export const PACKAGE_JSON = fileURLToPath(new URL("../package.json", import.meta.url));
+export const PACKAGE_VERSION = (JSON.parse(readFileSync(PACKAGE_JSON, "utf8")) as { version: string }).version;
+
 export interface ServerStats {
   v: 1;
   pid: number;
+  /** turno-browser's version; absent in servers of versions before it was written here. */
+  version?: string;
   /** When the server process started. */
   startedAt: string;
   updatedAt: string;
@@ -85,6 +92,7 @@ export class RuntimeReport {
     const body: Omit<ServerStats, "updatedAt"> = {
       v: 1,
       pid: this.pid,
+      version: PACKAGE_VERSION,
       startedAt: this.startedAt,
       browsers: [...this.browsers.values()],
     };

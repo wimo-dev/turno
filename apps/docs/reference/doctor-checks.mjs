@@ -496,6 +496,23 @@ export const DOCTOR_CHECKS = [
     why: "A turno-browser-mcp with the virtual display on was killed before it could stop the Xvfb it started. The next server that starts a virtual display stops it too.",
   },
   {
+    id: "browser-background-outdated",
+    source: BROWSER,
+    match: "another version than the installed <installed>, until it restarts",
+    title: "The background server runs another turno-browser version",
+    why: "A process keeps the code it started with. turno-browser was updated while the background server that `turno-browser do` uses was running (or that server came from another build), so `do` still talks to the version it started with, which may lack fixes or carry bugs of its own, until that server stops: on its idle limit, or when it is stopped or restarted.",
+    after: "`background restart <id> --when-idle` waits for the calls in flight, then starts the server again on the installed version. Run doctor again to see it gone.",
+  },
+  {
+    id: "browser-stdio-outdated",
+    source: BROWSER,
+    match: "another version than the installed <installed>, until the agent session that started it ends",
+    title: "An agent's server runs another turno-browser version",
+    why: "An agent starts turno-browser-mcp when its session starts and keeps it until the session ends, and a process keeps the code it started with. A session that was open when turno-browser was updated, or one started from another build (a development checkout, npx), runs another version than the installed one. A server whose report has no version started before the installed package was written, so it runs an older one too.",
+    fix: "End the agent session that started it. When doctor can tell the pid is a turno-browser-mcp, it names the command that stops the process too.",
+    after: "Once that session has ended or the process has stopped, run doctor again: the row is gone, and the agent's next session starts the installed version.",
+  },
+  {
     id: "browser-code-helper-unusable",
     source: BROWSER,
     match: "one-time code helper unusable",

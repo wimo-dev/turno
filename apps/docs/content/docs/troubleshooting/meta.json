@@ -72,6 +72,8 @@
     "browser-no-display",
     "browser-virtual-display-no-xvfb",
     "browser-stray-xvfb",
+    "browser-background-outdated",
+    "browser-stdio-outdated",
     "browser-code-helper-unusable",
     "browser-display-not-set",
     "browser-memory-pressure",

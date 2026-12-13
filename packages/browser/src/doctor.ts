@@ -6,7 +6,7 @@ import { type ProcTable, readProcTable, signalProcess } from "turno-core/process
 import { type PressureProbe, memoryPressureProbe } from "turno-core/memory";
 import { type SecretStore, describeSecretStore, secretStore, windowsPowerShell } from "turno-core/secrets";
 import { type ActKey, describeAct, resolveActFallback } from "./act-chain.js";
-import { backgroundAlive, readBackgroundState } from "./background-state.js";
+import { type BackgroundState, backgroundAlive, readBackgroundState } from "./background-state.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import {
   type BrowserLaunch,
@@ -48,7 +48,8 @@ import { findProfileChrome, sweepOrphan } from "./lifecycle.js";
 import { VERIFIED_PATCHRIGHT, patchrightCoreVersion } from "./patchright.js";
 import { totalMemory } from "./memory.js";
 import { readChallenges, summarizeChallenges } from "./reputation.js";
-import { inUseMessage, readRuntimeLock, runtimeLockAlive, runtimeLockPath } from "./runtime-lock.js";
+import { inUseMessage, readRuntimeLock, runtimeLockAlive, runtimeLockPath, stopCommand } from "./runtime-lock.js";
+import { PACKAGE_JSON, PACKAGE_VERSION, readServerStats } from "./runtime-stats.js";
 import {
   type IdentitySettings,
   acceptLanguages,
@@ -498,12 +499,52 @@ function providerRows(id: string, settings: IdentitySettings | undefined, env: N
   return out;
 }
 
+/**
+ * The servers of the identity that run another turno-browser than the one installed: a process
+ * keeps the code it started with. The background server's state and each server's runtime report
+ * say their version; a report from a version before reports had one counts as older when the
+ * server started before the installed package.json was written. A pid the process table shows
+ * running another program was reused: no row; one it does not show gets no stop command.
+ */
+function outdatedRows(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  background: BackgroundState | undefined,
+  procs: () => ProcTable | undefined,
+  installed = PACKAGE_VERSION,
+  installedAt = statSync(PACKAGE_JSON).mtimeMs,
+): Omit<DoctorCheck, "area">[] {
+  const out: Omit<DoctorCheck, "area">[] = [];
+  const live = background?.transport && backgroundAlive(background) ? background : undefined;
+  if (live && live.version !== installed)
+    out.push({
+      level: "warn",
+      text: `background server (pid ${live.pid}) runs turno-browser ${live.version}, another version than the installed ${installed}, until it restarts`,
+      fix: `turno-browser background restart ${id} --when-idle`,
+    });
+  for (const s of readServerStats(id, env)) {
+    if (s.pid === live?.pid) continue;
+    if (s.version !== undefined ? s.version === installed : Date.parse(s.startedAt) >= installedAt) continue;
+    const command = procs()?.get(s.pid)?.command;
+    const ours = command !== undefined && /turno-browser-mcp|bin[\\/]mcp\.js/i.test(command);
+    if (command !== undefined && !ours) continue;
+    const runs = s.version !== undefined ? `turno-browser ${s.version}` : "an older turno-browser";
+    out.push({
+      level: "warn",
+      text: `turno-browser-mcp (pid ${s.pid}) since ${s.startedAt} runs ${runs}, another version than the installed ${installed}, until the agent session that started it ends`,
+      manual: ours ? `end that agent session, or stop the process: ${stopCommand(s.pid)}` : "end that agent session",
+    });
+  }
+  return out;
+}
+
 function identityChecks(
   id: string,
   env: NodeJS.ProcessEnv,
   now: Date,
   servers: readonly ServedIdentity[] = [],
   installed: readonly DetectedBrowser[] = [],
+  procs: () => ProcTable | undefined = () => undefined,
 ): DoctorCheck[] {
   const area = `identity ${id}`;
   const out: DoctorCheck[] = [];
@@ -586,6 +627,7 @@ function identityChecks(
       fix: `turno-browser background stop ${id}`,
     });
   }
+  for (const row of outdatedRows(id, env, background, procs)) add(row);
 
   // A profile nobody signed in to by hand starts signed out everywhere: say so before an agent finds out.
   if (!readLoginRecord(id, env) && !profileHasCookies(id, env)) {
@@ -1152,9 +1194,14 @@ async function collect(
       fix: "turno identity add browser:<id>",
     });
   const installed = [...(chrome ? [{ id: "chrome" as const, label: "Google Chrome", ...chrome }] : []), ...others];
+  let table: ProcTable | undefined | null = null;
+  const procs = () => {
+    if (table === null) table = (opts.procTable ?? readProcTable)();
+    return table;
+  };
   for (const id of ids)
     checks.push(
-      ...identityChecks(id, env, now, opts.servers, installed),
+      ...identityChecks(id, env, now, opts.servers, installed, procs),
       ...(await networkRows(id, env, opts)),
       ...(await vaultRows(id, env, opts)),
       ...passkeyRows(id, env),

@@ -99,6 +99,8 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [There is no display for a headed Chrome](/docs/troubleshooting/browser-no-display) | `no display: a headed Chrome cannot open here` | warning |
 | [The virtual display is on, and Xvfb is not installed](/docs/troubleshooting/browser-virtual-display-no-xvfb) | `TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed: a server that is not headless does not start` | failure |
 | [An Xvfb was left running](/docs/troubleshooting/browser-stray-xvfb) | `Xvfb pid <stray> was left running by a server that is gone` | warning |
+| [The background server runs another turno-browser version](/docs/troubleshooting/browser-background-outdated) | `background server (pid <pid>) runs turno-browser <version>, another version than the installed <installed>, until it restarts` | warning |
+| [An agent's server runs another turno-browser version](/docs/troubleshooting/browser-stdio-outdated) | `turno-browser-mcp (pid <pid>) since <started at> runs <runs>, another version than the installed <installed>, until the agent session that started it ends` | warning |
 | [The one-time code helper cannot run](/docs/troubleshooting/browser-code-helper-unusable) | `one-time code helper unusable: <message>` | failure |
 | [An X server is running, but DISPLAY is not set](/docs/troubleshooting/browser-display-not-set) | `DISPLAY is not set, but an X server is running here on <display>` | warning |
 | [The machine is short of memory](/docs/troubleshooting/browser-memory-pressure) | `memory pressure is <level> on this machine (<total> in all): every Chrome an identity opens adds to it` | warning |

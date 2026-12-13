@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -11,7 +11,9 @@ import { writeHealth } from "../src/health.js";
 import { VERIFIED_PATCHRIGHT } from "../src/patchright.js";
 import { addIdentity, identityDir } from "../src/identities.js";
 import { recordChallenge } from "../src/reputation.js";
-import { acquireRuntimeLock, runtimeLockPath } from "../src/runtime-lock.js";
+import { acquireRuntimeLock, runtimeLockPath, stopCommand } from "../src/runtime-lock.js";
+import { PACKAGE_JSON, PACKAGE_VERSION } from "../src/runtime-stats.js";
+import { identityStateDir } from "../src/ids.js";
 import { identitySettingsPath, systemTimezone, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultItem } from "../src/vault.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -484,6 +486,46 @@ describe("browser doctor: identities", () => {
       text: `background server (pid ${process.pid}) since ${NOW.toISOString()} serves it to turno-browser do; an agent's server of this identity cannot open the browser until it stops; it exits after 15m without a request`,
       fix: "turno-browser background stop school",
     });
+  });
+
+  it("lists the servers that run another turno-browser than the installed one", async () => {
+    addIdentity("school", sb.env);
+    const dir = backgroundDir("school", sb.env);
+    mkdirSync(dir, { recursive: true });
+    const state = { v: 1, pid: process.pid, identity: "school", version: "0.0.0", startedAt: NOW.toISOString() };
+    writeFileSync(join(dir, "server.json"), JSON.stringify({ ...state, idleMs: 0, transport: "socket", socket: "s" }));
+    const servers = join(identityStateDir("school", sb.env), "servers");
+    mkdirSync(servers, { recursive: true });
+    const report = (pid: number, startedAt: string, version?: string) =>
+      writeFileSync(join(servers, `${pid}.json`), JSON.stringify({ v: 1, pid, startedAt, browsers: [], version }));
+    const now = new Date().toISOString();
+    const live = () => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const [agent, current, reused] = [live(), live(), live()];
+    // The process table: the reused pid now runs another node program.
+    const proc = (p: ChildProcess, command: string) =>
+      [p.pid!, { pid: p.pid!, ppid: 1, pgid: p.pid!, command }] as const;
+    const mcp = "node /opt/turno-browser/dist/bin/mcp.js --identity school";
+    const table = new Map([proc(agent, mcp), proc(current, mcp), proc(reused, "node server.js")]);
+    try {
+      report(agent.pid!, now, "0.0.0");
+      report(current.pid!, now, PACKAGE_VERSION);
+      report(reused.pid!, now, "0.0.0");
+      // A report from before reports had a version, of a pid not in the table: no command to stop it.
+      const old =
+        process.platform === "win32"
+          ? []
+          : [/^turno-browser-mcp \(pid 1\) since .* runs an older turno-browser, .* => end that agent session$/];
+      if (old.length) report(1, new Date(statSync(PACKAGE_JSON).mtimeMs - 1000).toISOString());
+      const { checks } = await doctor({ procTable: () => table });
+      const rows = checks.filter((c) => c.area === "identity school" && c.level === "warn");
+      expect(rows.map((r) => `${r.text} => ${r.fix ?? r.manual}`)).toEqual([
+        `background server (pid ${process.pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until it restarts => turno-browser background restart school --when-idle`,
+        ...old.map((re) => expect.stringMatching(re)),
+        `turno-browser-mcp (pid ${agent.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session, or stop the process: ${stopCommand(agent.pid!)}`,
+      ]);
+    } finally {
+      for (const p of [agent, current, reused]) p.kill();
+    }
   });
 
   it("treats a profile lock of a Chrome that is gone as free", async () => {
