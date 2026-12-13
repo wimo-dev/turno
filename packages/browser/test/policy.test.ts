@@ -1,5 +1,5 @@
 import { registerRefusal } from "../src/passkey-register.js";
-import { symlinkSync } from "node:fs";
+import { existsSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
@@ -10,7 +10,9 @@ import {
   navigationVerdict,
   parseHostPattern,
   policyRefusal,
+  privateFileRefusal,
 } from "../src/policy.js";
+import { identityStateDir } from "../src/ids.js";
 import { identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -134,8 +136,6 @@ describe("policyRefusal", () => {
   const call = () => ({
     id: "shop",
     policy: { allowedDomains: ["example.com"] },
-    cwd: sb.home,
-    env: sb.env,
   });
 
   it("refuses a navigation to another host with the host and the allowed list", () => {
@@ -149,27 +149,51 @@ describe("policyRefusal", () => {
     );
   });
 
-  it("refuses a file argument inside turno's own folders, by any path", () => {
-    writeIdentitySettings("shop", { policy: { allowedDomains: ["example.com"] } }, sb.env);
-    const file = identitySettingsPath("shop", sb.env);
-    expect(policyRefusal(call(), "browser_evaluate", { function: "() => 1", filename: file })).toContain(
+  it("refuses a file argument inside turno's own folders for any identity, policy or not, by any path", () => {
+    addIdentity("plain", sb.env);
+    const file = identitySettingsPath("plain", sb.env);
+    const refused = (args: Record<string, unknown>, cwd = sb.home) =>
+      privateFileRefusal("browser_snapshot", args, cwd, sb.env);
+    expect(
+      privateFileRefusal("browser_evaluate", { function: "() => ({ origins: [] })", filename: file }, sb.home, sb.env),
+    ).toContain("turno's own folders");
+    // A file in the state folder that does not exist yet, under a folder that does not either.
+    const state = join(dirname(identityStateDir("plain", sb.env)), "new", "script-origins.json");
+    expect(refused({ filename: state })).toContain("turno's own folders");
+    expect(refused({ filename: "share/turno/x.md" }, `${sb.home}/.local`)).toContain("turno's own folders");
+    expect(refused({ filename: "page.md" })).toBeUndefined();
+    expect(refused({ filename: "identity.json", _meta: { cwd: dirname(file) } })).toContain("turno's own folders");
+    expect(privateFileRefusal("browser_file_upload", { paths: ["ok.txt", file] }, sb.home, sb.env)).toContain(
       "turno's own folders",
     );
-    expect(
-      policyRefusal({ ...call(), cwd: `${sb.home}/.local` }, "browser_snapshot", { filename: "share/turno/x.md" }),
-    ).toContain("turno's own folders");
-    expect(policyRefusal(call(), "browser_snapshot", { filename: "page.md" })).toBeUndefined();
-    expect(
-      policyRefusal(call(), "browser_snapshot", { filename: "identity.json", _meta: { cwd: dirname(file) } }),
-    ).toContain("turno's own folders");
     if (process.platform !== "linux")
-      expect(policyRefusal(call(), "browser_snapshot", { filename: file.toUpperCase() })).toContain(
-        "turno's own folders",
-      );
+      expect(refused({ filename: file.toUpperCase() })).toContain("turno's own folders");
     if (process.platform !== "win32") {
+      // A link to a file that does not exist yet, and a folder link into turno's state.
       symlinkSync(join(dirname(file), "later.md"), join(sb.home, "link.md"));
-      expect(policyRefusal(call(), "browser_snapshot", { filename: "link.md" })).toContain("turno's own folders");
+      expect(refused({ filename: "link.md" })).toContain("turno's own folders");
+      symlinkSync(dirname(identityStateDir("plain", sb.env)), join(sb.home, "state-link"));
+      expect(refused({ filename: "state-link/plain/script-origins.json" })).toContain("turno's own folders");
     }
+  });
+
+  it("reads a relative turno folder from the process's folder, and follows a link one name at a time", () => {
+    // A relative state folder, one name long, that does not exist yet.
+    const name = `turno-state-${process.pid}-${Date.now()}`;
+    const env = { ...sb.env, TURNO_STATE_DIR: name };
+    expect(existsSync(name)).toBe(false);
+    expect(
+      privateFileRefusal("browser_snapshot", { filename: join(process.cwd(), name, "x.json") }, sb.home, env),
+    ).toContain("turno's own folders");
+    if (process.platform === "win32") return;
+    // A link to a file that does not exist yet, through a linked folder and then `..`: the `..`
+    // leads to the parent of the folder the link points to, not back to where the link is.
+    addIdentity("hop", sb.env);
+    const folder = dirname(identitySettingsPath("hop", sb.env));
+    symlinkSync(folder, join(sb.home, "hop"));
+    symlinkSync("hop/../later.md", join(sb.home, "through.md"));
+    const refused = privateFileRefusal("browser_snapshot", { filename: "through.md" }, sb.home, sb.env);
+    expect(refused).toContain("turno's own folders");
   });
 });
 

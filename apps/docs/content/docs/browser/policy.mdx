@@ -88,7 +88,7 @@ Whatever the list says:
 - **Any policy turns `run_code` off.** `browser_run_code_unsafe` runs code in the server process, which could rewrite `identity.json` and the policy with it.
 - **`allowedDomains` turns `network` off**: a route the agent adds runs before the domain check and could let a navigation through. A server started with `--caps network` for such an identity refuses to start, and so does any `--caps` whose every tool the policy turns off.
 - **`allowedDomains` does not go with attach mode** (the check would apply to your own tabs) or read mode (Lightpanda).
-- **Files inside turno's own folders are off limits**: a tool's `filename` or `paths` argument that points inside them is refused, so a tool that writes a file cannot reach `identity.json`.
+- **Files inside turno's own folders are off limits**, for every identity, with or without a policy: a tool's `filename` or `paths` argument that points inside them is refused, symbolic links followed, so a tool that writes a file cannot reach `identity.json`.
 - `browser_request_human` cannot be disabled: it hands a step to the person and needs no permission the agent does not have.
 
 ### `browser_batch` under a policy

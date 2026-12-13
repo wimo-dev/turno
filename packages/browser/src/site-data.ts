@@ -2,8 +2,9 @@ import { readScriptOrigins, scriptOriginsFile, writeScriptOrigins } from "./agen
 import { withProfile } from "./session-export.js";
 
 /**
- * What `clearSiteData` clears for an origin: everything Chrome keeps for it except its cookies,
- * so a sign-in kept in cookies stays (`Storage.clearDataForOrigin`'s storage types).
+ * What `clearSiteData` clears for an origin (`Storage.clearDataForOrigin`'s storage types): its
+ * site storage, not its cookies, so a sign-in kept in cookies stays. Chrome keeps its HTTP cache
+ * and the names of its storage buckets either way.
  */
 const SITE_DATA_TYPES = [
   "file_systems",
@@ -44,11 +45,13 @@ export interface ClearedSite {
 }
 
 /**
- * Clears the data the identity's profile keeps for each origin except its cookies (service
- * workers, caches, IndexedDB, local storage and the rest of `SITE_DATA_TYPES`) and removes the
- * origin's mark, so browser_login fills its pages again. Opens the profile headless, with the
- * identity's lock: its servers have to be stopped. A page of one of the origins that Chrome
- * restored is closed first, so it does not register anything again.
+ * Clears the site storage the identity's profile keeps for each origin (`SITE_DATA_TYPES`:
+ * service workers, Cache Storage, IndexedDB, local storage, file systems and the rest) and removes
+ * the origin's mark, so browser_login fills its pages again. Its cookies stay, and so do its HTTP
+ * cache and the names of its storage buckets, emptied. Opens the profile headless, with the
+ * identity's lock: its servers have to be stopped. A page Chrome restored that shows or embeds
+ * one of the origins is closed first, so it does not register anything again. The marks are read
+ * and written inside the lock, after the clearing: if it fails, they stay.
  */
 export async function clearSiteData(
   id: string,
@@ -58,17 +61,18 @@ export async function clearSiteData(
   if (origins.length === 0) throw new Error("name at least one origin to clear");
   const wanted = [...new Set(origins.map(siteOrigin))];
   const file = scriptOriginsFile(id, env);
-  // Read before Chrome starts: a file that cannot be read stops here, with nothing cleared.
-  const marked = new Set(readScriptOrigins(file));
-  await withProfile(id, env, "clear-site", async (ctx) => {
+  // A file that cannot be read stops here, before Chrome starts, with nothing cleared.
+  readScriptOrigins(file);
+  return await withProfile(id, env, "clear-site", async (ctx) => {
     for (const page of ctx.pages()) {
-      let pageOrigin: string | undefined;
-      try {
-        pageOrigin = new URL(page.url()).origin;
-      } catch {
-        pageOrigin = undefined;
-      }
-      if (pageOrigin && wanted.includes(pageOrigin)) await page.close();
+      const shown = page.frames().some((frame) => {
+        try {
+          return wanted.includes(new URL(frame.url()).origin);
+        } catch {
+          return false;
+        }
+      });
+      if (shown) await page.close();
     }
     const page = ctx.pages()[0] ?? (await ctx.newPage());
     const cdp = await ctx.newCDPSession(page);
@@ -78,9 +82,10 @@ export async function clearSiteData(
     } finally {
       await cdp.detach().catch(() => undefined);
     }
+    const marked = new Set(readScriptOrigins(file));
+    const cleared = wanted.map((origin) => ({ origin, wasMarked: marked.has(origin) }));
+    for (const origin of wanted) marked.delete(origin);
+    writeScriptOrigins(file, marked);
+    return cleared;
   });
-  const cleared = wanted.map((origin) => ({ origin, wasMarked: marked.has(origin) }));
-  for (const origin of wanted) marked.delete(origin);
-  writeScriptOrigins(file, marked);
-  return cleared;
 }

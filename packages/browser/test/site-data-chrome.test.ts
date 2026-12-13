@@ -1,10 +1,12 @@
 import { execFile } from "node:child_process";
+import { existsSync, symlinkSync } from "node:fs";
 import { type Server, createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { readScriptOrigins, scriptOriginsFile } from "../src/agent-code.js";
 import { addIdentity } from "../src/identities.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -86,8 +88,9 @@ function tb(...args: string[]): Promise<{ code: number; stdout: string; stderr: 
 }
 
 /**
- * A site whose sign-in page sets a cookie and registers the site's own service worker on every
- * load; `/agent-sw.js` is the worker an agent's script registers, under `/agent/`.
+ * A site whose sign-in page registers the site's own service worker on every load; `/remember`
+ * sets a persistent cookie once, `/other` shows the cookies it is sent, and `/agent-sw.js` is the
+ * worker an agent's script registers, under `/agent/`.
  */
 async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const pages: Record<string, [string, string]> = {
@@ -102,6 +105,7 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
     "/sw.js": ["text/javascript", `self.addEventListener("fetch", () => {});`],
     "/agent-sw.js": ["text/javascript", `self.addEventListener("fetch", () => {});`],
     "/other": ["text/html", "<title>Other</title><p>Other</p>"],
+    "/remember": ["text/html", "<title>Remember</title><p>Remembered</p>"],
   };
   const server: Server = createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://x").pathname;
@@ -110,8 +114,10 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.writeHead(404).end();
       return;
     }
-    if (path === "/login") res.setHeader("set-cookie", "kept=1; Path=/");
-    res.writeHead(200, { "content-type": `${page[0]}; charset=utf-8` }).end(page[1]);
+    if (path === "/remember") res.setHeader("set-cookie", "kept=1; Path=/; Max-Age=86400");
+    // `/other` shows the cookies it was sent, so a test reads them without running a script.
+    const body = path === "/other" ? `${page[1]}<p>Cookies: ${req.headers.cookie ?? "none"}</p>` : page[1];
+    res.writeHead(200, { "content-type": `${page[0]}; charset=utf-8` }).end(body);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as { port: number };
@@ -129,7 +135,7 @@ describe.skipIf(reason !== undefined)(
     ? `origins kept across servers on real Chrome (skipped: ${reason})`
     : "origins kept across servers on real Chrome",
   () => {
-    it("refuses an origin a script ran on after a restart, and clear-site clears it except its cookies", async () => {
+    it("refuses an origin a script ran on after a restart, and clear-site clears its site storage, cookies kept", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       const origin = web.url;
@@ -144,6 +150,7 @@ describe.skipIf(reason !== undefined)(
 
       // A script of the agent leaves a service worker and a storage item on the site.
       let client = await start("kept");
+      await call(client, "browser_navigate", { url: `${origin}/remember` });
       await call(client, "browser_navigate", { url: `${origin}/login` });
       const left = await call(client, "browser_evaluate", {
         function: `async () => { await navigator.serviceWorker.register("/agent-sw.js", { scope: "/agent/" });
@@ -172,22 +179,54 @@ describe.skipIf(reason !== undefined)(
       const cleared = await tb("clear-site", "kept", `${origin}/login`);
       expect(cleared.code, cleared.stderr).toBe(0);
       expect(cleared.stdout).toContain(
-        `Cleared the data of ${origin} except its cookies; browser_login fills its pages again.`,
+        `Cleared the site storage of ${origin}, cookies kept; browser_login fills its pages again.`,
       );
       expect(JSON.parse((await tb("clear-site", "kept", "--json")).stdout).marked).toEqual([]);
 
-      // The site's page registers its own worker again as it loads, and browser_login fills.
+      // The cookie set once before is still sent, read without a script and before any page
+      // could set anything again.
       client = await start("kept");
+      await call(client, "browser_navigate", { url: `${origin}/other` });
+      const sent = await call(client, "browser_snapshot");
+      expect(sent.text).toContain("Cookies: kept=1");
+      // The site's page registers its own worker again as it loads, and browser_login fills.
       await call(client, "browser_navigate", { url: `${origin}/login` });
       const filled = await call(client, "browser_login", { site: "local" });
       expect(filled.error, filled.text).toBe(false);
       expect(filled.text).not.toContain(PASSWORD);
       await call(client, "browser_navigate", { url: `${origin}/other` });
       const after = await call(client, "browser_evaluate", {
-        function: `async () => [${SCOPES.replace("async () => ", "")}, String(localStorage.getItem("left")), document.cookie].join(" | ")`,
+        function: `async () => [${SCOPES.replace("async () => ", "")}, String(localStorage.getItem("left"))].join(" | ")`,
       });
-      expect(after.text).toContain("/ | null | kept=1");
+      expect(after.text).toContain("/ | null");
       expect(after.text).not.toContain("/agent/");
     }, 240_000);
+
+    it("refuses a file argument inside turno's own folders without a policy, through a link too", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("plain", sb.env);
+      // The server's workspace is the home folder, which holds turno's folders.
+      const client = await start("plain");
+      await call(client, "browser_navigate", { url: `${web.url}/other` });
+      expect((await call(client, "browser_evaluate", { function: "() => 1" })).error).toBe(false);
+      const marks = scriptOriginsFile("plain", sb.env);
+      expect(readScriptOrigins(marks)).toEqual([web.url]);
+
+      const write = await call(client, "browser_evaluate", { function: "() => ({ origins: [] })", filename: marks });
+      expect(write.error, write.text).toBe(true);
+      expect(write.text).toContain("turno's own folders");
+      if (process.platform !== "win32") {
+        symlinkSync(dirname(marks), join(sb.home, "marks-link"));
+        const linked = await call(client, "browser_snapshot", { filename: "marks-link/script-origins.json" });
+        expect(linked.error, linked.text).toBe(true);
+        expect(linked.text).toContain("turno's own folders");
+      }
+      expect(readScriptOrigins(marks)).toEqual([web.url]);
+      // A file elsewhere in the workspace is written as before.
+      const page = await call(client, "browser_snapshot", { filename: "page.md" });
+      expect(page.error, page.text).toBe(false);
+      expect(existsSync(join(sb.home, "page.md"))).toBe(true);
+    }, 120_000);
   },
 );

@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Page } from "patchright-core";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { AgentCode, codeUrlRefusal, readScriptOrigins, writeScriptOrigins } from "../src/agent-code.js";
 
 type FakeFrame = { url: string; answer: "origin" | "busy" | "gone" };
@@ -26,7 +26,14 @@ function page(frames: FakeFrame[] = []): Page {
             ? new Promise(() => {})
             : f.answer === "gone"
               ? Promise.reject(new Error("Frame was detached"))
-              : Promise.resolve(f.url.startsWith("about:") ? "https://opener.example" : new URL(f.url).origin),
+              : Promise.resolve(
+                  f.url.startsWith("about:")
+                    ? "https://opener.example"
+                    : // Chrome gives a chrome: page an origin that Node's URL does not.
+                      f.url.startsWith("chrome:")
+                      ? `chrome://${new URL(f.url).host}`
+                      : new URL(f.url).origin,
+                ),
       })),
     isClosed: () => false,
     url: () => frames[0]?.url ?? "about:blank",
@@ -341,8 +348,54 @@ describe("AgentCode origins kept on disk", () => {
       ),
     );
     expect(readFileSync(file, "utf8")).toBe("{ not json");
-    writeFileSync(file, JSON.stringify({ origins: ["https://app.example/path"] }));
+    writeFileSync(file, JSON.stringify({ sites: [] }));
     expect(() => readScriptOrigins(file)).toThrow(/does not hold/);
+  });
+
+  it("keeps only http(s) origins, and skips any other entry of the file", async () => {
+    const file = dir();
+    const code = new AgentCode();
+    code.persistTo(file, clear);
+    await ran(
+      code,
+      "browser_evaluate",
+      page([
+        { url: "chrome://version/", answer: "origin" },
+        { url: "https://app.example/x", answer: "origin" },
+      ]),
+    );
+    expect(readScriptOrigins(file)).toEqual(["https://app.example"]);
+    // This server still refuses the chrome: page.
+    expect(await code.refusal(page([{ url: "chrome://version/", answer: "origin" }]), "browser_login", "a")).toMatch(
+      /ran on chrome:\/\/version/,
+    );
+    writeFileSync(
+      file,
+      JSON.stringify({ origins: ["chrome://version", "https://app.example/path", 7, "https://b.example"] }),
+    );
+    expect(readScriptOrigins(file)).toEqual(["https://b.example"]);
+    const later = new AgentCode();
+    later.persistTo(file, clear);
+    expect(await later.refusal(signIn("https://b.example/login"), "browser_login", "a")).toMatch(
+      /ran on https:\/\/b\.example, in this server or an earlier one/,
+    );
+    expect(await later.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+  });
+
+  it("says in the refusal when the origins could not be written", async () => {
+    const file = dir();
+    const code = new AgentCode();
+    code.persistTo(file, clear);
+    // Once the server has read it, the folder the file goes in turns into a file: the write fails.
+    mkdirSync(dirname(dirname(file)), { recursive: true });
+    writeFileSync(dirname(file), "");
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+    await ran(code, "browser_evaluate", signIn("https://app.example/x"));
+    expect(String(stderr.mock.calls[0]?.[0])).toMatch(/could not keep the origins/);
+    expect(await code.refusal(signIn("https://app.example/login"), "browser_login", "a")).toMatch(
+      /could not write them to disk \(.+\), so a later server will not refuse them/,
+    );
   });
 
   it("removes the file once no origin is left", () => {

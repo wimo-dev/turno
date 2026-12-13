@@ -254,31 +254,34 @@ What it guards against:
   a site, such as a service worker, can also stay active after the browser restarts, so an identity
   whose Chrome runs on its own profile keeps the origins it refuses for a script or a route in its
   state folder, and its later servers refuse them too. `turno-browser clear-site <id>` lists them,
-  and `turno-browser clear-site <id> <origin>`, with the identity's servers stopped, clears what the
-  profile keeps for that origin except its cookies (service workers, caches, IndexedDB, local
-  storage and the rest) and removes the mark, so a sign-in kept in cookies stays and `browser_login`
-  fills there again. What makes every page count (`browser_run_code_unsafe`, or an origin that could
-  not be read) is not kept. An identity in attach mode, read mode or on Camoufox keeps no origin; in
-  attach mode the person also closes the site's tabs or restarts Chrome before signing in again. A
-  frame that does not answer counts with its URL's origin; one with no URL of its own that does not
-  answer while a script runs counts as every origin. The refusal says what to do; nothing is filled
-  in its place. While `browser_login` fills, a flow's `browser_login` step included, the script
-  tools are refused on every page, and `browser_login` fills no page while a script tool call is
-  still running. A script tool runs on the page it was checked on, never on a tab that becomes the
-  current one meanwhile: when the tool takes that page, it is refused if the page closed or showed
-  another document since the check, and a script's result is still withheld afterwards if the page
-  came to hold filled values. A page that becomes the current tab, or shows another document, while
-  a script tool call runs counts as one it ran on, until the call returns or is answered. When a
-  call is answered before its script returns (it ran over its time limit, or it was cancelled),
-  `browser_login` names the tab the script still runs in: navigating or closing that tab ends it.
-  `browser_navigate`, `browser_tabs` and the steps of a batch or a replay refuse, with or without a
-  policy, a `url` argument that runs code in a page's origin: a `javascript:` or `vbscript:` URL,
-  and any `blob:` URL. A `data:` URL that shows a document opens without a policy, since its origin
-  is opaque and it reaches no other page. Under a policy that turns `evaluate` off it is refused, as
-  a page the agent writes, scripts included; a `data:` URL then opens only with no media type or as
-  plain text, CSV, JSON, PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image. A
-  password goes only into `<input type="password">`, a username and a code only into text inputs,
-  also when the model names the field.
+  and `turno-browser clear-site <id> <origin>`, with the identity's servers stopped, clears that
+  origin's site storage (service workers, Cache Storage, IndexedDB, local storage, file systems and
+  the rest) and removes the mark, so `browser_login` fills there again. Its cookies stay, so a
+  sign-in kept in them stays, and so do its HTTP cache and the names of its storage buckets,
+  emptied. Only http(s) origins are kept. What makes every page count (`browser_run_code_unsafe`, or
+  an origin that could not be read) is not kept. A tool's file arguments (`filename`, `paths`) never
+  reach inside turno's own folders, with or without a policy. An identity in attach mode, read mode
+  or on Camoufox keeps no origin; in attach mode the person also closes the site's tabs or restarts
+  Chrome before signing in again. A frame that does not answer counts with its URL's origin; one
+  with no URL of its own that does not answer while a script runs counts as every origin. The
+  refusal says what to do; nothing is filled in its place. While `browser_login` fills, a flow's
+  `browser_login` step included, the script tools are refused on every page, and `browser_login`
+  fills no page while a script tool call is still running. A script tool runs on the page it was
+  checked on, never on a tab that becomes the current one meanwhile: when the tool takes that page,
+  it is refused if the page closed or showed another document since the check, and a script's result
+  is still withheld afterwards if the page came to hold filled values. A page that becomes the
+  current tab, or shows another document, while a script tool call runs counts as one it ran on,
+  until the call returns or is answered. When a call is answered before its script returns (it ran
+  over its time limit, or it was cancelled), `browser_login` names the tab the script still runs in:
+  navigating or closing that tab ends it. `browser_navigate`, `browser_tabs` and the steps of a
+  batch or a replay refuse, with or without a policy, a `url` argument that runs code in a page's
+  origin: a `javascript:` or `vbscript:` URL, and any `blob:` URL. A `data:` URL that shows a
+  document opens without a policy, since its origin is opaque and it reaches no other page. Under a
+  policy that turns `evaluate` off it is refused, as a page the agent writes, scripts included; a
+  `data:` URL then opens only with no media type or as plain text, CSV, JSON, PDF, audio, video, or
+  a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image. A password goes only into
+  `<input type="password">`, a username and a code only into text inputs, also when the model names
+  the field.
 - **Being reached by a route.** `browser_route` adds no route with a body of its own (a non-empty
   `body`) where a value went in. A value went in where `browser_login` filled it, where a flow typed
   a value from the secret store, where the person typed a password or code in a

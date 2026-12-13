@@ -81,7 +81,16 @@ export class AgentCode {
    */
   private everywhere: "server-code" | "unreadable" | "kept" | undefined;
   /** Where the origins are kept across servers, and the command that clears one (`persistTo`). */
-  private kept: { file: string; clear: (origin: string) => string; problem?: string } | undefined;
+  private kept:
+    | {
+        file: string;
+        clear: (origin: string) => string;
+        /** The file could not be read: every origin counts. */
+        problem?: string;
+        /** The last save failed: a later server may not refuse what this one noted. */
+        unsaved?: string;
+      }
+    | undefined;
   /** A route was active at some point: a context watched only later may have missed a load. */
   private routedOnce = false;
   /** Contexts whose requests are watched; `blind` when watching began after a route was active. */
@@ -155,14 +164,20 @@ export class AgentCode {
     this.save();
   }
 
+  /**
+   * Writes the http(s) origins to the file; any other (a `chrome://` page's) counts in this
+   * server only, as no site's page shares it. A failure is said on stderr and in every refusal
+   * of this server (`unsaved`), since a later server would not know those origins.
+   */
   private save(): void {
     if (!this.kept || this.kept.problem) return;
     try {
-      writeScriptOrigins(this.kept.file, this.origins);
+      writeScriptOrigins(this.kept.file, [...this.origins].filter(webOrigin));
+      this.kept.unsaved = undefined;
     } catch (err) {
-      // This server still counts the origin; the next one would not know it, so say so.
+      this.kept.unsaved = `${this.kept.file}: ${(err as Error).message}`;
       process.stderr.write(
-        `turno-browser-mcp: could not keep the origins where a script of the agent ran in ${this.kept.file} (${(err as Error).message}); a later server will not refuse them\n`,
+        `turno-browser-mcp: could not keep the origins where a script of the agent ran in ${this.kept.unsaved}; a later server will not refuse them\n`,
       );
     }
   }
@@ -458,7 +473,10 @@ export class AgentCode {
       const how = clear
         ? ` To sign in there again, the person stops this identity's servers and clears the site's data, cookies kept: ${reached.map(clear).join("; ")}.`
         : "";
-      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}${this.kept ? ", in this server or an earlier one of this identity" : ""}. Nothing was filled. ${this.kept ? keptLasts : lasts}${how} ${policy}`;
+      const unsaved = this.kept?.unsaved
+        ? ` This identity could not write them to disk (${this.kept.unsaved}), so a later server will not refuse them; the person clears the site's data before signing in again.`
+        : "";
+      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}${this.kept ? ", in this server or an earlier one of this identity" : ""}. Nothing was filled. ${this.kept ? keptLasts : lasts}${unsaved}${how} ${policy}`;
     }
     return undefined;
   }
@@ -475,7 +493,8 @@ export function scriptOriginsFile(id: string, env: NodeJS.ProcessEnv = process.e
 
 /**
  * The origins kept in `file`, `{"origins": ["https://app.example", ...]}`; none when it does not
- * exist. A file that cannot be read or does not hold that shape is an error that names it.
+ * exist. An entry that is not an http(s) origin is left out, and a later write drops it. A file
+ * that cannot be read, is not JSON or holds no `origins` list is an error that names it.
  */
 export function readScriptOrigins(file: string): string[] {
   let text: string;
@@ -492,9 +511,13 @@ export function readScriptOrigins(file: string): string[] {
     throw new Error(`${file} is not valid JSON`);
   }
   const list = (data as { origins?: unknown } | null)?.origins;
-  if (!Array.isArray(list) || !list.every((o) => typeof o === "string" && origin(o) === o))
-    throw new Error(`${file} does not hold {"origins": ["https://..."]}`);
-  return list as string[];
+  if (!Array.isArray(list)) throw new Error(`${file} does not hold {"origins": ["https://..."]}`);
+  return list.filter((o): o is string => typeof o === "string" && webOrigin(o));
+}
+
+/** Whether `text` is an http(s) origin as `URL` writes it, such as `https://app.example:8443`. */
+function webOrigin(text: string): boolean {
+  return /^https?:/.test(text) && origin(text) === text;
 }
 
 /** Writes `origins` to `file` (owner only), or removes it when there are none. */

@@ -107,6 +107,7 @@ import {
   hostPatterns,
   policyEngineClash,
   policyRefusal,
+  privateFileRefusal,
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
@@ -1721,8 +1722,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A URL that runs code is no navigation; a data: document only with a policy (`agent-code.ts`).
     const code = codeUrlRefusal(name, args, disabledTools(policy).has("browser_evaluate"));
     if (code) return code;
+    // With or without a policy: no file argument reaches turno's own folders.
+    const file = privateFileRefusal(name, args, this.info().cwd, identity?.env ?? process.env);
+    if (file) return file;
     if (!policy || !identity) return undefined;
-    return policyRefusal({ id: identity.id, policy, cwd: this.info().cwd, env: identity.env }, name, args);
+    return policyRefusal({ id: identity.id, policy }, name, args);
   }
 
   /**

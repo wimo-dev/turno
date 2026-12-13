@@ -1,5 +1,5 @@
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { lstatSync, readlinkSync } from "node:fs";
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 import { privateRoots } from "turno-core/paths";
 
 /**
@@ -327,37 +327,50 @@ function within(file: string, root: string): boolean {
 }
 
 /**
- * A path with its symbolic links resolved as far as it exists, in the case the disk keeps. A link
- * whose target does not exist yet is followed to that target, where a write through it would land.
+ * A path with its symbolic links resolved as far as it exists, one name at a time, as the system
+ * does when it opens the path: a link is followed where it stands, so a `..` after a linked folder
+ * leads to the parent of the folder the link points to, and a link to a file that does not exist
+ * yet is followed to where a write through it would land. A relative path is read from the
+ * process's folder. What follows a name that does not exist is kept as written.
  */
-function realPath(path: string, depth = 0): string {
-  let head = path;
-  const rest: string[] = [];
-  for (;;) {
+function realPath(path: string): string {
+  return walk(resolve(path), 0);
+}
+
+const SEPARATORS = process.platform === "win32" ? /[\\/]+/ : /\/+/;
+
+/** `realPath` of an absolute path that may still hold `.` and `..` (a link's target, as read). */
+function walk(path: string, depth: number): string {
+  const { root } = parse(path);
+  const names = path.slice(root.length).split(SEPARATORS);
+  let current = root;
+  for (const [i, name] of names.entries()) {
+    if (name === "" || name === ".") continue;
+    if (name === "..") {
+      current = dirname(current);
+      continue;
+    }
+    const next = join(current, name);
+    let link: boolean;
     try {
-      return resolve(realpathSync.native(head), ...rest.reverse());
+      link = lstatSync(next).isSymbolicLink();
     } catch {
-      const link = depth < 40 ? linkTarget(head) : undefined;
-      if (link !== undefined)
-        return resolve(realPath(resolve(realPath(dirname(head), depth + 1), link), depth + 1), ...rest.reverse());
-      const parent = dirname(head);
-      if (parent === head) return path;
-      rest.push(head.slice(parent.length).replace(/^[/\\]/, ""));
-      head = parent;
+      return resolve(next, ...names.slice(i + 1));
+    }
+    if (!link) current = next;
+    else if (depth >= 40) return resolve(next, ...names.slice(i + 1));
+    else {
+      const target = readlinkSync(next);
+      current = walk(isAbsolute(target) ? target : `${current}${sep}${target}`, depth + 1);
     }
   }
+  return current;
 }
 
-/** The target of a symbolic link, or undefined when the path is not one. */
-function linkTarget(path: string): string | undefined {
-  try {
-    return lstatSync(path).isSymbolicLink() ? readlinkSync(path) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The file arguments of a stock tool call: `filename` and `paths`. */
+/**
+ * The file arguments of a tool call: `filename` (a file a tool writes, or reads for
+ * `browser_set_storage_state`) and `paths` (files `browser_file_upload` and `browser_drop` read).
+ */
 function fileArgs(args: Record<string, unknown>): string[] {
   const out: string[] = [];
   if (typeof args.filename === "string") out.push(args.filename);
@@ -368,16 +381,13 @@ function fileArgs(args: Record<string, unknown>): string[] {
 export interface PolicyCall {
   id: string;
   policy: IdentityPolicy;
-  /** The client's workspace, which upstream resolves relative file names against unless the call names its own folder. */
-  cwd: string;
-  env: NodeJS.ProcessEnv;
 }
 
 /**
  * Why the policy refuses a tool call, before it runs, or undefined: a disabled tool; a
- * navigation (`browser_navigate`, `browser_tabs` new) to a host the policy does not allow; a new
- * isolated browser context, which the domain check would not cover; and a file argument inside
- * turno's own folders (identity.json lives there, so a tool that writes a file must not reach it).
+ * navigation (`browser_navigate`, `browser_tabs` new) to a host the policy does not allow; and a
+ * new isolated browser context, which the domain check would not cover. A file argument inside
+ * turno's own folders is refused for every identity, policy or not (`privateFileRefusal`).
  */
 export function policyRefusal(call: PolicyCall, name: string, args: Record<string, unknown>): string | undefined {
   const { id, policy } = call;
@@ -400,18 +410,33 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
     )
       return `browser_tabs with an isolatedContext is refused by the policy of browser identity "${id}": a new browser context would not carry its domain check.`;
   }
+  return undefined;
+}
+
+/**
+ * Why a tool call is refused for a file argument inside turno's own folders (`privateRoots`:
+ * identities, their identity.json, state and flows), for every identity, with or without a
+ * policy: a tool that writes a file must not change what turno keeps there, and one that reads a
+ * file must not hand it to a page. Symbolic links are followed, in the path and in turno's
+ * folders, as far as they exist, and a link to a file that does not exist yet to where a write
+ * would land. A relative name is resolved as upstream does: against the call's `_meta.cwd` when
+ * it is a string (an empty one is the server's own folder), else the client's workspace `cwd`.
+ */
+export function privateFileRefusal(
+  name: string,
+  args: Record<string, unknown>,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): string | undefined {
   const files = fileArgs(args);
-  if (files.length) {
-    const roots = privateRoots(call.env).map((r) => realPath(r));
-    // Upstream resolves a relative name against the call's `_meta.cwd` whenever it is a string
-    // (an empty one is the server's own folder, as `resolve` reads it), else the workspace.
-    const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
-    const base = typeof metaCwd === "string" ? metaCwd : call.cwd;
-    for (const f of files) {
-      const path = realPath(resolve(base, f));
-      if (roots.some((r) => within(path, r)))
-        return `${name} cannot use ${f}: files inside turno's own folders are off limits under the policy of browser identity "${id}".`;
-    }
+  if (!files.length) return undefined;
+  const roots = privateRoots(env).map((r) => realPath(r));
+  const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
+  const base = typeof metaCwd === "string" ? metaCwd : cwd;
+  for (const f of files) {
+    const path = realPath(resolve(base, f));
+    if (roots.some((r) => within(path, r)))
+      return `${name} cannot use ${f}: a tool's file arguments never reach inside turno's own folders, where identities and their settings and state are kept.`;
   }
   return undefined;
 }
