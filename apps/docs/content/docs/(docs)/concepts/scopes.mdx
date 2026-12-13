@@ -45,7 +45,7 @@ A browser identity whose `identity.json` has `"sharing": "tabs"` is the exceptio
 
 ## Servers that ask the user
 
-Some servers ask the user a question in the middle of a call (MCP elicitation) or ask the client's model for a completion (sampling). mcpd relays each such request to the session whose call it belongs to: the call whose response stream carried it (a remote server over Streamable HTTP), or the call that `relatedRequestId` in its `_meta` names, or else the one call in flight on that server. With several calls in flight, or none, mcpd answers the server with an error. A server that several sessions call at once can ask only when its own call is the one in flight, so for a stdio server that asks often, use `scope = "session"` or `exclusive = true`.
+Some servers ask the user a question in the middle of a call (MCP elicitation) or ask the client's model for a completion (sampling). mcpd relays each such request to the session whose call it belongs to: the call whose response stream carried it (a remote server over Streamable HTTP), or the call that `relatedRequestId` in its `_meta` names, or else, without either link, the one call in flight on that server. Without either link and with several calls in flight, or none, mcpd answers the server with an error. A server that several sessions call at once can ask only when its own call is the one in flight, so for a stdio server that asks often, use `scope = "session"` or `exclusive = true`.
 
 ## What scope changes
 

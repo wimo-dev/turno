@@ -286,21 +286,27 @@ export class InstanceManager {
   /** A client session ended: cancel its calls, drop it from every instance and release its leases. */
   detach(client: ClientHandle): void {
     this.clients.delete(client);
+    for (const inst of this.instances.values()) this.leave(inst, client, "client disconnected");
+  }
+
+  /**
+   * A session leaves an instance (it closed, or its exclusive lease passed on): cancel its calls
+   * and elicitations, release its subscriptions and lease, and tell a server that tracks sessions.
+   */
+  private leave(inst: Instance, client: ClientHandle, reason: string): void {
+    const cancelled = inst.upstream.forgetClient(client, reason);
+    if (cancelled) this.opts.log?.(`cancelled ${cancelled} call(s) of a session leaving ${inst.upstream.label}`);
     const session = sessionIdOf(client);
-    for (const inst of this.instances.values()) {
-      const cancelled = inst.upstream.forgetClient(client);
-      if (cancelled) this.opts.log?.(`cancelled ${cancelled} call(s) of a closed session on ${inst.upstream.label}`);
-      if (inst.clients.delete(client) && session) tellSessionEnded(inst, session);
-      for (const [uri, subs] of inst.subscriptions) {
-        if (subs.delete(client) && subs.size === 0) {
-          inst.subscriptions.delete(uri);
-          void inst.upstream.call("resources/unsubscribe", { uri }, undefined, undefined, 30_000);
-        }
+    if (inst.clients.delete(client) && session) tellSessionEnded(inst, session);
+    for (const [uri, subs] of inst.subscriptions) {
+      if (subs.delete(client) && subs.size === 0) {
+        inst.subscriptions.delete(uri);
+        void inst.upstream.call("resources/unsubscribe", { uri }, undefined, undefined, 30_000);
       }
-      if (inst.holder === client) {
-        delete inst.holder;
-        delete inst.holderSince;
-      }
+    }
+    if (inst.holder === client) {
+      delete inst.holder;
+      delete inst.holderSince;
     }
   }
 
@@ -358,7 +364,7 @@ export class InstanceManager {
     let p = this.describing.get(descKey);
     if (!p) {
       p = (async () => {
-        const inst = await this.instanceFor(client, false);
+        const inst = await this.instanceFor(client);
         return inst.described ?? this.relist(inst);
       })();
       this.describing.set(descKey, p);
@@ -383,7 +389,7 @@ export class InstanceManager {
     let inst: Instance;
     try {
       // Joined below, once the lease check lets this session in.
-      inst = await this.instanceFor(client, false);
+      inst = await this.instanceFor(client);
     } catch (err) {
       if (err instanceof ServerGoneError) return rpcError(ErrorCode.Unavailable, err.message);
       return rpcError(ErrorCode.Unavailable, `could not start ${client.ctx.serverName}: ${(err as Error).message}`);
@@ -542,22 +548,18 @@ export class InstanceManager {
     });
   }
 
-  private async instanceFor(client: ClientHandle, join: boolean): Promise<Instance> {
+  /** The running instance for this client, started when needed; the client joins it in `acquire`. */
+  private async instanceFor(client: ClientHandle): Promise<Instance> {
     const k = this.keyOf(client.ctx);
     const existing = this.instances.get(k.key);
-    if (existing && !existing.upstream.isClosed) {
-      if (join) existing.clients.add(client);
-      return existing;
-    }
+    if (existing && !existing.upstream.isClosed) return existing;
     let p = this.starting.get(k.key);
     if (!p) {
       p = this.startGuarded(client.ctx, k);
       this.starting.set(k.key, p);
       p.finally(() => this.starting.delete(k.key)).catch(() => {});
     }
-    const inst = await p;
-    if (join) inst.clients.add(client);
-    return inst;
+    return await p;
   }
 
   /** Circuit breaker: after repeated start failures, answer at once with the log tail and back off. */
@@ -688,12 +690,8 @@ export class InstanceManager {
     const dead = h.ctx.pid ? !this.isAlive(h.ctx.pid) : false;
     // A long call keeps the lease: the holder is busy, not idle.
     const idle = inst.upstream.inflightFor(h) === 0 && this.now() - h.lastSeen > s.lease * 1000;
-    if (dead || idle || !this.clients.has(h)) {
-      // The lease moves on: the old holder leaves the instance, as a session refused the lease is never in it.
-      inst.clients.delete(h);
-      delete inst.holder;
-      delete inst.holderSince;
-    }
+    // The lease moves on: the old holder leaves the instance, as a session refused the lease is never in it.
+    if (dead || idle || !this.clients.has(h)) this.leave(inst, h, "exclusive lease expired");
   }
 
   /** Whether an instance still matches the manifest (false once its definition changed or went away). */

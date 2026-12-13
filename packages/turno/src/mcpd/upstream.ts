@@ -56,7 +56,7 @@ export interface UpstreamOptions {
   localRoots?: () => Record<string, unknown> | undefined;
   /** What the operator can do about a request refused for several calls in flight, appended to the error. */
   refusalHint?: string;
-  /** Sessions that joined the instance. With more than one, a log line that names no call is dropped. */
+  /** Sessions that joined the instance. With more than one, a log line that it cannot tie to a call is dropped. */
   sessions?: () => number;
   /** Diagnostics (routing refusals). */
   log?: (line: string) => void;
@@ -448,7 +448,7 @@ export class Upstream {
         target.origin.notify(method, m.params, target.originId);
         return;
       }
-      // A log line that names no call goes to the instance's one session, and to none when there are several.
+      // A log line that it cannot tie to a call goes to the instance's one session, and to none when there are several.
       if ((this.opts.sessions?.() ?? 0) > 1) return;
     }
     this.opts.onBroadcast?.(method, m.params);

@@ -292,6 +292,23 @@ describe("mcpd gateway", () => {
     expect(asked).toEqual(["B"]);
   });
 
+  it("tells a server that tracks sessions when an exclusive lease passes on, as when the session closes", async () => {
+    const toml = fixtureToml("fx", 'exclusive = true\nlease = "0.3s"').replace(
+      'FIXTURE_ACCOUNT = "keychain:default-account"',
+      'FIXTURE_ACCOUNT = "keychain:default-account", FIXTURE_SESSIONS = "1"',
+    );
+    await boot(toml);
+    const ended = () => events().filter((e) => e.startsWith("session_ended"));
+    const a = await connect("fx", { "X-Turno-Pid": String(process.pid) });
+    const b = await connect("fx");
+    expect(await callText(a, "counter")).toBe("1");
+    advance(450);
+    expect(await callText(b, "counter")).toBe("2");
+    await (a.transport as StreamableHTTPClientTransport).terminateSession();
+    await waitFor(() => ended().length > 0, "session_ended for the old holder");
+    expect(ended()).toHaveLength(1);
+  });
+
   it("relays elicitation to the calling session and progress back to it", async () => {
     await boot(fixtureToml("fx"));
     const a = await connect("fx", {}, () => ({ action: "accept", content: { name: "Ada" } }));
@@ -569,7 +586,9 @@ describe("server-to-client routing", () => {
     );
     // B's call is the one in flight when the completion of A's elicitation comes.
     const { result: busyB } = await hanging(b, 1000);
-    expect(JSON.parse(await callText(a, "askUrl", { id: "e1", completeAfter: 0, related: true }))).toEqual({ action: "accept" });
+    expect(JSON.parse(await callText(a, "askUrl", { id: "e1", completeAfter: 0, related: true }))).toEqual({
+      action: "accept",
+    });
     await waitFor(() => got.a.includes("e1"), "the completion on A");
     expect(await busyB).toBe("woke");
     // An id no session started goes nowhere; a notification sent during a call arrives before its result.
