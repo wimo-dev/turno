@@ -46,11 +46,13 @@ to `main`, in four jobs:
    It cannot publish. A pull request opened with the workflow token starts no workflows, so
    close and reopen it to run `ci` before merging. That also runs the short bench
    (`short-bench.yml`, about 10 minutes; also by hand from the Actions tab): the 11-task
-   evaluation suite on local pages, this build paired against the turno-browser on npm. It
-   fails when a run of either side errors, a task passes 2 or more runs fewer, or a total
+   evaluation suite and a secrets scan on local pages, this build paired against the
+   turno-browser on npm. It fails when a run of either side errors, a task passes 2 or more
+   runs fewer, the scan finds a vault value or cannot look everywhere it should, or a total
    goes over a limit of `bench/browser/gate.mjs`. A task that passes exactly 1 run fewer
-   runs again alone for 5 paired rounds, and fails only if it drops a run again. It writes
-   the table, and the first drop with its re-run, to the job summary.
+   runs again alone for 5 paired rounds, and fails if it drops a run again or the re-run is
+   missing (there is none when a run of the first pass errored, which fails already). It
+   writes the tables, and the first drop with its re-run, to the job summary.
 
    A change that adds tokens on purpose (a fuller snapshot, a longer tool description) can go
    over the +1% limit on tokens or observation tokens: the 0.17.0 `tabs` change, which shows

@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 // The release gate of the short bench (.github/workflows/short-bench.yml). Reads a paired report
-// of eval.mjs (A: the version on npm, B: this build), prints a Markdown summary and exits 1
-// when B regresses:
+// of eval.mjs (A: the version on npm, B: this build) and a report of secrets.mjs, prints a
+// Markdown summary and exits 1 when B regresses:
 //   - a run of either side errors, or a task passes 2 or more runs fewer in B than in A;
 //   - a task passes exactly 1 run fewer, and its re-run alone (5 paired rounds, --rerun) passes
-//     fewer runs in B again, or there is no re-run of it (--rerun-tasks lists the tasks to re-run);
+//     fewer runs in B again, or there is no re-run of it (--rerun-tasks lists the tasks to re-run,
+//     none when a run of the first pass errored, since that fails already);
+//   - the secrets scan of B finds a vault value in a tool result or a file, or B's sign-in did
+//     not happen, a call errored, a file was too big to scan (>= 64 MiB), or B has no result;
 //   - the median paired difference of the 11-task totals per round, relative to A, is above
 //     LIMITS (peak memory: the highest task of the round).
 //
 //   node bench/browser/gate.mjs --rerun-tasks eval.json                   (prints form,tabs)
-//   node bench/browser/gate.mjs eval.json [--rerun rerun.json] >> "$GITHUB_STEP_SUMMARY"
+//   node bench/browser/gate.mjs eval.json secrets.json [--rerun rerun.json] >> "$GITHUB_STEP_SUMMARY"
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -29,16 +32,18 @@ const bp = (x) => Math.round(x * 10000);
 const pct = (x) => `${x > 0 ? "+" : ""}${(bp(x) / 100).toFixed(2)}%`;
 const sides = (report) => report.configs.map((c) => c.name);
 const okOf = (c, [A, B]) => `${c[A].ok}/${c[A].runs} · ${c[B].ok}/${c[B].runs}`;
+const errored = (results) => results.some((r) => r.status === "error" || r.status === "unsupported");
 
 /** Tasks whose first pass dropped exactly one run in B: the workflow re-runs them alone. */
 export function rerunTasks(evalReport) {
   const [A, B] = sides(evalReport);
+  if (errored(evalReport.results)) return [];
   return Object.entries(evalReport.summary.cells)
     .filter(([, c]) => c[A].ok - c[B].ok === 1)
     .map(([task]) => task);
 }
 
-export function gate(evalReport, rerunReport) {
+export function gate(evalReport, secretsReport, rerunReport) {
   const [A, B] = sides(evalReport);
   const { cells, paired } = evalReport.summary;
   const failures = [];
@@ -49,7 +54,8 @@ export function gate(evalReport, rerunReport) {
     const first = `${task}: ${c[B].ok}/${c[B].runs} runs passed, ${c[A].ok}/${c[A].runs} on npm`;
     const again = rerunReport?.summary.cells[task];
     if (c[A].ok - c[B].ok >= 2) failures.push(first);
-    else if (c[A].ok - c[B].ok === 1 && !again) failures.push(`${first}, and no re-run`);
+    else if (c[A].ok - c[B].ok === 1 && !again)
+      failures.push(`${first}, and no re-run${errored(evalReport.results) ? " (a run errored)" : ""}`);
     else if (c[A].ok - c[B].ok === 1) {
       const reproduced = again[B].ok < again[A].ok;
       reruns.push(`${first}; re-run alone ${okOf(again, [A, B])}: ${reproduced ? "reproduced" : "did not reproduce"}`);
@@ -66,11 +72,22 @@ export function gate(evalReport, rerunReport) {
   });
   const ok = (side) => Object.values(cells).reduce((s, c) => s + c[side].ok, 0);
   const runs = (side) => Object.values(cells).reduce((s, c) => s + c[side].runs, 0);
+  const scanned = secretsReport.results.find((r) => r.config === B) ?? { error: "no result" };
+  const { signedIn, errors, toolOutput, files, tooBigToScan = [] } = scanned;
+  if (scanned.error || !signedIn || errors || toolOutput || files || tooBigToScan.length) {
+    const what = `signed in ${signedIn}, errored calls ${errors}, copies in tool results ${toolOutput}, in files ${files}`;
+    failures.push(`secrets of ${B}: ${scanned.error ?? `${what}, files too big to scan ${tooBigToScan.length}`}`);
+  }
+  const secrets = secretsReport.results.map((r) =>
+    r.error
+      ? `| ${r.config} | did not run: ${r.error} | - | - | - | - | - |`
+      : `| ${r.config} | ${r.signedIn ? "yes" : "no"} | ${r.calls} | ${r.errors} | ${r.toolOutput} | ${r.files} | ${r.tooBigToScan.length} |`,
+  );
   const version = (i) => evalReport.configs[i].versions?.turnoBrowser ?? "?";
   const markdown = [
     `### Short bench: turno-browser ${version(0)} (${A}) against ${version(1)} (${B})`,
     "",
-    `${evalReport.rounds} paired rounds, ${evalReport.browser ?? "browser unknown"}, ${evalReport.machine?.platform}. Medians per task; the last row is the median paired difference of the totals per round.`,
+    `${evalReport.rounds} paired rounds, ${evalReport.browser ?? "browser unknown"}, ${evalReport.machine?.platform ?? "platform unknown"}. Medians per task; the last row is the median paired difference of the totals per round.`,
     "",
     failures.length ? `**Failed:**\n\n${failures.map((f) => `- ${f}`).join("\n")}` : "**Passed.**",
     "",
@@ -80,6 +97,10 @@ export function gate(evalReport, rerunReport) {
     ...rows,
     `| **All** | ${ok(A)}/${runs(A)} · ${ok(B)}/${runs(B)} | ${total.join(" | ")} |`,
     "",
+    "| Secrets scan | Signed in | Calls | Errored calls | Vault values in tool results | In files | Files >= 64 MiB, not scanned |",
+    "|---|---|---|---|---|---|---|",
+    ...secrets,
+    "",
   ].join("\n");
   return { ok: failures.length === 0, failures, markdown };
 }
@@ -87,14 +108,16 @@ export function gate(evalReport, rerunReport) {
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const options = { rerun: { type: "string" }, "rerun-tasks": { type: "boolean" } };
   const { values, positionals } = parseArgs({ options, allowPositionals: true });
-  if (positionals.length !== 1) {
-    console.error("usage: gate.mjs [--rerun-tasks] <eval.json> [--rerun <rerun.json>]");
+  if (positionals.length !== (values["rerun-tasks"] ? 1 : 2)) {
+    console.error(
+      "usage: gate.mjs --rerun-tasks <eval.json>\n       gate.mjs <eval.json> <secrets.json> [--rerun <rerun.json>]",
+    );
     process.exit(2);
   }
   const read = (f) => JSON.parse(readFileSync(f, "utf8"));
   if (values["rerun-tasks"]) console.log(rerunTasks(read(positionals[0])).join(","));
   else {
-    const result = gate(read(positionals[0]), values.rerun && read(values.rerun));
+    const result = gate(read(positionals[0]), read(positionals[1]), values.rerun && read(values.rerun));
     console.log(result.markdown);
     process.exit(result.ok ? 0 : 1);
   }

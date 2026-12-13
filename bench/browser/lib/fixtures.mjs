@@ -146,6 +146,34 @@ f.onsubmit = async (e) => {
 };`,
     ),
 
+  // The secrets scan (secrets.mjs): a sign-in that posts both values and keeps them in
+  // sessionStorage, and a next page that shows the username and carries the password in its
+  // address and in a request.
+  "/login": () =>
+    page(
+      "Sign in",
+      `<h1>Sign in</h1><form id="f">
+  <label>Email <input name="email" type="email" autocomplete="username"></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+  <button>Sign in</button></form>`,
+      `const f = document.getElementById('f');
+f.onsubmit = async (e) => {
+  e.preventDefault();
+  const u = f.email.value, p = f.password.value;
+  sessionStorage.setItem('u', u); sessionStorage.setItem('p', p);
+  await ${submit("login", "{ user: u, password: p }")};
+  location.href = '/welcome?ref=' + encodeURIComponent(p);
+};`,
+    ),
+  "/welcome": () =>
+    page(
+      "Welcome",
+      `<h1>Welcome</h1><p id="who"></p>`,
+      `const u = sessionStorage.getItem('u'), p = sessionStorage.getItem('p');
+document.getElementById('who').textContent = 'Signed in as ' + u;
+fetch('/blank?echo=' + encodeURIComponent(p));`,
+    ),
+
   "/popup": () =>
     page(
       "Integrations",

@@ -191,7 +191,7 @@ test("an optional identity key a build does not know is dropped; any other unkno
   assert.equal(withoutOptional(identity, ["lastClick"], "engine must be chrome"), undefined);
 });
 
-test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drops again, and on a total above its limit", () => {
+test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drops again, a total above its limit, and a vault value, an errored call or no scan in B", () => {
   const cell = (ok, wallMs, runs = 3) => ({
     ok,
     runs,
@@ -201,10 +201,10 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
     observationTokens: 90,
     peakMiB: 1600,
   });
-  const report = (okB, wallB) => ({
+  const report = (okB, wallB, results = []) => ({
     rounds: 3,
     configs: [{ name: "npm" }, { name: "build" }],
-    results: [],
+    results,
     summary: {
       cells: { form: { npm: cell(3, 1000), build: cell(okB, wallB) } },
       paired: {
@@ -221,14 +221,33 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
     results: [],
     summary: { cells: { form: { npm: cell(5, 0, 5), build: cell(okB, 0, 5) } } },
   });
-  assert.equal(gate(report(3, 1090)).ok, true);
-  assert.match(gate(report(1, 1000)).failures.join(), /form: 1\/3 runs passed, 3\/3 on npm$/);
+  const side = { signedIn: true, calls: 9, errors: 0, files: 0, tooBigToScan: [] };
+  const scan = (copies, errors = 0) => ({
+    results: [
+      { ...side, config: "npm", toolOutput: 2 },
+      { ...side, config: "build", toolOutput: copies, errors },
+    ],
+  });
+  assert.equal(gate(report(3, 1090), scan(0)).ok, true);
+  assert.match(gate(report(1, 1000), scan(0)).failures.join(), /form: 1\/3 runs passed, 3\/3 on npm$/);
   assert.deepEqual(rerunTasks(report(2, 1000)), ["form"]);
-  assert.match(gate(report(2, 1000)).failures.join(), /form: 2\/3 runs passed, 3\/3 on npm, and no re-run/);
-  const passed = gate(report(2, 1000), rerun(5));
+  assert.match(gate(report(2, 1000), scan(0)).failures.join(), /form: 2\/3 runs passed, 3\/3 on npm, and no re-run/);
+  const passed = gate(report(2, 1000), scan(0), rerun(5));
   assert.equal(passed.ok, true);
   assert.match(passed.markdown, /re-run alone 5\/5 · 5\/5: did not reproduce/);
-  assert.match(gate(report(2, 1000), rerun(4)).failures.join(), /re-run alone 5\/5 · 4\/5: reproduced/);
-  assert.equal(gate(report(3, 1100)).ok, true);
-  assert.match(gate(report(3, 1101)).failures.join(), /wallMs: \+10.10%, limit \+10.00%/);
+  assert.match(gate(report(2, 1000), scan(0), rerun(4)).failures.join(), /re-run alone 5\/5 · 4\/5: reproduced/);
+  assert.equal(gate(report(3, 1100), scan(0)).ok, true);
+  assert.match(gate(report(3, 1101), scan(0)).failures.join(), /wallMs: \+10.10%, limit \+10.00%/);
+  const errored = report(2, 1000, [{ task: "form", config: "build", status: "error" }]);
+  assert.deepEqual(rerunTasks(errored), []);
+  assert.match(gate(errored, scan(0)).failures.join(), /and no re-run \(a run errored\)/);
+  assert.match(gate(report(3, 1000), scan(1)).failures.join(), /copies in tool results 1,/);
+  assert.match(gate(report(3, 1000), scan(0, 1)).failures.join(), /errored calls 1,/);
+  const bigFile = { results: [scan(0).results[0], { ...scan(0).results[1], tooBigToScan: ["big.log"] }] };
+  assert.match(gate(report(3, 1000), bigFile).markdown, /\| build \| yes \| 9 \| 0 \| 0 \| 0 \| 1 \|/);
+  const noB = gate(report(3, 1000), { results: [scan(0).results[0], { config: "build", error: "Error: boom" }] });
+  assert.match(noB.failures.join(), /secrets of build: Error: boom/);
+  assert.match(noB.markdown, /\| build \| did not run: Error: boom \| - \| - \| - \| - \| - \|/);
+  assert.doesNotMatch(noB.markdown, /undefined/);
+  assert.match(gate(report(3, 1000), { results: [scan(0).results[0]] }).failures.join(), /secrets of build: no result/);
 });
