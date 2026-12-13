@@ -123,18 +123,30 @@ export function sandboxProcesses(home: string): { pid: number; ppid: number; pgi
  * a Chrome that got SIGKILL (or is still shutting down after its server closed) keeps writing
  * into its profile until it has exited, and a recursive delete of the sandbox that runs at the
  * same time fails with ENOTEMPTY when a file appears in a folder it just emptied.
+ *
+ * Every look at the process table kills what it finds, not only the first one: a Chrome can
+ * start a process after the table was read and before it is killed itself. On Windows such a
+ * child (a utility process) does not end with the browser: it kept running for the whole wait,
+ * and ended at once when it was killed.
  */
 export async function stopSandboxProcesses(home: string, ms = 10_000): Promise<void> {
   const left = () => sandboxProcesses(home).filter((p) => alive(p.pid));
-  for (const p of left()) {
-    for (const sig of process.platform === "win32" ? (["SIGKILL"] as const) : (["SIGCONT", "SIGKILL"] as const)) {
-      try {
-        process.kill(p.pid, sig);
-      } catch {
-        /* already gone */
+  const killAll = (procs: { pid: number }[]) => {
+    for (const p of procs) {
+      for (const sig of process.platform === "win32" ? (["SIGKILL"] as const) : (["SIGCONT", "SIGKILL"] as const)) {
+        try {
+          process.kill(p.pid, sig);
+        } catch {
+          /* already gone */
+        }
       }
     }
-  }
-  if (!(await waitFor(() => left().length === 0, ms)))
+  };
+  const done = () => {
+    const procs = left();
+    killAll(procs);
+    return procs.length === 0;
+  };
+  if (!(await waitFor(done, ms)))
     throw new Error(`processes of the sandbox ${home} did not exit: ${left().map((p) => p.pid)}`);
 }
