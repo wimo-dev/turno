@@ -155,7 +155,15 @@ describe("the session owner", () => {
     expect(sessionOwner(terminal, 91, undefined, true).pid).toBe(75);
     for (const c of ["bash run.sh", "/bin/bash ./x.sh", "sh -e script.sh", "bash -o pipefail run.sh"])
       expect(runsScript(c)).toBe(true);
-    for (const c of ["-zsh", "bash", "bash -l", "zsh -i", "bash -lc x", "bash --init-file /tmp/ide.sh", "fish -C x"])
+    for (const c of [
+      "-zsh",
+      "bash",
+      "bash -l",
+      "zsh -i",
+      "bash -lc x",
+      "/bin/bash --init-file /Applications/Visual Studio Code.app/x/shellIntegration-bash.sh",
+      "fish -C x",
+    ])
       expect(runsScript(c)).toBe(false);
     expect(sessionNamed(undefined, {})).toBe(false);
     expect(sessionNamed(undefined, { TURNO_BROWSER_SESSION: "review" })).toBe(true);
