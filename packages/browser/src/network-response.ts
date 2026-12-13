@@ -22,3 +22,75 @@ export async function missingResponse(
   if (failure) return `Request #${index} failed (${failure.errorText}) and got no response, so there ${what}.`;
   return `No response has arrived for request #${index} yet, so there ${what}. Wait for it (browser_wait_for, for what the page shows once it has the answer), then call browser_network_request again: browser_network_requests lists the request with its status once it has one.`;
 }
+
+/**
+ * `browser_network_request` asked for the body of a response it cannot give, where upstream
+ * returns an empty result (it drops the error of `text()` and `body()`) or does not answer at all:
+ *
+ * - a redirect has no body; the request it led to has the next answer;
+ * - a body still arriving: upstream's read waits for its end, so the call does not come back
+ *   until the server finishes. Finished means the browser context reported the request as
+ *   finished or failed (`requestfinished`, `requestfailed`), which `finished` holds;
+ * - a body the browser no longer holds (it keeps only a limited amount of response bodies for
+ *   the DevTools protocol, so a large one or an older one can be gone): reading it fails.
+ *
+ * Undefined for every other part, a request without a response (`missingResponse`), and a body
+ * that reads.
+ */
+export async function unreadableBody(
+  tab: Pick<UpstreamTab, "requests"> | undefined,
+  args: Record<string, unknown>,
+  finished: { has(request: object): boolean },
+): Promise<string | undefined> {
+  if (args.part !== "response-body") return undefined;
+  const index = args.index;
+  if (!tab || typeof index !== "number" || !Number.isInteger(index) || index < 1) return undefined;
+  const requests = await tab.requests();
+  const request = requests[index - 1];
+  const response = request?.existingResponse();
+  if (!request || !response) return undefined;
+  const verb = typeof args.filename === "string" ? "save" : "return";
+  const status = response.status();
+  const next = request.redirectedTo();
+  if (next) {
+    const at = requests.indexOf(next);
+    return `Request #${index} was answered with a redirect (${status}), which has no body, so there is no response body to ${verb}. ${at >= 0 ? `The request it led to is #${at + 1}.` : "The request it led to is not in the list."}`;
+  }
+  // No body to read for these (upstream's own rule): its empty result is right.
+  if (status === 204 || status === 304 || (status >= 100 && status < 200)) return undefined;
+  if (!finished.has(request))
+    return `The body of the response to request #${index} is still arriving, so there is no response body to ${verb} yet. Wait for the page to have it (browser_wait_for, for what the page shows then), then call browser_network_request again.`;
+  // Read once here and once more by upstream: only for a finished body that is not a redirect.
+  try {
+    await response.body();
+    return undefined;
+  } catch (error) {
+    // A redirect the page did not follow (`fetch` with `redirect: "manual"`).
+    if (status >= 300 && status < 400)
+      return `Request #${index} was answered with a redirect (${status}), which has no body, so there is no response body to ${verb}.`;
+    return `The browser no longer holds the body of the response to request #${index} (${(error as Error).message.split("\n")[0]}), so there is no response body to ${verb}. It keeps only a limited amount of response bodies; the page has to request it again.`;
+  }
+}
+
+const FINISHED = new WeakMap<object, WeakSet<object>>();
+
+/**
+ * The requests of a browser context whose response body has ended, or that failed, from the
+ * context's `requestfinished` and `requestfailed` events: a response whose request is not in
+ * here is still arriving. One set per context, made once, before the first page's requests (it is
+ * called as the browser launches), so every backend and view on the context reads the same one.
+ */
+export function finishedRequests(context: {
+  on(event: "requestfinished" | "requestfailed", listener: (request: object) => void): unknown;
+}): WeakSet<object> {
+  let set = FINISHED.get(context);
+  if (!set) {
+    const made = new WeakSet<object>();
+    const done = (request: object) => made.add(request);
+    context.on("requestfinished", done);
+    context.on("requestfailed", done);
+    FINISHED.set(context, made);
+    set = made;
+  }
+  return set;
+}

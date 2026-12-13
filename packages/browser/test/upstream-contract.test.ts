@@ -386,7 +386,7 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(bundleSource).toContain("async evaluate(pageFunction, arg2, options, isolatedContext = true) {");
   });
 
-  it("numbers browser_network_request's index in the tab's own request list, and returns nothing for a part of a response that has not come (network-response.ts)", () => {
+  it("numbers browser_network_request's index in the tab's own request list, and returns nothing for a part of a response that has not come, or for a body it cannot read (network-response.ts)", () => {
     expect(bundleSource).toContain(
       "const allRequests = await tab2.requests();\n        const request2 = allRequests[params2.index - 1];",
     );
@@ -395,6 +395,11 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     );
     const part = bundleFunction("renderRequestPart");
     expect(part).toContain("const httpResponse = request2.existingResponse();\n  if (!httpResponse)\n    return;");
+    // A body it cannot read is dropped without a word (`network-response.ts` unreadableBody).
+    expect(part).toContain("try {\n      text2 = await httpResponse.text();\n    } catch {\n      return;\n    }");
+    expect(bundleFunction("saveResponseBody")).toContain(
+      "try {\n    body = await httpResponse.body();\n  } catch {\n    return void 0;\n  }",
+    );
   });
 
   it("reports a failed action the way the click diagnosis reads it", () => {

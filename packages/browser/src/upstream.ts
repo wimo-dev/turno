@@ -89,8 +89,14 @@ export interface BrowserBackendInstance {
 
 /** A request of upstream's list: whether it has a response yet, or failed. */
 interface UpstreamRequest {
-  existingResponse(): unknown;
+  existingResponse(): UpstreamResponse | null;
   failure(): { errorText: string } | null;
+  redirectedTo(): UpstreamRequest | null;
+}
+
+interface UpstreamResponse {
+  status(): number;
+  body(): Promise<unknown>;
 }
 
 /** One tab of upstream's `Context` (`tab.ts`). */

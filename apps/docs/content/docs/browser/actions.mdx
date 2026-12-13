@@ -337,6 +337,23 @@ and got no response`). With `filename`, no file is written. Playwright's own too
 result for both, which reads as a response with nothing in it. The request's details without
 `part` need no response, and come back while it waits.
 
+`part: "response-body"` is also an error, at once, when the response is there but its body
+cannot be read:
+
+- **A redirect.** A redirect has no body; the message names the request it led to
+  (`Request #2 was answered with a redirect (302), which has no body, … The request it led to is
+  #5.`). Its headers come back as usual.
+- **A body still arriving.** The browser has not reported the request as finished or failed, so
+  the body is not all there (`… is still arriving, so there is no response body to return yet.`).
+  Playwright's own tool waits for the end of the body, so the call does not come back until the
+  server finishes. Its headers come back as usual.
+- **A body the browser no longer holds.** The browser keeps only a limited amount of response
+  bodies, so a large one, or an older one on a busy page, can be gone. Reading it fails, and the
+  message says so with the browser's error (`The browser no longer holds the body of the response
+  to request #3 (…)`). The page has to request it again.
+
+With `filename`, no file is written for any of them.
+
 ## From the shell
 
 Coding agents that prefer shell commands to MCP tools, and people at a terminal, can drive an

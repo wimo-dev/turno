@@ -9,13 +9,17 @@ import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
- * `browser_network_request` for a part of a response the request does not have: still waiting
- * for its answer, or failed. Against a real Google Chrome (headless), through the built server.
+ * `browser_network_request` for a part of a response the request does not have (still waiting
+ * for its answer, or failed), and for a body it cannot read (a redirect, a body still arriving, a
+ * body the browser no longer holds). Against a real Google Chrome (headless), through the built
+ * server.
  */
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
 const bin = join(pkg, "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
+/** Larger than Chrome keeps of a response body for the DevTools protocol (measured: it is gone). */
+const BIG = 24 * 1024 * 1024;
 
 let sb: Sandbox;
 const running: StdioClientTransport[] = [];
@@ -144,4 +148,109 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     expect(files).toHaveLength(1);
     expect(readFileSync(files[0]!, "utf8")).toBe('{"orders":3}');
   }, 120_000);
+
+  it("says a redirect has no body, a body the browser no longer holds, and a body still arriving, at once", async () => {
+    // `/hop` redirects to `/landing`; `/big` is larger than Chrome keeps of a response's body;
+    // `/stream` sends its headers and a first chunk, and the rest only once the test releases it.
+    let streaming: ServerResponse | undefined;
+    const server: Server = createServer((req, res) => {
+      if (req.url === "/hop") {
+        res.writeHead(302, { location: "/landing", "content-type": "text/html" });
+        res.end("<a href=/landing>moved</a>");
+        return;
+      }
+      if (req.url === "/landing") {
+        res.setHeader("content-type", "application/json");
+        res.end('{"landed":true}');
+        return;
+      }
+      if (req.url === "/big") {
+        res.setHeader("content-type", "text/plain");
+        res.end("x".repeat(BIG));
+        return;
+      }
+      if (req.url === "/stream") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.write("first chunk\n");
+        streaming = res;
+        return;
+      }
+      res.setHeader("content-type", "text/html");
+      res.end(`<title>Orders</title><p>Orders</p><script>
+        fetch("/hop").then((r) => r.text()).then(() => document.body.append("hop read"));
+        fetch("/big").then((r) => r.text()).then(() => document.body.append("big read"));
+        fetch("/stream").then(() => document.body.append("stream started"));
+      </script>`);
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    onTestFinished(
+      () =>
+        new Promise<void>((r) => {
+          streaming?.destroy();
+          server.close(() => r());
+        }),
+    );
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const client = await start();
+    await call(client, "browser_navigate", { url: `${url}/` });
+    await call(client, "browser_wait_for", { text: "hop read" });
+    await call(client, "browser_wait_for", { text: "big read" });
+    await call(client, "browser_wait_for", { text: "stream started" });
+    const list = (await call(client, "browser_network_requests", { static: true })).text;
+    const index = (path: string) => Number(new RegExp(`(\\d+)\\. \\[GET\\] [^\\n]*${path} `).exec(list)?.[1]);
+    const [hop, landing, big, stream] = ["/hop", "/landing", "/big", "/stream"].map(index);
+    for (const i of [hop, landing, big, stream]) expect(i, list).toBeGreaterThan(0);
+
+    // A redirect has no body: the request it led to is named.
+    const redirect = await call(client, "browser_network_request", { index: hop, part: "response-body" });
+    expect(redirect.isError, redirect.text).toBe(true);
+    expect(redirect.text).toContain(
+      `Request #${hop} was answered with a redirect (302), which has no body, so there is no response body to return. The request it led to is #${landing}.`,
+    );
+    const landed = await call(client, "browser_network_request", { index: landing, part: "response-body" });
+    expect(landed.text).toContain('{"landed":true}');
+    // Its headers are there.
+    const hopHeaders = await call(client, "browser_network_request", { index: hop, part: "response-headers" });
+    expect(hopHeaders.isError, hopHeaders.text).toBe(false);
+    expect(hopHeaders.text).toContain("location: /landing");
+
+    // A body the browser let go of.
+    const evicted = await call(client, "browser_network_request", { index: big, part: "response-body" });
+    expect(evicted.isError, evicted.text).toBe(true);
+    expect(evicted.text).toContain(`The browser no longer holds the body of the response to request #${big}`);
+    const evictedSave = await call(client, "browser_network_request", {
+      index: big,
+      part: "response-body",
+      filename: "big.txt",
+    });
+    expect(evictedSave.isError, evictedSave.text).toBe(true);
+    expect(evictedSave.text).toContain("so there is no response body to save");
+    expect(written("big.txt")).toEqual([]);
+
+    // A body still arriving: the call answers now, while the server still holds the rest.
+    const arriving = await call(client, "browser_network_request", { index: stream, part: "response-body" });
+    expect(arriving.isError, arriving.text).toBe(true);
+    expect(arriving.text).toContain(
+      `The body of the response to request #${stream} is still arriving, so there is no response body to return yet.`,
+    );
+    const arrivingSave = await call(client, "browser_network_request", {
+      index: stream,
+      part: "response-body",
+      filename: "stream.txt",
+    });
+    expect(arrivingSave.isError, arrivingSave.text).toBe(true);
+    expect(written("stream.txt")).toEqual([]);
+    const streamHeaders = await call(client, "browser_network_request", { index: stream, part: "response-headers" });
+    expect(streamHeaders.isError, streamHeaders.text).toBe(false);
+
+    streaming?.end("last chunk\n");
+    await call(client, "browser_evaluate", { function: "() => new Promise((r) => setTimeout(r, 0))" });
+    let done = await call(client, "browser_network_request", { index: stream, part: "response-body" });
+    for (let i = 0; done.isError && i < 50; i++) {
+      await call(client, "browser_wait_for", { time: 0.1 });
+      done = await call(client, "browser_network_request", { index: stream, part: "response-body" });
+    }
+    expect(done.isError, done.text).toBe(false);
+    expect(done.text).toContain("first chunk\nlast chunk");
+  }, 60_000);
 });
