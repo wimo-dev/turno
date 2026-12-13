@@ -74,7 +74,7 @@ async function site() {
       document.getElementById("c").textContent = document.cookie;
       document.getElementById("t").textContent = ${JSON.stringify(access)};
       console.log("signed in with " + ${JSON.stringify(access)} + " and " + document.cookie);
-      fetch("/api");
+      fetch("/api").then((r) => r.text()).then(() => document.body.append("api read"));
     </script>`);
   });
   servers.push(server);
@@ -119,7 +119,8 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     );
 
     const results = [await call(client, "browser_navigate", { url: `${s.url}/` })];
-    await call(client, "browser_wait_for", { time: 1 });
+    // The page has the API's answer: its body is there to read below.
+    await call(client, "browser_wait_for", { text: "api read" });
     const list = await call(client, "browser_cookie_list");
     results.push(list);
     // Names, domains and plain values stay; session values are masked, the short HttpOnly one too.
@@ -149,7 +150,11 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     const api = /(\d+)\. \[GET\] [^\n]*\/api/.exec(requests.text)?.[1];
     expect(api, requests.text).toBeDefined();
     results.push(await call(client, "browser_network_request", { index: Number(api) }));
-    results.push(await call(client, "browser_network_request", { index: Number(api), part: "response-body" }));
+    const apiBody = await call(client, "browser_network_request", { index: Number(api), part: "response-body" });
+    // The echoed session cookie, masked.
+    expect(apiBody.error, apiBody.text).toBe(false);
+    expect(apiBody.text).toContain('"echo"');
+    results.push(apiBody);
     results.push(await call(client, "browser_network_request", { index: 1, part: "response-headers" }));
     results.push(
       await call(client, "browser_run_code_unsafe", { code: "async (page) => await page.context().cookies()" }),
