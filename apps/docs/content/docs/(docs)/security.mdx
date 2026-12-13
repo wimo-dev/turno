@@ -50,10 +50,10 @@ It checks who can read or write turno's folders (`--fix` narrows them to owner o
 
 Secret handling has these limits:
 
-- A reference (`keychain:<name>` or `env:NAME`) keeps the value out of `mcp.toml`, not out of the process that uses it. mcpd reads the value when it starts the server and passes it in the server's environment, or in the headers of a remote server. `env:` reads mcpd's own environment.
-- turno recognizes a secret by its key name (words such as `key`, `token`, `secret` and `password`), by a known token prefix, or by a `Bearer` value. A value that matches none of these is not masked, moved by `--move-secrets` or reported by `turno doctor --security`, so pass it as a reference.
+- A reference (`keychain:<name>` or `env:NAME`) keeps the value out of `mcp.toml`, not out of the process that uses it. mcpd reads the value when it starts a local server and passes it in that server's environment; for a remote server it reads the headers when it connects and sends them to that server; an `oauth.client_secret`, which can only be a reference, goes to the server's authorization server. `env:` reads mcpd's own environment.
+- turno recognizes a secret by its key name (words such as `key`, `token`, `secret` and `password`), by a known token prefix, or by a `Bearer` value. Under such a key name, a path (starting with `/`, `~` or `.`), a plain http(s) URL, `true`, `false` or a number is not taken as a secret, and neither is any value that holds a `${...}` reference. A value that matches none of these is not masked, moved by `--move-secrets` or reported by `turno doctor --security`, so pass it as a reference.
 - The previews that `turno mcp import` and `turno mcp add` print (`--dry-run` included) mask each secret they recognize. A mask keeps a short prefix such as `ghp_` and, for a value of 16 characters or more, its last four characters.
-- On macOS, the Keychain store refuses a value with a line break or NUL byte, since turno hands each value to `security` as one line on its standard input.
+- On macOS, the Keychain store refuses a value that holds a line break or a NUL byte (`turno secret set` drops one line break at the end of piped input), since turno hands each value to `security` as one line on its standard input.
 - When a write to the Keychain fails, the error names the item and the exit code of `security`, not what `security` printed.
 
 ## The gateway
