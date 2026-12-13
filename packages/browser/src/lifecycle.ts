@@ -8,7 +8,14 @@ import {
   readProcTable,
   signalProcess as sendSignal,
 } from "turno-core/process";
-import { parseSingletonLock, windowsProfileLocked } from "./identities.js";
+import {
+  IdentityError,
+  identityDir,
+  inUseBy,
+  isInUse,
+  parseSingletonLock,
+  windowsProfileLocked,
+} from "./identities.js";
 
 /**
  * The life of the Chrome behind one profile.
@@ -267,6 +274,44 @@ export async function waitForEndingChrome(
   if (!found || found.leaderAlive) return false;
   const locked = opts.locked ?? windowsProfileLocked;
   return waitUntil(() => !locked(userDataDir), opts.waitMs ?? ENDING_WAIT_MS);
+}
+
+/**
+ * Throws when something holds the identity: a process with its runtime lock, or a Chrome on its
+ * profile. On Windows a Chrome that has already ended keeps the profile's lockfile until it has
+ * finished going, as when the MCP SDK killed the server that drove it (`waitForEndingChrome`):
+ * it is waited for, as a launch waits for it, instead of counting as a running Chrome.
+ */
+export async function ensureProfileFree(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  opts: FindOptions & {
+    waitMs?: number;
+    /** The error for a running Chrome (default: `identity "<id>" is in use by a running Chrome; close it first`). */
+    busy?: string;
+  } = {},
+): Promise<void> {
+  const holderMessage = inUseBy(id, env);
+  if (holderMessage) throw new IdentityError(holderMessage);
+  await waitForEndingChrome(identityDir(id, env), opts);
+  if (isInUse(id, env, opts.platform, opts.locked))
+    throw new IdentityError(
+      endingChromeError(id, identityDir(id, env), opts) ??
+        opts.busy ??
+        `identity "${id}" is in use by a running Chrome; close it first`,
+    );
+}
+
+/**
+ * Windows: the error for a profile that a Chrome which has ended still holds, in the launch's
+ * words (`profileInUse`); undefined when no such Chrome holds it, and on every other system.
+ */
+export function endingChromeError(id: string, userDataDir: string, opts: FindOptions = {}): string | undefined {
+  if ((opts.platform ?? process.platform) !== "win32") return undefined;
+  const chrome = findProfileChrome(userDataDir, opts);
+  return chrome && !chrome.leaderAlive
+    ? `browser identity "${id}" is held by a Chrome that has ended and is still shutting down (pid ${chrome.pid}). Try again in a moment.`
+    : undefined;
 }
 
 export interface ShutdownOptions {

@@ -544,6 +544,98 @@ describe("turno-browser remove", () => {
     expect(existsSync(identityDir("school", sb.env))).toBe(true);
   });
 
+  describe("on Windows, with a Chrome stopped that has ended and still holds the profile", () => {
+    // Read through a process table and a lockfile given here, so it runs on every system.
+    const reads = (locked: () => boolean) => {
+      const dir = identityDir("school", sb.env);
+      const table = new Map([
+        [
+          900,
+          { pid: 900, ppid: 4444, pgid: 900, command: `chrome.exe --user-data-dir=${dir} --remote-debugging-pipe` },
+        ],
+      ]);
+      return { platform: "win32" as const, table, locked, alive: () => false, selfPid: 7, waitMs: 5_000 };
+    };
+    const profilePlan = () => ({
+      id: "school",
+      exists: true,
+      items: [
+        { kind: "keychain" as const, what: "x secret", item: "x" },
+        { kind: "path" as const, what: "profile", path: identityDir("school", sb.env) },
+      ],
+      kept: [],
+      left: [],
+    });
+    let removed: string[] = [];
+    const secrets: SecretStore = {
+      kind: "keychain",
+      label: "test store",
+      get: async () => undefined,
+      has: async (item) => !removed.includes(item),
+      set: async () => {},
+      remove: async (item) => {
+        removed.push(item);
+        return true;
+      },
+    };
+    const run = (profileReads: ReturnType<typeof reads>) => {
+      removed = [];
+      return runRemoval(profilePlan(), {
+        env: sb.env,
+        exec: fakeAgentCli(sb.env).exec,
+        procTable: () => new Map(),
+        store: secrets,
+        profileReads,
+      });
+    };
+
+    it("waits for it to let go, then deletes the profile", async () => {
+      api.addIdentity("school", sb.env);
+      let checks = 0;
+      const report = await run(reads(() => ++checks <= 3));
+      expect(checks).toBeGreaterThan(3);
+      expect(report.complete).toBe(true);
+      expect(removed).toEqual(["x"]);
+      expect(existsSync(identityDir("school", sb.env))).toBe(false);
+    });
+
+    it("removes nothing while it still holds the profile, and says why", async () => {
+      api.addIdentity("school", sb.env);
+      const report = await run({ ...reads(() => true), waitMs: 100 });
+      expect(report.complete).toBe(false);
+      const reason =
+        'not removed: browser identity "school" is held by a Chrome that has ended and is still shutting down (pid 900). Try again in a moment.';
+      expect(report.left).toEqual([
+        expect.objectContaining({ kind: "keychain", reason }),
+        expect.objectContaining({ kind: "path", reason }),
+      ]);
+      expect(removed).toEqual([]);
+      expect(existsSync(identityDir("school", sb.env))).toBe(true);
+    });
+  });
+
+  // macOS and Linux: the profile's lock names a pid that may since belong to another process.
+  it.skipIf(process.platform === "win32")(
+    "removes a profile whose lock names a live process that is not Chrome",
+    async () => {
+      api.addIdentity("school", sb.env);
+      // A Chrome that crashed left its lock; its pid now belongs to this test's process.
+      symlinkSync(`${hostname()}-${process.pid}`, join(identityDir("school", sb.env), "SingletonLock"));
+      const report = await runRemoval(
+        {
+          id: "school",
+          exists: true,
+          items: [{ kind: "path" as const, what: "profile", path: identityDir("school", sb.env) }],
+          kept: [],
+          left: [],
+        },
+        { env: sb.env, exec: fakeAgentCli(sb.env).exec, procTable: () => new Map(), store: null },
+      );
+      expect(report.complete, JSON.stringify(report.left)).toBe(true);
+      expect(existsSync(identityDir("school", sb.env))).toBe(false);
+    },
+  );
+
   // Permission bits: POSIX, and not as root.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     "lists an identities folder it cannot list, a half-written vault copy and an export it cannot read, and keeps them",

@@ -1,6 +1,7 @@
 import { type Server, createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { addIdentity, identityExists } from "../src/identities.js";
+import { addIdentity, identityDir, identityExists } from "../src/identities.js";
+import { type ProcTable, ensureProfileFree } from "../src/lifecycle.js";
 import { seal, unseal } from "../src/sealed.js";
 import {
   exportSession,
@@ -45,6 +46,50 @@ const state = (cookies = 1) => ({
     sameSite: "Lax" as const,
   })),
   origins: [],
+});
+
+describe("whether the profile is free for an export, an import or clearing a site's data", () => {
+  // Windows, read through a process table and a lockfile given here, so it runs on every system.
+  const chrome = (dir: string): ProcTable =>
+    new Map([
+      [900, { pid: 900, ppid: 4444, pgid: 900, command: `chrome.exe --user-data-dir=${dir} --remote-debugging-pipe` }],
+    ]);
+  const windows = (table: ProcTable, locked: () => boolean, alive: boolean) => ({
+    platform: "win32" as const,
+    table,
+    locked,
+    alive: () => alive,
+    selfPid: 7,
+  });
+
+  it("waits for a Chrome that has ended and still holds the lockfile, as when the MCP SDK killed its server", async () => {
+    addIdentity("work", sb.env);
+    const table = chrome(identityDir("work", sb.env));
+    let checks = 0;
+    // The lockfile goes on the fourth look, while the browser process is already gone.
+    const goesAfter3 = () => ++checks <= 3;
+    await expect(
+      ensureProfileFree("work", sb.env, { ...windows(table, goesAfter3, false), waitMs: 5_000 }),
+    ).resolves.toBeUndefined();
+    expect(checks).toBeGreaterThan(3);
+  });
+
+  it("refuses a running Chrome at once, and says an ended one that never lets go is still shutting down", async () => {
+    addIdentity("work", sb.env);
+    const table = chrome(identityDir("work", sb.env));
+    await expect(
+      ensureProfileFree(
+        "work",
+        sb.env,
+        windows(table, () => true, true),
+      ),
+    ).rejects.toThrow('identity "work" is in use by a running Chrome; close it first');
+    await expect(
+      ensureProfileFree("work", sb.env, { ...windows(table, () => true, false), waitMs: 100 }),
+    ).rejects.toThrow(
+      'browser identity "work" is held by a Chrome that has ended and is still shutting down (pid 900). Try again in a moment.',
+    );
+  });
 });
 
 describe("reading a session export", () => {

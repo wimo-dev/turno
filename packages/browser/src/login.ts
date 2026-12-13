@@ -5,8 +5,8 @@ import { identityBrowserLaunch } from "./browsers.js";
 import { clearHealth, readHealth } from "./health.js";
 import { signedInCheck, writeDetectedHealth } from "./health-detect.js";
 import { identityStateDir } from "./ids.js";
-import { IdentityError, identityDir, inUseBy, isInUse } from "./identities.js";
-import { startedChromePid } from "./lifecycle.js";
+import { IdentityError, identityDir } from "./identities.js";
+import { ensureProfileFree, startedChromePid } from "./lifecycle.js";
 import { CHROME_PROXY_ARGS, componentUpdateArgs, resolveProxy } from "./network.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
@@ -143,10 +143,9 @@ ${t.steps.map((step) => `<li>${escapeHtml(step)}</li>`).join("\n")}
 export async function loginIdentity(id: string, options: LoginOptions = {}): Promise<LoginResult> {
   const env = options.env ?? process.env;
   const dir = identityDir(id, env);
-  const holder = inUseBy(id, env);
-  if (holder) throw new IdentityError(holder);
-  if (isInUse(id, env))
-    throw new IdentityError(`identity "${id}" is in use (an MCP session holds its Chrome); close it first`);
+  await ensureProfileFree(id, env, {
+    busy: `identity "${id}" is in use (an MCP session holds its Chrome); close it first`,
+  });
   const settings = readIdentitySettings(id, env);
   if (settings?.engine === "camoufox" && settings.attach === undefined)
     throw new IdentityError(

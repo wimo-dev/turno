@@ -20,7 +20,14 @@ import { liveBackground } from "./background-state.js";
 import { stopBackground } from "./client.js";
 import { flowsDir } from "./flows.js";
 import { identityDir, identityStateDir, isValidIdentityId } from "./ids.js";
-import { findProfileChrome, stopChrome, usesProfile } from "./lifecycle.js";
+import {
+  type FindOptions,
+  endingChromeError,
+  findProfileChrome,
+  stopChrome,
+  usesProfile,
+  waitForEndingChrome,
+} from "./lifecycle.js";
 import { names } from "./names.js";
 import { readRuntimeLock, runtimeLockAlive, stopCommand } from "./runtime-lock.js";
 import { exportFiles, exportRecord } from "./session-export.js";
@@ -130,6 +137,8 @@ export interface RemovalOptions {
   procTable?: () => ProcTable | undefined;
   /** How long a process gets after SIGTERM before SIGKILL. */
   graceMs?: number;
+  /** How the wait for an ended Chrome reads the profile on Windows (tests pass a process table). */
+  profileReads?: FindOptions & { waitMs?: number };
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -624,6 +633,23 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
   return { id, exists: items.length > 0 || found, items, kept, left };
 }
 
+/**
+ * Windows: the error for a Chrome that has ended and still holds the identity's profile once the
+ * wait for it ran out (`waitForEndingChrome`), else undefined; undefined at once on every other
+ * system. Only an ended Chrome counts: the profile's lock on macOS and Linux names a pid that may
+ * now be another process, and a running Chrome was stopped with the identity's processes.
+ */
+async function endingChromeHolds(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  reads: FindOptions & { waitMs?: number } = {},
+): Promise<string | undefined> {
+  if ((reads.platform ?? process.platform) !== "win32") return undefined;
+  const dir = identityDir(id, env);
+  await waitForEndingChrome(dir, reads);
+  return endingChromeError(id, dir, reads);
+}
+
 async function waitGone(pid: number, ms: number): Promise<boolean> {
   const end = Date.now() + ms;
   while (pidAlive(pid)) {
@@ -682,11 +708,18 @@ export async function runRemoval(plan: RemovalPlan, options: RemovalOptions): Pr
       broke(item, err);
     }
   }
+  // On Windows a Chrome stopped above may have ended and still hold the profile's lockfile while
+  // it goes: deleting the profile then would leave it half gone. Wait for it, as a launch does (up
+  // to a minute); when it still holds the profile, nothing else goes either.
+  const held =
+    failed.length || !plan.items.some((i) => i.kind === "path")
+      ? undefined
+      : await endingChromeHolds(id, env, options.profileReads);
   // When one did not stop, nothing else goes, and the check below still looks at what was done.
   let store: SecretStore | null | undefined;
-  if (failed.length)
+  if (failed.length || held)
     for (const item of plan.items.filter((i) => i.kind !== "process"))
-      left.push({ ...item, reason: "not removed: a process of the identity did not stop" });
+      left.push({ ...item, reason: `not removed: ${held ?? "a process of the identity did not stop"}` });
   else {
     // 2. The agents' MCP entries, with each agent's own command.
     for (const item of plan.items.filter((i) => i.kind === "mcp")) {

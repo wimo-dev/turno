@@ -21,6 +21,8 @@ import { isAbsolute, parse } from "node:path";
 import { browserPaths, tildify } from "turno-core/paths";
 import { execCommand } from "../agent-mcp.js";
 import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from "../destroy.js";
+import { identityDir } from "../ids.js";
+import { endingChromeError, waitForEndingChrome } from "../lifecycle.js";
 import type { BrowserFunctions } from "../api.js";
 import { useNames } from "../names.js";
 import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
@@ -433,7 +435,12 @@ async function login(c: Ctx, args: string[], io: Io): Promise<number> {
   if (url !== undefined && !/^https?:\/\//.test(url)) return fail(`--url must start with http:// or https://: ${url}`);
   const holder = mod.inUseBy(id, io.env);
   if (holder) return fail(holder);
+  // Windows: a Chrome that has ended still holds the profile while it goes (`waitForEndingChrome`).
+  const profile = identityDir(id, io.env);
+  await waitForEndingChrome(profile);
   if (mod.isInUse(id, io.env)) {
+    const ending = endingChromeError(id, profile);
+    if (ending) return fail(ending);
     return fail(
       `identity "${id}" is in use by a running Chrome (${c.host.busy?.holder ?? "probably an agent's MCP session"}). Close that session or wait for ${c.host.busy?.end ?? "it to end"}, then retry.`,
     );

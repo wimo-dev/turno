@@ -4,17 +4,9 @@ import { replaceFileSync } from "turno-core/paths";
 import type { BrowserContext } from "patchright-core";
 import { identityBrowserLaunch } from "./browsers.js";
 import { clearHealth } from "./health.js";
-import {
-  IdentityError,
-  addIdentity,
-  assertIdentityId,
-  identityDir,
-  identityExists,
-  inUseBy,
-  isInUse,
-} from "./identities.js";
+import { IdentityError, addIdentity, assertIdentityId, identityDir, identityExists } from "./identities.js";
 import { identityStateDir } from "./ids.js";
-import { startedChromePid } from "./lifecycle.js";
+import { ensureProfileFree, startedChromePid } from "./lifecycle.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { SEALED_FORMAT, SealError, seal, unseal } from "./sealed.js";
 import { names } from "./names.js";
@@ -99,9 +91,7 @@ export async function withProfile<T>(
   holder: "export" | "import" | "clear-site",
   use: (ctx: BrowserContext) => Promise<T>,
 ): Promise<T> {
-  const holderMessage = inUseBy(id, env);
-  if (holderMessage) throw new IdentityError(holderMessage);
-  if (isInUse(id, env)) throw new IdentityError(`identity "${id}" is in use by a running Chrome; close it first`);
+  await ensureProfileFree(id, env);
   const settings = readIdentitySettings(id, env);
   const held = acquireRuntimeLock(id, env, { holder });
   try {

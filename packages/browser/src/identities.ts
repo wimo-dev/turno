@@ -125,9 +125,10 @@ export function isInUse(
   id: string,
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  locked: (userDataDir: string) => boolean = windowsProfileLocked,
 ): boolean {
   if (inUseBy(id, env)) return true;
-  if (platform === "win32") return windowsProfileLocked(identityDir(id, env));
+  if (platform === "win32") return locked(identityDir(id, env));
   let target: string;
   try {
     target = readlinkSync(join(identityDir(id, env), "SingletonLock"));
