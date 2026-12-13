@@ -24,7 +24,7 @@ import {
   readBackgroundState,
 } from "./background-state.js";
 import type { IdentityRef } from "./engine.js";
-import { type Host, type SharedHost, shareHost } from "./host.js";
+import { type CloseState, type Host, type SharedHost, shareHost } from "./host.js";
 import { touchLastUsed } from "./last-used.js";
 import { inUseMessage, readRuntimeLock, runtimeLockAlive } from "./runtime-lock.js";
 import { SESSION_META_KEY } from "./session.js";
@@ -452,29 +452,35 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
         calls: s.inflight.size,
         lease: holder?.session === s,
       }));
-      json(res, { sharing: options.sharing(), tabs: (await shared.tabs()).map(labelled), sessions: list });
+      // "sharing": "session": the tabs carry no session of their own; they are the lease holder's.
+      const h = options.sharing() === "tabs" ? undefined : currentHolder();
+      const tabs = (await shared.tabs()).map((t) => labelled(h && t.session === null ? { ...t, session: h.key } : t));
+      json(res, { sharing: options.sharing(), tabs, sessions: list });
       return;
     }
     if (pathname === "/tabs/close" && req.method === "POST") {
       // `tabs <id> --close-blank` and `--close-ended`: the tabs no live session of this server holds.
       const q = new URL(req.url ?? "/", "http://localhost").searchParams;
-      const live = new Set([...sessions.values()].map((s) => s.key));
-      const busy = [...sessions.values()].some((s) => s.inflight.size > 0);
-      // "sharing": "session": every tab belongs to the session with the lease, or to the call running.
-      const h = options.sharing() === "tabs" ? undefined : currentHolder();
-      if (h || (busy && options.sharing() !== "tabs")) {
+      // Read again before each close. "sharing": "session": every tab belongs to the session with
+      // the lease, or to the call running.
+      const now = (): CloseState => {
+        const busy = [...sessions.values()].some((s) => s.inflight.size > 0);
+        const h = options.sharing() === "tabs" ? undefined : currentHolder();
         const who = h
           ? `session ${label(h.key)}${h.owner === undefined ? "" : ` (pid ${h.owner})`} holds`
-          : "a call runs in";
-        json(res, {
-          closed: [],
-          failed: [],
-          refused: `${who} the browser ("sharing": "session"), and its tabs are its own`,
-        });
-        return;
-      }
-      const r = await shared.closeTabs({ blank: q.has("blank"), ended: q.has("ended") }, live, busy);
-      json(res, { closed: r.closed.map(labelled), failed: r.failed.map((f) => ({ ...f, row: labelled(f.row) })) });
+          : busy && options.sharing() !== "tabs"
+            ? "a call runs in"
+            : undefined;
+        const live = new Set([...sessions.values()].map((s) => s.key));
+        const refused = who && `${who} the browser ("sharing": "session"), and its tabs are its own`;
+        return { live, busy, ...(refused ? { refused } : {}) };
+      };
+      const r = await shared.closeTabs({ blank: q.has("blank"), ended: q.has("ended") }, now);
+      json(res, {
+        ...r,
+        closed: r.closed.map(labelled),
+        failed: r.failed.map((f) => ({ ...f, row: labelled(f.row) })),
+      });
       return;
     }
     if (pathname !== "/mcp") {

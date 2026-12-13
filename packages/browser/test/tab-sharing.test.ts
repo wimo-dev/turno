@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createHost, serve } from "../src/host.js";
+import { createHost, serve, shareHost } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import { SESSION_CAPABILITY, SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -158,6 +158,35 @@ async function ok(client: Client, session: string, name: string, args: Record<st
 }
 
 describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})` : "tab sharing", () => {
+  it("closeTabs reads the server's state again before each close, and stops where it refuses", async () => {
+    const config = await upstream().tools.resolveCLIConfigForMCP(
+      { browser: "chrome", userDataDir: join(sb.home, "profile"), headless: true, outputDir: join(sb.home, "output") },
+      {},
+    );
+    const shared = shareHost(createHost({ config, cliOptions: {}, tuning: { sharing: "tabs" } }));
+    try {
+      const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+      await shared.connect(serverSide);
+      const client = new Client({ name: "mcpd-like", version: "0.0.0" });
+      await client.connect(clientSide);
+      clients.push(client);
+      await ok(client, A, "browser_navigate", { url: "about:blank" });
+      for (let i = 0; i < 2; i++) await ok(client, A, "browser_tabs", { action: "new" });
+      await shared.endSession(A);
+      expect((await shared.tabs()).map((t) => t.url)).toEqual(["about:blank", "about:blank", "about:blank"]);
+      // One read per tab: tab 0 stays (the server's own current tab), tab 1 closes, and the third
+      // read refuses (a session took the lease meanwhile), so tab 2 stays open.
+      let reads = 0;
+      const now = () => ({ live: new Set<string>(), busy: false, ...(++reads > 2 ? { refused: "taken" } : {}) });
+      const r = await shared.closeTabs({ blank: true, ended: false }, now);
+      expect(r).toMatchObject({ closed: [{ index: 1 }], failed: [], refused: "taken" });
+      expect(r.closed).toHaveLength(1);
+      expect(await shared.tabs()).toHaveLength(2);
+    } finally {
+      await shared.dispose();
+    }
+  }, 60_000);
+
   it("declares that it wants to hear when a session ends", async () => {
     const client = await start();
     expect(client.getServerCapabilities()?.experimental).toEqual({ [SESSION_CAPABILITY]: {} });
