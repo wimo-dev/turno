@@ -197,3 +197,69 @@ describe("do read against a server from before browser_read's text", () => {
     expect(io.lines.join("\n")).toContain("- paragraph [ref=e2]: Hello");
   });
 });
+
+describe("do open --wait-server", () => {
+  const refused = {
+    content: [
+      { type: "text", text: "### Error\nError: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:5173/" },
+    ],
+    isError: true,
+  };
+  const page = { content: [{ type: "text", text: "### Page\n- Page URL: http://localhost:5173/\n- Page Title: app" }] };
+  /** Answers refused `n` times, then the page; records when each call came. */
+  function upAfter(n: number): { transport: DoTransport; at: number[] } {
+    const at: number[] = [];
+    const transport: DoTransport = {
+      help: { intro: "", session: "", output: "" },
+      flags: {},
+      target: async (id) => ({
+        head: { identity: id, server: null, profile: null },
+        info: () => ({ name: "default", ownerPid: 1, owner: "test", resumed: false }),
+        describe: () => ({ open: false, lines: [] }),
+        end: async () => false,
+        session: async (fn) =>
+          await fn({
+            resumed: false,
+            call: async () => (at.push(Date.now()), at.length > n ? page : refused),
+            end: async () => {},
+          }),
+      }),
+    };
+    return { transport, at };
+  }
+  const run = async (n: number, ...flags: string[]) => {
+    const { transport, at } = upAfter(n);
+    const io = fakeIo({});
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const code = await browserDo(c, ["school", "open", "http://localhost:5173/", ...flags], io).catch(
+      (e: Error) => e.message,
+    );
+    return { code, io, gaps: at.slice(1).map((t, i) => t - at[i]!) };
+  };
+
+  it("tries again while the server refuses, waiting longer each time, and opens the page once it answers", async () => {
+    const r = await run(3, "--wait-server", "30s");
+    expect(r.code).toBe(0);
+    expect(r.io.lines).toEqual(["url: http://localhost:5173/", "title: app"]);
+    expect(r.gaps).toHaveLength(3);
+    expect(r.gaps[0]).toBeGreaterThanOrEqual(240);
+    expect(r.gaps[2]! - r.gaps[0]!).toBeGreaterThan(500);
+  });
+
+  it("fails clearly once the duration runs out, and never waits past it", async () => {
+    const start = Date.now();
+    const r = await run(Number.POSITIVE_INFINITY, "--wait-server", "1s");
+    expect(r.code).toBe(1);
+    expect(Date.now() - start).toBeLessThan(1900);
+    expect(r.io.errors).toEqual([
+      `error: nothing answered at http://localhost:5173/ for 1s (${r.gaps.length + 1} tries): start the server, or wait longer with --wait-server`,
+    ]);
+  });
+
+  it("without the flag, one try; a bad duration is refused before any call", async () => {
+    const r = await run(1);
+    expect(r).toMatchObject({ code: 1, gaps: [] });
+    expect(r.io.errors[0]).toMatch(/ERR_CONNECTION_REFUSED/);
+    expect((await run(0, "--wait-server", "soon")).code).toMatch(/--wait-server takes a duration like 30s/);
+  });
+});

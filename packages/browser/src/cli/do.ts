@@ -20,6 +20,7 @@ import {
   str,
 } from "turno-core/cli";
 import { HUMANIZE_LEVELS } from "../humanize.js";
+import { parseDuration } from "../units.js";
 import type { Ctx } from "./context.js";
 
 /**
@@ -160,8 +161,9 @@ function int(p: Parsed, name: string): number | undefined {
 
 const ACTIONS: Record<string, Action> = {
   open: {
-    synopsis: "<url>",
-    summary: "go to a URL in the session's tab",
+    synopsis: "<url> [--wait-server <duration>]",
+    summary: "go to a URL in the session's tab; --wait-server 30s tries again while the server refuses connections",
+    flags: { "wait-server": { type: "string" } },
     min: 1,
     max: 1,
     shape: "page",
@@ -349,6 +351,35 @@ const ACTIONS: Record<string, Action> = {
     build: () => ({ tool: "browser_close", args: {} }),
   },
 };
+
+/** A navigation's error when nothing listens at the address (Chrome's, then Firefox's). */
+const REFUSED = /net::ERR_CONNECTION_REFUSED|NS_ERROR_CONNECTION_REFUSED/;
+
+/** `open --wait-server`: the first wait before trying again, and the longest. */
+const WAIT_FIRST_MS = 250;
+const WAIT_MAX_MS = 2000;
+
+/**
+ * Calls `call` again while its result says the connection was refused, waiting 250 ms, then twice
+ * as long each time up to 2 s, until `waitMs` from now has passed. Returns the last result and how
+ * many calls were made.
+ */
+async function whileRefused(
+  call: () => Promise<ToolResult>,
+  waitMs: number,
+): Promise<{ result: ToolResult; tries: number }> {
+  const deadline = Date.now() + waitMs;
+  let result = await call();
+  let tries = 1;
+  for (let delay = WAIT_FIRST_MS; ; delay = Math.min(delay * 2, WAIT_MAX_MS)) {
+    const refused = result.isError === true && REFUSED.test(textOf(contentOf(result)));
+    const left = deadline - Date.now();
+    if (!refused || left <= 0) return { result, tries };
+    await new Promise((r) => setTimeout(r, Math.min(delay, left)));
+    result = await call();
+    tries++;
+  }
+}
 
 /** Actions that make no tool call. */
 const LOCAL: Record<string, { synopsis: string; summary: string }> = {
@@ -645,6 +676,10 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const timeoutS = timeoutFlag === undefined ? 120 : Number(timeoutFlag);
   if (!(timeoutS > 0)) return fail(`--timeout takes seconds, not "${timeoutFlag}"`);
   const maxChars = int(p, "max-chars") ?? DEFAULT_MAX_CHARS;
+  const waitFlag = str(p, "wait-server");
+  const waitMs = waitFlag === undefined ? undefined : parseDuration(waitFlag);
+  if (waitFlag !== undefined && !waitMs)
+    return fail(`--wait-server takes a duration like 30s or 2m, not "${waitFlag}"`);
   const humanize = str(p, "humanize");
   if (humanize !== undefined && !(HUMANIZE_LEVELS as readonly string[]).includes(humanize))
     return fail(`--humanize must be ${HUMANIZE_LEVELS.join(", ")}, not "${humanize}"`);
@@ -684,7 +719,8 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const timeout = timeoutS * 1000;
   return await t.session(async (s) => {
     const tool = cl.tool;
-    const result = await s.call(tool, { ...cl.args, ...meta }, timeout);
+    const once = () => s.call(tool, { ...cl.args, ...meta }, timeout);
+    const { result, tries } = waitMs ? await whileRefused(once, waitMs) : { result: await once(), tries: 1 };
     const closing = action === "close" && result.isError !== true;
     if (closing) await s.end();
     const content = contentOf(result);
@@ -712,6 +748,8 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
           ? `the background server of ${id} is from an older turno-browser: ${older}. Restart it with \`${b} background stop ${id}\`; the next command starts the current one`
           : `the server of ${id} is from an older turno-browser: ${older}. Restart it`;
     }
+    if (waitMs && !r.ok && REFUSED.test(r.error ?? ""))
+      r.error = `nothing answered at ${cl.args.url} for ${waitFlag} (${tries} tries): start the server, or wait longer with --wait-server`;
     if (r.ok && bool(p, "snapshot") && act!.shape === "page" && !closing) {
       const snap = await s.call("browser_snapshot", {}, timeout).catch(() => undefined);
       const sc = (Array.isArray(snap?.content) ? snap.content : []) as ContentItem[];

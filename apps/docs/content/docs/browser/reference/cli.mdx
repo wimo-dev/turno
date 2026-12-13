@@ -925,7 +925,9 @@ answers with an error that names it. With turno installed, turno browser do goes
 instead.
 
 Actions:
-  open <url>                              go to a URL in the session's tab
+  open <url> [--wait-server <duration>]   go to a URL in the session's tab;
+                                          --wait-server 30s tries again while
+                                          the server refuses connections
   back                                    go back in the tab's history
   snapshot [<ref>] [--depth <n>]          the page's accessibility tree with
                                           refs (e12) to act on; <ref> limits it

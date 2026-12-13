@@ -446,6 +446,13 @@ dialog, a new tab or what the tab governor closed). The code Playwright ran and 
 an action saves on the server are left out; `--snapshot` after an action prints a fresh snapshot.
 A failed action prints `error:` and upstream's message on stderr and exits 1. `--json` prints one object (`schemaVersion`, `page`, `result`, `snapshot`, `error`, ...).
 
+`open <url> --wait-server <duration>` (`30s`, `2m`) is for a server that is still starting, such as
+a local dev server: while the navigation fails because nothing accepts the connection
+(`ERR_CONNECTION_REFUSED`), `open` tries again, 250 ms after the first try and then twice as long
+each time up to 2 s, never waiting past the duration. Any other error ends it at once. Once the
+duration runs out it fails with `nothing answered at <url> for <duration> (<n> tries)`. Each try
+is still bounded by `--timeout`.
+
 ### One session per agent or shell
 
 The commands one agent or one terminal shell runs are one session, as an agent's tool calls are,

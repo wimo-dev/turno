@@ -1,9 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -197,6 +200,28 @@ describe.skipIf(reason !== undefined)(
       );
       expect(startedChromePid(profileDir())).toBe(chrome);
       expect(alive(chrome!)).toBe(true);
+    }, 90_000);
+
+    it("do open --wait-server waits for a server that starts after the first try", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const tb = (...args: string[]) =>
+        promisify(execFile)(process.execPath, [cli, ...args], {
+          env: { ...env, TURNO_NO_INPUT: "1" },
+          timeout: 60_000,
+        });
+      await tb("add", ID);
+      await tb("background", "start", ID, "--headless");
+      await tb("do", ID, "open", "about:blank"); // Chrome is up: the first try below is refused at once
+      const server = createServer((_req, res) => res.end("<title>late</title>"));
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const { port } = server.address() as AddressInfo;
+      await new Promise((r) => server.close(r));
+      const started = Date.now();
+      setTimeout(() => server.listen(port, "127.0.0.1"), 1500);
+      const open = await tb("do", ID, "open", `http://127.0.0.1:${port}/`, "--wait-server", "20s");
+      server.close();
+      expect(open.stdout).toContain("title: late");
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
     }, 90_000);
 
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {
