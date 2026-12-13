@@ -10,7 +10,9 @@
         "bench/browser/drivers/*.mjs",
         "bench/browser/lib/bridge-server.mjs"
       ],
-      "project": ["scripts/*.mjs", "bench/**/*.mjs"]
+      "project": ["scripts/*.mjs", "bench/**/*.mjs"],
+      // flake-quarantine-setup.mjs runs only inside a package's Vitest, which provides it.
+      "ignoreDependencies": ["vitest"]
     },
     "packages/turno": {
       // demo/server.ts runs as its own process (turno demo starts it by path).

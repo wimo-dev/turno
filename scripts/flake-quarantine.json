@@ -1,0 +1,9 @@
+[
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > reports an alert a timer opens after the page loaded",
+    "tracking": "https://github.com/wimo-dev/turno/issues/386",
+    "pr": null,
+    "added": "2026-12-13"
+  }
+]
