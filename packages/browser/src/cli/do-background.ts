@@ -2,6 +2,7 @@ import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   CliError,
+  type Io,
   type Owner,
   ownerName,
   sessionName,
@@ -12,9 +13,10 @@ import {
 } from "turno-core/cli";
 import { tildify, writePrivateFile } from "turno-core/paths";
 import { pidAlive, readProcTable } from "turno-core/process";
-import { backgroundDir } from "../background-state.js";
+import { type BackgroundState, backgroundDir } from "../background-state.js";
 import { type BackgroundSession, backgroundStatus, openBackgroundSession } from "../client.js";
 import { identityExists } from "../identities.js";
+import { PACKAGE_VERSION } from "../runtime-stats.js";
 import type { DoSession, DoTarget, DoTransport, ToolResult } from "./do.js";
 
 /**
@@ -120,6 +122,26 @@ function sweepSaved(dir: string): void {
     const m = /^(\d+)\.[^.]+\.json$/.exec(f);
     if (m && !pidAlive(Number(m[1]))) dropSaved(join(dir, f));
   }
+}
+
+/**
+ * A background server keeps the turno-browser it started with. When that is another version, the
+ * first command that reaches it says so, once per server: `version-noted` in the sessions folder
+ * holds the pid and start time of the last server it was said for.
+ */
+function noteOutdated(state: BackgroundState, dir: string, id: string, io: Io): void {
+  if (state.version === PACKAGE_VERSION) return;
+  const server = `${state.pid} ${state.startedAt}`;
+  const file = join(dir, "version-noted");
+  try {
+    if (readFileSync(file, "utf8").trim() === server) return;
+  } catch {
+    // not said yet
+  }
+  writePrivateFile(file, `${server}\n`, io.env);
+  io.err(
+    `note: the background server of ${id} (pid ${state.pid}) runs turno-browser ${state.version}, another version than the installed ${PACKAGE_VERSION}; turno-browser background restart ${id} --when-idle starts the installed one once its calls end`,
+  );
 }
 
 /** An idle limit in words: 15m, 1h, 90s. */
@@ -232,6 +254,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
             } catch (err) {
               throw new CliError(message(err));
             }
+            noteOutdated(s.state, dir, id, io);
             if (!s.resumed) saved = undefined;
             let used = false;
             let ended = false;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BackgroundState } from "../../src/background-state.js";
 import type { BackgroundSession, OpenSessionOptions } from "../../src/client.js";
 import { type BackgroundDoDeps, backgroundTransport } from "../../src/cli/do-background.js";
+import { PACKAGE_VERSION } from "../../src/runtime-stats.js";
 import { type Sandbox, sandbox, expectMode } from "../helpers/sandbox.js";
 import { fakeIo } from "./helpers.js";
 
@@ -22,6 +23,8 @@ interface Fake {
   ended: string[];
   calls: string[];
   server: { pid: number } | undefined;
+  /** The turno-browser version the server runs. */
+  version: string;
   failNext: boolean;
   /** What each command told `owner`: whether its session is named. */
   named: boolean[];
@@ -35,6 +38,7 @@ function fake(): Fake {
     ended: [],
     calls: [],
     server: { pid: 4242 },
+    version: "0.0.0",
     failNext: false,
     named: [],
     cwd: "/work/a",
@@ -45,7 +49,7 @@ function fake(): Fake {
     v: 1,
     pid: f.server!.pid,
     identity: "school",
-    version: "0.0.0",
+    version: f.version,
     startedAt: "2026-11-19T10:00:00.000Z",
     idleMs: 900_000,
     transport: "socket",
@@ -143,6 +147,7 @@ describe("the background transport of do", () => {
 
   it("warns when one session gets commands from two folders within seconds, and not otherwise", async () => {
     const f = fake();
+    f.version = PACKAGE_VERSION;
     const run = async (cwd: string) => {
       f.cwd = cwd;
       const io = fakeIo(sb.env);
@@ -199,6 +204,28 @@ describe("the background transport of do", () => {
     await t.session((s) => s.call("browser_navigate", {}, 1000));
     expect(existsSync(savedFile("two"))).toBe(true);
     expect(existsSync(savedFile())).toBe(false);
+  });
+
+  it("notes once per server that the background server runs another turno-browser", async () => {
+    const f = fake();
+    const io = fakeIo(sb.env);
+    const run = async () =>
+      await (await backgroundTransport(f.deps).target("school", p(), io)).session((s) =>
+        s.call("browser_snapshot", {}, 1000),
+      );
+    const note = (pid: number) =>
+      `note: the background server of school (pid ${pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}; turno-browser background restart school --when-idle starts the installed one once its calls end`;
+    await run();
+    await run();
+    expect(io.errors).toEqual([note(4242)]);
+    f.server = { pid: 5151 };
+    await run();
+    await run();
+    expect(io.errors).toEqual([note(4242), note(5151)]);
+    f.server = { pid: 6161 };
+    f.version = PACKAGE_VERSION;
+    await run();
+    expect(io.errors).toHaveLength(2);
   });
 
   it("says when the identity does not exist, and describes a server that is not running", async () => {

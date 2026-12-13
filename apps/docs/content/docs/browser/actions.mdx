@@ -522,7 +522,9 @@ process exits, or after 5 minutes without a call), its own tabs with `"sharing":
 after 15 minutes without a request, or on `turno-browser background stop <id>`, closing Chrome
 first. `turno-browser doctor` lists a running background server under its identity.
 
-After an upgrade, a background server keeps running the version it started with.
+After an upgrade, a background server keeps running the version it started with. The first `do`
+command that reaches it prints a `note:` on stderr that names both versions and the restart
+command, once per server.
 `turno-browser background restart <id>` stops it, as `stop` does (its Chrome closes and its
 sessions end), and starts the installed version with the idle limit and headless Chrome it had (a
 server from before it recorded headless needs `--headless` again). With `--when-idle`, the server
