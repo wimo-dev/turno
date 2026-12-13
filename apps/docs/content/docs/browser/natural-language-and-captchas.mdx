@@ -91,7 +91,10 @@ What the model gets and can do is fixed by turno, not by the model:
   the tab or the page that opened it does, the tab runs no script until it is answered, so the
   page cannot be read: `browser_act`, `browser_extract` and `browser_observe` stop there, and the
   result lists the dialog under `### Modal state`. Answer it with `browser_handle_dialog`, then
-  call again.
+  call again. A popup that alerts at once can do so before the step that opened it has finished
+  (the click's last step runs in the tab): the run stops with the dialog a second later, as a
+  batch does, and the step's line says `did not finish once a dialog opened`. What it did stays
+  done.
 
 What it costs: every call sends the instruction and the page's content (what the snapshot shows,
 including the text of your signed-in pages) to the model's provider, and a model can misread a

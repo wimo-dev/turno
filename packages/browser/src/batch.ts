@@ -267,9 +267,10 @@ function unwatched(tool: string, args: Record<string, unknown>): boolean {
  * The batch is not watched as a call of its own is (`call-watchdog.ts`); each action gets the
  * watch a call of its own of that tool gets, with the same grace, so an action that finishes on its
  * own as the dialog opens (its wait ends on it) still returns its result. A dialog that already
- * shows as the action starts is left to the action, as before.
+ * shows as the action starts is left to the action, as before. `browser_act` runs its steps the
+ * same way.
  */
-async function runAction(
+export async function runAction(
   stock: StockAccess,
   tool: string,
   args: Record<string, unknown>,

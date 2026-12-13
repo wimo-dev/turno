@@ -1,6 +1,6 @@
 import { type ActKey, chainModel, resolveAct } from "./act-chain.js";
 import { type ActModel, ModelError, estimateTokens, resolveModel } from "./act-model.js";
-import { clip, sections, textOf } from "./batch.js";
+import { clip, runAction, sections, textOf } from "./batch.js";
 import type { OpenDialog } from "./call-watchdog.js";
 import { type ActBudget, actBudget } from "./opt-in-settings.js";
 import type { Redactor } from "./redact.js";
@@ -518,7 +518,12 @@ export function actTool(): TurnoTool {
                 outcome = { ok: false, text: `Stopped: ${pausedNow}; this step and the ones after it were not run.` };
                 break;
               }
-              const result = await run.stock.call(call.tool, call.arguments, { snapshot: false });
+              const result = await runAction(run.stock, call.tool, call.arguments);
+              if (!result) {
+                // What it did in the browser stays done; the dialog holds the next read of the page.
+                run.lines.push(`${steps}. ${label}: did not finish once a dialog opened${why}`);
+                throw new ActHeld(run.stock.shownDialog?.() ?? { url: "", own: false, dialogs: [] });
+              }
               const parts = sections(textOf(result));
               if (result.isError) {
                 failures++;

@@ -121,6 +121,14 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
       res.end(`<title>opener</title><button onclick="window.open('/popup?after=${after}')">Open quote</button>`);
       return;
     }
+    if (path === "/prompt-opener") {
+      // The popup alerts from the click's own handler, before the click's last step (Playwright's,
+      // in the opener) has run: what a popup that alerts as it loads does on a busy machine.
+      res.end(
+        `<title>opener</title><button onclick="window.open('about:blank').eval('alert(\\'Left open\\')')">Open quote</button>`,
+      );
+      return;
+    }
     if (path === "/popup") {
       setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), Number(query.get("after")));
       return;
@@ -237,15 +245,26 @@ describe.skipIf(reason !== undefined)(
       expect(file.includes(PAGE_SECRET), "page secret in the flow").toBe(false);
     }, 90_000);
 
+    // The click's wait ends on the alert and returns it; on a busy machine the alert can open
+    // before the click's last step instead, and the run stops with it a second later.
+    const EITHER = /^(ok|did not finish once a dialog opened)/;
     // The model cannot answer a dialog (it calls input tools only), and the dialog holds the tab's
     // scripts, the reads of the page for the model too: the run stops and says which dialog it is.
     it.each([
-      ["a popup the step opens alerts as it loads", "opener?after=0", "in another page of this tab's family"],
-      ["the popup's page answers 400 ms late", "opener?after=400", "in another page of this tab's family"],
-      ["the tab itself alerts", "own", "in the tab"],
+      ["a popup the step opens alerts as it loads", "opener?after=0", "in another page of this tab's family", EITHER],
+      ["the popup's page answers 400 ms late", "opener?after=400", "in another page of this tab's family", EITHER],
+      ["the tab itself alerts", "own", "in the tab", /^ok/],
+      // The popup's alert opens before the click's last step, which then cannot finish: the run
+      // stops with the alert a second later instead of failing the click at its 5 s timeout.
+      [
+        "a popup alerts before the step's click is done",
+        "prompt-opener",
+        "in another page of this tab's family",
+        /^did not finish once a dialog opened/,
+      ],
     ])(
       "stops when %s, with the dialog, instead of waiting on it",
-      async (_, path, where) => {
+      async (_, path, where, step) => {
         const site = await web(() => "");
         onTestFinished(() => site.close());
         addIdentity("pop", sb.env);
@@ -269,7 +288,7 @@ describe.skipIf(reason !== undefined)(
         ]);
         expect(Date.now() - started, acted.text).toBeLessThan(10_000);
         expect(acted.error, acted.text).toBe(true);
-        expect(acted.text).toMatch(/1\. browser_click e\d+ \(Open quote\): ok/);
+        expect(acted.text.match(/1\. browser_click e\d+ \(Open quote\): ([^\n]*)/)?.[1] ?? acted.text).toMatch(step);
         expect(acted.text).toContain("so the page cannot be read until it is answered");
         expect(acted.text).toContain(`["alert" dialog with message "Left open"] ${where}`);
         // So do browser_extract and browser_observe, which read the page the same way.
