@@ -2,6 +2,7 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  endAfterGrace,
   findProfileChrome,
   isBrowserProcess,
   KILL_WAIT_MS,
@@ -34,6 +35,34 @@ function table(rows: [number, number, number, string][]): ProcTable {
 function lock(pid: number): void {
   symlinkSync(`some-host.local-${pid}`, join(dir, "SingletonLock"));
 }
+
+describe("endAfterGrace", () => {
+  const chrome = { pid: 4100, pgid: 4100, leaderAlive: true, owner: "self" as const };
+  const enders = () => ({ killTree: vi.fn(() => true), sendSignal: vi.fn() });
+
+  // The MCP SDK ends a Windows server at once, without its exit handler: the tree ends here.
+  it("ends the whole tree of the server's Chrome on Windows", () => {
+    const e = enders();
+    endAfterGrace(chrome, "win32", e);
+    expect(e.killTree).toHaveBeenCalledWith(4100, true, "win32");
+    expect(e.sendSignal).not.toHaveBeenCalled();
+  });
+
+  it("asks the browser process to quit elsewhere, and leaves helpers to the exit handler", () => {
+    const e = enders();
+    endAfterGrace(chrome, "linux", e);
+    expect(e.sendSignal).toHaveBeenCalledWith(4100, "SIGTERM");
+    endAfterGrace({ ...chrome, leaderAlive: false }, "darwin", e);
+    expect(e.sendSignal).toHaveBeenCalledTimes(1);
+    expect(e.killTree).not.toHaveBeenCalled();
+  });
+
+  it("does nothing once the program closed its Chrome", () => {
+    const e = enders();
+    endAfterGrace(undefined, "win32", e);
+    expect(e.killTree).not.toHaveBeenCalled();
+  });
+});
 
 describe("process table", () => {
   it("parses pid, ppid, pgid and the full command line", () => {

@@ -239,18 +239,43 @@ export interface ShutdownOptions {
   stdin?: boolean;
 }
 
+/** The calls that end a Chrome, replaced in tests. */
+export interface ChromeEnders {
+  killTree: typeof killTree;
+  sendSignal: typeof sendSignal;
+}
+
+/**
+ * The shutdown guard's step once `graceMs` passed and the program has not closed `chrome` yet:
+ * SIGTERM to the browser process, or on Windows, which has no SIGTERM to give it, the end of its
+ * whole tree. There the MCP SDK's SIGTERM, 2 seconds after it closes stdin, ends this process at
+ * once (TerminateProcess) and runs no exit handler, so a Chrome still closing then would keep the
+ * profile locked on its own, and the next server would find it in use.
+ */
+export function endAfterGrace(
+  chrome: ProfileChrome | undefined,
+  platform: NodeJS.Platform,
+  enders: ChromeEnders = { killTree, sendSignal },
+): void {
+  if (!chrome) return;
+  if (platform === "win32") enders.killTree(chrome.pid, true, "win32");
+  else if (chrome.leaderAlive) enders.sendSignal(chrome.pid, "SIGTERM");
+}
+
 /**
  * Bound the shutdown of this server. The program's own watchdog closes the browser when stdin
  * closes or on SIGINT and SIGTERM, but it allows itself 15 seconds, while the MCP SDK sends
  * SIGTERM 2 seconds after closing stdin and SIGKILL 2 seconds later. After `graceMs` the Chrome
- * this process started gets SIGTERM; after `termMs` more this process exits, and the exit
- * handler SIGKILLs the group if it is still there. SIGHUP is turned into SIGTERM so the
- * program closes the browser instead of the process dying with it open.
+ * this process started gets SIGTERM, or on Windows its tree is ended (`endAfterGrace`); after
+ * `termMs` more this process exits, and the exit handler SIGKILLs the group if it is still there.
+ * SIGHUP is turned into SIGTERM so the program closes the browser instead of the process dying
+ * with it open.
  */
 export function installShutdownGuard(userDataDir: string, opts: ShutdownOptions = {}): void {
   const graceMs = opts.graceMs ?? 1500;
   const termMs = opts.termMs ?? 1000;
-  const windows = (opts.platform ?? process.platform) === "win32";
+  const platform = opts.platform ?? process.platform;
+  const windows = platform === "win32";
   const ours = () => {
     const c = findProfileChrome(userDataDir, windows ? { platform: "win32" } : {});
     return c && c.owner !== "other" ? c : undefined;
@@ -260,9 +285,7 @@ export function installShutdownGuard(userDataDir: string, opts: ShutdownOptions 
     if (started) return;
     started = true;
     setTimeout(() => {
-      const c = ours();
-      // Windows has no SIGTERM to give Chrome: the exit handler ends its tree.
-      if (c?.leaderAlive && !windows) sendSignal(c.pid, "SIGTERM");
+      endAfterGrace(ours(), platform);
       setTimeout(() => process.exit(0), termMs).unref();
     }, graceMs).unref();
   };
