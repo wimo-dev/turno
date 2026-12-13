@@ -281,78 +281,91 @@ describe.skipIf(reason)(`live view and take-over with a real Chrome${reason ? ` 
     expect((await liveStatus("slow", sb.env))?.paused).not.toBeNull();
   });
 
+  // With humanize on, the sign-in page gets the `full` level: the 45 characters of the email and
+  // the password are typed key by key at the persona's pace (7.1 s at the median, 10 s at the
+  // 99.9th percentile of the plans), and the clicks travel and pause. On CI runners that added 12
+  // to 19 s to the run without it, on Linux, macOS and Windows alike, and the run without it took
+  // up to 27 s on a loaded runner: vitest's default 30 s is not enough for both.
   it.each([
     ["", undefined],
     [", typed key by key with humanize on", { level: "full" as const }],
-  ])("streams the agent's tab and sends no frame of a page that holds a vault value%s", async (_, humanize) => {
-    const web = await site();
-    onTestFinished(() => web.close());
-    addIdentity("vault", sb.env);
-    writeIdentitySettings("vault", { live: { enabled: true }, ...(humanize ? { humanize } : {}) }, sb.env);
-    await vaultAdd(
-      "vault",
-      "local",
-      { urls: [`${web.url}/login`], username: EMAIL, password: PASSWORD },
-      { env: sb.env },
-    );
-    // The agent presses Sign in itself here, so the page keeps the filled values until then.
-    vaultSetSubmit("vault", "confirm", { env: sb.env });
-    const client = await start("vault");
-    await call(client, "browser_navigate", { url: `${web.url}/login` });
-    const { port, cookie } = await signIn("vault");
-    const stream = events(port, cookie);
-    onTestFinished(() => stream.close());
-    const frames = () => stream.list.filter((e) => e.event === "frame");
-    await until(
-      () => frames().length,
-      (n) => n >= 2,
-    );
-    const first = JSON.parse(frames()[0]!.data) as { data: string; w: number };
-    expect(first.data.startsWith("/9j/")).toBe(true); // a JPEG
-    expect(first.w).toBeGreaterThan(0);
+  ])(
+    "streams the agent's tab and sends no frame of a page that holds a vault value%s",
+    { timeout: 60_000 },
+    async (_, humanize) => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("vault", sb.env);
+      writeIdentitySettings("vault", { live: { enabled: true }, ...(humanize ? { humanize } : {}) }, sb.env);
+      await vaultAdd(
+        "vault",
+        "local",
+        { urls: [`${web.url}/login`], username: EMAIL, password: PASSWORD },
+        { env: sb.env },
+      );
+      // The agent presses Sign in itself here, so the page keeps the filled values until then.
+      vaultSetSubmit("vault", "confirm", { env: sb.env });
+      const client = await start("vault");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const { port, cookie } = await signIn("vault");
+      const stream = events(port, cookie);
+      onTestFinished(() => stream.close());
+      const frames = () => stream.list.filter((e) => e.event === "frame");
+      await until(
+        () => frames().length,
+        (n) => n >= 2,
+      );
+      const first = JSON.parse(frames()[0]!.data) as { data: string; w: number };
+      expect(first.data.startsWith("/9j/")).toBe(true); // a JPEG
+      expect(first.w).toBeGreaterThan(0);
 
-    // The cursor Chrome draws measured the field it clicked: its box and the click point, with the scroll.
-    const form = (await call(client, "browser_snapshot")).text;
-    await call(client, "browser_click", { element: "Email", target: ref(form, "textbox", "Email") });
-    const marks = stream.list
-      .filter((e) => e.event === "fx" && e.data.includes('"type":"mark"'))
-      .map((e) => JSON.parse(e.data) as { mark: string; box?: { width: number }; scroll?: object });
-    expect(marks.find((m) => m.mark === "box")).toMatchObject({
-      box: { width: expect.any(Number) },
-      scroll: { x: 0, y: 0 },
-    });
-    expect(marks.some((m) => m.mark === "click")).toBe(true);
+      // The cursor Chrome draws measured the field it clicked: its box and the click point, with the scroll.
+      const form = (await call(client, "browser_snapshot")).text;
+      await call(client, "browser_click", { element: "Email", target: ref(form, "textbox", "Email") });
+      const marks = stream.list
+        .filter((e) => e.event === "fx" && e.data.includes('"type":"mark"'))
+        .map((e) => JSON.parse(e.data) as { mark: string; box?: { width: number }; scroll?: object });
+      expect(marks.find((m) => m.mark === "box")).toMatchObject({
+        box: { width: expect.any(Number) },
+        scroll: { x: 0, y: 0 },
+      });
+      expect(marks.some((m) => m.mark === "click")).toBe(true);
 
-    const before = stream.list.length;
-    const filled = await call(client, "browser_login", { site: "local" });
-    expect(filled.error, filled.text).toBe(false);
-    // The view hides the page before the first key goes in, so no frame follows that state.
-    const during = stream.list.slice(before);
-    const hiddenAt = during.findIndex((e) => e.event === "state" && (JSON.parse(e.data) as { hidden: boolean }).hidden);
-    expect(hiddenAt).toBeGreaterThanOrEqual(0);
-    expect(during.slice(hiddenAt).filter((e) => e.event === "frame")).toEqual([]);
-    const after = stream.list.length;
-    await new Promise((r) => setTimeout(r, 1_500));
-    // The page ticks ten times a second, so frames would keep coming if they were sent.
-    expect(stream.list.slice(after).filter((e) => e.event === "frame")).toEqual([]);
-    const states = stream.list.filter((e) => e.event === "state").map((e) => JSON.parse(e.data) as { hidden: boolean });
-    expect(states.at(-1)?.hidden).toBe(true);
-    // The timeline has the sign-in, and nothing of the stream (frames, state, steps) has the password.
-    expect(stream.list.some((e) => e.event === "step" && e.data.includes('"tool":"browser_login"'))).toBe(true);
-    expect(stream.list.map((e) => e.data).join("\n")).not.toContain(PASSWORD);
+      const before = stream.list.length;
+      const filled = await call(client, "browser_login", { site: "local" });
+      expect(filled.error, filled.text).toBe(false);
+      // The view hides the page before the first key goes in, so no frame follows that state.
+      const during = stream.list.slice(before);
+      const hiddenAt = during.findIndex(
+        (e) => e.event === "state" && (JSON.parse(e.data) as { hidden: boolean }).hidden,
+      );
+      expect(hiddenAt).toBeGreaterThanOrEqual(0);
+      expect(during.slice(hiddenAt).filter((e) => e.event === "frame")).toEqual([]);
+      const after = stream.list.length;
+      await new Promise((r) => setTimeout(r, 1_500));
+      // The page ticks ten times a second, so frames would keep coming if they were sent.
+      expect(stream.list.slice(after).filter((e) => e.event === "frame")).toEqual([]);
+      const states = stream.list
+        .filter((e) => e.event === "state")
+        .map((e) => JSON.parse(e.data) as { hidden: boolean });
+      expect(states.at(-1)?.hidden).toBe(true);
+      // The timeline has the sign-in, and nothing of the stream (frames, state, steps) has the password.
+      expect(stream.list.some((e) => e.event === "step" && e.data.includes('"tool":"browser_login"'))).toBe(true);
+      expect(stream.list.map((e) => e.data).join("\n")).not.toContain(PASSWORD);
 
-    // The sign-in's effect says it is from the vault, with no length and no value.
-    const login = stream.list.find((e) => e.event === "fx" && e.data.includes('"tool":"browser_login"'));
-    expect(JSON.parse(login!.data)).toMatchObject({ type: "start", kind: "type", vault: true });
-    expect(login!.data).not.toContain('"chars"');
+      // The sign-in's effect says it is from the vault, with no length and no value.
+      const login = stream.list.find((e) => e.event === "fx" && e.data.includes('"tool":"browser_login"'));
+      expect(JSON.parse(login!.data)).toMatchObject({ type: "start", kind: "type", vault: true });
+      expect(login!.data).not.toContain('"chars"');
 
-    const snap = (await call(client, "browser_snapshot")).text;
-    await call(client, "browser_click", { element: "Sign in", target: ref(snap, "button", "Sign in") });
-    const resumed = stream.list.length;
-    await until(
-      () => stream.list.slice(resumed).filter((e) => e.event === "frame").length,
-      (n) => n >= 1,
-    );
-    expect((await liveStatus("vault", sb.env))?.hidden).toBe(false);
-  });
+      const snap = (await call(client, "browser_snapshot")).text;
+      await call(client, "browser_click", { element: "Sign in", target: ref(snap, "button", "Sign in") });
+      const resumed = stream.list.length;
+      await until(
+        () => stream.list.slice(resumed).filter((e) => e.event === "frame").length,
+        (n) => n >= 1,
+      );
+      expect((await liveStatus("vault", sb.env))?.hidden).toBe(false);
+    },
+  );
 });
