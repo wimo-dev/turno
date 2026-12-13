@@ -47,8 +47,17 @@ to `main`, in four jobs:
    close and reopen it to run `ci` before merging. That also runs the short bench
    (`short-bench.yml`, about 10 minutes; also by hand from the Actions tab): the 11-task
    evaluation suite on local pages, this build paired against the turno-browser on npm. It
-   fails when a task passes fewer runs or a total goes over a limit of
-   `bench/browser/gate.mjs`, and it writes the table to the job summary.
+   fails when a run of either side errors, a task passes 2 or more runs fewer, or a total
+   goes over a limit of `bench/browser/gate.mjs`. A task that passes exactly 1 run fewer
+   runs again alone for 5 paired rounds, and fails only if it drops a run again. It writes
+   the table, and the first drop with its re-run, to the job summary.
+
+   A change that adds tokens on purpose (a fuller snapshot, a longer tool description) can go
+   over the +1% limit on tokens or observation tokens: the 0.17.0 `tabs` change, which shows
+   the page's change after the last click, added 2.7% to observation tokens. Read the
+   per-task table. If the extra tokens are in the tasks the change touched and nothing else
+   moved, merge the version pull request anyway and say in it which change accounts for the
+   difference. The next version is then measured against the new baseline on npm.
 2. **build** (after that pull request is merged): `pnpm check`, `pnpm pack:check`, then
    `scripts/release-plan.mjs` packs every public package whose version is not on npm yet and
    writes a CycloneDX SBOM per package. The tarballs go up as a workflow artifact. This job
