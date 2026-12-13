@@ -141,6 +141,8 @@ export class TabSharing {
   private readonly working = new Map<string, Page>();
   /** The last session that held each tab: a tab another session left is not a fresh start. */
   private readonly usedBy = new WeakMap<Page, string>();
+  /** When a session last took each tab, for `tabs <id>`'s idle time. */
+  private readonly usedAt = new WeakMap<Page, number>();
   /** The session that opened each tab (a new tab, or a popup of its own): not the person's. */
   private readonly openedBy = new WeakMap<Page, string>();
   /** The tabs each session opened, whether it still holds them or not (`ended: "close"`). */
@@ -212,6 +214,19 @@ export class TabSharing {
   /** Who holds a page, for the tab governor's cap. */
   owner(page: Page): string | undefined {
     return this.locks.holder(page);
+  }
+
+  /**
+   * For `tabs <id>`: the session that holds `page` now, else the one that last worked in it (null
+   * when none did), and when a session last took it.
+   */
+  tabInfo(page: Page): { session: string | null; held: boolean; usedAt: number | null } {
+    const holder = this.locks.holder(page);
+    return {
+      session: holder ?? this.usedBy.get(page) ?? null,
+      held: holder !== undefined,
+      usedAt: this.usedAt.get(page) ?? null,
+    };
   }
 
   /** Every page a session works on now: the governor never parks or closes them. */
@@ -478,6 +493,7 @@ export class TabSharing {
       throw error;
     }
     this.usedBy.set(page, session);
+    this.usedAt.set(page, (this.options.now ?? Date.now)());
     this.watch(page);
     return undefined;
   }
@@ -485,6 +501,7 @@ export class TabSharing {
   private claim(session: string, page: Page): boolean {
     if (!this.locks.claim(session, page)) return false;
     this.usedBy.set(page, session);
+    this.usedAt.set(page, (this.options.now ?? Date.now)());
     this.watch(page);
     return true;
   }

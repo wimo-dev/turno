@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,13 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type BackgroundSession, openBackgroundSession, startBackground, stopBackground } from "../src/client.js";
+import {
+  type BackgroundSession,
+  backgroundTabs,
+  openBackgroundSession,
+  startBackground,
+  stopBackground,
+} from "../src/client.js";
 import { startedChromePid } from "../src/lifecycle.js";
 import { serverViews } from "../src/runtime-stats.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -145,6 +152,39 @@ describe.skipIf(reason !== undefined)(
       expect(await titleOf(b)).toBe("beta");
       await a.end();
       await b.end();
+    }, 90_000);
+
+    it("lists its tabs and sessions without opening a session or starting Chrome", async () => {
+      writeIdentitySettings(ID, { sharing: "tabs" }, env);
+      const a = await openBackgroundSession(ID, { env, owner: process.pid, start: { bin, args: ["--headless"] } });
+      const before = await backgroundTabs(ID, { env });
+      expect(before).toMatchObject({ sharing: "tabs", tabs: [], sessions: [{ owner: process.pid, calls: 0 }] });
+      expect(startedChromePid(profileDir()), "a read starts no Chrome").toBeUndefined();
+      const b = await openBackgroundSession(ID, { env, start: false });
+      await go(a, "alpha");
+      await go(b, "beta");
+      const read = await backgroundTabs(ID, { env });
+      expect(read!.sessions).toHaveLength(2);
+      const [sa, sb] = [read!.sessions.find((s) => s.owner === process.pid)!, read!.sessions.find((s) => !s.owner)!];
+      expect(read!.tabs).toEqual([
+        expect.objectContaining({ url: page("alpha"), title: "alpha", session: sa.id, held: true, parked: false }),
+        expect.objectContaining({ url: page("beta"), title: "beta", session: sb.id, held: true }),
+      ]);
+      expect(read!.tabs[0]!.idleMs).toBeGreaterThanOrEqual(0);
+      expect((await backgroundTabs(ID, { env }))!.sessions, "a read opens no session").toHaveLength(2);
+      // Tab rows use the same URL mask as every other output, in the URL and in the title.
+      const value = randomBytes(12).toString("hex");
+      const res = await a.callTool("browser_navigate", { url: `${page(value)}&token=${value}` });
+      expect(res.isError ?? false, textOf(res)).toBe(false);
+      const masked = (await backgroundTabs(ID, { env }))!.tabs[0]!;
+      expect(JSON.stringify(masked)).not.toContain(value);
+      expect(masked.url).toMatch(/&token=\[masked:[\w-]+\]$/);
+      await a.end();
+      await b.end();
+      expect(await backgroundTabs(ID, { env })).toMatchObject({
+        sessions: [],
+        tabs: [{ session: sa.id, held: false }, {}],
+      });
     }, 90_000);
 
     it("does not start while a stdio server has the identity's Chrome open", async () => {

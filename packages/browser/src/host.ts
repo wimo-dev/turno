@@ -682,6 +682,34 @@ export class CallIdleTimer implements IdleTimerLike {
   }
 }
 
+/** One tab of the open browser, for `tabs <id>` (`SessionBackend.tabRows`). */
+export interface TabRow {
+  /** Its number in `browser_tabs`. */
+  index: number;
+  /** A parked tab's own address, not about:blank. */
+  url: string;
+  title: string;
+  parked: boolean;
+  /** With `"sharing": "tabs"`: the session that holds it, else the last one that worked in it. */
+  session: string | null;
+  held: boolean;
+  /** How long ago a session last took it; null when none did. */
+  idleMs: number | null;
+}
+
+/** `page.title()`, or "" when it does not come within `ms`. */
+async function titleWithin(page: Page, ms: number): Promise<string> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(""), ms);
+  });
+  try {
+    return await Promise.race([page.title().catch(() => ""), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 interface Running {
   backend: BrowserBackendInstance;
   /** The config this browser's `BrowserBackend` reads on every call (a copy per launch). */
@@ -2239,6 +2267,36 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /** True for a call that changes nothing on the page (a snapshot, the tab list, `browser_extract`). */
   private readsOnly(name: string): boolean {
     return (this.host.stockTypes.get(name) ?? this.host.turno.get(name)?.schema.type) === "readOnly";
+  }
+
+  /**
+   * The open browser's tabs for `tabs <id>`, in `browser_tabs` order, without starting anything:
+   * empty while no browser is open. In attach mode, only the agent's own tabs. A title that does
+   * not come within a second (a dialog holds the page's scripts) is left empty.
+   */
+  async tabRows(now = Date.now()): Promise<TabRow[]> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running || !running.launched.isOpen()) return [];
+    const { governor, sharing } = running;
+    const tabs = backendContext(running.backend)?.tabs() ?? [];
+    const rows = tabs.map(async (tab, index): Promise<TabRow | undefined> => {
+      const page = tab.page;
+      if (page.isClosed() || (running.launched.userBrowser && !governor.governs(page))) return undefined;
+      const parked = governor.parkedUrl(page);
+      const info = sharing?.tabInfo(page);
+      // The same URL mask as every other output: the URL first, so the title hides what it held.
+      const url = this.host.redactor.text(parked ?? page.url());
+      return {
+        index,
+        url,
+        title: this.host.redactor.text(tab.modalStates().length ? "" : await titleWithin(page, 1000)),
+        parked: parked !== undefined,
+        session: info?.session ?? null,
+        held: info?.held ?? false,
+        idleMs: info?.usedAt == null ? null : Math.max(0, now - info.usedAt),
+      };
+    });
+    return (await Promise.all(rows)).filter((r): r is TabRow => r !== undefined);
   }
 
   /** The tab a session's backend calls current now, without starting anything. */
@@ -4096,6 +4154,8 @@ export interface SharedHost {
   connect(transport: Transport): Promise<Server>;
   /** A client session ended: with `"sharing": "tabs"` its tabs are free at once. */
   endSession(session: string): Promise<void>;
+  /** The open browser's tabs (`SessionBackend.tabRows`); empty while none is open. Starts nothing. */
+  tabs(): Promise<TabRow[]>;
   /** Closes the browser. */
   dispose(): Promise<void>;
 }
@@ -4130,6 +4190,9 @@ export function shareHost(host: Host): SharedHost {
     },
     async endSession(session) {
       await (await backend?.catch(() => undefined))?.endSession(session);
+    },
+    async tabs() {
+      return (await (await backend?.catch(() => undefined))?.tabRows()) ?? [];
     },
     async dispose() {
       const b = await backend?.catch(() => undefined);

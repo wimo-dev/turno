@@ -18,6 +18,7 @@ import {
   readBackgroundState,
   removeBackgroundFiles,
 } from "./background-state.js";
+import type { TabRow } from "./host.js";
 import { assertIdentityId } from "./ids.js";
 
 /**
@@ -186,21 +187,70 @@ export async function startBackground(id: string, options: StartBackgroundOption
   }
 }
 
+/** A request outside MCP (`/shutdown`, `/tabs`) over the server's own transport. */
+async function plainRequest(
+  state: BackgroundState,
+  path: string,
+  method: string,
+  timeoutMs: number,
+): Promise<Response> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  return state.transport === "socket"
+    ? await socketFetch(state.socket!)(`http://localhost${path}`, { method, signal })
+    : await fetch(`http://127.0.0.1:${state.port}${path}`, {
+        method,
+        signal,
+        headers: { Authorization: `Bearer ${readFileSync(state.tokenFile!, "utf8").trim()}` },
+      });
+}
+
+/**
+ * A session of the background server: `id` is how each tab's `session` names it, `owner` the
+ * process its client named, `idleMs` 0 while a call runs, and `lease` whether it holds the browser
+ * now (`"sharing": "session"`).
+ */
+interface BackgroundSessionRow {
+  id: string;
+  owner: number | null;
+  idleMs: number;
+  calls: number;
+  lease: boolean;
+}
+
+export interface BackgroundTabs {
+  state: BackgroundState;
+  sharing: "session" | "tabs";
+  tabs: TabRow[];
+  sessions: BackgroundSessionRow[];
+}
+
+/**
+ * The tabs and sessions of the identity's background server, read without opening a session or
+ * starting a browser; undefined when no server runs.
+ */
+export async function backgroundTabs(
+  id: string,
+  options?: BackgroundClientOptions,
+): Promise<BackgroundTabs | undefined> {
+  const state = backgroundStatus(id, options);
+  if (!state) return undefined;
+  const res = await plainRequest(state, "/tabs", "GET", 10_000);
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    throw new BackgroundError(
+      `the background server of "${id}" (pid ${state.pid}, version ${state.version}) does not list its tabs: HTTP ${res.status}`,
+    );
+  }
+  return { state, ...((await res.json()) as Omit<BackgroundTabs, "state">) };
+}
+
 /**
  * Asks the server to stop over its own transport (`POST /shutdown`). Windows has no SIGTERM:
  * `process.kill` there ends the process at once, before it closes Chrome.
  */
 async function requestShutdown(state: BackgroundState): Promise<boolean> {
   try {
-    const signal = AbortSignal.timeout(5000);
-    const res =
-      state.transport === "socket"
-        ? await socketFetch(state.socket!)("http://localhost/shutdown", { method: "POST", signal })
-        : await fetch(`http://127.0.0.1:${state.port}/shutdown`, {
-            method: "POST",
-            signal,
-            headers: { Authorization: `Bearer ${readFileSync(state.tokenFile!, "utf8").trim()}` },
-          });
+    const res = await plainRequest(state, "/shutdown", "POST", 5000);
     await res.body?.cancel();
     return res.status === 202;
   } catch {
