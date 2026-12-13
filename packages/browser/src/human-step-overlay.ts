@@ -91,28 +91,35 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
   const important = (el: HTMLElement, props: Record<string, string>) => {
     for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v, "important");
   };
+  /** The host's own styles, set again on every poll: a page's script may change them. */
+  const HOST_STYLE: Record<string, string> = {
+    all: "initial",
+    display: "block",
+    position: "fixed",
+    left: "0",
+    top: "0",
+    width: "0",
+    height: "0",
+    margin: "0",
+    padding: "0",
+    border: "0",
+    overflow: "visible",
+    "z-index": "2147483647",
+    "pointer-events": "none",
+    background: "transparent",
+    visibility: "visible",
+    opacity: "1",
+    transform: "none",
+    filter: "none",
+    "clip-path": "none",
+  };
   const makeHost = (tag: string, inert: boolean): { host: HTMLElement; root: ShadowRoot } => {
     const host = document.createElement(tag);
     if (inert) {
       host.setAttribute("aria-hidden", "true");
       host.setAttribute("inert", "");
     }
-    important(host, {
-      all: "initial",
-      display: "block",
-      position: "fixed",
-      left: "0",
-      top: "0",
-      width: "0",
-      height: "0",
-      margin: "0",
-      padding: "0",
-      border: "0",
-      overflow: "visible",
-      "z-index": "2147483647",
-      "pointer-events": "none",
-      background: "transparent",
-    });
+    important(host, HOST_STYLE);
     return { host, root: host.attachShadow({ mode: "closed" }) };
   };
   const style = (root: ShadowRoot, css: string) => {
@@ -294,9 +301,12 @@ export function humanStepOverlay(arg: { cmd: StepCommand; el?: Element }): StepR
       if (!b || b.doc !== document || b.step !== cmd.view.step) {
         if (b && b.doc === document) removeBanner();
         state.banner = buildBanner(cmd.view);
-      } else if (!b.host.isConnected) {
+      } else {
         // The page replaced <html>'s children (or the host itself): put it back.
-        document.documentElement.append(b.host);
+        if (!b.host.isConnected) document.documentElement.append(b.host);
+        // A script of the page may have changed the host's styles: set them again.
+        b.host.removeAttribute("style");
+        important(b.host, HOST_STYLE);
       }
       break;
     }

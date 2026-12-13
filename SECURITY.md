@@ -295,10 +295,13 @@ What it guards against:
   the agent added is active, and `browser_request_human` starts no step while a route with a body
   of its own that can match an http(s) address is active; each refusal names the patterns to
   remove with `browser_unroute`. `browser_request_human` does not refuse a page of an origin where
-  a script of the agent ran, or that loaded something while a route of the agent was active: the
-  person step says so to the person, in the live view and on the page, and the result says so to
-  the agent. To avoid that, use another identity, or restart the server before a person step on
-  such a site.
+  a script of the agent ran, or that loaded something while a route of the agent was active,
+  counted as `browser_login` counts it (an about:blank window with the page that opened it, a
+  browser context watched only after a route was active, and every page once an origin could not
+  be read). The step says so instead: to the person in the live view and to the agent in the
+  result, both drawn by turno, and on the page's banner while the page shows it. The notice
+  follows the page the step opens on. To avoid that, use another identity, or restart the server
+  before a person step on such an origin.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,

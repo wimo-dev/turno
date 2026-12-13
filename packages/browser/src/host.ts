@@ -65,7 +65,6 @@ import { idleMs } from "./idle-timer.js";
 import {
   DEFAULT_STEP_TIMEOUT_MS,
   HUMAN_STEP_TOOL,
-  STEP_SCRIPT_NOTICE,
   type StepParams,
   parseStepCall,
   runStep,
@@ -2866,6 +2865,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? await this.lastClickOf(page, params.target).catch(() => undefined)
         : undefined;
     const said = uiStrings(running.locale).lastClick;
+    // Said, not refused: a script of the agent counts on this page, as browser_login reads it
+    // (`AgentCode.scriptCountsOn`). Read before the checks below, which run with no await.
+    const notice = await this.host.agentCode.scriptCountsOn(page).catch(() => true);
     // From these checks to `steps.open` below nothing awaits: a route asked for meanwhile sees the
     // step open (`noteAgentCode`), or the step sees the route; browser_run_code_unsafe waits
     // behind an open step.
@@ -2882,8 +2884,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
       : undefined;
     if (!unseen) this.notify(click ? said.title.toLowerCase() : "your turn", params.instruction);
-    // Said, not refused: a script of the agent counts on this site (`AgentCode.scriptRanOn`).
-    const notice = this.host.agentCode.scriptRanOn(page) ? STEP_SCRIPT_NOTICE : undefined;
     const hold: { step?: OpenStep<StepResultOf>; since?: number; released: boolean } = { released: false };
     // The step runs on its own: a call that stops waiting leaves it up for the next one.
     const stop = new AbortController();

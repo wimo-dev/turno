@@ -280,11 +280,21 @@ export class AgentCode {
   }
 
   /**
-   * Whether `page` shows an origin a script of the agent counts on (`scriptRuns`, or a load while
-   * a route was active), or every origin counts. Read from the frames' URLs, with no await.
+   * Whether a script of the agent counts on `page`, read as `refusal` reads it for browser_login:
+   * every origin counts; or the page is in a context first watched after a route of the agent was
+   * active; or a frame's origin, by URL or by its own security origin (an about:blank window
+   * counts with the page that opened it), is one a script ran on or that loaded something while a
+   * route was active. A frame that goes away while it is read counts. Changes nothing.
    */
-  scriptRanOn(page: Page): boolean {
-    return this.everywhere !== undefined || urlOrigins(page).some((origin) => this.origins.has(origin));
+  async scriptCountsOn(page: Page): Promise<boolean> {
+    await Promise.all([...this.reads]);
+    if (this.everywhere !== undefined) return true;
+    const watched = this.contexts.get(page.context());
+    if (this.routedOnce && (!watched || watched.blind)) return true;
+    if (this.origins.size === 0) return false;
+    if (urlOrigins(page).some((origin) => this.origins.has(origin))) return true;
+    const found = await securityOrigins(page, "gone");
+    return found === undefined || found.some((origin) => this.origins.has(origin));
   }
 
   /** A session added a route with a body of its own (`ownBody`): `bodyRouteRefusal` names it. */

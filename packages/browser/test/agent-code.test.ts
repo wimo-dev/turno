@@ -170,12 +170,21 @@ describe("AgentCode origins", () => {
     expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
   });
 
-  it("tells whether a script of the agent counts on a page", async () => {
+  it("tells whether a script of the agent counts on a page, as browser_login reads it", async () => {
     const code = new AgentCode();
-    expect(code.scriptRanOn(signIn())).toBe(false);
-    await ran(code, "browser_evaluate", page([{ url: "https://app.example/", answer: "origin" }]));
-    expect(code.scriptRanOn(page([{ url: "https://app.example/login", answer: "origin" }]))).toBe(true);
-    expect(code.scriptRanOn(signIn())).toBe(false);
+    expect(await code.scriptCountsOn(signIn())).toBe(false);
+    await ran(code, "browser_evaluate", page([{ url: "https://opener.example/", answer: "origin" }]));
+    expect(await code.scriptCountsOn(page([{ url: "https://opener.example/login", answer: "origin" }]))).toBe(true);
+    // An about:blank window the marked page opened counts with its security origin.
+    const blank = page([{ url: "about:blank", answer: "origin" }]);
+    expect(await code.refusal(blank, "browser_login", "a")).toMatch(/a script of the agent/);
+    expect(await code.scriptCountsOn(blank)).toBe(true);
+    expect(await code.scriptCountsOn(signIn())).toBe(false);
+    // A context first watched after a route of the agent was active counts whole.
+    const routed = new AgentCode();
+    routed.routeAsked("a", "**/login");
+    routed.routeRemoved("a", "**/login");
+    expect(await routed.scriptCountsOn(signIn())).toBe(true);
   });
 
   it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {

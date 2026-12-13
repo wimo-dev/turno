@@ -212,6 +212,8 @@ export interface UiStrings {
     hintDone: string;
     /** Under the instruction, without one (the step ends by itself). */
     hintAuto: string;
+    /** On a page of an origin a script of the agent counts on (`AgentCode.scriptCountsOn`). */
+    scriptNotice: string;
   };
   /** The banner of a click turno left to the person (`last-click.ts`): its title and what the click does. */
   lastClick: {
@@ -479,6 +481,7 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       done: "Done",
       hintDone: "The agent is waiting for you. Press Done when you have finished.",
       hintAuto: "The agent is waiting for you and goes on by itself once this step is done.",
+      scriptNotice: "The agent ran scripts on this origin in this session; what you type here can be read by the page.",
     },
     lastClick: {
       title: "The last click is yours",
@@ -745,6 +748,8 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       done: "Listo",
       hintDone: "El agente te está esperando. Presiona Listo cuando termines.",
       hintAuto: "El agente te está esperando y sigue solo cuando termines este paso.",
+      scriptNotice:
+        "El agente ejecutó scripts en este origen durante esta sesión; la página puede leer lo que escribas aquí.",
     },
     lastClick: {
       title: "El último clic es tuyo",

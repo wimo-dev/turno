@@ -384,8 +384,11 @@ export interface StepDeps {
   banner?: { title: string; hint: string };
   /** What the step is for, as the live view and Chrome's highlight show it (default: a step). */
   cue?: HumanCueKind;
-  /** A line the banner and the result add (`STEP_SCRIPT_NOTICE`). */
-  notice?: string;
+  /**
+   * A script of the agent counts on the page as the step opens (`AgentCode.scriptCountsOn`): the
+   * banner and the live view say so in the step's language, and the result in English.
+   */
+  notice?: boolean;
   /** The step holds the browser: its pause began at `since`. */
   held?(since: number | undefined): void;
   /** The step lets the browser go: called right before the held calls resume. */
@@ -474,12 +477,13 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const deadline = began + params.timeoutMs;
   const before = await watch.tabStates();
   const startUrl = page.url();
+  const notice = deps.notice ? uiStrings(deps.locale).step.scriptNotice : undefined;
   // Read over the protocol (no script in the page), for the live view and Chrome's highlight.
   const box = target ? await target.handle.boundingBox().catch(() => null) : null;
   const cue: HumanCue = {
     kind: deps.cue ?? "step",
     text: params.instruction,
-    ...(deps.banner || deps.notice ? { detail: [deps.notice, deps.banner?.hint].filter(Boolean).join(" ") } : {}),
+    ...(deps.banner || notice ? { detail: [notice, deps.banner?.hint].filter(Boolean).join(" ") } : {}),
     ...(box ? { box } : {}),
     page,
   };
@@ -502,9 +506,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     lang: deps.locale ?? "en",
     title: deps.banner?.title ?? strings.title,
     instruction: params.instruction,
-    hint: [deps.banner?.hint ?? (params.done ? strings.hintDone : strings.hintAuto), deps.notice]
-      .filter(Boolean)
-      .join(" "),
+    hint: [deps.banner?.hint ?? (params.done ? strings.hintDone : strings.hintAuto), notice].filter(Boolean).join(" "),
     done: params.done ? strings.done : null,
   };
   const banner = new StepBanner(page, view, target);
@@ -605,7 +607,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     fields: totals.fields,
     liveInputs,
     targetClicked: totals.targetClicked,
-    ...(deps.notice ? { notice: deps.notice } : {}),
+    ...(deps.notice ? { notice: STEP_SCRIPT_NOTICE } : {}),
   };
 }
 
@@ -670,9 +672,8 @@ function endText(ended: StepEnd, params: StepParams): string {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** What a person step tells the person on a site where a script of the agent counts (`AgentCode.scriptRanOn`). */
-export const STEP_SCRIPT_NOTICE =
-  "The agent ran scripts on this site in this session; what you type here can be read by the page.";
+/** What a step's result tells the agent when the step said a script of the agent counts on its page. */
+export const STEP_SCRIPT_NOTICE = uiStrings("en").step.scriptNotice;
 
 /** The result of a step: why it ended and what changed, never a value the person typed. */
 export function stepResult(o: {

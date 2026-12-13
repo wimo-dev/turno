@@ -441,6 +441,32 @@ describe.skipIf(reason !== undefined)(
       expect(ended.text).toContain(`The person was told: ${STEP_SCRIPT_NOTICE}`);
     }, 120_000);
 
+    it("tells the person on an about:blank window a page the agent ran a script on opened", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("blank", sb.env);
+      const client = await start("blank", ["--live"]);
+      const view = await openView("blank");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `() => { const w = window.open(""); w.document.write("<p>Sign in</p><input type=password>"); return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      const tabs = await call(client, "browser_tabs", { action: "select", index: 1 });
+      expect(tabs.error, tabs.text).toBe(false);
+      const first = await call(client, "browser_request_human", { instruction: "Sign in", waitMs: 1_000 });
+      expect(first.text).toMatch(/^### Person step still open/);
+      await stepStarted("blank");
+      await until(
+        () => view.events(),
+        (e) => e.includes(STEP_SCRIPT_NOTICE),
+      );
+      expect(view.events()).toContain(STEP_SCRIPT_NOTICE);
+      await view.resume();
+      const ended = await call(client, "browser_request_human", { continue: true });
+      expect(ended.text).toContain(`The person was told: ${STEP_SCRIPT_NOTICE}`);
+    }, 120_000);
+
     it("adds a route with a status alone, or request headers alone, before and after a fill", async () => {
       const web = await site();
       onTestFinished(() => web.close());
