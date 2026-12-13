@@ -270,7 +270,10 @@ describe("tab sharing: each session's own tab", () => {
   });
 
   it('with ended "close", the steps of a call still running once the wait for it is over wait for the close', async () => {
-    const s = setup({ waitMs: 100, releaseMs: 60_000, ended: "close" });
+    // The close waits up to 500 ms for B's batch, then up to 500 ms more for the tabs to close: a
+    // step asked at 550 ms meets the close, and at 570 ms it still waits, 430 ms before the close
+    // stops waiting on its own.
+    const s = setup({ waitMs: 500, releaseMs: 60_000, ended: "close" });
     const a = (await s.call(A, "browser_navigate")).current!;
     const view = await s.sharing.view(B);
     let release = () => {};
@@ -287,7 +290,7 @@ describe("tab sharing: each session's own tab", () => {
     expect(await s.sharing.before(B, batch, "browser_snapshot", {}, view)).toBeUndefined();
     s.sharing.after(B, view);
     // Past the wait, the close begins: a step now waits for it.
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => setTimeout(r, 550));
     let stepDone = false;
     const step = s.sharing.before(B, batch, "browser_snapshot", {}, view).then(() => {
       stepDone = true;
