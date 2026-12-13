@@ -21,7 +21,7 @@ import { paths } from "../../core/paths.js";
 
 // The owner of a session, its name and the lock moved to turno-core so turno-browser's own `do`
 // shares them; re-exported here so turno's imports stay.
-export { type Owner, ownerName, passesOn, sessionName, sessionOwner, withLock } from "turno-core/cli";
+export { type Owner, ownerName, passesOn, sessionName, sessionNamed, sessionOwner, withLock } from "turno-core/cli";
 
 /** What a CLI session saves between commands. */
 export interface SavedSession {

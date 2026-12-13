@@ -16,6 +16,7 @@ import {
   readSaved,
   sessionFile,
   sessionName,
+  sessionNamed,
   sessionOwner,
   sweepSaved,
   withLock,
@@ -32,13 +33,13 @@ import { assertMcpd, callerProfile, gatewayMessage } from "./mcp-call.js";
 
 export interface DoDeps {
   /** The process the CLI session belongs to (`sessionOwner`). */
-  owner(env: NodeJS.ProcessEnv): Owner;
+  owner(env: NodeJS.ProcessEnv, named: boolean): Owner;
   /** All of stdin, for `type <ref> -`; turno-browser reads it itself when not given. */
   stdin?: () => Promise<string>;
 }
 
 export const defaultDoDeps: DoDeps = {
-  owner: (env) => sessionOwner(readProcTable(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined),
+  owner: (env, named) => sessionOwner(readProcTable(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined, named),
 };
 
 const HELP = {
@@ -179,7 +180,7 @@ async function resolveTarget(id: string, p: Parsed, io: Io, deps: DoDeps): Promi
   await assertMcpd(port, master, io.env, down);
   const { verifiedFetch } = await import("../../mcpd/hello.js");
   const verified = verifiedFetch(port, master);
-  const owner = deps.owner(io.env);
+  const owner = deps.owner(io.env, sessionNamed(str(p, "session"), io.env));
   const name = sessionName(str(p, "session"), io.env);
   return {
     identity: id,

@@ -443,6 +443,9 @@ launcher started from `TURNO_SESSION_PID`) or, in a terminal, your shell. It end
 exits, with `end` or `close`, or when the server restarts (the next command then opens a new tab).
 `--session <name>` or `TURNO_BROWSER_SESSION` keeps several sessions apart under one owner, for
 example two subagents each in its own tab; `session` shows which one a command would use.
+A script's shell (`bash run.sh`) owns the commands of one run, so each run is a new session,
+unless the session has a name: then the session belongs to whoever runs the script, and every
+run continues it in the same tab.
 
 | The identity | What a CLI session does |
 |---|---|

@@ -1,6 +1,15 @@
 import { readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { CliError, type Owner, ownerName, sessionName, sessionOwner, str, withLock } from "turno-core/cli";
+import {
+  CliError,
+  type Owner,
+  ownerName,
+  sessionName,
+  sessionNamed,
+  sessionOwner,
+  str,
+  withLock,
+} from "turno-core/cli";
 import { tildify, writePrivateFile } from "turno-core/paths";
 import { pidAlive, readProcTable } from "turno-core/process";
 import { backgroundDir } from "../background-state.js";
@@ -24,14 +33,14 @@ import type { DoSession, DoTarget, DoTransport, ToolResult } from "./do.js";
 /** What the transport calls; tests replace them. */
 export interface BackgroundDoDeps {
   /** Who the commands belong to (`sessionOwner`). */
-  owner(env: NodeJS.ProcessEnv): Owner;
+  owner(env: NodeJS.ProcessEnv, named: boolean): Owner;
   identityExists: typeof identityExists;
   backgroundStatus: typeof backgroundStatus;
   openBackgroundSession: typeof openBackgroundSession;
 }
 
 export const defaultBackgroundDoDeps: BackgroundDoDeps = {
-  owner: (env) => sessionOwner(readProcTable(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined),
+  owner: (env, named) => sessionOwner(readProcTable(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined, named),
   identityExists,
   backgroundStatus,
   openBackgroundSession,
@@ -126,7 +135,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
       const env = io.env;
       if (!api.identityExists(id, env))
         throw new CliError(`browser identity "${id}" does not exist (turno-browser add ${id})`);
-      const owner = deps.owner(env);
+      const owner = deps.owner(env, sessionNamed(str(p, "session"), env));
       const name = sessionName(str(p, "session"), env);
       const dir = sessionsDir(id, env);
       const file = join(dir, `${owner.pid}.${name}.json`);

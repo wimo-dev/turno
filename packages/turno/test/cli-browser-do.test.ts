@@ -10,6 +10,7 @@ import {
   ownerName,
   passesOn,
   sessionName,
+  sessionNamed,
   sessionOwner,
   sessionsDir,
   sweepSaved,
@@ -130,6 +131,23 @@ describe("the session owner", () => {
     // An agent a turno launcher started (TURNO_SESSION_PID) owns its commands when it is up the tree.
     expect(sessionOwner(table, 90, 75).pid).toBe(75);
     expect(sessionOwner(table, 90, 4242).pid).toBe(80);
+  });
+
+  it("lets a script pass a named session on, so each run of the script continues it", () => {
+    const table = parseProcTable(
+      [
+        "  1     0     1 /sbin/launchd",
+        " 80     1    80 node /opt/agent/cli.js",
+        " 90    80    90 /bin/zsh -c -l eval 'bash run.sh measure'",
+        " 91    90    91 bash run.sh measure",
+        " 92    91    92 timeout 290 turno-browser do work call browser_evaluate",
+      ].join("\n"),
+    );
+    expect(sessionOwner(table, 92).pid).toBe(91);
+    expect(sessionOwner(table, 92, undefined, true).pid).toBe(80);
+    expect(sessionNamed(undefined, {})).toBe(false);
+    expect(sessionNamed(undefined, { TURNO_BROWSER_SESSION: "review" })).toBe(true);
+    expect(sessionNamed("review", {})).toBe(true);
   });
 
   it("checks session names", () => {

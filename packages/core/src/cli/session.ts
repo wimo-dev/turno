@@ -53,15 +53,30 @@ export function passesOn(command: string): boolean {
   return false;
 }
 
+/** True for a shell that runs a script file (`bash run.sh`), not one command and not interactively. */
+export function runsScript(command: string): boolean {
+  const [first, ...rest] = words(command);
+  if (!SHELLS.has(program(first))) return false;
+  const operand = rest.find((w) => !w.startsWith("-"));
+  return operand !== undefined && !passesOn(command);
+}
+
 /**
  * The owner of a CLI session started from `start` (the parent of this process). An agent that a
  * turno launcher started names itself in TURNO_SESSION_PID (`agent`), the pid its own MCP
  * sessions send: when that process is up the tree, it is the owner. Otherwise the first process
  * up the tree that does not only pass a command on: inside Claude Code or Codex that is the
- * agent, so its commands share one session; in a terminal it is the shell. Without a process
- * table (no `ps`), the parent itself.
+ * agent, so its commands share one session; in a terminal it is the shell. A script's shell
+ * (`bash run.sh`) owns the session, so one run of the script is one session, unless the session
+ * is `named` (`--session` or TURNO_BROWSER_SESSION): then the script passes it on, and every run
+ * of the script continues it. Without a process table (no `ps`), the parent itself.
  */
-export function sessionOwner(table: ProcTable | undefined, start: number = process.ppid, agent?: number): Owner {
+export function sessionOwner(
+  table: ProcTable | undefined,
+  start: number = process.ppid,
+  agent?: number,
+  named = false,
+): Owner {
   if (table && agent && agent > 1) {
     for (let pid = start, hops = 0; hops < 32; hops++) {
       const info = table.get(pid);
@@ -76,7 +91,8 @@ export function sessionOwner(table: ProcTable | undefined, start: number = proce
     const info = table.get(pid);
     if (!info) break;
     const parent = table.get(info.ppid);
-    if (!passesOn(info.command) || info.ppid <= 1 || !parent) return { pid, command: info.command };
+    const passes = passesOn(info.command) || (named && runsScript(info.command));
+    if (!passes || info.ppid <= 1 || !parent) return { pid, command: info.command };
     pid = info.ppid;
   }
   return { pid: start, command: table?.get(start)?.command ?? "" };
@@ -91,6 +107,11 @@ export function ownerName(owner: Owner): string {
 }
 
 const NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+
+/** True when `--session` or TURNO_BROWSER_SESSION names the session, rather than "default" by omission. */
+export function sessionNamed(flag: string | undefined, env: NodeJS.ProcessEnv): boolean {
+  return flag !== undefined || Boolean(env.TURNO_BROWSER_SESSION);
+}
 
 /** `--session <name>`, else TURNO_BROWSER_SESSION, else "default". */
 export function sessionName(flag: string | undefined, env: NodeJS.ProcessEnv): string {
