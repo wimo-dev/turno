@@ -869,7 +869,8 @@ async function stillHidden(
 /**
  * Whether the page's frames are still: `quiet` when every watched frame was still for two frames,
  * `busy` when one kept changing until `maxMs`, `gone` when a check could not run (a navigation
- * replaced the document). `stop` ends the polling of a hidden frame when the wait ended first.
+ * replaced the document). `stop` ends the polling of a hidden frame when the wait ended first;
+ * the end of the check ends it too, for a child that counted as silent and answers later.
  */
 async function domQuiet(
   page: SettlePage,
@@ -884,6 +885,9 @@ async function domQuiet(
     .filter((f, i) => i === 0 || !knownSilent(f as unknown as ProbeFrame))
     .slice(0, MAX_FRAMES);
   const until = performance.now() + maxMs;
+  // A child that counted as silent can answer "hidden" after the check ended: its reads end then.
+  let over = false;
+  const halted = () => over || stop();
   const looks = await Promise.all(
     frames.map(async (frame, i) => {
       try {
@@ -892,7 +896,7 @@ async function domQuiet(
         const check = frame
           .evaluate(stillFor, arg, undefined, true)
           .then((still) =>
-            still === "hidden" ? stillHidden(frame, arg.id, quietFrames, until, stop) : still ? "quiet" : "busy",
+            still === "hidden" ? stillHidden(frame, arg.id, quietFrames, until, halted) : still ? "quiet" : "busy",
           );
         if (i === 0) return await check;
         // A child that does not answer within FRAME_ANSWER_MS is silent, and counts as still: a
@@ -908,6 +912,7 @@ async function domQuiet(
       }
     }),
   );
+  over = true;
   if (looks.includes("gone")) return "gone";
   return looks.includes("busy") ? "busy" : "quiet";
 }

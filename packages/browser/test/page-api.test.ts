@@ -146,6 +146,57 @@ describe("settleAfter's options without a browser", () => {
     expect(ran).toBe(false);
   });
 
+  it("stops reading a hidden child frame once the wait ended, when the frame first counted as silent", async () => {
+    // The child frame answers nothing for 1.2 s (past FRAME_ANSWER_MS, so it counts as silent and
+    // the wait ends), then says its document is hidden and keeps changing: Node would read it
+    // every 16 ms until the ceiling.
+    const reads = { after: 0 };
+    let ended = false;
+    let released!: () => void;
+    const release = new Promise<void>((r) => {
+      released = r;
+    });
+    const late = <R>(value: R) => new Promise<R>((r) => setTimeout(() => r(value), 1_200));
+    const main = {
+      evaluate: async (fn: { name: string }) => (fn.name === "stillFor" ? true : 1),
+    };
+    let changes = 0;
+    const child = {
+      evaluate: async (fn: { name: string }) => {
+        if (fn.name === "stillFor") return late("hidden");
+        if (fn.name === "stillChanges") {
+          if (ended) reads.after++;
+          return ++changes;
+        }
+        if (fn.name === "stillRelease") {
+          released();
+          return undefined;
+        }
+        return late(1);
+      },
+    };
+    const page = {
+      on() {},
+      off() {},
+      mainFrame: () => main,
+      frames: () => [main, child],
+      isClosed: () => false,
+      waitForLoadState: async () => {},
+    } as unknown as SettlePage;
+    let outcome: string | undefined;
+    await settleAfter(page, async () => {}, {
+      settle: 3_000,
+      onReport: (r) => {
+        outcome = r.outcome;
+      },
+    });
+    ended = true;
+    expect(outcome).toBe("settled");
+    // The child's check comes back after the wait; its reads end at once, not at the ceiling.
+    await release;
+    expect(reads.after).toBe(0);
+  });
+
   it("offers a starting list of analytics and beacon hosts to leave out", () => {
     const matches = (url: string) => TELEMETRY_REQUESTS.some((p) => p.test(url));
     for (const url of [
