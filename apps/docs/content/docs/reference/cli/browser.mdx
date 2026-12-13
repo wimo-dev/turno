@@ -961,6 +961,9 @@ Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) co
 snapshot; take a new one after the page changes.
 --humanize off|light|full|adaptive|auto runs this command's action at that humanize level
 instead of the identity's, with no restart; the next command is back at the identity's.
+--metrics prints the CPU the action cost (cpu: lines): the tab's script, layout and style time, its
+long tasks, and its renderer process's busy time and JS heap, from Chrome's DevTools Performance
+domain; other engines refuse it.
 
 Session: the commands one agent or one terminal shell runs are one session, so they keep their
 tab and their place in the tab locks ("sharing": "tabs") or hold the identity's one-session lease

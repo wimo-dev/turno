@@ -51,6 +51,7 @@ export const DO_JSON = jsonOutput([
   "file",
   "notes",
   "error",
+  "cpu",
 ]);
 
 /** A tool call's result as an MCP client returns it. */
@@ -553,6 +554,7 @@ const COMMON: FlagSpec = {
   session: { type: "string" },
   timeout: { type: "string" },
   humanize: { type: "string" },
+  metrics: { type: "boolean" },
   snapshot: { type: "boolean" },
   ...JSON_FLAG,
 };
@@ -607,7 +609,10 @@ ${columns(
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
 snapshot; take a new one after the page changes.
 --humanize off|light|full|adaptive|auto runs this command's action at that humanize level
-instead of the identity's, with no restart; the next command is back at the identity's.`;
+instead of the identity's, with no restart; the next command is back at the identity's.
+--metrics prints the CPU the action cost (cpu: lines): the tab's script, layout and style time, its
+long tasks, and its renderer process's busy time and JS heap, from Chrome's DevTools Performance
+domain; other engines refuse it.`;
   if (!t) return `${noTransport(c)}\n\n${actions}\n\n${DO_OUTPUT}`;
   return `${t.help.intro}\n\n${actions}\n\n${t.help.session}\n\n${t.help.output}`;
 }
@@ -684,7 +689,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   if (humanize !== undefined && !(HUMANIZE_LEVELS as readonly string[]).includes(humanize))
     return fail(`--humanize must be ${HUMANIZE_LEVELS.join(", ")}, not "${humanize}"`);
   // The server reads it from the call's _meta, for this call only (`human-input.ts`).
-  const meta = humanize ? { _meta: { humanize } } : {};
+  const metrics = bool(p, "metrics");
+  const meta =
+    humanize || metrics ? { _meta: { ...(humanize ? { humanize } : {}), ...(metrics ? { metrics } : {}) } } : {};
   // Build the call before anything connects: a bad argument opens no session.
   const call = act ? await act.build(p.positionals, p, c.deps.stdin ?? readStdin) : undefined;
 
@@ -757,6 +764,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       r.snapshot = sr.snapshot;
       if (sr.page) r.page = sr.page;
     }
+    // `--metrics`: the server's `### CPU` section, one line each.
+    const cpuText = metrics ? sections(textOf(content)).get("CPU") : undefined;
+    const cpu = cpuText === undefined ? null : cpuText.split("\n").map((l) => l.replace(/^- /, ""));
     if (json)
       emit(io, p, DO_JSON, {
         ...head,
@@ -770,8 +780,10 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
         file: r.file,
         notes: r.notes,
         error: r.error,
+        cpu,
       });
     printText(io, r, json, c.names.program);
+    if (!json) for (const l of cpu ?? []) io.out(`cpu: ${l}`);
     const hint = !json && r.error ? errorHint(r.error, b, id) : undefined;
     if (hint) io.err(`hint: ${hint}`);
     return r.ok ? Exit.ok : Exit.failure;

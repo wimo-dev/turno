@@ -453,6 +453,15 @@ each time up to 2 s, never waiting past the duration. Any other error ends it at
 duration runs out it fails with `nothing answered at <url> for <duration> (<n> tries)`. Each try
 is still bounded by `--timeout`.
 
+`--metrics` after an action prints what it cost, as `cpu:` lines (`cpu` in `--json`): the tab's
+script, layout and style time (Chrome's `Performance.getMetrics` before and after), the long tasks
+over 50 ms the page ran meanwhile, and the main thread's busy time and the JS heap's growth of the
+tab's renderer process, which count every tab in that process. Chrome keeps the last 200 long tasks
+of a page: past that, new ones are not seen. For an action that navigates, only the last page's long
+tasks count. A page a dialog holds does not answer within 2 s: the action runs, and the report says
+`not measured`. It needs Chrome, attach mode included: on another engine, and before the session
+has a tab, the action does not run and the command says why.
+
 ### One session per agent or shell
 
 The commands one agent or one terminal shell runs are one session, as an agent's tool calls are,

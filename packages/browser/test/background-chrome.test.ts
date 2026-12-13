@@ -224,6 +224,40 @@ describe.skipIf(reason !== undefined)(
       expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
     }, 90_000);
 
+    it("do --metrics prints what an action cost its tab: a 180 ms click handler is one long task", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      const busy = pages.url(
+        "<title>busy</title><button onclick='const t = Date.now(); while (Date.now() - t < 180);'>go</button>",
+      );
+      tb("do", ID, "open", busy);
+      const ref = /button "go" \[ref=(\w+)\]/.exec(tb("do", ID, "snapshot").stdout)?.[1];
+      const click = tb("do", ID, "click", ref!, "--metrics");
+      expect(click.status).toBe(0);
+      const cpu = click.stdout.split("\n").filter((l) => l.startsWith("cpu: "));
+      expect(cpu).toHaveLength(3);
+      expect(cpu[0]).toMatch(/^cpu: the tab: script (\d+) ms, layout \d+ ms, style \d+ ms$/);
+      expect(Number(/script (\d+) ms/.exec(cpu[0]!)![1])).toBeGreaterThanOrEqual(170);
+      // The loop ends a fraction of a millisecond short of 180 ms when its start fell mid-millisecond.
+      expect(Number(/^cpu: long tasks: 1, longest (\d+) ms/.exec(cpu[1]!)?.[1])).toBeGreaterThanOrEqual(175);
+      expect(cpu[2]).toMatch(/^cpu: its renderer process, every tab in it: main thread busy \d+ ms, JS heap [+-]\d/);
+      expect(tb("do", ID, "snapshot").stdout).not.toContain("cpu:");
+      const json = JSON.parse(tb("do", ID, "snapshot", "--metrics", "--json").stdout);
+      expect(json.cpu[1]).toBe("long tasks: none");
+      // A dialog holds the page: the action still runs and returns, unmeasured.
+      tb("do", ID, "open", pages.url("<title>ask</title><button onclick='alert(1)'>ask</button>"));
+      const ask = /button "ask" \[ref=(\w+)\]/.exec(tb("do", ID, "snapshot").stdout)?.[1];
+      const unanswered = "cpu: not measured: the page did not answer within 2 s (a dialog holds it)";
+      expect(tb("do", ID, "click", ask!, "--metrics").stdout).toContain(unanswered);
+      expect(tb("do", ID, "call", "browser_handle_dialog", "--arg", "accept=true", "--metrics").stdout).toContain(
+        unanswered,
+      );
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
+
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const tb = (...args: string[]) =>
