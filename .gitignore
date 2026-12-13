@@ -27,3 +27,7 @@ CLAUDE.local.md
 
 # Detector pages the reputation bench downloads (pinned, hash-checked) and serves itself
 bench/browser/.cache/
+
+# What Playwright MCP and its CLI write into the folder they run in
+.playwright-mcp/
+.playwright-cli/
