@@ -179,6 +179,17 @@ function variantOf(server: ServerDef, profile: string | undefined): string {
   return variantKey(server, profile);
 }
 
+/** What the operator can do when a server request is refused for several calls in flight. */
+function refusalHint(server: ServerDef, scope: Scope): string | undefined {
+  // A remote server through mcpd is always shared: it has no setting that separates sessions.
+  if (server.kind === "remote") {
+    if (server.entry.type === "sse") return undefined;
+    return ". The server sent it apart from the response stream of the call that caused it, so only one call at a time can use it.";
+  }
+  if (scope === "session") return undefined;
+  return ', or set scope = "session" (or exclusive = true) for this server in mcp.toml.';
+}
+
 export function scopeOf(server: ServerDef): Scope {
   if (server.kind === "remote") return "shared";
   if (server.builtin) return "session";
@@ -602,6 +613,7 @@ export class InstanceManager {
     const { transport, pid, warnings } = await this.opts.connector.connect(server, k.variant, ctx, k.workdir);
     for (const w of warnings ?? []) this.opts.log?.(`warning: ${w}`);
     let inst!: Instance;
+    const hint = refusalHint(server, k.scope);
     const upstream = new Upstream({
       label: `${server.name}${k.variant === "default" ? "" : `@${k.variant}`}`,
       connect: async () => transport,
@@ -611,10 +623,7 @@ export class InstanceManager {
         inst && inst.scope !== "shared" && inst.workdirKnown
           ? { roots: [{ uri: pathToFileURL(inst.workdir).href, name: basename(inst.workdir) || inst.workdir }] }
           : undefined,
-      // A remote server through mcpd is always shared: it has no setting that separates sessions.
-      ...(server.kind === "stdio" && k.scope !== "session"
-        ? { isolateHint: 'set scope = "session" (or exclusive = true) for this server in mcp.toml' }
-        : {}),
+      ...(hint ? { refusalHint: hint } : {}),
       sessions: () => (inst ? inst.clients.size : 0),
       onBroadcast: (method, params) => this.onBroadcast(inst, method, params),
       onClose: (reason) => {
@@ -680,6 +689,8 @@ export class InstanceManager {
     // A long call keeps the lease: the holder is busy, not idle.
     const idle = inst.upstream.inflightFor(h) === 0 && this.now() - h.lastSeen > s.lease * 1000;
     if (dead || idle || !this.clients.has(h)) {
+      // The lease moves on: the old holder leaves the instance, as a session refused the lease is never in it.
+      inst.clients.delete(h);
       delete inst.holder;
       delete inst.holderSince;
     }

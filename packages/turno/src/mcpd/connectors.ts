@@ -14,6 +14,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { ChildProcess } from "node:child_process";
 import type { RemoteServer, ServerDef } from "../core/manifest.js";
@@ -21,8 +22,71 @@ import { effectiveLaunch, effectiveStopGrace } from "../core/manifest.js";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "../core/paths.js";
 import { type SecretResolver, expandVars, resolveRecord, secretStore } from "../core/secrets.js";
 import type { ClientContext, Connector } from "./instances.js";
+import type { Id } from "./jsonrpc.js";
+import { CALL_STREAM_META } from "./upstream.js";
 import { isDirectory, resolveCommand } from "./instances.js";
 import { type LogoutResult, OAuthSessions, type UnsavedLogin, oauthFetch } from "./oauth.js";
+
+const EVENT_END = /\r\n\r\n|\n\n|\r\r/;
+
+/** Server-sent events in, the same events out, each message with a method marked with `call`. */
+function markEvents(call: Id): TransformStream<string, string> {
+  let buf = "";
+  const mark = (event: string): string => {
+    const lines = event.split(/\r\n|\r|\n/);
+    const data = lines.filter((l) => l.startsWith("data:")).map((l) => l.slice(5).replace(/^ /, ""));
+    if (data.length === 0) return event;
+    let m: unknown;
+    try {
+      m = JSON.parse(data.join("\n"));
+    } catch {
+      return event;
+    }
+    if (typeof m !== "object" || m === null || typeof (m as { method?: unknown }).method !== "string") return event;
+    const msg = m as { params?: Record<string, unknown> };
+    const meta = (msg.params?._meta as Record<string, unknown> | undefined) ?? {};
+    const marked = { ...msg, params: { ...msg.params, _meta: { ...meta, [CALL_STREAM_META]: call } } };
+    return [...lines.filter((l) => !l.startsWith("data:")), `data: ${JSON.stringify(marked)}`].join("\n");
+  };
+  return new TransformStream({
+    transform(chunk, ctl) {
+      buf += chunk;
+      for (let end = EVENT_END.exec(buf); end; end = EVENT_END.exec(buf)) {
+        ctl.enqueue(`${mark(buf.slice(0, end.index))}\n\n`);
+        buf = buf.slice(end.index + end[0].length);
+      }
+    },
+    flush(ctl) {
+      if (buf) ctl.enqueue(mark(buf));
+    },
+  });
+}
+
+/**
+ * Streamable HTTP: a remote server sends a request or notification about a call on the
+ * response stream of the POST that carried the call. Mark each with that call's id, so mcpd
+ * relays it to the session whose call it is.
+ */
+export function markCallStreams(base: FetchLike): FetchLike {
+  return async (url, init) => {
+    const res = await base(url, init);
+    if (init?.method !== "POST" || !res.body || !res.headers.get("content-type")?.includes("text/event-stream")) {
+      return res;
+    }
+    let call: unknown;
+    try {
+      call = (JSON.parse(String(init.body)) as { id?: unknown }).id;
+    } catch {
+      return res;
+    }
+    if (typeof call !== "string" && typeof call !== "number") return res;
+    const body = res.body
+      .pipeThrough(new TextDecoderStream())
+      .pipeThrough(markEvents(call))
+      .pipeThrough(new TextEncoderStream());
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
+}
 
 /** A builtin server runs inside mcpd; one is created per client session with its context. */
 export type BuiltinFactory = (ctx: ClientContext) => Server | Promise<Server>;
@@ -231,7 +295,10 @@ export class DefaultConnector implements Connector {
       const transport =
         server.entry.type === "sse"
           ? new SSEClientTransport(new URL(server.url), { requestInit: { headers }, ...fetchOpt })
-          : new StreamableHTTPClientTransport(new URL(server.url), { requestInit: { headers }, ...fetchOpt });
+          : new StreamableHTTPClientTransport(new URL(server.url), {
+              requestInit: { headers },
+              fetch: markCallStreams(fetchOpt.fetch ?? ((u, i) => fetch(u, i))),
+            });
       return { transport };
     }
     if (server.builtin) {

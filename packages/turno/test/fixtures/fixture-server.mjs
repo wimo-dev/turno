@@ -30,10 +30,10 @@ const tools = [
   { name: "sample", description: "Ask the client's model", inputSchema: { type: "object", properties: {} } },
   {
     name: "sampleFor",
-    description: "Ask the client's model after wait ms (or after the call, when after is set), naming this call when related",
-    inputSchema: { type: "object", properties: { related: { type: "boolean" }, wait: { type: "number" }, after: { type: "number" } } },
+    description: "Ask the client's model (after the call ends, when after is set), naming this call when related",
+    inputSchema: { type: "object", properties: { related: { type: "boolean" }, after: { type: "number" } } },
   },
-  { name: "askUrl", description: "URL elicitation, completed after completeAfter ms", inputSchema: { type: "object", properties: { id: { type: "string" }, completeAfter: { type: "number" } } } },
+  { name: "askUrl", description: "URL elicitation, completed after completeAfter ms", inputSchema: { type: "object", properties: { id: { type: "string" }, completeAfter: { type: "number" }, related: { type: "boolean" } } } },
   { name: "complete", description: "Send an elicitation completion", inputSchema: { type: "object", properties: { id: { type: "string" } } } },
   { name: "roots", description: "List the client's roots", inputSchema: { type: "object", properties: {} } },
   { name: "touch", description: "Report a resource update", inputSchema: { type: "object", properties: { uri: { type: "string" } } } },
@@ -150,7 +150,6 @@ server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
         }, Number(a.after));
         return text("scheduled");
       }
-      await new Promise((r) => setTimeout(r, Number(a.wait ?? 0)));
       try {
         const r = await ask();
         return text({ model: r.model, text: r.content.text });
@@ -160,7 +159,8 @@ server.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
     }
     case "askUrl": {
       const id = String(req.params.arguments?.id ?? "e1");
-      const r = await server.elicitInput({ mode: "url", message: "Sign in", url: "https://example.test/sign-in", elicitationId: id });
+      const related = req.params.arguments?.related ? { _meta: { relatedRequestId: extra.requestId } } : {};
+      const r = await server.elicitInput({ mode: "url", message: "Sign in", url: "https://example.test/sign-in", elicitationId: id, ...related });
       const done = () => void server.notification({ method: "notifications/elicitation/complete", params: { elicitationId: id } }).catch(() => {});
       setTimeout(done, Number(req.params.arguments?.completeAfter ?? 0));
       return text({ action: r.action });

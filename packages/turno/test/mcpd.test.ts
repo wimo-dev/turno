@@ -12,6 +12,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import {
   CallToolRequestSchema,
   CreateMessageRequestSchema,
+  CreateMessageResultSchema,
   ElicitRequestSchema,
   ElicitationCompleteNotificationSchema,
   ListToolsRequestSchema,
@@ -158,6 +159,20 @@ async function waitFor(cond: () => boolean, what = "condition", ms = 5000): Prom
 
 const inflight = () => manager.list().reduce((n, i) => n + i.upstream.inflight, 0);
 
+/** Start the fixture's `hang` tool and resolve, with the call's result to come, once the server is running it. */
+async function hanging(c: Client, ms: number): Promise<{ result: Promise<string> }> {
+  const started = () => events().filter((e) => e.startsWith("hang ")).length;
+  const before = started();
+  const done = callText(c, "hang", { ms });
+  await waitFor(() => started() > before, "the hang call to start");
+  return { result: done };
+}
+
+/** A sampling answer that records which session gave it. */
+const modelOf = (asked: string[], who: string) => () => (
+  asked.push(who), { model: who, role: "assistant", content: { type: "text", text: "ok" } }
+);
+
 beforeEach(() => {
   sb = sandbox();
   spawnLog = join(sb.home, "spawns.log");
@@ -262,6 +277,19 @@ describe("mcpd gateway", () => {
     expect(manager.list()[0]?.clients.size).toBe(1);
     advance(450);
     expect(await callText(b, "counter")).toBe("2");
+  });
+
+  it("hands an exclusive lease over, and the new holder's server requests reach it", async () => {
+    await boot(fixtureToml("fx", 'exclusive = true\nlease = "0.3s"'));
+    const asked: string[] = [];
+    const a = await connectWith("fx", { headers: { "X-Turno-Pid": String(process.pid) }, sample: modelOf(asked, "A") });
+    const b = await connectWith("fx", { sample: modelOf(asked, "B") });
+    expect(await callText(a, "counter")).toBe("1");
+    advance(450);
+    expect(JSON.parse(await callText(b, "sampleFor", {})).model).toBe("B");
+    // The old holder left the instance with the lease.
+    expect(manager.list()[0]?.clients.size).toBe(1);
+    expect(asked).toEqual(["B"]);
   });
 
   it("relays elicitation to the calling session and progress back to it", async () => {
@@ -477,64 +505,49 @@ describe("server-to-client routing", () => {
   it("sends a request tied to one session's call to that session only, also once the call has ended", async () => {
     await boot(fixtureToml("fx"));
     const asked: string[] = [];
-    const model = (who: string) => () => (
-      asked.push(who), { model: who, role: "assistant", content: { type: "text", text: "ok" } }
-    );
-    const a = await connectWith("fx", { sample: model("A") });
-    const b = await connectWith("fx", { sample: model("B") });
-    const busyB = callText(b, "hang", { ms: 600 });
-    expect(JSON.parse(await callText(a, "sampleFor", { related: true, wait: 200 })).model).toBe("A");
-    await busyB;
-    // The request names A's call, which has ended: it must not go to B, the one session busy then.
-    const laterB = callText(b, "hang", { ms: 800 });
-    expect(await callText(a, "sampleFor", { related: true, after: 200 })).toBe("scheduled");
+    const a = await connectWith("fx", { sample: modelOf(asked, "A") });
+    const b = await connectWith("fx", { sample: modelOf(asked, "B") });
+    const { result: busyB } = await hanging(b, 1000);
+    expect(JSON.parse(await callText(a, "sampleFor", { related: true })).model).toBe("A");
+    // The request names A's call, which has ended: it must not go to B, the one call in flight then.
+    expect(await callText(a, "sampleFor", { related: true, after: 0 })).toBe("scheduled");
     await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
     expect(events().find((e) => e.startsWith("late-sample"))).toMatch(/late-sample error .*not in flight/);
-    expect(await laterB).toBe("woke");
+    expect(await busyB).toBe("woke");
     expect(asked).toEqual(["A"]);
   });
 
-  it("refuses a request that names no call when several sessions use the server, even with one call in flight", async () => {
+  it("sends a request that names no call to the one call in flight, whichever session made it", async () => {
     await boot(fixtureToml("fx"));
     const asked: string[] = [];
-    const model = (who: string) => () => (
-      asked.push(who), { model: who, role: "assistant", content: { type: "text", text: "ok" } }
-    );
-    const a = await connectWith("fx", { sample: model("A") });
-    const b = await connectWith("fx", { sample: model("B") });
-    expect(await callText(a, "sampleFor", { after: 300 })).toBe("scheduled");
-    // Only B's call is in flight when A's late request comes.
-    const busyB = callText(b, "hang", { ms: 800 });
+    const a = await connectWith("fx", { sample: modelOf(asked, "A") });
+    const b = await connectWith("fx", { sample: modelOf(asked, "B") });
+    const { result: busyB } = await hanging(b, 1000);
+    expect(await callText(a, "sampleFor", { after: 0 })).toBe("scheduled");
     await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
-    expect(events().find((e) => e.startsWith("late-sample"))).toMatch(
-      /late-sample error .*cannot tell which one.*scope = "session".*relatedRequestId/,
-    );
+    expect(events().find((e) => e.startsWith("late-sample"))).toBe("late-sample B");
     expect(await busyB).toBe("woke");
-    expect(asked).toEqual([]);
+    expect(asked).toEqual(["B"]);
   });
 
-  it("refuses a request it cannot tie to one of a session's two calls in flight", async () => {
+  it("refuses a request it cannot tie to one of two calls in flight", async () => {
     await boot(fixtureToml("fx"));
     const asked: string[] = [];
-    const a = await connectWith("fx", {
-      sample: () => (asked.push("A"), { model: "m", role: "assistant", content: { type: "text", text: "ok" } }),
-    });
-    const other = callText(a, "hang", { ms: 600 });
-    expect(JSON.parse(await callText(a, "sampleFor", { related: true, wait: 200 })).model).toBe("m");
-    await other;
-    const again = callText(a, "hang", { ms: 600 });
-    expect(JSON.parse(await callText(a, "sampleFor", { wait: 200 })).error).toMatch(/cannot tell which one/);
-    await again;
+    const a = await connectWith("fx", { sample: modelOf(asked, "A") });
+    const { result: other } = await hanging(a, 1000);
+    expect(JSON.parse(await callText(a, "sampleFor", { related: true })).model).toBe("A");
+    const refusal = JSON.parse(await callText(a, "sampleFor", {})).error;
+    expect(refusal).toMatch(/cannot tell which one.*scope = "session"/);
+    expect(refusal).not.toMatch(/relatedRequestId/);
+    expect(await other).toBe("woke");
     expect(asked).toEqual(["A"]);
   });
 
   it("refuses a request that comes when no call is in flight", async () => {
     await boot(fixtureToml("fx"));
     const asked: string[] = [];
-    const a = await connectWith("fx", {
-      sample: () => (asked.push("A"), { model: "m", role: "assistant", content: { type: "text", text: "ok" } }),
-    });
-    expect(await callText(a, "sampleFor", { after: 200 })).toBe("scheduled");
+    const a = await connectWith("fx", { sample: modelOf(asked, "A") });
+    expect(await callText(a, "sampleFor", { after: 0 })).toBe("scheduled");
     await waitFor(() => events().some((e) => e.startsWith("late-sample")), "the late request's answer");
     expect(events().find((e) => e.startsWith("late-sample"))).toMatch(/late-sample error .*no call/);
     expect(asked).toEqual([]);
@@ -554,14 +567,33 @@ describe("server-to-client routing", () => {
       ElicitationCompleteNotificationSchema,
       async (n) => void got.b.push(n.params.elicitationId),
     );
-    expect(JSON.parse(await callText(a, "askUrl", { id: "e1", completeAfter: 200 }))).toEqual({ action: "accept" });
-    // B is the one session with a call in flight when the completion comes.
-    const busyB = callText(b, "hang", { ms: 600 });
+    // B's call is the one in flight when the completion of A's elicitation comes.
+    const { result: busyB } = await hanging(b, 1000);
+    expect(JSON.parse(await callText(a, "askUrl", { id: "e1", completeAfter: 0, related: true }))).toEqual({ action: "accept" });
     await waitFor(() => got.a.includes("e1"), "the completion on A");
     expect(await busyB).toBe("woke");
     // An id no session started goes nowhere; a notification sent during a call arrives before its result.
     expect(await callText(a, "complete", { id: "unknown" })).toBe("sent");
     expect(got).toEqual({ a: ["e1"], b: [] });
+    // An id that A's elicitation still holds is not given to B.
+    expect(JSON.parse(await callText(a, "askUrl", { id: "e2", completeAfter: 60_000 }))).toEqual({ action: "accept" });
+    await expect(b.callTool({ name: "askUrl", arguments: { id: "e2", completeAfter: 60_000 } })).rejects.toThrow(
+      /elicitation id e2, which is in use/,
+    );
+  });
+
+  it("relays a remote server's request on the response stream of its call to that call's session", async () => {
+    const r = await remote("http");
+    await boot(`[server.rem]\nurl = ${JSON.stringify(r.url)}\nheaders = { Authorization = "keychain:rem-token" }\n`);
+    const asked: string[] = [];
+    const a = await connectWith("rem", { sample: modelOf(asked, "A") });
+    const b = await connectWith("rem", { sample: modelOf(asked, "B") });
+    const busyB = callText(b, "hold", { ms: 1000 });
+    await waitFor(() => r.holding > 0, "B's call to start");
+    // Two calls are in flight: only the stream the request came on ties it to A's call.
+    expect(await callText(a, "sampleIn")).toBe("A");
+    expect(await busyB).toBe("held");
+    expect(asked).toEqual(["A"]);
   });
 
   it("offers elicitation upstream only when the client supports it", async () => {
@@ -731,14 +763,34 @@ describe("descriptions", () => {
 /** A remote MCP server that can forget its sessions, over Streamable HTTP or legacy SSE. */
 async function remote(
   kind: "http" | "sse",
-): Promise<{ url: string; forget(): void; auth: string[]; close(): Promise<void> }> {
+): Promise<{ url: string; forget(): void; auth: string[]; holding: number; close(): Promise<void> }> {
   const auth: string[] = [];
   const make = () => {
     const s = new Server({ name: "remote", version: "1" }, { capabilities: { tools: {} } });
+    const tool = (name: string) => ({ name, inputSchema: { type: "object" as const, properties: {} } });
     s.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [{ name: "ping2", inputSchema: { type: "object" as const, properties: {} } }],
+      tools: [tool("ping2"), tool("hold"), tool("sampleIn")],
     }));
-    s.setRequestHandler(CallToolRequestSchema, async () => ({ content: [{ type: "text" as const, text: "pong" }] }));
+    s.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
+      const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+      if (req.params.name === "hold") {
+        handle.holding++;
+        await new Promise((res) => setTimeout(res, Number(req.params.arguments?.ms ?? 500)));
+        return text("held");
+      }
+      if (req.params.name === "sampleIn") {
+        // The SDK sends a request made through `extra` on the response stream of this call.
+        const r = await extra.sendRequest(
+          {
+            method: "sampling/createMessage",
+            params: { messages: [{ role: "user", content: { type: "text", text: "hi" } }], maxTokens: 10 },
+          },
+          CreateMessageResultSchema,
+        );
+        return text(r.model);
+      }
+      return text("pong");
+    });
     return s;
   };
   const http = new Map<string, StreamableHTTPServerTransport>();
@@ -778,6 +830,7 @@ async function remote(
   const handle = {
     url: `http://127.0.0.1:${p}/${kind === "sse" ? "sse" : "mcp"}`,
     auth,
+    holding: 0,
     forget: () => http.clear(),
     close: async () => {
       server.closeAllConnections();
