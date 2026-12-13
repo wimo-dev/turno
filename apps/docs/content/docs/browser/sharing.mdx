@@ -59,7 +59,12 @@ turno-browser set school --tab-lock-wait 30s --tab-lock-release 10m
 When mcpd says a session ended, its tabs stay open by default: you can look at what the agent
 left, and the tab governor parks and closes them later. No new session starts in them, so the
 next agent does not inherit a form half filled in; it can still pick one on purpose with
-`browser_tabs` select. To close a session's tabs as soon as it ends (identity.json format 15):
+`browser_tabs` select. They go back to the media features the browser was launched with (Chrome's
+own, or a `--config` file's color scheme), so print media, dark mode or reduced motion a session emulated
+(`browser_emulate_media`, `do emulate`) does not come with them. The same
+holds with `"sharing": "session"` on a background server: when a session that had the browser to
+itself ends (`do end`, its owner exits, its idle limit), every tab goes back to them. To close a
+session's tabs as soon as it ends (identity.json format 15):
 
 ```sh
 turno-browser set school --tab-lock-ended close

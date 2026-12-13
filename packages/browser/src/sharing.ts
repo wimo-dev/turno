@@ -102,7 +102,7 @@ export function viewConfig(config: McpConfig): McpConfig {
 }
 
 /** Whether `promise` settled within `ms`. */
-async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+export async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
@@ -355,18 +355,28 @@ export class TabSharing {
    * tabs the session opened close. With `"keep"`, those it opened itself that never started loading
    * a page close too.
    */
-  async endSession(session: string): Promise<void> {
+  async endSession(session: string, before?: (pages: Page[]) => Promise<void>): Promise<void> {
     this.locks.sessionEnded(session);
-    this.locks.releaseSession(session);
+    const opened = this.opened.get(session) ?? new Set<Page>();
+    const close = this.options.policy.ended === "close";
+    const closing = close ? opened : new Set([...opened].filter((p) => this.isBlank(p)));
+    // While the session still holds them: a session that waits for one gets it as `before` left it.
+    // A tab about to close is not waited for, so its close is not held up; it is still reset, since
+    // a session already waiting can take it, and then it stays open.
+    const held = this.locks.heldBy(session).filter((p) => !p.isClosed());
+    const kept = held.filter((p) => !closing.has(p));
+    const going = held.filter((p) => closing.has(p));
+    try {
+      if (going.length) before?.(going).catch(() => {});
+      if (kept.length) await before?.(kept);
+    } finally {
+      this.locks.releaseSession(session);
+    }
     this.working.delete(session);
     this.opening.delete(session);
-    const opened = this.opened.get(session) ?? new Set<Page>();
     this.opened.delete(session);
-    if (this.options.policy.ended === "close") await this.closeEnded(session, opened, false);
-    else {
-      const blank = new Set([...opened].filter((p) => this.isBlank(p)));
-      if (blank.size) await this.closeEnded(session, blank, true);
-    }
+    if (close) await this.closeEnded(session, opened, false);
+    else if (closing.size) await this.closeEnded(session, closing, true);
     await this.dropView(session);
   }
 

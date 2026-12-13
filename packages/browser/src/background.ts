@@ -324,8 +324,10 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
     if (s.ended) return;
     s.ended = true;
     sessions.delete(s.sid);
+    // With "sharing": "session", a session no other one has taken the browser from leaves its tabs.
+    const everyTab = options.sharing() !== "tabs" && (!holder || holder.session === s || holder.session.ended);
     if (holder?.session === s) holder = undefined;
-    await shared.endSession(s.key).catch(() => {});
+    await shared.endSession(s.key, everyTab).catch(() => {});
   };
 
   /** With `"sharing": "session"`, why `s` may not call now, or undefined when it holds the browser. */

@@ -281,6 +281,22 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(process.listenerCount("unhandledRejection") - before).toBe(1);
   }, 90_000);
 
+  it("ends a session whose tab a dialog holds without waiting on it: a session already waiting gets it", async () => {
+    const client = await start({ waitMs: 10_000, releaseMs: 60_000 });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await ok(client, A, "browser_emulate_media", { colorScheme: "dark" });
+    await ok(client, A, "browser_evaluate", { function: "() => { setTimeout(() => alert('x'), 300); }" });
+    await new Promise((r) => setTimeout(r, 1000)); // the alert is up
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    const taking = as(client, B, "browser_tabs", { action: "select", index: 0 });
+    await new Promise((r) => setTimeout(r, 200));
+    const ended = Date.now();
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    const taken = await taking;
+    expect(taken.text).not.toContain("is in use by another agent session");
+    expect(Date.now() - ended).toBeLessThan(5000);
+  }, 60_000);
+
   it("starts a session whose tabs lapsed in its own tab again, and a new one apart", async () => {
     const client = await start({ waitMs: 400, releaseMs: 300 });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });

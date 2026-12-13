@@ -154,7 +154,7 @@ import {
   clientFromMeta,
   sessionFromMeta,
 } from "./session.js";
-import { type SessionView, TabSharing, viewConfig } from "./sharing.js";
+import { type SessionView, TabSharing, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
 import {
@@ -3459,8 +3459,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return { ...result, content };
   }
 
-  /** mcpd said a client session ended: with `"sharing": "tabs"` its tabs are free at once. */
-  async endSession(session: string): Promise<void> {
+  /**
+   * mcpd said a client session ended: with `"sharing": "tabs"` its tabs are free at once. The tabs
+   * it lets go of (`everyTab`: all of them, when the session had the browser to itself) go back to
+   * the media features the browser was launched with, so the next session that takes one does not
+   * inherit what this one emulated.
+   */
+  async endSession(session: string, everyTab = false): Promise<void> {
     // A flow the session was recording and never stopped is dropped with it.
     this.recorders.get(session)?.cancel();
     this.recorders.delete(session);
@@ -3470,7 +3475,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const current = this.current;
     if (!current) return;
     const running = await current.catch(() => undefined);
-    await running?.sharing?.endSession(session);
+    if (!running) return;
+    const media = launchMedia(this.host.config.browser?.contextOptions);
+    // A page a dialog holds does not answer: each tab gets 1 s, and one it misses keeps what it had.
+    const reset = async (pages: Page[]) => {
+      await Promise.all(
+        pages.map((page) =>
+          settledWithin(
+            page.emulateMedia(media).catch(() => {}),
+            1000,
+          ),
+        ),
+      );
+    };
+    if (running.sharing) await running.sharing.endSession(session, reset);
+    else if (everyTab) await reset(running.launched.context.pages());
   }
 
   async dispose(): Promise<void> {
@@ -4289,6 +4308,17 @@ function createServer(host: Host, shared?: SharedBackend): Server {
 }
 
 /**
+ * The media features the browser was launched with: a `--config` file's `contextOptions`, `null`
+ * where it set none. A tab goes back to these when the
+ * session that emulated something there ends; a page's `null` alone is Chrome's own, not these.
+ */
+function launchMedia(options: Record<string, unknown> = {}): Parameters<Page["emulateMedia"]>[0] {
+  const value = (key: string) => (typeof options[key] === "string" ? options[key] : null);
+  const keys = ["colorScheme", "reducedMotion", "forcedColors", "contrast"];
+  return { media: null, ...Object.fromEntries(keys.map((k) => [k, value(k)])) };
+}
+
+/**
  * One browser for many connections: the background server's host. Each connection gets its own
  * MCP server, and every one of them calls the same session backend, so the connections share the
  * identity's one Chrome the way mcpd's client sessions share one stdio server. The caller puts
@@ -4298,8 +4328,11 @@ function createServer(host: Host, shared?: SharedBackend): Server {
 export interface SharedHost {
   /** Serves one connection on `transport`. Closing it leaves the browser open. */
   connect(transport: Transport): Promise<Server>;
-  /** A client session ended: with `"sharing": "tabs"` its tabs are free at once. */
-  endSession(session: string): Promise<void>;
+  /**
+   * A client session ended: with `"sharing": "tabs"` its tabs are free at once. `everyTab`: it had
+   * the browser to itself, so every tab goes back to the browser's own media features.
+   */
+  endSession(session: string, everyTab?: boolean): Promise<void>;
   /** The open browser's tabs (`SessionBackend.tabRows`); empty while none is open. Starts nothing. */
   tabs(): Promise<TabRow[]>;
   /** Closes the browser. */
@@ -4334,8 +4367,8 @@ export function shareHost(host: Host): SharedHost {
       await server.connect(transport);
       return server;
     },
-    async endSession(session) {
-      await (await backend?.catch(() => undefined))?.endSession(session);
+    async endSession(session, everyTab) {
+      await (await backend?.catch(() => undefined))?.endSession(session, everyTab);
     },
     async tabs() {
       return (await (await backend?.catch(() => undefined))?.tabRows()) ?? [];

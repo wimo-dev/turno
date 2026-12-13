@@ -2,7 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -255,6 +255,85 @@ describe.skipIf(reason !== undefined)(
       expect(tb("do", ID, "call", "browser_handle_dialog", "--arg", "accept=true", "--metrics").stdout).toContain(
         unanswered,
       );
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
+
+    it("a session that ends leaves its tabs with the media features of the launch, in both sharing modes", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      const dark = (s: string) =>
+        tb(
+          "do",
+          ID,
+          "call",
+          "browser_evaluate",
+          "--session",
+          s,
+          "--arg",
+          "function=() => matchMedia('(prefers-color-scheme: dark)').matches",
+        ).stdout;
+      expect(tb("add", ID).status).toBe(0);
+      // A launch in dark (a --config's color scheme) stays dark after a session that emulated light.
+      const config = join(env.HOME!, "dark.json");
+      writeFileSync(config, JSON.stringify({ browser: { contextOptions: { colorScheme: "dark" } } }));
+      const cases = [
+        { sharing: "session", launch: [], emulate: "dark" },
+        { sharing: "tabs", launch: [], emulate: "dark" },
+        { sharing: "tabs", launch: ["--config", config], emulate: "light" },
+      ] as const;
+      for (const { sharing, launch, emulate } of cases) {
+        writeIdentitySettings(ID, { sharing }, env);
+        await startBackground(ID, { env, bin, args: ["--headless", ...launch] });
+        tb("do", ID, "open", page(`left${sharing}`), "--session", "a");
+        tb("do", ID, "call", "browser_emulate_media", "--arg", `colorScheme=${emulate}`, "--session", "a");
+        expect(dark("a")).toContain(String(emulate === "dark"));
+        expect(tb("do", ID, "end", "--session", "a").status).toBe(0);
+        // "session": b takes the browser and a's tab with it; "tabs": b opens its own and selects a's.
+        tb("do", ID, "open", page("other"), "--session", "b");
+        if (sharing === "tabs") {
+          const tabs = tb("do", ID, "tabs", "--session", "b").stdout;
+          const left = /(\d+): [^\n]*\[lefttabs\]/.exec(tabs)?.[1];
+          expect(tb("do", ID, "tabs", "select", left!, "--session", "b").status).toBe(0);
+        }
+        expect(dark("b"), `${sharing} ${launch.join(" ")}`).toContain(String(launch.length > 0));
+        expect(tb("background", "stop", ID).status).toBe(0);
+      }
+    }, 150_000);
+
+    it("resets a blank tab a session leaves when a session already waiting for it takes it", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      const dark = (s: string) =>
+        tb(
+          "do",
+          ID,
+          "call",
+          "browser_evaluate",
+          "--session",
+          s,
+          "--arg",
+          "function=() => matchMedia('(prefers-color-scheme: dark)').matches",
+        ).stdout;
+      expect(tb("add", ID).status).toBe(0);
+      writeIdentitySettings(ID, { sharing: "tabs", tabLocks: { wait: "20s" } }, env);
+      await startBackground(ID, { env, bin, args: ["--headless"] });
+      tb("do", ID, "open", page("base"), "--session", "a");
+      expect(tb("do", ID, "tabs", "new", "--session", "a").status).toBe(0);
+      // No evaluate in a's tab: one would make it a tab that started loading, which does not close.
+      tb("do", ID, "call", "browser_emulate_media", "--arg", "colorScheme=dark", "--session", "a");
+      tb("do", ID, "open", page("other"), "--session", "b");
+      // b waits for a's blank tab; a ends meanwhile, and b takes it before the close that then skips it.
+      const taking = promisify(execFile)(
+        process.execPath,
+        [cli, "do", ID, "tabs", "select", "1", "--session", "b"],
+        run,
+      );
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(tb("do", ID, "end", "--session", "a").status).toBe(0);
+      expect((await taking).stdout).toMatch(/1: \(current\)[^\n]*about:blank/);
+      expect(dark("b")).toMatch(/### Result\nfalse\n/);
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 120_000);
 

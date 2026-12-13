@@ -201,6 +201,11 @@ export class TabLocks<P extends object> {
     if (this.holds.delete(page)) this.wake();
   }
 
+  /** The tabs `session` holds, whether or not it is still active. */
+  heldBy(session: string): P[] {
+    return [...this.holds].filter(([, h]) => h.session === session).map(([page]) => page);
+  }
+
   /** Lets go of every tab of `session` and forgets it; returns the tabs it held. */
   releaseSession(session: string): P[] {
     const released: P[] = [];
