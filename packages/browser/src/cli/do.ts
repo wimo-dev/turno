@@ -710,7 +710,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       out: str(p, "out"),
       identity: id,
     });
-    if (tool === "browser_read" && r.ok && !sections(textOf(content)).has("Result")) {
+    if (action === "read" && tool === "browser_read" && r.ok && !sections(textOf(content)).has("Result")) {
       // A server older than browser_read's text ignores `text` and answers with a snapshot.
       r.ok = false;
       r.page = null;

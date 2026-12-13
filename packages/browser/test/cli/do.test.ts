@@ -155,4 +155,30 @@ describe("do read against a server from before browser_read's text", () => {
     );
     expect(calls).toEqual(["browser_read"]);
   });
+
+  it("leaves `do call browser_read` alone: a snapshot is its answer", async () => {
+    const answer =
+      "### Page\n- Page URL: https://example.com/\n- Page Title: x\n### Snapshot\n```yaml\n- paragraph [ref=e2]: Hello\n```";
+    const transport: DoTransport = {
+      help: { intro: "", session: "", output: "" },
+      flags: {},
+      target: async (id) => ({
+        head: { identity: id, server: "background", profile: null },
+        info: () => ({ name: "default", ownerPid: 1, owner: "test", resumed: false }),
+        describe: () => ({ open: false, lines: [] }),
+        end: async () => false,
+        session: async (fn) =>
+          await fn({
+            resumed: false,
+            call: async () => ({ content: [{ type: "text", text: answer }] }),
+            end: async () => {},
+          }),
+      }),
+    };
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "call", "browser_read"], io)).toBe(0);
+    expect(io.errors).toEqual([]);
+    expect(io.lines.join("\n")).toContain("- paragraph [ref=e2]: Hello");
+  });
 });
