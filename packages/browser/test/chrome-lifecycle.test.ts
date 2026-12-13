@@ -351,10 +351,18 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
               `${p.pid}<${p.ppid}:${/--type=([\w-]+)/.exec(p.command)?.[1] ?? (/crashpad/i.test(p.command) ? "crashpad" : "browser")}${/--utility-sub-type=([\w.]+)/.exec(p.command)?.[1] ? `/${/--utility-sub-type=([\w.]+)/.exec(p.command)![1]}` : ""}`,
           )
           .join(" ");
-        const now = `locked=${locked} chromeAlive=${alive(pid)} procs=[${procs}]`;
+        const table = readProcTable();
+        const family = [...(table?.values() ?? [])]
+          .filter((p) => p.pid === pid || p.ppid === pid)
+          .map(
+            (p) =>
+              `${p.pid}<${p.ppid}:${p.command ? (/--type=([\w-]+)/.exec(p.command)?.[1] ?? "nontype") : "NO-COMMAND"}`,
+          )
+          .join(" ");
+        const now = `locked=${locked} chromeAlive=${alive(pid)} procs=[${procs}] family=[${family}]`;
         if (now !== last) log.push(`${at()} ms ${now}`);
         last = now;
-        if (!locked && !procs) break;
+        if (!locked && !procs && !family) break;
         await new Promise((res) => setTimeout(res, 100));
       }
       log.push(`end at ${at()} ms; server stderr tail: ${JSON.stringify(r.stderr().slice(-400))}`);
