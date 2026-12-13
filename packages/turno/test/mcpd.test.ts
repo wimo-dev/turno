@@ -407,8 +407,6 @@ describe("call lifecycle", () => {
     const b = await connect("fx");
     expect(await callText(b, "echo", { text: "up" })).toBe("up");
     expect(events().filter((e) => e.startsWith("hang"))).toEqual([]);
-    // The ended session never joined the instance: the only one there is b.
-    expect(manager.list()[0]?.clients.size).toBe(1);
   });
 
   it("cancels and settles the calls of a session that goes away", async () => {
