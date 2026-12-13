@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "patchright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Redactor } from "../src/redact.js";
-import { StorageGuard } from "../src/storage-guard.js";
+import { ScriptStart, StorageGuard } from "../src/storage-guard.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -46,5 +46,66 @@ describe("the storage guard's read after a call", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect((await read).complete).toBe(false);
     expect(settled).toBe(true);
+  });
+});
+
+/** A page at `url` whose session holds `session`, opened by `opener`; `go` moves its main frame. */
+function fakePage(url: string, opts: { opener?: Page; closed?: boolean; session?: string } = {}) {
+  const frame = { url: () => url };
+  const listeners: ((f: unknown) => void)[] = [];
+  const page = {
+    isClosed: () => !!opts.closed,
+    url: () => url,
+    opener: async () => opts.opener ?? null,
+    mainFrame: () => frame,
+    on: (_: string, fn: (f: unknown) => void) => listeners.push(fn),
+    off: () => {},
+    localStorage: { items: async () => [] },
+    sessionStorage: { items: async () => (opts.session ? [{ name: "k", value: opts.session }] : []) },
+  } as unknown as Page;
+  const go = (to: string) => {
+    url = to;
+    for (const fn of listeners) fn(frame);
+  };
+  return { page, go };
+}
+
+describe("the read after a page script, of the pages it opened", () => {
+  const A = "http://127.0.0.1:1/";
+  const B = "http://localhost:1/";
+  /** The read after a script whose popup opens at `url`, then shows each of `moves`. */
+  const read = (url: string, opts: { closed?: boolean; session?: string } = {}, moves: string[] = []) => {
+    let onPage: ((p: Page) => void) | undefined;
+    const ctx = {
+      cookies: async () => [],
+      on: (_: string, fn: (p: Page) => void) => {
+        onPage = fn;
+      },
+      off: () => {},
+    } as unknown as BrowserContext;
+    const { page: opener } = fakePage(A);
+    const scope = new ScriptStart(ctx, opener);
+    const popup = fakePage(url, { ...opts, opener });
+    onPage?.(popup.page);
+    for (const to of moves) popup.go(to);
+    return new StorageGuard(new Redactor()).refresh(ctx, opener, undefined, scope);
+  };
+
+  it("reads a popup of the opener's origin that stays, with its own items", async () => {
+    const seen = await read("about:blank", { session: "kept" }, [A]);
+    expect(seen.complete).toBe(true);
+    expect(seen.session).toEqual([{ name: "k", value: "kept" }]);
+  });
+
+  it("counts a popup that closed before the read as not read", async () => {
+    expect((await read(A, { closed: true })).complete).toBe(false);
+  });
+
+  it("counts a blank popup sent to another site as not read", async () => {
+    expect((await read("about:blank", {}, [B])).complete).toBe(false);
+  });
+
+  it("counts a popup of another site sent to a blank page as not read", async () => {
+    expect((await read(B, {}, ["about:blank"])).complete).toBe(false);
   });
 });

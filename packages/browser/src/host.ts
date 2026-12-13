@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
@@ -120,7 +121,7 @@ import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
-import { StorageGuard, type StorageSeen } from "./storage-guard.js";
+import { ScriptStart, StorageGuard, type StorageSeen } from "./storage-guard.js";
 import { StepReports } from "./step-reports.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
@@ -1638,8 +1639,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * dialog that holds the page shows (`holdsScripts`), now or while it reads, instead of running
    * out its time. Any other dialog leaves the read to go on, as with no dialog.
    */
-  private async refreshStorage(context: BrowserContext, page: Page | undefined): Promise<StorageSeen> {
-    if (!page || page.isClosed()) return await this.host.storage.refresh(context, page);
+  private async refreshStorage(
+    context: BrowserContext,
+    page: Page | undefined,
+    scope?: ScriptStart,
+  ): Promise<StorageSeen> {
+    if (!page || page.isClosed()) return await this.host.storage.refresh(context, page, undefined, scope);
     let listener: ((p: Page) => void) | undefined;
     const held = new Promise<void>((resolve) => {
       listener = (p) => {
@@ -1649,7 +1654,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       for (const p of this.dialogPages) if (!p.isClosed()) listener(p);
     });
     try {
-      return await this.host.storage.refresh(context, page, held);
+      return await this.host.storage.refresh(context, page, held, scope);
     } finally {
       if (listener) this.dialogListeners.delete(listener);
     }
@@ -2125,18 +2130,36 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       // A file the call writes is redacted as it is written: the values must be known before.
       if (saving || typeof args.filename === "string") await this.refreshStorage(browserContext, page());
+      // browser_evaluate's file holds what the script returns, so it is written after the read
+      // that follows the script, not by upstream during the call (`saveScriptResult`).
+      let saveTo: string | undefined;
+      if (name === "browser_evaluate" && typeof args.filename === "string") {
+        try {
+          saveTo = await context.workspaceFile(args.filename, this.writtenFiles(args).relativeTo);
+        } catch (error) {
+          return errorResult(error instanceof Error ? error.message : String(error), json);
+        }
+        const { filename: _, ...rest } = callArgs;
+        callArgs = rest;
+      }
+      const scope = name === "browser_evaluate" ? new ScriptStart(browserContext, page()) : undefined;
       if (counted) network++;
       if (saving) state++;
       let result: ToolResult;
       try {
         result = await call(name, callArgs, signal);
+      } catch (error) {
+        scope?.stop();
+        throw error;
       } finally {
         if (counted) network--;
         if (saving) state--;
       }
-      const seen = await this.refreshStorage(browserContext, page());
+      const seen = await this.refreshStorage(browserContext, page(), scope);
       if (!seen.complete && SCRIPT_TOOLS.has(name)) return unreadScriptResult(name, result, json);
-      const masked = storage.maskResult(name, result, seen);
+      const masked = saveTo
+        ? await this.saveScriptResult(context, result, saveTo, args, json)
+        : storage.maskResult(name, result, seen);
       const reports = acting ? waits.get(acting) : undefined;
       if (acting) waits.delete(acting);
       // In JSON, how the wait after the action ended: its time, outcome and requests (`action-wait.ts`).
@@ -2607,14 +2630,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const page = scriptPage();
         if (page) await this.readFields(page, true);
       }
+      const scope =
+        name === "browser_evaluate_page" && browserContext ? new ScriptStart(browserContext, scriptPage()) : undefined;
       const handled = await (pin && scriptView
         ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
-        : tool.handle(context, parsed.params));
-      let result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
+        : tool.handle(context, parsed.params)
+      ).catch((error: unknown) => {
+        scope?.stop();
+        throw error;
+      });
+      let result =
+        (scriptView
+          ? await this.withheldScript(name, scriptPage(), json).catch((error: unknown) => {
+              scope?.stop();
+              throw error;
+            })
+          : undefined) ?? handled;
       // A script may have read or set a session cookie or storage item: its value joins the
       // redactor before the result leaves, as after a stock call.
       if (SCRIPT_TOOLS.has(name) && browserContext) {
-        const seen = await this.refreshStorage(browserContext, scriptPage());
+        const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
         if (!seen.complete) result = unreadScriptResult(name, result, json);
       }
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
@@ -3316,6 +3351,47 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return undefined;
   }
 
+  /**
+   * browser_evaluate's result, saved to `file` (its `filename`) now that the storage read after
+   * the script is done: the file gets the result through the redactor, and the result the link to
+   * the file, as upstream writes them. A script that failed writes no file.
+   */
+  private async saveScriptResult(
+    context: UpstreamContext,
+    result: ToolResult,
+    file: string,
+    args: Record<string, unknown>,
+    json: boolean,
+  ): Promise<ToolResult> {
+    const part = result.content[0];
+    if (result.isError || part?.type !== "text") return result;
+    const text = (part as { text: string }).text;
+    const rel = relative(this.writtenFiles(args).relativeTo, file);
+    const shown =
+      context.config?.filePaths === "absolute" ? file : !rel.startsWith(".") && !rel.includes(sep) ? `./${rel}` : rel;
+    const link = `- [Evaluation result](${shown})`;
+    let body: string | undefined;
+    let out: string;
+    if (json) {
+      const payload = JSON.parse(text) as Record<string, unknown>;
+      body = typeof payload.result === "string" ? payload.result : undefined;
+      payload.result = link;
+      out = JSON.stringify(payload, null, 2);
+    } else if ((args._meta as { raw?: boolean } | undefined)?.raw) {
+      body = text;
+      out = link;
+    } else {
+      const section = /^### Result\n([\s\S]*?)(?=\n### |$(?![\s\S]))/m.exec(text);
+      body = section?.[1];
+      out = section ? text.replace(section[0], `### Result\n${link}`) : text;
+    }
+    if (body === undefined)
+      return errorResult(`browser_evaluate ran, but it returned no result to save to ${shown}.`, json);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, this.host.redactor.text(body), "utf-8");
+    return { ...result, content: [{ ...part, text: out }, ...result.content.slice(1)] };
+  }
+
   /** The files a stock call may have written (`withoutUnchosenUserTab`). */
   private writtenFiles(args: Record<string, unknown>): WrittenFiles {
     const cwd = this.info().cwd;
@@ -3725,7 +3801,7 @@ function unreadScriptResult(name: string, result: ToolResult, json: boolean): To
     .find((section) => section !== undefined)
     ?.trimEnd();
   return errorResult(
-    `${name} ran, but its result is not shown: this page's web storage could not be read after it, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${modal ? `\n\n${modal}` : ""}`,
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${modal ? `\n\n${modal}` : ""}`,
     json,
   );
 }

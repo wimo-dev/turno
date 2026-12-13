@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { BrowserContext, Page } from "patchright-core";
+import type { BrowserContext, Frame, Page } from "patchright-core";
 import { originOf } from "./page-origin.js";
 import type { Redactor } from "./redact.js";
 import {
@@ -39,19 +39,22 @@ const STORAGE_READ_MS = 750;
  * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
  * `held` resolves first: a dialog that holds the page's scripts holds the read with them, so the
  * read would only run out its time. `complete` says whether both were read; the next call reads
- * them again.
+ * them again. After a page script (`scope`), the pages it opened are read too, each of its own
+ * origin.
  */
 async function webStorage(
   page: Page | undefined,
   held?: Promise<void>,
+  scope?: ScriptStart,
 ): Promise<{ local: Item[]; session: Item[]; complete: boolean }> {
-  if (!page || page.isClosed()) return { local: [], session: [], complete: true };
-  const read = async (kind: "localStorage" | "sessionStorage"): Promise<Item[] | undefined> => {
+  if (!page || page.isClosed())
+    return { local: [], session: [], complete: !scope?.left(page) && !scope?.opened.length };
+  const read = async (target: Page, kind: "localStorage" | "sessionStorage", from: string | undefined) => {
     let timer: NodeJS.Timeout | undefined;
     let over = false;
     try {
       return await Promise.race([
-        itemsOf(page, kind, () => over),
+        itemsOf(target, kind, from, () => over),
         new Promise<undefined>((resolve) => {
           timer = setTimeout(() => resolve(undefined), STORAGE_READ_MS);
         }),
@@ -62,23 +65,95 @@ async function webStorage(
       clearTimeout(timer);
     }
   };
-  const [local, session] = await Promise.all([read("localStorage"), read("sessionStorage")]);
-  return { local: local ?? [], session: session ?? [], complete: local !== undefined && session !== undefined };
+  const both = (target: Page, from: string | undefined) =>
+    Promise.all([read(target, "localStorage", from), read(target, "sessionStorage", from)]);
+  const own = await both(page, scope ? scope.origin : originOf(page.url()));
+  const left = scope?.left(page) ?? false;
+  const opened = await Promise.all(
+    (scope?.opened ?? []).map(async (p) =>
+      p.isClosed() || (await scope?.moved(p)) ? [undefined, undefined] : both(p, originOf(p.url())),
+    ),
+  );
+  const reads = [own, ...opened];
+  return {
+    local: reads.flatMap(([local]) => local ?? []),
+    session: reads.flatMap(([, session]) => session ?? []),
+    complete: !left && reads.every(([local, session]) => local !== undefined && session !== undefined),
+  };
 }
 
 /**
- * One kind of `page`'s web storage, or undefined when it cannot be read. A page that navigates
- * meanwhile is read again once its next document has loaded, if that document is of the same
- * origin (it holds the same storage); one of another origin no longer holds what the call left.
+ * Where a page script started, for the read after it: that read is complete only on the same
+ * page, still open and of the origin the script started on, and on each page that opened before
+ * the read ends, still open and of one origin all along (a popup keeps its own sessionStorage,
+ * and it can close or move to another site before the read). A page with an opener starts with a
+ * blank document of its opener's origin that the opener can write to, and a blank document is of
+ * the origin of the page that opened it, so a popup that shows another site counts as moved.
+ */
+export class ScriptStart {
+  readonly origin: string | undefined;
+  /** The pages that opened since the script started, until the read stops watching. */
+  readonly opened: Page[] = [];
+  /** The URLs each opened page's main frame showed while watched. */
+  private readonly shown = new Map<Page, string[]>();
+  private readonly unwatch: (() => void)[] = [];
+  private readonly onPage = (page: Page) => {
+    this.opened.push(page);
+    const urls = [page.url()];
+    this.shown.set(page, urls);
+    const onNavigated = (frame: Frame) => {
+      if (frame === page.mainFrame()) urls.push(frame.url());
+    };
+    page.on("framenavigated", onNavigated);
+    this.unwatch.push(() => page.off("framenavigated", onNavigated));
+  };
+
+  /** Whether opened `page` showed documents of more than one origin: see the class. */
+  async moved(page: Page): Promise<boolean> {
+    const opener = await page.opener().catch(() => null);
+    const from = opener === this.page ? this.origin : opener ? originOf(opener.url()) : undefined;
+    const of = (url: string) =>
+      url === "" || url === "about:blank" || url === "about:srcdoc" ? from : (originOf(url) ?? `opaque ${url}`);
+    const urls = [...(this.shown.get(page) ?? []), page.url()];
+    return new Set([...(opener ? [from] : []), ...urls.map(of)]).size > 1;
+  }
+
+  constructor(
+    private readonly context: BrowserContext,
+    readonly page: Page | undefined,
+  ) {
+    this.origin = page ? originOf(page.url()) : undefined;
+    context.on("page", this.onPage);
+  }
+
+  /** Stops watching for pages that open: the read calls it, and the caller when none follows. */
+  stop(): void {
+    this.context.off("page", this.onPage);
+    for (const off of this.unwatch.splice(0)) off();
+  }
+
+  /** Whether the read of `page` cannot cover what the script left on it: see the class. */
+  left(page: Page | undefined): boolean {
+    this.stop();
+    return page !== this.page || !!page?.isClosed();
+  }
+}
+
+/**
+ * One kind of `page`'s web storage, or undefined when it cannot be read or the page is not of
+ * origin `from`. A page that navigates meanwhile is read again once its next document has loaded,
+ * if that document is of the same origin (it holds the same storage); one of another origin no
+ * longer holds what the call left.
  * A document whose URL gives no origin and whose storage is refused (`data:`, a blank tab nobody
  * opened) has none to read: its scripts are refused it too.
  */
 async function itemsOf(
   page: Page,
   kind: "localStorage" | "sessionStorage",
+  from: string | undefined,
   over: () => boolean,
 ): Promise<Item[] | undefined> {
-  const from = originOf(page.url());
+  if (originOf(page.url()) !== from) return undefined;
   for (let attempt = 0; attempt < 3 && !over() && !page.isClosed(); attempt++) {
     try {
       const items = await page[kind].items();
@@ -103,7 +178,10 @@ export interface StorageSeen {
   cookies: StateCookie[];
   local: Item[];
   session: Item[];
-  /** Whether the page's web storage was read: false when the read ended without its items. */
+  /**
+   * Whether the page's web storage was read: false when the read ended without its items, or the
+   * page script it follows left its page (`ScriptStart`).
+   */
   complete: boolean;
 }
 
@@ -117,11 +195,17 @@ export class StorageGuard {
   /**
    * Reads the cookies and the page's web storage; every value the rule masks joins the redactor.
    * `held`: resolves once a dialog that holds the page shows, which ends the storage read.
+   * `scope`: where the page script the read follows started (`ScriptStart`).
    */
-  async refresh(context: BrowserContext, page: Page | undefined, held?: Promise<void>): Promise<StorageSeen> {
+  async refresh(
+    context: BrowserContext,
+    page: Page | undefined,
+    held?: Promise<void>,
+    scope?: ScriptStart,
+  ): Promise<StorageSeen> {
     const [cookies, web] = await Promise.all([
       (async () => (await context.cookies()) as unknown as StateCookie[])().catch(() => [] as StateCookie[]),
-      webStorage(page, held),
+      webStorage(page, held, scope),
     ]);
     for (const c of cookies)
       this.mask(`c\u0000${c.httpOnly ? 1 : 0}\u0000${c.name}\u0000${c.value}`, () =>

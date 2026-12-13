@@ -154,6 +154,10 @@ export interface UpstreamContext {
   _onUnhandledRejection?: (reason: unknown) => void;
   /** Takes its listeners off and closes its tabs' handlers; the pages stay open. */
   dispose(): Promise<void>;
+  /** Resolves a file the agent named against the workspace, refused outside the allowed folders. */
+  workspaceFile(fileName: string, perCallWorkspaceDir?: string): Promise<string>;
+  /** Upstream's config: `filePaths` says how a result names a file it wrote. */
+  config?: { filePaths?: string };
 }
 
 /**

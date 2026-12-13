@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { Socket } from "node:net";
 import { join } from "node:path";
@@ -198,4 +198,124 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     expect((await call(client, "browser_cookie_delete", { name: "theme" })).error).toBe(false);
     expect((await call(client, "browser_cookie_list")).text).not.toContain("theme=");
   }, 120_000);
+
+  // A script's result, and the file browser_evaluate saves it to, are shown once the storage read
+  // after the script covers what it left: the read is of the page it ran on, still of its origin,
+  // and of each page that opened meanwhile, still open and of one origin (a popup keeps its own
+  // sessionStorage).
+  describe("a script's result after the storage read", () => {
+    /**
+     * `/` is a blank page; `/writer` keeps the fragment in its sessionStorage and goes on to the
+     * other site's `/told`, which tells its opener; `/keeper` keeps it, tells its opener and stays.
+     */
+    async function pages() {
+      const server = createServer((req, res) => {
+        res.setHeader("content-type", "text/html");
+        res.end(
+          req.url === "/writer"
+            ? `<title>Writer</title><script>sessionStorage.setItem("session", location.hash.slice(1)); location.replace(location.href.replace("127.0.0.1", "localhost").replace(/writer.*/, "told"));</script>`
+            : req.url === "/told"
+              ? `<title>Told</title><script>opener.postMessage("kept", "*");</script>`
+              : req.url === "/keeper"
+                ? `<title>Keeper</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*");</script>`
+                : "<title>Page</title><p>Page</p>",
+        );
+      });
+      servers.push(server);
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const port = (server.address() as { port: number }).port;
+      return { url: `http://127.0.0.1:${port}`, other: `http://localhost:${port}` };
+    }
+
+    it("saves the result to the file it names once the read is done, and refuses a file it may not write before the script runs", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const save = async (filename: string, meta?: Record<string, boolean>) => {
+        const t = token();
+        const res = await call(client, "browser_evaluate", {
+          function: `() => { localStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+          filename,
+          ...(meta ? { _meta: meta } : {}),
+        });
+        expect(res.error, res.text).toBe(false);
+        expect(res.text).not.toContain(t);
+        expect(readFileSync(join(sb.home, filename), "utf8")).toBe('"value:[masked]"');
+        return res.text;
+      };
+      expect(await save("result.json")).toContain("### Result\n- [Evaluation result](./result.json)");
+      const json = JSON.parse(await save("json.json", { json: true })) as {
+        result: string;
+        turno?: { wait?: unknown };
+      };
+      expect(json.result).toBe("- [Evaluation result](./json.json)");
+      expect(json.turno?.wait).toBeDefined();
+      expect(await save("raw.json", { raw: true })).toBe("- [Evaluation result](./raw.json)");
+      const refused = await call(client, "browser_evaluate", {
+        function: `() => { document.title = "ran"; }`,
+        filename: "../../outside.json",
+      });
+      expect(refused.error, refused.text).toBe(true);
+      expect((await call(client, "browser_evaluate", { function: "() => document.title" })).text).toContain('"Page"');
+    }, 120_000);
+
+    it.each(["localStorage", "sessionStorage"])(
+      "does not show the result of a script that writes %s, then moves its page to another site",
+      async (kind) => {
+        const s = await pages();
+        addIdentity("script", sb.env);
+        const client = await start("script");
+        await call(client, "browser_navigate", { url: `${s.url}/` });
+        const t = token();
+        const left = await call(client, "browser_evaluate", {
+          function: `() => { ${kind}.setItem("session", ${JSON.stringify(t)}); location.href = "${s.other}/"; return "value:" + ${JSON.stringify(t)}; }`,
+        });
+        expect(left.text).not.toContain(t);
+        expect(left.text).toContain("browser_evaluate ran, but its result is not shown");
+      },
+      120_000,
+    );
+
+    it("does not show the result of a script whose popup writes, then moves to another site", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const t = token();
+      const popped = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => done("value:" + ${JSON.stringify(t)})); window.open("/writer#${t}"); })`,
+        filename: "popped.json",
+      });
+      expect(popped.text).not.toContain(t);
+      expect(popped.text).toContain("browser_evaluate ran, but its result is not shown");
+      expect(existsSync(join(sb.home, "popped.json"))).toBe(false);
+    }, 120_000);
+
+    it("does not show the result of a script that writes to a blank popup, then sends it to another site", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const t = token();
+      const sent = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => done("value:" + ${JSON.stringify(t)})); const w = window.open(""); w.sessionStorage.setItem("session", ${JSON.stringify(t)}); w.location.href = "${s.other}/told"; })`,
+      });
+      expect(sent.text).not.toContain(t);
+      expect(sent.text).toContain("browser_evaluate ran, but its result is not shown");
+    }, 120_000);
+
+    it("shows the result of a script whose popup writes and stays, with the value masked", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => done("value:" + ${JSON.stringify(t)})); window.open("/keeper#${t}"); })`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+  });
 });
