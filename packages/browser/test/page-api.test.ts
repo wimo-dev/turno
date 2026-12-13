@@ -350,11 +350,14 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
     const waited: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => waited.push(r) });
+    const returnedAt = Date.now();
     // The report's time runs from when the click returned, later than the page got it by however
-    // long the runner took; the page's own clock says whether the wait outlasted the 900 ms.
-    const sinceClick = await page.evaluate(
-      () => performance.now() - Number(document.querySelector("button")!.dataset.clickedAt),
+    // long the runner took. Both ends on one clock: when the wait returned, against when the page
+    // got the click (its time origin plus `data-clicked-at`), read after and not counted.
+    const clickedAt = await page.evaluate(
+      () => performance.timeOrigin + Number(document.querySelector("button")!.dataset.clickedAt),
     );
+    const sinceClick = returnedAt - clickedAt;
     expect(waited[0]).toMatchObject({ outcome: "settled", requests: 0, ceilingMs: 3_000 });
     expect(sinceClick).toBeGreaterThanOrEqual(900);
     expect(waited[0]!.ms).toBeLessThan(2_500);
