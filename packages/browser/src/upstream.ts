@@ -215,6 +215,10 @@ export interface UpstreamTools {
 
 interface CoreBundle {
   tools: UpstreamTools;
+  iso: {
+    /** The regular expression a route's glob becomes, as `route` and `waitForURL` match it. */
+    resolveGlobToRegexPattern(baseURL: string | undefined, glob: string, webSocketUrl?: boolean): string;
+  };
   utils: {
     gracefullyProcessExitDoNotHang(code: number): void;
     /** What upstream's exit watchdog awaits before the process exits (stdin closed, SIGTERM). */

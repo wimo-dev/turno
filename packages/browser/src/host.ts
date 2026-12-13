@@ -1975,8 +1975,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!page) return undefined;
     if (name === "browser_click") return await this.refuseLastClick(args, page);
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
-    if (options.fromSecretStore)
+    if (options.fromSecretStore) {
+      // Its sites count as filled from now on (`AgentCode.filled`), before anything can await.
+      this.host.agentCode.filled(page);
       return await this.host.agentCode.refusal(page, `${name} with a value from the secret store`, session);
+    }
     if (!TYPING_TOOLS.has(name)) return undefined;
     const kind = await typesIntoSensitive(page, name, args).catch(() => undefined);
     return kind ? sensitiveRefusal(name, kind) : undefined;
@@ -2449,7 +2452,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The page this call acts on: its script's, or the one a replay step holds to type into.
     const pin = script.pin ?? activePin();
     const acting = () => (pin ? pin.page : backendContext(backend)?.currentTab()?.page);
-    this.noteAgentCode(name, args, session ?? DIRECT_SESSION, backend);
+    // Which pages hold a fill is current once their last navigations are checked.
+    if (name === "browser_route") await this.host.guard.settled();
+    const routeRefused = this.noteAgentCode(name, args, session ?? DIRECT_SESSION, backend);
+    if (routeRefused) {
+      this.endScripts(script);
+      endCall?.();
+      return errorResult(routeRefused, json);
+    }
     const snapshot = config.snapshot ?? {};
     const mode = snapshot.mode;
     if (options.snapshot === false) config.snapshot = { ...snapshot, mode: "none" };
@@ -2563,12 +2573,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       else {
         // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
         if (options.outerCall !== undefined) sharing.stepStarted(call);
-        const why = await this.refuseScript(name, backend, script, signal);
+        let why = await this.refuseScript(name, backend, script, signal);
+        // The page this call acts on: its script's, or the one a replay step holds to type into.
+        const pin = script.pin ?? activePin();
+        // Which pages hold a fill is current once their last navigations are checked.
+        if (!why && name === "browser_route") await this.host.guard.settled();
+        why ??= this.noteAgentCode(name, args, key, backend);
         if (why) result = errorResult(why, json);
         else {
-          // The page this call acts on: its script's, or the one a replay step holds to type into.
-          const pin = script.pin ?? activePin();
-          this.noteAgentCode(name, args, key, backend);
           const snapshot = config.snapshot ?? {};
           const mode = snapshot.mode;
           if (options.snapshot === false) {
@@ -2991,17 +3003,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /**
    * Before a stock call runs: the browser context of its tab is watched (`agentCode`), and a
    * route it asks for counts from now, so a load while the call runs, or a call that fails
-   * midway, is covered. A route is removed only after a `browser_unroute` that succeeded.
+   * midway, is covered. A route is removed only after a `browser_unroute` that succeeded. Returns
+   * why a route with a body of its own is refused where a value went in (`AgentCode.routeRefusal`).
    */
   private noteAgentCode(
     name: string,
     args: Record<string, unknown>,
     session: string,
     backend: BrowserBackendInstance,
-  ): void {
+  ): string | undefined {
     const page = backendContext(backend)?.currentTab()?.page;
     if (page) this.host.agentCode.watch(page.context());
-    if (name === "browser_route") this.host.agentCode.routeAsked(session, args.pattern);
+    if (name !== "browser_route") return undefined;
+    const baseURL = this.host.config.browser?.contextOptions?.baseURL;
+    const refused = this.host.agentCode.routeRefusal(
+      args,
+      this.host.guard.holdsAny(),
+      typeof baseURL === "string" ? baseURL : undefined,
+    );
+    if (!refused) this.host.agentCode.routeAsked(session, args.pattern);
+    return refused;
   }
 
   /** The files a stock call may have written (`withoutUnchosenUserTab`). */
@@ -3672,6 +3693,9 @@ export function createHost(options: HostOptions): Host {
   // What the server says on stderr (server.log for a background server) leaves through it too.
   if (options.identity) redactStream(process.stderr, redactor);
   const guard = new VaultGuard();
+  const agentCode = new AgentCode();
+  // A page the guard holds is one a value went into: a route with a body of its own stays off its site.
+  guard.onMark = (page) => agentCode.filled(page);
   // A one-time code helper the variable names wrongly is said once as the server starts.
   const helperProblem = options.identity ? codeHelperState(options.identity.env).problem : undefined;
   if (helperProblem) process.stderr.write(`turno-browser-mcp: ${helperProblemNote(helperProblem)}\n`);
@@ -3688,7 +3712,7 @@ export function createHost(options: HostOptions): Host {
     tuning: options.tuning ?? {},
     redactor,
     guard,
-    agentCode: new AgentCode(),
+    agentCode,
     storage: new StorageGuard(redactor),
     ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},

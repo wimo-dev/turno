@@ -537,12 +537,15 @@ export class VaultGuard {
   private readonly unsure = new Set<Page>();
   /** The check of each watched page's last navigation, until it is done. */
   private readonly checks = new Map<Page, Promise<void>>();
+  /** Told of each page as it is held (`mark`), before anything else happens to it. */
+  onMark: ((page: Page) => void) | undefined;
 
   /**
    * Holds `page` from now on. In each of its frames, the password-like fields there now (open
    * shadow roots included) count as filled, and the fields `markFields` names are added to them.
    */
   mark(page: Page): void {
+    this.onMark?.(page);
     this.pages.add(page);
     let watch = this.watched.get(page);
     if (!watch) {
@@ -643,6 +646,11 @@ export class VaultGuard {
 
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
+  }
+
+  /** Whether some open page is held now, in any browser context. */
+  holdsAny(): boolean {
+    return [...this.pages].some((page) => !page.isClosed());
   }
 
   /**
@@ -894,7 +902,7 @@ const LOCAL_NAMES = new Set([
  * list this is wider than a registrable domain, never narrower (every site under `co.uk` shares
  * one), so it counts more pages as the same site, not fewer. An IP address stays whole.
  */
-function siteKey(origin: string): string | undefined {
+export function siteKey(origin: string): string | undefined {
   try {
     const { protocol, hostname } = new URL(origin);
     const host = hostname.toLowerCase().replace(/\.$/, "");

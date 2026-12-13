@@ -1,4 +1,6 @@
 import type { BrowserContext, Frame, Page, Request } from "patchright-core";
+import { siteKey } from "./redact.js";
+import { routeScope } from "./route-scope.js";
 
 /**
  * What the agent's own code may have left in the browser, for `browser_login` (and a flow that
@@ -16,6 +18,12 @@ import type { BrowserContext, Frame, Page, Request } from "patchright-core";
  * own security origin (an about:blank window has its opener's). A frame that does not answer
  * counts with its URL's origin; one with no URL of its own (about:blank, srcdoc) that does not
  * answer while a script runs counts as every origin.
+ *
+ * The other way round, a route that answers with a body of its own (`ownBody`) is not added
+ * where a value went in (`routeRefusal`): whatever its pattern while a page shows a filled
+ * document, since such a route can answer any request that page makes, and for this server's life
+ * when its pattern can match an address of a site a value went into, since a page of the site can
+ * reach the site's other pages.
  *
  * None of this is a guarantee against an agent that runs scripts: an identity policy that turns
  * the script tools off is (`policy.ts`). This is a second defense, and it knows only what this
@@ -52,6 +60,8 @@ export class AgentCode {
   private readonly origins = new Set<string>();
   /** The route patterns each session asked for and has not removed. */
   private readonly routes = new Map<string, Set<string>>();
+  /** Sites of the pages a vault or sensitive value went into (`filled`), for this server's life. */
+  private readonly filledSites = new Set<string>();
   /** `browser_run_code_unsafe` ran, or an origin could not be read: every page counts. */
   private everywhere: "server-code" | "unreadable" | undefined;
   /** A route was active at some point: a context watched only later may have missed a load. */
@@ -193,6 +203,30 @@ export class AgentCode {
     };
   }
 
+  /**
+   * A value goes into `page` (the vault guard holds it, or a flow types a value from the secret
+   * store): the sites of its frames count as filled from now on, for this server's life. A frame
+   * with no URL of its own (about:blank, srcdoc) counts with its security origin once it is read.
+   */
+  filled(page: Page): void {
+    for (const frame of page.frames()) {
+      const site = urlSite(frame.url());
+      if (site) {
+        this.filledSites.add(site);
+        continue;
+      }
+      void Promise.resolve()
+        .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
+        .then(
+          (origin) => {
+            const read = typeof origin === "string" && origin !== "null" ? siteKey(origin) : undefined;
+            if (read) this.filledSites.add(read);
+          },
+          () => undefined,
+        );
+    }
+  }
+
   /** A session asks for a route: it counts from now, until a call that removes it succeeds. */
   routeAsked(session: string, pattern: unknown): void {
     if (typeof pattern !== "string") return;
@@ -200,6 +234,30 @@ export class AgentCode {
     own.add(pattern);
     this.routes.set(session, own);
     this.routedOnce = true;
+  }
+
+  /**
+   * Why a route (`args` as `browser_route` takes them) is not added, or undefined. A route with
+   * its own body (`ownBody`) is refused when its pattern can match an address of a site a value
+   * went into (`filled`), or any address while a page shows a filled document (`holding`), which
+   * can load anything. The caller notes an allowed route (`routeAsked`) with no await between,
+   * so a browser_login that holds a page either way sees the route, or the route sees the page held.
+   */
+  routeRefusal(args: Record<string, unknown>, holding: boolean, baseURL?: string): string | undefined {
+    if (!ownBody(args) || (!holding && this.filledSites.size === 0)) return undefined;
+    const pattern = args.pattern;
+    const keep =
+      "A route without a body (a status alone, which blocks the request, or request headers only, which pass it on to the site) is added as before.";
+    const scope = typeof pattern === "string" ? routeScope(pattern, baseURL) : undefined;
+    const named = typeof pattern === "string" ? JSON.stringify(pattern) : "this pattern";
+    if (!scope)
+      return `browser_route adds no route with a body of its own for ${named}: a value from the vault or a password went into a page in this server, and the pattern could not be read the way Playwright matches it, so it counts as matching every address. Nothing was added. ${keep}`;
+    if (holding && scope.reachesAny())
+      return `browser_route adds no route with a body of its own for ${named} while a page shows a document that holds a value from the vault or a password (filled by browser_login, or typed by the person): such a route can answer any request that page makes. Nothing was added. Once that page has moved on to another document, a pattern that matches no address of a site that was filled can be routed. ${keep}`;
+    const sites = [...this.filledSites].filter((site) => scope.reachesSite(site));
+    if (sites.length)
+      return `browser_route adds no route with a body of its own for ${named}: a value from the vault or a password went into a page of ${sites.join(", ")} in this server, and the pattern can match an address of that site (any subdomain or port). This holds while this server runs. Nothing was added. ${keep}`;
+    return undefined;
   }
 
   /** A session removed its route `pattern`, or all of its routes. */
@@ -324,6 +382,21 @@ function tabUrl(page: Page | undefined): string {
   } catch {
     return "a tab that is closing";
   }
+}
+
+/**
+ * Whether a `browser_route` call answers with a body of its own: a `body` that is not empty. With
+ * only a `status` it answers with an empty body, which blocks the request; with neither it passes
+ * the request on to the site, its request headers changed or not.
+ */
+export function ownBody(args: Record<string, unknown>): boolean {
+  return args.body !== undefined && args.body !== "";
+}
+
+/** The site (`siteKey`) of a URL with an origin of its own. */
+function urlSite(url: string): string | undefined {
+  const o = origin(url);
+  return o ? siteKey(o) : undefined;
 }
 
 function origin(url: string): string | undefined {
