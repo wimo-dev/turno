@@ -325,6 +325,44 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     expect(readRuntimeLock("locked", sb.env)).toMatchObject({ nodePid: second.pid, holder: "mcp" });
   }, 90_000);
 
+  // Measurement only (draft, not for merge): what holds the profile once the first server exited.
+  it.each([1, 2, 3, 4, 5, 6])(
+    "DIAG runtime lock after the server exits, run %i",
+    async (run) => {
+      const { readProcTable } = await import("turno-core/process");
+      const r = await start("locked");
+      await navigate(r);
+      const pid = chromePid("locked");
+      const t0 = performance.now();
+      const at = () => Math.round(performance.now() - t0);
+      const log: string[] = [];
+      await r.client.close();
+      const nodeGone = await waitFor(() => !alive(r.pid), 10_000);
+      log.push(`node exited=${nodeGone} at ${at()} ms; chrome ${pid} alive=${alive(pid)}`);
+      const dir = profileDir("locked");
+      let last = "";
+      const end = performance.now() + 12_000;
+      while (performance.now() < end) {
+        const locked = upstream().tools.isProfileLocked(dir);
+        const procs = [...(readProcTable()?.values() ?? [])]
+          .filter((p) => p.command.includes(sb.home))
+          .map(
+            (p) =>
+              `${p.pid}<${p.ppid}:${/--type=([\w-]+)/.exec(p.command)?.[1] ?? (/crashpad/i.test(p.command) ? "crashpad" : "browser")}${/--utility-sub-type=([\w.]+)/.exec(p.command)?.[1] ? `/${/--utility-sub-type=([\w.]+)/.exec(p.command)![1]}` : ""}`,
+          )
+          .join(" ");
+        const now = `locked=${locked} chromeAlive=${alive(pid)} procs=[${procs}]`;
+        if (now !== last) log.push(`${at()} ms ${now}`);
+        last = now;
+        if (!locked && !procs) break;
+        await new Promise((res) => setTimeout(res, 100));
+      }
+      log.push(`end at ${at()} ms; server stderr tail: ${JSON.stringify(r.stderr().slice(-400))}`);
+      throw new Error(`DIAG run ${run}\n${log.join("\n")}`);
+    },
+    60_000,
+  );
+
   it("gives the lock back when Chrome closes for idle, and takes it again on the next call", async () => {
     const r = await start("idlelock", { TURNO_BROWSER_IDLE: "2s" });
     await navigate(r);
