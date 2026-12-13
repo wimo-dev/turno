@@ -26,6 +26,14 @@ its landmarks and headings with their refs and sizes, and its text fields. `brow
 the ref of a heading or landmark reads that part (a heading's part runs to the next heading of
 its level); `browser_read` without a ref reads the whole page, compact, and with `full: true` as
 Playwright wrote it, every wrapper, ref and link destination included.
+`browser_read` with `text: true` returns the visible text instead (the `innerText` of the page's
+body, or of the element a ref names), as a JSON string with no refs: for reading prose, while the
+snapshot is what shows what there is to act on. turno reads it in the page's isolated world, so
+the page's scripts cannot change what it returns, and its result is masked like every other: a
+vault value on the page shows as `[vault: ...]`, and a password field's value is not part of the
+text. It is not a script of the agent: [`browser_login`](/docs/browser/vault) still fills the page
+after it, and a [policy](/docs/browser/policy) with `evaluate` off leaves it on. `text: true` is
+not available with the Camoufox engine.
 `TURNO_BROWSER_SNAPSHOT=full` in the server's environment turns compaction off.
 
 After an action that stays on the page (a click, a key, a selection, a drag), the result carries
@@ -362,6 +370,11 @@ turno-browser do school end
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
 `click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `tabs`, `login` (a vault
 sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session` and `end`.
+`read` prints `browser_read`'s text (`text: true`), of the page or, with a ref, of that element,
+so `browser_login` still fills the page afterwards. With the Camoufox engine, `read` reads with a
+script (`browser_evaluate`), so the next `browser_login` on that site is refused until
+`turno-browser clear-site`. No other action of `do` runs a script of the agent unless it is asked
+for with `call` (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`).
 The command lives under `do` because the other `turno-browser` subcommands take the identity after their own name (`turno-browser show school`), so an identity
 named `show` could not be told from the subcommand. `turno-browser school snapshot` works too,
 for an identity whose id is not a subcommand; scripts and agents should write `do`.

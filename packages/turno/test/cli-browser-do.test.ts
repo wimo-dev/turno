@@ -248,6 +248,8 @@ describe("turno browser do", () => {
     await run(["do", "school", "type", "e4", "-"]);
     const r = await run(["do", "school", "read"]);
     expect(r.out).toBe("Hello from https://example.com/\n\ntyped: from stdin");
+    // The text browser_read reads: no script of the agent runs in the page.
+    expect(JSON.parse((await run(["do", "school", "read", "--json"])).out)).toMatchObject({ tool: "browser_read" });
     const cut = await run(["do", "school", "read", "--max-chars", "5"]);
     expect(cut.out).toBe("Hello");
     expect(cut.err).toMatch(/text cut at 5 of \d+ characters/);

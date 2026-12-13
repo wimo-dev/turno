@@ -158,6 +158,12 @@ describe.skipIf(reason)(`read mode with a real Lightpanda${reason ? ` (skipped: 
     expect(part).toContain("Second plan");
     expect(part).not.toContain("Ten dollars a month");
     expect(await call(client, "browser_read", { target: list, full: true })).toContain(`[ref=${list}]`);
+    // The text, read with textContent where nothing is laid out.
+    const text = JSON.parse(
+      /^### Result\n(.*)$/m.exec(await call(client, "browser_read", { text: true, target: list }))![1]!,
+    );
+    expect(text).toContain("Second plan");
+    expect(text).not.toContain("Ten dollars a month");
     const missing = await client.callTool({ name: "browser_read", arguments: { target: "e9999" } });
     expect(missing.isError).toBe(true);
     expect(textOf(missing)).toMatch(/No element on the page has the ref e9999/);

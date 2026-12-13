@@ -3199,7 +3199,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         return undefined;
       }
     });
-    const whole = name !== "browser_read" || (!args.target && args.full !== true);
+    // browser_read of the whole compact page is the page; a part, or its text, is not.
+    const whole = name !== "browser_read" || (!args.target && args.full !== true && args.text !== true);
     this.deltas.saw(key, name, changed, whole);
     if (changed === text) return result;
     const content = [...result.content];

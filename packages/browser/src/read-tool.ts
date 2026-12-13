@@ -1,3 +1,4 @@
+import type { Page } from "patchright-core";
 import { sections, textOf } from "./batch.js";
 import { compactSnapshot, readPart, shortenPart, snapshotYaml } from "./snapshot-compact.js";
 import type { TurnoTool } from "./tools.js";
@@ -8,7 +9,45 @@ import { type ToolSchema, upstream } from "./upstream.js";
  * Snapshots are compact, and a long page's snapshot is a table of contents
  * (`snapshot-compact.ts`); this is how the model reads the rest. It takes a fresh snapshot each
  * time, so it reads the page as it is now; refs are upstream's and do not change.
+ *
+ * With `text: true` it returns the page's text instead (`pageText`): turno reads it itself, in
+ * Patchright's isolated script world, so it runs no script of the agent, marks no origin
+ * (`agent-code.ts`), and a getter the page overrides does not change it. The result goes through
+ * the same masking as every other result.
  */
+
+/**
+ * How browser_read's refusal of `text: true` on Camoufox starts: `turno-browser do read` reads
+ * with `browser_evaluate` there instead.
+ */
+export const TEXT_REFUSED_ON_CAMOUFOX = "browser_read with text: true is not available with the Camoufox engine";
+
+/** How long a target has to be on the page for a text read. */
+const TARGET_MS = 5_000;
+
+/**
+ * The text of an element, or of the page's body, as `turno-browser do read` prints it: its
+ * `innerText` (its `textContent` where nothing is laid out, as in read mode), with trailing spaces
+ * and runs of blank lines trimmed. It runs in the page's isolated world.
+ */
+function pageText(element: Element | undefined): string {
+  const node = element || document.body || document.documentElement;
+  if (!node) return "";
+  const text =
+    // biome-ignore lint/performance/useDomNodeTextContent: the visible text is the point here
+    typeof (node as HTMLElement).innerText === "string" ? (node as HTMLElement).innerText : node.textContent;
+  return String(text || "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** The text of the page or of `target` on it, read in the isolated world. */
+async function readText(page: Page, target: string): Promise<string> {
+  if (!target) return await page.evaluate(pageText, undefined, undefined, true);
+  const locator = page.getByRef(target).first();
+  return await locator.evaluate(pageText, undefined, { timeout: TARGET_MS }, true);
+}
 
 function readSchema(): ToolSchema {
   const z = upstream().utils.z;
@@ -19,10 +58,17 @@ function readSchema(): ToolSchema {
       "Read one part of the current page by its ref: a heading's part (up to the next heading of its level), a landmark, a list, a table or any element.",
       "Use it when a snapshot is a table of contents of a long page, or to read a part in full.",
       "Without target it reads the whole page. With full: true the part comes as the browser wrote it, every wrapper, ref and link destination included; otherwise it is compact like a snapshot.",
+      "With text: true it returns the visible text of the page (or of the target element) as a JSON string, without refs: for reading prose. It runs no script of yours; use a snapshot to find what to act on.",
     ].join(" "),
     inputSchema: z.object({
       target: z.string().optional().describe("The ref of the part to read, from a snapshot or a table of contents"),
       full: z.boolean().optional().describe("Return the part uncompacted (default false)"),
+      text: z
+        .boolean()
+        .optional()
+        .describe(
+          "Return the visible text (innerText) of the page or the target element instead of its snapshot (default false)",
+        ),
     }),
     type: "readOnly",
   };
@@ -41,6 +87,24 @@ export function readTool(): TurnoTool {
       if (!stock) throw new Error("browser_read needs the browser host");
       const target = typeof params.target === "string" ? params.target.trim() : "";
       const full = params.full === true;
+      if (params.text === true) {
+        if (ctx.engine === "camoufox")
+          return failure(
+            `${TEXT_REFUSED_ON_CAMOUFOX}: it reads the text in Patchright's isolated script world, and Camoufox runs on stock Playwright. Use browser_snapshot, or browser_read without text.`,
+          );
+        const page = stock.currentPage();
+        if (!page) return failure("There is no page to read. Open one with browser_navigate.");
+        let text: string;
+        try {
+          text = await readText(page, target);
+        } catch (error) {
+          const message = (error as Error).message ?? String(error);
+          if (target && /Timeout \d+ms exceeded/.test(message))
+            return failure(`No element on the page has the ref ${target} now. Take a snapshot for the current refs.`);
+          return failure(message);
+        }
+        return { content: [{ type: "text", text: `### Result\n${JSON.stringify(text)}` }] };
+      }
       const snap = await stock.call("browser_snapshot", {}, { snapshot: true });
       if (snap.isError) return snap;
       const parts = sections(textOf(snap));
@@ -70,4 +134,8 @@ export function readTool(): TurnoTool {
       return { content: [{ type: "text", text: out.join("\n") }] };
     },
   };
+}
+
+function failure(text: string) {
+  return { content: [{ type: "text" as const, text: `### Error\n${text}` }], isError: true };
 }

@@ -17,6 +17,7 @@ const NAMES = [
   "browser_click",
   "browser_type",
   "browser_evaluate",
+  "browser_read",
   "browser_find",
   "browser_take_screenshot",
   "browser_tabs",
@@ -90,6 +91,9 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
       return text(`${ran}\n${pageSection()}\n${snapLink}`);
     case "browser_evaluate":
       return text(`### Result\n${JSON.stringify(`Hello from ${page.url}\n\ntyped: ${page.typed}`)}\n${ran}`);
+    case "browser_read":
+      if (args.text !== true) return text("### Error\nthis fake reads only the text (text: true)", true);
+      return text(`### Result\n${JSON.stringify(`Hello from ${page.url}\n\ntyped: ${page.typed}`)}`);
     case "browser_find":
       return text(`### Result\nFound 1 match for "${args.text}":\n\n- button "Go" [ref=e5]`);
     case "browser_take_screenshot":

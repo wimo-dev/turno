@@ -187,7 +187,8 @@ languages and time zone, and its `proxy` when set. `userAgent` and `"keychain": 
 refused with it, and so is attach mode.
 
 Every stock tool runs except `browser_run_code_unsafe`, which runs code written for Patchright's
-API; it is refused with the reason. With the opt-in features:
+API; it is refused with the reason. `browser_read` runs without `text: true`, which reads in
+Patchright's isolated script world. With the opt-in features:
 
 - [Natural language actions](/docs/browser/natural-language-and-captchas#natural-language-actions) and `browser_login` work, and so does
   [`turno-browser do`](/docs/browser/actions#from-the-shell), which calls the same server.
