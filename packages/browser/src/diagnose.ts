@@ -672,6 +672,11 @@ async function clickMoving(
  * After a failed stock call: answers as done an action that was done (the page it started is
  * still loading) and a click on a target that never stopped moving, once it is clicked where it
  * is; explains any other actionability failure (`explainFailure`).
+ *
+ * `held`: the modal state of a dialog in another page of the tab's family (a popup the action
+ * opened, say), which holds the tab's scripts. An action not logged as done could not finish its
+ * last steps, which run in the tab, and a look at the target would only wait out its time and
+ * call the target gone: the answer is that the action did not finish once the dialog opened.
  */
 export async function resolveFailure(
   page: Page | undefined,
@@ -679,6 +684,7 @@ export async function resolveFailure(
   args: Record<string, unknown>,
   result: ToolResult,
   json: boolean,
+  held?: readonly string[],
 ): Promise<ToolResult> {
   if (!result.isError || !page || !(tool in DIAGNOSED_TOOLS)) return result;
   const original = originalError(result, json);
@@ -694,6 +700,21 @@ export async function resolveFailure(
       ].join("\n"),
       json,
     );
+  }
+  if (held) {
+    const message = `${tool} did not finish once a dialog opened in another page of this tab's family, which holds this tab's scripts. What it did in the browser stays done. Answer the dialog with browser_handle_dialog, then look at the page before you try it again.\nPlaywright: ${original.split("\n")[0]}`;
+    const modal = held.join("\n");
+    return {
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: json
+            ? JSON.stringify({ isError: true, error: message, "modal state": modal }, null, 2)
+            : `### Error\n${message}\n### Modal state\n${modal}`,
+        },
+      ],
+    };
   }
   const unanswered = stabilityUnanswered(original);
   if (tool === "browser_click" && target && (unanswered || neverStable(original))) {

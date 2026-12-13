@@ -29,6 +29,7 @@ import {
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
+import { heldLines } from "./batch.js";
 import { coveredBeforeCall, resolveFailure } from "./diagnose.js";
 import {
   type Engine,
@@ -1528,6 +1529,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return `The dialog showed in tab ${to}, ${shown.isClosed() ? "a popup" : `a popup (${shown.url()})`} of the tab this session was on, or the tab that opened it, so it was answered there and this session now works in tab ${to}.${from >= 0 ? ` browser_tabs select ${from} goes back to tab ${from}.` : ""}`;
   }
 
+  /** The modal state of a dialog in another page of `page`'s tab family, which holds `page`'s scripts. */
+  private heldModal(page: Page | undefined): string[] | undefined {
+    const shown = page ? this.dialogIn(page) : undefined;
+    if (!shown || shown === page) return undefined;
+    return heldLines({ url: shown.url(), dialogs: this.openDialogs.get(shown) ?? [] }, false);
+  }
+
   /**
    * The first page of `page`'s tab family that shows a dialog, if any. A popup and its opener
    * share a renderer, so a dialog in one holds every script in the other: the field read, the
@@ -2566,7 +2574,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const shown = unchosen ? undefined : backendContext(backend)?.currentTab()?.page;
         void running.cursor?.end(shown, key, result.isError === true);
         this.watch.follow(key, shown);
-        if (result.isError) result = await resolveFailure(shown, name, args, result, json);
+        if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
         await this.afterStock(running, session, name, args, pending, result, shown);
         await governor.afterCall();
         if (unchosen) {
@@ -2672,7 +2680,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());
-            if (result.isError) result = await resolveFailure(tabs.current(), name, args, result, json);
+            if (result.isError) {
+              const page = tabs.current();
+              result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
+            }
             await this.afterStock(running, key, name, args, pending, result, tabs.current());
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);

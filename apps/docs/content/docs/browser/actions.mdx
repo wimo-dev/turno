@@ -220,6 +220,9 @@ dialog under `### Modal state` and no snapshot, also when the dialog opens while
 snapshot. A popup that alerts at once can do so before the action that opened it has finished
 (the click's last step runs in the tab): that action is answered with the dialog a second later,
 as a call of its own of that tool is, and its line says `did not finish once a dialog opened`. An
+action that fails while that dialog shows is answered the same way. A call of its own that fails
+then (a click, a type) says it did not finish once a dialog opened, with the dialog under
+`### Modal state`, instead of looking at its target, which the held tab cannot show. An
 action whose call of its own is not answered that way (`browser_wait_for`, `browser_handle_dialog`,
 a new tab) runs to its end in a batch too. What it did stays done. The actions after it do not run,
 and when there are any the batch fails with the dialog shown. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
@@ -282,7 +285,9 @@ A call that still has not finished after 90 seconds is answered with an error th
 pending and what the page shows (a dialog, with its message), and the server goes on serving:
 the next calls, `browser_handle_dialog` among them, run as usual. What the call did in the
 browser stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
-limit (`"2m"`; `"0"` turns it off). Tools that wait by design are not limited: for a person
+limit (`"2m"`; `"0"` turns it off). Clients built on the MCP SDK give up on a call after 60
+seconds by default, before this answer comes: set the client's request timeout above 90 seconds,
+or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait by design are not limited: for a person
 (`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named
 (`browser_wait_for`), or for many steps (`browser_batch`, `browser_replay`). Neither is the time a
