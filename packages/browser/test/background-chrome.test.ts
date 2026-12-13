@@ -450,9 +450,20 @@ describe.skipIf(reason !== undefined)(
       expect(tb("do", ID, "read").stdout.trim()).toBe("shell");
       const json = JSON.parse(tb("do", ID, "snapshot", "--json").stdout);
       expect(json).toMatchObject({ identity: ID, server: "background", session: { resumed: true }, ok: true });
+      expect(tb("tabs", ID).stdout).toMatch(
+        /^0 {2}\S+ {2}"shell" {2}session \w{8} \(\S+, pid \d+, holds it\) {2}idle \d+s\n$/,
+      );
+      expect(tb("sessions", ID).stdout).toMatch(/^\w{8} {2}\S+ \(pid \d+\) {2}idle \d+s {2}1 tab\n$/);
+      // Tab rows use the same URL mask as every other output.
+      const value = randomBytes(12).toString("hex");
+      expect(tb("do", ID, "open", `${page(value)}&token=${value}`).status).toBe(0);
+      const masked = tb("tabs", ID).stdout;
+      expect(masked).not.toContain(value);
+      expect(masked).toMatch(/&token=\[masked:[\w-]+\]/);
       expect(tb("do", ID, "end").stdout).toBe(
         `ended session default of ${ID}\nChrome stays open in the background server until it has been idle for 15m; turno-browser background stop ${ID} closes it now.\n`,
       );
+      expect(tb("tabs", ID).stdout).toMatch(/session \w{8} \(ended\)/);
       expect(tb("background", "status", "--json").stdout).toContain(`"identity": "${ID}"`);
       expect(tb("background", "stop", ID).stdout).toMatch(/^stopped the background server of "work"/);
     }, 90_000);

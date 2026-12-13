@@ -363,8 +363,9 @@ describe("shell completion", () => {
   it("completes commands, identities, setup agents, do actions and flags", () => {
     expect(run(["add", "school"]).code).toBe(0);
     expect(run(["add", "work"]).code).toBe(0);
-    expect(complete("se")).toEqual(["setup", "secret", "set"]);
+    expect(complete("se")).toEqual(["setup", "sessions", "secret", "set"]);
     expect(complete("show", "")).toEqual(["school", "work"]);
+    expect(complete("tabs", "")).toEqual(["school", "work"]);
     expect(complete("setup", "")).toEqual(["claude-code", "codex", "cursor", "copilot", "gemini", "json"]);
     expect(complete("setup", "codex", "--identity", "w")).toEqual(["work"]);
     expect(complete("background", "")).toEqual(["status", "start", "stop"]);

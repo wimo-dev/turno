@@ -28,7 +28,7 @@ import { vaultImportPasskeys } from "./passkey-import.js";
 import { vaultExportPasskeys } from "./passkey-export.js";
 import { checkIdentitySettings, identitySettingsPath, writeIdentitySettings } from "./settings.js";
 import { manifestSnippet } from "./snippet.js";
-import { backgroundStatus, openBackgroundSession, startBackground, stopBackground } from "./client.js";
+import { backgroundStatus, backgroundTabs, openBackgroundSession, startBackground, stopBackground } from "./client.js";
 import { browserCli } from "./cli/commands.js";
 
 /**
@@ -43,7 +43,7 @@ import { browserCli } from "./cli/commands.js";
  *
  * `test/api.test.ts` lists the members, so a change here cannot ship without the version.
  */
-export const API_VERSION = Object.freeze({ major: 1, minor: 18 } as const);
+export const API_VERSION = Object.freeze({ major: 1, minor: 19 } as const);
 
 /** What `API_VERSION` looks like to a reader that does not know this package's version. */
 export interface ApiVersion {
@@ -76,7 +76,8 @@ export interface ApiVersion {
  * `vaultRemovePasskeys`, `vaultImportPasskeys` and `passkeyLabel`, and `password` and `passkeys`
  * in each site of `vaultList`,
  * and (1.18) `vaultExportPasskeys` (a password manager's export, for a person), the vault in
- * `exportSession({ withVault })` and what `importSession` restored of it.
+ * `exportSession({ withVault })` and what `importSession` restored of it,
+ * and (1.19) `backgroundTabs`, the tabs and sessions of a background server, read without one.
  */
 const functions = {
   ENGINES,
@@ -132,6 +133,7 @@ const functions = {
   liveTeach,
   startBackground,
   backgroundStatus,
+  backgroundTabs,
   stopBackground,
   openBackgroundSession,
   detectBrowsers,

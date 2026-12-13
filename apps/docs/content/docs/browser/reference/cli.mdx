@@ -78,6 +78,10 @@ Watch and take over
 From the shell
   do          one action on an identity's browser from the shell: open,
               snapshot, click, type, read...
+  tabs        the tabs of an identity's background server and whose they are,
+              without a session
+  sessions    the sessions of an identity's background server: owner, idle time,
+              tabs
   background  the background server do starts per identity: status, start, stop
 
 Checks
@@ -1009,6 +1013,22 @@ Examples:
   $ turno-browser do school read
   $ turno-browser do school screenshot --out page.png
   $ turno-browser do school end
+```
+
+## turno-browser tabs
+
+```text
+Usage:
+  turno-browser tabs <id> [--json]  the tabs of an identity's background server
+                                    and whose they are, without a session
+```
+
+## turno-browser sessions
+
+```text
+Usage:
+  turno-browser sessions <id> [--json]  the sessions of an identity's background
+                                        server: owner, idle time, tabs
 ```
 
 ## turno-browser background

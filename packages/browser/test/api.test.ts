@@ -80,6 +80,8 @@ const MEMBERS = [
   "vaultRemovePasskeys",
   // 1.18: passkeys out of the vault.
   "vaultExportPasskeys",
+  // 1.19: a background server's tabs and sessions.
+  "backgroundTabs",
 ];
 
 describe("the public API object", () => {
@@ -99,8 +101,9 @@ describe("the public API object", () => {
   // 1.16: the host's serve for cli (no new member).
   // 1.17: the vault's passkeys.
   // 1.18: vaultExportPasskeys, and the vault in session exports.
-  it("is version 1.18, frozen, with integer parts", () => {
-    expect(API_VERSION).toEqual({ major: 1, minor: 18 });
+  // 1.19: backgroundTabs, a background server's tabs and sessions.
+  it("is version 1.19, frozen, with integer parts", () => {
+    expect(API_VERSION).toEqual({ major: 1, minor: 19 });
     expect(Object.isFrozen(API_VERSION)).toBe(true);
     expect(Number.isInteger(API_VERSION.major) && Number.isInteger(API_VERSION.minor)).toBe(true);
   });

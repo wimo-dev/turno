@@ -613,6 +613,14 @@ holds the token):
 curl --unix-socket ~/.local/state/turno/browser/identities/school/background/sock http://localhost/tabs
 ```
 
+To see what the background server has open without opening a session, `turno-browser tabs <id>`
+lists each tab (its number, address, title, the session that holds it or last worked in it with
+that session's process, and how long since a session took it), and `turno-browser sessions <id>`
+lists each session (its process, idle time, calls under way and tabs). Neither opens a session or
+starts Chrome, and neither counts as a request for the idle limit; with no background server
+running they say so. An agent's own `turno-browser-mcp` (not `--connect`) cannot be read from
+another process, so its tabs are not listed.
+
 While the background server of an identity runs, it alone drives that identity's browser. A
 `turno-browser-mcp` that an agent or mcpd started for the same identity answers each call that
 needs the browser with an error naming the background server and the command that stops it, and

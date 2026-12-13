@@ -26,6 +26,8 @@ const IDENTITY_FIRST = new Set([
   "pause",
   "resume",
   "do",
+  "tabs",
+  "sessions",
   "reputation",
   "scrub",
   "clear-site",
