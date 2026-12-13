@@ -2048,6 +2048,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (saving) state--;
       }
       const seen = await this.refreshStorage(browserContext, page());
+      if (!seen.complete && SCRIPT_TOOLS.has(name)) return unreadScriptResult(name, result, json);
       const masked = storage.maskResult(name, result, seen);
       const reports = acting ? waits.get(acting) : undefined;
       if (acting) waits.delete(acting);
@@ -2481,14 +2482,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           : {}),
       };
       const pin = script.pin;
+      // The page the script runs on: the pinned one, or the current tab.
+      const scriptPage = () => pin?.page ?? stock?.currentPage();
       const handled = await (pin && scriptView
         ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
         : tool.handle(context, parsed.params));
-      const result =
-        (scriptView ? await this.withheldScript(name, pin?.page ?? stock?.currentPage(), json) : undefined) ?? handled;
+      let result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
       // A script may have read or set a session cookie or storage item: its value joins the
       // redactor before the result leaves, as after a stock call.
-      if (SCRIPT_TOOLS.has(name) && browserContext) await this.refreshStorage(browserContext, stock?.currentPage());
+      if (SCRIPT_TOOLS.has(name) && browserContext) {
+        const seen = await this.refreshStorage(browserContext, scriptPage());
+        if (!seen.complete) result = unreadScriptResult(name, result, json);
+      }
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
@@ -3572,6 +3577,26 @@ function withDownloads(
       },
     ],
   };
+}
+
+/**
+ * A script's result when the page's web storage could not be read after it: what the script
+ * returned is shown only once the read has run, so it waits for the next call. The result's modal
+ * state (the dialog the page shows) stays, for the agent to answer it.
+ */
+function unreadScriptResult(name: string, result: ToolResult, json: boolean): ToolResult {
+  const modal = result.content
+    .map((part) =>
+      part.type === "text"
+        ? /^### Modal state\n[\s\S]*?(?=^### |$(?![\s\S]))/m.exec((part as { text: string }).text)?.[0]
+        : undefined,
+    )
+    .find((section) => section !== undefined)
+    ?.trimEnd();
+  return errorResult(
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${modal ? `\n\n${modal}` : ""}`,
+    json,
+  );
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */

@@ -12,6 +12,7 @@ function heldPage(): Page {
   const never = () => new Promise<never>(() => {});
   return {
     isClosed: () => false,
+    url: () => "http://127.0.0.1/",
     localStorage: { items: never },
     sessionStorage: { items: never },
   } as unknown as Page;
@@ -30,19 +31,20 @@ describe("the storage guard's read after a call", () => {
     // No timer runs: only the dialog can end the read.
     await vi.advanceTimersByTimeAsync(0);
     expect(settled, "the read waited for its 750 ms limit").toBe(true);
-    expect(await read).toEqual({ cookies: [], local: [], session: [] });
+    expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false });
   });
 
   it("still waits up to its limit when no dialog shows", async () => {
     vi.useFakeTimers();
     let settled = false;
-    const read = new StorageGuard(new Redactor()).refresh(context, heldPage()).then(() => {
+    const read = new StorageGuard(new Redactor()).refresh(context, heldPage()).then((seen) => {
       settled = true;
+      return seen;
     });
     await vi.advanceTimersByTimeAsync(749);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    await read;
+    expect((await read).complete).toBe(false);
     expect(settled).toBe(true);
   });
 });
