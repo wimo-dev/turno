@@ -231,7 +231,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     expect(value).toBe(42);
     expect(await page.textContent("button")).toBe("Done");
     // The wait's own time, from when the click returned: the click itself, which a loaded CI
-    // runner makes slower (546 ms on ubuntu, node 24), is not in it. Playwright's own wait sleeps
+    // runner makes slower, is not in it (the 546 ms that failed on ubuntu, node 24, were the click
+    // and the wait together, measured against a 500 ms limit). Playwright's own wait sleeps
     // 500 ms after the action at least, so 400 leaves a margin on both sides: a wait that long
     // fails, and the adaptive one takes about 115 ms on a laptop (two frames, a few round trips).
     expect(reports[0]).toMatchObject({ outcome: "settled" });
