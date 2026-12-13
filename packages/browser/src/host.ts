@@ -206,6 +206,7 @@ import {
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
 import { CpuMeter } from "./cpu-metrics.js";
+import type { TurnoNote } from "./notes.js";
 
 /**
  * turno-browser as the MCP server host.
@@ -512,7 +513,7 @@ function waitNote(reports: readonly SettleReport[]): string {
 }
 
 /** A note after the rest of a result (under `turno.<key>` in JSON). */
-function withTrailer(result: ToolResult, title: string, note: string, key: string, json: boolean): ToolResult {
+function withTrailer(result: ToolResult, title: TurnoNote, note: string, key: string, json: boolean): ToolResult {
   const first = result.content[0];
   if (!first || first.type !== "text")
     return { ...result, content: [...result.content, { type: "text", text: `### ${title}\n${note}` }] };

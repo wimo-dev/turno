@@ -944,10 +944,12 @@ Actions:
   login <site>                            sign in with a vault credential (turno
                                           browser vault); the value never
                                           reaches the shell
-  call <tool> [--args <json>] [--arg key=value]...
+  call <tool> [--args <json>] [--arg key=value]... [--result-only [--out
+      <file>]]
                                           any tool of the identity's server, in
                                           this session (browser_batch,
-                                          browser_fill_form...)
+                                          browser_fill_form...); --result-only
+                                          prints only what it returned
   close                                   close the session's tabs (the whole
                                           browser when it serves one session)
                                           and end the session

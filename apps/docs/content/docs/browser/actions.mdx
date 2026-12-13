@@ -462,6 +462,19 @@ tasks count. A page a dialog holds does not answer within 2 s: the action runs, 
 `not measured`. It needs Chrome, attach mode included: on another engine, and before the session
 has a tab, the action does not run and the command says why.
 
+`call <tool> --result-only` prints what the tool returned and nothing else, for a pipe: its
+`### Result` sections as the tool gave them (JSON for `browser_evaluate`), or, when it has none,
+every section but the page, the code Playwright ran, the open tabs and the notes, unfenced (the
+snapshot of `browser_snapshot`). Notes go to stderr as `note:` lines, turno's own included: the tab
+the call ended on, a pause, the person's turn or their tab, a passkey, the memory note of
+low-resource mode, and the trailers on frames, the proxy, read mode, a hint, the vault, a policy, a
+challenge page and tabs. An error prints `error:` on stderr, nothing on stdout, and exits 1. A
+result with an image fails unless `--out <file>` is given, which saves exactly one image there,
+before anything is printed (and fails when the result has none).
+`--result-only` does not go with `--json`. What it prints comes from the page, masked as every
+output is, and no more trustworthy than the page: a script that hands it to a model should pass it
+as data, not as instructions.
+
 ### One session per agent or shell
 
 The commands one agent or one terminal shell runs are one session, as an agent's tool calls are,

@@ -1,8 +1,12 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
 import { type DoTransport, browserDo } from "../../src/cli/do.js";
 import { readTool } from "../../src/read-tool.js";
+import { NOTE_HEADINGS } from "../../src/notes.js";
 import { ctx, fakeIo } from "./helpers.js";
 
 /** A transport that records the calls `do` makes and answers each with a page. */
@@ -261,5 +265,109 @@ describe("do open --wait-server", () => {
     expect(r).toMatchObject({ code: 1, gaps: [] });
     expect(r.io.errors[0]).toMatch(/ERR_CONNECTION_REFUSED/);
     expect((await run(0, "--wait-server", "soon")).code).toMatch(/--wait-server takes a duration like 30s/);
+  });
+});
+
+/** A transport whose every call answers `result`. */
+function answering(result: { content: unknown[]; isError?: boolean }): DoTransport {
+  return {
+    help: { intro: "", session: "", output: "" },
+    flags: {},
+    target: async (id) => ({
+      head: { identity: id, server: null, profile: null },
+      info: () => ({ name: "default", ownerPid: 1, owner: "test", resumed: false }),
+      describe: () => ({ open: false, lines: [] }),
+      end: async () => false,
+      session: async (fn) => await fn({ resumed: false, call: async () => result, end: async () => {} }),
+    }),
+  };
+}
+
+describe("do call --result-only", () => {
+  const page = "### Ran Playwright code\n```js\nawait page.evaluate()\n```\n### Page\n- Page URL: https://example.com/";
+  const run = async (result: { content: unknown[]; isError?: boolean }, ...flags: string[]) => {
+    const io = fakeIo({});
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering(result) });
+    const code = await browserDo(c, ["school", "call", "browser_evaluate", "--result-only", ...flags], io).catch(
+      (e: Error) => e.message,
+    );
+    return { code, out: io.lines, err: io.errors };
+  };
+  const text = (t: string) => ({ type: "text", text: t });
+
+  it("prints the Result section alone, as the tool returned it; notes go to stderr", async () => {
+    const r = await run({ content: [text(`### Result\n{"a": 1}\n${page}\n### Events\n- New tab opened`)] });
+    expect(r).toEqual({ code: 0, out: ['{"a": 1}'], err: ["note: New tab opened"] });
+  });
+
+  it("without a Result section, prints what is not framing, unfenced", async () => {
+    const r = await run({ content: [text(`${page}\n### Snapshot\n\`\`\`yaml\n- button "Go" [ref=e2]\n\`\`\``)] });
+    expect(r).toEqual({ code: 0, out: ['- button "Go" [ref=e2]'], err: [] });
+  });
+
+  it("sends the vault notice of a trailer to stderr, with or without a Result", async () => {
+    const vault =
+      "### Vault\nThe identity's vault values could not be read (locked), so this result may show one. Tell the person; turno reads them again on a later call.";
+    const note = `note: ${vault.split("\n")[1]}`;
+    expect(await run({ content: [text(`### Result\n42\n${page}\n${vault}`)] })).toEqual({
+      code: 0,
+      out: ["42"],
+      err: [note],
+    });
+    const bare = await run({ content: [text(`${page}\n### Snapshot\n- link "a"\n${vault}`)] });
+    expect(bare).toEqual({ code: 0, out: ['- link "a"'], err: [note] });
+  });
+
+  it("leaves out the open tabs and sends turno's notes and a pause to stderr, with or without a Result", async () => {
+    // Every note turno writes, each with a line of its own.
+    const framing = [
+      "### Open tabs\n- 0: [a](https://a.example/)\n- 1: (current) [b](https://b.example/)",
+      "### Paused\n- paused at the debugger",
+      ...NOTE_HEADINGS.map((h) => `### ${h}\n- what ${h} says`),
+    ].join("\n");
+    const err = ["note: paused at the debugger", ...NOTE_HEADINGS.map((h) => `note: what ${h} says`)];
+    const snapshot = await run({
+      content: [text(`${framing}\n### Snapshot\n\`\`\`yaml\n- button "Go" [ref=e2]\n\`\`\``)],
+    });
+    expect(snapshot.out).toEqual(['- button "Go" [ref=e2]']);
+    expect([...snapshot.err].sort()).toEqual([...err].sort());
+    // Two Result sections: both, in order.
+    const two = await run({ content: [text(`### Result\n"a"\n${framing}`), text('### Result\n"b"')] });
+    expect(two.out).toEqual(['"a"', "", '"b"']);
+    expect([...two.err].sort()).toEqual([...err].sort());
+  });
+
+  it("an error prints nothing on stdout and exits 1", async () => {
+    const r = await run({ content: [text("### Error\nError: Ref e9 not found")], isError: true });
+    expect(r).toEqual({ code: 1, out: [], err: ["error: Ref e9 not found"] });
+  });
+
+  it("an image needs --out, which saves exactly one; --out and --json are refused where they do not fit", async () => {
+    const image = { type: "image", mimeType: "image/png", data: Buffer.from("png-bytes").toString("base64") };
+    expect(await run({ content: [image] })).toEqual({
+      code: 1,
+      out: [],
+      err: ["error: browser_evaluate returned image/png, not text: add --out <file> to save it"],
+    });
+    const file = join(mkdtempSync(join(tmpdir(), "tb-result-")), "shot.png");
+    expect(await run({ content: [text("### Result\nsaved"), image] }, "--out", file)).toEqual({
+      code: 0,
+      out: ["saved"],
+      err: [],
+    });
+    expect(readFileSync(file, "utf8")).toBe("png-bytes");
+    expect((await run({ content: [text("### Result\n1")] }, "--out", file)).code).toBe(1);
+    // A file that cannot be written fails before anything is printed.
+    const missing = await run(
+      { content: [text("### Result\nsaved"), image] },
+      "--out",
+      join(dirname(file), "no", "x.png"),
+    ).catch((e: Error) => ({ code: e.message, out: [], err: [] }));
+    expect(missing.out).toEqual([]);
+    expect((await run({ content: [] }, "--json")).code).toMatch(/drop --json/);
+    const io = fakeIo({});
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering({ content: [] }) });
+    await expect(browserDo(c, ["school", "call", "x", "--out", file], io)).rejects.toThrow(/goes with --result-only/);
+    rmSync(dirname(file), { recursive: true, force: true });
   });
 });

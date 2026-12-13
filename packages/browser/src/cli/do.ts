@@ -20,6 +20,7 @@ import {
   str,
 } from "turno-core/cli";
 import { HUMANIZE_LEVELS } from "../humanize.js";
+import { NOTE_HEADINGS } from "../notes.js";
 import { parseDuration } from "../units.js";
 import type { Ctx } from "./context.js";
 
@@ -332,9 +333,15 @@ const ACTIONS: Record<string, Action> = {
     build: ([site]) => ({ tool: "browser_login", args: { site } }),
   },
   call: {
-    synopsis: "<tool> [--args <json>] [--arg key=value]...",
-    summary: "any tool of the identity's server, in this session (browser_batch, browser_fill_form...)",
-    flags: { args: { type: "string" }, arg: { type: "string", multiple: true } },
+    synopsis: "<tool> [--args <json>] [--arg key=value]... [--result-only [--out <file>]]",
+    summary:
+      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned",
+    flags: {
+      args: { type: "string" },
+      arg: { type: "string", multiple: true },
+      "result-only": { type: "boolean" },
+      out: { type: "string" },
+    },
     min: 1,
     max: 1,
     shape: "raw",
@@ -394,14 +401,17 @@ const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 /** The sections of an upstream result text (`### Title`, then the body). */
 function sections(text: string): Map<string, string> {
-  const out = new Map<string, string>();
+  return new Map(sectionList(text));
+}
+
+/** The sections of a result text in order, a title that comes twice included. */
+function sectionList(text: string): [title: string, body: string][] {
   const parts = text.split(/^### /m);
   const head = parts[0]!.trim();
-  if (head) out.set("", head);
+  const out: [string, string][] = head ? [["", head]] : [];
   for (const part of parts.slice(1)) {
     const nl = part.indexOf("\n");
-    const title = nl < 0 ? part.trim() : part.slice(0, nl).trim();
-    out.set(title, nl < 0 ? "" : part.slice(nl + 1).trim());
+    out.push([nl < 0 ? part.trim() : part.slice(0, nl).trim(), nl < 0 ? "" : part.slice(nl + 1).trim()]);
   }
   return out;
 }
@@ -532,6 +542,43 @@ function render(
     default:
       return { ...base, result: result ?? null };
   }
+}
+
+/** The sections of a result that frame it, not what the tool returned; the notes are `CALL_NOTES`. */
+const FRAMING = new Set(["Ran Playwright code", "Page", "Open tabs"]);
+
+/** Sections that say something about the call, not what it returned: `note:` lines on stderr. */
+const CALL_NOTES: ReadonlySet<string> = new Set(["Paused", ...NOTE_HEADINGS]);
+
+/**
+ * `call --result-only`: stdout gets what the tool returned and nothing else (its `### Result`
+ * sections, or, without one, every section that is neither framing nor a note, unfenced). Notes and
+ * errors go to stderr; a non-text item (an image) goes to `--out`, and without it the command fails.
+ */
+function printResultOnly(io: Io, content: ContentItem[], isError: boolean, tool: string, out?: string): number {
+  const whole = textOf(content);
+  const parts = sections(whole);
+  const list = sectionList(whole);
+  const notes = list.filter(([t]) => CALL_NOTES.has(t)).flatMap(([, b]) => b.split("\n"));
+  for (const n of notes.map((l) => l.replace(/^- /, "").trim()).filter(Boolean)) io.err(`note: ${n}`);
+  if (isError) {
+    io.err(`error: ${errorText(parts, whole)}`);
+    return Exit.failure;
+  }
+  const other = content.filter((c) => c.type !== "text");
+  if (other.length !== (out ? 1 : 0) || other.some((c) => !c.data)) {
+    const said = other.length ? `${other.map((c) => c.mimeType ?? c.type).join(", ")}, not text` : "text only";
+    io.err(`error: ${tool} returned ${said}: ${out ? "--out saves exactly one image" : "add --out <file> to save it"}`);
+    return Exit.failure;
+  }
+  // The file first: a path that cannot be written fails before anything is printed.
+  if (other[0]) writeFileSync(resolve(out!), Buffer.from(other[0].data!, "base64"));
+  const results = list.filter(([t]) => t === "Result");
+  const result = (results.length ? results : list.filter(([t]) => !FRAMING.has(t) && !CALL_NOTES.has(t)))
+    .map(([, body]) => unfence(body))
+    .join("\n\n");
+  if (result) io.out(result.replace(ANSI, ""));
+  return Exit.ok;
 }
 
 function printText(io: Io, r: Rendered, json: boolean, program: string): void {
@@ -677,6 +724,10 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const p = parseFlags(rest, { ...COMMON, ...transport.flags, ...(act?.flags ?? {}) }, act ? act.max : 0);
   if (act && p.positionals.length < act.min) return fail(`usage: ${b} do ${id} ${action} ${act.synopsis}`.trimEnd());
   const json = jsonArg(rest) !== undefined;
+  const resultOnly = bool(p, "result-only");
+  if (resultOnly && json) return fail("--result-only prints the result alone: drop --json");
+  if (action === "call" && str(p, "out") !== undefined && !resultOnly)
+    return fail("--out on call goes with --result-only");
   const timeoutFlag = str(p, "timeout");
   const timeoutS = timeoutFlag === undefined ? 120 : Number(timeoutFlag);
   if (!(timeoutS > 0)) return fail(`--timeout takes seconds, not "${timeoutFlag}"`);
@@ -731,6 +782,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     const closing = action === "close" && result.isError !== true;
     if (closing) await s.end();
     const content = contentOf(result);
+    if (resultOnly) return printResultOnly(io, content, result.isError === true, tool, str(p, "out"));
     const r = render(act!.shape, content, result.isError === true, {
       maxChars,
       out: str(p, "out"),
