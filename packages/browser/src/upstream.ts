@@ -147,6 +147,13 @@ export interface UpstreamContext {
    * `secrets` config). The host chains its redactor here, so a file a tool writes is redacted too.
    */
   redactSecrets(text: string): string;
+  /**
+   * The listener it puts on the process's `unhandledRejection` as it is made, and takes off in
+   * `dispose` (`rejection-relay.ts` moves it onto one shared listener).
+   */
+  _onUnhandledRejection?: (reason: unknown) => void;
+  /** Takes its listeners off and closes its tabs' handlers; the pages stay open. */
+  dispose(): Promise<void>;
 }
 
 /**

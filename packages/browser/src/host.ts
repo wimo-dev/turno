@@ -116,6 +116,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
+import { relayRejections } from "./rejection-relay.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
 import { StorageGuard, type StorageSeen } from "./storage-guard.js";
@@ -2040,6 +2041,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     engine: LaunchedBrowser["engine"],
   ): void {
     const context = backendContext(backend);
+    if (context) relayRejections(context);
     if (!context || typeof context.redactSecrets !== "function") return;
     const own = context.redactSecrets.bind(context);
     let network = 0;

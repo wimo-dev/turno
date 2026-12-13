@@ -264,6 +264,23 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(list).toContain("[b]");
   }, 60_000);
 
+  it("keeps one unhandledRejection listener however many sessions it serves", async () => {
+    const before = process.listenerCount("unhandledRejection");
+    const client = await start();
+    const sessions = Array.from({ length: 12 }, (_, i) => `${A.slice(0, -2)}${String(i).padStart(2, "0")}`);
+    const counts: number[] = [];
+    for (const session of sessions) {
+      await ok(client, session, "browser_navigate", { url: `${web.url}/a` });
+      counts.push(process.listenerCount("unhandledRejection") - before);
+    }
+    // Upstream's per-session Context puts one on the process each: past ten, Node warns.
+    expect(counts).toEqual(sessions.map(() => 1));
+    for (const session of sessions)
+      await client.notification({ method: SESSION_ENDED_METHOD, params: { session } } as never);
+    await ok(client, B, "browser_tabs", { action: "list" });
+    expect(process.listenerCount("unhandledRejection") - before).toBe(1);
+  }, 90_000);
+
   it("starts a session whose tabs lapsed in its own tab again, and a new one apart", async () => {
     const client = await start({ waitMs: 400, releaseMs: 300 });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });

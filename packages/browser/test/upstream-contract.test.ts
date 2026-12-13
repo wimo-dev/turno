@@ -285,6 +285,11 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     // Upstream adopts the next page when a backend has no current tab, and a neighbour on close.
     expect(context).toContain("if (!this._currentTab)\n          this._setCurrentTab(tab2);");
     expect(context).toContain("this._setCurrentTab(this._tabs[Math.min(index, this._tabs.length - 1)]);");
+    // Each Context's own process listener, which rejection-relay.ts moves onto a shared one.
+    expect(context).toContain('process.on("unhandledRejection", this._onUnhandledRejection);');
+    expect(context).toMatch(
+      /async dispose\(\) \{\n {8}process\.off\("unhandledRejection", this\._onUnhandledRejection\);/,
+    );
     // Disposing a session's backend leaves the pages of the shared browser context open.
     expect(context).toMatch(
       /async dispose\(\) \{[\s\S]*?for \(const tab2 of this\._tabs\)\n {10}await tab2\.dispose\(\);/,
