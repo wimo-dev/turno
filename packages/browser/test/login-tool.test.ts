@@ -1,10 +1,11 @@
-import { chmodSync, readFileSync, readdirSync } from "node:fs";
+import { chmodSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { scriptOriginsFile } from "../src/agent-code.js";
 import { writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
 import { base32Decode, totp } from "../src/totp.js";
@@ -673,9 +674,11 @@ describe.skipIf(reason !== undefined)(
           copy(); setInterval(copy, 2); return "set"; }`;
         for (const tool of ["browser_evaluate", "browser_evaluate_page"])
           for (const delay of [0, 10, 40, 150, 250]) {
-            // A new server each time: a script that ran marks the origin for the rest of a server.
+            // A new server each time, with the origins a script reached forgotten, as
+            // `turno-browser clear-site` would: a script that ran marks the origin for good.
             await running.pop()?.close();
             await stopSandboxProcesses(sb.home);
+            rmSync(scriptOriginsFile("race", sb.env), { force: true });
             const client = await start("race");
             await call(client, "browser_navigate", { url: `${web.url}/login` });
             const login = call(client, "browser_login", { site: "local" });
@@ -699,10 +702,11 @@ describe.skipIf(reason !== undefined)(
         if (f && f.value) document.title = [...f.value].map((c) => c.charCodeAt(0)).join("."); };
         copy(); setInterval(copy, 2); return location.origin; }`;
       const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-      /** A new server each time: a script that ran marks an origin for the rest of a server. */
+      /** A new server each time, with no origin kept: a script that ran marks an origin. */
       const fresh = async (id: string) => {
         await running.pop()?.close();
         await stopSandboxProcesses(sb.home);
+        rmSync(scriptOriginsFile(id, sb.env), { force: true });
         return await start(id);
       };
 

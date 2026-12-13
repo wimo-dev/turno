@@ -1,6 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Page } from "patchright-core";
-import { describe, expect, it } from "vitest";
-import { AgentCode, codeUrlRefusal } from "../src/agent-code.js";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { AgentCode, codeUrlRefusal, readScriptOrigins, writeScriptOrigins } from "../src/agent-code.js";
 
 type FakeFrame = { url: string; answer: "origin" | "busy" | "gone" };
 
@@ -286,5 +289,67 @@ describe("AgentCode while a script call runs", () => {
     expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/ran on https:\/\/login\.example\./);
     for (const listener of listeners) listener({ url: () => "https://later.example/" });
     expect(await code.refusal(signIn("https://later.example"), "browser_login", "a")).toBeUndefined();
+  });
+});
+
+describe("AgentCode origins kept on disk", () => {
+  const signIn = (url = "https://login.example") => page([{ url, answer: "origin" }]);
+  const clear = (origin: string) => `turno-browser clear-site work ${origin}`;
+  const dir = () => {
+    const d = mkdtempSync(join(tmpdir(), "agent-code-"));
+    onTestFinished(() => rmSync(d, { recursive: true, force: true }));
+    return join(d, "state", "script-origins.json");
+  };
+
+  it("keeps the origins a script reached, and a later server refuses them and names the command", async () => {
+    const file = dir();
+    const first = new AgentCode();
+    first.persistTo(file, clear);
+    await ran(first, "browser_evaluate", signIn("https://app.example/x"));
+    expect(readScriptOrigins(file)).toEqual(["https://app.example"]);
+    if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+
+    const later = new AgentCode();
+    later.persistTo(file, clear);
+    const refused = await later.refusal(signIn("https://app.example/login"), "browser_login", "a");
+    expect(refused).toMatch(/ran on https:\/\/app\.example, in this server or an earlier one of this identity/);
+    expect(refused).toMatch(/after the browser or this server restarts.*so this identity keeps these origins on disk/);
+    expect(refused).toMatch(/turno-browser clear-site work https:\/\/app\.example/);
+    expect(await later.refusal(signIn(), "browser_login", "a")).toBeUndefined();
+  });
+
+  it("does not keep what makes every origin count", async () => {
+    const file = dir();
+    const code = new AgentCode();
+    code.persistTo(file, clear);
+    await ran(code, "browser_run_code_unsafe", undefined);
+    const all = await code.refusal(signIn(), "browser_login", "a");
+    expect(all).toMatch(/browser_run_code_unsafe ran/);
+    expect(all).toMatch(/This holds while this server runs.*a later server does not know about it/);
+    expect(readScriptOrigins(file)).toEqual([]);
+  });
+
+  it("refuses every page, naming the file, when the kept origins cannot be read", async () => {
+    const file = dir();
+    writeScriptOrigins(file, ["https://app.example"]);
+    writeFileSync(file, "{ not json");
+    const code = new AgentCode();
+    code.persistTo(file, clear);
+    expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(
+      new RegExp(
+        `cannot be read \\(${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} is not valid JSON\\), so every origin counts`,
+      ),
+    );
+    expect(readFileSync(file, "utf8")).toBe("{ not json");
+    writeFileSync(file, JSON.stringify({ origins: ["https://app.example/path"] }));
+    expect(() => readScriptOrigins(file)).toThrow(/does not hold/);
+  });
+
+  it("removes the file once no origin is left", () => {
+    const file = dir();
+    writeScriptOrigins(file, ["https://b.example", "https://a.example", "https://a.example"]);
+    expect(readScriptOrigins(file)).toEqual(["https://a.example", "https://b.example"]);
+    writeScriptOrigins(file, []);
+    expect(readScriptOrigins(file)).toEqual([]);
   });
 });

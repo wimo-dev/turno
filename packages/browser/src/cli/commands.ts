@@ -24,6 +24,7 @@ import { type RemovalItem, type RemovalReport, planRemoval, runRemoval } from ".
 import type { BrowserFunctions } from "../api.js";
 import { useNames } from "../names.js";
 import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
+import { SITE_DATA_DETAILS, SITE_DATA_JSON, siteData } from "./site-data.js";
 import { BANDWIDTH_DETAILS, BANDWIDTH_JSON, bandwidth } from "./bandwidth.js";
 import { type BrowserCliHost, type CliDeps, type Ctx, context } from "./context.js";
 import { ACTION_NAMES, DO_JSON, browserDo, doDetails, doFlagNames, doSynopsis } from "./do.js";
@@ -485,6 +486,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return ident.reputation(c, rest, io, (id) => checkId(c, id, "reputation"));
       case "scrub":
         return await scrub(c, rest, io, (id) => checkId(c, id, "scrub"));
+      case "clear-site":
+        return await siteData(c, rest, io, (id) => checkId(c, id, "clear-site"));
       case "bandwidth":
         return bandwidth(c, rest, io, (id) => checkId(c, id, "bandwidth"));
       case "flows":
@@ -555,6 +558,7 @@ function examples(c: Ctx): string[] {
     `${b} install-browser --dry-run`,
     `${b} reputation school --json`,
     `${b} scrub school --dir ./.playwright-mcp --dry-run`,
+    `${b} clear-site school https://portal.example.edu`,
     `${b} bandwidth school --since 7d`,
     `${b} vault add school mail --url https://mail.example.com`,
     `${b} record school --flows --traces`,
@@ -714,6 +718,14 @@ agents whose config has it.`,
       flags: ["--dir", "--dry-run", "--json"],
       json: SCRUB_JSON,
       run: run("scrub"),
+    },
+    "clear-site": {
+      summary: "origins where a script of the agent ran, which browser_login refuses; clear one's data (cookies kept)",
+      synopsis: "<id> [<origin>]... [--json]",
+      details: SITE_DATA_DETAILS,
+      flags: ["--json"],
+      json: SITE_DATA_JSON,
+      run: run("clear-site"),
     },
     bandwidth: {
       summary: "bytes an identity's browser moved per host over a window, for a proxy billed by the gigabyte",

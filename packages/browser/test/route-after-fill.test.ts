@@ -385,8 +385,8 @@ describe.skipIf(reason !== undefined)(
       await view.resume();
       const ended = await call(fresh, "browser_request_human", { continue: true });
       expect(ended.text).toMatch(/^### Person step\nThe step ended after/);
-      // No script of the agent ran on this site in this server: the step says nothing about one.
-      expect(ended.text).not.toContain(STEP_SCRIPT_NOTICE);
+      // The origin the first server's script ran on is kept with the identity: the step says so.
+      expect(ended.text).toContain(STEP_SCRIPT_NOTICE);
     }, 120_000);
 
     it("lets a route and browser_run_code_unsafe held behind a step run once the step ends", async () => {

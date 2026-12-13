@@ -93,10 +93,10 @@ const DEFAULT_EXPIRY_MS = 7 * 24 * 3600_000;
 const MAX_EXPIRY_MS = 90 * 24 * 3600_000;
 
 /** Open the identity's profile headless, with its settings, hold its lock, and run `use`. */
-async function withProfile<T>(
+export async function withProfile<T>(
   id: string,
   env: NodeJS.ProcessEnv,
-  holder: "export" | "import",
+  holder: "export" | "import" | "clear-site",
   use: (ctx: BrowserContext) => Promise<T>,
 ): Promise<T> {
   const holderMessage = inUseBy(id, env);

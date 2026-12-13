@@ -1,4 +1,8 @@
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { BrowserContext, Frame, Page, Request } from "patchright-core";
+import { replaceFileSync } from "turno-core/paths";
+import { identityStateDir } from "./ids.js";
 import { siteKey } from "./redact.js";
 import { routeScope } from "./route-scope.js";
 
@@ -25,10 +29,15 @@ import { routeScope } from "./route-scope.js";
  * when its pattern can match an address of a site a value went into, since a page of the site can
  * reach the site's other pages.
  *
+ * An identity whose Chrome runs on its own profile keeps the origins on disk (`persistTo`):
+ * something a script left installed for a site (a service worker) can stay active after the
+ * browser restarts, so a later server refuses those origins too, until the person clears the
+ * site's data (`clear-site`, `site-data.ts`). What `browser_run_code_unsafe` and an
+ * unreadable origin make count everywhere is not kept: it lasts while this server runs.
+ *
  * None of this is a guarantee against an agent that runs scripts: an identity policy that turns
  * the script tools off is (`policy.ts`). This is a second defense, and it knows only what this
- * server saw: with a persistent profile, something a script left installed for a site (a service
- * worker) can stay active after the browser restarts, and a later server does not know about it.
+ * identity's servers saw.
  */
 /**
  * A script call let run (`AgentCode.scriptRuns`). `answered` once its caller no longer waits for
@@ -64,10 +73,15 @@ export class AgentCode {
   private readonly bodyRoutes = new Map<string, Set<string>>();
   /** Sites of the pages a vault or sensitive value went into (`filled`), for this server's life. */
   private readonly filledSites = new Set<string>();
-  /** `browser_run_code_unsafe` ran, or an origin could not be read: every page counts. */
-  private everywhere: "server-code" | "unreadable" | undefined;
   /** `browser_run_code_unsafe` ran, whatever `everywhere` held before: person steps do not start. */
   private serverCode = false;
+  /**
+   * `browser_run_code_unsafe` ran, an origin could not be read, or the origins kept on disk
+   * could not be read: every page counts.
+   */
+  private everywhere: "server-code" | "unreadable" | "kept" | undefined;
+  /** Where the origins are kept across servers, and the command that clears one (`persistTo`). */
+  private kept: { file: string; clear: (origin: string) => string; problem?: string } | undefined;
   /** A route was active at some point: a context watched only later may have missed a load. */
   private routedOnce = false;
   /** Contexts whose requests are watched; `blind` when watching began after a route was active. */
@@ -113,6 +127,47 @@ export class AgentCode {
   }
 
   /**
+   * Keeps the origins in `file` from now on, and counts the ones an earlier server kept there.
+   * `clear` names the command that clears an origin's data and its mark. A file that cannot be
+   * read makes every origin count, saying so, until it is fixed or removed.
+   */
+  persistTo(file: string, clear: (origin: string) => string): void {
+    if (this.kept?.file === file) return;
+    this.kept = { file, clear };
+    let earlier: string[];
+    try {
+      earlier = readScriptOrigins(file);
+    } catch (err) {
+      this.kept.problem = (err as Error).message;
+      this.everywhere = "kept";
+      return;
+    }
+    // Origins noted before this (none, as no script runs before the browser starts) join them.
+    const before = this.origins.size;
+    for (const origin of earlier) this.origins.add(origin);
+    if (before > 0) this.save();
+  }
+
+  /** An origin counts from now on, and is kept on disk when this identity keeps them. */
+  private flag(origin: string): void {
+    if (this.origins.has(origin)) return;
+    this.origins.add(origin);
+    this.save();
+  }
+
+  private save(): void {
+    if (!this.kept || this.kept.problem) return;
+    try {
+      writeScriptOrigins(this.kept.file, this.origins);
+    } catch (err) {
+      // This server still counts the origin; the next one would not know it, so say so.
+      process.stderr.write(
+        `turno-browser-mcp: could not keep the origins where a script of the agent ran in ${this.kept.file} (${(err as Error).message}); a later server will not refuse them\n`,
+      );
+    }
+  }
+
+  /**
    * Watches a browser context: a request loaded while an agent's route is active counts, and so
    * does a document any of its pages shows while a script call runs.
    */
@@ -121,14 +176,14 @@ export class AgentCode {
     this.contexts.set(context, { blind: this.routedOnce });
     context.on("request", (request) => {
       if (!this.routing()) return;
-      for (const origin of requestOrigins(request)) this.origins.add(origin);
+      for (const origin of requestOrigins(request)) this.flag(origin);
     });
     const navigations = (page: Page) =>
       page.on("framenavigated", (frame) => {
         const collecting = [...this.running].filter((call) => call.collecting);
         if (!collecting.length) return;
         const o = origin(frame.url());
-        if (o) this.origins.add(o);
+        if (o) this.flag(o);
         for (const call of collecting) call.moved.add(page);
       });
     for (const page of context.pages()) navigations(page);
@@ -185,11 +240,11 @@ export class AgentCode {
 
   /** The origins of `page`'s frames count from now on (`scriptRuns`). */
   private async note(page: Page): Promise<void> {
-    for (const origin of urlOrigins(page)) this.origins.add(origin);
+    for (const origin of urlOrigins(page)) this.flag(origin);
     const read: Promise<void> = securityOrigins(page, "unreadable")
       .then((found) => {
         if (found === undefined) this.everywhere ??= "unreadable";
-        else for (const origin of found) this.origins.add(origin);
+        else for (const origin of found) this.flag(origin);
       })
       .finally(() => this.reads.delete(read));
     this.reads.add(read);
@@ -205,7 +260,7 @@ export class AgentCode {
       set(tab);
       const collecting = [...this.running].filter((call) => call.collecting);
       if (!collecting.length || !tab) return;
-      for (const o of urlOrigins(tab.page)) this.origins.add(o);
+      for (const o of urlOrigins(tab.page)) this.flag(o);
       for (const call of collecting) call.moved.add(tab.page);
     };
   }
@@ -361,11 +416,20 @@ export class AgentCode {
       return `${what} puts no vault value into a page while a script of the agent is still running: its call was already answered (it ran over its time limit, or it was cancelled), and the script still runs in ${tabUrl(over.page)}. Navigating or closing that tab ends it. Nothing was filled.`;
     if (this.running.size > 0)
       return `${what} puts no vault value into a page while a script of the agent is still running: what it reaches is known only once it returns. Nothing was filled; call it again once the script has returned.`;
-    const after = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
+    const policy =
+      "What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off (evaluate and run_code).";
+    // What a server keeps: what makes every page count, and the routes, last while it runs.
+    const lasts = `This holds while this server runs, whatever the agent closes or reloads, since such code can outlive its page. ${
       this.userBrowser
         ? "This is the person's own Chrome, where that code outlives this server too: before signing in again, the person also closes this site's tabs or restarts Chrome, and clears this site's data if a script may have registered a service worker."
         : "With an identity that has a persistent profile, something a script left installed for a site, such as a service worker, can stay active after the browser restarts, and a later server does not know about it: the person clears the site's data before signing in again."
-    } What protects the vault's values from the agent's scripts is an identity policy that turns the script tools off (evaluate and run_code).`;
+    }`;
+    // An origin this identity keeps on disk (`persistTo`) lasts until its data is cleared.
+    const keptLasts =
+      "This holds whatever the agent closes or reloads, and after the browser or this server restarts: such code can outlive its page, and something a script left installed for a site, such as a service worker, can stay active after a restart, so this identity keeps these origins on disk.";
+    const after = `${lasts} ${policy}`;
+    if (this.everywhere === "kept")
+      return `${what} puts no vault value into a page in this browser: the origins where a script of the agent ran, which this identity keeps on disk, cannot be read (${this.kept?.problem}), so every origin counts. Nothing was filled. Fix or remove that file with this identity's servers stopped; removing it forgets those origins. ${policy}`;
     if (this.serverCode)
       return `${what} puts no vault value into a page in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list. Nothing was filled. ${after}`;
     if (this.everywhere === "unreadable")
@@ -389,14 +453,61 @@ export class AgentCode {
     if (found === undefined)
       return `${what} puts no vault value into this page: the origin of one of its frames could not be read. Nothing was filled; try again once the page has loaded.`;
     const reached = [...new Set([...urlOrigins(page), ...found])].filter((origin) => this.origins.has(origin));
-    if (reached.length)
-      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}. Nothing was filled. ${after}`;
+    if (reached.length) {
+      const clear = this.kept?.clear;
+      const how = clear
+        ? ` To sign in there again, the person stops this identity's servers and clears the site's data, cookies kept: ${reached.map(clear).join("; ")}.`
+        : "";
+      return `${what} puts no vault value into this page: a script of the agent (browser_evaluate, browser_evaluate_page, browser_run_code_unsafe, or a page loaded while a route it added was active) ran on ${reached.join(", ")}${this.kept ? ", in this server or an earlier one of this identity" : ""}. Nothing was filled. ${this.kept ? keptLasts : lasts}${how} ${policy}`;
+    }
     return undefined;
   }
 
   private routing(): boolean {
     return [...this.routes.values()].some((own) => own.size > 0);
   }
+}
+
+/** Where an identity keeps the origins a script of the agent reached (`AgentCode.persistTo`). */
+export function scriptOriginsFile(id: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(identityStateDir(id, env), "script-origins.json");
+}
+
+/**
+ * The origins kept in `file`, `{"origins": ["https://app.example", ...]}`; none when it does not
+ * exist. A file that cannot be read or does not hold that shape is an error that names it.
+ */
+export function readScriptOrigins(file: string): string[] {
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw new Error(`${file} cannot be read: ${(err as Error).message}`);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(`${file} is not valid JSON`);
+  }
+  const list = (data as { origins?: unknown } | null)?.origins;
+  if (!Array.isArray(list) || !list.every((o) => typeof o === "string" && origin(o) === o))
+    throw new Error(`${file} does not hold {"origins": ["https://..."]}`);
+  return list as string[];
+}
+
+/** Writes `origins` to `file` (owner only), or removes it when there are none. */
+export function writeScriptOrigins(file: string, origins: Iterable<string>): void {
+  const list = [...new Set(origins)].sort();
+  if (list.length === 0) {
+    rmSync(file, { force: true });
+    return;
+  }
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ origins: list }, null, 2)}\n`, { mode: 0o600 });
+  replaceFileSync(tmp, file);
 }
 
 /**

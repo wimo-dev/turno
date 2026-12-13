@@ -29,7 +29,7 @@ export interface RuntimeLock {
   /** Chrome's process group (Playwright makes Chrome its leader). */
   pgid?: number;
   /** `export` and `import`: `turno browser export` and `import`, for a few seconds. */
-  holder: "mcp" | "login" | "export" | "import";
+  holder: "mcp" | "login" | "export" | "import" | "clear-site";
   startedAt: string;
 }
 
@@ -64,7 +64,11 @@ function isLock(v: unknown): v is RuntimeLock {
     pid(l.nodePid) &&
     (l.chromePid === undefined || pid(l.chromePid)) &&
     (l.pgid === undefined || pid(l.pgid)) &&
-    (l.holder === "mcp" || l.holder === "login" || l.holder === "export" || l.holder === "import") &&
+    (l.holder === "mcp" ||
+      l.holder === "login" ||
+      l.holder === "export" ||
+      l.holder === "import" ||
+      l.holder === "clear-site") &&
     typeof l.startedAt === "string"
   );
 }
@@ -98,7 +102,7 @@ export function inUseMessage(id: string, lock: RuntimeLock, platform: NodeJS.Pla
   if (lock.holder === "login") {
     return `browser identity "${id}" is in use by ${names().browser} login (${pids}) since ${lock.startedAt}. Close that Chrome window to finish the login, then try again.`;
   }
-  if (lock.holder === "export" || lock.holder === "import") {
+  if (lock.holder === "export" || lock.holder === "import" || lock.holder === "clear-site") {
     return `browser identity "${id}" is in use by ${names().browser} ${lock.holder} (${pids}) since ${lock.startedAt}. Wait for it to finish, then try again.`;
   }
   return (

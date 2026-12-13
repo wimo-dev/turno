@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { join } from "node:path";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { scriptOriginsFile } from "../src/agent-code.js";
 import { addIdentity } from "../src/identities.js";
 import { listRecordings } from "../src/recordings.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -65,12 +66,13 @@ async function start(id: string, extra: string[] = []): Promise<Client> {
 }
 
 /**
- * Starts the identity's server again: browser_login fills no page of an origin where a script of
- * the agent ran while a server runs, so a test that fills after a script does it in a new one.
+ * A new server for the identity, which forgets the origins a script of the agent reached, as
+ * `turno-browser clear-site` would (the site's data does not matter to these tests).
  */
 async function restart(id: string): Promise<Client> {
   await running.pop()?.close();
   await stopSandboxProcesses(sb.home);
+  rmSync(scriptOriginsFile(id, sb.env), { force: true });
   return await start(id);
 }
 

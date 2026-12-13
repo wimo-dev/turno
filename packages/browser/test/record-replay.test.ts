@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { scriptOriginsFile } from "../src/agent-code.js";
 import { actionCachePath } from "../src/fingerprint.js";
 import { flowsDir, listFlows, readFlow, writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
@@ -303,11 +304,23 @@ describe.skipIf(reason !== undefined)(
       // The same flow from the command line's path, the password read from the secret store.
       web.variant.v = "normal";
       const { replayFlow } = (await import(join(pkg, "dist", "replay.js"))) as typeof import("../src/replay.js");
-      const cli = await replayFlow("flows", "sign-in", {
-        params: { password: "keychain:flow-password" },
-        headless: true,
-        env: sb.env,
-      });
+      const replay = () =>
+        replayFlow("flows", "sign-in", {
+          params: { password: "keychain:flow-password" },
+          headless: true,
+          env: sb.env,
+        });
+      // The identity keeps the origin the script reached: a later run refuses it too, until the
+      // site's data is cleared.
+      const kept = await replay();
+      expect(kept.ok, kept.text).toBe(false);
+      expect(kept.text).toMatch(/in this server or an earlier one of this identity/);
+      expect(web.posted).toHaveLength(2);
+      const { clearSiteData } = (await import(
+        join(pkg, "dist", "site-data.js")
+      )) as typeof import("../src/site-data.js");
+      await clearSiteData("flows", [web.url], sb.env);
+      const cli = await replay();
       expect(cli.ok, cli.text).toBe(true);
       expect(leaks(cli.text, [PASSWORD_2])).toBe(0);
       expect(new URLSearchParams(web.posted[2]).get("password") === PASSWORD_2).toBe(true);
@@ -409,9 +422,11 @@ describe.skipIf(reason !== undefined)(
       let notTyped = 0;
       for (const delay of [0, 10, 30, 60, 100, 160])
         for (let round = 0; round < 3; round++) {
-          // A new server each time: a script that ran on an origin keeps the value out of it.
+          // A new server each time, with no origin kept: a script that ran on an origin keeps the
+          // value out of it.
           for (const t of running.splice(0)) await t.close().catch(() => {});
           await stopSandboxProcesses(sb.home);
+          rmSync(scriptOriginsFile("pinned", sb.env), { force: true });
           const client = await start("pinned");
           // The sign-in page in two tabs, on two origins; tab 0 is the current one.
           await call(client, "browser_navigate", { url: `${web.url}/login` });

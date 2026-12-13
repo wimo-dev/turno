@@ -112,7 +112,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
-import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody } from "./agent-code.js";
+import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
 import { StorageGuard } from "./storage-guard.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
@@ -1124,6 +1124,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       for (const page of launched.context.pages()) mask(page);
       launched.context.on("page", mask);
       this.host.agentCode.userBrowser = launched.userBrowser === true;
+      // An identity's own Chrome profile keeps what a script left for a site across restarts, so
+      // the origins a script of the agent reached are kept with the identity too.
+      const keeper = this.host.identity;
+      if (keeper && launched.engine === "chrome" && !launched.userBrowser)
+        this.host.agentCode.persistTo(
+          scriptOriginsFile(keeper.id, keeper.env),
+          (origin) => `${names().identity("clear-site", keeper.id)} ${origin}`,
+        );
       this.host.agentCode.watch(launched.context);
       try {
         await backend.initialize(clientInfo);
