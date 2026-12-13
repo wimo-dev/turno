@@ -10,7 +10,12 @@ attached to an error) is compact; after a navigation or an action, Playwright wr
 snapshot to a file and links it. It keeps every element the agent can act on with its ref, and the text a reader needs
 (headings, paragraphs, table cells, labels), and leaves out what only adds tokens: wrappers
 without a name, the link destination under a named link, separators, text that repeats the name
-of the button or link next to it, and refs on elements nobody acts on. Three or more identical
+of the button or link next to it, and refs on elements nobody acts on. Text repeats a name only
+when its words are whole words of it, in a row. A select's options always stay, whatever the
+select's name says: `option "A"` and `option "5"` under `combobox "Seats (max. 5)"` both do. So
+does an element that shows a state (`[selected]`, `[checked]`, `[pressed]`, `[expanded]`,
+`[disabled]`, `[active]`, `[invalid]`, or the value of a field), even when its name is the
+control's. Three or more identical
 rows without refs become the first one and a count. Refs are Playwright's own, so a ref from a
 compact snapshot works in every tool.
 
