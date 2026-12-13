@@ -47,6 +47,8 @@ A browser identity whose `identity.json` has `"sharing": "tabs"` is the exceptio
 
 Some servers ask the user a question in the middle of a call (MCP elicitation) or ask the client's model for a completion (sampling). mcpd relays each such request to the session whose call it belongs to: the call whose response stream carried it (a remote server over Streamable HTTP), or the call that `relatedRequestId` in its `_meta` names, or else, without either link, the one call in flight on that server. Without either link and with several calls in flight, or none, mcpd answers the server with an error. A server that several sessions call at once can ask only when its own call is the one in flight, so for a stdio server that asks often, use `scope = "session"` or `exclusive = true`.
 
+A notification that a server sends without tying it to a call or a resource subscription, other than a change to its lists of tools, prompts or resources, goes to every session that uses that server process. With `scope = "session"`, each session has its own process, so such a notification reaches only that session. A log line that mcpd cannot tie to a call goes to no session when several use the process.
+
 ## What scope changes
 
 | | `shared` | `project` | `session` |

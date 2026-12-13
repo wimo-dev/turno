@@ -489,7 +489,7 @@ meta("reference/meta.json", {
   // The commands, in the order of the main help's sections (up to the flags of every command).
   const names = [];
   for (const line of main.slice(0, main.indexOf("Flags of every command")).split("\n")) {
-    const m = /^ {2}([a-z]+) {2,}\S/.exec(line);
+    const m = /^ {2}([a-z][a-z-]*) {2,}\S/.exec(line);
     if (m) names.push(m[1]);
   }
   const body = [
