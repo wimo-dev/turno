@@ -671,6 +671,9 @@ export class StatelessFront {
         /* the server left the manifest; nothing to cancel */
       }
     });
+    // The client may have closed the request while mcpd was still identifying it, before the
+    // listener above existed: nothing has gone upstream, so there is nothing to cancel.
+    if (res.destroyed) return;
     if (method === "tools/call") {
       // The Mcp-Param-* headers are this revision's transport check, so they come before the
       // call middleware (whose first stage is the tool filter).
@@ -730,6 +733,7 @@ export class StatelessFront {
     res.on("close", () => {
       open = false;
     });
+    if (res.destroyed) return;
     const d = await manager.describe(client);
     if (!open) return;
     const caps = d.capabilities;

@@ -254,6 +254,8 @@ export class InstanceManager {
   private starting = new Map<string, Promise<Instance>>();
   private describing = new Map<string, Promise<ServerDescription>>();
   private clients = new Set<ClientHandle>();
+  /** Sessions that ended (`detach`), so one whose request waited on a start does not join after. */
+  private ended = new WeakSet<ClientHandle>();
   private breakers = new Map<string, Breaker>();
   /** Starts per instance key since mcpd started; more than one means restarts. */
   private starts = new Map<string, number>();
@@ -286,6 +288,7 @@ export class InstanceManager {
   /** A client session ended: cancel its calls, drop it from every instance and release its leases. */
   detach(client: ClientHandle): void {
     this.clients.delete(client);
+    this.ended.add(client);
     for (const inst of this.instances.values()) this.leave(inst, client, "client disconnected");
   }
 
@@ -394,6 +397,8 @@ export class InstanceManager {
       if (err instanceof ServerGoneError) return rpcError(ErrorCode.Unavailable, err.message);
       return rpcError(ErrorCode.Unavailable, `could not start ${client.ctx.serverName}: ${(err as Error).message}`);
     }
+    // A session that ended while the instance started joins nothing: no lease, no calls.
+    if (this.ended.has(client)) return rpcError(ErrorCode.RequestCancelled, "the session ended");
     const s = inst.server;
     if (s.kind === "stdio" && s.exclusive) {
       this.expireLease(inst);
