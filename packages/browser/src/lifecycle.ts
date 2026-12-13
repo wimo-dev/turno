@@ -241,11 +241,14 @@ export async function sweepOrphan(userDataDir: string, opts: FindOptions & StopO
 
 /**
  * Windows: how long a launch waits for a Chrome that has already ended to let go of the
- * profile. When the MCP SDK kills a server, Windows ends the server's Chrome with it, but the
- * browser process stays in the process table, holding the profile's lockfile, until it has
- * finished going. On a CI runner with every core busy that took MEASURED.
+ * profile. When the MCP SDK kills a server, Windows ends the server's Chrome with it (the job
+ * object Node puts its children in), but the browser process stays in the process table,
+ * holding the profile's lockfile, until it has finished going. On GitHub's Windows runners that
+ * took under 0.5 s idle, and 7.3 to 47.4 s after the client closed with every core kept busy
+ * (16 runs). The wait ends when the lockfile goes; 60 s covers the slowest, and with the five
+ * checks before it and the launch it stays inside the 90 s call limit.
  */
-export const ENDING_WAIT_MS = 30_000;
+export const ENDING_WAIT_MS = 60_000;
 
 /**
  * Windows: waits while the Chrome that holds this profile has ended but is still going (see
