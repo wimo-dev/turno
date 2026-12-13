@@ -1,0 +1,180 @@
+---
+title: "A session in one sealed file: the format behind turno-browser export"
+description: turno-browser export writes an identity's cookies, site storage and, since 0.14.0, its settings into one file sealed with a passphrase, and since 0.16.0 its vault too when asked with --with-vault. scrypt derives an AES-256-GCM key, the header is authenticated with the ciphertext, the expiry sits inside the encrypted payload, and since 0.14.2 import refuses, before deriving a key, a header whose scrypt parameters differ from r 8 and p 1 or ask for an N above 2^17.
+date: 2026-12-14
+tags: [research]
+product: browser
+releases: ["turno-browser@0.3.0", "turno-browser@0.9.0", "turno-browser@0.14.0", "turno-browser@0.14.2", "turno-browser@0.14.4", "turno-browser@0.16.0", "turno-browser@0.17.0"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. You sign in to a site once, by hand, and the agent works in that signed-in browser afterwards. To move an identity to another machine, `turno-browser export` writes its cookies and site storage, which hold its sign-ins, into one file, and that file has three jobs: it must be unreadable without the passphrase, it must fail to import when its contents are changed, and it must stop importing after a while.
+
+`turno-browser export` answers each with one mechanism: a key derived from the passphrase with scrypt and used with AES-256-GCM, a header authenticated together with the ciphertext, and an expiry stored inside the encrypted payload. The envelope export writes has not changed since [turno-browser 0.3.0](/releases/browser/0-3-0). [turno-browser 0.14.0](/releases/browser/0-14-0) added the identity's settings to what is encrypted, and since [turno-browser 0.14.2](/releases/browser/0-14-2) import takes the key derivation parameters r and p only as export writes them, and N only up to export's. [turno-browser 0.16.0](/releases/browser/0-16-0) added the vault to what can be encrypted, only with `--with-vault`.
+
+## What goes in, and what stays behind
+
+An export holds the identity's cookies and, for each site, its localStorage and IndexedDB, as Playwright's `storageState` returns them. As a comment in the export code notes, `storageState` reads site storage only for origins the context has opened, which for a profile just opened is none. So export opens the identity's browser headless, lists the origins the profile holds data for (up to 2,000) and opens each in a page that routes its requests to a local handler, which answers with an empty document.
+
+Since 0.14.0 the payload also carries the identity's settings, its identity.json as it was on export. Import restores them and keeps the importing identity's own creation date. It leaves out, keeping this identity's own value, what belongs to the machine the export came from (`browser`, `attach` and `keychain`); an `engine` other than `chrome`, since the session is a Chrome profile; a setting that uses secret store items (`keychain:<item>` references), whose values an export never holds; `policy` unless `--take-policy` is passed; and a value this release does not accept. An export without a policy never removes this identity's.
+
+Before anything changes, import lists each change with the old and the new value, and what it leaves out and why. A change that sends data elsewhere, lets the agent do more or shows the person less of what it does needs a yes from a person, or `--yes`, even for a new identity; [Moving a session](/docs/browser/moving-a-session) lists those settings.
+
+By default the vault is not part of an export: its values live in the secret store, the OS's or a secret helper named by `TURNO_SECRET_STORE`, and an export without `--with-vault` reads none of them. Since [turno-browser 0.16.0](/releases/browser/0-16-0), `export --with-vault` puts the identity's vault in the encrypted payload too (each site's username, password, TOTP secret and passkeys, with the passkeys' sign counts and revoked state, and, since [turno-browser 0.17.0](/releases/browser/0-17-0), the site's extra fields), and import writes it into the secret store of the machine that imports. Before it asks for the passphrase, export warns that the file and its passphrase together sign in to every site in the vault, and it refuses `--with-vault` in an agent session; [Moving the vault too](/docs/browser/moving-a-session#moving-the-vault-too) has the details. identity.json holds references, not secrets: a proxy password, for example, is written there as `keychain:<item>`. The reference travels as a name, and the value stays on the first machine (`--with-vault` carries the vault's sites, not these items). The real-Chrome test of an export without `--with-vault` adds a vault entry to the source identity and checks that its username and password appear neither in the file nor in the decrypted payload.
+
+## The file
+
+The export is one JSON document on one line. Here it is laid out one field per line, without the commas. Everything before `data` is the header, in the clear:
+
+```text
+{
+  "format":  "turno-browser-session"                  -+
+  "version": 1                                         |  header: in the clear,
+  "kdf":     { "name": "scrypt",                       |  passed to AES-GCM as
+               "N": 131072, "r": 8, "p": 1,            |  additional authenticated data
+               "salt": "<16 random bytes, base64>" }   |
+  "cipher":  "aes-256-gcm"                             |
+  "iv":      "<12 random bytes, base64>"              -+
+  "data":    "<ciphertext, base64>"                    encrypted payload: kind, identity,
+                                                         createdAt, expiresAt, storageState
+                                                         (cookies, and localStorage and
+                                                         IndexedDB per origin), settings
+                                                         (identity.json, since 0.14.0),
+                                                         vault (only with --with-vault,
+                                                         since 0.16.0)
+  "tag":     "<GCM tag, base64>"                       covers the header and the ciphertext
+}
+```
+
+The salt and the IV come from `randomBytes` on every export, so each export of the same session under the same passphrase gets its own. A test seals one payload twice and checks that the salt, the IV and the ciphertext all differ. The 12-byte IV is the 96-bit length NIST SP 800-38D recommends that implementations restrict IVs to. Export sets no tag length, so its tag is 16 bytes, Node's GCM default. Import refuses, before it derives a key, a file whose IV is not 12 bytes or whose tag is not 16 bytes, as damaged, and opens a file only with a tag of that length.
+
+## The key: scrypt, and limits on its parameters
+
+The key is 32 bytes of scrypt output from the passphrase, normalized to Unicode NFC first, and the salt. scrypt, specified in RFC 7914, takes a CPU/memory cost N, which must be a power of 2, a block size r and a parallelization p.
+
+Export writes the same parameters into every header. These are the parameters, the limit on N, the IV and tag lengths and the header check in turno-browser 0.17.0, unchanged since 0.14.4:
+
+```ts title="packages/browser/src/sealed.ts"
+const KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
+// ...
+const MAX_N = KDF.N; // [!code highlight]
+/** The GCM IV and tag export writes; any other length is refused before a key is derived. */
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+  // ...
+  const kdf = v.kdf;
+  if (
+    !isObject(kdf) ||
+    kdf.name !== "scrypt" ||
+    !Number.isInteger(kdf.N) ||
+    (kdf.N as number) < 2 ||
+    (kdf.N as number) > MAX_N ||
+    ((kdf.N as number) & ((kdf.N as number) - 1)) !== 0 ||
+    kdf.r !== KDF.r ||
+    kdf.p !== KDF.p ||
+    typeof kdf.salt !== "string" ||
+    v.cipher !== "aes-256-gcm" ||
+    typeof v.iv !== "string" ||
+    typeof v.data !== "string" ||
+    typeof v.tag !== "string" ||
+    // ...
+    Buffer.from(v.iv, "base64").length !== IV_BYTES ||
+    Buffer.from(v.tag, "base64").length !== TAG_BYTES
+  ) {
+    throw new SealError("this session export is damaged (its header is not valid)");
+  }
+```
+
+The OWASP Password Storage Cheat Sheet's advice, if Argon2id is not available, is to "use scrypt with a minimum CPU/memory cost parameter of (2^17)". Its scrypt section lists five settings, and the first is N=2^17, r=8 and p=1. The code uses exactly that first setting.
+
+The side that imports derives the key with the parameters the file's header names, and the tag can be checked only once that key exists, so the header is checked first. Since [turno-browser 0.14.2](/releases/browser/0-14-2), import takes r 8 and p 1, as export writes them, and an N that is a power of 2, larger than 1 and no larger than 2^17. A header with any other N, r or p is refused before any key is derived, with `this session export is damaged (its header is not valid)`. In the words of the 0.14.2 release page, "Every export written so far uses exactly these values and still imports."
+
+Four tests in `sealed.test.ts` cover the check. One refuses headers with N = 2^24 and with N = 1000, which is not a power of 2. Another builds a header by hand and checks that N = 2^18, N = 2^20, N = 1, r = 16, r = 32, r = 4 and p = 2 are each refused as damaged. A third gives a sealed file tags shorter than 16 bytes and IVs of 8 and 16 bytes, each refused as damaged; these two count the calls to scrypt and expect none. The fourth seals a file by hand with N = 2^16, which the check takes, and opens it.
+
+## The header is authenticated with the ciphertext
+
+In GCM, the additional authenticated data is input that the tag covers but that is not encrypted. NIST SP 800-38D puts it this way: "GCM protects the authenticity of the plaintext and the AAD; GCM also protects the confidentiality of the plaintext, while the AAD is left in the clear." Decryption returns the plaintext when the tag is correct for the IV, the AAD and the ciphertext, and FAIL otherwise. In Node that failure is an exception from `decipher.final()`.
+
+turno-browser passes the header as that data, on both sides. The import side, in 0.17.0 (unchanged since 0.14.4):
+
+```ts title="packages/browser/src/sealed.ts"
+function aad(h: Header): Buffer {
+  return Buffer.from(JSON.stringify({ format: h.format, version: h.version, kdf: h.kdf, cipher: h.cipher, iv: h.iv }));
+}
+// ...
+export async function unseal(text: string, passphrase: string): Promise<unknown> {
+  const env = parseEnvelope(text);
+  const derived = await key(passphrase, env.kdf);
+  let plain: Buffer;
+  try {
+    const decipher = createDecipheriv("aes-256-gcm", derived, Buffer.from(env.iv, "base64"), {
+      authTagLength: TAG_BYTES,
+    });
+    decipher.setAAD(aad(env)); // [!code highlight]
+    decipher.setAuthTag(Buffer.from(env.tag, "base64"));
+    plain = Buffer.concat([decipher.update(Buffer.from(env.data, "base64")), decipher.final()]);
+  } catch {
+    throw new SealError("wrong passphrase, or the file was changed");
+  }
+  return JSON.parse(plain.toString("utf8")) as unknown;
+}
+```
+
+`aad()` rebuilds the data from the parsed values in a fixed order: the format, the version, every field of `kdf` including the salt, the cipher and the IV. A change to any of these values, to the ciphertext or to the tag stops the import. The test that tries a wrong passphrase also flips one bit of the ciphertext. It lowers N in a sealed file's header to 1024 as well, which the header check accepts, and gets the same message as the wrong passphrase.
+
+## The expiry is inside the payload
+
+The payload is a JSON object: `kind`, the source `identity`, `createdAt`, `expiresAt`, `storageState`, since 0.14.0 `settings` and, since 0.16.0 and only with `--with-vault`, `vault`. The expiry is there rather than in the header, so it is encrypted and covered by the tag, and, as the comment at the top of `sealed.ts` says, it "cannot be edited without the passphrase".
+
+Export takes `--expires` in hours or days (`12h`, `7d`), more than 0 and at most 90 days, 7 by default. After decrypting, import compares `expiresAt` with the clock of the machine that imports and, past it, refuses and changes nothing. A test seals a payload that expires at midnight UTC and reads it a minute before, when it opens, and a second after, when it is refused.
+
+## The passphrase
+
+`seal` refuses a passphrase shorter than 12 characters, counted as JavaScript counts a string's length (an emoji counts as two). The passphrase comes from a hidden prompt or from the first line of stdin, never from a command-line flag.
+
+On export the prompt states the rule, checks the length right after the first entry and asks again when the passphrase is too short or the second entry differs, three tries in all; a passphrase on stdin is read once. Import asks once and leaves the rest to the tag.
+
+## What import checks, in order
+
+| Check | Refused with |
+| --- | --- |
+| The file is JSON with `format` set to `turno-browser-session` | `this is not a turno-browser session export` |
+| `version` is a number no higher than this release's, 1 | `this export is from a newer turno-browser; update turno-browser` |
+| The header and the tag: `kdf.name` is scrypt; N is a power of 2, larger than 1 and at most 2^17, r is 8 and p is 1; the cipher is `aes-256-gcm`; the salt and the data are strings; the IV is 12 bytes and the tag 16 bytes, in base64 | `this session export is damaged (its header is not valid)` |
+| The tag, with the key from the passphrase, over the header and the ciphertext | `wrong passphrase, or the file was changed` |
+| The payload has the session kind, an identity, both dates as text with an expiry that parses as a date, cookie and origin lists, and settings, if present, as an object | `this session export is damaged (its content is not a session)` |
+| The vault, when the file holds one: each site key, index entry, origin and credential is valid, and each passkey is valid, for one of its site's origins, at most 8 per site | `this session export is damaged (its vault: <why>)` |
+| The expiry has not passed | `this session export expired on <expiresAt>; export it again` |
+| A person's yes when the identity exists or a risky setting changes, or `--yes` | refused when no person can answer (no terminal, `--no-input` or an agent's session); a no prints `nothing imported` |
+| The settings plan is still the one shown | `the settings of "<id>" changed after import showed what it would change; nothing was imported, run it again` |
+| No other turno-browser process and no Chrome holds the identity | `browser identity "<id>" is in use by ...`, naming the process, or `identity "<id>" is in use by a running Chrome; close it first` |
+
+The first seven run in `readSessionExport`, the function `--dry-run` uses too, after import has read the file and the passphrase and before any identity is touched.
+
+## Older and newer releases
+
+What 0.14.0 added is inside the payload, the optional `settings` object, and so is what 0.16.0 added, the optional `vault` object; the envelope export writes is the one 0.3.0 wrote, so it stays at version 1:
+
+- A file from 0.14.0 to 0.17.0 opens in releases 0.3.0 to 0.13.1. They check only the payload fields they know, so the `settings` and `vault` fields do not fail the check, and their import applies the session alone.
+- A file made with `--with-vault` also opens in releases 0.14.0 to 0.15.1. Their import applies the session, applies the settings when it reads their format, and does not restore the vault.
+- A file from an older release holds no settings. Since 0.14.0, import applies the session, says that an older release made the export, and the identity keeps its own settings.
+- Settings written in an identity.json format newer than this release reads (15 in 0.17.0) are left out whole, each with the reason, and the session still imports. An identity that sets `keepSessionCookies` (new in 0.17.0) is written as format 15, so an export of it imported by 0.14.0 to 0.16.2 leaves its settings out.
+
+## What the format does not do
+
+The passphrase is the only thing that protects the file. Anyone who has the file and the passphrase can import the session until the file expires, and a file made with `--with-vault` lets them sign in to every site in its vault, as export's warning says. The expiry limits import, not decryption: import checks it after decrypting the payload, so it does not protect the content of a file whose passphrase is known, and it does not end a session that was already imported.
+
+What is authenticated is the parsed values, not the bytes of the file: spacing in the JSON, the order of its top-level keys and a top-level key the format does not use are not checked. The header is in the clear, so anyone with the file can see that it is a turno-browser session export and read its key derivation parameters. The source identity's name and the dates are inside the payload.
+
+Of the Chrome profile, only what `storageState` returns travels. Export writes the file with mode 600 (Windows has no file modes), and replaces an existing file only with `--force`, by writing a new file and renaming it over the old one. It also records the path, so that `turno-browser remove`, which since [0.9.0](/releases/browser/0-9-0) deletes an identity's exports, can find it; a copy made elsewhere is not recorded. When that record is there and cannot be read or parsed, export leaves it as it is and says that `remove` will not know of the new file.
+
+## Sources
+
+- [`packages/browser/src/sealed.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/sealed.ts) and [`packages/browser/src/session-export.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/session-export.ts) at turno-browser 0.17.0: the envelope, the header check, the payload, the settings plan and the import.
+- [`packages/browser/src/cli/session.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/src/cli/session.ts) at 0.17.0: the passphrase prompt, the expiry flag, the confirmation, and how the file is written and recorded.
+- Tests at 0.17.0: [`packages/browser/test/sealed.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/sealed.test.ts), [`packages/browser/test/session-export.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/session-export.test.ts) and [`packages/browser/test/cli/session.test.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.17.0/packages/browser/test/cli/session.test.ts).
+- Release pages: [turno-browser 0.3.0](/releases/browser/0-3-0), [0.9.0](/releases/browser/0-9-0), [0.14.0](/releases/browser/0-14-0), [0.14.2](/releases/browser/0-14-2), [0.14.4](/releases/browser/0-14-4), [0.16.0](/releases/browser/0-16-0) and [0.17.0](/releases/browser/0-17-0).
+- Docs: [Moving a session](/docs/browser/moving-a-session) and [Moving the vault too](/docs/browser/moving-a-session#moving-the-vault-too).
+- [RFC 7914, The scrypt Password-Based Key Derivation Function](https://www.rfc-editor.org/rfc/rfc7914.txt), section 2, read on 2026-12-03.
+- [NIST SP 800-38D, Galois/Counter Mode (GCM) and GMAC](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38d.pdf), sections 5.2.1.1 and 5.2.2, read on 2026-12-03.
+- [Node.js `crypto` documentation](https://nodejs.org/api/crypto.html), `decipher.setAAD()`, `decipher.setAuthTag()` and `crypto.createCipheriv()`, read on 2026-12-03 (v26.14.0).
+- [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html), section "scrypt", read on 2026-12-03.

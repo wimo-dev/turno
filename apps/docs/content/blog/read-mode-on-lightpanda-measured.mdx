@@ -1,0 +1,122 @@
+---
+title: Read mode on Lightpanda, measured against headless Chrome
+description: turno-browser's read mode runs pages an agent only reads on Lightpanda. On three local pages, its browser held 50 MB as macOS counts it against 838 MB for headless Chrome and started faster; time per page could not be told apart.
+date: 2026-12-14
+tags: [benchmarks]
+product: browser
+releases: ["turno-browser@0.4.0", "turno-browser@0.8.0", "turno-browser@0.11.0", "turno-browser@0.13.0", "turno-browser@0.15.0", "turno-browser@0.17.0", "turno-browser@0.18.0"]
+measured: 2026-11-30
+method: /docs/browser/engines#read-mode-lightpanda
+environment: Apple M3, 16 GB, macOS 27.2.1, headless Chrome 158, Lightpanda 1.1.0-nightly.12629, a build after turno-browser 0.13.0
+stat:
+  value: 50 MB
+  label: macOS footprint in read mode, against 838 MB for Chrome
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine, with one persistent profile per identity: you name an identity, sign in to a site in it once by hand, and the agent works in that signed-in browser afterwards, even when it only reads documentation or an article. Read mode, added in [turno-browser 0.4.0](/releases/browser/0-4-0), runs those sessions on [Lightpanda](https://github.com/lightpanda-io/browser) instead; the agent still reads the accessibility snapshot, not the pixels. On three local pages on one machine, Lightpanda's one process held 50 MB as macOS counts it against 838 MB for headless Chrome's ten, and the first call, browser start included, took 145 against 737 ms. Time per page could not be told apart, and read mode refuses, with its reason, every tool it does not run.
+
+Lightpanda's README lists JavaScript on V8, a DOM tree, a CDP server and "No graphical rendering engine": it builds the page and runs its scripts, but draws nothing.
+
+## How turno-browser talks to Lightpanda
+
+turno-browser never downloads Lightpanda. It runs the one at `TURNO_LIGHTPANDA_PATH`, else the `lightpanda` on PATH, as `lightpanda serve --unix-socket` in a fresh folder of mode 700 with `LIGHTPANDA_DISABLE_TELEMETRY=true`; no TCP port listens for the browser.
+
+Patchright, the library turno-browser drives Chrome and Lightpanda with (patchright-core 1.64.3 in these runs), does not connect to that socket directly. Lightpanda answers `DOM.getDocument` on its startup target with an empty result. Left as it is, that reply ends the turno-browser server's process, not Lightpanda's: as a comment in turno's relay says, it "throws inside a Patchright event handler and ends the whole process." A relay on a second Unix socket passes every message through and turns that one reply into a protocol error, which Patchright handles; it has not changed since read mode was added. turno then opens a new browser context: "Lightpanda's default context holds a startup target that cannot navigate", says the engine's comment.
+
+Lightpanda keeps an identity's cookies in its own `lightpanda-cookies.json`, never in the Chrome profile, so a site signed in there is not signed in here; read mode runs no health check, reputation log, resource blocking or cache.
+
+## Memory
+
+`pnpm bench:engines` starts the built MCP server on a throwaway identity, with headless Chrome and with `--engine lightpanda`, alternating which goes first. Each run opens three pages from a local fixture server five times each, with `browser_navigate` (open a URL) and then `browser_snapshot` (read the page's accessibility snapshot): an article of 40 paragraphs, a list of 2,000 links, and a page whose script builds 500 table rows. Memory is taken over the browser's processes after the three pages, without the server's Node process, which also holds read mode's relay.
+
+The committed result, [2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-engines.json), is from a run started 2026-11-30 at 08:27 UTC: five runs per engine on an Apple M3 with 16 GB, headless Chrome 158 and Lightpanda `1.1.0-nightly.12629+6f939f385`. The build is a commit after the 0.13.0 tag that [0.13.1](/releases/browser/0-13-1) includes and whose package version still reads 0.13.0: its read mode and engine code is 0.13.0's, and what differs (how turno-browser types into a field, which clicks go to the person, the sign-in tool's description) runs neither in read mode nor in the bench's calls on Chrome. Chrome ran 10 processes in every run, Lightpanda one.
+
+<Bench
+  title="Browser memory after the three pages, as macOS counts it"
+  unit="MB"
+  better="lower"
+  rows={[
+    { label: "Lightpanda", note: "read mode, 1.1.0-nightly.12629", value: 50, min: 48, max: 50 },
+    { label: "Chrome", note: "headless, 158", value: 838, min: 806, max: 854, tone: "base" },
+  ]}
+  method="macOS footprint of the browser's processes after three local pages, from 2026-11-30-m3-16gb-browser-engines.json."
+  runs="median of 5 runs, whisker from lowest to highest"
+  measured="2026-11-30"
+  reproduce="https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/engines.mjs"
+/>
+
+That is about a seventeenth of Chrome's. By summed resident memory (RSS), which counts a page shared between processes once per process, Lightpanda held 80 MB against 1,160 MB for Chrome.
+
+## Times, like for like
+
+By default the Chrome engine saves a JPEG [after each action](/docs/browser/flows#recordings-and-traces), `browser_navigate` [included](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/tools/backend/navigate.ts#L30), and read mode none. Since commit 894c6e6 the bench turns that off for Chrome (`record.screenshots`), so neither engine saved one.
+
+<Bench
+  title="First browser_navigate, browser start included"
+  unit="ms"
+  better="lower"
+  rows={[
+    { label: "Lightpanda", note: "read mode, 1.1.0-nightly.12629", value: 145, min: 110, max: 193 },
+    { label: "Chrome", note: "headless, 158", value: 737, min: 667, max: 1580, tone: "base" },
+  ]}
+  method="The first tool call of each run, timed by the MCP client, from 2026-11-30-m3-16gb-browser-engines.json."
+  runs="median of 5 runs, whisker from fastest to slowest"
+  measured="2026-11-30"
+  reproduce="https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/engines.mjs"
+  caption="Read mode starts Lightpanda, its socket and the relay; Chrome also sets up the identity's new profile, which read mode skips."
+/>
+
+The first-call runs do not overlap. Per page, the median and range of the five run medians, each the median of the page's last four opens in a run:
+
+| Page | Chrome | Lightpanda |
+| --- | ---: | ---: |
+| Article, 40 paragraphs | 32 ms (29 to 71) | 28 ms (23 to 34) |
+| 2,000 links | 236 ms (228 to 353) | 222 ms (192 to 229) |
+| 500 rows built by a script | 102 ms (97 to 172) | 99 ms (94 to 106) |
+
+On every page the run medians overlap, so the run cannot tell the engines apart: read mode saves memory and start time, not time per page, as the engines page says. An earlier run of the 0.13.0 release code, started 2026-11-30 at 05:38 UTC at load averages of 9.85, 42.4 and 77.43 ([2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-engines.json), whose file name carries the earlier date 2026-11-29), kept Chrome's screenshot and measured 64, 257 and 127 ms for Chrome against 25, 205 and 97 ms for Lightpanda, with memory about the same (847 against 48 MB by footprint).
+
+## On the evaluation suite
+
+In the evaluation suite's `lightpanda` configuration a refused tool fails its task. Its run started 2026-11-30 at 08:28 UTC ([2026-11-30-m3-16gb-browser-eval-lightpanda.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json); the same build, nine of the ten scripted tasks, all but `dialog`, five rounds) and finished six tasks in every round and three in none. The three that failed are `popup`, whose authorization window opens with `window.open`, `tabs`, whose ten reports are `target="_blank"` links, and `frames`, whose form sits inside an iframe: in read mode neither kind of link opens a tab, and the snapshot leaves out what is inside an iframe.
+
+Clicks keep Playwright's fixed wait in read mode, as the [0.11.0 release page](/releases/browser/0-11-0) says: a pause called `settle`, 500 ms by default, taken twice when the click sent a request. Of the run's 100 clicks, 95 reached the page (the other five hit the covered button the `overlay` task expects to fail); none of those spent under 507 ms after its click event, and the median was 509 ms without a request and 1,012 ms with one.
+
+## What the numbers leave out
+
+- **One machine, one day.** The 35-second run began at load averages of 8.35, 9.45 and 9.24 on 8 cores, with no other benchmark running, as the engines page says. Memory varied by 10% of its median or less in both. Chrome's first run, the first of all ten, was its slowest at every step (a first call of 1,580 ms against 667 to 784 ms).
+- **Small local pages.** No images, no style sheets, served locally: they say nothing about a heavy site over the network.
+- **A nightly.** Lightpanda `1.1.0-nightly.12629+6f939f385`, built from commit `6f939f3`; the newest numbered release on [its GitHub](https://github.com/lightpanda-io/browser/releases) was 1.0.6 when checked on 2026-11-30.
+
+## What read mode refuses
+
+Only the 22 tools in `READ_MODE_TOOLS` run: opening, reading (`browser_read` since [0.17.0](/releases/browser/0-17-0)) and finding, clicking and hovering, typing, keys and forms, waiting, scripts, tabs, batches, the network and console tools, and, when turned on, `browser_act`, `browser_extract` and `browser_observe`. Every other tool is refused before the call reaches or launches the browser:
+
+| Refused tool | The reason the agent gets |
+| --- | --- |
+| `browser_take_screenshot` | "Lightpanda does not lay pages out, so a screenshot shows only their text; use browser_snapshot" |
+| `browser_resize` | "Lightpanda does not lay pages out, so there is no window to resize" |
+| `browser_emulate_media` | "Lightpanda does not lay pages out, so media emulation changes nothing visible" |
+| `browser_handle_dialog` | "Lightpanda closes alert, confirm and prompt dialogs by itself" |
+| `browser_drag`, `browser_drop` | "dragging needs a laid out page", "dropping needs a laid out page" |
+| `browser_file_upload` | "read mode does not upload files" |
+| `browser_run_code_unsafe` | "read mode runs only the reading tools" |
+| `browser_login` | "read mode keeps no vault sign-ins; it is meant for public pages" |
+| `browser_passkey_register` (since [0.15.0](/releases/browser/0-15-0)) | "read mode has no virtual authenticator to register a passkey with" |
+| `browser_solve_captcha` | "read mode runs no captcha widget to solve" |
+| `browser_request_human` (since [0.8.0](/releases/browser/0-8-0)) | "Lightpanda shows no window and no picture, so the person has no page to act on" |
+| any other tool | "it was not checked against Lightpanda" |
+
+The agent gets the refusal as an error result, with the command that switches the identity to Chrome. A `browser_batch` is checked step by step before it starts, so one refused step refuses the whole batch. A few settings are refused when they are set and again at launch, each with its reason: `record.traces` or `record.screenshots` set to true, `"userAgent": "coherent"` or a `proxy`, a policy with `allowedDomains`, and, since [0.18.0](/releases/browser/0-18-0), `permissions` or `"componentUpdates": "off"`. `"keepSessionCookies": true` is refused in an `identity.json` whose engine is `lightpanda`. `humanize` set to `light`, `full` or `adaptive` is refused in an `identity.json` whose engine is `lightpanda` (the default `auto` resolves to off); a server started with `--engine lightpanda` for an identity whose `humanize` is on, or with `--humanize` and `--engine lightpanda` together, reads with humanize off and says so once, in its first result and on stderr.
+
+## Choosing it, and no fallback
+
+A person turns read mode on per identity (`turno-browser set <id> --engine lightpanda`) or per server (`turno-browser-mcp --engine lightpanda`); a flag wins over the file, and turno-browser never switches an engine on its own. There is no fallback to Chrome: without Lightpanda the launch fails with how to install it, and `turno-browser doctor`, the setup check, reports a missing Lightpanda as a failure when an identity uses read mode.
+
+## Sources
+
+- Commits [dcc2b97](https://github.com/wimo-dev/turno/commit/dcc2b97) (read mode) and [e94a153](https://github.com/wimo-dev/turno/commit/e94a153), in [0.4.0](/releases/browser/0-4-0); [b94a272](https://github.com/wimo-dev/turno/commit/b94a272), in [0.8.0](/releases/browser/0-8-0); `f717317` and [e2e3b8c](https://github.com/wimo-dev/turno/commit/e2e3b8c), in [0.11.0](/releases/browser/0-11-0).
+- Code at [turno-browser@0.17.0](https://github.com/wimo-dev/turno/tree/turno-browser%400.17.0/packages/browser/src); the build measured runs the read mode code of [turno-browser@0.13.0](https://github.com/wimo-dev/turno/tree/turno-browser%400.13.0/packages/browser/src).
+- Measurements, added in commit [894c6e6](https://github.com/wimo-dev/turno/commit/894c6e6) ([pull request 220](https://github.com/wimo-dev/turno/pull/220)): [2026-11-30-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-engines.json) and [2026-11-30-m3-16gb-browser-eval-lightpanda.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-30-m3-16gb-browser-eval-lightpanda.json); the earlier [2026-11-29-m3-16gb-browser-engines.json](https://github.com/wimo-dev/turno/blob/894c6e6/bench/results/2026-11-29-m3-16gb-browser-engines.json), linked at the same commit. Scripts: [engines.mjs](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/engines.mjs) (`--runs 5`) and [eval.mjs](https://github.com/wimo-dev/turno/blob/894c6e6/bench/browser/eval.mjs) (`--a lightpanda --rounds 5`).
+- Docs: [Engines, read mode](/docs/browser/engines#read-mode-lightpanda), [benchmarks](/docs/benchmarks), the release pages [0.11.0](/releases/browser/0-11-0) and [0.17.0](/releases/browser/0-17-0).
+- Lightpanda at commit [`6f939f3`](https://github.com/lightpanda-io/browser/tree/6f939f38560145ce3d61de9f0df71654fa758776), read on 2026-11-30: [README](https://github.com/lightpanda-io/browser/blob/6f939f38560145ce3d61de9f0df71654fa758776/README.md); [releases](https://github.com/lightpanda-io/browser/releases).
