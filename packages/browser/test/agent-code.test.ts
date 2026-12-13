@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "patchright-core";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { AgentCode, codeUrlRefusal, readScriptOrigins, writeScriptOrigins } from "../src/agent-code.js";
+import { STEP_SCRIPT_NOTICE, stepNotice } from "../src/human-step.js";
 
 type FakeFrame = { url: string; answer: "origin" | "busy" | "gone" };
 
@@ -184,25 +185,25 @@ describe("AgentCode origins", () => {
     const code = new AgentCode();
     expect(await code.scriptCountsOn(signIn())).toBe(false);
     await ran(code, "browser_evaluate", page([{ url: "https://opener.example/", answer: "origin" }]));
-    expect(await code.scriptCountsOn(page([{ url: "https://opener.example/login", answer: "origin" }]))).toBe(true);
+    expect(await code.scriptCountsOn(page([{ url: "https://opener.example/login", answer: "origin" }]))).toBe("ran");
     // An about:blank window the marked page opened counts with its security origin.
     const blank = page([{ url: "about:blank", answer: "origin" }]);
     expect(await code.refusal(blank, "browser_login", "a")).toMatch(/a script of the agent/);
-    expect(await code.scriptCountsOn(blank)).toBe(true);
+    expect(await code.scriptCountsOn(blank)).toBe("ran");
     expect(await code.scriptCountsOn(signIn())).toBe(false);
     // A script of the agent that still runs may reach any page.
     const running = await code.scriptRuns(
       "browser_evaluate",
       page([{ url: "https://opener.example/", answer: "origin" }]),
     );
-    expect(await code.scriptCountsOn(signIn())).toBe(true);
+    expect(await code.scriptCountsOn(signIn())).toBe("ran");
     await running.ended();
     expect(await code.scriptCountsOn(signIn())).toBe(false);
     // A context first watched after a route of the agent was active counts whole.
     const routed = new AgentCode();
     routed.routeAsked("a", "**/login");
     routed.routeRemoved("a", "**/login");
-    expect(await routed.scriptCountsOn(signIn())).toBe(true);
+    expect(await routed.scriptCountsOn(signIn())).toBe("ran");
   });
 
   it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {
@@ -350,6 +351,22 @@ describe("AgentCode origins kept on disk", () => {
     expect(readFileSync(file, "utf8")).toBe("{ not json");
     writeFileSync(file, JSON.stringify({ sites: [] }));
     expect(() => readScriptOrigins(file)).toThrow(/does not hold/);
+  });
+
+  it("counts the kept origins for a person step, and every origin when they cannot be read", async () => {
+    const file = dir();
+    writeScriptOrigins(file, ["https://app.example"]);
+    const code = new AgentCode();
+    code.persistTo(file, clear);
+    expect(await code.scriptCountsOn(signIn("https://app.example/login"))).toBe("ran");
+    expect(await code.scriptCountsOn(signIn())).toBe(false);
+
+    writeFileSync(file, "{ not json");
+    const unreadable = new AgentCode();
+    unreadable.persistTo(file, clear);
+    expect(await unreadable.scriptCountsOn(signIn())).toBe("unknown");
+    expect(stepNotice("unknown")).toMatch(/^Where the agent ran scripts could not be read/);
+    expect(stepNotice("ran")).toBe(STEP_SCRIPT_NOTICE);
   });
 
   it("keeps only http(s) origins, and skips any other entry of the file", async () => {

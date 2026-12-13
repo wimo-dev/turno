@@ -1,4 +1,5 @@
 import type { ElementHandle, Frame, Page } from "patchright-core";
+import type { ScriptCount } from "./agent-code.js";
 import { type StepCommand, type StepReport, type StepView, humanStepOverlay } from "./human-step-overlay.js";
 import { describeChanges, formatPause } from "./live.js";
 import type { HumanCue, HumanCueKind } from "./live-effects.js";
@@ -387,9 +388,10 @@ export interface StepDeps {
   /**
    * Whether a script of the agent counts on the step's page (`AgentCode.scriptCountsOn`): read as
    * the step opens and again once the calls that started before it have ended. When it does, the
-   * banner and the live view say so in the step's language, and the result in English.
+   * banner and the live view say so in the step's language, and the result in English; with
+   * `"unknown"`, they say that where scripts ran could not be read.
    */
-  notice?: (page: Page) => Promise<boolean>;
+  notice?: (page: Page) => Promise<ScriptCount | false>;
   /** The step holds the browser: its pause began at `since`. */
   held?(since: number | undefined): void;
   /** The step lets the browser go: called right before the held calls resume. */
@@ -478,9 +480,12 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const deadline = began + params.timeoutMs;
   const before = await watch.tabStates();
   const startUrl = page.url();
-  const scriptNotice = uiStrings(deps.locale).step.scriptNotice;
-  const counts = async () => (deps.notice ? await deps.notice(page).catch(() => true) : false);
-  let notice = (await counts()) ? scriptNotice : undefined;
+  // A read that fails counts, as a script that ran there.
+  const counts = async (): Promise<ScriptCount | false> =>
+    deps.notice ? await deps.notice(page).catch(() => "ran" as const) : false;
+  let count = await counts();
+  const noticeIn = (locale: UiLocale | undefined) => (count ? stepNotice(count, locale) : undefined);
+  let notice = noticeIn(deps.locale);
   // Read over the protocol (no script in the page), for the live view and Chrome's highlight.
   const box = target ? await target.handle.boundingBox().catch(() => null) : null;
   const cueOf = (): HumanCue => ({
@@ -504,9 +509,10 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const drainEnd = now() + (deps.drainMs ?? DRAIN_MS);
   while (watch.inFlight > 0 && now() < drainEnd) await sleep(25);
   // One of them may have run a script on this page: read again, before the person has the page.
-  if (!notice && deps.notice && (await counts())) {
-    notice = scriptNotice;
-    if (watch.gate.paused?.since === mine) watch.recue?.(cueOf());
+  if (!count && deps.notice) {
+    count = await counts();
+    notice = noticeIn(deps.locale);
+    if (notice && watch.gate.paused?.since === mine) watch.recue?.(cueOf());
   }
 
   const strings = uiStrings(deps.locale).step;
@@ -616,7 +622,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     fields: totals.fields,
     liveInputs,
     targetClicked: totals.targetClicked,
-    ...(notice ? { notice: STEP_SCRIPT_NOTICE } : {}),
+    ...(count ? { notice: noticeIn("en") } : {}),
   };
 }
 
@@ -683,6 +689,12 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /** What a step's result tells the agent when the step said a script of the agent counts on its page. */
 export const STEP_SCRIPT_NOTICE = uiStrings("en").step.scriptNotice;
+
+/** The step's notice for `count`, in `locale`: `"unknown"` says where scripts ran could not be read. */
+export function stepNotice(count: ScriptCount, locale?: UiLocale): string {
+  const strings = uiStrings(locale).step;
+  return count === "unknown" ? strings.scriptNoticeUnknown : strings.scriptNotice;
+}
 
 /** The result of a step: why it ended and what changed, never a value the person typed. */
 export function stepResult(o: {

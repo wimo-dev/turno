@@ -214,6 +214,8 @@ export interface UiStrings {
     hintAuto: string;
     /** On a page of an origin a script of the agent counts on (`AgentCode.scriptCountsOn`). */
     scriptNotice: string;
+    /** On every page, when the origins the identity keeps on disk cannot be read (`"unknown"`). */
+    scriptNoticeUnknown: string;
   };
   /** The banner of a click turno left to the person (`last-click.ts`): its title and what the click does. */
   lastClick: {
@@ -482,6 +484,8 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       hintDone: "The agent is waiting for you. Press Done when you have finished.",
       hintAuto: "The agent is waiting for you and goes on by itself once this step is done.",
       scriptNotice: "The agent ran scripts on this origin; what you type here can be read by the page.",
+      scriptNoticeUnknown:
+        "Where the agent ran scripts could not be read, so this origin counts as one; what you type here may be read by the page.",
     },
     lastClick: {
       title: "The last click is yours",
@@ -749,6 +753,8 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       hintDone: "El agente te está esperando. Presiona Listo cuando termines.",
       hintAuto: "El agente te está esperando y sigue solo cuando termines este paso.",
       scriptNotice: "El agente ejecutó scripts en este origen; la página puede leer lo que escribas aquí.",
+      scriptNoticeUnknown:
+        "No se pudo leer dónde ejecutó scripts el agente, así que este origen cuenta como uno de ellos; la página podría leer lo que escribas aquí.",
     },
     lastClick: {
       title: "El último clic es tuyo",

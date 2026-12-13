@@ -4,14 +4,15 @@ import type { Ctx } from "./context.js";
 
 export const SITE_DATA_JSON = jsonOutput(["id", "cleared", "marked"]);
 
-export const SITE_DATA_DETAILS = `browser_login does not fill a page of an origin where a script of the agent ran, and an
+export const SITE_DATA_DETAILS = `browser_login does not fill a page of an origin where a script of the agent ran, a
+browser_request_human step there tells the person that the page can read what they type, and an
 identity keeps those origins after its servers stop: something a script left installed for a
 site, such as a service worker, can stay active after the browser restarts. With no origin,
 this lists them. With origins, it opens the identity's profile headless, clears each one's site
 storage (service workers, Cache Storage, IndexedDB, local storage, file systems and the rest)
-and removes its mark: browser_login fills there again. Its cookies stay, so a sign-in kept in
-them stays, and so do its HTTP cache and the names of its storage buckets, emptied. Stop the
-identity's servers first.`;
+and removes its mark: browser_login fills there again, and a step there no longer says so. Its
+cookies stay, so a sign-in kept in them stays, and so do its HTTP cache and the names of its
+storage buckets, emptied. Stop the identity's servers first.`;
 
 /** `clear-site <id> [<origin>]... [--json]`. */
 export async function siteData(
