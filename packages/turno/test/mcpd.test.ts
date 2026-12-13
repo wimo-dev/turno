@@ -404,10 +404,11 @@ describe("call lifecycle", () => {
     void a.callTool({ name: "hang", arguments: { ms: 10_000 } }).catch(() => {});
     await waitFor(() => spawns() === 2, "the server process");
     await (a.transport as StreamableHTTPClientTransport).terminateSession();
-    // The ended session took no lease: another one gets the server once it is up.
     const b = await connect("fx");
     expect(await callText(b, "echo", { text: "up" })).toBe("up");
     expect(events().filter((e) => e.startsWith("hang"))).toEqual([]);
+    // The ended session never joined the instance: the only one there is b.
+    expect(manager.list()[0]?.clients.size).toBe(1);
   });
 
   it("cancels and settles the calls of a session that goes away", async () => {
