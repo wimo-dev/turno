@@ -60,6 +60,51 @@ describe("turno-browser tabs and sessions", () => {
     ]);
   });
 
+  it("closes first, then lists what stays open; a tab that would not close fails the command", async () => {
+    const [, blank, parked] = read.tabs;
+    const asked: unknown[] = [];
+    const fake = (failed: boolean, refused?: string, closedFirst = false): BrowserFunctions => ({
+      ...withRead({ ...read, tabs: [read.tabs[0]!, parked!] }),
+      closeBackgroundTabs: async (_id, what) => {
+        asked.push(what);
+        if (refused) return { closed: closedFirst ? [blank!] : [], failed: [], refused };
+        return { closed: [blank!], failed: failed ? [{ row: parked!, error: "boom" }] : [] };
+      },
+    });
+    const io = fakeIo(sb.env);
+    expect(await cli(fake(false)).command.run(["tabs", "work", "--close-blank"], io)).toBe(0);
+    expect(asked).toEqual([{ blank: true, ended: false }]);
+    expect(io.lines[0]).toBe("closed 1  about:blank  session bbbb2222 (ended)  idle 3m");
+    expect(io.lines).toHaveLength(3);
+    const bad = fakeIo(sb.env);
+    expect(await cli(fake(true)).command.run(["tabs", "work", "--close-ended", "--json"], bad)).toBe(1);
+    // A closed tab's number may belong to another tab now: its row has none.
+    expect(
+      JSON.parse(bad.lines.join("\n")).map((t: { closed: boolean; index: number | null }) => [t.closed, t.index]),
+    ).toEqual([
+      [true, null],
+      [false, 0],
+      [false, 2],
+    ]);
+    expect(bad.errors).toEqual(["turno-browser: could not close tab 2 (https://c.example/): boom"]);
+    const held = fakeIo(sb.env);
+    expect(
+      await cli(fake(false, "session aaaa1111 holds the browser")).command.run(["tabs", "work", "--close-blank"], held),
+    ).toBe(1);
+    expect(held.errors).toEqual(["turno-browser: closed nothing: session aaaa1111 holds the browser"]);
+    // Refused after a close: the closed row is listed, and the error says it stopped.
+    const midway = fakeIo(sb.env);
+    expect(
+      await cli(fake(false, "session aaaa1111 holds the browser", true)).command.run(
+        ["tabs", "work", "--close-blank"],
+        midway,
+      ),
+    ).toBe(1);
+    expect(midway.lines[0]).toBe("closed 1  about:blank  session bbbb2222 (ended)  idle 3m");
+    expect(midway.errors).toEqual(["turno-browser: stopped closing: session aaaa1111 holds the browser"]);
+    await expect(cli(api).command.run(["sessions", "work", "--close-blank"], fakeIo(sb.env))).rejects.toThrow();
+  });
+
   it("says nothing is open when no background server runs, and starts none", async () => {
     const io = fakeIo(sb.env);
     expect(await cli(withRead(undefined)).command.run(["tabs", "work"], io)).toBe(0);

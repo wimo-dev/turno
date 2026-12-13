@@ -1,4 +1,4 @@
-import { type Io, JSON_FLAG, bool, emit, fail, jsonOutput, ownerName, parseFlags } from "turno-core/cli";
+import { type FlagSpec, type Io, JSON_FLAG, bool, emit, fail, jsonOutput, ownerName, parseFlags } from "turno-core/cli";
 import { readProcTable } from "turno-core/process";
 import type { TabRow } from "../host.js";
 import type { Ctx } from "./context.js";
@@ -9,8 +9,12 @@ import type { Ctx } from "./context.js";
  * background server is read: an agent's own server is not reachable from another process.
  */
 
-export const TABS_JSON = jsonOutput(["index", "url", "title", "parked", "session", "held", "idleMs"]);
+export const TABS_JSON = jsonOutput(["index", "url", "title", "parked", "session", "held", "idleMs", "closed"]);
 export const SESSIONS_JSON = jsonOutput(["id", "owner", "command", "idleMs", "calls", "lease", "tabs"]);
+
+export const TABS_DETAILS = `--close-blank closes the tabs that show about:blank (not parked ones), --close-ended those of ended
+sessions; never a tab a session holds or works in, nor any while a session holds the browser
+("sharing": "session"). A "closed" line for each, then what stays open.`;
 
 /** 12s, 4m, 2h. */
 function ago(ms: number): string {
@@ -20,7 +24,9 @@ function ago(ms: number): string {
 }
 
 export async function tabsCommand(c: Ctx, what: "tabs" | "sessions", args: string[], io: Io): Promise<number> {
-  const p = parseFlags(args, JSON_FLAG, 1);
+  const closing: FlagSpec =
+    what === "tabs" ? { "close-blank": { type: "boolean" }, "close-ended": { type: "boolean" } } : {};
+  const p = parseFlags(args, { ...JSON_FLAG, ...closing }, 1);
   const id = p.positionals[0];
   if (!id) return fail(`${what} needs an identity id (for example: ${c.names.browser} ${what} school)`);
   try {
@@ -29,6 +35,9 @@ export async function tabsCommand(c: Ctx, what: "tabs" | "sessions", args: strin
     return fail((err as Error).message);
   }
   if (!c.api.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${c.names.browser} add ${id})`);
+  const close = { blank: bool(p, "close-blank"), ended: bool(p, "close-ended") };
+  // First the closes, then the read: the list shows what stays open.
+  const done = close.blank || close.ended ? await c.api.closeBackgroundTabs(id, close, { env: io.env }) : undefined;
   const read = await c.api.backgroundTabs(id, { env: io.env });
   const table = read?.sessions.some((s) => s.owner !== null) ? readProcTable() : undefined;
   const sessions = (read?.sessions ?? []).map((s) => {
@@ -52,12 +61,16 @@ export async function tabsCommand(c: Ctx, what: "tabs" | "sessions", args: strin
         );
     return 0;
   }
+  const closed = done?.closed ?? [];
   const tabs = read?.tabs ?? [];
-  if (json) {
-    emit(io, p, TABS_JSON, tabs);
-    return 0;
-  }
-  if (!tabs.length) io.out(read ? `The background server of "${id}" has no tab open.` : notRunning(c, id));
+  // A closed tab's number is gone: another tab may have it now.
+  const rows = [
+    ...closed.map((t) => ({ ...t, index: null, closed: true })),
+    ...tabs.map((t) => ({ ...t, closed: false })),
+  ];
+  if (json) emit(io, p, TABS_JSON, rows);
+  else if (!tabs.length && !closed.length)
+    io.out(read ? `The background server of "${id}" has no tab open.` : notRunning(c, id));
   const line = (t: TabRow) => {
     const s = sessions.find((x) => x.id === t.session);
     const who =
@@ -71,8 +84,13 @@ export async function tabsCommand(c: Ctx, what: "tabs" | "sessions", args: strin
       `${t.idleMs === null ? "" : `  idle ${ago(t.idleMs)}`}`
     );
   };
-  for (const t of tabs) io.out(line(t));
-  return 0;
+  for (const t of json ? [] : closed) io.out(`closed ${line(t)}`);
+  for (const t of json ? [] : tabs) io.out(line(t));
+  if (done?.refused)
+    io.err(`${c.names.program}: ${closed.length ? "stopped closing" : "closed nothing"}: ${done.refused}`);
+  for (const f of done?.failed ?? [])
+    io.err(`${c.names.program}: could not close tab ${f.row.index} (${f.row.url}): ${f.error}`);
+  return done?.failed.length || done?.refused ? 1 : 0;
 }
 
 function notRunning(c: Ctx, id: string): string {

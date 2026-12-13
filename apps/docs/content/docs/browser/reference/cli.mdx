@@ -1004,8 +1004,13 @@ Examples:
 
 ```text
 Usage:
-  turno-browser tabs <id> [--json]  the tabs of an identity's background server
-                                    and whose they are, without a session
+  turno-browser tabs <id> [--close-blank] [--close-ended] [--json]
+    the tabs of an identity's background server and whose they are, without a
+    session
+
+--close-blank closes the tabs that show about:blank (not parked ones), --close-ended those of ended
+sessions; never a tab a session holds or works in, nor any while a session holds the browser
+("sharing": "session"). A "closed" line for each, then what stays open.
 ```
 
 ## turno-browser sessions
