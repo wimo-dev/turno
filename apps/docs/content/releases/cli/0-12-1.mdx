@@ -1,0 +1,28 @@
+---
+title: turno 0.12.1
+description: "turno doctor fails on a TURNO_SECRET_STORE that names no store turno can use, with the same line and advice as turno doctor --security."
+product: cli
+version: 0.12.1
+date: 2026-12-13
+with: ["turno-browser@0.18.0"]
+---
+
+turno doctor fails on a TURNO_SECRET_STORE that names no store turno can use, with the same line and advice as turno doctor --security. It goes with [turno-browser 0.18.0](/releases/browser/0-18-0).
+
+## Upgrade
+
+<Upgrade>
+
+**Update `turno-cli` and `turno-browser` together**, as with every release.
+
+</Upgrade>
+
+## Changes
+
+- `turno doctor` fails on a `TURNO_SECRET_STORE` that names no store turno can use, with the same line and advice as `turno doctor --security`.
+- The gateway does not send a tool call, a `subscriptions/listen` stream's resource subscriptions or a `resources/subscribe` whose client goes away while the gateway starts the server: a 2026-07-28 client that closes the request during that start, or a 2025-11-25 session that cancels a subscribe, has nothing sent upstream.
+- A request that a shared server sends while it handles a call (sampling, elicitation, roots) goes only to the session whose call it belongs to: the call whose response stream carried it (a remote server over Streamable HTTP), else the call named by `relatedRequestId` in the request's `_meta`, which must still be in flight, else the one call in flight on that server. A server request with several calls in flight or none, or that names a call that has ended, is answered with an error; for a stdio server the error suggests `scope = "session"` or `exclusive = true`. A server log line that it cannot tie to a call goes to the server's one session, and to none when several use it. An elicitation's `notifications/elicitation/complete` goes only to the session that answered that elicitation, one with an id no session answered is dropped, and an elicitation id that another session's elicitation still holds is refused. A session that an `exclusive` server turns away does not join its instance, and a session whose lease passes to another leaves it, which releases its subscriptions and tells a server that tracks sessions that it ended.
+
+## Links
+
+- Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/CHANGELOG.md).

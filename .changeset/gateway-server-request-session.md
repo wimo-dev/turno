@@ -1,5 +1,0 @@
----
-"turno-cli": patch
----
-
-A request that a shared server sends while it handles a call (sampling, elicitation, roots) goes only to the session whose call it belongs to: the call whose response stream carried it (a remote server over Streamable HTTP), else the call named by `relatedRequestId` in the request's `_meta`, which must still be in flight, else the one call in flight on that server. A server request with several calls in flight or none, or that names a call that has ended, is answered with an error; for a stdio server the error suggests `scope = "session"` or `exclusive = true`. A server log line that it cannot tie to a call goes to the server's one session, and to none when several use it. An elicitation's `notifications/elicitation/complete` goes only to the session that answered that elicitation, one with an id no session answered is dropped, and an elicitation id that another session's elicitation still holds is refused. A session that an `exclusive` server turns away does not join its instance, and a session whose lease passes to another leaves it, which releases its subscriptions and tells a server that tracks sessions that it ended.
