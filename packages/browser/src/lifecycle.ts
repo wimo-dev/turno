@@ -281,11 +281,20 @@ export function installShutdownGuard(userDataDir: string, opts: ShutdownOptions 
     return c && c.owner !== "other" ? c : undefined;
   };
   let started = false;
+  const t0 = Date.now();
+  const diag = (m: string) => process.stderr.write(`DIAG guard +${Date.now() - t0}ms ${m}\n`);
+  process.stdin.once("end", () => diag("stdin end"));
+  process.stdin.once("close", () => diag("stdin close"));
   const begin = () => {
+    diag(`begin (started=${started})`);
     if (started) return;
     started = true;
     setTimeout(() => {
-      endAfterGrace(ours(), platform);
+      const c = ours();
+      diag(`grace: ours=${JSON.stringify(c)}`);
+      if (c && platform === "win32") diag(`killTree=${killTree(c.pid, true, "win32")}`);
+      else endAfterGrace(c, platform);
+      diag("after grace step");
       setTimeout(() => process.exit(0), termMs).unref();
     }, graceMs).unref();
   };

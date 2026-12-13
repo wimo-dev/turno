@@ -375,7 +375,13 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
         if (!locked && !procs && !family) break;
         await new Promise((res) => setTimeout(res, 100));
       }
-      log.push(`end at ${at()} ms; server stderr tail: ${JSON.stringify(r.stderr().slice(-400))}`);
+      log.push(
+        `end at ${at()} ms; guard: ${r
+          .stderr()
+          .split("\n")
+          .filter((l) => l.includes("DIAG guard"))
+          .join(" | ")}`,
+      );
       throw new Error(`DIAG run ${run}\n${log.join("\n")}`);
     },
     60_000,
