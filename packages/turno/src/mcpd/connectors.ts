@@ -67,7 +67,7 @@ function markEvents(call: Id): TransformStream<string, string> {
  * response stream of the POST that carried the call. Mark each with that call's id, so mcpd
  * relays it to the session whose call it is.
  */
-export function markCallStreams(base: FetchLike): FetchLike {
+function markCallStreams(base: FetchLike): FetchLike {
   return async (url, init) => {
     const res = await base(url, init);
     if (init?.method !== "POST" || !res.body || !res.headers.get("content-type")?.includes("text/event-stream")) {
