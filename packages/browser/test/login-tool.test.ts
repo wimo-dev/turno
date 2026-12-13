@@ -176,7 +176,7 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
     // A page whose address and links carry a stored value under a parameter named for something
     // else, and an API that answers with it.
     "/form": `<title>Form</title><a href="${"?"}ref=${encodeURIComponent(PASSWORD)}&amp;page=2">next</a>
-      <script>console.log("at " + location.href); fetch("/whoami").then((r) => r.text()).then((t) => document.title = "ready");</script>`,
+      <script>console.log("at " + location.href); fetch("/whoami").then((r) => r.text()).then(() => document.body.append("whoami read"));</script>`,
     // A page that writes the value into its own address and a request as it is, unencoded: the
     // browser escapes only some of its characters.
     "/raw": `<title>Raw</title><p id="out"></p><script>const v = ${JSON.stringify(PASSWORD).replace(/</g, "\\u003c")};
@@ -339,9 +339,10 @@ describe.skipIf(reason !== undefined)(
       const address = `${web.url}/form?ref=${encodeURIComponent(PASSWORD)}&step=2`;
       const opened = await call(client, "browser_navigate", { url: address });
       expect(opened.text).toContain("ref=[vault: local password]");
-      await call(client, "browser_wait_for", { text: "next" });
+      // The page's fetch has its answer: a request still waiting for it has no body to save.
+      await call(client, "browser_wait_for", { text: "whoami read" });
       const requests = await call(client, "browser_network_requests", { static: true });
-      const whoami = /(\d+)\. \[GET\] [^\n]*\/whoami/.exec(requests.text)?.[1];
+      const whoami = /(\d+)\. \[GET\] [^\n]*\/whoami => \[200\]/.exec(requests.text)?.[1];
       expect(whoami, requests.text).toBeDefined();
       // The API's answer saved to a file: upstream writes it as it came.
       const saved = await call(client, "browser_network_request", {
