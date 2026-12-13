@@ -9,6 +9,7 @@ import {
   identityServer,
   ownerName,
   passesOn,
+  runsScript,
   sessionName,
   sessionNamed,
   sessionOwner,
@@ -145,6 +146,17 @@ describe("the session owner", () => {
     );
     expect(sessionOwner(table, 92).pid).toBe(91);
     expect(sessionOwner(table, 92, undefined, true).pid).toBe(80);
+    // In a terminal the named session goes to the terminal's shell.
+    const terminal = parseProcTable(
+      ["  1     0     1 /sbin/launchd", " 75     1    75 -zsh", " 91    75    91 bash run.sh"].join("\n"),
+    );
+    // `do` starts from its parent, the script's shell.
+    expect(sessionOwner(terminal, 91).pid).toBe(91);
+    expect(sessionOwner(terminal, 91, undefined, true).pid).toBe(75);
+    for (const c of ["bash run.sh", "/bin/bash ./x.sh", "sh -e script.sh", "bash -o pipefail run.sh"])
+      expect(runsScript(c)).toBe(true);
+    for (const c of ["-zsh", "bash", "bash -l", "zsh -i", "bash -lc x", "bash --init-file /tmp/ide.sh", "fish -C x"])
+      expect(runsScript(c)).toBe(false);
     expect(sessionNamed(undefined, {})).toBe(false);
     expect(sessionNamed(undefined, { TURNO_BROWSER_SESSION: "review" })).toBe(true);
     expect(sessionNamed("review", {})).toBe(true);

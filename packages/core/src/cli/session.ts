@@ -53,12 +53,19 @@ export function passesOn(command: string): boolean {
   return false;
 }
 
+/** Shell options whose value is the next word (`bash --init-file x`, `bash -o pipefail`, `fish -C cmd`). */
+const VALUE_OPTIONS = new Set(["-o", "+o", "-O", "+O", "--rcfile", "--init-file", "-C", "--init-command"]);
+
 /** True for a shell that runs a script file (`bash run.sh`), not one command and not interactively. */
 export function runsScript(command: string): boolean {
   const [first, ...rest] = words(command);
-  if (!SHELLS.has(program(first))) return false;
-  const operand = rest.find((w) => !w.startsWith("-"));
-  return operand !== undefined && !passesOn(command);
+  if (!SHELLS.has(program(first)) || passesOn(command)) return false;
+  for (let i = 0; i < rest.length; i++) {
+    const w = rest[i]!;
+    if (VALUE_OPTIONS.has(w)) i++;
+    else if (!w.startsWith("-") && !w.startsWith("+")) return true;
+  }
+  return false;
 }
 
 /**

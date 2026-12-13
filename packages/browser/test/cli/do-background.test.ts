@@ -23,10 +23,20 @@ interface Fake {
   calls: string[];
   server: { pid: number } | undefined;
   failNext: boolean;
+  /** What each command told `owner`: whether its session is named. */
+  named: boolean[];
 }
 
 function fake(): Fake {
-  const f: Fake = { opened: [], ended: [], calls: [], server: { pid: 4242 }, failNext: false, deps: undefined! };
+  const f: Fake = {
+    opened: [],
+    ended: [],
+    calls: [],
+    server: { pid: 4242 },
+    failNext: false,
+    named: [],
+    deps: undefined!,
+  };
   let next = 0;
   const state = (): BackgroundState => ({
     v: 1,
@@ -40,7 +50,10 @@ function fake(): Fake {
   });
   const known = new Set<string>();
   f.deps = {
-    owner: () => OWNER,
+    owner: (_env, named) => {
+      f.named.push(named);
+      return OWNER;
+    },
     identityExists: (id) => id === "school",
     backgroundStatus: () => (f.server ? state() : undefined),
     async openBackgroundSession(_id, options = {}) {
@@ -122,6 +135,14 @@ describe("the background transport of do", () => {
     expect(f.ended).toEqual(["s1"]);
     expect(existsSync(savedFile())).toBe(false);
     expect(await second.end()).toBe(false);
+  });
+
+  it("tells the owner lookup whether the session is named", async () => {
+    const f = fake();
+    await backgroundTransport(f.deps).target("school", p(), fakeIo(sb.env));
+    await backgroundTransport(f.deps).target("school", p(["--session", "review"]), fakeIo(sb.env));
+    await backgroundTransport(f.deps).target("school", p(), fakeIo({ ...sb.env, TURNO_BROWSER_SESSION: "review" }));
+    expect(f.named).toEqual([false, true, true]);
   });
 
   it("does not continue a session of a server that is gone", async () => {
