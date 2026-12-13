@@ -11,7 +11,7 @@ import { findBrowser } from "../src/browsers.js";
 import { runDoctor } from "../src/doctor.js";
 import { readHealth } from "../src/health.js";
 import { createHost, serve } from "../src/host.js";
-import { startedChromePid } from "../src/lifecycle.js";
+import { findProfileChrome, startedChromePid } from "../src/lifecycle.js";
 import { readChallenges } from "../src/reputation.js";
 import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -369,7 +369,11 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
               `${p.pid}<${p.ppid}:${p.command ? (/--type=([\w-]+)/.exec(p.command)?.[1] ?? "nontype") : "NO-COMMAND"}`,
           )
           .join(" ");
-        const now = `locked=${locked} chromeAlive=${alive(pid)} procs=[${procs}] family=[${family}]`;
+        const pdir = profileDir("locked");
+        const found = findProfileChrome(pdir);
+        const browserProc = [...(table?.values() ?? [])].find((p) => p.pid === pid);
+        const udd = browserProc ? (/--user-data-dir=("[^"]*"|\S+)/.exec(browserProc.command)?.[1] ?? "NO-UDD") : "gone";
+        const now = `locked=${locked} chromeAlive=${alive(pid)} found=${JSON.stringify(found)} udd=${udd} dir=${pdir} procs=[${procs}] family=[${family}]`;
         if (now !== last) log.push(`${at()} ms ${now}`);
         last = now;
         if (!locked && !procs && !family) break;
