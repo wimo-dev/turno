@@ -198,19 +198,40 @@ describe.skipIf(reason !== undefined)(
       // A tab that left about:blank and came back: no session end closes it on its own.
       await go(b, "beta");
       expect((await b.callTool("browser_navigate", { url: "about:blank" })).isError ?? false).toBe(false);
-      await go(c, "gamma");
+      // Once c ends, its page opens a popup no session holds when a's call asks it to.
+      const gamma = pages.url(
+        "<title>gamma</title><script>new BroadcastChannel('t').onmessage = () => open('about:blank')</script>",
+      );
+      expect((await c.callTool("browser_navigate", { url: gamma })).isError ?? false).toBe(false);
       // A live session sitting on about:blank keeps its tab: it holds it.
       await go(d, "delta");
       expect((await d.callTool("browser_navigate", { url: "about:blank" })).isError ?? false).toBe(false);
       await b.end();
       await c.end();
       const urls = async () => (await backgroundTabs(ID, { env }))!.tabs.map((t) => t.url);
-      expect(await urls()).toEqual([page("alpha"), "about:blank", page("gamma"), "about:blank"]);
+      // Its address as every output shows it: through the URL mask.
+      const masked = (await urls())[2];
+      expect(await urls()).toEqual([page("alpha"), "about:blank", masked, "about:blank"]);
+      expect(masked).toMatch(/\/page\?html=/);
       const blank = await closeBackgroundTabs(ID, { blank: true, ended: false }, { env });
       expect(blank).toMatchObject({ closed: [{ url: "about:blank", index: 1 }], failed: [] });
-      expect(await urls()).toEqual([page("alpha"), page("gamma"), "about:blank"]);
+      expect(await urls()).toEqual([page("alpha"), masked, "about:blank"]);
+      // While a call runs, a blank tab no session used yet stays: one a popup is opening.
+      const call = a.callTool("browser_evaluate", {
+        function: "() => { new BroadcastChannel('t').postMessage(1); return new Promise((r) => setTimeout(r, 5000)); }",
+      });
+      // The popup and the running call, polled every 50 ms for up to 4 s (the call lasts 5 s).
+      for (const deadline = Date.now() + 4000; ; await new Promise((r) => setTimeout(r, 50))) {
+        const view = (await backgroundTabs(ID, { env }))!;
+        if (view.sessions.some((s) => s.calls > 0) && view.tabs.length === 4) break;
+        expect(Date.now(), "no popup while the call ran").toBeLessThan(deadline);
+      }
+      expect(await closeBackgroundTabs(ID, { blank: true, ended: false }, { env })).toMatchObject({ closed: [] });
+      await call;
+      const popup = await closeBackgroundTabs(ID, { blank: true, ended: false }, { env });
+      expect(popup).toMatchObject({ closed: [{ url: "about:blank", session: null }] });
       const ended = await closeBackgroundTabs(ID, { blank: false, ended: true }, { env });
-      expect(ended).toMatchObject({ closed: [{ url: page("gamma") }], failed: [] });
+      expect(ended).toMatchObject({ closed: [{ url: masked }], failed: [] });
       expect(await urls()).toEqual([page("alpha"), "about:blank"]);
       expect(await titleOf(a)).toBe("alpha");
       await go(d, "delta");
@@ -233,6 +254,10 @@ describe.skipIf(reason !== undefined)(
         ),
       });
       expect(await urls()).toEqual([page("alpha"), "about:blank"]);
+      // Its tabs are the lease holder's, not "no session".
+      const view = (await backgroundTabs(ID, { env }))!;
+      const lease = view.sessions.find((s) => s.lease)?.id;
+      expect(view.tabs.map((t) => t.session)).toEqual([lease, lease]);
       await a.end();
       expect(await closeBackgroundTabs(ID, { blank: true, ended: false }, { env })).toMatchObject({
         closed: [{ url: "about:blank" }],
