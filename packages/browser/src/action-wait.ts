@@ -14,17 +14,18 @@ import type { UpstreamTab } from "./upstream.js";
  *   started at all in that window;
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
- *   whichever comes first: a page behind its popup draws few frames, a hidden one none);
+ *   whichever comes first: a page behind its popup draws few frames; a hidden one draws none, so
+ *   Node counts 16 ms ticks for it);
  * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
  *   `DOMContentLoaded`, through its redirects, and its DOM was still for two animation frames too.
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
  *   Playwright reports the popup's page only after that request is answered, so the request is
  *   matched to the address on the context in between. A popup another page opens is not this
  *   action's, and one whose first answer opens no page (failed, 204, 205) is dropped. The events
- *   come on a CDP session of the page that the first action waits for, `SESSION_WAIT_MS` at most:
- *   Chrome does not finish the setup while a dialog shows, and the action may be what answers
- *   it. A popup a frame of another
- *   site opens is announced on that frame's session, so it counts only once Playwright reports it.
+ *   come on a CDP session of the page that an action waits for while it is not set up yet,
+ *   `SESSION_WAIT_MS` at most: Chrome does not finish the setup while a dialog shows, and the
+ *   action may be what answers it. A popup a frame of another site opens is announced on that
+ *   frame's session, so it counts only once Playwright reports it.
  *
  * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
  * this page: `settle`, the request cap and `settle` again whenever the action started requests.
@@ -119,12 +120,7 @@ export interface SettleCDPSession {
 
 /** The parts of a frame the wait uses. */
 export interface SettleFrame {
-  evaluate(
-    fn: (arg: { frames: number; maxMs: number }) => Promise<boolean>,
-    arg: { frames: number; maxMs: number },
-    options?: undefined,
-    isolatedContext?: boolean,
-  ): Promise<unknown>;
+  evaluate<A, R>(fn: (arg: A) => R, arg: A, options?: undefined, isolatedContext?: boolean): Promise<Awaited<R>>;
 }
 
 /** The parts of a request the wait uses. */
@@ -347,9 +343,9 @@ const WINDOW_OPENS = new WeakMap<object, WindowOpens>();
 /**
  * The page's `Page.windowOpen` events, on a CDP session of its own made once per page. The session
  * is set up in the background: its listeners hear the events once `Page.enable` is done, which
- * never happens while a dialog shows, so an action waits for it only `SESSION_WAIT_MS`. Undefined for a page without `context()`; outside Chromium
- * the session fails and no event comes. Either way the wait sees a popup only once Playwright
- * reports its page.
+ * never happens while a dialog shows, so an action waits for it only `SESSION_WAIT_MS`. Undefined
+ * for a page without `context()`; outside Chromium the session fails and no event comes. Either
+ * way the wait sees a popup only once Playwright reports its page.
  */
 function windowOpens(page: SettlePage): WindowOpens | undefined {
   const opens = WINDOW_OPENS.get(page);
@@ -676,7 +672,7 @@ class ActionWatch {
       if (stop()) return "quiet";
       this.phase = "dom";
       const quiet = await untilStop(
-        domQuiet(popup, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames),
+        domQuiet(popup, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames, stop),
         stop,
       );
       if (stop()) return "quiet";
@@ -697,7 +693,7 @@ class ActionWatch {
       // within a few frames.
       const before = this.activity;
       this.phase = "requests";
-      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames);
+      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames, stop);
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
         const grace = Math.min(this.timings.grace, this.settle);
@@ -739,23 +735,25 @@ class ActionWatch {
   }
 }
 
+/** A hidden page's tick, counted from Node: about a frame at 60 fps. */
+const HIDDEN_TICK_MS = 16;
+let stillIds = 0;
+
 /**
  * Runs in the utility world of a frame: resolves `true` once no node of the document (or of an
  * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A frame is
  * the next animation frame or a 50 ms timer, whichever comes first: a page behind its own popup
- * may get one frame a second. A hidden page renders no frames, so it counts 16 ms ticks instead,
- * timed by messages to itself: Chrome slows its timers to one a second. Self-contained, as
- * Playwright serializes it.
+ * may get one frame a second. A hidden page draws no frames and Chrome runs its timers once a
+ * second, so when the page is hidden, or goes hidden, it resolves `"hidden"` and leaves its
+ * count of changes in the utility world (`__turnoStill`, under `id`) for Node to read every 16 ms
+ * (`stillHidden`). Self-contained, as Playwright serializes it.
  */
-function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise<boolean> {
+function stillFor({ frames, maxMs, id }: { frames: number; maxMs: number; id: number }): Promise<boolean | "hidden"> {
   const FRAME_FALLBACK_MS = 50;
-  const HIDDEN_TICK_MS = 16;
   return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    let dirty = false;
-    let calm = 0;
+    const record = { changes: 0 };
     const observer = new MutationObserver(() => {
-      dirty = true;
+      record.changes++;
     });
     const options = { subtree: true, childList: true, attributes: true, characterData: true };
     const roots: Node[] = [document];
@@ -768,58 +766,116 @@ function stillFor({ frames, maxMs }: { frames: number; maxMs: number }): Promise
         if (shadow) roots.push(shadow);
       }
     }
+    let done = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const finish = (still: boolean) => {
-      observer.disconnect();
-      channel.port1.close();
+    let fallback: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      done = true;
+      document.removeEventListener("visibilitychange", hide);
       clearTimeout(timer);
+      clearTimeout(fallback);
+    };
+    const finish = (still: boolean) => {
+      stop();
+      observer.disconnect();
       resolve(still);
     };
+    function hide() {
+      if (done || document.visibilityState !== "hidden") return;
+      stop();
+      const g = globalThis as unknown as Record<string, Map<number, unknown>>;
+      if (!g.__turnoStill) g.__turnoStill = new Map();
+      g.__turnoStill.set(id, { record, observer });
+      resolve("hidden");
+    }
+    document.addEventListener("visibilitychange", hide);
     timer = setTimeout(() => finish(false), maxMs);
+    let calm = 0;
+    let seen = 0;
     const tick = () => {
-      if (dirty) {
-        dirty = false;
+      if (done) return;
+      if (record.changes !== seen) {
+        seen = record.changes;
         calm = 0;
       } else calm++;
       if (calm >= frames) finish(true);
       else next();
     };
-    // The next frame or a 50 ms timer, whichever comes first; a hidden page draws none.
+    // The next frame or a 50 ms timer, whichever comes first.
     const next = () => {
       let ticked = false;
-      let fallback: ReturnType<typeof setTimeout> | undefined;
       const once = () => {
         if (ticked) return;
         ticked = true;
         clearTimeout(fallback);
         tick();
       };
-      if (document.visibilityState === "hidden") {
-        // Chrome runs a hidden page's timers once a second; its messages it does not slow down.
-        const until = performance.now() + HIDDEN_TICK_MS;
-        channel.port1.onmessage = () => {
-          if (performance.now() >= until) once();
-          else channel.port2.postMessage(0);
-        };
-        channel.port2.postMessage(0);
-        return;
-      }
       fallback = setTimeout(once, FRAME_FALLBACK_MS);
       requestAnimationFrame(once);
     };
-    next();
+    if (document.visibilityState === "hidden") hide();
+    else next();
   });
+}
+
+/** In the utility world: the count of changes `stillFor` left under `id`, or -1 when it is gone. */
+function stillChanges(id: number): number {
+  const watch = (
+    globalThis as unknown as Record<string, Map<number, { record: { changes: number } }>>
+  ).__turnoStill?.get(id);
+  return watch ? watch.record.changes : -1;
+}
+
+/** In the utility world: stops the observer `stillFor` left under `id`. */
+function stillRelease(id: number): void {
+  const watches = (globalThis as unknown as Record<string, Map<number, { observer: MutationObserver }>>).__turnoStill;
+  watches?.get(id)?.observer.disconnect();
+  watches?.delete(id);
+}
+
+/**
+ * A hidden frame's still check, timed from Node: every 16 ms it reads the count of changes
+ * `stillFor` keeps in the page, `quiet` once it did not move for `frames` ticks, `busy` at
+ * `until` (`performance.now()` in Node) or once `stop` holds (the wait ended without it), `gone`
+ * when the count went with its document.
+ */
+async function stillHidden(
+  frame: SettleFrame,
+  id: number,
+  frames: number,
+  until: number,
+  stop: () => boolean,
+): Promise<"quiet" | "busy" | "gone"> {
+  try {
+    let seen = 0;
+    let calm = 0;
+    while (performance.now() < until && !stop()) {
+      await new Promise((r) => setTimeout(r, HIDDEN_TICK_MS));
+      const changes = await frame.evaluate(stillChanges, id, undefined, true);
+      if (changes < 0) return "gone";
+      if (changes !== seen) {
+        seen = changes;
+        calm = 0;
+      } else if (++calm >= frames) return "quiet";
+    }
+    return "busy";
+  } catch {
+    return "gone";
+  } finally {
+    frame.evaluate(stillRelease, id, undefined, true).catch(() => {});
+  }
 }
 
 /**
  * Whether the page's frames are still: `quiet` when every watched frame was still for two frames,
  * `busy` when one kept changing until `maxMs`, `gone` when a check could not run (a navigation
- * replaced the document).
+ * replaced the document). `stop` ends the polling of a hidden frame when the wait ended first.
  */
 async function domQuiet(
   page: SettlePage,
   maxMs: number,
   quietFrames: number = QUIET_FRAMES,
+  stop: () => boolean = () => false,
 ): Promise<"quiet" | "busy" | "gone"> {
   if (page.isClosed()) return "gone";
   // A child frame that does not answer a trivial script (`frame-answer.ts`) is not asked again.
@@ -827,12 +883,17 @@ async function domQuiet(
     .frames()
     .filter((f, i) => i === 0 || !knownSilent(f as unknown as ProbeFrame))
     .slice(0, MAX_FRAMES);
-  const arg = { frames: quietFrames, maxMs: Math.max(1, Math.round(maxMs)) };
+  const until = performance.now() + maxMs;
   const looks = await Promise.all(
     frames.map(async (frame, i) => {
       try {
+        const arg = { frames: quietFrames, maxMs: Math.max(1, Math.round(maxMs)), id: ++stillIds };
         // The fourth argument is patchright's: true runs it in the utility world.
-        const check = frame.evaluate(stillFor, arg, undefined, true).then((still) => (still ? "quiet" : "busy"));
+        const check = frame
+          .evaluate(stillFor, arg, undefined, true)
+          .then((still) =>
+            still === "hidden" ? stillHidden(frame, arg.id, quietFrames, until, stop) : still ? "quiet" : "busy",
+          );
         if (i === 0) return await check;
         // A child that does not answer within FRAME_ANSWER_MS is silent, and counts as still: a
         // frame whose renderer is busy for good would hold the action until its ceiling.

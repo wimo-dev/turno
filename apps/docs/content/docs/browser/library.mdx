@@ -75,19 +75,22 @@ that keeps the base on its own; it returns `undefined` when nothing changed.
 `settleAfter(page, action, options)` runs `action` and returns its result once the page
 is done with it: the requests the action started have finished, a navigation has reached
 `DOMContentLoaded`, and the DOM was still for two animation frames (each the next frame or 50 ms,
-whichever comes first; on a hidden page 16 ms). A popup the action opens
+whichever comes first; on a hidden page, whose timers Chrome runs once a second, a 16 ms tick
+that Node counts). A popup the action opens
 (`window.open`, a link with `target="_blank"`) is waited for too, through its redirects, until its
 page has reached `DOMContentLoaded` and its DOM was still, up to the ceiling. The page says it
 opens one before the popup exists (Chrome's `Page.windowOpen`, on a CDP session the first wait on
-a page opens), and the popup's first request is matched to it on the browser context. The first
-action on a page waits for that session up to 100 ms, so a single input event (a mouse click at a
-point, a key) does not reach the page before the session hears it; it takes a few milliseconds.
-Chrome does not finish setting the session up while a dialog shows, and the action may be what
-answers the dialog: then the action waits the 100 ms and goes ahead. A popup another page opens, and a first request that opens
+a page opens), and the popup's first request is matched to it on the browser context. An action
+waits for that session up to 100 ms while it is not set up yet (as a rule, the first action on a
+page), so a single input event (a mouse click at a point, a key) does not reach the page before the
+session hears it; it takes a few milliseconds. Chrome does not finish setting the session up while
+a dialog shows, and the action may be what answers the dialog: then the action waits the 100 ms
+and goes ahead, and so does each next one while the dialog holds the session. A popup another
+page opens, and a first request that opens
 no page (it failed, or it answered 204 or 205), are not waited for. Neither is a popup the page
 asks for later than `settle` after the action, or after the wait has ended. Outside Chromium, for a
 page without `context()`, for a popup a frame of another site opens (the frame says it opens it,
-not the page), or for one the first action on a page opens while a dialog holds its session, the
+not the page), or for one an action opens while a dialog holds the page's session, the
 wait sees a popup only once Playwright reports its page, after the popup's first answer, and waits for
 it only when that comes within `settle` of the action. The ceiling and its costs are
 the server's, in [Actions](/docs/browser/actions#actions); `settle`
