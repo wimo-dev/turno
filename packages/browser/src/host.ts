@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { BrowserContext, Frame, Page } from "patchright-core";
+import type { BrowserContext, CDPSession, Frame, Page } from "patchright-core";
 import { FRAME_ANSWER_MS, boundSnapshots, frameName } from "./frame-answer.js";
 import { type PressureLevel, type PressureProbe, memoryPressureProbe } from "turno-core/memory";
 import type { SecretStore } from "turno-core/secrets";
@@ -1480,6 +1480,22 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     });
   }
 
+  /** The CDP session that holds each throttled tab's CPU rate: Chrome drops the rate when it detaches. */
+  private readonly throttled = new WeakMap<Page, CDPSession>();
+
+  /** Runs `page`'s main thread `rate` times slower (`Emulation.setCPUThrottlingRate`); 1 ends it. */
+  private async throttle(page: Page, rate: number): Promise<void> {
+    let cdp = this.throttled.get(page);
+    if (!cdp && rate === 1) return;
+    cdp ??= await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+    if (rate !== 1) this.throttled.set(page, cdp);
+    else {
+      this.throttled.delete(page);
+      await cdp.detach().catch(() => {});
+    }
+  }
+
   /**
    * `session` is the client session mcpd put in the call's `_meta`. Only turno tools
    * see it; stock tools run exactly as before. Upstream's HTTP server (`--port`) never passes it.
@@ -1520,6 +1536,31 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         throw e;
       });
       return { ...result, content: [...(result.content ?? []), { type: "text", text: await meter.report() }] };
+    }
+    const { cpuRate, ...others } = (args._meta ?? {}) as { cpuRate?: unknown };
+    if (name === "browser_emulate_media" && cpuRate !== undefined) {
+      const call = { ...args, _meta: others };
+      const running = await this.current?.catch(() => undefined);
+      const page = await this.currentPageOf(session ?? DIRECT_SESSION).catch(() => undefined);
+      if (typeof cpuRate !== "number" || !(cpuRate >= 1)) return errorResult("_meta.cpuRate must be 1 or more", json);
+      if (!running || !page) return errorResult("there is no tab to throttle yet: open a page first", json);
+      try {
+        await this.throttle(page, cpuRate);
+      } catch (error) {
+        const why = (error as Error).message.split("\n")[0];
+        const engine = running.launched.engine;
+        return errorResult(
+          `CPU throttling needs Chrome (its DevTools Emulation domain), and this browser runs on ${engine}: ${why}`,
+          json,
+        );
+      }
+      if (Object.entries(call).some(([k, v]) => k !== "_meta" && v !== undefined))
+        return await this.callTool(name, call, signal, session, sample, client, progress);
+      return {
+        content: [
+          { type: "text", text: `### Result\nCPU ${cpuRate === 1 ? "not throttled" : `throttled ${cpuRate}x`}` },
+        ],
+      };
     }
     let limit: number | ScriptLimit;
     try {

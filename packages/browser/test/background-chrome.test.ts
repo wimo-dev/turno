@@ -433,6 +433,34 @@ describe.skipIf(reason !== undefined)(
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 120_000);
 
+    it("do emulate --cpu slows the session's tab down, through navigations, until default or end", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      const loop =
+        "function=() => { const t = performance.now(); let x = 0; for (let i = 0; i < 3e7; i++) x += i; return performance.now() - t; }";
+      // Wall time of a fixed loop, the fastest of 3: a runner busy with other work only adds to it.
+      const once = () =>
+        Number(/### Result\n([\d.]+)/.exec(tb("do", ID, "call", "browser_evaluate", "--arg", loop).stdout)?.[1]);
+      const took = () => Math.min(once(), once(), once());
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      tb("do", ID, "open", page("one"));
+      const base = took();
+      expect(tb("do", ID, "emulate", "--cpu", "6").stdout).toContain("emulating: cpu 6x slower");
+      tb("do", ID, "open", page("two"));
+      expect(took() / base).toBeGreaterThan(2);
+      expect(tb("do", ID, "session").stdout).toContain("emulating: cpu 6x slower");
+      expect(tb("do", ID, "emulate", "--cpu", "default").stdout).toContain("emulating: nothing");
+      expect(took() / base).toBeLessThan(1.6);
+      tb("do", ID, "emulate", "--cpu", "6");
+      expect(tb("do", ID, "end").status).toBe(0);
+      const two = /(\d+): [^\n]*\[two\]/.exec(tb("do", ID, "tabs").stdout)?.[1];
+      expect(tb("do", ID, "tabs", "select", two!).status).toBe(0);
+      expect(took() / base).toBeLessThan(1.6);
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 150_000);
+
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const tb = (...args: string[]) =>

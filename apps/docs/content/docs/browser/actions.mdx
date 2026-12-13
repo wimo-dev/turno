@@ -533,6 +533,10 @@ set in. A `call browser_emulate_media` is not kept: `session` does not show it a
 clear it. Under humanize `full` they are an override of the page a site can compare with the
 system: `--forced-colors active`, Windows' contrast mode, is refused on another platform, and the
 others print a warning; they are meant for testing your own site.
+`--cpu <rate>` runs the tab's main thread that many times slower (`4` is a mid-range phone),
+with Chrome's `Emulation.setCPUThrottlingRate`, and `--cpu default` ends it; it lasts for the session
+like the media features, shows as `cpu 4x slower`, and goes with `end` and with `tabs new` or `tabs
+select`. It needs Chrome: on another engine the command fails and names the engine.
 
 ### One session per agent or shell
 

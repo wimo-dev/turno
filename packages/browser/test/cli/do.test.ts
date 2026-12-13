@@ -455,14 +455,30 @@ describe("do emulate", () => {
     expect((await run(at("light"), "linux", ["--forced-colors", "active"])).errors).toEqual([]);
   });
 
-  it("tabs new and select set the features the session emulates in the tab they reach, and only those", async () => {
+  it("tabs new and select set the media features the session emulates, and only those, and its CPU rate", async () => {
     const none = recording();
     const c = ctx(at(), {}, { ...standaloneHost(), doTransport: none.transport });
     expect(await browserDo(c, ["school", "tabs", "select", "1"], fakeIo({}))).toBe(0);
-    expect(none.calls.map((x) => x.tool)).toEqual(["browser_tabs"]);
+    expect(none.calls[1]).toEqual({ tool: "browser_emulate_media", args: { _meta: { cpuRate: 1 } } });
     const dark = recording({ "color-scheme": "dark" });
     const d = ctx(at(), {}, { ...standaloneHost(), doTransport: dark.transport });
     expect(await browserDo(d, ["school", "tabs", "new"], fakeIo({}))).toBe(0);
-    expect(dark.calls[1]).toEqual({ tool: "browser_emulate_media", args: { colorScheme: "dark" } });
+    expect(dark.calls[1]).toEqual({
+      tool: "browser_emulate_media",
+      args: { colorScheme: "dark", _meta: { cpuRate: 1 } },
+    });
+  });
+
+  it("--cpu goes to the server in _meta.cpuRate, beside --humanize; a rate under 1 is refused", async () => {
+    const { transport, calls } = recording();
+    const c = ctx(at(), {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "emulate", "--cpu", "4", "--humanize", "light"], io)).toBe(0);
+    expect(calls).toEqual([{ tool: "browser_emulate_media", args: { _meta: { cpuRate: 4, humanize: "light" } } }]);
+    expect(io.lines).toContain("emulating: cpu 4x slower");
+    for (const bad of ["0.5", "fast", ""])
+      expect(await browserDo(c, ["school", "emulate", "--cpu", bad], io).catch((e: Error) => e.message)).toMatch(
+        /--cpu takes how many times slower the CPU runs, 1 or more/,
+      );
   });
 });

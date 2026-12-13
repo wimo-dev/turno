@@ -226,7 +226,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
           if (!saved) return false;
           const live = current();
           const session = live && (await reopen(live));
-          // The tab outlives the session: it goes back to the browser's own media features.
+          // The tab outlives the session: it goes back to the browser's own media features and CPU.
           if (session && live.emulation)
             await session
               .callTool("browser_emulate_media", clearMedia(live.emulation), { timeoutMs: 10_000 })

@@ -167,17 +167,22 @@ const MEDIA: Record<string, { arg: string; values: string[] }> = {
   contrast: { arg: "contrast", values: ["more", "no-preference"] },
 };
 
-/** The media features a session emulates, by flag (`color-scheme: dark`). */
+/** What a session emulates, by flag (`color-scheme: dark`, `cpu: 4`). */
 export type Emulation = Record<string, string>;
 
-/** browser_emulate_media's arguments for `e`; a feature set to `default` clears its override. */
-function mediaArgs(e: Emulation): Record<string, string | null> {
-  return Object.fromEntries(Object.entries(e).map(([f, v]) => [MEDIA[f]!.arg, v === "default" ? null : v]));
+/**
+ * browser_emulate_media's arguments for `e`; a feature set to `default` clears its override. The
+ * CPU rate goes in `_meta.cpuRate`, which the server applies with `Emulation.setCPUThrottlingRate`.
+ */
+function mediaArgs(e: Emulation): Record<string, unknown> {
+  const { cpu, ...media } = e;
+  const args = Object.fromEntries(Object.entries(media).map(([f, v]) => [MEDIA[f]!.arg, v === "default" ? null : v]));
+  return cpu === undefined ? args : { ...args, _meta: { cpuRate: cpu === "default" ? 1 : Number(cpu) } };
 }
 
 /** browser_emulate_media's arguments that clear what `e` set. */
-export function clearMedia(e: Emulation): Record<string, null> {
-  return Object.fromEntries(Object.keys(e).map((f) => [MEDIA[f]!.arg, null]));
+export function clearMedia(e: Emulation): Record<string, unknown> {
+  return mediaArgs(Object.fromEntries(Object.keys(e).map((f) => [f, "default"])));
 }
 
 /**
@@ -201,7 +206,9 @@ function emulateUnderFull(c: Ctx, id: string, p: Parsed, flag: string | undefine
 
 function emulationText(e: Emulation | undefined): string {
   const set = Object.entries(e ?? {});
-  return set.length ? set.map(([f, v]) => `${f} ${v}`).join(", ") : "nothing (the browser's own media features)";
+  return set.length
+    ? set.map(([f, v]) => (f === "cpu" ? `cpu ${v}x slower` : `${f} ${v}`)).join(", ")
+    : "nothing (the browser's own media features)";
 }
 
 function int(p: Parsed, name: string): number | undefined {
@@ -418,11 +425,11 @@ const ACTIONS: Record<string, Action> = {
     },
   },
   emulate: {
-    synopsis: Object.entries(MEDIA)
+    synopsis: `${Object.entries(MEDIA)
       .map(([f, { values }]) => `[--${f} ${values.join("|")}]`)
-      .join(" "),
-    summary: "emulate CSS media features for the rest of the session (default drops one), like dark mode",
-    flags: Object.fromEntries(Object.keys(MEDIA).map((f) => [f, { type: "string" as const }])),
+      .join(" ")} [--cpu <rate>]`,
+    summary: "emulate CSS media features or a slower CPU for the rest of the session (default drops one)",
+    flags: Object.fromEntries([...Object.keys(MEDIA), "cpu"].map((f) => [f, { type: "string" as const }])),
     min: 0,
     max: 0,
     shape: "page",
@@ -434,7 +441,12 @@ const ACTIONS: Record<string, Action> = {
           fail(`--${f} takes ${[...values, "default"].join(", ")}, not "${v}"`);
         if (v !== undefined) set[f] = v;
       }
-      if (!Object.keys(set).length) fail(`emulate needs at least one of --${Object.keys(MEDIA).join(", --")}`);
+      const cpu = str(p, "cpu");
+      if (cpu !== undefined && cpu !== "default" && !(Number(cpu) >= 1))
+        fail(`--cpu takes how many times slower the CPU runs, 1 or more (like 4), or default, not "${cpu}"`);
+      if (cpu !== undefined) set.cpu = cpu;
+      if (!Object.keys(set).length)
+        fail(`emulate needs at least one of --${[...Object.keys(MEDIA), "cpu"].join(", --")}`);
       return { tool: "browser_emulate_media", args: mediaArgs(set) };
     },
   },
@@ -903,7 +915,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const timeout = timeoutS * 1000;
   return await t.session(async (s) => {
     const tool = cl.tool;
-    const once = () => s.call(tool, { ...cl.args, ...meta }, timeout);
+    const both = { ...(cl.args._meta as object | undefined), ...("_meta" in meta ? meta._meta : {}) };
+    const callArgs = { ...cl.args, ...(Object.keys(both).length ? { _meta: both } : {}) };
+    const once = () => s.call(tool, callArgs, timeout);
     const { result, tries } = waitMs ? await whileRefused(once, waitMs) : { result: await once(), tries: 1 };
     const closing = action === "close" && result.isError !== true;
     if (closing) await s.end();
@@ -936,17 +950,20 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     if (waitMs && !r.ok && REFUSED.test(r.error ?? ""))
       r.error = `nothing answered at ${cl.args.url} for ${waitFlag} (${tries} tries): start the server, or wait longer with --wait-server`;
     if (r.ok && action === "emulate") {
-      const set = Object.fromEntries(Object.keys(MEDIA).flatMap((f) => (str(p, f) ? [[f, str(p, f)!]] : [])));
+      const set = Object.fromEntries(
+        [...Object.keys(MEDIA), "cpu"].flatMap((f) => (str(p, f) ? [[f, str(p, f)!]] : [])),
+      );
       const next = Object.fromEntries(Object.entries({ ...s.emulation, ...set }).filter(([, v]) => v !== "default"));
       s.setEmulation?.(next);
       r.result = `emulating: ${emulationText(next)}`;
     }
-    // A tab the session moves to gets the features it emulates; the others stay as the tab has them.
-    const mine = s.emulation && Object.keys(s.emulation).length ? s.emulation : undefined;
-    if (r.ok && mine && action === "tabs" && /^(new|select)$/.test(p.positionals[0] ?? "")) {
-      const again = await s.call("browser_emulate_media", mediaArgs(mine), timeout);
-      if (again.isError) r.warnings.push(`could not emulate ${emulationText(mine)} in this tab`);
-      else r.notes.push(`emulating: ${emulationText(mine)}`);
+    // A tab the session moves to gets the media features the session emulates, the others staying as
+    // the tab has them, and its CPU rate (none: full speed), so a rate another session left there goes.
+    if (r.ok && action === "tabs" && /^(new|select)$/.test(p.positionals[0] ?? "")) {
+      const mine = s.emulation && Object.keys(s.emulation).length ? s.emulation : undefined;
+      const again = await s.call("browser_emulate_media", mediaArgs({ cpu: "default", ...mine }), timeout);
+      if (again.isError && mine) r.warnings.push(`could not emulate ${emulationText(mine)} in this tab`);
+      else if (mine) r.notes.push(`emulating: ${emulationText(mine)}`);
     }
     if (r.ok && bool(p, "snapshot") && act!.shape === "page" && !closing) {
       const snap = await s.call("browser_snapshot", {}, timeout).catch(() => undefined);
