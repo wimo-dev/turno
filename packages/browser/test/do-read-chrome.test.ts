@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { type Server, createServer } from "node:http";
+import { type Server, type ServerResponse, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
@@ -62,10 +62,31 @@ function tb(...args: string[]): Promise<{ code: number; stdout: string; stderr: 
   });
 }
 
-/** A sign-in page with some text on it. */
-async function site(): Promise<{ url: string; close(): Promise<void> }> {
+/**
+ * A sign-in page with some text on it. Chrome's request for /favicon.ico gets an empty 204, as
+ * on the bench's site: a 404 counts as a console error of the page, and when it arrives after
+ * `do open` returned (as on a slow machine) upstream reports the tab's changed header in the next
+ * stock call's result as a Page section. With `lateFavicon`, the request is held until
+ * `answerFavicon()`, which answers it and resolves when the answer is sent (at once when the
+ * browser has not asked). Answered with a 404 there, the parity test fails at its Page check.
+ */
+async function site(lateFavicon = false): Promise<{
+  url: string;
+  answerFavicon(): Promise<void>;
+  close(): Promise<void>;
+}> {
+  let held: ServerResponse | undefined;
   const server: Server = createServer((req, res) => {
-    if (new URL(req.url ?? "/", "http://x").pathname !== "/login") {
+    const path = new URL(req.url ?? "/", "http://x").pathname;
+    if (lateFavicon && path === "/favicon.ico") {
+      held = res;
+      return;
+    }
+    if (path === "/favicon.ico") {
+      res.writeHead(204).end();
+      return;
+    }
+    if (path !== "/login") {
       res.writeHead(404).end();
       return;
     }
@@ -83,7 +104,22 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const { port } = server.address() as { port: number };
   return {
     url: `http://127.0.0.1:${port}`,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    answerFavicon: async () => {
+      const res = held;
+      held = undefined;
+      if (!res) return;
+      await new Promise<void>((resolve) =>
+        res
+          .on("finish", () => resolve())
+          .writeHead(204)
+          .end(),
+      );
+    },
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
   };
 }
 
@@ -101,7 +137,7 @@ describe.skipIf(reason !== undefined)(
   reason ? `do read on real Chrome (skipped: ${reason})` : "do read on real Chrome",
   () => {
     it("prints what it printed with browser_evaluate, on the bench's pages and on a table and a form", async () => {
-      const web = await site();
+      const web = await site(true);
       onTestFinished(() => web.close());
       const { startSite } = (await import(pathToFileURL(join(root, "bench/browser/lib/fixtures.mjs")).href)) as {
         startSite(): Promise<{ url: string; close(): Promise<void> }>;
@@ -115,6 +151,8 @@ describe.skipIf(reason !== undefined)(
         // Read first: the script below makes the origin one a script of the agent ran on.
         const text = await tb("do", "parity", "read", "--max-chars", "0");
         const json = await tb("do", "parity", "read", "--max-chars", "0", "--json");
+        // The sign-in page's favicon is answered now, after the reads, as on a slow machine.
+        if (url.startsWith(web.url)) await web.answerFavicon();
         const before = await tb(
           "do",
           "parity",

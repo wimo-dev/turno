@@ -361,6 +361,12 @@ export async function startSite() {
       }, 1500);
       return;
     }
+    // An empty 204 for the icon Chrome asks for: a 404 would count as a console error of the page.
+    if (path === "/favicon.ico") {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
     const report = /^\/tabs\/report\/(\d+)$/.exec(path);
     const html = report ? reportPage(Number(report[1])) : PAGES[path]?.(site);
     if (!html) {
