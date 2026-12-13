@@ -272,6 +272,18 @@ function duration(ms: number): string {
   return `${Math.round(ms / 1000)}s`;
 }
 
+/** A session's key as `/tabs` names it: its start, never the whole key. */
+const label = (key: string) => key.slice(0, 8);
+
+function labelled<T extends { session: string | null }>(row: T): T {
+  return { ...row, session: row.session === null ? null : label(row.session) };
+}
+
+function json(res: ServerResponse, body: unknown): void {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
 /** Serves `host` as the identity's background server until it closes. */
 export async function serveBackground(host: Host, options: BackgroundOptions): Promise<BackgroundServer> {
   const { identity, idleMs } = options;
@@ -322,15 +334,21 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
     await shared.endSession(s.key).catch(() => {});
   };
 
-  /** With `"sharing": "session"`, why `s` may not call now, or undefined when it holds the browser. */
-  const leaseRefusal = (s: Session): string | undefined => {
-    if (options.sharing() === "tabs") return undefined;
+  /** The lease's holder, once a lease whose session went or fell idle is dropped. */
+  const currentHolder = () => {
     if (holder) {
       const h = holder.session;
       const gone = h.ended || (h.owner !== undefined && !pidAlive(h.owner));
       const idle = h.inflight.size === 0 && Date.now() - h.lastSeen > leaseMs;
       if (gone || idle) holder = undefined;
     }
+    return holder?.session;
+  };
+
+  /** With `"sharing": "session"`, why `s` may not call now, or undefined when it holds the browser. */
+  const leaseRefusal = (s: Session): string | undefined => {
+    if (options.sharing() === "tabs") return undefined;
+    currentHolder();
     if (holder && holder.session !== s) {
       const h = holder.session;
       return (
@@ -426,9 +444,7 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
     }
     if (pathname === "/tabs" && req.method === "GET") {
       // `tabs <id>` and `sessions <id>`: read without a session, and without starting the browser.
-      const label = (key: string) => key.slice(0, 8);
       const now = Date.now();
-      const tabs = (await shared.tabs()).map((t) => ({ ...t, session: t.session === null ? null : label(t.session) }));
       const list = [...sessions.values()].map((s) => ({
         id: label(s.key),
         owner: s.owner ?? null,
@@ -436,8 +452,29 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
         calls: s.inflight.size,
         lease: holder?.session === s,
       }));
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ sharing: options.sharing(), tabs, sessions: list }));
+      json(res, { sharing: options.sharing(), tabs: (await shared.tabs()).map(labelled), sessions: list });
+      return;
+    }
+    if (pathname === "/tabs/close" && req.method === "POST") {
+      // `tabs <id> --close-blank` and `--close-ended`: the tabs no live session of this server holds.
+      const q = new URL(req.url ?? "/", "http://localhost").searchParams;
+      const live = new Set([...sessions.values()].map((s) => s.key));
+      const busy = [...sessions.values()].some((s) => s.inflight.size > 0);
+      // "sharing": "session": every tab belongs to the session with the lease, or to the call running.
+      const h = options.sharing() === "tabs" ? undefined : currentHolder();
+      if (h || (busy && options.sharing() !== "tabs")) {
+        const who = h
+          ? `session ${label(h.key)}${h.owner === undefined ? "" : ` (pid ${h.owner})`} holds`
+          : "a call runs in";
+        json(res, {
+          closed: [],
+          failed: [],
+          refused: `${who} the browser ("sharing": "session"), and its tabs are its own`,
+        });
+        return;
+      }
+      const r = await shared.closeTabs({ blank: q.has("blank"), ended: q.has("ended") }, live, busy);
+      json(res, { closed: r.closed.map(labelled), failed: r.failed.map((f) => ({ ...f, row: labelled(f.row) })) });
       return;
     }
     if (pathname !== "/mcp") {

@@ -697,6 +697,13 @@ export interface TabRow {
   idleMs: number | null;
 }
 
+/** What `closeTabs` closed, the tabs that would not close with the error, and why none closed. */
+export interface ClosedTabs {
+  closed: TabRow[];
+  failed: { row: TabRow; error: string }[];
+  refused?: string;
+}
+
 /** `page.title()`, or "" when it does not come within `ms`. */
 async function titleWithin(page: Page, ms: number): Promise<string> {
   let timer: NodeJS.Timeout | undefined;
@@ -2275,18 +2282,22 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * not come within a second (a dialog holds the page's scripts) is left empty.
    */
   async tabRows(now = Date.now()): Promise<TabRow[]> {
+    return (await this.tabEntries(now)).map((e) => e.row);
+  }
+
+  private async tabEntries(now: number): Promise<{ page: Page; row: TabRow }[]> {
     const running = await this.current?.catch(() => undefined);
     if (!running || !running.launched.isOpen()) return [];
     const { governor, sharing } = running;
     const tabs = backendContext(running.backend)?.tabs() ?? [];
-    const rows = tabs.map(async (tab, index): Promise<TabRow | undefined> => {
+    const rows = tabs.map(async (tab, index) => {
       const page = tab.page;
       if (page.isClosed() || (running.launched.userBrowser && !governor.governs(page))) return undefined;
       const parked = governor.parkedUrl(page);
       const info = sharing?.tabInfo(page);
       // The same URL mask as every other output: the URL first, so the title hides what it held.
       const url = this.host.redactor.text(parked ?? page.url());
-      return {
+      const row: TabRow = {
         index,
         url,
         title: this.host.redactor.text(tab.modalStates().length ? "" : await titleWithin(page, 1000)),
@@ -2295,8 +2306,41 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         held: info?.held ?? false,
         idleMs: info?.usedAt == null ? null : Math.max(0, now - info.usedAt),
       };
+      return { page, row };
     });
-    return (await Promise.all(rows)).filter((r): r is TabRow => r !== undefined);
+    return (await Promise.all(rows)).filter((e) => e !== undefined);
+  }
+
+  /**
+   * `tabs <id> --close-blank` and `--close-ended`: the blank tabs (not parked), and the tabs whose
+   * session is not in `live`; never a tab a session holds or works in now. While `busy` (a call
+   * runs), a blank tab no session has used yet is left: a tab `browser_tabs new` or a popup is
+   * opening.
+   */
+  async closeTabs(
+    what: { blank: boolean; ended: boolean },
+    live: ReadonlySet<string>,
+    busy: boolean,
+  ): Promise<ClosedTabs> {
+    const out: ClosedTabs = { closed: [], failed: [] };
+    const running = await this.current?.catch(() => undefined);
+    if (!running) return out;
+    const { sharing } = running;
+    for (const { page, row } of await this.tabEntries(Date.now())) {
+      const blank = what.blank && !row.parked && row.url === "about:blank" && !(busy && row.session === null);
+      const ended = what.ended && row.session !== null && !live.has(row.session);
+      if (!blank && !ended) continue;
+      // Checked again right before the close: a session may have taken it during the titles.
+      const working = sharing ? sharing.protectedPages() : [backendContext(running.backend)?.currentTab()?.page];
+      if (page.isClosed() || sharing?.tabInfo(page).held || working.includes(page)) continue;
+      try {
+        await page.close();
+        out.closed.push(row);
+      } catch (error) {
+        out.failed.push({ row, error: this.host.redactor.text((error as Error).message) });
+      }
+    }
+    return out;
   }
 
   /** The tab a session's backend calls current now, without starting anything. */
@@ -4156,6 +4200,8 @@ export interface SharedHost {
   endSession(session: string): Promise<void>;
   /** The open browser's tabs (`SessionBackend.tabRows`); empty while none is open. Starts nothing. */
   tabs(): Promise<TabRow[]>;
+  /** `SessionBackend.closeTabs`, with this server's live sessions. Starts nothing. */
+  closeTabs(what: { blank: boolean; ended: boolean }, live: ReadonlySet<string>, busy: boolean): Promise<ClosedTabs>;
   /** Closes the browser. */
   dispose(): Promise<void>;
 }
@@ -4193,6 +4239,9 @@ export function shareHost(host: Host): SharedHost {
     },
     async tabs() {
       return (await (await backend?.catch(() => undefined))?.tabRows()) ?? [];
+    },
+    async closeTabs(what, live, busy) {
+      return (await (await backend?.catch(() => undefined))?.closeTabs(what, live, busy)) ?? { closed: [], failed: [] };
     },
     async dispose() {
       const b = await backend?.catch(() => undefined);
