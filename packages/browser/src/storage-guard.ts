@@ -34,8 +34,12 @@ import type { ToolResult } from "./upstream.js";
 /** Longest a read of the page's web storage may take: a page that is navigating can stall it. */
 const STORAGE_READ_MS = 750;
 
-/** The page's localStorage and sessionStorage items, or none when they cannot be read in time. */
-async function webStorage(page: Page | undefined): Promise<{ local: Item[]; session: Item[] }> {
+/**
+ * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
+ * `held` resolves first: a dialog that holds the page's scripts holds the read with them, so the
+ * read would only run out its time. The next call reads them again.
+ */
+async function webStorage(page: Page | undefined, held?: Promise<void>): Promise<{ local: Item[]; session: Item[] }> {
   if (!page || page.isClosed()) return { local: [], session: [] };
   const read = async (kind: "localStorage" | "sessionStorage"): Promise<Item[]> => {
     let timer: NodeJS.Timeout | undefined;
@@ -45,6 +49,7 @@ async function webStorage(page: Page | undefined): Promise<{ local: Item[]; sess
         new Promise<Item[]>((resolve) => {
           timer = setTimeout(() => resolve([]), STORAGE_READ_MS);
         }),
+        ...(held ? [held.then(() => [])] : []),
       ]);
     } catch {
       return [];
@@ -75,11 +80,14 @@ export class StorageGuard {
 
   constructor(private readonly redactor: Redactor) {}
 
-  /** Reads the cookies and the page's web storage; every value the rule masks joins the redactor. */
-  async refresh(context: BrowserContext, page: Page | undefined): Promise<StorageSeen> {
+  /**
+   * Reads the cookies and the page's web storage; every value the rule masks joins the redactor.
+   * `held`: resolves once a dialog that holds the page shows, which ends the storage read.
+   */
+  async refresh(context: BrowserContext, page: Page | undefined, held?: Promise<void>): Promise<StorageSeen> {
     const [cookies, web] = await Promise.all([
       (async () => (await context.cookies()) as unknown as StateCookie[])().catch(() => [] as StateCookie[]),
-      webStorage(page),
+      webStorage(page, held),
     ]);
     for (const c of cookies)
       this.mask(`c\u0000${c.httpOnly ? 1 : 0}\u0000${c.name}\u0000${c.value}`, () =>

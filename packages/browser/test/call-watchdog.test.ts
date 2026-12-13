@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,6 +149,44 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       // or during the checks turno runs after it.
       const after = Number(req.url.slice("/early?after=".length));
       res.end(`<title>early</title><p>Home</p><script>setTimeout(() => alert("Pick a profile"), ${after})</script>`);
+      return;
+    }
+    if (req.url === "/coop-popup") {
+      // Its own browsing context group: the opener stays, cut off (`window.opener` is null).
+      res.setHeader("cross-origin-opener-policy", "same-origin");
+      res.end(`<title>coop</title><script>alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/coop-opener") {
+      res.end(`<title>opener</title><button id="open" onclick="window.open('/coop-popup')">Open</button>`);
+      return;
+    }
+    if (req.url === "/frame-alert-on-message") {
+      res.end(`<title>frame</title><script>onmessage = () => alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/frame-alert") {
+      res.end(`<title>frame</title><script>alert("Session about to end")</script>`);
+      return;
+    }
+    if (req.url === "/other-site-frame" || req.url === "/frame-popup") {
+      // A frame of another site (the same server under another host name), in a renderer of its own.
+      const other = `http://${String(req.headers.host).replace("127.0.0.1", "localhost")}`;
+      const frame = req.url === "/frame-popup" ? "/frame-alert" : "/frame-alert-on-message";
+      res.end(`<title>framed</title><iframe src="${other}${frame}"></iframe>`);
+      return;
+    }
+    if (req.url === "/frame-popup-opener") {
+      res.end(`<title>opener</title><button id="open" onclick="window.open('/frame-popup')">Open</button>`);
+      return;
+    }
+    if (req.url === "/other-site-opener") {
+      // The same server under another host name: another site, so the popup gets a renderer of its own.
+      const other = `http://${String(req.headers.host).replace("127.0.0.1", "localhost")}/later`;
+      // A blank popup first, then the other site in it: the popup's opener is known from the start.
+      res.end(
+        `<title>opener</title><button id="open" onclick="const w = window.open('about:blank'); w.location.href = '${other}'">Open</button>`,
+      );
       return;
     }
     if (req.url === "/later") {
@@ -445,6 +484,48 @@ describe.skipIf(reason !== undefined)(
         expect(nav.ms).toBeLessThan(10_000);
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
         expect(answered.isError, answered.text).toBe(false);
+      },
+      120_000,
+    );
+
+    // A popup of another site, one of the tab's origin that COOP cut off from it, and a frame of
+    // another site (in the tab, or in a popup of the tab's origin) run in a renderer of their own:
+    // their alert holds nothing of the tab, so the tab's web storage is read after the call as with
+    // no dialog. `then` runs in the tab once the value is kept: it has the frame alert, or keeps the
+    // tab's renderer at work a moment so that the read takes a while.
+    const busy = "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 400); })";
+    it.each([
+      ["a popup of another site", "/other-site-opener", ""],
+      ["a popup of the tab's origin that COOP cut off", "/coop-opener", ""],
+      ["a frame of another site in the tab", "/other-site-frame", "frames[0].postMessage('go', '*')"],
+      ["a frame of another site in a popup of the tab's origin", "/frame-popup-opener", busy],
+    ])(
+      "reads the value a tab keeps in web storage while %s shows an alert",
+      async (_, path, then) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start();
+        await timed(client, "browser_navigate", { url: `${web.url}${path}` });
+        if (path.endsWith("-opener")) {
+          await timed(client, "browser_click", { target: "#open", element: "Open" });
+          // The opener's tab list does not show the popup's dialog: the popup's tab does, once selected.
+          let seen = "";
+          for (let i = 0; i < 40 && !seen.includes("Session about to end"); i++) {
+            const tabs = await timed(client, "browser_tabs", { action: "list" });
+            if (tabs.text.includes("- 1:"))
+              seen = (await timed(client, "browser_tabs", { action: "select", index: 1 })).text;
+            if (!seen.includes("Session about to end")) await new Promise((r) => setTimeout(r, 50));
+          }
+          expect(seen).toContain("Session about to end");
+          await timed(client, "browser_tabs", { action: "select", index: 0 });
+        }
+        const token = randomBytes(24).toString("base64url");
+        const kept = await timed(client, "browser_evaluate", {
+          function: `() => { localStorage.setItem("session", ${JSON.stringify(token)}); ${then}; return "value:" + ${JSON.stringify(token)}; }`,
+        });
+        expect(kept.isError, kept.text).toBe(false);
+        expect(kept.text).not.toContain(token);
+        expect(kept.text).toContain("value:[masked]");
       },
       120_000,
     );

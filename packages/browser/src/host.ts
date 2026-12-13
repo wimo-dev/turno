@@ -30,6 +30,7 @@ import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
 import { coveredBeforeCall, resolveFailure } from "./diagnose.js";
+import { allFramesOf, originOf, reachesOpener } from "./page-origin.js";
 import {
   type Engine,
   type EngineFlags,
@@ -116,7 +117,7 @@ import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
-import { StorageGuard } from "./storage-guard.js";
+import { StorageGuard, type StorageSeen } from "./storage-guard.js";
 import { StepReports } from "./step-reports.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
@@ -800,6 +801,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly dialogPages = new Set<Page>();
   /** Each popup's opener, once known (`page.opener()`). */
   private readonly openerOf = new WeakMap<Page, Page>();
+  /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
+  private readonly chromiumPages = new WeakSet<Page>();
   /** Per session: the part of its running call that has not finished, for the call watchdog. */
   private readonly pendingPart = new Map<string, string>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
@@ -1079,6 +1082,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           await launched.close();
         },
       });
+      const chromium =
+        launched.engine === "chrome" ||
+        launched.engine === "attach" ||
+        (launched.engine === "upstream" && launched.context.browser()?.browserType().name() === "chromium");
       // Every snapshot of every page masks its password and one-time code fields.
       const masked = new WeakSet<Page>();
       const mask = (page: Page) => {
@@ -1089,6 +1096,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         maskSnapshots(page, (fields) => this.noteFields(page, fields));
         // The origins of its blank and srcdoc frames, for deciding a dialog's message at once.
         this.host.guard.observe(page);
+        if (chromium) this.chromiumPages.add(page);
         // Upstream listens for dialogs on every page already, so these change nothing for the page.
         // A popup's opener: a dialog in the popup holds the opener's calls too (they share a
         // renderer), so the opener is known before the dialog is told about.
@@ -1540,6 +1548,29 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * The storage guard's read after a call (`storage-guard.ts`). A dialog holds the scripts of the
+   * pages that share its renderer, the read of their web storage with them: the read ends once a
+   * dialog that holds the page shows (`holdsScripts`), now or while it reads, instead of running
+   * out its time. Any other dialog leaves the read to go on, as with no dialog.
+   */
+  private async refreshStorage(context: BrowserContext, page: Page | undefined): Promise<StorageSeen> {
+    if (!page || page.isClosed()) return await this.host.storage.refresh(context, page);
+    let listener: ((p: Page) => void) | undefined;
+    const held = new Promise<void>((resolve) => {
+      listener = (p) => {
+        void this.holdsScripts(p, page).then((holds) => holds && resolve());
+      };
+      this.dialogListeners.add(listener);
+      for (const p of this.dialogPages) if (!p.isClosed()) listener(p);
+    });
+    try {
+      return await this.host.storage.refresh(context, page, held);
+    } finally {
+      if (listener) this.dialogListeners.delete(listener);
+    }
+  }
+
+  /**
    * A wait for a dialog in `page`'s tab family (`tab-titles.ts`): at once when one shows now.
    * `others`: only a dialog of another page of the family counts, not one of `page` itself.
    */
@@ -1557,6 +1588,34 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.dialogListeners.add(listener);
     });
     return { shown, stop: () => listener && this.dialogListeners.delete(listener) };
+  }
+
+  /**
+   * Whether a dialog in `shown` surely holds the scripts of `page`, in a Chromium browser: every
+   * frame of `shown` is of `page`'s origin by its URL, so whichever opened the dialog is too (a
+   * frame of another site, or a blank one whose origin the URL does not say, rules it out), and
+   * `shown` is `page`, or a page of its tab family still in its browsing context group, every
+   * opener on the way to the family's first page still reachable (COOP or `noopener` give a popup a
+   * group, and a renderer, of its own). Then the two share a renderer. Anything it cannot tell is
+   * not held: the read runs as with no dialog. Another engine's renderers are not Chrome's, so a
+   * dialog there never ends the read.
+   */
+  private async holdsScripts(shown: Page, page: Page): Promise<boolean> {
+    if (!this.chromiumPages.has(page) || shown.isClosed()) return false;
+    const origin = originOf(page.url());
+    if (origin === undefined || !allFramesOf(shown, origin)) return false;
+    if (shown === page) return true;
+    if (!this.family(shown, page)) return false;
+    for (const end of [shown, page]) {
+      let at = end;
+      for (let i = 0; i < 16; i++) {
+        const up = this.openerOf.get(at);
+        if (!up) break;
+        if (!(await reachesOpener(at))) return false;
+        at = up;
+      }
+    }
+    return true;
   }
 
   /** Whether two pages share a first opener: a tab and the popups opened from it, at any depth. */
@@ -1978,7 +2037,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (missing) return errorResult(missing, json);
       }
       // A file the call writes is redacted as it is written: the values must be known before.
-      if (saving || typeof args.filename === "string") await storage.refresh(browserContext, page());
+      if (saving || typeof args.filename === "string") await this.refreshStorage(browserContext, page());
       if (counted) network++;
       if (saving) state++;
       let result: ToolResult;
@@ -1988,7 +2047,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (counted) network--;
         if (saving) state--;
       }
-      const seen = await storage.refresh(browserContext, page());
+      const seen = await this.refreshStorage(browserContext, page());
       const masked = storage.maskResult(name, result, seen);
       const reports = acting ? waits.get(acting) : undefined;
       if (acting) waits.delete(acting);
@@ -2429,8 +2488,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         (scriptView ? await this.withheldScript(name, pin?.page ?? stock?.currentPage(), json) : undefined) ?? handled;
       // A script may have read or set a session cookie or storage item: its value joins the
       // redactor before the result leaves, as after a stock call.
-      if (SCRIPT_TOOLS.has(name) && browserContext)
-        await this.host.storage.refresh(browserContext, stock?.currentPage());
+      if (SCRIPT_TOOLS.has(name) && browserContext) await this.refreshStorage(browserContext, stock?.currentPage());
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
