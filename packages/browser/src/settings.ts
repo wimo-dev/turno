@@ -99,7 +99,9 @@ import { parseDuration, parseSize } from "./units.js";
  *   `"proxy"` (the default) through the identity's proxy like the rest, or `"off"`, none. A fresh
  *   profile downloads 10-20 MB of them.
  * - `tabLocks.ended` (format 15): with `"sharing": "tabs"`, what happens to a session's tabs when
- *   mcpd says it ended: `"keep"` (the default) leaves them open, `"close"` closes them.
+ *   mcpd says it ended: `"keep"` (the default) leaves them open, `"close"` closes them. The tabs
+ *   it opened itself that never started loading a page nor ran page code close with `"keep"` too,
+ *   but for the browser's last tab; popups stay.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
