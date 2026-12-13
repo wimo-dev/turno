@@ -112,6 +112,7 @@ export {
   type StartBackgroundOptions,
   type StartedBackground,
   backgroundStatus,
+  backgroundTabs,
   openBackgroundSession,
   startBackground,
   stopBackground,
