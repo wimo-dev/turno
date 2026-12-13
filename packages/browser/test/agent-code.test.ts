@@ -120,6 +120,9 @@ describe("AgentCode routes", () => {
     const code = new AgentCode();
     await ran(code, "browser_run_code_unsafe", undefined);
     expect(await code.refusal(page(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
+    expect(code.serverCodeRefusal("browser_request_human")).toMatch(
+      /browser_request_human starts no step in this browser: browser_run_code_unsafe ran.*restart the server, or use another identity/,
+    );
   });
 });
 

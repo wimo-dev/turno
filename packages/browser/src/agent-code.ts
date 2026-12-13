@@ -283,6 +283,20 @@ export class AgentCode {
   }
 
   /**
+   * Why `what` (a person step) does not start in this browser, or undefined: once
+   * browser_run_code_unsafe ran (`everywhere`), code of the agent can be on every page, where the
+   * person may type a password, until this server ends.
+   */
+  serverCodeRefusal(what: string): string | undefined {
+    if (this.everywhere !== "server-code") return undefined;
+    return `${what} starts no step in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list, where the person may type a password. Nothing was started. This holds while this server runs, whatever the agent closes or reloads: restart the server, or use another identity, for a step.${
+      this.userBrowser
+        ? " This is the person's own Chrome, where that code outlives this server too: the person also closes the tabs the agent used or restarts Chrome first."
+        : ""
+    }`;
+  }
+
+  /**
    * Why `what` (a person step) does not start while a route with a body of its own is active that
    * can answer a request of the page (any http(s) address; a pattern that cannot be read counts),
    * or undefined. The message names each such pattern and who can remove it.

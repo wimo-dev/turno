@@ -247,13 +247,16 @@ What it guards against:
   opener's; any page while a route the agent added with `browser_route` is active, and afterwards
   a page of an origin that loaded something while it was, in any browser context; and every page
   once `browser_run_code_unsafe` ran, since init scripts and routes added from there cannot be
-  listed. This holds while the server runs, whatever the agent closes or reloads, attach mode
-  included, since such code can outlive its page. With an identity that has a persistent profile,
-  something a script left installed for a site, such as a service worker, can stay active after
-  the browser restarts, and a later server does not know about it, so the person clears the site's
-  data before signing in again; in attach mode the person also closes the site's tabs or restarts
-  Chrome before signing in again. A frame that does not answer counts with its URL's origin; one
-  with no URL of its own that does not answer while a script runs counts as every origin. The
+  listed. Once `browser_run_code_unsafe` ran, `browser_request_human` starts no step either (the
+  refusal says to restart the server or use another identity), and `browser_run_code_unsafe` does
+  not run while a step is open. This holds while the server runs, whatever the agent closes or
+  reloads, attach mode included, since such code can outlive its page. With an identity that has a
+  persistent profile, something a script left installed for a site, such as a service worker, can
+  stay active after the browser restarts, and a later server does not know about it, so the
+  person clears the site's data before signing in again; in attach mode the person also closes
+  the site's tabs or restarts Chrome before signing in again. A frame that does not answer counts
+  with its URL's origin; one with no URL of its own that does not answer while a script runs
+  counts as every origin. The
   refusal says what to do; nothing is filled in its place. While `browser_login` fills, a flow's
   `browser_login` step included, the script tools are refused on every page, and `browser_login`
   fills no page while a script tool call is still running. A script tool runs on the page it was

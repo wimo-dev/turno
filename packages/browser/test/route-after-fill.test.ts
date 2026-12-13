@@ -268,6 +268,27 @@ describe.skipIf(reason !== undefined)(
       expect(after.text).not.toMatch(/does not start while a route/);
     }, 120_000);
 
+    it("starts no person step once browser_run_code_unsafe ran, and a fresh server does", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("code", sb.env);
+      const step = { instruction: "Sign in with your password" };
+      const client = await start("code");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const ran = await call(client, "browser_run_code_unsafe", { code: "async (page) => page.title()" });
+      expect(ran.error, ran.text).toBe(false);
+      const refused = await call(client, "browser_request_human", step);
+      expect(refused.error, refused.text).toBe(true);
+      expect(refused.text).toMatch(/browser_request_human starts no step in this browser: browser_run_code_unsafe ran/);
+      expect(refused.text).toMatch(/restart the server, or use another identity/);
+      await client.close();
+
+      const fresh = await start("code");
+      await call(fresh, "browser_navigate", { url: `${web.url}/login` });
+      const after = await call(fresh, "browser_request_human", step);
+      expect(after.text).not.toMatch(/starts no step in this browser/);
+    }, 120_000);
+
     it("adds a route with a status alone, or request headers alone, before and after a fill", async () => {
       const web = await site();
       onTestFinished(() => web.close());

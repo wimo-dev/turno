@@ -2863,14 +2863,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? await this.lastClickOf(page, params.target).catch(() => undefined)
         : undefined;
     const said = uiStrings(running.locale).lastClick;
-    // From this check to `steps.open` below nothing awaits: a route asked for meanwhile sees the
-    // step open (`noteAgentCode`), or the step sees the route.
+    // From these checks to `steps.open` below nothing awaits: a route asked for meanwhile sees the
+    // step open (`noteAgentCode`), or the step sees the route; browser_run_code_unsafe waits
+    // behind an open step.
     const baseURL = this.host.config.browser?.contextOptions?.baseURL;
-    const routed = this.host.agentCode.bodyRouteRefusal(
-      HUMAN_STEP_TOOL,
-      session ?? DIRECT_SESSION,
-      typeof baseURL === "string" ? baseURL : undefined,
-    );
+    const routed =
+      this.host.agentCode.serverCodeRefusal(HUMAN_STEP_TOOL) ??
+      this.host.agentCode.bodyRouteRefusal(
+        HUMAN_STEP_TOOL,
+        session ?? DIRECT_SESSION,
+        typeof baseURL === "string" ? baseURL : undefined,
+      );
     if (routed) return errorResult(routed, json);
     const banner = click
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
@@ -2951,6 +2954,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (filling) {
         pin?.release();
         return filling;
+      }
+      // A call that passed the hold before a person step opened: the step checked for this state
+      // with no await before it opened, so code that could reach every page does not start under it.
+      if (name === "browser_run_code_unsafe" && this.steps.running) {
+        pin?.release();
+        return `${name} is refused while a person step (${HUMAN_STEP_TOOL}) is open: code run there can reach every page, where the person may type a password. Call it again once the step has ended.`;
       }
       const run = this.host.agentCode.scriptRuns(name, page, ctx);
       script.pin = pin;
