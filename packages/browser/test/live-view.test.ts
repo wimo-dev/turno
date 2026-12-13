@@ -284,7 +284,7 @@ describe.skipIf(reason)(`live view and take-over with a real Chrome${reason ? ` 
   // With humanize on, the sign-in page gets the `full` level: the 45 characters of the email and
   // the password are typed key by key at the persona's pace (7.1 s at the median, 10 s at the
   // 99.9th percentile of the plans), and the clicks travel and pause. On CI runners that added
-  // about 14 s at the median to the run without it, on Linux, macOS and Windows alike. The slowest
+  // about 12-14 s at the median to the run without it, on Linux, macOS and Windows. The slowest
   // run without it took 27.8 s on a loaded runner and the largest addition was 20.6 s: 48.4 s
   // together, which the 60 s limit covers with room to spare.
   it.each([
