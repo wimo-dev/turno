@@ -65,6 +65,7 @@ import { idleMs } from "./idle-timer.js";
 import {
   DEFAULT_STEP_TIMEOUT_MS,
   HUMAN_STEP_TOOL,
+  STEP_SCRIPT_NOTICE,
   type StepParams,
   parseStepCall,
   runStep,
@@ -2881,6 +2882,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
       : undefined;
     if (!unseen) this.notify(click ? said.title.toLowerCase() : "your turn", params.instruction);
+    // Said, not refused: a script of the agent counts on this site (`AgentCode.scriptRanOn`).
+    const notice = this.host.agentCode.scriptRanOn(page) ? STEP_SCRIPT_NOTICE : undefined;
     const hold: { step?: OpenStep<StepResultOf>; since?: number; released: boolean } = { released: false };
     // The step runs on its own: a call that stops waiting leaves it up for the next one.
     const stop = new AbortController();
@@ -2897,6 +2900,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       currentPage: () => stock.currentPage(),
       locale: running.locale,
       cue: click ? "last-click" : this.challengeUrls.get(page) === page.url() ? "captcha" : "step",
+      ...(notice ? { notice } : {}),
       held: (since) => {
         if (since !== undefined) hold.since = since;
       },

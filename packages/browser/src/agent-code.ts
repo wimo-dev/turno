@@ -279,6 +279,14 @@ export class AgentCode {
     return undefined;
   }
 
+  /**
+   * Whether `page` shows an origin a script of the agent counts on (`scriptRuns`, or a load while
+   * a route was active), or every origin counts. Read from the frames' URLs, with no await.
+   */
+  scriptRanOn(page: Page): boolean {
+    return this.everywhere !== undefined || urlOrigins(page).some((origin) => this.origins.has(origin));
+  }
+
   /** A session added a route with a body of its own (`ownBody`): `bodyRouteRefusal` names it. */
   bodyRouteAsked(session: string, pattern: unknown): void {
     if (typeof pattern !== "string") return;

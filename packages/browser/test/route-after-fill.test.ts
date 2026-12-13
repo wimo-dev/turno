@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { writeFlow } from "../src/flows.js";
+import { STEP_SCRIPT_NOTICE } from "../src/human-step.js";
 import { addIdentity } from "../src/identities.js";
 import { liveLink, liveStatus } from "../src/live-client.js";
 import { SESSION_META_KEY } from "../src/session.js";
@@ -384,6 +385,8 @@ describe.skipIf(reason !== undefined)(
       await view.resume();
       const ended = await call(fresh, "browser_request_human", { continue: true });
       expect(ended.text).toMatch(/^### Person step\nThe step ended after/);
+      // No script of the agent ran on this site in this server: the step says nothing about one.
+      expect(ended.text).not.toContain(STEP_SCRIPT_NOTICE);
     }, 120_000);
 
     it("lets a route and browser_run_code_unsafe held behind a step run once the step ends", async () => {
@@ -414,6 +417,28 @@ describe.skipIf(reason !== undefined)(
       const code = await ran;
       expect(code.error, code.text).toBe(false);
       expect(code.text).not.toMatch(/while a person step/);
+    }, 120_000);
+
+    it("tells the person, and the agent, when a script of the agent ran on the step's site", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("told", sb.env);
+      const client = await start("told", ["--live"]);
+      const view = await openView("told");
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const ran = await call(client, "browser_evaluate", { function: "() => document.title" });
+      expect(ran.error, ran.text).toBe(false);
+      const first = await call(client, "browser_request_human", { instruction: "Sign in", waitMs: 1_000 });
+      expect(first.text).toMatch(/^### Person step still open/);
+      await stepStarted("told");
+      await until(
+        () => view.events(),
+        (e) => e.includes(STEP_SCRIPT_NOTICE),
+      );
+      expect(view.events()).toContain(STEP_SCRIPT_NOTICE);
+      await view.resume();
+      const ended = await call(client, "browser_request_human", { continue: true });
+      expect(ended.text).toContain(`The person was told: ${STEP_SCRIPT_NOTICE}`);
     }, 120_000);
 
     it("adds a route with a status alone, or request headers alone, before and after a fill", async () => {

@@ -354,6 +354,7 @@ export interface StepRun {
   fields: number;
   liveInputs: number;
   targetClicked: boolean;
+  notice?: string;
 }
 
 export interface StepDeps {
@@ -383,6 +384,8 @@ export interface StepDeps {
   banner?: { title: string; hint: string };
   /** What the step is for, as the live view and Chrome's highlight show it (default: a step). */
   cue?: HumanCueKind;
+  /** A line the banner and the result add (`STEP_SCRIPT_NOTICE`). */
+  notice?: string;
   /** The step holds the browser: its pause began at `since`. */
   held?(since: number | undefined): void;
   /** The step lets the browser go: called right before the held calls resume. */
@@ -476,7 +479,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const cue: HumanCue = {
     kind: deps.cue ?? "step",
     text: params.instruction,
-    ...(deps.banner ? { detail: deps.banner.hint } : {}),
+    ...(deps.banner || deps.notice ? { detail: [deps.notice, deps.banner?.hint].filter(Boolean).join(" ") } : {}),
     ...(box ? { box } : {}),
     page,
   };
@@ -499,7 +502,9 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     lang: deps.locale ?? "en",
     title: deps.banner?.title ?? strings.title,
     instruction: params.instruction,
-    hint: deps.banner?.hint ?? (params.done ? strings.hintDone : strings.hintAuto),
+    hint: [deps.banner?.hint ?? (params.done ? strings.hintDone : strings.hintAuto), deps.notice]
+      .filter(Boolean)
+      .join(" "),
     done: params.done ? strings.done : null,
   };
   const banner = new StepBanner(page, view, target);
@@ -600,6 +605,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     fields: totals.fields,
     liveInputs,
     targetClicked: totals.targetClicked,
+    ...(deps.notice ? { notice: deps.notice } : {}),
   };
 }
 
@@ -664,6 +670,10 @@ function endText(ended: StepEnd, params: StepParams): string {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** What a person step tells the person on a site where a script of the agent counts (`AgentCode.scriptRanOn`). */
+export const STEP_SCRIPT_NOTICE =
+  "The agent ran scripts on this site in this session; what you type here can be read by the page.";
+
 /** The result of a step: why it ended and what changed, never a value the person typed. */
 export function stepResult(o: {
   params: StepParams;
@@ -676,6 +686,7 @@ export function stepResult(o: {
   fields: number;
   liveInputs: number;
   targetClicked?: boolean;
+  notice?: string | undefined;
   json: boolean;
 }): ToolResult {
   const isError = o.ended === "timeout" || o.ended === "cancelled";
@@ -693,11 +704,13 @@ export function stepResult(o: {
       fieldsChanged: o.fields,
       liveViewInputs: o.liveInputs,
       ...(o.targetClicked !== undefined ? { targetClicked: o.targetClicked } : {}),
+      ...(o.notice ? { notice: o.notice } : {}),
     };
     return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }], ...(isError ? { isError } : {}) };
   }
   const out = [isError ? "### Error" : "### Person step"];
   out.push(`The step ended after ${formatPause(o.waitedMs)}: ${why}.`);
+  if (o.notice) out.push(`The person was told: ${o.notice}`);
   if (o.url !== undefined) out.push(`Current tab: ${o.url}${o.title ? ` (${JSON.stringify(o.title)})` : ""}`);
   out.push("While the person had the browser:");
   const lines = [...o.lines];

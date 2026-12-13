@@ -170,6 +170,14 @@ describe("AgentCode origins", () => {
     expect(await code.refusal(signIn(), "browser_login", "a")).toMatch(/browser_run_code_unsafe ran/);
   });
 
+  it("tells whether a script of the agent counts on a page", async () => {
+    const code = new AgentCode();
+    expect(code.scriptRanOn(signIn())).toBe(false);
+    await ran(code, "browser_evaluate", page([{ url: "https://app.example/", answer: "origin" }]));
+    expect(code.scriptRanOn(page([{ url: "https://app.example/login", answer: "origin" }]))).toBe(true);
+    expect(code.scriptRanOn(signIn())).toBe(false);
+  });
+
   it("says the refusal lasts while the server runs, what a persistent profile keeps after a restart, what the person does in their own Chrome, and that the policy is what protects", async () => {
     const code = new AgentCode();
     await ran(code, "browser_evaluate", signIn());

@@ -294,7 +294,11 @@ What it guards against:
   the site, are added as before. The other way round, `browser_login` fills no page while a route
   the agent added is active, and `browser_request_human` starts no step while a route with a body
   of its own that can match an http(s) address is active; each refusal names the patterns to
-  remove with `browser_unroute`.
+  remove with `browser_unroute`. `browser_request_human` does not refuse a page of an origin where
+  a script of the agent ran, or that loaded something while a route of the agent was active: the
+  person step says so to the person, in the live view and on the page, and the result says so to
+  the agent. To avoid that, use another identity, or restart the server before a person step on
+  such a site.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,
