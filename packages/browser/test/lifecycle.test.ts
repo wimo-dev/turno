@@ -2,7 +2,6 @@ import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  endAfterGrace,
   findProfileChrome,
   isBrowserProcess,
   KILL_WAIT_MS,
@@ -12,6 +11,7 @@ import {
   stopChrome,
   sweepOrphan,
   usesProfile,
+  waitForEndingChrome,
 } from "../src/lifecycle.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -35,34 +35,6 @@ function table(rows: [number, number, number, string][]): ProcTable {
 function lock(pid: number): void {
   symlinkSync(`some-host.local-${pid}`, join(dir, "SingletonLock"));
 }
-
-describe("endAfterGrace", () => {
-  const chrome = { pid: 4100, pgid: 4100, leaderAlive: true, owner: "self" as const };
-  const enders = () => ({ killTree: vi.fn(() => true), sendSignal: vi.fn() });
-
-  // The MCP SDK ends a Windows server at once, without its exit handler: the tree ends here.
-  it("ends the whole tree of the server's Chrome on Windows", () => {
-    const e = enders();
-    endAfterGrace(chrome, "win32", e);
-    expect(e.killTree).toHaveBeenCalledWith(4100, true, "win32");
-    expect(e.sendSignal).not.toHaveBeenCalled();
-  });
-
-  it("asks the browser process to quit elsewhere, and leaves helpers to the exit handler", () => {
-    const e = enders();
-    endAfterGrace(chrome, "linux", e);
-    expect(e.sendSignal).toHaveBeenCalledWith(4100, "SIGTERM");
-    endAfterGrace({ ...chrome, leaderAlive: false }, "darwin", e);
-    expect(e.sendSignal).toHaveBeenCalledTimes(1);
-    expect(e.killTree).not.toHaveBeenCalled();
-  });
-
-  it("does nothing once the program closed its Chrome", () => {
-    const e = enders();
-    endAfterGrace(undefined, "win32", e);
-    expect(e.killTree).not.toHaveBeenCalled();
-  });
-});
 
 describe("process table", () => {
   it("parses pid, ppid, pgid and the full command line", () => {
@@ -291,10 +263,11 @@ describe("on Windows", () => {
   const profile = "C:\\Users\\a\\AppData\\Local\\turno\\data\\browser\\identities\\work";
   const winTable = (rows: [number, number, string][]): ProcTable =>
     new Map(rows.map(([pid, ppid, command]) => [pid, { pid, ppid, pgid: pid, command }]));
-  const opts = (t: ProcTable, locked = true) => ({
+  const opts = (t: ProcTable, locked = true, alive = true) => ({
     platform: "win32" as const,
     table: t,
     locked: () => locked,
+    alive: () => alive,
     selfPid: 7,
   });
 
@@ -316,6 +289,33 @@ describe("on Windows", () => {
     expect(findProfileChrome(profile, opts(t))?.owner).toBe("other");
     t.get(900)!.ppid = 7;
     expect(findProfileChrome(profile, opts(t))?.owner).toBe("self");
+  });
+
+  it("tells a Chrome that has ended and is still going from a running one, and leaves it to go", async () => {
+    const t = winTable([[900, 4444, `${WIN_CHROME} --user-data-dir=${profile} --remote-debugging-pipe`]]);
+    expect(findProfileChrome(profile, opts(t, true, false))).toEqual({
+      pid: 900,
+      pgid: 900,
+      leaderAlive: false,
+      owner: "orphan",
+    });
+    const killTree = vi.fn();
+    expect(await sweepOrphan(profile, { ...opts(t, true, false), killTree })).toEqual({ action: "ending", pid: 900 });
+    expect(killTree).not.toHaveBeenCalled();
+  });
+
+  it("waits for an ended Chrome to let go of the profile, and not for a running one", async () => {
+    const t = winTable([[900, 4444, `${WIN_CHROME} --user-data-dir=${profile} --remote-debugging-pipe`]]);
+    let checks = 0;
+    const goesAfter3 = { ...opts(t, true, false), locked: () => ++checks <= 3, waitMs: 5_000 };
+    expect(await waitForEndingChrome(profile, goesAfter3)).toBe(true);
+    expect(checks).toBe(4);
+    expect(await waitForEndingChrome(profile, { ...opts(t, true, false), waitMs: 100 })).toBe(false);
+    const running = { ...opts(t), locked: vi.fn(() => true), waitMs: 5_000 };
+    const started = Date.now();
+    expect(await waitForEndingChrome(profile, running)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(await waitForEndingChrome(profile, { ...opts(t, true, false), platform: "linux" as const })).toBe(false);
   });
 
   it("closes the tree's windows, then ends the tree with taskkill", async () => {

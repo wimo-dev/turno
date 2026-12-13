@@ -11,7 +11,7 @@ import { findBrowser } from "../src/browsers.js";
 import { runDoctor } from "../src/doctor.js";
 import { readHealth } from "../src/health.js";
 import { createHost, serve } from "../src/host.js";
-import { findProfileChrome, startedChromePid } from "../src/lifecycle.js";
+import { startedChromePid } from "../src/lifecycle.js";
 import { readChallenges } from "../src/reputation.js";
 import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -329,7 +329,6 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])(
     "DIAG runtime lock after the server exits, run %i",
     async (run) => {
-      const { readProcTable } = await import("turno-core/process");
       const { spawn } = await import("node:child_process");
       const { cpus } = await import("node:os");
       const r = await start("locked");
@@ -346,49 +345,37 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
       const t0 = performance.now();
       const at = () => Math.round(performance.now() - t0);
       const log: string[] = [];
+      const dir = profileDir("locked");
+      const locked = () => upstream().tools.isProfileLocked(dir);
       await r.client.close();
       const nodeGone = await waitFor(() => !alive(r.pid), 10_000);
-      log.push(`node exited=${nodeGone} at ${at()} ms; chrome ${pid} alive=${alive(pid)}`);
-      const dir = profileDir("locked");
-      let last = "";
-      const end = performance.now() + 12_000;
-      while (performance.now() < end) {
-        const locked = upstream().tools.isProfileLocked(dir);
-        const procs = [...(readProcTable()?.values() ?? [])]
-          .filter((p) => p.command.includes(sb.home))
-          .map(
-            (p) =>
-              `${p.pid}<${p.ppid}:${/--type=([\w-]+)/.exec(p.command)?.[1] ?? (/crashpad/i.test(p.command) ? "crashpad" : "browser")}${/--utility-sub-type=([\w.]+)/.exec(p.command)?.[1] ? `/${/--utility-sub-type=([\w.]+)/.exec(p.command)![1]}` : ""}`,
-          )
-          .join(" ");
-        const table = readProcTable();
-        const family = [...(table?.values() ?? [])]
-          .filter((p) => p.pid === pid || p.ppid === pid)
-          .map(
-            (p) =>
-              `${p.pid}<${p.ppid}:${p.command ? (/--type=([\w-]+)/.exec(p.command)?.[1] ?? "nontype") : "NO-COMMAND"}`,
-          )
-          .join(" ");
-        const pdir = profileDir("locked");
-        const found = findProfileChrome(pdir);
-        const browserProc = [...(table?.values() ?? [])].find((p) => p.pid === pid);
-        const udd = browserProc ? (/--user-data-dir=("[^"]*"|\S+)/.exec(browserProc.command)?.[1] ?? "NO-UDD") : "gone";
-        const now = `locked=${locked} chromeAlive=${alive(pid)} found=${JSON.stringify(found)} udd=${udd} dir=${pdir} procs=[${procs}] family=[${family}]`;
-        if (now !== last) log.push(`${at()} ms ${now}`);
-        last = now;
-        if (!locked && !procs && !family) break;
-        await new Promise((res) => setTimeout(res, 100));
-      }
+      log.push(`node exited=${nodeGone} at ${at()} ms; chrome ${pid} alive=${alive(pid)} locked=${locked()}`);
+      let releasedAt: number | undefined;
+      const poll = (async () => {
+        const end = performance.now() + 60_000;
+        while (performance.now() < end) {
+          if (!locked()) {
+            releasedAt = at();
+            return;
+          }
+          await new Promise((res) => setTimeout(res, 50));
+        }
+      })();
+      const second = await start("locked");
+      const startedAt = at();
+      const res = await second.client.callTool({ name: "browser_navigate", arguments: { url: pages.url("second") } });
+      const navigatedAt = at();
+      await poll;
       log.push(
-        `end at ${at()} ms; guard: ${r
+        `second started at ${startedAt} ms; navigate ${res.isError ? `ERROR ${textOf(res).slice(0, 300)}` : "ok"} at ${navigatedAt} ms; lock released at ${releasedAt} ms; stderr: ${second
           .stderr()
           .split("\n")
-          .filter((l) => l.includes("DIAG guard"))
+          .filter((l) => l.includes("turno-browser-mcp:"))
           .join(" | ")}`,
       );
       throw new Error(`DIAG run ${run}\n${log.join("\n")}`);
     },
-    60_000,
+    120_000,
   );
 
   it("gives the lock back when Chrome closes for idle, and takes it again on the next call", async () => {

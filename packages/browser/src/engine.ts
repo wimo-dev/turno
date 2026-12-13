@@ -7,7 +7,7 @@ import { type AttachTarget, createAttachEngine, parseAttachTarget } from "./engi
 import { createCamoufoxEngine } from "./engine-camoufox.js";
 import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
-import { findProfileChrome, startedChromePid } from "./lifecycle.js";
+import { findProfileChrome, startedChromePid, waitForEndingChrome } from "./lifecycle.js";
 import { chromeNetwork, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
@@ -138,13 +138,18 @@ export function usesChromeEngine(config: McpConfig): boolean {
   );
 }
 
-async function profileLocked5Times(userDataDir: string): Promise<boolean> {
+/**
+ * Whether the profile is still locked after five checks a second apart, as upstream checks; on
+ * Windows, a Chrome that has already ended also gets the time it takes to go (`waitForEndingChrome`).
+ */
+async function profileLocked(userDataDir: string): Promise<boolean> {
   const { tools } = upstream();
   for (let i = 0; i < 5; i++) {
     if (!tools.isProfileLocked(userDataDir)) return false;
     await new Promise((r) => setTimeout(r, 1000));
   }
-  return true;
+  if (await waitForEndingChrome(userDataDir)) return false;
+  return tools.isProfileLocked(userDataDir);
 }
 
 /** Upstream's launch errors, word for word, so a user sees the same message as before. */
@@ -183,6 +188,10 @@ function profileInUse(identity: IdentityRef | undefined, userDataDir: string): E
       `Browser is already in use for ${userDataDir}, use --isolated to run multiple instances of the same browser`,
     );
   const chrome = findProfileChrome(userDataDir);
+  if (chrome && !chrome.leaderAlive && process.platform === "win32")
+    return new Error(
+      `browser identity "${identity.id}" is held by a Chrome that has ended and is still shutting down (pid ${chrome.pid}). Try again in a moment.`,
+    );
   const who = chrome ? `a Chrome that turno-browser-mcp did not start (pid ${chrome.pid})` : "another Chrome";
   return new Error(
     `browser identity "${identity.id}" is in use by ${who}: a Chrome opened by hand on this profile, or a login from an older turno. ` +
@@ -283,7 +292,7 @@ const chromeEngine: Engine = {
     let context: BrowserContext;
     let browser: Browser;
     try {
-      if (await profileLocked5Times(userDataDir)) throw profileInUse(identity, userDataDir);
+      if (await profileLocked(userDataDir)) throw profileInUse(identity, userDataDir);
       const ignore = config.browser.launchOptions.ignoreDefaultArgs;
       const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
       const applied = launchSettings(
