@@ -219,27 +219,23 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.setContent(content);
     await page.click("button");
     await page.setContent(content);
-    const started = performance.now();
-    const value = await settleAfter(page, async () => {
-      await page.click("button");
-      return 42;
-    });
-    const settled = performance.now() - started;
+    const reports: SettleReport[] = [];
+    const value = await settleAfter(
+      page,
+      async () => {
+        await page.click("button");
+        return 42;
+      },
+      { onReport: (r) => reports.push(r) },
+    );
     expect(value).toBe(42);
     expect(await page.textContent("button")).toBe("Done");
-    // The same click with no wait, in this run: what this machine takes for the click alone, the
-    // fastest of three, so one slow click does not hide the wait. A loaded CI runner makes both
-    // slower (546 ms against a fixed 500 ms limit on ubuntu, node 24). Playwright's own wait
-    // sleeps 500 ms after the action at least, so 400 leaves a margin on both sides: a fixed wait
-    // adds 500 to 520 ms, the adaptive one about 115 ms on a laptop (two frames, a few round trips).
-    let alone = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < 3; i++) {
-      await page.setContent(content);
-      const t0 = performance.now();
-      await page.click("button");
-      alone = Math.min(alone, performance.now() - t0);
-    }
-    expect(settled - alone).toBeLessThan(400);
+    // The wait's own time, from when the click returned: the click itself, which a loaded CI
+    // runner makes slower (546 ms on ubuntu, node 24), is not in it. Playwright's own wait sleeps
+    // 500 ms after the action at least, so 400 leaves a margin on both sides: a wait that long
+    // fails, and the adaptive one takes about 115 ms on a laptop (two frames, a few round trips).
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(reports[0]!.ms).toBeLessThan(400);
     await page.close();
   });
 
