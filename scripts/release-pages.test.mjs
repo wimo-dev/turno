@@ -108,7 +108,8 @@ test("escapes the opening paragraph, which loses its code marks", () => {
     dir: "browser",
     version: "0.18.0",
     date: "2026-12-13",
-    section: "### Minor Changes\n\n- aaaaaaa: `x` (`turno-browser set <id> {a}`) does it.",
+    section: "### Minor Changes\n\n- aaaaaaa: `x` (`turno-browser set <id> {a} \\d`) does it.",
   });
-  assert.match(page, /\n\nx \(turno-browser set \\<id> \\{a}\) does it\.\n/);
+  assert.match(page, /\n\nx \(turno-browser set \\<id> \\{a} \\\\d\) does it\.\n/);
+  assert.match(page, /description: "x \(turno-browser set <id> \{a} \\\\d\) does it\."/);
 });

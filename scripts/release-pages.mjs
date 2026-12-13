@@ -161,8 +161,11 @@ export function renderPage({
     ...(withTags.length ? [`with: ${JSON.stringify(withTags)}`] : []),
     "---",
   ].join("\n");
-  const intro = [first ? mdxText(description) : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
-  const body = [intro.filter(Boolean).join(" ") || mdxText(description)];
+  // The opening paragraph is the description, which lost its code marks: what was code is
+  // plain text now, backslashes included.
+  const opening = mdxText(description.replace(/\\/g, "\\\\"));
+  const intro = [first ? opening : undefined, siblingLink ? `It goes with ${siblingLink}.` : undefined];
+  const body = [intro.filter(Boolean).join(" ") || opening];
   const together = product === "cli" && withTags.some((t) => t.startsWith("turno-browser@"));
   if (upgrade.length || together) {
     const items = [
