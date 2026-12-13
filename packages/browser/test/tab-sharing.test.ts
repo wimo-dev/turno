@@ -95,6 +95,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   for (const c of clients.splice(0)) await c.close().catch(() => {});
+  console.error(`DIAG test ${expect.getState().currentTestName}`);
   await stopSandboxProcesses(sb.home);
   for (const k of ENV_KEYS) {
     if (saved[k] === undefined) delete process.env[k];
@@ -120,16 +121,14 @@ async function start(
     {},
   );
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await serve(
-    createHost({
-      config,
-      cliOptions: {},
-      tuning: { sharing: "tabs", ...(maxTabs !== undefined ? { maxTabs } : {}) },
-      ...(tabLocks ? { tabLocks } : {}),
-      ...(identity ? { identity: { id: identity, env: sb.env } } : {}),
-    }),
-    serverSide,
-  );
+  const host = createHost({
+    config,
+    cliOptions: {},
+    tuning: { sharing: "tabs", ...(maxTabs !== undefined ? { maxTabs } : {}) },
+    ...(tabLocks ? { tabLocks } : {}),
+    ...(identity ? { identity: { id: identity, env: sb.env } } : {}),
+  });
+  await serve(host, serverSide);
   const client = new Client({ name: "mcpd-like", version: "0.0.0" });
   await client.connect(clientSide);
   clients.push(client);

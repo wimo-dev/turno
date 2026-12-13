@@ -124,7 +124,94 @@ export function sandboxProcesses(home: string): { pid: number; ppid: number; pgi
  * into its profile until it has exited, and a recursive delete of the sandbox that runs at the
  * same time fails with ENOTEMPTY when a file appears in a folder it just emptied.
  */
+function diagRows(home: string): { pid: number; ppid: number; kind: string }[] {
+  return [...(readProcTable()?.values() ?? [])]
+    .filter((p) => p.command.includes(home))
+    .map((p) => ({
+      pid: p.pid,
+      ppid: p.ppid,
+      kind: `${/[^\\/"]+\.exe/i.exec(p.command)?.[0] ?? p.command.slice(0, 40)} ${/--type=[\w-]+/.exec(p.command)?.[0] ?? "(no --type)"}${/--utility-sub-type=[\w.-]+/.exec(p.command)?.[0] ? ` ${/--utility-sub-type=[\w.-]+/.exec(p.command)?.[0]}` : ""}`,
+    }));
+}
+
+function aliveCode(pid: number): string {
+  try {
+    process.kill(pid, 0);
+    return "alive";
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code ?? "error";
+  }
+}
+
 export async function stopSandboxProcesses(home: string, ms = 10_000): Promise<void> {
+  if (process.env.DIAG_CLEANUP) {
+    const t0 = Date.now();
+    const log = (m: string) => console.error(`DIAG +${Date.now() - t0}ms ${m}`);
+    if (process.env.DIAG_GRACE) {
+      const g = Date.now();
+      const gone = await waitFor(
+        () => diagRows(home).every((r) => !["alive", "EPERM"].includes(aliveCode(r.pid))),
+        20_000,
+      );
+      log(
+        `graceful exit ${gone ? "done" : "NOT done"} in ${Date.now() - g}ms; listed ${
+          diagRows(home)
+            .map((r) => `${r.pid}<${r.ppid} ${r.kind} ${aliveCode(r.pid)}`)
+            .join(" | ") || "(none)"
+        }`,
+      );
+    }
+    const rows = diagRows(home);
+    const first = new Set(rows.map((r) => r.pid));
+    log(`snapshot ${rows.length}: ${rows.map((r) => `${r.pid}<${r.ppid} ${r.kind}`).join(" | ")}`);
+    for (const r of rows) {
+      try {
+        process.kill(r.pid, "SIGKILL");
+        log(`kill ${r.pid} ok`);
+      } catch (err) {
+        log(`kill ${r.pid} ${(err as NodeJS.ErrnoException).code}`);
+      }
+    }
+    const reported = new Set<number>();
+    const end = Date.now() + ms;
+    let last = "";
+    while (Date.now() < end) {
+      const now = diagRows(home);
+      for (const r of now)
+        if (!first.has(r.pid) && !reported.has(r.pid)) {
+          reported.add(r.pid);
+          log(`NEW after kill pass ${r.pid}<${r.ppid} ${r.kind} parentAlive=${aliveCode(r.ppid)} ${aliveCode(r.pid)}`);
+        }
+      const state = now.map((r) => `${r.pid}:${aliveCode(r.pid)}`).join(",");
+      if (state !== last) log(`listed ${state || "(none)"}`);
+      last = state;
+      if (now.every((r) => aliveCode(r.pid) !== "alive" && aliveCode(r.pid) !== "EPERM")) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const left = diagRows(home).filter((r) => ["alive", "EPERM"].includes(aliveCode(r.pid)));
+    log(
+      `end left ${left.length}: ${left.map((r) => `${r.pid}<${r.ppid} ${r.kind} first=${first.has(r.pid)} ${aliveCode(r.pid)}`).join(" | ")}`,
+    );
+    for (const r of left) {
+      try {
+        process.kill(r.pid, "SIGKILL");
+        log(`second kill ${r.pid} ok`);
+      } catch (err) {
+        log(`second kill ${r.pid} ${(err as NodeJS.ErrnoException).code}`);
+      }
+    }
+    if (left.length) {
+      await waitFor(() => diagRows(home).every((r) => !["alive", "EPERM"].includes(aliveCode(r.pid))), ms);
+      log(
+        `after second kill: ${
+          diagRows(home)
+            .map((r) => `${r.pid}:${aliveCode(r.pid)}`)
+            .join(",") || "(none)"
+        }`,
+      );
+    }
+    return;
+  }
   const left = () => sandboxProcesses(home).filter((p) => alive(p.pid));
   for (const p of left()) {
     for (const sig of process.platform === "win32" ? (["SIGKILL"] as const) : (["SIGCONT", "SIGKILL"] as const)) {
