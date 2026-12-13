@@ -217,7 +217,12 @@ answered with an error that shows the dialog ([Dialogs and calls that do not fin
 and a call of a tool that limit leaves alone (listed there: `browser_act`, `browser_replay`,
 `browser_wait_for` and others) is not. `browser_batch`, one of those, returns its steps with the
 dialog under `### Modal state` and no snapshot, also when the dialog opens while it takes the
-snapshot. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
+snapshot. A popup that alerts at once can do so before the action that opened it has finished
+(the click's last step runs in the tab): that action is answered with the dialog a second later,
+as a call of its own of that tool is, and its line says `did not finish once a dialog opened`. An
+action whose call of its own is not answered that way (`browser_wait_for`, `browser_handle_dialog`,
+a new tab) runs to its end in a batch too. What it did stays done. The actions after it do not run,
+and when there are any the batch fails with the dialog shown. A popup another tab opens, and one whose first answer opens no page (a failed request, a 204), are not
 waited for. Neither is a popup that a frame of another site opens (a sign-in or payment button in
 an iframe): the frame says it opens it, not the page, so the result lists it only when it came
 within `settle`, as before. Playwright waits its fixed `settle` and no more, so a popup slower than that comes

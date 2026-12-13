@@ -1,5 +1,5 @@
 import type { Page } from "patchright-core";
-import type { OpenDialog } from "./call-watchdog.js";
+import { type OpenDialog, UNWATCHED_TOOLS, watchCall } from "./call-watchdog.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
 
@@ -248,6 +248,56 @@ function heldLines(held: { url: string; dialogs: readonly OpenDialog[] }, snapsh
 }
 
 /**
+ * Whether a call of its own of `tool` runs without the dialog watch (`host.ts`): the tools that
+ * wait on purpose or hand over to the person, the answer to the dialog itself, and a new tab, which
+ * opens apart from the tab the dialog holds. Such an action is not watched in a batch either.
+ */
+function unwatched(tool: string, args: Record<string, unknown>): boolean {
+  return (
+    UNWATCHED_TOOLS.has(tool) || tool === "browser_handle_dialog" || (tool === "browser_tabs" && args.action === "new")
+  );
+}
+
+/**
+ * An action's result, or undefined when a dialog opened in another page of the tab's family (a
+ * popup the action opened, say, that alerts as it loads) while the action ran, and the action has
+ * not finished a grace period later. A popup of the tab's site shares its renderer, so its dialog
+ * holds the tab's scripts, and the action's last steps run in the tab (Playwright's, after a
+ * click): the action would wait out its own timeout and then fail as though its target were gone.
+ * The batch is not watched as a call of its own is (`call-watchdog.ts`); each action gets the
+ * watch a call of its own of that tool gets, with the same grace, so an action that finishes on its
+ * own as the dialog opens (its wait ends on it) still returns its result. A dialog that already
+ * shows as the action starts is left to the action, as before.
+ */
+async function runAction(
+  stock: StockAccess,
+  tool: string,
+  args: Record<string, unknown>,
+): Promise<ToolResult | undefined> {
+  const watched = !unwatched(tool, args) && stock.familyDialog && !stock.shownDialog?.();
+  const run = stock.call(tool, args, { snapshot: false });
+  if (!watched) return run;
+  const others = () => {
+    const shown = stock.shownDialog?.();
+    return shown !== undefined && !shown.own;
+  };
+  return watchCall<ToolResult | undefined>(
+    run,
+    0,
+    () => stock.held?.() !== undefined,
+    () => undefined,
+    {
+      open: others,
+      on: (listener) => {
+        const wait = stock.familyDialog?.();
+        void wait?.shown.then(listener);
+        return () => wait?.stop();
+      },
+    },
+  );
+}
+
+/**
  * The snapshot after the last action, or undefined when a dialog opens meanwhile in another page of
  * the tab's family: it holds the tab's scripts, so the snapshot would not finish until the dialog
  * is answered. The snapshot left behind finishes then, and its result is dropped.
@@ -312,14 +362,22 @@ export function batchTool(): TurnoTool {
       let failure: string | undefined;
       for (const [i, a] of actions.entries()) {
         const args = a.arguments ?? {};
-        const result = await stock.call(a.tool, args, { snapshot: false });
+        const result = await runAction(stock, a.tool, args);
+        const left = actions.length - i - 1;
+        const notRun = left ? `; the ${left === 1 ? "last action" : `last ${left} actions`} did not run` : "";
+        if (!result) {
+          // What it did in the browser stays done; its result, if it comes, is dropped. The next
+          // action would be held by the same dialog.
+          lines.push(`${i + 1}. ${label(a.tool, args)}: did not finish once a dialog opened`);
+          if (left)
+            failure = `Action ${i + 1} of ${actions.length} (${label(a.tool, args)}) did not finish once a dialog opened in another page of this tab's family${notRun}.\nERROR: answer the dialog with browser_handle_dialog, then run the rest.`;
+          break;
+        }
         const parts = sections(textOf(result));
         const governor = parts.get("Tab governor");
         if (governor) notes.push(governor);
         keep(parts.get("Note"));
         attachments.push(...result.content.filter((c) => c.type !== "text"));
-        const left = actions.length - i - 1;
-        const notRun = left ? `; the ${left === 1 ? "last action" : `last ${left} actions`} did not run` : "";
         if (result.isError) {
           const error = parts.get("Error") ?? textOf(result);
           const code = errorCode(error);
