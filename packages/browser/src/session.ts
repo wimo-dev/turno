@@ -17,7 +17,8 @@ export const CLIENT_META_KEY = "io.turno/client";
 /**
  * The experimental capability a server declares in `initialize` to hear when a client session
  * ends: mcpd then sends it `SESSION_ENDED_METHOD` with `{ session: <the id above> }` for each
- * session that made a call and went away. A server without it never gets the notification.
+ * session that made a call and went away, or whose `exclusive` lease passed to another session
+ * (it may call again later with the same id). A server without it never gets the notification.
  */
 export const SESSION_CAPABILITY = "io.turno/sessions";
 

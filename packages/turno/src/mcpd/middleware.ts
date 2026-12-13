@@ -43,7 +43,9 @@ export const CLIENT_META: typeof CLIENT_META_KEY = "io.turno/client";
 
 /**
  * A server that declares this experimental capability in `initialize` hears, with
- * `SESSION_ENDED`, when a client session that made a call to it ends (`InstanceManager.detach`).
+ * `SESSION_ENDED`, when a client session that made a call to it ends (`InstanceManager.detach`), or when an
+ * `exclusive` lease passes from that session to another (the session may call again later with
+ * the same id).
  * turno-browser uses it to free that session's tabs at once (`"sharing": "tabs"`).
  */
 export const SESSION_CAPABILITY: typeof BROWSER_SESSION_CAPABILITY = "io.turno/sessions";

@@ -306,6 +306,7 @@ describe("mcpd gateway", () => {
     expect(await callText(b, "counter")).toBe("2");
     await (a.transport as StreamableHTTPClientTransport).terminateSession();
     await waitFor(() => ended().length > 0, "session_ended for the old holder");
+    await sleep(200);
     expect(ended()).toHaveLength(1);
   });
 
