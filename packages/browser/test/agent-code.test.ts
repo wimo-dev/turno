@@ -365,6 +365,10 @@ describe("AgentCode origins kept on disk", () => {
     const unreadable = new AgentCode();
     unreadable.persistTo(file, clear);
     expect(await unreadable.scriptCountsOn(signIn())).toBe("unknown");
+    // An origin a script of this server reached is known: the step says the agent ran scripts there.
+    await ran(unreadable, "browser_evaluate", signIn("https://app.example/x"));
+    expect(await unreadable.scriptCountsOn(signIn("https://app.example/login"))).toBe("ran");
+    expect(await unreadable.scriptCountsOn(signIn())).toBe("unknown");
     expect(stepNotice("unknown")).toMatch(/^Where the agent ran scripts could not be read/);
     expect(stepNotice("ran")).toBe(STEP_SCRIPT_NOTICE);
   });

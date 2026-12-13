@@ -485,7 +485,7 @@ export const UI_STRINGS: Record<UiLocale, UiStrings> = {
       hintAuto: "The agent is waiting for you and goes on by itself once this step is done.",
       scriptNotice: "The agent ran scripts on this origin; what you type here can be read by the page.",
       scriptNoticeUnknown:
-        "Where the agent ran scripts could not be read, so this origin counts as one; what you type here may be read by the page.",
+        "Where the agent ran scripts could not be read, so this origin counts as one of them; what you type here may be read by the page.",
     },
     lastClick: {
       title: "The last click is yours",
