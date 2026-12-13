@@ -4,13 +4,16 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
-import { type DoTransport, browserDo } from "../../src/cli/do.js";
+import { type DoTransport, type Emulation, browserDo } from "../../src/cli/do.js";
 import { readTool } from "../../src/read-tool.js";
 import { NOTE_HEADINGS } from "../../src/notes.js";
 import { ctx, fakeIo } from "./helpers.js";
 
 /** A transport that records the calls `do` makes and answers each with a page. */
-function recording(): { transport: DoTransport; calls: { tool: string; args: Record<string, unknown> }[] } {
+function recording(emulation?: Emulation): {
+  transport: DoTransport;
+  calls: { tool: string; args: Record<string, unknown> }[];
+} {
   const calls: { tool: string; args: Record<string, unknown> }[] = [];
   const transport: DoTransport = {
     help: { intro: "", session: "", output: "" },
@@ -23,6 +26,7 @@ function recording(): { transport: DoTransport; calls: { tool: string; args: Rec
       session: async (fn) =>
         await fn({
           resumed: false,
+          emulation,
           call: async (tool, args) => {
             calls.push({ tool, args });
             return { content: [{ type: "text", text: "### Page\n- Page URL: https://example.com/\n- Page Title: x" }] };
@@ -369,5 +373,60 @@ describe("do call --result-only", () => {
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering({ content: [] }) });
     await expect(browserDo(c, ["school", "call", "x", "--out", file], io)).rejects.toThrow(/goes with --result-only/);
     rmSync(dirname(file), { recursive: true, force: true });
+  });
+});
+
+describe("do emulate", () => {
+  /** An api whose identity runs at humanize `level` (unset: the default). */
+  const at = (level?: string) =>
+    ({
+      checkIdentitySettings: () => ({ settings: level ? { humanize: { level } } : undefined }),
+    }) as unknown as BrowserFunctions;
+
+  it("calls browser_emulate_media with the features named, default as null, and refuses none or a bad value", async () => {
+    const { transport, calls } = recording();
+    const c = ctx(at(), {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "emulate", "--color-scheme", "dark", "--contrast", "default"], io)).toBe(0);
+    expect(calls).toEqual([{ tool: "browser_emulate_media", args: { colorScheme: "dark", contrast: null } }]);
+    expect(io.lines).toContain("emulating: color-scheme dark");
+    expect(io.errors).toEqual([]);
+    const err = (args: string[]) => browserDo(c, ["school", "emulate", ...args], io).catch((e: Error) => e.message);
+    expect(await err([])).toMatch(/emulate needs at least one of --color-scheme, --reduced-motion/);
+    expect(await err(["--forced-colors", "on"])).toMatch(/--forced-colors takes active, none, default, not "on"/);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("under humanize full, refuses forced colors off Windows and warns for the rest", async () => {
+    const run = async (api: BrowserFunctions, platform: NodeJS.Platform, args: string[]) => {
+      const { transport, calls } = recording();
+      const io = fakeIo({});
+      const c = ctx(api, { platform }, { ...standaloneHost(), doTransport: transport });
+      const code = await browserDo(c, ["school", "emulate", ...args], io).catch((e: Error) => e.message);
+      return { code, calls: calls.length, errors: io.errors };
+    };
+    const refused = await run(at("full"), "darwin", ["--forced-colors", "active"]);
+    expect(refused).toMatchObject({ calls: 0 });
+    expect(refused.code).toMatch(
+      /--forced-colors active is Windows' contrast mode, and a real Chrome on darwin never reports it/,
+    );
+    // The --humanize of the command counts as the identity's would.
+    expect((await run(at(), "linux", ["--forced-colors", "active", "--humanize", "full"])).calls).toBe(0);
+    expect(await run(at("full"), "win32", ["--forced-colors", "active"])).toMatchObject({ code: 0, calls: 1 });
+    const dark = await run(at("full"), "linux", ["--color-scheme", "dark"]);
+    expect(dark).toMatchObject({ code: 0, calls: 1 });
+    expect(dark.errors[0]).toMatch(/^warning: humanize is full: emulated media features are an override of the page/);
+    expect((await run(at("light"), "linux", ["--forced-colors", "active"])).errors).toEqual([]);
+  });
+
+  it("tabs new and select set the features the session emulates in the tab they reach, and only those", async () => {
+    const none = recording();
+    const c = ctx(at(), {}, { ...standaloneHost(), doTransport: none.transport });
+    expect(await browserDo(c, ["school", "tabs", "select", "1"], fakeIo({}))).toBe(0);
+    expect(none.calls.map((x) => x.tool)).toEqual(["browser_tabs"]);
+    const dark = recording({ "color-scheme": "dark" });
+    const d = ctx(at(), {}, { ...standaloneHost(), doTransport: dark.transport });
+    expect(await browserDo(d, ["school", "tabs", "new"], fakeIo({}))).toBe(0);
+    expect(dark.calls[1]).toEqual({ tool: "browser_emulate_media", args: { colorScheme: "dark" } });
   });
 });

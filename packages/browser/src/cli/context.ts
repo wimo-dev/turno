@@ -92,6 +92,8 @@ export interface CliDeps {
   input?: VaultInput;
   /** All of stdin, for `do <id> type <ref> -`. */
   stdin?: () => Promise<string>;
+  /** The platform `do emulate` checks against (default: this machine's). */
+  platform?: NodeJS.Platform;
   /** Runs an agent's `mcp add` command for `init` (default: spawn it on this terminal). */
   run?: (command: string, args: readonly string[], io: Io) => Promise<number>;
   /**

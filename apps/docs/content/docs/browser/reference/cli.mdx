@@ -956,6 +956,12 @@ Actions:
   tabs [new [<url>] | select <n> | close <n>]
                                           the browser's tabs (others' marked in
                                           use), or open, pick or close one
+  emulate [--color-scheme light|dark] [--reduced-motion
+      reduce|no-preference] [--forced-colors active|none] [--contrast
+      more|no-preference]
+                                          emulate CSS media features for the
+                                          rest of the session (default drops
+                                          one), like dark mode
   login <site>                            sign in with a vault credential
                                           (turno-browser vault); the value never
                                           reaches the shell
