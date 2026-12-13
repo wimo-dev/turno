@@ -1,5 +1,6 @@
 import type { ElementHandle, Frame, Page } from "patchright-core";
 import type { ScriptCount } from "./agent-code.js";
+import { type OpenDialog, WITHHELD_DIALOG_MESSAGE } from "./call-watchdog.js";
 import { type StepCommand, type StepReport, type StepView, humanStepOverlay } from "./human-step-overlay.js";
 import { describeChanges, formatPause } from "./live.js";
 import type { HumanCue, HumanCueKind } from "./live-effects.js";
@@ -356,6 +357,8 @@ export interface StepRun {
   liveInputs: number;
   targetClicked: boolean;
   notice?: string;
+  /** The page of the step's tab family that shows dialogs as the step ends, with them. */
+  dialogs?: ShownDialogs;
 }
 
 export interface StepDeps {
@@ -396,6 +399,8 @@ export interface StepDeps {
   held?(since: number | undefined): void;
   /** The step lets the browser go: called right before the held calls resume. */
   released?(): void;
+  /** The page of `page`'s tab family that shows dialogs now (a dialog holds every script of the family). */
+  dialogs?(page: Page): ShownDialogs | undefined;
   pollMs?: number;
   drainMs?: number;
   now?: () => number;
@@ -539,13 +544,55 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
   const matches = params.url ? urlMatcher(params.url) : undefined;
   let ended: StepEnd | undefined;
   const ours = () => watch.gate.paused?.since === mine;
+  // What ends the step whatever the page does. A dialog the page shows holds every script in it,
+  // the banner's reads included, until someone answers it: a read must not keep the step open
+  // once the person resumed, the tab closed, the call was cancelled or the step timed out.
+  let interrupt!: () => void;
+  const interrupted = new Promise<void>((r) => {
+    interrupt = r;
+  });
+  if (mine !== undefined) void watch.gate.whenEnded(mine).then(interrupt);
+  page.on("close", interrupt);
+  deps.signal?.addEventListener("abort", interrupt);
+  const expiry = setTimeout(interrupt, Math.max(0, deadline - now()));
+  /** A read of the banner that has not come back: the page shows a dialog. */
+  let held: Promise<void> | undefined;
+  /** Resolves once the step's tab family shows a dialog (at once when it shows one now). */
+  const dialogShown = () => {
+    let off = () => {};
+    const shown = new Promise<void>((r) => {
+      if (deps.dialogs?.(page)?.dialogs.length) return r();
+      const on = () => r();
+      page.once("dialog", on);
+      off = () => page.off("dialog", on);
+    });
+    return { shown, off };
+  };
+  const read = async (first = false) => {
+    if (held) return;
+    const reading = first ? banner.show() : banner.poll();
+    let back = false;
+    void reading.then(() => {
+      back = true;
+    });
+    await Promise.race([reading, interrupted]);
+    if (back) return;
+    // The step ended while the read was out: it comes back, unless a dialog holds the page.
+    const dialog = dialogShown();
+    try {
+      await Promise.race([reading, dialog.shown]);
+    } finally {
+      dialog.off();
+    }
+    if (!back) held = reading;
+  };
   try {
     await toFront(page, deps.window);
-    await banner.show();
+    await read(true);
     let told = began;
     const pollMs = deps.pollMs ?? POLL_MS;
     for (;;) {
-      await banner.poll();
+      await read();
       const paused = watch.gate.paused;
       if (page.isClosed()) ended = "closed";
       else if (deps.signal?.aborted) ended = "cancelled";
@@ -556,6 +603,8 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
       else if (params.urlChanges && withoutHash(page.url()) !== withoutHash(startUrl)) ended = "url-changed";
       else if (
         params.selector &&
+        // A held read means the page runs no script now: a selector check would wait as long.
+        !held &&
         (await page
           .locator(params.selector)
           .first()
@@ -566,7 +615,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
       else if (now() >= deadline) ended = "timeout";
       if (ended) {
         // What ended the step (a click that showed the selector, say) came after the poll above: read it once more.
-        if (ended !== "closed") await banner.poll();
+        if (ended !== "closed") await read();
         break;
       }
       if (deps.progress && now() - told >= PROGRESS_MS) {
@@ -592,14 +641,26 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     page.off("domcontentloaded", kick);
     page.off("close", kick);
     deps.signal?.removeEventListener("abort", kick);
+    page.off("close", interrupt);
+    deps.signal?.removeEventListener("abort", interrupt);
+    clearTimeout(expiry);
+    interrupt();
     unsettle?.();
-    await banner.remove();
+    // Under a dialog the banner goes once the dialog is answered, after the read that waits for it.
+    if (held) void held.then(() => banner.remove());
+    else await banner.remove();
   }
 
   const totals = banner.totals();
   // A password or code the person typed stays in the page until it navigates: no script reads it back.
   if (totals.sensitive && !page.isClosed()) deps.guard.mark(page);
   const after = await watch.tabStates();
+  if (held) {
+    // Under the dialog the tab could not say its title (it reads as ""): it is the one it had.
+    const id = watch.idOf(page);
+    const was = before.find((t) => t.id === id);
+    for (const t of after) if (t.id === id && was && t.url === was.url && !t.title) t.title = was.title;
+  }
   const liveInputs = watch.gate.inputsOf(mine);
   deps.released?.();
   if (ours()) watch.resume();
@@ -612,6 +673,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     liveInputs,
   );
   const state = current ? after.find((t) => t.id === watch.idOf(current)) : undefined;
+  const dialogs = page.isClosed() ? undefined : deps.dialogs?.(page);
   return {
     ended: ended ?? "timeout",
     waitedMs: now() - began,
@@ -623,6 +685,7 @@ export async function runStep(params: StepParams, deps: StepDeps): Promise<StepR
     liveInputs,
     targetClicked: totals.targetClicked,
     ...(count ? { notice: noticeIn("en") } : {}),
+    ...(dialogs?.dialogs.length ? { dialogs } : {}),
   };
 }
 
@@ -696,6 +759,13 @@ export function stepNotice(count: ScriptCount, locale?: UiLocale): string {
   return count === "unknown" ? strings.scriptNoticeUnknown : strings.scriptNotice;
 }
 
+/** The page of a step's tab family that shows dialogs: the step's tab itself (`own`) or another. */
+export interface ShownDialogs {
+  url: string;
+  own: boolean;
+  dialogs: readonly OpenDialog[];
+}
+
 /** The result of a step: why it ended and what changed, never a value the person typed. */
 export function stepResult(o: {
   params: StepParams;
@@ -709,6 +779,7 @@ export function stepResult(o: {
   liveInputs: number;
   targetClicked?: boolean;
   notice?: string | undefined;
+  dialogs?: ShownDialogs | undefined;
   json: boolean;
 }): ToolResult {
   const isError = o.ended === "timeout" || o.ended === "cancelled";
@@ -727,6 +798,16 @@ export function stepResult(o: {
       liveViewInputs: o.liveInputs,
       ...(o.targetClicked !== undefined ? { targetClicked: o.targetClicked } : {}),
       ...(o.notice ? { notice: o.notice } : {}),
+      ...(o.dialogs?.dialogs.length
+        ? {
+            dialogs: o.dialogs.dialogs.map((d) => ({
+              type: d.type,
+              message: d.withheld ? WITHHELD_DIALOG_MESSAGE : d.message,
+              url: o.dialogs!.url,
+              stepTab: o.dialogs!.own,
+            })),
+          }
+        : {}),
     };
     return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }], ...(isError ? { isError } : {}) };
   }
@@ -734,6 +815,11 @@ export function stepResult(o: {
   out.push(`The step ended after ${formatPause(o.waitedMs)}: ${why}.`);
   if (o.notice) out.push(`The person was told: ${o.notice}`);
   if (o.url !== undefined) out.push(`Current tab: ${o.url}${o.title ? ` (${JSON.stringify(o.title)})` : ""}`);
+  const where = o.dialogs?.own ? "The step's tab" : `Another page of the step's tab family (${o.dialogs?.url})`;
+  for (const d of o.dialogs?.dialogs ?? [])
+    out.push(
+      `${where} shows a dialog ("${d.type}") ${d.withheld ? "whose message is withheld (the page holds values browser_login filled from the vault, or its scripts may reach a page that does)" : `with message ${JSON.stringify(d.message)}`}: no script of the step's tab runs until it is answered, and the banner goes then. Answer it with browser_handle_dialog.`,
+    );
   out.push("While the person had the browser:");
   const lines = [...o.lines];
   if (o.clicks || o.fields)

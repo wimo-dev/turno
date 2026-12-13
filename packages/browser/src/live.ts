@@ -227,6 +227,12 @@ export class PauseGate {
     return true;
   }
 
+  /** Resolves once the pause that started at `since` ends; at once when it is not on now. */
+  whenEnded(since: number): Promise<void> {
+    const p = this.pause;
+    return p && p.since === since ? p.done : Promise.resolve();
+  }
+
   /** Ends the pause and lets every held call go; false when there was none. */
   resume(): boolean {
     const p = this.pause;

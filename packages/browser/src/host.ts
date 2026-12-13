@@ -2939,6 +2939,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       released: () => {
         hold.released = true;
       },
+      dialogs: (p) => {
+        const shown = this.dialogIn(p);
+        return shown ? { url: shown.url(), own: shown === p, dialogs: this.openDialogs.get(shown) ?? [] } : undefined;
+      },
     });
     const step = this.steps.open(
       { by: HUMAN_STEP_TOOL, instruction: params.instruction, timeoutMs: params.timeoutMs },

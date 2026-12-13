@@ -30,7 +30,8 @@ const bin = join(pkg, "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
 const PASSWORD = "Person Pa55 w0rd&<secret>";
 
-async function site(): Promise<{ url: string; close(): Promise<void> }> {
+async function site(): Promise<{ url: string; beacons: string[]; close(): Promise<void> }> {
+  const beacons: string[] = [];
   const server: Server = createServer((req, res) => {
     res.setHeader("content-type", "text/html; charset=utf-8");
     const url = new URL(req.url ?? "/", "http://x");
@@ -46,12 +47,28 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.end(`<title>Sign in</title><h1>Sign in</h1>
         <input id="pw" name="password" type="password" autocomplete="current-password"
           style="position:fixed;left:100px;top:100px;width:300px;height:40px">`);
-    else res.end("<title>404</title>");
+    else if (path === "/alert")
+      // A click shows an alert; the page says so first, in the same task, so a test knows it is up.
+      res.end(`<title>Alert</title><script src="/alert.js"></script>
+        <button id="ask" style="position:fixed;left:100px;top:100px;width:300px;height:120px">Ask</button>`);
+    else if (path === "/alert.js") {
+      res.setHeader("content-type", "text/javascript");
+      res.end(
+        `addEventListener("click", () => setTimeout(() => { navigator.sendBeacon("/beacon"); alert("Hello"); }));`,
+      );
+    } else if (path === "/beacon") {
+      beacons.push(path);
+      res.end();
+    } else res.end("<title>404</title>");
   });
   return new Promise((resolve) =>
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address() as { port: number };
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => server.close(() => r())) });
+      resolve({
+        url: `http://127.0.0.1:${port}`,
+        beacons,
+        close: () => new Promise((r) => server.close(() => r())),
+      });
     }),
   );
 }
@@ -354,5 +371,58 @@ describe.skipIf(reason)(`browser_request_human with a real Chrome${reason ? ` (s
     expect(read.error).toBe(true);
     expect(read.text).toContain("browser_evaluate is refused on this page");
     expect(read.text).not.toContain(PASSWORD);
+  });
+
+  it("ends when the person resumes while an alert is open on the step's tab, and says the alert is there", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    addIdentity("alert", sb.env);
+    const client = await start("alert", ["--live"]);
+    const view = await openView("alert");
+    await call(client, "browser_navigate", { url: `${web.url}/alert` });
+    // The call waits one piece; the step goes on while the person works.
+    const first = await call(client, "browser_request_human", { instruction: "Press Ask.", waitMs: 1_000 });
+    expect(first.text).toMatch(/^### Person step still open/);
+    await stepStarted("alert");
+    await view.input({ type: "click", x: 250, y: 160 });
+    await until(
+      () => web.beacons.length,
+      (n) => n > 0,
+    );
+    await view.resume();
+    const out = await call(client, "browser_request_human", { continue: true, waitMs: 5_000 });
+    expect(out.error, out.text).toBe(false);
+    expect(out.text).toContain("the person resumed the agent");
+    expect(out.text).toContain(`The step's tab shows a dialog ("alert") with message "Hello"`);
+    // The tab cannot say its title under the dialog; it is still the one it had.
+    expect(out.text).toContain(`Current tab: ${web.url}/alert ("Alert")`);
+    expect(out.text).not.toContain("Title:");
+    const answered = await call(client, "browser_handle_dialog", { accept: true });
+    expect(answered.error, answered.text).toBe(false);
+    // The banner goes once the dialog is answered, right after the read that waited for it.
+    await until(
+      async () =>
+        (
+          await call(client, "browser_evaluate", {
+            function: `() => document.querySelectorAll("turno-human-step, turno-human-target").length`,
+          })
+        ).text,
+      (text) => /### Result\n0/.test(text),
+    );
+
+    // The timeout ends a step under a dialog too.
+    const timed = call(client, "browser_request_human", {
+      instruction: "Press Ask again.",
+      until: { timeoutMs: 3_000 },
+      waitMs: 20_000,
+    });
+    await stepStarted("alert");
+    await view.input({ type: "click", x: 250, y: 160 });
+    const late = await timed;
+    expect(web.beacons.length).toBe(2);
+    expect(late.error, late.text).toBe(true);
+    expect(late.text).toContain("nothing ended the step within 3s");
+    expect(late.text).toContain(`The step's tab shows a dialog ("alert") with message "Hello"`);
+    expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
   });
 });

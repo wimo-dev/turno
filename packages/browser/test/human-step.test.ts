@@ -79,6 +79,38 @@ describe("person step result", () => {
     });
   });
 
+  it("says which page of the tab family shows a dialog, and what kind", () => {
+    const confirm = { type: "confirm", message: "Leave?" };
+    const own = stepResult({
+      ...base,
+      ended: "resumed",
+      dialogs: { url: base.url, own: true, dialogs: [confirm] },
+      json: false,
+    });
+    expect((own.content[0] as { text: string }).text).toContain(
+      `The step's tab shows a dialog ("confirm") with message "Leave?": no script of the step's tab runs until it is answered`,
+    );
+    const popup = "https://example.com/popup";
+    const other = stepResult({
+      ...base,
+      ended: "resumed",
+      dialogs: { url: popup, own: false, dialogs: [confirm] },
+      json: false,
+    });
+    expect((other.content[0] as { text: string }).text).toContain(
+      `Another page of the step's tab family (${popup}) shows a dialog ("confirm") with message "Leave?"`,
+    );
+    const json = stepResult({
+      ...base,
+      ended: "resumed",
+      dialogs: { url: popup, own: false, dialogs: [confirm] },
+      json: true,
+    });
+    expect(JSON.parse((json.content[0] as { text: string }).text).dialogs).toEqual([
+      { type: "confirm", message: "Leave?", url: popup, stepTab: false },
+    ]);
+  });
+
   it("is an error when nothing ended the step in time", () => {
     const out = stepResult({ ...base, ended: "timeout", lines: [], clicks: 0, fields: 0, json: false });
     expect(out.isError).toBe(true);

@@ -249,6 +249,11 @@ or a text message, a second factor, accepting terms or giving consent. For those
   browser back (Hand back in the view, or `turno-browser resume`), or the timeout: 5 minutes by
   default, up to 10 (`until.timeoutMs`). That is longer than the live wait, because typing a
   password and solving a captcha, or fetching a code from your email, takes minutes.
+- A dialog the page shows (an alert, a confirm), or a popup of the tab shows, holds every script
+  of the tab, the banner's too, until someone answers it. Handing the browser back, closing the
+  tab or the timeout still ends the step then: the result says which page shows the dialog, with
+  its kind and message, for the agent to answer with `browser_handle_dialog`, and the banner goes
+  once it is answered.
 - The agent's call waits for the step at most `waitMs`: 50 seconds by default, up to 4 minutes.
   If the step has not ended by then, the call says the step is still open (with its id) and the
   step goes on: the banner stays up and every other call keeps waiting. The agent then calls
