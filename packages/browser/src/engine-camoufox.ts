@@ -252,6 +252,10 @@ export function createCamoufoxEngine(): Engine {
         const dir = identity ? camoufoxProfileDir(identity.id, identity.env) : temporary!;
         mkdirSync(dir, { recursive: true, mode: 0o700 });
         const prefs: Record<string, unknown> = {
+          // Closing the last tab (a session's browser_close with "sharing": "tabs") leaves an empty
+          // one, as Chrome stays open with none: by default Firefox closes its last window then,
+          // and the browser can open no page after it.
+          "browser.tabs.closeWindowWithLastTab": false,
           ...(languages ? { "intl.accept_languages": languages.join(",") } : {}),
           ...(proxy ? FIREFOX_PROXY_PREFS : {}),
         };
@@ -261,7 +265,7 @@ export function createCamoufoxEngine(): Engine {
           ...(config.browser.contextOptions ?? {}),
           ...(proxy ? { proxy } : {}),
           ...(tz ? { timezoneId: tz } : {}),
-          ...(Object.keys(prefs).length ? { firefoxUserPrefs: prefs } : {}),
+          firefoxUserPrefs: prefs,
           handleSIGINT: false,
           handleSIGTERM: false,
           env: chromeEnv(env),
