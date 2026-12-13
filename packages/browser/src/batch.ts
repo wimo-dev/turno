@@ -1,4 +1,5 @@
 import type { Page } from "patchright-core";
+import type { OpenDialog } from "./call-watchdog.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
 
@@ -230,6 +231,23 @@ async function check(stock: StockAccess, expect: Expect, target: string | undefi
 }
 
 /** The tool. Its schema is built on first use, so importing the registry does not load the bundle. */
+/**
+ * The dialogs another page of the tab's family shows (a popup the batch opened, or the tab's
+ * opener): the tab runs no script until they are answered, so the batch says so in place of a
+ * snapshot.
+ */
+function heldLines(held: { url: string; dialogs: readonly OpenDialog[] }, snapshotAsked: boolean): string[] {
+  const where = `in another page of this tab's family (${held.url}), which holds this tab's scripts`;
+  const lines = held.dialogs.length
+    ? held.dialogs.map(
+        (d) =>
+          `- [${d.withheld ? `"${d.type}" dialog whose message is withheld` : `"${d.type}" dialog with message "${d.message}"`}] ${where}: can be handled by browser_handle_dialog`,
+      )
+    : [`- [a dialog] ${where}: can be handled by browser_handle_dialog`];
+  if (snapshotAsked) lines.push("No snapshot was taken: the page runs no script until the dialog is answered.");
+  return lines;
+}
+
 export function batchTool(): TurnoTool {
   let schema: ToolSchema | undefined;
   return {
@@ -310,8 +328,11 @@ export function batchTool(): TurnoTool {
       if (failure) out.push("### Error", failure);
       if (said.length) out.push("### Note", ...said);
       out.push("### Batch", ...lines);
-      // The page at the failure comes back with it, so the next step needs no snapshot call.
-      if (params.snapshot === true || failure) {
+      const page = await stock.page();
+      const held = page?.heldBy;
+      // The page at the failure comes back with it, so the next step needs no snapshot call. A
+      // dialog in another page of the tab's family holds the tab's scripts: no snapshot then.
+      if ((params.snapshot === true || failure) && !held) {
         const snap = await stock.call("browser_snapshot", {}, { snapshot: true });
         const parts = sections(textOf(snap));
         const governor = parts.get("Tab governor");
@@ -321,9 +342,9 @@ export function batchTool(): TurnoTool {
           if (body) out.push(`### ${title}`, body);
         }
       } else {
-        const page = await stock.page();
         if (page)
           out.push("### Page", `- Page URL: ${page.url}`, ...(page.title ? [`- Page Title: ${page.title}`] : []));
+        if (held) out.push("### Modal state", ...heldLines(held, params.snapshot === true || failure !== undefined));
       }
       if (notes.length) out.push("### Tab governor", ...notes);
       return {

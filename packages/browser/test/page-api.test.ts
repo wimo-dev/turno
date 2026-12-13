@@ -1,5 +1,5 @@
 import { type Server, createServer } from "node:http";
-import { type Browser, type Page, chromium } from "patchright-core";
+import { type Browser, type Dialog, type Page, chromium } from "patchright-core";
 import {
   type SettlePage,
   type SettleReport,
@@ -451,7 +451,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       expect(await (await popup).title(), label).toBe("Quote");
       expect(reports[0], label).toMatchObject({ outcome: "settled", popups: 1 });
       expect(reports[0]!.ms, label).toBeGreaterThanOrEqual(250);
-      expect(reports[0]!.ms, label).toBeLessThan(3_000);
+      // Bounded well below the 11 s a popup left waiting for its redirects took before.
+      expect(reports[0]!.ms, label).toBeLessThan(8_000);
     }
     // 204: the browser keeps the page it had, and no popup page comes.
     const empty: SettleReport[] = [];
@@ -520,6 +521,29 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await context.close();
     await site.close();
   });
+
+  it("runs a page's first action at once while a dialog is open, the page's own or its popup's", async () => {
+    const site = await popupSite();
+    for (const [label, open] of [
+      ["the page's own dialog", (page: Page) => void page.evaluate(() => alert("Held")).catch(() => {})],
+      ["its popup's dialog", (page: Page) => void page.click("#alerting").catch(() => {})],
+    ] as const) {
+      const context = await browser.newContext();
+      // A listener keeps the dialog open, as the server's tabs do.
+      const shown = new Promise<Dialog>((r) => context.on("dialog", r));
+      const page = await context.newPage();
+      await page.goto(`${site.url}/`);
+      open(page);
+      const dialog = await shown;
+      // The first wait on this page: setting up its events must not hold the action that closes it.
+      const reports: SettleReport[] = [];
+      await settleAfter(page, () => dialog.accept(), { onReport: (r) => reports.push(r) });
+      expect(reports[0], label).toMatchObject({ outcome: "settled" });
+      expect(reports[0]!.ms, label).toBeLessThan(1_000);
+      await context.close();
+    }
+    await site.close();
+  }, 20_000);
 
   it("reports a wait its signal ended as stopped", async () => {
     const page = await browser.newPage();

@@ -2836,6 +2836,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       page: async () => {
         const page = current();
         if (!page) return undefined;
+        // A dialog in another page of the tab's family holds this page's scripts, the one that
+        // reads its title too. Upstream reports a dialog of the tab itself in the step's result.
+        const shown = this.dialogIn(page);
+        if (shown && shown !== page)
+          return {
+            url: page.url(),
+            title: "",
+            heldBy: { url: shown.url(), dialogs: this.openDialogs.get(shown) ?? [] },
+          };
         return { url: page.url(), title: await page.title().catch(() => "") };
       },
       currentPage: current,

@@ -19,7 +19,10 @@ import type { UpstreamTab } from "./upstream.js";
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
  *   Playwright reports the popup's page only after that request is answered, so the request is
  *   matched to the address on the context in between. A popup another page opens is not this
- *   action's, and one whose first answer opens no page (failed, 204, 205) is dropped.
+ *   action's, and one whose first answer opens no page (failed, 204, 205) is dropped. The events
+ *   come on a CDP session set up beside the action, never before it: Chrome does not finish the
+ *   setup while a dialog shows, and the action may be what answers it. A popup a frame of another
+ *   site opens is announced on that frame's session, so it counts only once Playwright reports it.
  *
  * The ceiling is the longest `waitForCompletion` can ever wait, not what it would have waited on
  * this page: `settle`, the request cap and `settle` again whenever the action started requests.
@@ -28,7 +31,8 @@ import type { UpstreamTab } from "./upstream.js";
  * whose DOM changes on every frame never looks still, so its wait runs to the ceiling.
  * A request counts as the action's when it starts within `settle` of it, as upstream counts
  * them, so a page that polls in the background does not hold the wait open; so does a popup.
- * A dialog ends the wait, the page's own or, in the MCP server, one in a popup of the tab's family.
+ * In the MCP server a dialog ends the wait: the tab's own, or one in a popup of the tab's family.
+ * `settleAfter` ends early only for its signal.
  *
  * The DOM check runs in patchright's utility world (an isolated world), never in the page's own:
  * the page sees no global, no element and no wrapped function, and the observer is gone when the
@@ -271,6 +275,8 @@ export function installAdaptiveWait(
   const marked = tab as unknown as Record<symbol, boolean>;
   if (marked[INSTALLED]) return;
   marked[INSTALLED] = true;
+  // Set up now, so the tab's first action already hears the popups it opens.
+  windowOpens(tab.page);
   tab.waitForCompletion = async (callback) => {
     await tab._initializedPromise;
     await tab._raceAgainstModalStates(() =>
@@ -293,18 +299,9 @@ async function settleWith<T>(
   stop: () => boolean,
   onReport?: (report: SettleReport) => void,
 ): Promise<T> {
-  const opens = await windowOpens(page);
-  // `Page.enable` waits while a dialog shows; a wait that stops for it goes on without the events.
-  const ready =
-    opens &&
-    (await untilStop(
-      opens.ready.then(
-        () => true,
-        () => false,
-      ),
-      stop,
-    )) === true;
-  const watch = new ActionWatch(page, timings, ready ? opens : undefined);
+  // Not awaited: the session's setup does not finish while a dialog shows, and the action may be
+  // what closes it. Its events reach the watch from whenever the setup is done.
+  const watch = new ActionWatch(page, timings, windowOpens(page));
   let result: T;
   try {
     result = await callback();
@@ -325,39 +322,35 @@ async function settleWith<T>(
 /** Hears each `Page.windowOpen` of a page: the address of a popup it opens, before the popup exists. */
 interface WindowOpens {
   listeners: Set<(url: string) => void>;
-  /** Resolves once the session hears the events (`Page.enable`); never while a dialog shows. */
-  ready: Promise<unknown>;
 }
 
-const WINDOW_OPENS = new WeakMap<object, Promise<WindowOpens | undefined>>();
+const WINDOW_OPENS = new WeakMap<object, WindowOpens>();
 
 /**
- * The page's `Page.windowOpen` events, on a CDP session of its own made once per page. Undefined
- * outside Chromium, or for a page without `context()`: the wait then sees a popup only once
- * Playwright reports its page.
+ * The page's `Page.windowOpen` events, on a CDP session of its own made once per page. The session
+ * is set up in the background: its listeners hear the events once `Page.enable` is done, which
+ * never happens while a dialog shows. Undefined for a page without `context()`; outside Chromium
+ * the session fails and no event comes. Either way the wait sees a popup only once Playwright
+ * reports its page.
  */
-function windowOpens(page: SettlePage): Promise<WindowOpens | undefined> {
+function windowOpens(page: SettlePage): WindowOpens | undefined {
   let opens = WINDOW_OPENS.get(page);
-  if (!opens) {
-    opens = (async () => {
-      const context = page.context?.();
-      if (!context?.newCDPSession) return undefined;
-      try {
-        const session = await context.newCDPSession(page);
-        const listeners = new Set<(url: string) => void>();
-        session.on("Page.windowOpen", ({ url }) => {
-          for (const listener of listeners) listener(url);
-        });
-        const ready = session.send("Page.enable");
-        ready.catch(() => {});
-        return { listeners, ready };
-      } catch {
-        // Not Chromium (Firefox, WebKit), or the page closed meanwhile.
-        return undefined;
-      }
-    })();
-    WINDOW_OPENS.set(page, opens);
-  }
+  if (opens) return opens;
+  const context = page.context?.();
+  const newSession = context?.newCDPSession?.bind(context);
+  if (!newSession) return undefined;
+  const listeners = new Set<(url: string) => void>();
+  opens = { listeners };
+  WINDOW_OPENS.set(page, opens);
+  void (async () => {
+    const session = await newSession(page);
+    session.on("Page.windowOpen", ({ url }) => {
+      for (const listener of listeners) listener(url);
+    });
+    await session.send("Page.enable");
+  })().catch(() => {
+    // Not Chromium (Firefox, WebKit), or the page closed meanwhile.
+  });
   return opens;
 }
 

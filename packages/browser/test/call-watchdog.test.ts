@@ -332,6 +332,33 @@ describe.skipIf(reason !== undefined)(
       120_000,
     );
 
+    // A batch is not watched: its result must not wait on the opener the popup's dialog holds.
+    it.each([
+      [0, false],
+      [400, true],
+    ])(
+      "returns a batch whose click opens a popup that shows an alert, with the alert (popup answered after %i ms, snapshot %s)",
+      async (after, snapshot) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start();
+        await timed(client, "browser_navigate", { url: `${web.url}/opener?after=${after}` });
+        const batch = await timed(client, "browser_batch", {
+          snapshot,
+          actions: [{ tool: "browser_click", arguments: { target: "#pop", element: "Open quote" } }],
+        });
+        expect(batch.isError, batch.text).toBe(false);
+        expect(batch.ms).toBeLessThan(10_000);
+        expect(batch.text).toContain("1. browser_click #pop: ok");
+        expect(batch.text).toContain('["alert" dialog with message "Left open"] in another page of this tab\'s family');
+        if (snapshot) expect(batch.text).toContain("No snapshot was taken");
+        const answered = await timed(client, "browser_handle_dialog", { accept: true });
+        expect(answered.isError, answered.text).toBe(false);
+        expect(answered.ms).toBeLessThan(10_000);
+      },
+      120_000,
+    );
+
     // The first call starts Chrome, so its tab does not exist yet when it begins: the watchdog
     // finds the tab when the dialog opens, or the call waits out the whole limit.
     it.each([0, 1])(

@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from "patchright-core";
 import { actTool, extractTool, observeTool } from "./act.js";
 import type { ActFallback } from "./act-chain.js";
 import type { ActModel, Sampler } from "./act-model.js";
+import type { OpenDialog } from "./call-watchdog.js";
 import { batchTool } from "./batch.js";
 import { type CaptchaSolver, solveCaptchaTool } from "./captcha.js";
 import type { CliSpawn } from "./cli-model.js";
@@ -54,8 +55,12 @@ export interface StockAccess {
     args: Record<string, unknown>,
     options: { snapshot: boolean; fromSecretStore?: boolean },
   ): Promise<ToolResult>;
-  /** URL and title of the current tab, when there is one. */
-  page(): Promise<{ url: string; title: string } | undefined>;
+  /**
+   * URL and title of the current tab, when there is one. While another page of its tab family
+   * (a popup it opened, or its opener) shows a dialog, the tab runs no script either, so its title
+   * is left empty and `heldBy` says which page shows which dialogs.
+   */
+  page(): Promise<{ url: string; title: string; heldBy?: { url: string; dialogs: readonly OpenDialog[] } } | undefined>;
   /** The current tab itself (`browser_login` fills it). */
   currentPage(): Page | undefined;
   /**
