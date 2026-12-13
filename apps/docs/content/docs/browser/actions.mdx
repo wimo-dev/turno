@@ -322,6 +322,21 @@ script in the page can change that back (and the page can see the change), so it
 hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both off. Any
 other value of the variable than `on` or `off` stops the server with an error.
 
+### A request's response
+
+`browser_network_request` with `part` set to `response-body` or `response-headers`, with or
+without `filename`, is an error when the request has no response:
+
+```
+### Error
+No response has arrived for request #4 yet, so there is no response body to return. Wait for it (browser_wait_for, for what the page shows once it has the answer), then call browser_network_request again: browser_network_requests lists the request with its status once it has one.
+```
+
+A request that failed says so, with Chrome's error (`Request #5 failed (net::ERR_EMPTY_RESPONSE)
+and got no response`). With `filename`, no file is written. Playwright's own tool returns an empty
+result for both, which reads as a response with nothing in it. The request's details without
+`part` need no response, and come back while it waits.
+
 ## From the shell
 
 Coding agents that prefer shell commands to MCP tools, and people at a terminal, can drive an

@@ -97,6 +97,7 @@ import { PageActivity } from "./page-activity.js";
 import { pageScriptsOn } from "./page-script-tool.js";
 import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
+import { missingResponse } from "./network-response.js";
 import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
 import { skipInjectRoute } from "./patchright.js";
 import {
@@ -1820,6 +1821,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if ("error" in unmasked)
           return errorResult(unmasked.error, !!(args._meta as { json?: boolean } | undefined)?.json);
         callArgs = unmasked.args;
+      }
+      if (name === "browser_network_request") {
+        const missing = await missingResponse(context.currentTab(), args);
+        if (missing) return errorResult(missing, json);
       }
       // A file the call writes is redacted as it is written: the values must be known before.
       if (saving || typeof args.filename === "string") await storage.refresh(browserContext, page());

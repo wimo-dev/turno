@@ -87,6 +87,12 @@ export interface BrowserBackendInstance {
   once(event: "disconnected", listener: () => void): unknown;
 }
 
+/** A request of upstream's list: whether it has a response yet, or failed. */
+interface UpstreamRequest {
+  existingResponse(): unknown;
+  failure(): { errorText: string } | null;
+}
+
 /** One tab of upstream's `Context` (`tab.ts`). */
 export interface UpstreamTab {
   page: Page;
@@ -98,6 +104,8 @@ export interface UpstreamTab {
   waitForCompletion(callback: () => Promise<unknown>): Promise<void>;
   /** Resolves once the tab has read the page's console messages and requests. */
   _initializedPromise: Promise<unknown>;
+  /** The page's requests, in the order `browser_network_requests` numbers them. */
+  requests(): Promise<readonly UpstreamRequest[]>;
   /** Runs `action` until it ends or a dialog or file chooser opens. */
   _raceAgainstModalStates(action: () => Promise<unknown>): Promise<unknown>;
   /** The tab's line in the tab list: its title (read racing its dialogs), address and state. */

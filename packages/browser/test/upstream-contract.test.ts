@@ -386,6 +386,17 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(bundleSource).toContain("async evaluate(pageFunction, arg2, options, isolatedContext = true) {");
   });
 
+  it("numbers browser_network_request's index in the tab's own request list, and returns nothing for a part of a response that has not come (network-response.ts)", () => {
+    expect(bundleSource).toContain(
+      "const allRequests = await tab2.requests();\n        const request2 = allRequests[params2.index - 1];",
+    );
+    expect(bundleSource).toContain(
+      "      async requests() {\n        await this._initializedPromise;\n        return this._requests;",
+    );
+    const part = bundleFunction("renderRequestPart");
+    expect(part).toContain("const httpResponse = request2.existingResponse();\n  if (!httpResponse)\n    return;");
+  });
+
   it("reports a failed action the way the click diagnosis reads it", () => {
     expect(bundleSource).toContain(
       'content: [{ type: "text", text: json ? JSON.stringify({ isError: true, error: message }, null, 2) : `### Error\n${message}` }],',
