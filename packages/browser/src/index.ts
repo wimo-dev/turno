@@ -113,6 +113,7 @@ export {
   type StartedBackground,
   backgroundStatus,
   backgroundTabs,
+  closeBackgroundTabs,
   openBackgroundSession,
   startBackground,
   stopBackground,

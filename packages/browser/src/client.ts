@@ -18,7 +18,7 @@ import {
   readBackgroundState,
   removeBackgroundFiles,
 } from "./background-state.js";
-import type { TabRow } from "./host.js";
+import type { ClosedTabs, TabRow } from "./host.js";
 import { assertIdentityId } from "./ids.js";
 
 /**
@@ -242,6 +242,25 @@ export async function backgroundTabs(
     );
   }
   return { state, ...((await res.json()) as Omit<BackgroundTabs, "state">) };
+}
+
+/** `SessionBackend.closeTabs` on the identity's background server; undefined when none runs. */
+export async function closeBackgroundTabs(
+  id: string,
+  what: { blank: boolean; ended: boolean },
+  options?: BackgroundClientOptions,
+): Promise<ClosedTabs | undefined> {
+  const state = backgroundStatus(id, options);
+  if (!state) return undefined;
+  const query = [what.blank ? "blank" : "", what.ended ? "ended" : ""].filter(Boolean).join("&");
+  const res = await plainRequest(state, `/tabs/close?${query}`, "POST", 60_000);
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    throw new BackgroundError(
+      `the background server of "${id}" (version ${state.version}) closed no tab: HTTP ${res.status}`,
+    );
+  }
+  return (await res.json()) as ClosedTabs;
 }
 
 /**

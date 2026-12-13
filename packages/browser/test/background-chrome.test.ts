@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type BackgroundSession,
   backgroundTabs,
+  closeBackgroundTabs,
   openBackgroundSession,
   startBackground,
   stopBackground,
@@ -185,6 +186,58 @@ describe.skipIf(reason !== undefined)(
         sessions: [],
         tabs: [{ session: sa.id, held: false }, {}],
       });
+    }, 90_000);
+
+    it("closes only the blank tabs, or only the tabs of ended sessions, never a live session's", async () => {
+      writeIdentitySettings(ID, { sharing: "tabs" }, env);
+      const a = await openBackgroundSession(ID, { env, start: { bin, args: ["--headless"] } });
+      const b = await openBackgroundSession(ID, { env, start: false });
+      const c = await openBackgroundSession(ID, { env, start: false });
+      const d = await openBackgroundSession(ID, { env, start: false });
+      await go(a, "alpha");
+      // A tab that left about:blank and came back: no session end closes it on its own.
+      await go(b, "beta");
+      expect((await b.callTool("browser_navigate", { url: "about:blank" })).isError ?? false).toBe(false);
+      await go(c, "gamma");
+      // A live session sitting on about:blank keeps its tab: it holds it.
+      await go(d, "delta");
+      expect((await d.callTool("browser_navigate", { url: "about:blank" })).isError ?? false).toBe(false);
+      await b.end();
+      await c.end();
+      const urls = async () => (await backgroundTabs(ID, { env }))!.tabs.map((t) => t.url);
+      expect(await urls()).toEqual([page("alpha"), "about:blank", page("gamma"), "about:blank"]);
+      const blank = await closeBackgroundTabs(ID, { blank: true, ended: false }, { env });
+      expect(blank).toMatchObject({ closed: [{ url: "about:blank", index: 1 }], failed: [] });
+      expect(await urls()).toEqual([page("alpha"), page("gamma"), "about:blank"]);
+      const ended = await closeBackgroundTabs(ID, { blank: false, ended: true }, { env });
+      expect(ended).toMatchObject({ closed: [{ url: page("gamma") }], failed: [] });
+      expect(await urls()).toEqual([page("alpha"), "about:blank"]);
+      expect(await titleOf(a)).toBe("alpha");
+      await go(d, "delta");
+      await a.end();
+      await d.end();
+    }, 90_000);
+
+    it('closes nothing while a session holds the browser ("sharing": "session")', async () => {
+      writeIdentitySettings(ID, { sharing: "session" }, env);
+      const a = await openBackgroundSession(ID, { env, start: { bin, args: ["--headless"] } });
+      await go(a, "alpha");
+      for (const args of [{ action: "new" }, { action: "select", index: 0 }])
+        expect((await a.callTool("browser_tabs", args)).isError ?? false).toBe(false);
+      const urls = async () => (await backgroundTabs(ID, { env }))!.tabs.map((t) => t.url);
+      expect(await closeBackgroundTabs(ID, { blank: true, ended: true }, { env })).toEqual({
+        closed: [],
+        failed: [],
+        refused: expect.stringMatching(
+          /^session \w{8} holds the browser \("sharing": "session"\), and its tabs are its own$/,
+        ),
+      });
+      expect(await urls()).toEqual([page("alpha"), "about:blank"]);
+      await a.end();
+      expect(await closeBackgroundTabs(ID, { blank: true, ended: false }, { env })).toMatchObject({
+        closed: [{ url: "about:blank" }],
+      });
+      expect(await urls()).toEqual([page("alpha")]);
     }, 90_000);
 
     it("does not start while a stdio server has the identity's Chrome open", async () => {
