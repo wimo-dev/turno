@@ -36,6 +36,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_REGISTRY` | npm registry for update checks (default: npm_config_registry, else registry.npmjs.org) |
 | `TURNO_SECRET_STORE` | system (default): the Keychain, the Secret Service or DPAPI; command:&lt;absolute path&gt;: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers); turno mcp daemon start writes it into the gateway's service, so run it again after a change |
 | `TURNO_BROWSER_IDLE` | turno-browser closes Chrome after this long without a tool call (default: 15m) |
+| `TURNO_BROWSER_MAX_BROWSERS` | most browsers turno-browser runs at once; more wait in turn (default: no limit) |
 | `TURNO_BROWSER_CALL_TIMEOUT` | turno-browser answers a tool call still running after this long with what is pending, and keeps serving (default: 90s; 0: no limit; tools that wait for a person or a model are not limited) |
 | `TURNO_BROWSER_SCRIPT_TIMEOUT` | the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit) |
 | `TURNO_BROWSER_SNAPSHOT` | full: turno-browser returns page snapshots as Playwright writes them; compact: no changes on an action's result (default: compact, a table of contents for a long page, and an action that stays on the page answers with what changed) |
@@ -139,6 +140,8 @@ How turno behaves:
                               so run it again after a change
   TURNO_BROWSER_IDLE          turno-browser closes Chrome after this long
                               without a tool call (default: 15m)
+  TURNO_BROWSER_MAX_BROWSERS  most browsers turno-browser runs at once; more
+                              wait in turn (default: no limit)
   TURNO_BROWSER_CALL_TIMEOUT  turno-browser answers a tool call still running
                               after this long with what is pending, and keeps
                               serving (default: 90s; 0: no limit; tools that

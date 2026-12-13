@@ -62,6 +62,7 @@ import {
 } from "./human-input.js";
 import { identityStateDir } from "./ids.js";
 import { idleMs } from "./idle-timer.js";
+import { browserSlot } from "./browser-slots.js";
 import {
   DEFAULT_STEP_TIMEOUT_MS,
   HUMAN_STEP_TOOL,
@@ -902,6 +903,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return this.clientInfo ?? { cwd: process.cwd(), clientName: "Playwright MCP" };
   }
 
+  /** Where the message of a launch that waits under TURNO_BROWSER_MAX_BROWSERS goes: the call's progress. */
+  private waitNote: ((message: string) => void) | undefined;
+  /** Aborted when the server closes: a launch still waiting for a slot gives up its place. */
+  private readonly closing = new AbortController();
+
+  /** A slot under TURNO_BROWSER_MAX_BROWSERS (`browser-slots.ts`): past the cap, a launch waits its turn. */
+  private slot(note: ((message: string) => void) | undefined): Promise<() => void> {
+    const { engine, identity } = this.host;
+    if (engine.id === "attach") return Promise.resolve(() => {});
+    const label = identity?.id ?? "a browser with no identity";
+    const onWait = (m: string, first: boolean) => {
+      if (first) process.stderr.write(`turno-browser-mcp: ${m}\n`);
+      note?.(m);
+    };
+    return browserSlot(label, identity?.env ?? process.env, onWait, this.closing.signal);
+  }
+
   /** The browser of this session, launched on first use and again after it closed. */
   private browser(): Promise<Running> {
     if (this.disposed) return Promise.reject(new Error("the session is closed"));
@@ -915,7 +933,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     if (this.current) return this.current;
     const clientInfo = this.info();
+    // The waiting note goes to the call that started the launch, not to a later one.
+    const note = this.waitNote;
     const { config: hostConfig, cliOptions, stock, engine, identity } = this.host;
+    let release: (() => void) | undefined;
     const promise = (async (): Promise<Running> => {
       if (identity) {
         // While the identity's background server runs, it alone launches its browser.
@@ -942,6 +963,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const traces = identity && plan.traces;
       const title = this.title(clientInfo);
       const launchedAt = new Date().toISOString();
+      release = await this.slot(note);
+      if (this.disposed) throw new Error("the server closed while its browser waited for a slot");
       const launchStarted = performance.now();
       const launched = await engine.launch({
         // Playwright writes a trace's raw files to tracesDir as it records: an identity's
@@ -963,6 +986,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         secret: (value, label) => this.host.redactor.add(value, label),
         ...(identity ? { identity } : {}),
       });
+      // A browser turno did not launch (attach mode) holds no slot; its own does until it closes.
+      if (launched.engine === "attach" || launched.userBrowser) release();
+      else launched.context.once("close", release);
       const launchMs = Math.round(performance.now() - launchStarted);
       // The policy the server started with, against the engine a flag or identity.json picked.
       const clash = policyEngineClash(launched.engine, this.host.policy);
@@ -1352,6 +1378,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       };
     })();
     promise.catch(() => {
+      release?.();
       if (this.current === promise) this.current = undefined;
     });
     this.current = promise;
@@ -2265,6 +2292,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     sample?: Sampler,
     progress?: Progress,
   ): Promise<ToolResult> {
+    this.waitNote = progress && ((message) => progress(0, message));
     const tool = this.host.turno.get(name);
     if (!tool) return await this.callStock(name, args, signal, {}, session);
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
@@ -3293,6 +3321,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true;
+    this.closing.abort();
     this.runs.dispose();
     const current = this.current;
     this.current = undefined;
