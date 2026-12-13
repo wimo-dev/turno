@@ -25,9 +25,9 @@ import { credentialKey, randomSegment, tokenLike } from "./storage-mask.js";
  *   text it shows up in included, when it looks random; under a name whose last word says it is
  *   a secret (`secretName`: a password, a secret, a token, an API key, a one-time password), also
  *   when it does not, as a whole word outside URLs only (`learnedAsWord`, `UrlMask.outside`), so
- *   `?code=home` hides no `home` but `?password=hunter42` hides `hunter42`. A word of letters only
- *   is hidden so only when it is long, by `UNNUMBERED_MARK`; a value that reads as a name
- *   (`nameLike`) never is. In a URL held in a value masked whole (`next=/reset/<token>`), the
+ *   `?code=home` hides no `home` but `?password=hunter42` hides `hunter42`. A value made of words
+ *   (`wordLike`) is hidden so only when it is long, by `UNNUMBERED_MARK`; a value that reads as a
+ *   name (`nameLike`) never is. In a URL held in a value masked whole (`next=/reset/<token>`), the
  *   random segments after a secret's segment are hidden in the rest of the text too;
  * - a path segment that looks random loses it (a UUID stays: it names a record), and so does one of
  *   16 characters or more that a looser rule calls random (`randomSegment`). It is hidden in the
@@ -316,19 +316,24 @@ const NOT_SECRET: ReadonlySet<string> = new Set(
 /** Shortest value under a secret's name (`secretName`) that is hidden in the rest of the text too. */
 const MIN_LEARNED = 4;
 /**
- * The end of a credential's name (its words joined) that says its value is a secret, whatever the
- * value looks like: a password, a secret, a token, an API key, a JWT, a one-time password
- * (`password`, `userpassword`, `access_token`, `x_auth`, `PassCode`, `totp`). Only the end: a name
- * that describes the credential (`auth_provider`, `password_policy`, `passwordless`, `tokenizer`)
- * holds no secret.
+ * The end of a credential's name, its words joined, with an `s` after it or not, that says its
+ * value is a secret whatever the value looks like: a password, a secret, a token, an API key, a JWT,
+ * a one-time password (`password`, `userpassword`, `access_token`, `PassCode`, `totp`,
+ * `client_secrets`). Only the end: a name that describes the credential (`auth_provider`,
+ * `password_policy`, `passwordless`, `tokenizer`) holds no secret. `auth` is one only as the whole
+ * name (`SECRET_WHOLE`): at the end of a longer one it names a way to sign in (`oauth`,
+ * `social_auth`).
  */
-const SECRET_WORD =
-  /(?:passw(?:or)?d|passcode|passphrase|secret|token|apikey|credential|pwd|auth|authorization|jwt|otp)s?$/;
+const SECRET_WORD = /(?:passw(?:or)?d|passcode|passphrase|secret|token|apikey|credential|pwd|authorization|jwt|otp)s?$/;
+/** Whole names, words joined, that say the value is a secret but would say less inside a longer one. */
+const SECRET_WHOLE: ReadonlySet<string> = new Set(["auth"]);
 /**
- * Fewest characters of a value made only of letters under a secret's name that is hidden in the
+ * Fewest letters of a value made of words (`wordLike`) under a secret's name that is hidden in the
  * rest of the text: a shorter one is as likely an everyday word the page also uses in prose.
  */
 const MIN_LETTERS_LEARNED = 8;
+/** A value made of letters, `-`, `_` and spaces only (`sign-in`, `correct horse`), read in NFC. */
+const WORD_LIKE = /^[\p{L}\p{M}\-_ ]+$/u;
 /**
  * The mark a value made only of letters gets outside URLs (`UrlMask` `markOf`): the same for every such
  * value, so nothing ties a word hidden in prose to the URL that held it.
@@ -440,7 +445,8 @@ function secretBefore(segment: string): boolean {
  */
 function secretName(name: string): boolean {
   const words = wordsOf(decoded(name));
-  if (SECRET_WORD.test(words.join(""))) return true;
+  const joined = words.join("");
+  if (SECRET_WORD.test(joined) || SECRET_WHOLE.has(joined)) return true;
   const [before = "", last = ""] = words.slice(-2);
   return (
     words.length > 1 &&
@@ -451,19 +457,26 @@ function secretName(name: string): boolean {
 /**
  * True when a value under a secret's name (`secretName`) that does not look random is still
  * hidden in the rest of the text: four characters or more, a letter or a digit among them, and not
- * one of the values such a name holds that are not a secret (`NOT_SECRET`); made only of letters,
- * `MIN_LETTERS_LEARNED` letters or more. It is hidden as a whole word, so a short one never hides
- * inside a longer number or word.
+ * one of the values such a name holds that are not a secret (`NOT_SECRET`); made of words
+ * (`wordLike`), `MIN_LETTERS_LEARNED` letters or more. Lengths count characters, not UTF-16 units,
+ * in NFC. It is hidden as a whole word, so a short one never hides inside a longer number or word.
  */
 function learnedAsWord(plain: string): boolean {
-  if (/^\p{L}+$/u.test(plain) && plain.length < MIN_LETTERS_LEARNED) return false;
-  return plain.length >= MIN_LEARNED && /[\p{L}\p{N}]/u.test(plain) && !NOT_SECRET.has(plain.toLowerCase());
+  const nfc = plain.normalize("NFC");
+  if (wordLike(nfc) && (nfc.match(/\p{L}/gu)?.length ?? 0) < MIN_LETTERS_LEARNED) return false;
+  return [...nfc].length >= MIN_LEARNED && /[\p{L}\p{N}]/u.test(nfc) && !NOT_SECRET.has(nfc.toLowerCase());
+}
+
+/** True when a value is made of words only: letters, `-`, `_` and spaces, a letter among them. */
+function wordLike(value: string): boolean {
+  const nfc = value.normalize("NFC");
+  return WORD_LIKE.test(nfc) && /\p{L}/u.test(nfc);
 }
 
 /**
  * True when a value reads as a name rather than a secret: its parameter's name or one of that
- * name's words, in any case and with any separators (`?api_key=API_KEY`, `?password=password`), or
- * a credential's name of its own. Such a value is a placeholder, and hidden in the rest of the text
+ * name's words, in any case and with any separators (`?api_key=API_KEY`, `?password=password`), or,
+ * made of words only (`wordLike`), a credential's name as cookies read one (`credentialKey`). Such a value is a placeholder, and hidden in the rest of the text
  * it would hide the names of every later URL and prose that talks about it.
  */
 function nameLike(value: string, name: string): boolean {
@@ -471,7 +484,9 @@ function nameLike(value: string, name: string): boolean {
   const joined = wordsOf(plain).join("");
   if (!joined) return false;
   const words = wordsOf(decoded(name));
-  return joined === words.join("") || words.includes(joined) || credentialKey(plain);
+  // A credential's name only when made of words: one with a digit or a symbol is a password that
+  // holds such a word (`Password1`, `Secret2024!`), not a placeholder.
+  return joined === words.join("") || words.includes(joined) || (wordLike(plain) && credentialKey(plain));
 }
 
 /** True when a value looks random enough to be a credential, whatever it is called. */
@@ -490,6 +505,11 @@ export function standIn(index: number): string {
 }
 /** Every stand-in (`standIn`) in a text. */
 export const STAND_IN = /\u{E000}[\u{E001}-\u{E00A}]+\u{E000}/gu;
+/**
+ * A run of a text without a space, a quote, an angle bracket or a backtick (the characters `PIECE`
+ * ends a URL at), nor a held URL's place.
+ */
+const RUN = /[^\s"'<>\x60\u{E000}-\u{E00B}]+/gu;
 /** What holds a URL's place while `outside` works on the rest of a text. */
 const URL_HELD = "\u{E00B}";
 const URL_HELD_AT = /\u{E00B}\u{E000}([\u{E001}-\u{E00A}]+)\u{E000}\u{E00B}/gu;
@@ -614,13 +634,17 @@ export class UrlMask {
   /**
    * `fn` applied to `text` with every URL in it (as `text` finds them) set aside, so what `fn`
    * changes is only outside URLs: a value hidden as a whole word is the URL mask's to handle inside
-   * one, by its place there, and a word replaced in a URL's names or path would break it.
+   * one, by its place there, and a word replaced in a URL's names or path would break it. So is
+   * every run without a space that holds a `/` (or `%2F`), which `text` does not read as a URL: a
+   * host and path with no scheme (`app.example.com/x`, `localhost:3000/x`), a path on its own in
+   * prose or JSON (`/x/y`), a markdown reference's target, a URL encoded whole.
    */
   outside(text: string, fn: (prose: string) => string): string {
     const urls: string[] = [];
     // Private-use characters only, as a stand-in (`standIn`): no value matches inside one, and each
     // edge is a word boundary, as the URL's own edge is.
-    const held = this.scan(text, (url) => `${URL_HELD}${standIn(urls.push(url) - 1)}${URL_HELD}`);
+    const hold = (url: string) => `${URL_HELD}${standIn(urls.push(url) - 1)}${URL_HELD}`;
+    const held = this.scan(text, hold).replace(RUN, (run) => (/\/|%2f/i.test(run) ? hold(run) : run));
     if (!urls.length) return fn(text);
     return fn(held).replace(URL_HELD_AT, (all, i: string) => {
       const n = Number([...i].map((c) => (c.codePointAt(0) ?? 0) - 0xe001).join(""));
@@ -956,7 +980,7 @@ export class UrlMask {
         known.learned = true;
         // A word of letters only takes the mark every such word takes: the page may use it in its
         // own prose, and a numbered mark there would tie that prose to this URL.
-        const shown = !random && /^\p{L}+$/u.test(plain) ? UNNUMBERED_MARK : mark;
+        const shown = !random && wordLike(plain) ? UNNUMBERED_MARK : mark;
         this.seen?.(plain, shown, !random);
         // As the page wrote it too (`a%2Db`), so neither form shows in the rest of the text.
         if (value !== plain) this.seen?.(value, shown, !random);

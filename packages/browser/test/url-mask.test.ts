@@ -180,7 +180,7 @@ describe("URL credentials in what the model reads", () => {
     );
   });
 
-  it("hides a value in the text only under a name whose last word says it is a secret", () => {
+  it("hides a value in the text only under a name whose end says it is a secret, auth only as the whole name", () => {
     const r = counted();
     // Names that describe a credential: masked in the URL, never hidden in the text.
     expect(
@@ -192,10 +192,61 @@ describe("URL credentials in what the model reads", () => {
     );
     expect(
       r.text(
-        "https://app.example.com/x?api_key=kettle7&access_token=fern42&client_secret=pine88&user_password=oak123&x_auth=elm9x kettle7 fern42 pine88 oak123 elm9x",
+        "https://app.example.com/x?api_key=kettle7&access_token=fern42&client_secret=pine88&user_password=oak123&auth=elm9x kettle7 fern42 pine88 oak123 elm9x",
       ),
     ).toBe(
-      "https://app.example.com/x?api_key=[masked:5]&access_token=[masked:6]&client_secret=[masked:7]&user_password=[masked:8]&x_auth=[masked:9] [masked:5] [masked:6] [masked:7] [masked:8] [masked:9]",
+      "https://app.example.com/x?api_key=[masked:5]&access_token=[masked:6]&client_secret=[masked:7]&user_password=[masked:8]&auth=[masked:9] [masked:5] [masked:6] [masked:7] [masked:8] [masked:9]",
+    );
+    // A name that ends in auth names a way to sign in.
+    expect(r.text("https://app.example.com/x?oauth=idp7x&social_auth=net88 idp7x net88")).toBe(
+      "https://app.example.com/x?oauth=[masked:10]&social_auth=[masked:11] idp7x net88",
+    );
+  });
+
+  it("learns a password that holds a credential's word, and reads letters joined by - _ or a space as a word", () => {
+    const r = counted();
+    expect(r.text("https://app.example.com/x?password=Password1 Password1")).toBe(
+      "https://app.example.com/x?password=[masked:1] [masked:1]",
+    );
+    expect(r.text("https://app.example.com/x?password=Secret2024! Secret2024!")).toBe(
+      "https://app.example.com/x?password=[masked:2] [masked:2]",
+    );
+    // Short words joined by a hyphen are still a short word: masked in the URL only.
+    expect(r.text("https://app.example.com/x?auth=sign-in Sign-in here")).toBe(
+      "https://app.example.com/x?auth=[masked:3] Sign-in here",
+    );
+    expect(r.text("https://app.example.com/x?password=correct-horse correct-horse")).toBe(
+      "https://app.example.com/x?password=[masked:4] [masked]",
+    );
+    // Letters are counted as characters, in NFC: four letters outside the BMP are four, not eight.
+    const four = "\u{1D4B6}\u{1D4B7}\u{1D4B8}\u{1D4B9}";
+    expect(r.text(`https://app.example.com/x?password=${four} ${four}`)).toBe(
+      `https://app.example.com/x?password=[masked:5] ${four}`,
+    );
+    const nfd = "contrasen\u0303a";
+    expect(r.text(`https://app.example.com/x?password=${encodeURIComponent(nfd)} ${nfd}`)).toBe(
+      "https://app.example.com/x?password=[masked:6] [masked]",
+    );
+  });
+
+  it("leaves a learned word as it is in a path without a scheme, and the URL it belongs to opens", () => {
+    const r = counted();
+    expect(r.text("https://app.example.com/x?password=hunter42&pwd=administrators")).toBe(
+      "https://app.example.com/x?password=[masked:1]&pwd=[masked:2]",
+    );
+    for (const text of [
+      "app.example.com/hunter42/users",
+      "see localhost:3000/hunter42 now",
+      "go to /administrators/list",
+      '{"b":"/administrators/list"}',
+      "[id]: /administrators/list",
+      "https%3A%2F%2Fapp.example.com%2Fhunter42%2Fu",
+    ])
+      expect(r.text(text), text).toBe(text);
+    expect(r.text("hunter42 and administrators")).toBe("[masked:1] and [masked]");
+    expect(r.restoreUrl("https://app.example.com/hunter42/users")).toBe("https://app.example.com/hunter42/users");
+    expect(r.restoreUrl("https://app.example.com/administrators/list")).toBe(
+      "https://app.example.com/administrators/list",
     );
   });
 
