@@ -112,7 +112,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
-import { AgentCode, type ScriptCall, codeUrlRefusal } from "./agent-code.js";
+import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
 import { StorageGuard } from "./storage-guard.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
@@ -2863,6 +2863,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? await this.lastClickOf(page, params.target).catch(() => undefined)
         : undefined;
     const said = uiStrings(running.locale).lastClick;
+    // From this check to `steps.open` below nothing awaits: a route asked for meanwhile sees the
+    // step open (`noteAgentCode`), or the step sees the route.
+    const baseURL = this.host.config.browser?.contextOptions?.baseURL;
+    const routed = this.host.agentCode.bodyRouteRefusal(
+      HUMAN_STEP_TOOL,
+      session ?? DIRECT_SESSION,
+      typeof baseURL === "string" ? baseURL : undefined,
+    );
+    if (routed) return errorResult(routed, json);
     const banner = click
       ? { title: said.title, hint: [said[click.kind], ...click.consequence.map((c) => `${c}.`), said.hint].join(" ") }
       : undefined;
@@ -3016,13 +3025,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (page) this.host.agentCode.watch(page.context());
     if (name !== "browser_route") return undefined;
     const baseURL = this.host.config.browser?.contextOptions?.baseURL;
-    const refused = this.host.agentCode.routeRefusal(
-      args,
-      this.host.guard.holdsAny(),
-      typeof baseURL === "string" ? baseURL : undefined,
-    );
-    if (!refused) this.host.agentCode.routeAsked(session, args.pattern);
-    return refused;
+    const now = this.host.guard.holdsAny() ? "filled" : this.steps.running ? "step" : undefined;
+    const refused = this.host.agentCode.routeRefusal(args, now, typeof baseURL === "string" ? baseURL : undefined);
+    if (refused) return refused;
+    this.host.agentCode.routeAsked(session, args.pattern);
+    if (ownBody(args)) this.host.agentCode.bodyRouteAsked(session, args.pattern);
+    return undefined;
   }
 
   /** The files a stock call may have written (`withoutUnchosenUserTab`). */

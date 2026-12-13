@@ -272,18 +272,24 @@ What it guards against:
   PDF, audio, video, or a PNG, JPEG, GIF, WebP, AVIF, BMP or icon image. A password goes only into
   `<input type="password">`, a username and a code only into text inputs, also when the model
   names the field.
-- **Being reached by a route.** `browser_route` adds no route with a body of its own (a
-  non-empty `body`) where a value went in. While a page shows a document that holds a value
-  `browser_login` filled, or a password the person typed, such a route is refused whatever its
-  pattern, since it can answer any request that page makes. For the rest of the server's life it
-  is refused when its pattern can match an address of a site a value went into (the same scheme
-  and host, any subdomain or port), in any browser context, a flow that types a value from the
-  secret store included. The pattern is matched as Playwright matches a route's glob, so `**/*`
-  and `**` count, and one that cannot be read that way counts as matching everything. The same
-  holds for a route asked for in a batch or a replay. A route with a `status` alone, which
-  answers with an empty body, and one that only changes request headers, which passes the
-  request on to the site, are added as before. The other way round, `browser_login` fills no page
-  while a route the agent added is active, and the refusal names its pattern.
+- **Being reached by a route.** `browser_route` adds no route with a body of its own (a non-empty
+  `body`) where a value went in. A value went in where `browser_login` filled it, where a flow
+  typed a value from the secret store, where the person typed a password or code in a
+  `browser_request_human` step (the page counts once the step ends), and, only while recording or
+  with the live view on, where `browser_type` or `browser_fill_form` typed into a password field
+  or typed a value from the vault. While a page shows such a document, or while a person step is
+  open, a route with a body of its own is refused whatever its pattern, since it can answer any
+  request that page makes. For the rest of the server's life it is refused when its pattern can
+  match an address of a site a value went into (the same scheme and site, any subdomain or port;
+  the site is the host's last two labels, its last label under a special-use name such as
+  `localhost` or `.test`, or the whole address for an IP), in any browser context. The pattern is
+  matched as Playwright matches a route's glob, so `**/*` and `**` count, and one that cannot be
+  read that way counts as matching everything. The same holds for a route asked for in a batch or
+  a replay. A route with a `status` alone, which answers with an empty body, and one that only
+  changes request headers, which passes the request on to the site, are added as before. The other
+  way round, `browser_login` fills no page while a route the agent added is active, and
+  `browser_request_human` starts no step while a route with a body of its own that can match an
+  http(s) address is active; each refusal names the patterns to remove with `browser_unroute`.
 - **Password fields typed by anyone.** The value of a password or one-time code field (by
   type, `autocomplete` or a name like `otp`) is masked as `[sensitive field]` in every page
   snapshot, also in the snapshot files written to the workspace, and joins the redactor,

@@ -154,8 +154,9 @@ const DIGIT: Test = { test: (c) => c >= "0" && c <= "9" };
 const AUTHORITY: Test = { test: (c) => !"/?#".includes(c) };
 
 /**
- * The addresses of a site: its scheme, `//`, any user info, any subdomains, the host, any port,
- * then a slash and anything after it (a request's address always has a path).
+ * The addresses of a site: its scheme, `//`, any user info, any subdomains, the host (with or
+ * without a final dot), any port, then a slash and anything after it (a request's address always
+ * has a path).
  */
 function siteAddresses(site: string): Automaton {
   const at = site.indexOf("//");
@@ -173,7 +174,11 @@ function siteAddresses(site: string): Automaton {
   b.move(host, LABEL, label);
   b.move(label, LABEL, label);
   b.move(label, { char: "." }, host);
-  const named = b.literal(host, site.slice(at + 2));
+  const name = b.literal(host, site.slice(at + 2));
+  // The host as written, or with the dot of a fully qualified name after it.
+  const named = b.state();
+  b.link(name, named);
+  b.move(name, { char: "." }, named);
   // A port, or none.
   const port = b.state();
   b.move(named, { char: ":" }, port);

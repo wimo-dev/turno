@@ -78,6 +78,15 @@ describe("routeScope", () => {
     expect(routeScope("https://cdn.example/app.js")!.reachesAny()).toBe(true);
   });
 
+  it("counts a host written with the final dot of a fully qualified name", () => {
+    const site = siteKey("https://example.com.")!;
+    expect(site).toBe("https://example.com");
+    expect(routeScope("https://example.com./**")!.reachesSite(site)).toBe(true);
+    expect(routeScope("https://login.example.com.:8443/**")!.reachesSite(site)).toBe(true);
+    expect(routeScope("http://localhost.:*/**")!.reachesSite("http://localhost")).toBe(true);
+    expect(routeScope("https://example.com.evil.example/**")!.reachesSite(site)).toBe(false);
+  });
+
   it("resolves a relative pattern against the context's base URL, as Playwright does", () => {
     expect(routeScope("/login")!.reachesSite("https://bank.test")).toBe(false);
     expect(routeScope("/login", "https://bank.test/app/")!.reachesSite("https://bank.test")).toBe(true);
@@ -97,16 +106,18 @@ describe("AgentCode.routeRefusal", () => {
   it("refuses a route with a body of its own on a filled site, and any while a page holds a fill", () => {
     const code = new AgentCode();
     const body = (pattern: string) => ({ pattern, body: "<script></script>", contentType: "text/html" });
-    expect(code.routeRefusal(body("**/*"), false)).toBeUndefined();
+    expect(code.routeRefusal(body("**/*"), undefined)).toBeUndefined();
     code.filled(page(["https://login.bank.com/sign-in", "https://ads.net/frame", "about:blank"]));
-    expect(code.routeRefusal(body("**/*"), false)).toMatch(
+    expect(code.routeRefusal(body("**/*"), undefined)).toMatch(
       /adds no route with a body of its own for "\*\*\/\*": .*https:\/\/bank\.com, https:\/\/ads\.net/,
     );
-    expect(code.routeRefusal(body("https://static.bank.com/app.js"), false)).toMatch(/https:\/\/bank\.com/);
-    expect(code.routeRefusal(body("https://cdn.example/app.js"), false)).toBeUndefined();
-    expect(code.routeRefusal(body("https://cdn.example/app.js"), true)).toMatch(/while a page shows a document/);
-    expect(code.routeRefusal(body("*.js"), true)).toBeUndefined();
-    expect(code.routeRefusal(body("https://{x"), false)).toMatch(/could not be read the way Playwright matches it/);
+    expect(code.routeRefusal(body("https://static.bank.com/app.js"), undefined)).toMatch(/https:\/\/bank\.com/);
+    expect(code.routeRefusal(body("https://cdn.example/app.js"), undefined)).toBeUndefined();
+    expect(code.routeRefusal(body("https://cdn.example/app.js"), "filled")).toMatch(/while a page shows a document/);
+    expect(code.routeRefusal(body("https://cdn.example/app.js"), "step")).toMatch(/while a person step/);
+    expect(code.routeRefusal(body("*.js"), "filled")).toBeUndefined();
+    expect(code.routeRefusal(body("https://{x"), undefined)).toMatch(/could not be read the way Playwright matches it/);
+    expect(new AgentCode().routeRefusal(body("https://{x"), "step")).toMatch(/counts as matching every address/);
     // A status alone blocks the request, and headers alone pass it on: neither has a body.
     for (const args of [
       { pattern: "**/*", status: 404 },
@@ -115,7 +126,26 @@ describe("AgentCode.routeRefusal", () => {
       { pattern: "**/*", removeHeaders: "cookie" },
     ]) {
       expect(ownBody(args)).toBe(false);
-      expect(code.routeRefusal(args, true)).toBeUndefined();
+      expect(code.routeRefusal(args, "filled")).toBeUndefined();
     }
+  });
+});
+
+describe("AgentCode.bodyRouteRefusal", () => {
+  it("names the routes with a body of their own that can answer the page, and who removes them", () => {
+    const code = new AgentCode();
+    expect(code.bodyRouteRefusal("browser_request_human", "a")).toBeUndefined();
+    code.bodyRouteAsked("a", "https://cdn.example/app.js");
+    code.bodyRouteAsked("a", "*.js");
+    code.bodyRouteAsked("b", "**/*");
+    const refused = code.bodyRouteRefusal("browser_request_human", "a");
+    expect(refused).toMatch(/browser_request_human does not start while a route added with browser_route/);
+    expect(refused).toMatch(/browser_unroute removes this session's "https:\/\/cdn\.example\/app\.js";/);
+    expect(refused).toMatch(/another session's "\*\*\/\*" go only with that session's browser_unroute/);
+    // `*.js` matches no address: it is not named.
+    expect(refused).not.toContain('"*.js"');
+    code.routeRemoved("a", "https://cdn.example/app.js");
+    code.routeRemoved("b", undefined);
+    expect(code.bodyRouteRefusal("browser_request_human", "a")).toBeUndefined();
   });
 });

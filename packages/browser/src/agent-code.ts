@@ -60,6 +60,8 @@ export class AgentCode {
   private readonly origins = new Set<string>();
   /** The route patterns each session asked for and has not removed. */
   private readonly routes = new Map<string, Set<string>>();
+  /** The patterns of the routes with a body of their own each session added and has not removed. */
+  private readonly bodyRoutes = new Map<string, Set<string>>();
   /** Sites of the pages a vault or sensitive value went into (`filled`), for this server's life. */
   private readonly filledSites = new Set<string>();
   /** `browser_run_code_unsafe` ran, or an origin could not be read: every page counts. */
@@ -239,31 +241,72 @@ export class AgentCode {
   /**
    * Why a route (`args` as `browser_route` takes them) is not added, or undefined. A route with
    * its own body (`ownBody`) is refused when its pattern can match an address of a site a value
-   * went into (`filled`), or any address while a page shows a filled document (`holding`), which
-   * can load anything. The caller notes an allowed route (`routeAsked`) with no await between,
-   * so a browser_login that holds a page either way sees the route, or the route sees the page held.
+   * went into (`filled`), and when it can match any address while a page shows a filled document
+   * or a person step is open (`now`), since such a route can answer any request that page makes.
+   * The caller notes an allowed route (`routeAsked`, `bodyRouteAsked`) with no await between, so
+   * a browser_login that holds a page, or a person step that starts, either way sees the route,
+   * or the route sees the page held or the step open.
    */
-  routeRefusal(args: Record<string, unknown>, holding: boolean, baseURL?: string): string | undefined {
-    if (!ownBody(args) || (!holding && this.filledSites.size === 0)) return undefined;
+  routeRefusal(
+    args: Record<string, unknown>,
+    now: "filled" | "step" | undefined,
+    baseURL?: string,
+  ): string | undefined {
+    if (!ownBody(args) || (!now && this.filledSites.size === 0)) return undefined;
     const pattern = args.pattern;
     const keep =
       "A route without a body (a status alone, which blocks the request, or request headers only, which pass it on to the site) is added as before.";
     const scope = typeof pattern === "string" ? routeScope(pattern, baseURL) : undefined;
     const named = typeof pattern === "string" ? JSON.stringify(pattern) : "this pattern";
+    const head = `browser_route adds no route with a body of its own for ${named}`;
+    const during = {
+      filled:
+        "while a page shows a document that holds a value from the vault or a password (filled by browser_login or a flow, or typed by the person in a step)",
+      step: "while a person step (browser_request_human) is open, where the person may type a password",
+    };
+    if (now && (!scope || scope.reachesAny()))
+      return `${head} ${during[now]}: such a route can answer any request that page makes${scope ? "" : ", and the pattern could not be read the way Playwright matches it, so it counts as matching every address"}. Nothing was added. Once ${now === "filled" ? "that page has moved on to another document" : "the step has ended"}, a pattern that matches no address of a site that was filled can be routed. ${keep}`;
     if (!scope)
-      return `browser_route adds no route with a body of its own for ${named}: a value from the vault or a password went into a page in this server, and the pattern could not be read the way Playwright matches it, so it counts as matching every address. Nothing was added. ${keep}`;
-    if (holding && scope.reachesAny())
-      return `browser_route adds no route with a body of its own for ${named} while a page shows a document that holds a value from the vault or a password (filled by browser_login, or typed by the person): such a route can answer any request that page makes. Nothing was added. Once that page has moved on to another document, a pattern that matches no address of a site that was filled can be routed. ${keep}`;
+      return `${head}: a value from the vault or a password went into a page in this server, and the pattern could not be read the way Playwright matches it, so it counts as matching every address. Nothing was added. ${keep}`;
     const sites = [...this.filledSites].filter((site) => scope.reachesSite(site));
     if (sites.length)
-      return `browser_route adds no route with a body of its own for ${named}: a value from the vault or a password went into a page of ${sites.join(", ")} in this server, and the pattern can match an address of that site (any subdomain or port). This holds while this server runs. Nothing was added. ${keep}`;
+      return `${head}: a value from the vault or a password went into a page of ${sites.join(", ")} in this server, and the pattern can match an address of that site (any subdomain or port). This holds while this server runs. Nothing was added. ${keep}`;
     return undefined;
+  }
+
+  /** A session added a route with a body of its own (`ownBody`): `bodyRouteRefusal` names it. */
+  bodyRouteAsked(session: string, pattern: unknown): void {
+    if (typeof pattern !== "string") return;
+    const own = this.bodyRoutes.get(session) ?? new Set<string>();
+    own.add(pattern);
+    this.bodyRoutes.set(session, own);
+  }
+
+  /**
+   * Why `what` (a person step) does not start while a route with a body of its own is active that
+   * can answer a request of the page (any http(s) address; a pattern that cannot be read counts),
+   * or undefined. The message names each such pattern and who can remove it.
+   */
+  bodyRouteRefusal(what: string, session: string, baseURL?: string): string | undefined {
+    const reaching = (patterns: Set<string> | undefined) =>
+      [...(patterns ?? [])].filter((pattern) => routeScope(pattern, baseURL)?.reachesAny() ?? true);
+    const mine = reaching(this.bodyRoutes.get(session));
+    const others = [...this.bodyRoutes.entries()].filter(([s]) => s !== session).flatMap(([, p]) => reaching(p));
+    if (!mine.length && !others.length) return undefined;
+    const list = (patterns: string[]) => [...new Set(patterns)].map((p) => JSON.stringify(p)).join(", ");
+    const remove = [
+      ...(mine.length ? [`browser_unroute removes this session's ${list(mine)}`] : []),
+      ...(others.length ? [`another session's ${list(others)} go only with that session's browser_unroute`] : []),
+    ].join("; ");
+    return `${what} does not start while a route added with browser_route answers with a body of its own: it can answer any request of the page where the person may type a password. Nothing was started. Remove it first: ${remove}.`;
   }
 
   /** A session removed its route `pattern`, or all of its routes. */
   routeRemoved(session: string, pattern: unknown): void {
     if (typeof pattern === "string") this.routes.get(session)?.delete(pattern);
     else this.routes.delete(session);
+    if (typeof pattern === "string") this.bodyRoutes.get(session)?.delete(pattern);
+    else this.bodyRoutes.delete(session);
   }
 
   /**

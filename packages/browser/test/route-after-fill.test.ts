@@ -4,10 +4,12 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { writeFlow } from "../src/flows.js";
 import { addIdentity } from "../src/identities.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
-import { fakeSecretStore } from "./helpers/fake-secret-store.js";
+import { type FakeSecretStore, fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -27,10 +29,11 @@ const PASSWORD = "R0ute-pa55-secret";
 const COPY = `setInterval(() => { const f = document.querySelector("[type=password]"); if (f && f.value) document.title = f.value; }, 50);`;
 
 let sb: Sandbox;
+let secrets: FakeSecretStore;
 const running: StdioClientTransport[] = [];
 beforeEach(() => {
   sb = sandbox();
-  fakeSecretStore(sb);
+  secrets = fakeSecretStore(sb);
 });
 afterEach(async () => {
   for (const t of running.splice(0)) await t.close().catch(() => {});
@@ -161,6 +164,54 @@ describe.skipIf(reason !== undefined)(
       await expect.poll(() => web.hits.get("/app.js") ?? 0).toBe(1);
     }, 120_000);
 
+    it("refuses a route with a body of its own while a document a flow typed a secret into is shown", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      addIdentity("flow", sb.env);
+      // No live view and no recording: the replay itself holds the page it typed into.
+      writeIdentitySettings(
+        "flow",
+        { live: { enabled: false }, record: { traces: false, screenshots: false } },
+        sb.env,
+      );
+      secrets.write("flow-password", PASSWORD);
+      writeFlow(
+        "flow",
+        {
+          version: 1,
+          name: "type-password",
+          identity: "flow",
+          created: "2026-12-12T10:00:00.000Z",
+          updated: "2026-12-12T10:00:00.000Z",
+          params: [{ name: "password", sensitive: true }],
+          steps: [
+            { tool: "browser_navigate", args: { url: `${web.url}/login` } },
+            {
+              tool: "browser_type",
+              args: { text: { $param: "password" } },
+              targets: {
+                target: {
+                  description: "Password",
+                  locators: [{ kind: "role", selector: 'internal:role=textbox[name="Password"s]' }],
+                },
+              },
+            },
+          ],
+        },
+        sb.env,
+      );
+      const client = await start("flow");
+      const replayed = await call(client, "browser_replay", {
+        flow: "type-password",
+        params: { password: "keychain:flow-password" },
+      });
+      expect(replayed.error, replayed.text).toBe(false);
+      // The typed document is on screen: a script of another host counts, since the page can load it.
+      const routed = await call(client, "browser_route", bodyRoute("https://cdn.elsewhere.example/**"));
+      expect(routed.error, routed.text).toBe(true);
+      expect(routed.text).toMatch(/adds no route with a body of its own for .* while a page shows a document/);
+    }, 120_000);
+
     it("refuses a route on the filled site for the server's life, a glob that matches everything included", async () => {
       const web = await site();
       onTestFinished(() => web.close());
@@ -193,6 +244,28 @@ describe.skipIf(reason !== undefined)(
       expect(login.text).toMatch(/while a route added with browser_route is active \(\*\*\/app\.js\)/);
       expect(login.text).toMatch(/browser_unroute removes this session's routes/);
       expect(web.hits.get("/session")).toBeUndefined();
+    }, 120_000);
+
+    it("starts no person step while a route with a body of its own is active, and names it", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await store("human", web.url);
+      const client = await start("human");
+      const routed = await call(client, "browser_route", bodyRoute("https://cdn.elsewhere.example/**"));
+      expect(routed.error, routed.text).toBe(false);
+      await call(client, "browser_navigate", { url: `${web.url}/login` });
+      const step = { instruction: "Sign in with your password" };
+      const refused = await call(client, "browser_request_human", step);
+      expect(refused.error, refused.text).toBe(true);
+      expect(refused.text).toMatch(/browser_request_human does not start while a route added with browser_route/);
+      expect(refused.text).toMatch(/browser_unroute removes this session's "https:\/\/cdn\.elsewhere\.example\/\*\*"/);
+      // A route without a body does not hold the step back; removed, the body route does not either.
+      const plain = await call(client, "browser_route", { pattern: "**/tracker.js", status: 204 });
+      expect(plain.error, plain.text).toBe(false);
+      const removed = await call(client, "browser_unroute", { pattern: "https://cdn.elsewhere.example/**" });
+      expect(removed.error, removed.text).toBe(false);
+      const after = await call(client, "browser_request_human", step);
+      expect(after.text).not.toMatch(/does not start while a route/);
     }, 120_000);
 
     it("adds a route with a status alone, or request headers alone, before and after a fill", async () => {
