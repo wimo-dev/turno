@@ -11,8 +11,9 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * default's gap applies and it is never held, so a burst past the pace is aborted (`PACE_LIMIT`). It
  * is told by the frame that called fetch (Chrome's initiator, over CDP): the agent's code runs under
  * a URL of this server's own (`TAG`), which the text the agent reads leaves out (`untag`). Chrome
- * tells of a request around when the route sees it: the route waits up to TELL_MS, then counts it as
- * the page's own, as it does every request without CDP (not Chrome). The gate's `refuse` runs first, on
+ * tells of a request around when the route sees it: the route waits up to WAIT_MS, then counts it as
+ * the page's own, as it does at once on a page Chrome does not tell of yet (its first moment, before
+ * the route's CDP session on it is on) or at all (no CDP: not Chrome). The gate's `refuse` runs first, on
  * navigations and on fetch/XHR requests: a request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
  * so a tab keeps the page it was on. A hold ends with its request: when it fails, is replaced, or its
  * page or the context closes (its slot is given back: it never went).
@@ -33,7 +34,9 @@ export type PaceEvent = { at: number; text: string; error?: string; session?: st
 
 /** The URL the agent's evaluated code runs under, one per server. */
 const TAG = randomUUID();
-/** How long the route waits for Chrome to tell who began a request, and keeps what it told. */
+/** How long the route waits for Chrome to tell who began a request (the news comes in milliseconds). */
+const WAIT_MS = 1_500;
+/** How long the route keeps what Chrome told of a request, and a request it stopped waiting for. */
 const TELL_MS = 3_000;
 /**
  * Workers and frames in other processes tell of their requests on their own targets, attached
@@ -124,6 +127,8 @@ export class PaceRoute {
   /** Per URL: the requests it gave up waiting for, whose news, when it comes, is dropped. */
   private readonly late = new Map<string, { at: number; wall: number }[]>();
   private watching = false;
+  /** Pages Chrome tells of (`watch` done); every request of another is the page's own at once. */
+  private readonly watched = new WeakSet<Page>();
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
 
@@ -249,8 +254,8 @@ export class PaceRoute {
 
   /**
    * Whether an agent's script began a request to `url` of `page`, as Chrome tells over CDP on its
-   * page's target or its worker's or frame's, awaited up to TELL_MS. One with no page (a service
-   * worker's), or no news by then, is the page's own.
+   * page's target or its worker's or frame's, awaited up to WAIT_MS. One with no page (a service
+   * worker's), or no news by then, is the page's own, and so, at once, is one of a page not watched.
    */
   private async scripted(url: string, page: Page | undefined): Promise<boolean> {
     const told = this.fresh(this.told, url).shift();
@@ -258,13 +263,18 @@ export class PaceRoute {
     if (!page) return false;
     // When the route saw it (epoch ms), to tell it from a later request's news (`began` below).
     const wall = Date.now();
+    // Chrome's news of a request a page sends before it is watched, if any, is dropped as a late one's.
+    if (!this.watched.has(page)) {
+      this.fresh(this.late, url).push({ at: performance.now(), wall });
+      return false;
+    }
     const waiting = this.waiting.get(url) ?? this.waiting.set(url, []).get(url)!;
     const scripted = await new Promise<boolean | undefined>((resolve) => {
       // Off the list as it times out, so Chrome's news of it, if it comes, is dropped.
       const timer = setTimeout(() => {
         waiting.splice(waiting.indexOf(entry), 1);
         resolve(undefined);
-      }, TELL_MS);
+      }, WAIT_MS);
       const entry = {
         wall,
         tell: (scripted: boolean) => {
@@ -336,7 +346,10 @@ export class PaceRoute {
       void cdp.send(method as "Target.sendMessageToTarget", params as never).catch(() => {});
     for (const method of ["Network.requestWillBeSent", "Target.attachedToTarget", "Target.receivedMessageFromTarget"])
       cdp.on(method as "Target.attachedToTarget", (params) => on(method, params, send));
-    await Promise.all([cdp.send("Network.enable"), cdp.send("Target.setAutoAttach", AUTO_ATTACH)]).catch(() => {});
+    await Promise.all([cdp.send("Network.enable"), cdp.send("Target.setAutoAttach", AUTO_ATTACH)]).then(
+      () => this.watched.add(page),
+      () => {},
+    );
   }
 
   private async stop(route: Route, error: string, session: string | undefined, at: number): Promise<void> {
