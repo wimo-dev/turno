@@ -134,6 +134,8 @@ import {
   type ChallengeEvent,
   type PageChallenge,
   needsPerson,
+  recordApiBlock,
+  watchApiBlocks,
   vaultAnswersCode,
   helperAnswersCode,
   recordChallenge,
@@ -1083,6 +1085,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // health check, challenge log and resource rules do not apply to them. Camoufox keeps a
       // profile of its own, so they do.
       const profile = launched.engine !== "lightpanda" && launched.engine !== "attach";
+      if (identity && profile)
+        watchApiBlocks(launched.context, (event, _page, fresh) => {
+          try {
+            if (fresh) recordApiBlock(identity.id, identity.env, event);
+          } catch {
+            /* a refused fetch's line is best effort; a full disk must not break a tool call */
+          }
+        });
       if (identity && profile) {
         try {
           await afterIdentityLaunch(
