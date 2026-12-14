@@ -561,5 +561,20 @@ describe("turno browser reputation", () => {
     expect(await cmd.run(["reputation", "school", "--json=id,total"], picked)).toBe(0);
     expect(JSON.parse(picked.lines.join("\n"))).toEqual([{ schemaVersion: 1, id: "browser:school", total: 3 }]);
     await expect(cmd.run(["reputation", "nope"], fakeIo(sb.env))).rejects.toThrow(/identity "nope" does not exist/);
+
+    // The api column shows once a refused fetch or XHR is logged.
+    expect(text).not.toMatch(/ api /);
+    const api = {
+      ts: new Date(now).toISOString(),
+      site: "c.example",
+      kind: "api-block",
+      host: "c.example",
+      status: 429,
+    };
+    sb.write(".local/state/turno/browser/identities/school/reputation.jsonl", `${log}\n${JSON.stringify(api)}\n`);
+    const withApi = fakeIo(sb.env);
+    expect(await cmd.run(["reputation", "school"], withApi)).toBe(0);
+    expect(withApi.lines.join("\n")).toMatch(/^ +site +total +captcha +verify +block +api +7d/m);
+    expect(withApi.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +1 +0 +up/);
   });
 });

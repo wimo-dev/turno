@@ -271,6 +271,17 @@ export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp }[] = [
 ];
 
 /**
+ * Response headers by which a vendor's edge says it refused a fetch or XHR itself (the
+ * reputation log's `api-block`, confidence high). A header that only says a vendor serves the
+ * site (`cf-ray`) is not one: the site's own refusals carry it too.
+ */
+export const API_BLOCK_VENDORS: readonly { vendor: string; header: string; value?: string }[] = [
+  { vendor: "cloudflare", header: "cf-mitigated" },
+  // An answer the edge made itself; the site's own answers carry the site's server name.
+  { vendor: "akamai", header: "server", value: "akamaighost" },
+];
+
+/**
  * Where a one-time code comes from, when the page says: one marker each (`channel: email`), so
  * the agent knows whom to ask. Matched in the visible text of a page already found to ask for a
  * code, in plain form.

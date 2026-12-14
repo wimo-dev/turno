@@ -98,8 +98,11 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
     res.setHeader("content-type", "text/html; charset=utf-8");
     const path = new URL(req.url ?? "/", "http://x").pathname;
     const js = { "content-type": "text/javascript" };
+    const cf = path === "/api/cf" ? { "cf-mitigated": "challenge" } : {};
     if (path.startsWith("/api/"))
-      res.writeHead(path.startsWith("/api/limit/") ? 429 : 403, { "access-control-allow-origin": "*" }).end("{}");
+      res
+        .writeHead(path.startsWith("/api/limit/") ? 429 : 403, { "access-control-allow-origin": "*", ...cf })
+        .end("{}");
     else if (path === "/sw.js")
       res.writeHead(200, js).end(`onmessage = (e) => fetch("/api/denied/sw").then(() => e.source.postMessage(1));`);
     else if (path === "/worker.js")
@@ -417,15 +420,23 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     await r.client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/blank` } });
     const run = (fn: string) => r.client.callTool({ name: "browser_evaluate", arguments: { function: fn } });
     const other = web.url.replace("127.0.0.1", "localhost");
-    await run(`async () => { await fetch("${other}/api/denied/1"); const reg = await navigator.serviceWorker.register("/sw.js");
+    const quiet =
+      await run(`async () => { await fetch("${other}/api/denied/1"); const reg = await navigator.serviceWorker.register("/sw.js");
       await new Promise((r) => { navigator.serviceWorker.onmessage = r; (reg.installing || reg.waiting || reg.active).postMessage(1); }); }`);
+    expect(textOf(quiet)).not.toContain("### Challenge");
     await run(`() => new Promise((r) => (new Worker("/worker.js").onmessage = r))`);
-    await run(`() => fetch("/api/limit/123?session=secret")`);
+    const refused = textOf(await run(`() => fetch("/api/limit/123?session=secret")`));
+    expect(refused).toContain("127.0.0.1/api/limit/* was refused with 429: possibly a block, or an ended session.");
+    expect(refused).toContain("Compare with a request that worked on this site before treating it as a block");
+    // A vendor's block and then a plain 429 in one call: the block is what the result says.
+    const vendor = textOf(await run(`async () => { await fetch("/api/cf"); await fetch("/api/limit/1"); }`));
+    expect(vendor).toContain("127.0.0.1/api/cf got 403 from cloudflare's block. Stop work on this site");
     await run(`() => { open("${other}/popup"); }`); // its refusal counts under the popup's own site
-    expect(await waitFor(() => readApiBlocks("rep", sb.env).length === 3, 10_000)).toBe(true);
+    expect(await waitFor(() => readApiBlocks("rep", sb.env).length === 4, 10_000)).toBe(true);
     const lines = readApiBlocks("rep", sb.env).map((e) => `${e.site} ${e.host}${e.path} ${e.status} ${e.confidence}`);
     const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
-    expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), at("localhost", "popup")]);
+    const cf = "127.0.0.1 127.0.0.1/api/cf 403 high";
+    expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), cf, at("localhost", "popup")]);
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {

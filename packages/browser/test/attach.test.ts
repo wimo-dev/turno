@@ -10,6 +10,7 @@ import type { Browser } from "patchright-core";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { writeFlow } from "../src/flows.js";
+import { reputationPath } from "../src/reputation.js";
 import { playwright } from "../src/upstream.js";
 import {
   alive,
@@ -457,6 +458,37 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(logs.join("\n")).toContain("/missing-agent");
     expect(logs.join("\n")).not.toContain("/missing/person");
   }, 90_000);
+
+  it("says in the result that the page's own site refused a fetch, not for the person's tabs, and logs nothing", async () => {
+    const server = createServer((req, res) => {
+      if (req.url === "/api/items") res.writeHead(403, { "cf-mitigated": "challenge" }).end("{}");
+      else res.writeHead(200, { "content-type": "text/html" }).end("<title>App</title>app");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const dir = await startUserChrome();
+    // On Linux a notify-send of the test's own writes down each notification.
+    const [bin, sent, linux] = [join(sb.home, "bin"), join(sb.home, "notified"), process.platform === "linux"];
+    mkdirSync(bin);
+    writeFileSync(join(bin, "notify-send"), `#!/bin/sh\necho "$@" >> "${sent}"\n`, { mode: 0o755 });
+    const on: Record<string, string> = linux ? { TURNO_BROWSER_NOTIFY: "on", PATH: `${bin}:${process.env.PATH}` } : {};
+    const client = await start(["--identity", "own", "--attach", dir], on);
+    await call(client, "browser_navigate", { url: `${base}/app` });
+    // The same block in a tab of the person's first: it neither counts nor takes the agent's own notification.
+    const mine = await (await watch(dir)).contexts()[0]!.newPage();
+    await mine.goto(`${base}/mine`);
+    await mine.evaluate(() => fetch("/api/items"));
+    const res = await call(client, "browser_evaluate", { function: `() => fetch("/api/items").then((r) => r.status)` });
+    expect(res).toContain(
+      "### Challenge\nA request of this page to 127.0.0.1/api/items got 403 from cloudflare's block.",
+    );
+    if (linux) expect(await waitFor(() => existsSync(sent), 10_000)).toBe(true);
+    if (linux) expect(readFileSync(sent, "utf8")).toContain("127.0.0.1 blocks this browser.");
+    const index = Number(/^- (\d+):.*\/mine/m.exec(await call(client, "browser_tabs", { action: "list" }))![1]);
+    expect(await call(client, "browser_tabs", { action: "select", index })).not.toContain("### Challenge");
+    expect(existsSync(reputationPath("own", sandboxEnv()))).toBe(false);
+  }, 60_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {
     const dir = await startUserChrome();
