@@ -52,6 +52,8 @@ describe("the pace on the command line", () => {
     const twice = ["example.com", "Example.com"].map((match) => ({ match, limit: 1, window: "1m" }));
     expect(() => api.writeIdentitySettings("site", { pace: { budgets: twice } }, sb.env)).toThrow(/two budgets have/);
     await expect(set("--pace", "example.com/s?q=1=6/1m")).rejects.toThrow(/cannot have "\?", "#" or spaces/);
+    for (const odd of ["example.com//x/*", "example.com/\\x/*"])
+      await expect(set("--pace", `${odd}=6/1m`)).rejects.toThrow(/a path with \/\/ or \\ is almost always a typo/);
     await expect(set("--engine", "lightpanda", "--pace", "example.com=6/1m")).rejects.toThrow(/read mode is not paced/);
     expect(await pace()).toBeUndefined();
   });

@@ -30,10 +30,15 @@ type Hold = Holder & { from: number; to?: number };
 /** When a request may go (`at`, epoch ms), and the budget or default gap that decided it (`why`). */
 export type Slot = { at: number; why: string };
 
+/** A path as Chrome sends it, compared: escapes in capitals (it sends `%c3%a9` as written) and `|` as `%7C`. */
+const escapesUpper = (path: string) => path.replace(/%[0-9a-f]{2}/gi, (e) => e.toUpperCase()).replaceAll("|", "%7C");
+
 function rule(b: Budget): Rule {
   const slash = b.match.indexOf("/");
   const host = parseHostPattern(slash < 0 ? b.match : b.match.slice(0, slash)) as HostPattern;
-  const glob = slash < 0 ? undefined : b.match.slice(slash).replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  // The path as the URL parser writes a request's (`/café` as `/caf%C3%A9`, `\` as `/`, `//` kept).
+  const written = slash < 0 ? undefined : escapesUpper(new URL(`http://h${b.match.slice(slash)}`).pathname);
+  const glob = written?.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
   const path = glob === undefined ? undefined : new RegExp(`^${glob.replace(/\*/g, ".*")}$`);
   return { ...b, windowMs: parseDuration(b.window)!, host, path };
 }
@@ -91,7 +96,7 @@ export class PaceGate {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
-    const hits = this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(u.pathname)));
+    const hits = this.rulesFor(u);
     const site = siteKey(u.hostname);
     // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
     // request still goes out after it). One older than the longest gap can no longer hold anything.
@@ -129,10 +134,15 @@ export class PaceGate {
     return { ...slot, taken: true, lastAgent };
   }
 
+  /** The budgets that pace `u`, its path compared as Chrome sends it. */
+  private rulesFor(u: URL) {
+    return this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(escapesUpper(u.pathname))));
+  }
+
   /** Gives back a slot `reserve` took for a request that never went (it failed while held). */
   unreserve(url: string, slot: { at: number; lastAgent?: number }): void {
     const u = new URL(url);
-    for (const r of this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(u.pathname)))) {
+    for (const r of this.rulesFor(u)) {
       const times = this.log.get(r.match)!;
       if (times.includes(slot.at)) times.splice(times.lastIndexOf(slot.at), 1);
     }

@@ -32,6 +32,16 @@ describe("the pace gate", () => {
     expect(at(g, "https://example.com/search/d")).toMatchObject({ wait: 6_000, taken: true });
     now += 12_000;
     expect(at(g, "https://example.com/search/e")).toMatchObject({ wait: 0, taken: true });
+    // A path is matched as the URL parser writes it, its escapes in capitals on both sides.
+    const cafe = gate({ budgets: [{ match: "example.com/caf%c3%a9/*", limit: 9, window: "1m" }] });
+    for (const path of ["/caf%C3%A9/x", "/café/y", "/caf%c3%a9/z"])
+      expect(at(cafe, `https://example.com${path}`)).toBeDefined();
+    // A slot given back is found the same way.
+    const one = gate({ budgets: [{ match: "example.com/café/*", limit: 1, window: "1m" }] });
+    one.unreserve("https://example.com/caf%c3%a9/x", one.reserve("https://example.com/caf%c3%a9/x", false)!);
+    expect(at(one, "https://example.com/caf%c3%a9/y")).toMatchObject({ wait: 0, taken: true });
+    const bar = gate({ budgets: [{ match: "example.com/a|b", limit: 9, window: "1m" }] });
+    for (const path of ["/a%7Cb", "/a%7cb", "/a|b"]) expect(at(bar, `https://example.com${path}`)).toBeDefined();
     for (const other of ["https://example.com/other", "https://www.example.com/search/a"])
       expect(at(g, other)).toBeUndefined();
     // A held request that never went gives its slot back, and the agent's last one stays its last.

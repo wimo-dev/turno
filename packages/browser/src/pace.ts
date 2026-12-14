@@ -45,6 +45,10 @@ export function paceProblems(p: unknown, engine: string, out: string[]): void {
         out.push(`pace: "${b.match}" is not a host with an optional path (like "example.com/search/*")`);
       if (/[?#\s]/.test(path.join("/")))
         out.push(`pace: "${b.match}": the path is matched without the query, so it cannot have "?", "#" or spaces`);
+      if (/\/\/|\\/.test(`/${path.join("/")}`))
+        out.push(
+          `pace: "${b.match}": a path with // or \\ is almost always a typo; write the path as the browser shows it`,
+        );
       if (seen.size === seen.add(paceMatch(b.match)).size) out.push(`pace: two budgets have the match "${b.match}"`);
       if (!inRange(b.limit, 1, 10_000))
         out.push(`pace: the limit of "${b.match}" must be a whole number from 1 to 10000`);
