@@ -38,7 +38,7 @@ const REVERT_WAIT_MS = 5_000;
 /** How soon after an abort an error page is that abort's (a popup's request has no page yet). */
 const ABORT_ERROR_MS = 3_000;
 
-function isMainFrameNavigation(request: Request): boolean {
+export function isMainFrameNavigation(request: Request): boolean {
   if (!request.isNavigationRequest()) return false;
   try {
     return request.frame().parentFrame() === null;

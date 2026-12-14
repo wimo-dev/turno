@@ -46,6 +46,8 @@ export class PaceGate {
   private readonly log = new Map<string, number[]>();
   /** The time of the agent's last request to each site. */
   private readonly lastAgent = new Map<string, number>();
+  /** Why a request to `url` may not go at all (it then takes no slot), checked before `reserve`. */
+  refuse?: (url: string) => string | undefined;
   private holds: Hold[] = [];
 
   constructor(
@@ -90,6 +92,8 @@ export class PaceGate {
       const times = this.log.get(r.match)!.filter((t) => t > now - r.windowMs && t <= now + MAX_HOLD_MS);
       this.log.set(r.match, times);
       const full = times.length >= r.limit ? times[times.length - r.limit]! + r.windowMs : 0;
+      // Not before the last slot: a budget's requests go in the order they took their slots (a page's
+      // own request after a held one of the agent's too), which keeps at most `limit` in any window.
       return { at: Math.max(now, times.at(-1) ?? 0, full), why: `budget ${r.match} allows ${r.limit} per ${r.window}` };
     });
     if (gap !== undefined) {
