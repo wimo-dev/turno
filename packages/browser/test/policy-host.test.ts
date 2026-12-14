@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { cooldownPath } from "../src/cooldown.js";
 import type { Engine } from "../src/engine.js";
 import { createHost, serve } from "../src/host.js";
 import { identitySettingsPath, writeIdentitySettings } from "../src/settings.js";
@@ -120,5 +121,11 @@ describe("a policy in the host", () => {
     expect(() =>
       createHost({ config: cfg, cliOptions: {}, engine: noBrowser, identity: { id: "shop", env: sb.env } }),
     ).toThrow(/--caps network does not go with the policy/);
+  });
+
+  it("fails a call before it runs when cooldown.json cannot be read", async () => {
+    mkdirSync(cooldownPath("shop", sb.env), { recursive: true }); // a folder where the file goes
+    const res = await call(await connect("shop"), "browser_snapshot", {});
+    expect(res).toEqual({ error: true, text: expect.stringContaining("cannot be read as a cool-down file") });
   });
 });

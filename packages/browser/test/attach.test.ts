@@ -9,6 +9,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Browser } from "patchright-core";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { resolveAttachEndpoint } from "../src/engine-attach.js";
+import { cooldownPath } from "../src/cooldown.js";
 import { writeFlow } from "../src/flows.js";
 import { reputationPath } from "../src/reputation.js";
 import { playwright } from "../src/upstream.js";
@@ -485,9 +486,10 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     );
     if (linux) expect(await waitFor(() => existsSync(sent), 10_000)).toBe(true);
     if (linux) expect(readFileSync(sent, "utf8")).toContain("127.0.0.1 blocks this browser.");
+    expect(textOf(await client.callTool({ name: "browser_navigate", arguments: { url: base } }))).toMatch(/60 more m/);
     const index = Number(/^- (\d+):.*\/mine/m.exec(await call(client, "browser_tabs", { action: "list" }))![1]);
     expect(await call(client, "browser_tabs", { action: "select", index })).not.toContain("### Challenge");
-    expect(existsSync(reputationPath("own", sandboxEnv()))).toBe(false);
+    expect([reputationPath, cooldownPath].some((path) => existsSync(path("own", sandboxEnv())))).toBe(false);
   }, 60_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {
