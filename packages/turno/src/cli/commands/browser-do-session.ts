@@ -76,7 +76,10 @@ export function dropSaved(file: string): void {
   rmSync(file, { force: true });
 }
 
-/** Removes the saved sessions whose owner exited (mcpd dropped those sessions already). */
+/**
+ * Removes the saved sessions whose owner exited (mcpd dropped those sessions already), and their
+ * `.lock` files, which a command killed while it held one leaves behind.
+ */
 export function sweepSaved(env: NodeJS.ProcessEnv, alive: (pid: number) => boolean = pidAlive): void {
   let names: string[];
   try {
@@ -85,7 +88,7 @@ export function sweepSaved(env: NodeJS.ProcessEnv, alive: (pid: number) => boole
     return;
   }
   for (const n of names) {
-    const m = /^[^.]+\.(\d+)\.[^.]+\.json$/.exec(n);
+    const m = /^[^.]+\.(\d+)\.[^.]+\.json(?:\.lock)?$/.exec(n);
     if (m && !alive(Number(m[1]))) dropSaved(join(sessionsDir(env), n));
   }
 }

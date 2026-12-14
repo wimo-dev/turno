@@ -110,7 +110,10 @@ function dropSaved(file: string): void {
   rmSync(file, { force: true });
 }
 
-/** Removes the saved sessions whose owner exited (the server ended those sessions already). */
+/**
+ * Removes the saved sessions whose owner exited (the server ended those sessions already), and
+ * their `.lock` files, which a command killed while it held one leaves behind.
+ */
 function sweepSaved(dir: string): void {
   let files: string[];
   try {
@@ -119,7 +122,7 @@ function sweepSaved(dir: string): void {
     return;
   }
   for (const f of files) {
-    const m = /^(\d+)\.[^.]+\.json$/.exec(f);
+    const m = /^(\d+)\.[^.]+\.json(?:\.lock)?$/.exec(f);
     if (m && !pidAlive(Number(m[1]))) dropSaved(join(dir, f));
   }
 }

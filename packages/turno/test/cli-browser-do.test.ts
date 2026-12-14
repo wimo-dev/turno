@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseProcTable } from "turno-core/process";
@@ -190,7 +190,7 @@ describe("the session owner", () => {
     expect(identityServer(m, "nobody")).toBeUndefined();
   });
 
-  it("forgets saved sessions whose owner exited", () => {
+  it("forgets saved sessions whose owner exited, and their lock files", () => {
     const saved = (pid: number) => ({
       v: 1 as const,
       identity: "school",
@@ -205,8 +205,14 @@ describe("the session owner", () => {
     });
     writeSaved(join(sessionsDir(sb.env), "school.111.default.json"), saved(111), sb.env);
     writeSaved(join(sessionsDir(sb.env), "school.222.default.json"), saved(222), sb.env);
+    // A command killed while it held the lock leaves it behind.
+    writeFileSync(join(sessionsDir(sb.env), "school.111.default.json.lock"), "");
+    writeFileSync(join(sessionsDir(sb.env), "school.222.default.json.lock"), "");
     sweepSaved(sb.env, (pid) => pid === 222);
-    expect(readdirSync(sessionsDir(sb.env))).toEqual(["school.222.default.json"]);
+    expect(readdirSync(sessionsDir(sb.env)).sort()).toEqual([
+      "school.222.default.json",
+      "school.222.default.json.lock",
+    ]);
   });
 });
 

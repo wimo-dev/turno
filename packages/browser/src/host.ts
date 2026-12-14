@@ -117,6 +117,7 @@ import {
 import { NavigationGuard } from "./policy-guard.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
+import { capOutputFolders } from "./output-cap.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
@@ -3001,6 +3002,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     result: ToolResult,
     page: Page | undefined,
   ): Promise<void> {
+    capOutputFolders(this.writtenFiles(args).roots);
     if (pending && !result.isError) this.recorderFor(session)?.commit(pending);
     if (name === "browser_unroute" && !result.isError)
       this.host.agentCode.routeRemoved(session ?? DIRECT_SESSION, args.pattern);

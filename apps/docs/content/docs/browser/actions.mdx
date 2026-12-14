@@ -96,6 +96,17 @@ gets):
 
 <SnapshotTokens />
 
+### Files Playwright writes
+
+Playwright writes a file for many calls into its output folder: `.playwright-mcp` in the agent's
+folder (the background server's folder for `do`), or the folder `--output-dir` names. They are the
+snapshot after an action, the console and network logs, and a screenshot or PDF saved without a
+`filename`. Each folder keeps the 200 most recently written of the files Playwright names itself
+(`page-2026-12-13T20-05-42-773Z.yml`, `console-<time>.log`, ...) and every one written in the last
+hour, so a console log a session still writes to stays; the others are removed. A folder is
+checked after a call, at most once a minute. A file the agent named, a download, the `traces`
+folder and any other file stay. An agent that needs an older snapshot takes a new one.
+
 ## Actions
 
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
@@ -495,6 +506,8 @@ Subagents of one agent share its session unless each sets its own name
 With the background server, a command from another folder than the one before it, less than 10
 seconds after it, in the same session prints a `warning:` on stderr that names both folders: likely
 two agents sharing one session by mistake. The command still runs.
+Each command removes the saved sessions of owners that exited, with the `.lock` file a command
+killed mid-way leaves next to one.
 
 | The identity | What a CLI session does |
 |---|---|
@@ -546,6 +559,34 @@ as long as they take; a session that holds the browser between calls is not wait
 as the server stops. A server started by a turno-browser version without `--when-idle` cannot
 wait: restart says so and leaves it running. If another server starts while restart waits (a
 `do` command can start one), restart says so and leaves that one running.
+
+Besides MCP at `/mcp`, the background server answers two plain HTTP requests on the same socket
+(or the same 127.0.0.1 port, with an `Authorization: Bearer <token>` header and a `Host` of
+`127.0.0.1:<port>` or `localhost:<port>`; `server.json` gives the `port` and the `tokenFile` that
+holds the token):
+
+- `POST /shutdown` stops it at once, ending the calls under way and closing Chrome first;
+  `POST /shutdown?when=idle` stops it once no request is in flight, this one included, as
+  `restart --when-idle` asks. Both answer `202` before the server stops. A session that holds the
+  browser between calls is not waited for and ends as the server stops. A server that takes
+  `when=idle` says so in its `server.json` with `"stopWhenIdle": true`; one without that field
+  stops at once on any `/shutdown`. Its `server.json` also records `"headless": true` when it runs
+  Chrome headless.
+- `GET /tabs` answers with JSON: `sharing` (`"session"` or `"tabs"`), `tabs` (each with its number
+  in `browser_tabs` as `index`, `url`, `title`, `parked`, `session`: the session that holds it or
+  last worked in it, `held`: whether a call holds it now, and `idleMs`: how long since a session
+  took it, `null` when none did) and `sessions` (each with `id`, `owner`: the process its client
+  named, `idleMs`: `0` while a call runs, `calls` in flight, and `lease`: whether it holds the
+  browser now with `"sharing": "session"`). A tab's `session`, `held` and `idleMs` are filled only
+  with `"sharing": "tabs"`; otherwise they are `null`, `false` and `null`. URLs and titles are
+  masked as in every other result, and a title is empty when the page does not give it within a
+  second. It opens no session and starts no Chrome, and a read does not count as activity for the
+  idle limit. Session ids are the first 8 characters of each session's key.
+
+```sh
+# when server.json says "transport": "socket" (the default on macOS and Linux); its socket field has the path
+curl --unix-socket ~/.local/state/turno/browser/identities/school/background/sock http://localhost/tabs
+```
 
 While the background server of an identity runs, it alone drives that identity's browser. A
 `turno-browser-mcp` that an agent or mcpd started for the same identity answers each call that
