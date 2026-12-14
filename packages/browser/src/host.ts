@@ -97,7 +97,7 @@ import { appWindowCommand } from "./cli/app-window.js";
 import { type LastClick, classifyClick, clickTargetOf, lastClickRefusal } from "./last-click.js";
 import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
 import { MemoryWatch } from "./memory.js";
-import { runtimeReport } from "./runtime-stats.js";
+import { PACKAGE_VERSION, runtimeReport } from "./runtime-stats.js";
 import { PageActivity } from "./page-activity.js";
 import { pageScriptsOn } from "./page-script-tool.js";
 import { names } from "./names.js";
@@ -252,10 +252,6 @@ import type { TurnoNote } from "./notes.js";
  * `--port` keeps upstream's HTTP server (Host check, streamable HTTP and SSE) serving the
  * same session backends.
  */
-
-const PACKAGE_VERSION = (
-  JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string }
-).version;
 
 /** The name and version the server reports in `initialize`. */
 export const SERVER_INFO = { name: "turno-browser", version: PACKAGE_VERSION };

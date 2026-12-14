@@ -1,10 +1,8 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { Exit, type Io, JSON_FLAG, bool, emit, fail, jsonOutput, parseFlags, style } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import { AGENTS, browserEntries, entryIdentity } from "../agent-mcp.js";
 import { liveBackground } from "../background-state.js";
-import { serverViews } from "../runtime-stats.js";
+import { PACKAGE_VERSION, serverViews } from "../runtime-stats.js";
 import { cookieHosts } from "../cookie-hosts.js";
 import { readLastUsed } from "../last-used.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
@@ -27,10 +25,6 @@ import { captchaJson, describePolicy, localTime, serverLine } from "./identity.j
 
 /** `status --json`: the version and one element per identity. */
 export const STATUS_JSON = jsonOutput(["version", "identities"]);
-
-const VERSION = (
-  JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")) as { version: string }
-).version;
 
 type Settings = NonNullable<ReturnType<Ctx["api"]["checkIdentitySettings"]>["settings"]>;
 
@@ -168,11 +162,11 @@ export async function status(c: Ctx, args: string[], io: Io): Promise<number> {
     });
   }
   if (bool(p, "json")) {
-    emit(io, p, STATUS_JSON, { version: VERSION, identities });
+    emit(io, p, STATUS_JSON, { version: PACKAGE_VERSION, identities });
     return Exit.ok;
   }
   const s = style(io);
-  io.out(`${s.bold("turno-browser")} ${VERSION}`);
+  io.out(`${s.bold("turno-browser")} ${PACKAGE_VERSION}`);
   if (!identities.length) io.out(`No browser identities yet. Create one with ${c.names.identity("add", "<id>")}.`);
   for (const i of identities) {
     io.out("");
