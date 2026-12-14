@@ -1,5 +1,15 @@
 # turno-cli
 
+## 0.12.2
+
+### Patch Changes
+
+- 4e87aeb: A session that ends while mcpd starts its server sends nothing to that server and takes no exclusive lease, and a 2026-07-28 request closed before mcpd has identified its client is not sent either.
+- f2c2721: `turno-browser do` and `turno browser do` keep a named session (`--session` or `TURNO_BROWSER_SESSION`) across runs of a script: the script's shell passes the session on to the agent or terminal that runs it, so every run continues in the same tab, and the session stays open after the script ends (`end` closes it). An unnamed session in a script still lasts one run.
+- Updated dependencies [08cf322]
+- Updated dependencies [f2c2721]
+  - turno-core@0.7.1
+
 ## 0.12.1
 
 ### Patch Changes

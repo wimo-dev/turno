@@ -1,5 +1,12 @@
 # turno-core
 
+## 0.7.1
+
+### Patch Changes
+
+- 08cf322: `readProcTableWithReason` reads the process table like `readProcTable` and says why it could not: the command timed out, was not found, or exited with a code, with the first line it wrote to stderr. `readProcTable` returns the same as before.
+- f2c2721: `turno-browser do` and `turno browser do` keep a named session (`--session` or `TURNO_BROWSER_SESSION`) across runs of a script: the script's shell passes the session on to the agent or terminal that runs it, so every run continues in the same tab, and the session stays open after the script ends (`end` closes it). An unnamed session in a script still lasts one run.
+
 ## 0.7.0
 
 ### Minor Changes
