@@ -142,6 +142,7 @@ import {
   recordChallenge,
   watchChallenges,
 } from "./reputation.js";
+import { ATTACH_COOLDOWN_MS, COOLDOWN_MS, CooldownTable, cooldownPath } from "./cooldown.js";
 import { installResources } from "./resources.js";
 import { BandwidthMeter } from "./bandwidth.js";
 import {
@@ -864,6 +865,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly challenges = new WeakMap<Page, Promise<PageChallenge | undefined>>();
   /** The strongest refused fetch or XHR of each page's own site (a `high` one over the last), until a result says it. */
   private readonly apiBlocks = new WeakMap<Page, Omit<ApiBlockEvent, "ts">>();
+  private cooldownTable: CooldownTable | undefined;
   /** The system's notifications of this session's browser (`notify.ts`), from its launch on. */
   private notifier: Notifier | undefined;
   /** Tells the person when the agent is done after a long run of calls. */
@@ -1105,6 +1107,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (event.vendor || !this.apiBlocks.get(page)?.vendor) this.apiBlocks.set(page, event);
           if (fresh && event.vendor) this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS.block}.`);
           try {
+            this.cooldowns.note(event);
             if (fresh && identity && profile) recordApiBlock(identity.id, identity.env, event);
           } catch {
             /* a refused fetch's line is best effort; a full disk must not break a tool call */
@@ -1949,8 +1952,27 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // With or without a policy: no file argument reaches turno's own folders.
     const file = privateFileRefusal(name, args, this.info().cwd, identity?.env ?? process.env);
     if (file) return file;
+    // Read before any action: a cool-down file that cannot be read fails the call before it runs.
+    const cooldowns = this.cooldowns;
+    let cooled: string | undefined;
+    mapUrls(args, (url) => {
+      cooled ??= cooldowns.refusal(url);
+      return url;
+    });
+    if (cooled) return cooled;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy }, name, args);
+  }
+
+  /** Sites left alone after they refused this browser, by the engine it launches (`host.engine` is the dispatcher). */
+  private get cooldowns(): CooldownTable {
+    if (this.cooldownTable) return this.cooldownTable;
+    const { identity, engineFlags } = this.host;
+    const kind = engineChoice(engineFlags, identity && readIdentitySettings(identity.id, identity.env)).kind;
+    const own = identity && kind !== "attach" && kind !== "lightpanda";
+    const ms = kind === "attach" ? ATTACH_COOLDOWN_MS : COOLDOWN_MS;
+    this.cooldownTable = new CooldownTable(own ? cooldownPath(identity.id, identity.env) : undefined, ms);
+    return this.cooldownTable;
   }
 
   /**

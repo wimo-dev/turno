@@ -1,0 +1,93 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { replaceFileSync } from "turno-core/paths";
+import { siteKey } from "./health.js";
+import { identityStateDir } from "./ids.js";
+import type { ApiBlockEvent } from "./reputation.js";
+
+/** After a site refused the browser with high confidence, requests to it get SITE_COOLDOWN for a while. */
+export const COOLDOWN_MS = 15 * 60_000;
+/** Attach mode drives the person's own Chrome, accounts and address, and keeps it in memory only. */
+export const ATTACH_COOLDOWN_MS = 60 * 60_000;
+
+type Cooldown = Pick<ApiBlockEvent, "host" | "path" | "status"> & { since: string; until: string; vendor: string };
+
+export function cooldownPath(id: string, env: NodeJS.ProcessEnv = process.env): string {
+  return join(identityStateDir(id, env), "cooldown.json");
+}
+
+export class CooldownTable {
+  private readonly sites: Map<string, Cooldown>;
+  /** That the file could not be written, said once in a refusal (then ""); the cool-down holds in memory. */
+  private unsaved: string | undefined;
+
+  /** `file` keeps it for an identity's own profile; undefined keeps it in memory only. */
+  constructor(
+    private readonly file: string | undefined,
+    readonly durationMs: number,
+    private readonly now: () => number = Date.now,
+  ) {
+    this.sites = new Map(Object.entries(file ? read(file) : {}));
+  }
+
+  /** A high-confidence refusal extends its site's cool-down to the full duration from now; a `possible` one never. */
+  note({ confidence, site, host, path, status, vendor }: Omit<ApiBlockEvent, "ts">): void {
+    if (confidence !== "high" || !vendor) return;
+    const t = this.now();
+    const prev = this.sites.get(siteKey(site));
+    const until = new Date(Math.max(t + this.durationMs, prev ? Date.parse(prev.until) : 0)).toISOString();
+    this.sites.set(siteKey(site), { since: new Date(t).toISOString(), until, host, path, status, vendor });
+    this.save();
+  }
+
+  /** The SITE_COOLDOWN message for a request to `url`, or undefined when its site is not cooling down. */
+  refusal(url: string): string | undefined {
+    const u = URL.canParse(url) ? new URL(url) : undefined;
+    if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) return undefined;
+    const key = siteKey(u.hostname);
+    const c = this.sites.get(key);
+    if (!c) return undefined;
+    const t = this.now();
+    let note = "";
+    // No end lies further than the full duration from now but a clock that moved or a hand edit: set back, said once.
+    if (Date.parse(c.until) - t > this.durationMs) {
+      c.until = new Date(t + this.durationMs).toISOString();
+      note = ` Its end was more than ${this.durationMs / 60_000} minutes away (a clock change or an edited ${this.file}), so it was set to the full duration from now.`;
+      this.save();
+    }
+    const left = Math.ceil((Date.parse(c.until) - t) / 60_000);
+    if (!(left > 0)) return undefined;
+    note += this.unsaved ?? "";
+    if (this.unsaved) this.unsaved = "";
+    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.status} from ${c.vendor}'s block on ${c.host}${c.path}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Work on another site meanwhile, or ask the person.${note}`;
+  }
+
+  /** Writes the cool-downs that have not ended; a failure is said in the next refusal, never thrown. */
+  private save(): void {
+    if (!this.file) return;
+    for (const [key, c] of this.sites) if (Date.parse(c.until) <= this.now()) this.sites.delete(key);
+    try {
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      const tmp = `${this.file}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify({ sites: Object.fromEntries(this.sites) })}\n`, { mode: 0o600 });
+      replaceFileSync(tmp, this.file);
+    } catch (error) {
+      const why = (error as NodeJS.ErrnoException).code ?? (error as Error).message;
+      this.unsaved ??= ` It could not be kept in ${this.file} (${why}), so it holds until this server stops.`;
+    }
+  }
+}
+
+/** The file's cool-downs; one it cannot read fails loudly, naming the file. */
+function read(file: string): Record<string, Cooldown> {
+  let sites: unknown;
+  try {
+    sites = (JSON.parse(readFileSync(file, "utf8")) as { sites?: unknown }).sites;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+  }
+  const ok = (c: Partial<Cooldown>) => typeof c?.until === "string" && !Number.isNaN(Date.parse(c.until));
+  if (typeof sites !== "object" || !sites || !Object.values(sites).every(ok))
+    throw new Error(`${file} cannot be read as a cool-down file; remove it to end every cool-down`);
+  return sites as Record<string, Cooldown>;
+}

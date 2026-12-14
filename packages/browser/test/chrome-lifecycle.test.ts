@@ -12,6 +12,7 @@ import { runDoctor } from "../src/doctor.js";
 import { readHealth } from "../src/health.js";
 import { createHost, serve } from "../src/host.js";
 import { startedChromePid } from "../src/lifecycle.js";
+import { cooldownPath } from "../src/cooldown.js";
 import { readApiBlocks, readChallenges } from "../src/reputation.js";
 import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -431,12 +432,17 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     // A vendor's block and then a plain 429 in one call: the block is what the result says.
     const vendor = textOf(await run(`async () => { await fetch("/api/cf"); await fetch("/api/limit/1"); }`));
     expect(vendor).toContain("127.0.0.1/api/cf got 403 from cloudflare's block. Stop work on this site");
+    const nav = (url: string) => r.client.callTool({ name: "browser_navigate", arguments: { url } });
+    expect(textOf(await nav(`${web.url}/blank`))).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 .* 15 more minutes/);
+    expect(readFileSync(cooldownPath("rep", sb.env), "utf8")).toContain('"127.0.0.1":');
     await run(`() => { open("${other}/popup"); }`); // its refusal counts under the popup's own site
     expect(await waitFor(() => readApiBlocks("rep", sb.env).length === 4, 10_000)).toBe(true);
     const lines = readApiBlocks("rep", sb.env).map((e) => `${e.site} ${e.host}${e.path} ${e.status} ${e.confidence}`);
     const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
     const cf = "127.0.0.1 127.0.0.1/api/cf 403 high";
     expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), cf, at("localhost", "popup")]);
+    const elsewhere = await nav(`${other}/blank`);
+    expect(elsewhere.isError ?? false, textOf(elsewhere)).toBe(false);
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {
