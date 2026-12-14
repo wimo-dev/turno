@@ -1,6 +1,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ATTACH_COOLDOWN_MS, COOLDOWN_MS, CooldownTable, cooldownPath } from "../src/cooldown.js";
+import {
+  ATTACH_COOLDOWN_MS,
+  COOLDOWN_MS,
+  COOLDOWN_READ_TOOLS,
+  CooldownTable,
+  cooldownPath,
+  pageBlockVendor,
+} from "../src/cooldown.js";
+import { TURNO_TOOLS, allOptInTools } from "../src/tools.js";
+import { upstream } from "../src/upstream.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -45,13 +54,44 @@ describe("site cool-down", () => {
     expect(at(T0 + 60_000).refusal("https://example.com/")).toContain("held for 14 more minutes");
     at(T0 + 16 * 60_000).note({ ...high, site: "a.example" });
     expect(readFileSync(file, "utf8")).not.toContain('"example.com"'); // an ended one goes on the next write
-    const far = `{"since":"2026-12-14T09:00:00Z","until":"2026-12-20T09:00:00Z","host":"a","path":"/","status":403,"vendor":"x"}`;
+    const far = `{"since":"2026-12-14T09:00:00Z","until":"2026-12-14T19:00:00Z","by":"x"}`;
     writeFileSync(file, `{"sites":{"example.com":${far}}}`);
     mkdirSync(`${file}.${process.pid}.tmp`); // a write that fails holds the cool-down, and says so once
     const table = at(T0);
     expect(table.refusal("https://example.com/")).toMatch(/15 more minutes .* away.* not be kept .*\(E[A-Z]+\)/);
     expect(table.refusal("https://example.com/")).not.toMatch(/away|not be kept/);
-    writeFileSync(file, "{}");
-    expect(() => at(T0)).toThrow(/cooldown\.json cannot be read as a cool-down file/);
+    for (const bad of ["{}", `{"sites":{"a.example":{"until":"2026-12-20T09:00:00Z"}}}`]) {
+      writeFileSync(file, bad);
+      expect(() => at(T0)).toThrow(/cooldown\.json cannot be read as a cool-down file/);
+    }
+  });
+
+  it("cools a site down on a vendor's block page of its own, never on a captcha page with the same mark", () => {
+    const mark = "cloudflare: ray id";
+    expect(pageBlockVendor({ site: "a.example", kind: "captcha", markers: ["verify you are human", mark] })).toBe(
+      undefined,
+    );
+    expect(pageBlockVendor({ site: "a.example", kind: "block", markers: ["access denied"] })).toBe(undefined);
+    const table = new CooldownTable(undefined, COOLDOWN_MS, () => T0);
+    table.notePage({ site: "www.example.com", kind: "block", markers: [mark] });
+    expect(table.refusal("https://api.example.com/")).toMatch(
+      /^SITE_COOLDOWN: example\.com .* \(cloudflare's block page\)/,
+    );
+  });
+
+  it("sorts every tool: one of COOLDOWN_READ_TOOLS runs on a cooling site's tab, any other is refused there", () => {
+    // They type, click, run code, sign in, solve, change what the site stores, or make the page fetch again.
+    const acting =
+      `click type press_key press_sequentially keydown keyup fill_form select_option check uncheck hover drag
+      drop file_upload mouse_click_xy mouse_down mouse_up mouse_move_xy mouse_drag_xy mouse_wheel evaluate evaluate_page
+      run_code_unsafe handle_dialog reload login solve_captcha passkey_register webmcp_call cookie_set cookie_delete
+      cookie_clear localstorage_set localstorage_delete localstorage_clear sessionstorage_set sessionstorage_delete
+      sessionstorage_clear set_storage_state navigate_back navigate_forward resize emulate_media network_state_set
+      resume act`
+        .match(/\S+/g)!
+        .map((n) => `browser_${n}`);
+    const all = [...upstream().tools.browserTools, ...TURNO_TOOLS, ...allOptInTools()].map((t) => t.schema.name);
+    expect(all.filter((t) => COOLDOWN_READ_TOOLS.has(t) === acting.includes(t))).toEqual([]);
+    expect([...COOLDOWN_READ_TOOLS, ...acting].filter((t) => !all.includes(t))).toEqual([]);
   });
 });

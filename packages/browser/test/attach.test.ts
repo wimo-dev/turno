@@ -484,6 +484,7 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(res).toContain(
       "### Challenge\nA request of this page to 127.0.0.1/api/items got 403 from cloudflare's block.",
     );
+    expect(res).toContain("Requests to this site are held for 60 minutes (SITE_COOLDOWN).");
     if (linux) expect(await waitFor(() => existsSync(sent), 10_000)).toBe(true);
     if (linux) expect(readFileSync(sent, "utf8")).toContain("127.0.0.1 blocks this browser.");
     expect(textOf(await client.callTool({ name: "browser_navigate", arguments: { url: base } }))).toMatch(/60 more m/);
