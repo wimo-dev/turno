@@ -20,6 +20,7 @@ import {
   str,
 } from "turno-core/cli";
 import { HUMANIZE_LEVELS } from "../humanize.js";
+import { identityExists } from "../identities.js";
 import { NOTE_HEADINGS } from "../notes.js";
 import { parseDuration } from "../units.js";
 import type { Ctx } from "./context.js";
@@ -54,6 +55,9 @@ export const DO_JSON = jsonOutput([
   "error",
   "cpu",
 ]);
+
+/** `do <id> tools --json`. */
+const DO_TOOLS_JSON = jsonOutput(["identity", "tools", "refused"]);
 
 /** A tool call's result as an MCP client returns it. */
 export interface ToolResult {
@@ -449,7 +453,7 @@ const ACTIONS: Record<string, Action> = {
   call: {
     synopsis: "<tool> [--args <json>] [--arg key=value]... [--result-only [--out <file>]]",
     summary:
-      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned",
+      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned; call <tool> --help prints the tool's parameters",
     flags: {
       args: { type: "string" },
       arg: { type: "string", multiple: true },
@@ -507,7 +511,72 @@ async function whileRefused(
 const LOCAL: Record<string, { synopsis: string; summary: string }> = {
   session: { synopsis: "", summary: "which session these commands use, who owns it and how it ends" },
   end: { synopsis: "", summary: "end the session now: its tabs stay open and free, the browser keeps running" },
+  tools: {
+    synopsis: "[--json]",
+    summary:
+      "the tools a server of the identity started now would list, and the ones it refuses with why; starts nothing",
+  },
 };
+
+/** The identity's tools as its server would list them to `do`; nothing starts (`identityTools`). */
+async function toolList(c: Ctx, id: string, io: Io) {
+  if (!identityExists(id, io.env))
+    throw new CliError(`browser identity "${id}" does not exist (${c.names.browser} add ${id})`);
+  const { identityTools } = await import("../host.js");
+  try {
+    return await identityTools({ id, env: io.env });
+  } catch (error) {
+    throw new CliError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+interface JsonSchema {
+  type?: string | string[];
+  enum?: unknown[];
+  anyOf?: JsonSchema[];
+  items?: JsonSchema;
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  minimum?: number;
+  maximum?: number;
+  default?: unknown;
+  description?: string;
+}
+
+/** Zod lists a parameter with a default as required; the call may leave it out. */
+const needed = (s: JsonSchema, k: string) => s.required?.includes(k) && s.properties?.[k]?.default === undefined;
+
+/** A parameter's type in one line: `"A4" | "Letter"`, `string[]`, `{ top?: string }`, `number (0.1 to 2)`. */
+function typeOf(s: JsonSchema): string {
+  if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(" | ");
+  if (s.anyOf) return s.anyOf.map(typeOf).join(" | ");
+  if (s.type === "array") return `${typeOf(s.items ?? {})}[]`;
+  if (s.properties)
+    return `{ ${Object.entries(s.properties)
+      .map(([k, v]) => `${k}${needed(s, k) ? "" : "?"}: ${typeOf(v)}`)
+      .join(", ")} }`;
+  const range = s.minimum !== undefined && s.maximum !== undefined ? ` (${s.minimum} to ${s.maximum})` : "";
+  return `${[s.type ?? "any"].flat().join(" | ")}${range}`;
+}
+
+/** `call <tool> --help`: the tool's input schema as its server lists it. */
+async function toolHelp(c: Ctx, id: string, name: string, io: Io): Promise<number> {
+  const { tools, refused } = await toolList(c, id, io);
+  const tool = tools.find((t) => t.name === name);
+  if (!tool)
+    throw new CliError(
+      refused.get(name) ?? `${id} has no tool ${name} (\`${c.names.browser} do ${id} tools\` lists them)`,
+    );
+  const schema = tool.inputSchema as JsonSchema;
+  const dflt = (v: JsonSchema) => (v.default === undefined ? "" : `, default ${JSON.stringify(v.default)}`);
+  const need = (k: string, v: JsonSchema) => `${needed(schema, k) ? "required" : "optional"}${dflt(v)}`;
+  const rows = Object.entries(schema.properties ?? {}).map(
+    ([k, v]) => [k, `${typeOf(v)}, ${need(k, v)}. ${v.description ?? ""}`] as const,
+  );
+  io.out(`${tool.name}: ${String(tool.annotations?.title ?? "")}\n${tool.description ?? ""}\n`);
+  io.out(rows.length ? `Parameters:\n${columns(rows, 2, 24)}` : "Parameters: none");
+  return Exit.ok;
+}
 
 // ---- results ---------------------------------------------------------------------------
 
@@ -809,7 +878,8 @@ function actionUsage(c: Ctx, name: string): string {
   // The action is the word after `<browser> do <id>`.
   const at = c.names.browser.split(" ").length + 2;
   const mine = doExamples(c).filter((e) => e.split(" ")[at] === name);
-  return `Usage:\n  ${c.names.browser} do <id> ${name}${a.synopsis ? ` ${a.synopsis}` : ""} [--session <name>] [--json]\n\n${summaryOf(c, a.summary)}\n\n${examplesBlock(mine.length ? mine : [`${c.names.browser} do school ${name}`])}`;
+  const tail = name === "tools" ? "" : " [--session <name>] [--json]";
+  return `Usage:\n  ${c.names.browser} do <id> ${name}${a.synopsis ? ` ${a.synopsis}` : ""}${tail}\n\n${summaryOf(c, a.summary)}\n\n${examplesBlock(mine.length ? mine : [`${c.names.browser} do school ${name}`])}`;
 }
 
 // ---- the command -----------------------------------------------------------------------
@@ -838,8 +908,23 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   if (!act && !LOCAL[action]) {
     return fail(`unknown action "${action}" (actions: ${ACTION_NAMES.join(", ")}; ${b} do --help)`);
   }
-  if (rest.includes("--help") || rest.includes("-h")) {
+  const help = rest.includes("--help") || rest.includes("-h");
+  if (help && action === "call" && rest[0] !== undefined && !rest[0].startsWith("-"))
+    return await toolHelp(c, id, rest[0], io);
+  if (help) {
     io.out(actionUsage(c, action));
+    return Exit.ok;
+  }
+  if (action === "tools") {
+    const p = parseFlags(rest, JSON_FLAG, 0);
+    const { tools, refused } = await toolList(c, id, io);
+    if (jsonArg(rest) !== undefined)
+      emit(io, p, DO_TOOLS_JSON, { identity: id, tools, refused: [...refused].map(([name, why]) => ({ name, why })) });
+    else {
+      const titles = tools.map((t) => [t.name, String(t.annotations?.title ?? "")] as const);
+      io.out(columns(titles, 0, 40));
+      for (const why of refused.values()) io.out(`refused: ${why}`);
+    }
     return Exit.ok;
   }
   const transport = c.host.doTransport;

@@ -470,7 +470,8 @@ turno-browser do school end
 
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
 `click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `pdf`, `tabs`, `emulate`, `login` (a vault
-sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session` and `end`.
+sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session`, `end` and
+`tools`.
 `read` prints `browser_read`'s text (`text: true`), of the page or, with a ref, of that element,
 so `browser_login` still fills the page afterwards, with every engine. No other action of `do`
 runs a script of the agent unless it is asked
@@ -533,6 +534,16 @@ set in. A `call browser_emulate_media` is not kept: `session` does not show it a
 clear it. Under humanize `full` they are an override of the page a site can compare with the
 system: `--forced-colors active`, Windows' contrast mode, is refused on another platform, and the
 others print a warning; they are meant for testing your own site.
+
+`tools` lists the tools the identity's server lists to `do`, with their titles, then a `refused:`
+line for each tool the identity's policy turns off or whose capability is off, worded as the server
+refuses a call to it; `--json` prints them with their input schemas. `call <tool> --help` prints
+that tool's parameters: the type of each (an enum's values, an object's keys), whether it is
+required or its default, and its description; a refused tool, or an identity.json that is not
+valid, prints why and exits 1. Neither
+starts a server or a browser: both work the list out as a server started now from this shell
+would, from identity.json and the environment, without the server's own flags. Tools a page
+registers through WebMCP are not in it.
 
 ### One session per agent or shell
 

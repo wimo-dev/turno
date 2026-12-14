@@ -4106,10 +4106,9 @@ function startEngine(settings: IdentitySettings | undefined, options: HostOption
   }
 }
 
-/** Builds the host for a resolved config: tool list, engine and session factory. */
-export function createHost(options: HostOptions): Host {
+/** The tools a host for `options` lists, and why it refuses the others; nothing launches or listens. */
+function hostTools(options: HostOptions) {
   const { tools } = upstream();
-  const { cliOptions } = options;
   const atStart = startSettings(options.identity);
   const given = options.config.capabilities;
   const { config, off } = defaultCaps(options.config, atStart, options);
@@ -4133,8 +4132,6 @@ export function createHost(options: HostOptions): Host {
   const clash = capsEngineClash(startEngine(atStart, options), given);
   if (clash) throw new Error(clash);
   const stock = pdfOptionTools(tools.filteredTools(config)).filter((t) => !disabled.has(t.schema.name));
-  const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
-  const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
   // The model for natural language actions and the captcha solver, from identity.json and the
   // server's environment; the client's sampling is added per connection in `listTools`.
   const identityEnv = options.identity?.env;
@@ -4150,11 +4147,39 @@ export function createHost(options: HostOptions): Host {
   ].filter((t) => !disabled.has(t.schema.name));
   checkTurnoTools(turnoTools, tools.browserTools);
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
-  const engine = options.engine ?? createEngine(config, options.engineFlags);
-  const engineFlags = options.engineFlags ?? engine.flags ?? {};
   const schemas = [...stock.map((t) => t.schema), ...turnoTools.map((t) => t.schema)];
   // A client without sampling sees them only when the environment or identity.json has a model.
   const withoutSampling = actOn(false) ? schemas : schemas.filter((t) => !ACT_TOOL_NAMES.includes(t.name));
+  // What each tool left out answers when called, as the session's policy check words it.
+  const refused = new Map<string, string>(offTools);
+  for (const name of policy && options.identity ? disabled.keys() : [])
+    refused.set(name, policyRefusal({ id: options.identity!.id, policy: policy! }, name, {})!);
+  return { config, given, policy, offTools, refused, stock, turno, schemas, withoutSampling, actFallback, captcha };
+}
+
+/**
+ * `do <id> tools`: what the identity's background server lists to `do` (a client without
+ * sampling) and refuses, from the same config a server started now resolves, without starting one.
+ */
+export async function identityTools(
+  identity: IdentityRef,
+): Promise<{ tools: ToolSchemaJson[]; refused: Map<string, string> }> {
+  // A bad identity.json throws: a server reports it at its first launch, and this launches nothing.
+  readIdentitySettings(identity.id, identity.env);
+  const config = await upstream().tools.resolveCLIConfigForMCP({}, identity.env);
+  const { withoutSampling, refused } = hostTools({ config, cliOptions: {}, identity });
+  return { tools: withoutSampling.map(toMcpTool), refused };
+}
+
+/** Builds the host for a resolved config: tool list, engine and session factory. */
+export function createHost(options: HostOptions): Host {
+  const { cliOptions } = options;
+  const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha } =
+    hostTools(options);
+  const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
+  const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
+  const engine = options.engine ?? createEngine(config, options.engineFlags);
+  const engineFlags = options.engineFlags ?? engine.flags ?? {};
   const sessionsByName = new Map<string, number>();
   const title = (clientInfo: ClientInfo) => {
     const count = (sessionsByName.get(clientInfo.clientName) ?? 0) + 1;

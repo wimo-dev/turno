@@ -989,7 +989,9 @@ Actions:
                                           any tool of the identity's server, in
                                           this session (browser_batch,
                                           browser_fill_form...); --result-only
-                                          prints only what it returned
+                                          prints only what it returned; call
+                                          <tool> --help prints the tool's
+                                          parameters
   close                                   close the session's tabs (the whole
                                           browser when it serves one session)
                                           and end the session
@@ -998,6 +1000,9 @@ Actions:
   end                                     end the session now: its tabs stay
                                           open and free, the browser keeps
                                           running
+  tools [--json]                          the tools a server of the identity
+                                          started now would list, and the ones
+                                          it refuses with why; starts nothing
 
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
 snapshot; take a new one after the page changes.
