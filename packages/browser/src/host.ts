@@ -1325,14 +1325,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // tools off with allowedDomains.
         const patterns = hostPatterns(this.host.policy);
         // Before the guard, which then runs first: a host it stops takes no slot (`pace-route.ts`).
-        // Only when something is paced, or with the guard: a route turns the browser's HTTP cache off.
+        // Registered only while something is paced or cools down, or with the guard: a route turns
+        // the browser's HTTP cache off (`PaceRoute.sync`).
         const gate = this.host.pace;
-        if (gate && (gate.paces || patterns)) {
+        if (gate) {
           const exempt = (page: Page, url: string) => guard?.reverting(page, url) ?? false;
           // With sessions sharing the browser, a tab's request is the acting call's of the session holding it.
           const caller = (page: Page, owner = sharing ? sharing.owner(page) : this.callers.at(-1)) =>
             owner !== undefined && this.callers.includes(owner) ? owner : undefined;
-          pace = await new PaceRoute(launched.context, gate, caller, () => idle?.begin(), exempt).install();
+          pace = await new PaceRoute(launched.context, gate, caller, () => idle?.begin(), exempt).install(!!patterns);
         }
         if (patterns) guard = await NavigationGuard.install(launched.context, patterns);
         // Never in read or attach mode: the engine refuses traces and screenshots there first.
@@ -2099,7 +2100,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     refused ??= this.refusePolicy(name, args);
     // browser_navigate waits for its pace slot before it navigates (`pace-route.ts`), its first too.
-    if (!refused && this.host.pace && name === "browser_navigate" && typeof args.url === "string") {
+    if (!refused && this.host.pace?.paces && name === "browser_navigate" && typeof args.url === "string") {
       this.waitNote = progress && ((message) => progress(0, message));
       refused = await (await this.browser().catch(() => undefined))?.pace?.before(args.url, session ?? DIRECT_SESSION);
     }
@@ -2861,7 +2862,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!tool) return await this.callStock(name, args, signal, {}, session);
     // As browser_evaluate's (`callStock`): the agent's source runs under the pace's tag.
     if (name === "browser_evaluate_page" && typeof args.function === "string")
-      if ((await this.browser().catch(() => undefined))?.pace) args = { ...args, function: tagSource(args.function) };
+      if ((await this.browser().catch(() => undefined))?.pace?.on)
+        args = { ...args, function: tagSource(args.function) };
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // A batch is refused up front when one of its steps would be, before the browser launches.
     const steps =
@@ -3122,19 +3124,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A batch's, a flow's or a replay's navigation, browser_tabs new with a URL, and back, wait for their
     // slot before they go, as browser_navigate does; back within its document goes uncounted (`backUrl`).
     const view =
-      running.pace &&
+      running.pace?.on &&
       name === "browser_navigate_back" &&
       (sharing ? await sharing.view(session ?? DIRECT_SESSION) : running);
     const page = view ? backendContext(view.backend)?.currentTab()?.page : undefined;
     const back = page && (await running.pace?.backUrl(page));
     const opens = name === "browser_tabs" && args.action === "new";
     const to = (options.step && name === "browser_navigate") || opens ? args.url : back;
-    if (running.pace && typeof to === "string") {
+    if (running.pace?.on && typeof to === "string") {
       const stopped = await running.pace.before(to, session ?? DIRECT_SESSION);
       if (stopped) return errorResult(stopped, json);
     }
     // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).
-    if (running.pace && name === "browser_evaluate" && typeof args.function === "string")
+    if (running.pace?.on && name === "browser_evaluate" && typeof args.function === "string")
       args = { ...args, function: tagSource(args.function) };
     if (launched.userBrowser && name === "browser_click" && args.closePrevious === true)
       return errorResult(CLOSE_PREVIOUS_ATTACH, json);
@@ -4542,11 +4544,11 @@ function hostTools(options: HostOptions) {
   const given = options.config.capabilities;
   const { config, off } = defaultCaps(options.config, atStart, options);
   const policy = options.identity ? atStart?.policy : undefined;
-  // The identity's pace, with the request times kept from earlier servers (`pace-gate.ts`).
-  const pace =
-    options.identity && atStart?.pace
-      ? new PaceGate(atStart.pace, join(identityStateDir(options.identity.id, options.identity.env), "pace.json"))
-      : undefined;
+  // The identity's pace, with the request times kept from earlier servers (`pace-gate.ts`); with
+  // none, its route waits for a cool-down.
+  const pace = options.identity
+    ? new PaceGate(atStart?.pace ?? {}, join(identityStateDir(options.identity.id, options.identity.env), "pace.json"))
+    : undefined;
   // The tools a policy turns off are not listed, and the session's browser does not know them.
   const disabled = disabledTools(policy);
   // A call to a tool of a capability left out is refused before the browser starts, with why.
@@ -4565,7 +4567,7 @@ function hostTools(options: HostOptions) {
   refuseCaps(options.config, policy, disabled, options.identity);
   const clash = capsEngineClash(startEngine(atStart, options), given);
   if (clash) throw new Error(clash);
-  if (pace && startEngine(atStart, options) === "lightpanda")
+  if (pace?.paces && startEngine(atStart, options) === "lightpanda")
     throw new Error(
       `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
     );

@@ -129,6 +129,12 @@ export class PaceRoute {
   private watching = false;
   /** Pages Chrome tells of (`watch` done); every request of another is the page's own at once. */
   private readonly watched = new WeakSet<Page>();
+  /** Registered on the context now; `pinned`: with the policy's guard, which turns the cache off anyway. */
+  private registered = false;
+  private pinned = false;
+  private ends?: NodeJS.Timeout;
+  private closed = false;
+  private syncing: Promise<unknown> = Promise.resolve();
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
 
@@ -141,19 +147,55 @@ export class PaceRoute {
     private readonly holding: () => (() => void) | undefined = () => undefined,
     /** A navigation that is not the pace's: the policy's guard takes its tab back to an allowed page. */
     private readonly exempt: (page: Page, url: string) => boolean = () => false,
-  ) {}
+  ) {
+    // A closed context needs no route: its cool-down's timer goes, and a sync after does nothing.
+    context.once("close", () => {
+      this.closed = true;
+      clearTimeout(this.ends);
+      this.registered = false;
+    });
+  }
 
-  /** Registers the route, or registers it again: it then runs before every route added since. */
-  async install(): Promise<this> {
-    if (!this.watching) {
+  /** True while the route is registered: a request to the agent's code URL then counts (`tagSource`). */
+  get on(): boolean {
+    return this.registered;
+  }
+
+  /** Registers the route while it is needed, or registers it again: it then runs before every route added since. */
+  async install(pin = false): Promise<this> {
+    this.pinned ||= pin;
+    return await this.sync(true);
+  }
+
+  /**
+   * Keeps the route registered only while something needs it: a budget or a default gap, a cool-down
+   * (`gate.cooling`), or the policy's guard. A route on the context turns the browser's HTTP cache
+   * off. Call it when a cool-down starts or is cleared; it unregisters itself as the last one ends.
+   */
+  async sync(again = false): Promise<this> {
+    const next = this.syncing.then(() => this.apply(again));
+    this.syncing = next.catch(() => {});
+    await next;
+    return this;
+  }
+
+  private async apply(again: boolean): Promise<void> {
+    clearTimeout(this.ends);
+    if (this.closed) return;
+    const until = this.pinned || this.gate.paces ? undefined : this.gate.cooling?.();
+    const on = this.pinned || this.gate.paces || (until !== undefined && until > Date.now());
+    if (on && until !== undefined)
+      this.ends = setTimeout(() => void this.sync().catch(() => {}), Math.min(until - Date.now(), 2 ** 31 - 1)).unref();
+    if (on === this.registered && !(on && again)) return;
+    if (on && !this.watching) {
       this.watching = true;
       tagEvaluations(this.context);
       for (const page of this.context.pages()) await this.watch(page);
       this.context.on("page", (page) => void this.watch(page));
     }
     await this.context.unroute("**", this.handler);
-    await this.context.route("**", this.handler);
-    return this;
+    if (on) await this.context.route("**", this.handler);
+    this.registered = on;
   }
 
   /** What the pace held or stopped for `session`'s call or between calls, oldest first, as the call ends. */
@@ -215,7 +257,8 @@ export class PaceRoute {
     const session = page && this.caller(page);
     const fetched = !navigation && ["fetch", "xhr"].includes(request.resourceType());
     try {
-      const scripted = fetched && (await this.scripted(url.split("#")[0]!, page));
+      // Only a budget or a gap tells the agent's request from the page's: with none, none waits for Chrome.
+      const scripted = fetched && this.gate.paces && (await this.scripted(url.split("#")[0]!, page));
       const refused = navigation || fetched ? this.gate.refuse?.(url) : undefined;
       if (refused) return await this.stop(route, refused, session, seen);
       let error: string | undefined;

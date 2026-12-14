@@ -91,6 +91,65 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(route.take("s").map((e) => e.error)).toEqual([undefined, expect.stringMatching(limit)]);
   });
 
+  it("keeps its route only while something is paced or cools down, or with the guard", async () => {
+    // Chrome's reports 2.5 s late: with nothing paced, no request waits for one.
+    const { gate, route } = await paced({}, undefined, () => 2_500);
+    // Nothing paced and no cool-down: no route (the HTTP cache stays on), so the check is not asked.
+    gate.refuse = (url) => (url.endsWith("/cool") ? "site.test is cooling down" : undefined);
+    const cool = async (t0 = Date.now()) => {
+      const got = await page.evaluate(() =>
+        fetch("/cool")
+          .then(() => "went")
+          .catch(() => "stopped"),
+      );
+      return Date.now() - t0 < 1_000 ? got : "waited";
+    };
+    await page.goto("http://site.test/");
+    expect([route.on, await cool()]).toEqual([false, "went"]);
+    // A cool-down for 1.5 s: on from the next sync, off by itself as it ends.
+    const until = Date.now() + 1_500;
+    gate.cooling = () => until;
+    await route.sync();
+    expect([route.on, await cool()]).toEqual([true, "stopped"]);
+    await expect.poll(() => route.on, { timeout: 3_000 }).toBe(false);
+    expect([Date.now() >= until, await cool()]).toEqual([true, "went"]);
+    // A cool-down cleared before its end: off at the next sync.
+    const later = Date.now() + 60_000;
+    gate.cooling = () => later;
+    await route.sync();
+    gate.cooling = () => undefined;
+    expect([route.on, (await route.sync()).on]).toEqual([true, false]);
+    // With the policy's guard, which turns the cache off anyway, it stays on.
+    await route.install(true);
+    await route.sync();
+    expect([route.on, await cool()]).toEqual([true, "stopped"]);
+  });
+
+  it("registers its route once however syncs race, and ends with a closed context", async () => {
+    const { gate, route } = await paced({});
+    const routes = () => (context as unknown as { _routes: { handler: unknown }[] })._routes;
+    const mine = () => routes().filter((r) => r.handler === (route as unknown as { handler: unknown }).handler);
+    // Rounds of 10 syncs at once, each after a cool-down starts or is cleared: one route, as the last says.
+    for (let round = 0; round < 20; round++) {
+      const syncs: Promise<unknown>[] = [];
+      for (let i = 0; i < 10; i++) {
+        const until = Math.random() < 0.5 ? Date.now() + 60_000 : undefined;
+        gate.cooling = () => until;
+        syncs.push(route.sync(Math.random() < 0.3));
+        if (Math.random() < 0.3) await new Promise((r) => setTimeout(r, Math.random() * 5));
+      }
+      await Promise.all(syncs);
+      const on = gate.cooling?.() !== undefined;
+      expect([route.on, mine().length]).toEqual([on, Number(on)]);
+    }
+    // A cool-down's timer goes with its context, and a sync after it keeps the route off.
+    gate.cooling = () => Date.now() + 60_000;
+    await route.sync();
+    await context!.close();
+    const ends = (route as unknown as { ends: { _destroyed: boolean } }).ends;
+    expect([ends._destroyed, route.on, (await route.sync()).on]).toEqual([true, false, false]);
+  });
+
   it("aborts a navigation or a fetch its refuse check names, before it takes a slot", async () => {
     const { gate, route } = await paced({ budgets: [{ match: "blocked.test", limit: 1, window: "1h" }] });
     gate.refuse = (url) => (new URL(url).hostname === "blocked.test" ? "blocked.test is cooling down" : undefined);
