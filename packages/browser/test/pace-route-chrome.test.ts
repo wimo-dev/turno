@@ -1,7 +1,7 @@
 import { type Browser, type BrowserContext, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PaceGate } from "../src/pace-gate.js";
-import { type PaceEvent, PaceRoute } from "../src/pace-route.js";
+import { type PaceEvent, PaceRoute, untag } from "../src/pace-route.js";
 import { type HostPattern, parseHostPattern } from "../src/policy.js";
 import { NavigationGuard } from "../src/policy-guard.js";
 import type { PaceSettings } from "../src/pace.js";
@@ -195,5 +195,27 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(await took(loaded)).toBeGreaterThanOrEqual(1_500);
     const held = /^held a request to http:\/\/site\.test\/poll \d\.\ds: budget site\.test\/poll allows 1 per 2s$/;
     expect(route.take("s").map((e) => e.text)).toEqual([expect.stringMatching(held)]);
+  });
+
+  it("evaluates the agent's code as written under its tag, and tells its errors' places as with none", async () => {
+    await paced({ default: { interval: "1s" } });
+    await page.goto("http://site.test/a");
+    // Functions as Playwright reads them, methods written short too.
+    const short = new Function("return [() => 1, { g() { return 2; } }.g, { async h() { return 3; } }.h]")();
+    expect(await Promise.all((short as (() => number)[]).map((f) => page.evaluate(f)))).toEqual([1, 2, 3]);
+    // In either world, and through a handle: each runs under the tag, which `untag` takes out.
+    const stacks = [
+      await page.evaluate(() => new Error().stack!),
+      await page.evaluate(() => new Error().stack!, undefined, undefined, false),
+      await (await page.evaluateHandle(() => new Error().stack!)).jsonValue(),
+      await page.$eval("title", () => new Error().stack!),
+      (await page.locator("title").evaluateAll(() => new Error().stack!)) as string,
+      (await (await page.waitForFunction(() => new Error().stack!)).jsonValue()) as string,
+    ];
+    expect(stacks.map((s) => [untag(s) !== s, untag(s).match(/<anonymous>:1:\d+\)/) !== null])).toEqual(
+      Array(6).fill([true, true]),
+    );
+    const error = await page.evaluate("\n  null.x").catch((e: Error) => untag(e.message));
+    expect(error).toMatch(/TypeError: .* at eval \((eval at evaluate \(:\d+:\d+\), )?<anonymous>:1:6\)/s);
   });
 });

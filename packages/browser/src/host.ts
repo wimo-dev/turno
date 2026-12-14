@@ -117,7 +117,7 @@ import {
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
-import { PaceRoute } from "./pace-route.js";
+import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -2074,6 +2074,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    */
   private async afterPace(name: string, result: ToolResult, key: string, started: number, json: boolean) {
     const running = await this.current?.catch(() => undefined);
+    if (running?.pace)
+      result = {
+        ...result,
+        content: result.content.map((c) => (c.type === "text" ? { ...c, text: untag(String(c.text)) } : c)),
+      };
     if (name === "browser_route" && !running?.guard) await running?.pace?.install();
     const events = running?.pace?.take(key) ?? [];
     const stopped = this.acts(name) ? events.find((e) => e.error && e.at >= started) : undefined;
@@ -2651,6 +2656,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.waitNote = progress && ((message) => progress(0, message));
     const tool = this.host.turno.get(name);
     if (!tool) return await this.callStock(name, args, signal, {}, session);
+    // As browser_evaluate's (`callStock`): the agent's source runs under the pace's tag.
+    if (name === "browser_evaluate_page" && typeof args.function === "string")
+      if ((await this.browser().catch(() => undefined))?.pace) args = { ...args, function: tagSource(args.function) };
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     // A batch is refused up front when one of its steps would be, before the browser launches.
     const steps =
@@ -2889,6 +2897,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+    // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).
+    if (running.pace && name === "browser_evaluate" && typeof args.function === "string")
+      args = { ...args, function: tagSource(args.function) };
     if (sharing) return await this.callShared(running, sharing, session ?? DIRECT_SESSION, name, args, signal, options);
     const endCall = idle?.begin();
     const { backend, config } = running;
@@ -3575,7 +3586,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (body === undefined)
       return errorResult(`browser_evaluate ran, but it returned no result to save to ${shown}.`, json);
     await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, this.host.redactor.text(body), "utf-8");
+    // Without the pace's tag, as in the result (`afterPace`).
+    await writeFile(file, this.host.redactor.text(untag(body)), "utf-8");
     return { ...result, content: [{ ...part, text: out }, ...result.content.slice(1)] };
   }
 
