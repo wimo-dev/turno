@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addIdentity, identityDir } from "../src/identities.js";
 import type { ProcTable } from "../src/lifecycle.js";
@@ -39,6 +41,13 @@ function chromeOn(dir: string, locked: () => boolean, alive: boolean) {
 }
 
 describe("signing in by hand on a profile a Chrome holds", () => {
+  it("sets Chrome's password preferences first, and stops on a preferences file it cannot use", async () => {
+    writeIdentitySettings("work", { engine: "chrome" }, sb.env);
+    mkdirSync(join(identityDir("work", sb.env), "Default"), { recursive: true });
+    writeFileSync(join(identityDir("work", sb.env), "Default", "Preferences"), "[]");
+    await expect(loginIdentity("work", { env: sb.env })).rejects.toThrow(/it holds an array, not an object\): move/);
+  });
+
   it("waits for a Chrome that has ended and still holds the lockfile, then goes on", async () => {
     let checks = 0;
     windows.reads = chromeOn(identityDir("work", sb.env), () => ++checks <= 3, false);

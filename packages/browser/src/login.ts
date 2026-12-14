@@ -10,6 +10,7 @@ import { ensureProfileFree, startedChromePid } from "./lifecycle.js";
 import { CHROME_PROXY_ARGS, componentUpdateArgs, resolveProxy } from "./network.js";
 import { readChromeMetadata } from "./network-chrome.js";
 import type { McpConfig } from "./upstream.js";
+import { quietPasswordServices } from "./chrome-prefs.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import {
   launchWithoutLastSessionTabs,
@@ -163,6 +164,7 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     // brings them back without the last session's tabs.
     const keep = sessionCookieArgs(settings);
     const { chromium } = await import("patchright-core");
+    quietPasswordServices(dir);
     const ctx = await launchWithoutLastSessionTabs(dir, settings, id, () =>
       chromium.launchPersistentContext(dir, {
         ...identityBrowserLaunch(settings, env, names().browser),

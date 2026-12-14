@@ -15,6 +15,7 @@ import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
+import { quietPasswordServices } from "./chrome-prefs.js";
 import { identitySignInHosts } from "./session-cookies-summary.js";
 import {
   launchWithoutLastSessionTabs,
@@ -377,6 +378,8 @@ const chromeEngine: Engine = {
               ],
       };
       const open = async (options: typeof launchOptions) => {
+        // Chrome rewrites its preferences when it exits; Firefox and WebKit have none of these.
+        if (config.browser.browserName === "chromium") quietPasswordServices(userDataDir);
         try {
           // Every launch, the one after a failed user agent check too: session restore brings back
           // the session cookies, without the last session's tabs (`session-cookies.ts`).

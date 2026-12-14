@@ -152,6 +152,18 @@ Attach mode keeps your own Chrome's updates, and Camoufox and Lightpanda have no
 updater, so `"off"` is refused there, whether identity.json names the engine or a server flag
 picks it (`--attach`, `--engine`).
 
+### Chrome's password services
+
+Chrome does not call password services from an identity's profile. Before each start of the
+identity's Chrome (an agent session, `do`, `login`), turno turns off two of Chrome's preferences
+in the profile and leaves the rest as Chrome wrote it: the one that sends a check about a username
+and password to Google after a sign-in form is sent, and `credentials_enable_service`, so Chrome
+no longer offers to save a password. Chrome still
+fills the passwords the profile already keeps. There is no setting to turn them on again, and a
+page cannot read either. A `Preferences` file that is not a JSON object stops the start with its
+path: move it aside, and Chrome writes a new one with its defaults. Attach mode leaves your own
+Chrome's preferences as they are, and Firefox and WebKit (`--browser`) have none of these.
+
 ### The system's proxy
 
 turno passes Chrome no proxy switch unless the identity or the server sets one, so Chrome reads the operating system's proxy settings on its own, PAC files and auto discovery included. turno reads the same settings only to say which proxy that is: `turno-browser show` and `status` name it (`proxy: on (auto: the system's: http://proxy.example.com:8080 (macOS network settings))`).
