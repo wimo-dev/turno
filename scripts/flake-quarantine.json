@@ -26,5 +26,40 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/434",
     "pr": null,
     "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > lets a batch's wait run to its end when a popup alerts during it, as a call of its own does",
+    "tracking": "https://github.com/wimo-dev/turno/issues/451",
+    "pr": null,
+    "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > opens a new tab while another tab shows a dialog, however long its page takes, within the call limit",
+    "tracking": "https://github.com/wimo-dev/turno/issues/452",
+    "pr": null,
+    "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > lists, selects and opens tabs at once while a popup's alert holds its opener's scripts",
+    "tracking": "https://github.com/wimo-dev/turno/issues/453",
+    "pr": null,
+    "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/route-after-fill.test.ts",
+    "name": "browser_route after browser_login on real Chrome > adds a route with a status alone, or request headers alone, before and after a fill",
+    "tracking": "https://github.com/wimo-dev/turno/issues/454",
+    "pr": null,
+    "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/background.test.ts",
+    "name": "the background server as a program, through the client > makes a stdio server of the identity refuse calls that need the browser, without launching one",
+    "tracking": "https://github.com/wimo-dev/turno/issues/455",
+    "pr": null,
+    "added": "2026-12-14"
   }
 ]
