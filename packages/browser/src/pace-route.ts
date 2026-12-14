@@ -1,5 +1,5 @@
-import type { BrowserContext, Request, Route } from "patchright-core";
-import type { Holder, PaceGate } from "./pace-gate.js";
+import type { BrowserContext, Page, Request, Route } from "patchright-core";
+import type { Holder, PaceGate, Slot } from "./pace-gate.js";
 import { isMainFrameNavigation } from "./policy-guard.js";
 
 /**
@@ -22,25 +22,39 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * A request the pace held or stopped (`at`: `performance.now()`), told in the result of the call it
  * happened in, or the next; `error`, when it was stopped, is the error of the call that asked for it.
  */
-export type PaceEvent = { at: number; text: string; error?: string };
+export type PaceEvent = { at: number; text: string; error?: string; session?: string };
 
+// With its scheme, so the result's URL masking reads it as a URL, as everywhere else.
 const where = (url: string) => {
   const u = URL.parse(url);
-  return u ? `${u.host}${u.pathname}` : url;
+  return u ? `${u.origin}${u.pathname}` : url;
 };
+
+/** The tab of `request`; none for a new tab's first navigation, which comes before its frame does. */
+function pageOf(request: Request): Page | undefined {
+  try {
+    return request.frame().page();
+  } catch {
+    return undefined;
+  }
+}
 
 export class PaceRoute {
   private events: PaceEvent[] = [];
 
   private readonly handler = (route: Route) => this.route(route);
+  /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
+  private readonly paid = new Map<string, string>();
 
   constructor(
     private readonly context: BrowserContext,
     private readonly gate: PaceGate,
-    /** The session whose call drives the browser now, if one does: the default's gap applies, and holds are its. */
-    private readonly caller: () => string | undefined,
+    /** The session whose call drives `page` now, if one does: the default's gap applies, and holds are its. */
+    private readonly caller: (page: Page) => string | undefined,
     /** Marks a hold until the returned function runs, besides the gate's (the browser's idle timer). */
     private readonly holding: () => (() => void) | undefined = () => undefined,
+    /** A navigation that is not the pace's: the policy's guard takes its tab back to an allowed page. */
+    private readonly exempt: (page: Page, url: string) => boolean = () => false,
   ) {}
 
   /** Registers the route, or registers it again: it then runs before every route added since. */
@@ -50,46 +64,81 @@ export class PaceRoute {
     return this;
   }
 
-  /** What the pace held or stopped since the last call, oldest first. */
-  take(): PaceEvent[] {
-    const out = this.events;
-    this.events = [];
+  /** What the pace held or stopped for `session`'s call or between calls, oldest first, as the call ends. */
+  take(session: string): PaceEvent[] {
+    const out = this.events.filter((e) => e.session === undefined || e.session === session);
+    this.events = this.events.filter((e) => !out.includes(e));
+    for (const [url, paidBy] of this.paid) if (paidBy === session) this.paid.delete(url);
     return out;
+  }
+
+  /**
+   * A navigation `session`'s agent asks for (`browser_navigate`, before it starts): waits for its
+   * slot here, so the navigation's own timeout does not count the hold, and the route lets it go
+   * uncounted. The call's error when it may not go.
+   */
+  async before(url: string, session: string): Promise<string | undefined> {
+    const u = URL.parse(url) ?? URL.parse(`${url.startsWith("localhost") ? "http" : "https"}://${url}`);
+    if (!u) return undefined;
+    u.hash = "";
+    const refused = this.gate.refuse?.(u.href);
+    const error = refused ?? (await this.pass(u.href, this.gate.reserve(u.href, true), session));
+    if (!error) this.paid.set(u.href, session);
+    return error;
   }
 
   private async route(route: Route): Promise<void> {
     const request = route.request();
     const url = request.url();
     const navigation = isMainFrameNavigation(request);
+    const page = pageOf(request);
+    const session = page && this.caller(page);
     try {
       const looked = navigation || ["fetch", "xhr"].includes(request.resourceType());
       const refused = looked ? this.gate.refuse?.(url) : undefined;
-      if (refused) return await this.stop(route, refused);
-      const session = this.caller();
-      const slot = navigation ? this.gate.reserve(url, session !== undefined) : undefined;
-      const wait = slot ? slot.at - Date.now() : 0;
-      if (slot && !slot.taken) {
-        const next = `in ${Math.ceil(wait / 1000)}s (${new Date(slot.at).toISOString()})`;
-        return await this.stop(route, `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`);
-      }
-      if (slot && wait > 0) {
-        // Gone before its slot (failed, replaced, its page closed): nothing went, so its slot is given back.
-        if (!(await this.wait(request, { session, agent: session !== undefined, until: slot.at }, wait)))
-          return this.gate.unreserve(url, slot);
-        const text = `held a navigation to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
-        this.events.push({ at: performance.now(), text });
+      if (refused) return await this.stop(route, refused, session);
+      // Uncounted: what `before` waited for, and the guard's way back to a tab's last allowed page.
+      if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url))) {
+        const error = await this.pass(url, this.gate.reserve(url, session !== undefined), session, request);
+        if (error !== undefined) return error ? await this.stop(route, error, session) : undefined;
       }
     } catch (error) {
-      return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`);
+      return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`, session);
     }
     await route.fallback().catch(() => {});
   }
 
-  /** Holds `request` for `ms`, or until it fails (false then): Chrome fails it when its page or context closes too. */
-  private async wait(request: Request, holder: Holder, ms: number): Promise<boolean> {
+  /**
+   * Waits for a slot, or says why the request may not go (its error, not yet told); "" when
+   * `request` failed while it waited (nothing goes on, nothing is told).
+   */
+  private async pass(
+    url: string,
+    slot: (Slot & { taken: boolean; lastAgent?: number }) | undefined,
+    session?: string,
+    request?: Request,
+  ): Promise<string | undefined> {
+    const wait = slot ? slot.at - Date.now() : 0;
+    if (slot && !slot.taken) {
+      const next = `in ${Math.ceil(wait / 1000)}s (${new Date(slot.at).toISOString()})`;
+      return `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`;
+    }
+    if (!slot || wait <= 0) return undefined;
+    // Gone before its slot (failed, replaced, its page closed): nothing went, so its slot is given back.
+    if (!(await this.wait(request, { session, agent: session !== undefined, until: slot.at }, wait))) {
+      this.gate.unreserve(url, slot);
+      return "";
+    }
+    const text = `held a navigation to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
+    this.events.push({ at: performance.now(), text, session });
+    return undefined;
+  }
+
+  /** Holds for `ms`, or until `request` fails (false then): Chrome fails it when its page or context closes too. */
+  private async wait(request: Request | undefined, holder: Holder, ms: number): Promise<boolean> {
     let done = (_went: boolean) => {};
     const ended = new Promise<boolean>((resolve) => (done = resolve));
-    const failed = (r: Request) => r === request && done(false);
+    const failed = (r: Request) => request !== undefined && r === request && done(false);
     const timer = setTimeout(() => done(true), ms);
     this.context.on("requestfailed", failed);
     const end = this.holding();
@@ -102,8 +151,8 @@ export class PaceRoute {
     }
   }
 
-  private async stop(route: Route, error: string): Promise<void> {
-    this.events.push({ at: performance.now(), text: `stopped: ${error}`, error });
+  private async stop(route: Route, error: string, session: string | undefined): Promise<void> {
+    this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session });
     await route.abort("aborted").catch(() => {});
   }
 }

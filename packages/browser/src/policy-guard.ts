@@ -53,7 +53,9 @@ export class NavigationGuard {
   private readonly pending = new Set<Promise<void>>();
   /** The last allowed http(s) page each tab showed. */
   private readonly lastGood = new WeakMap<Page, string>();
-  private readonly reverting = new WeakSet<Page>();
+  private readonly reverts = new WeakSet<Page>();
+  /** The page each tab is being taken back to, as the browser requests it (no fragment). */
+  private readonly revertTo = new WeakMap<Page, string>();
   /** Tabs whose navigation the route aborted: Chrome's error page comes next. */
   private readonly aborted = new WeakSet<Page>();
   private lastAbort = Number.NEGATIVE_INFINITY;
@@ -136,9 +138,14 @@ export class NavigationGuard {
     this.revert(page);
   }
 
+  /** True for the navigation (`url`) that takes `page` back to its last allowed page, while it does. */
+  reverting(page: Page, url: string): boolean {
+    return this.revertTo.get(page) === url;
+  }
+
   private revert(page: Page): void {
-    if (this.reverting.has(page) || page.isClosed()) return;
-    this.reverting.add(page);
+    if (this.reverts.has(page) || page.isClosed()) return;
+    this.reverts.add(page);
     const run: Promise<void> = (async () => {
       // Done once the tab shows the page: a wait for its load would hold the tab's next revert.
       const options = { waitUntil: "commit", timeout: REVERT_WAIT_MS } as const;
@@ -148,13 +155,15 @@ export class NavigationGuard {
         else if (page.url() !== "about:blank") await page.goto("about:blank", options);
         return;
       }
+      this.revertTo.set(page, good.split("#")[0]!);
       await page.goto(good, options).catch(() => null);
       const back = !page.isClosed() && navigationVerdict(this.patterns, page.url()).allowed === true;
       if (!back && !page.isClosed()) await page.goto("about:blank", options);
     })()
       .catch(() => {})
       .finally(() => {
-        this.reverting.delete(page);
+        this.reverts.delete(page);
+        this.revertTo.delete(page);
         this.pending.delete(run);
       });
     this.pending.add(run);

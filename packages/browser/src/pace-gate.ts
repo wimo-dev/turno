@@ -46,6 +46,11 @@ export class PaceGate {
   private readonly log = new Map<string, number[]>();
   /** The time of the agent's last request to each site. */
   private readonly lastAgent = new Map<string, number>();
+  /** True when a budget or the default's gap paces anything. */
+  get paces(): boolean {
+    return this.rules.length > 0 || this.settings.default !== undefined;
+  }
+
   /** Why a request to `url` may not go at all (it then takes no slot), checked before `reserve`. */
   refuse?: (url: string) => string | undefined;
   private holds: Hold[] = [];
