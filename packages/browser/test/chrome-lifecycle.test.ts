@@ -108,6 +108,7 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.writeHead(200, js).end(`onmessage = (e) => fetch("/api/denied/sw").then(() => e.source.postMessage(1));`);
     else if (path === "/worker.js")
       res.writeHead(200, js).end(`fetch("/api/limit/worker").then(() => postMessage(1));`);
+    else if (path === "/blocked") res.end("<title>Sorry</title><body>Ray ID: 0123456789abcdef</body>");
     else if (path === "/popup") res.end(`<title>Popup</title><script>fetch("/api/limit/popup")</script>`);
     else if (path === "/challenge")
       res.end("<title>Just a moment...</title><body>Checking your browser before you continue</body>");
@@ -430,19 +431,35 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     expect(refused).toContain("127.0.0.1/api/limit/* was refused with 429: possibly a block, or an ended session.");
     expect(refused).toContain("Compare with a request that worked on this site before treating it as a block");
     // A vendor's block and then a plain 429 in one call: the block is what the result says.
-    const vendor = textOf(await run(`async () => { await fetch("/api/cf"); await fetch("/api/limit/1"); }`));
+    const both = `async () => { await fetch("/api/cf"); await fetch("/api/limit/1"); setTimeout(() => alert("x")); }`;
+    const vendor = textOf(await run(both)); // then the app says so in a dialog
     expect(vendor).toContain("127.0.0.1/api/cf got 403 from cloudflare's block. Stop work on this site");
+    expect(vendor).toContain("Requests to this site are held for 15 minutes (SITE_COOLDOWN).");
     const nav = (url: string) => r.client.callTool({ name: "browser_navigate", arguments: { url } });
     expect(textOf(await nav(`${web.url}/blank`))).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 .* 15 more minutes/);
     expect(readFileSync(cooldownPath("rep", sb.env), "utf8")).toContain('"127.0.0.1":');
+    // On the cooling site's tab, a tool that acts is refused, in a batch too, and one that reads runs. A dialog can be
+    // dismissed, never accepted.
+    const dialog = (accept: boolean) => r.client.callTool({ name: "browser_handle_dialog", arguments: { accept } });
+    expect(textOf(await dialog(true))).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 refused/);
+    expect((await dialog(false)).isError ?? false).toBe(false);
+    const upload = await r.client.callTool({ name: "browser_file_upload", arguments: { paths: [] } }); // fires change
+    expect(textOf(upload)).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 refused/);
+    expect(textOf(await run("() => 1"))).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 refused/);
+    const keys = { actions: [{ tool: "browser_press_key", arguments: { key: "Tab" } }] };
+    expect(textOf(await r.client.callTool({ name: "browser_batch", arguments: keys }))).toContain("SITE_COOLDOWN");
+    expect((await r.client.callTool({ name: "browser_snapshot", arguments: {} })).isError ?? false).toBe(false);
+    const elsewhere = await nav(`${other}/blank`);
+    expect(elsewhere.isError ?? false, textOf(elsewhere)).toBe(false);
     await run(`() => { open("${other}/popup"); }`); // its refusal counts under the popup's own site
     expect(await waitFor(() => readApiBlocks("rep", sb.env).length === 4, 10_000)).toBe(true);
     const lines = readApiBlocks("rep", sb.env).map((e) => `${e.site} ${e.host}${e.path} ${e.status} ${e.confidence}`);
     const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
     const cf = "127.0.0.1 127.0.0.1/api/cf 403 high";
     expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), cf, at("localhost", "popup")]);
-    const elsewhere = await nav(`${other}/blank`);
-    expect(elsewhere.isError ?? false, textOf(elsewhere)).toBe(false);
+    // A vendor's block page cools its own site down too.
+    await nav(`${other}/blocked`);
+    expect(textOf(await nav(`${other}/blank`))).toMatch(/SITE_COOLDOWN: localhost .* \(cloudflare's block page\)/);
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {
