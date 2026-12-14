@@ -569,7 +569,9 @@ describe.skipIf(reason !== undefined)(
         // Upstream reports it when the navigation itself meets it; the watchdog, when turno's checks
         // after the navigation do.
         expect(nav.text).toContain('"alert" dialog with message "Pick a profile"');
-        expect(nav.ms).toBeLessThan(10_000);
+        // The call includes starting Chrome, which a cold CI runner takes over 10 s to do; waiting
+        // out the limit would take the default 90 s.
+        expect(nav.ms).toBeLessThan(30_000);
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
         expect(answered.isError, answered.text).toBe(false);
       },
