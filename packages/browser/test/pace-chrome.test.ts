@@ -106,6 +106,7 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     const later = async (next: () => Promise<{ text: string; error: boolean }>, shows: string, times = 1) => {
       let [got, late, hits, tries] = [{ text: "", error: false }, false, 0, 0];
       while (hits < times && tries++ < times + 4) {
+        releases.length = 0; // An earlier page's, left waiting, is no release of this one.
         expect((await go("/later")).text.includes(owed), `try ${tries}`).toBe(late);
         const hit = (got = await next()).text.includes(shows) && got.error === (shows === limit);
         late = !got.error && shows !== owed && !got.text.includes("PACE_LIMIT");
@@ -139,4 +140,10 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     expect(served.length - before).toBeGreaterThanOrEqual(3);
     expect(waited.text).not.toContain("between the agent's requests");
   }, 90_000);
+
+  it("leaves the browser's HTTP cache on when nothing is paced", async () => {
+    const { go } = await start({});
+    for (const path of ["/cached", "/other", "/cached"]) await go(path);
+    expect(served.filter((u) => u === "/cached")).toHaveLength(1);
+  }, 60_000);
 });
