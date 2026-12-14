@@ -52,9 +52,14 @@ async function start(pace: PaceSettings, used: Record<string, number[]> = {}, en
     served.push(req.url ?? "");
     if (req.url === "/release") return void releases.push(res);
     res.setHeader("content-type", "text/html");
-    res.setHeader("cache-control", "max-age=3600");
+    // Cached for the cache's test only.
+    res.setHeader("cache-control", req.url === "/cached" ? "max-age=3600" : "no-store");
     const reload = served.filter((u) => u === "/reload").length < RELOADS;
-    const next = { "/reload": reload && "setTimeout(() => location.reload(), 300)", "/later": LATER }[req.url ?? ""];
+    const next = {
+      "/reload": reload && "setTimeout(() => location.reload(), 300)",
+      "/later": LATER,
+      "/polls": "fetch('/release').then(() => setInterval(() => fetch('/after').catch(() => {}), 100))",
+    }[req.url ?? ""];
     res.end(`<title>site</title>${next ? `<script>${next}</script>` : ""}`);
   });
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
@@ -186,6 +191,51 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
       await call(client, "browser_run_code_unsafe", { code: `async (page) => page.evaluate(${twice})` }),
     ];
     for (const { text } of bursts) expect(text).toMatch(/PACE_LIMIT: \S+\/x waits for at least 2s between the agent's/);
+  }, 90_000);
+
+  it("holds a batch's navigation and back before they go, and tells a polling page's stops once", async () => {
+    const budgets = [
+      { match: "127.0.0.1:*/step", limit: 1, window: "8s" },
+      { match: "127.0.0.1:*/after", limit: 1, window: "1h" },
+    ];
+    const { site, go, client } = await start({ budgets });
+    await go("/step");
+    // Held past the 2 s navigation timeout, which a hold in the route would reach: they wait before they go.
+    // An 8 s window leaves 2 s and more after a loaded machine's slowest steps.
+    const held = /held a navigation to \S+\/step [2-8]\.\ds/;
+    const step = { tool: "browser_navigate", arguments: { url: `${site}/step` } };
+    const batch = await call(client, "browser_batch", { actions: [step] });
+    expect([batch.error, batch.text.includes("Timeout"), batch.text]).toEqual([
+      false,
+      false,
+      expect.stringMatching(held),
+    ]);
+    await go("/other");
+    const back = await call(client, "browser_navigate_back");
+    expect([back.error, back.text.includes("Timeout"), back.text]).toEqual([false, false, expect.stringMatching(held)]);
+    // Back within its document, a `#` or a pushState away: Chrome requests nothing, and it waits for nothing.
+    for (const away of ["location.hash = 'a'", "history.pushState({}, '', '/spa')"]) {
+      const before = served.length;
+      await call(client, "browser_evaluate", { function: `() => { ${away}; }` });
+      const [inPage, took] = await timed(() => call(client, "browser_navigate_back"));
+      expect([inPage.error, inPage.text.includes("### Pace"), took < 2_000, served.length]).toEqual([
+        false,
+        false,
+        true,
+        before,
+      ]);
+    }
+    // A tab browser_tabs opens on a URL waits before it goes too.
+    const tab = await call(client, "browser_tabs", { action: "new", url: `${site}/step` });
+    expect([tab.error, tab.text.includes("Timeout"), tab.text]).toEqual([false, false, expect.stringMatching(held)]);
+    // A page that polls past its budget, while a call only waits: its stops are one line.
+    await go("/polls");
+    const waiting = call(client, "browser_wait_for", { time: 2 });
+    await release();
+    const { text } = await waiting;
+    const once = expect.stringMatching(/stopped: PACE_LIMIT: \S+\/after waits for budget [^\n]+ \(\d+ more like it\)/);
+    // One line, or two when the page polled before the call began ("Before this call: ").
+    expect([(text.match(/stopped: /g)?.length ?? 0) <= 2, text]).toEqual([true, once]);
   }, 90_000);
 
   it("leaves the browser's HTTP cache on when nothing is paced", async () => {

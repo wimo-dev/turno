@@ -176,8 +176,33 @@ export class PaceRoute {
     u.pathname = u.pathname.replaceAll("|", "%7C"); // As Chrome requests it.
     const refused = this.gate.refuse?.(u.href);
     const error = refused ?? (await this.pass(u.href, this.gate.reserve(u.href, true), session));
+    // What a step before this one paid for went, or never asked (a page from the back/forward cache).
+    for (const [url, paidBy] of this.paid) if (paidBy === session) this.paid.delete(url);
     if (!error) this.paid.set(u.href, session);
     return error;
+  }
+
+  /**
+   * The URL `page` goes back to, as Chrome's history has it (CDP: Chrome only); none when it is of the
+   * same document (a `#` or `history.pushState` away), as Chrome then requests nothing. The Navigation
+   * API says so, read in a world of its own; with no answer (another origin's entry), the URL.
+   */
+  async backUrl(page: Page): Promise<string | undefined> {
+    const cdp = await this.context.newCDPSession(page).catch(() => undefined);
+    const history = await cdp?.send("Page.getNavigationHistory").catch(() => undefined);
+    const same = await cdp
+      ?.send("Page.getFrameTree")
+      .then(({ frameTree }) => cdp.send("Page.createIsolatedWorld", { frameId: frameTree.frame.id }))
+      .then(({ executionContextId: contextId }) => {
+        const expression = "navigation.entries()[navigation.currentEntry.index - 1]?.sameDocument";
+        return cdp.send("Runtime.evaluate", { expression, contextId, returnByValue: true });
+      })
+      .then(
+        ({ result }) => result.value === true,
+        () => false,
+      );
+    await cdp?.detach().catch(() => {});
+    return same ? undefined : history?.entries[history.currentIndex - 1]?.url;
   }
 
   private async route(route: Route): Promise<void> {
