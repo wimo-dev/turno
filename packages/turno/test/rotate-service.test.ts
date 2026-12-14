@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { collectChecks } from "../src/cli/commands/doctor.js";
 import { ROTATE_SERVICE, installRotate, uninstallRotate } from "../src/cli/commands/rotate-service.js";
@@ -55,7 +55,11 @@ const commandsOf = (platform: Platform) =>
         "systemctl --user enable turno-rotate.service",
         "systemctl --user restart turno-rotate.service",
       ];
-const backupsOf = (file: string) => readdirSync(dirname(file)).filter((f) => /\.bak-\d{14}$/.test(f));
+/** Turno's own folder for the copies, and what it holds. */
+const backupDir = () => join(paths(sb.env).state, "rotate", "backups");
+const backupsOf = () => (existsSync(backupDir()) ? readdirSync(backupDir()) : []);
+/** A copy left beside the service file, where the service manager could load it. */
+const besideFile = (file: string) => readdirSync(dirname(file)).filter((f) => f !== basename(file));
 
 describe("the service files", () => {
   it("writes a LaunchAgent that runs rotate watch with the installing shell's PATH and waits 120 s on stop", () => {
@@ -127,25 +131,42 @@ describe.each(PLATFORMS)("turno rotate install and uninstall on %s", (platform) 
     expect(callLog().filter((c) => !/show-environment/.test(c))).toEqual([...printed, ...commandsOf(platform)]);
     // A second install finds the same file: nothing to copy, the service loads again.
     expect(await installRotate(fakeIo(sb.env), { platform })).toBe(0);
-    expect(backupsOf(fileOf(platform))).toEqual([]);
+    expect(backupsOf()).toEqual([]);
   });
 
-  it("copies the file it replaces to <file>.bak-<timestamp> and says where", async () => {
+  it("copies the file it replaces into turno's state folder, never beside it, and says where", async () => {
     const file = fileOf(platform);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, "# edited by hand\n");
     const dry = fakeIo(sb.env);
     await installRotate(dry, { dryRun: true, platform });
-    expect(dry.lines.join("\n")).toMatch(/would back up .* to \S+\.bak-\d{14}/);
-    expect(backupsOf(file)).toEqual([]);
+    expect(dry.lines.join("\n")).toContain(`would back up the existing file to ${backupDir().replace(sb.home, "~")}/`);
+    expect(backupsOf()).toEqual([]);
 
     const io = fakeIo(sb.env);
     expect(await installRotate(io, { platform })).toBe(0);
-    const [backup] = backupsOf(file);
-    expect(backupsOf(file)).toHaveLength(1);
-    expect(readFileSync(join(dirname(file), backup!), "utf8")).toBe("# edited by hand\n");
-    expect(io.lines.join("\n")).toContain(join(dirname(file), backup!).replace(sb.home, "~"));
+    const [backup] = backupsOf();
+    expect(backup).toMatch(new RegExp(`^${basename(file).replace(/\./g, "\\.")}\\.bak-\\d{14}$`));
+    expect(backupsOf()).toHaveLength(1);
+    expect(readFileSync(join(backupDir(), backup!), "utf8")).toBe("# edited by hand\n");
+    expect(io.lines.join("\n")).toContain(join(backupDir(), backup!).replace(sb.home, "~"));
     expect(readFileSync(file, "utf8")).not.toContain("edited by hand");
+    // The service manager's folder holds the service file and nothing else.
+    expect(besideFile(file)).toEqual([]);
+  });
+
+  it("stops with one line, before it replaces anything, when the copy cannot be made", async () => {
+    const file = fileOf(platform);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "# edited by hand\n");
+    // A file where the backup folder should be.
+    sb.write(".local/state/turno/rotate/backups", "");
+    const io = fakeIo(sb.env);
+    expect(await installRotate(io, { platform })).toBe(1);
+    expect(io.errors).toHaveLength(1);
+    expect(io.errors[0]).toMatch(/^turno: could not copy \S+ to \S+ before replacing it: /);
+    expect(readFileSync(file, "utf8")).toBe("# edited by hand\n");
+    expect(callLog().filter((c) => !/show-environment/.test(c))).toEqual([]);
   });
 
   it("uninstall stops the service and removes the file; --dry-run only says what it would do", async () => {
@@ -291,12 +312,15 @@ esac`,
     expect((await driver("linux"))?.text).toMatch(/^rotate: terminal driver: tmux at \S+\/tmux \(terminal = tmux\)$/);
   });
 
-  it("warns when neither Orca nor tmux is on PATH", async () => {
+  it("warns when neither Orca nor tmux is there", async () => {
     profiles(["work", "personal"], ["work", "personal"]);
-    sb.env.PATH = `${join(sb.home, "fakebin")}:/usr/bin:/bin`;
+    // Only the fakes and programs that do not exist: whatever this machine has installed stays out of it.
+    sb.env.PATH = join(sb.home, "fakebin");
+    sb.env.TURNO_ORCA = join(sb.home, "missing/orca");
+    sb.env.TURNO_TMUX = join(sb.home, "missing/tmux");
     const none = (await rotateRows("linux")).find((r) => r.text.includes("no terminal driver"));
     expect(none).toMatchObject({ level: "warn" });
-    expect(none?.text).toContain("orca-ide and tmux not found on PATH (terminal = auto)");
+    expect(none?.text).toBe("rotate: no terminal driver: orca and tmux not found on PATH (terminal = auto)");
     expect(none?.manual).toContain("TURNO_ORCA");
   });
 });

@@ -252,7 +252,7 @@ async function backendOrReport(io: Io): Promise<import("../../mcpd/service.js").
 }
 
 /** Run a service step; a ServiceError is one line on stderr and exit 1, never a stack. */
-async function serviceStep(io: Io, step: () => Promise<number>): Promise<number> {
+export async function serviceStep(io: Io, step: () => Promise<number>): Promise<number> {
   const { ServiceError } = await import("../../mcpd/service.js");
   try {
     return await step();

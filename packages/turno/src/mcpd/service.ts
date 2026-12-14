@@ -3,7 +3,7 @@ import { accessSync, constants, copyFileSync, existsSync, readFileSync } from "n
 import { basename, delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { type Journal, stamp } from "../core/journal.js";
-import { paths, tildify } from "../core/paths.js";
+import { ensurePrivateDir, paths, tildify } from "../core/paths.js";
 import { realOr } from "../core/fsutil.js";
 
 const exec = promisify(execFile);
@@ -282,9 +282,12 @@ export async function installedBackend(
   return b && existsSync(b.file(env)) ? b : undefined;
 }
 
-/** Where a file goes before it is overwritten: `<file>.bak-<YYYYMMDDHHMMSS>`, local time, numbered when taken. */
-function backupPath(file: string, now: Date = new Date()): string {
-  const base = `${file}.bak-${stamp(now).replace("-", "")}`;
+/**
+ * Where the copy of a file goes before it is overwritten: `<dir>/<file name>.bak-<YYYYMMDDHHMMSS>`, local
+ * time, numbered when taken. Never beside the file: a manager that scans its folder could load a copy.
+ */
+function backupPath(dir: string, file: string, now: Date = new Date()): string {
+  const base = join(dir, `${basename(file)}.bak-${stamp(now).replace("-", "")}`);
   let path = base;
   for (let n = 2; existsSync(path); n++) path = `${base}-${n}`;
   return path;
@@ -299,14 +302,15 @@ interface InstallResult {
 }
 
 /**
- * Write the service file through the journal and (unless dry) load it. With `backup`, a file it
- * replaces is first copied next to itself (`backupPath`), so a hand-edited one is never lost.
+ * Write the service file through the journal and (unless dry) load it. With `backupDir`, a file it
+ * replaces is first copied there (`backupPath`), so a hand-edited one is never lost; a copy that cannot
+ * be made stops the install before anything is written.
  */
 export async function installService(
   backend: ServiceBackend,
   spec: ServiceSpec,
   journal: Journal,
-  opts: { backup?: boolean } = {},
+  opts: { backupDir?: string } = {},
 ): Promise<InstallResult> {
   const file = backend.file(spec.env);
   const text = backend.render(spec);
@@ -317,9 +321,19 @@ export async function installService(
     before = undefined;
   }
   const changed = before !== text;
-  const backup = opts.backup && before !== undefined && changed ? backupPath(file) : undefined;
+  const backup = opts.backupDir && before !== undefined && changed ? backupPath(opts.backupDir, file) : undefined;
   if (journal.dryRun) return { file, text, changed, ...(backup ? { backup } : {}) };
-  if (backup) copyFileSync(file, backup);
+  if (backup) {
+    try {
+      ensurePrivateDir(opts.backupDir!, spec.env);
+      copyFileSync(file, backup);
+    } catch (err) {
+      const why = (err as Error).message.split("\n")[0];
+      throw new ServiceError(
+        `could not copy ${tildify(file, spec.env)} to ${tildify(backup, spec.env)} before replacing it: ${why}`,
+      );
+    }
+  }
   if (changed) journal.write(file, text, 0o644);
   await backend.load(spec.env);
   return { file, text, changed, ...(backup ? { backup } : {}) };

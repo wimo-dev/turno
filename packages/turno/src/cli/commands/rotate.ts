@@ -821,7 +821,7 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         synopsis: "[--dry-run]",
         flags: flagsOf(DRY_RUN),
         details:
-          "Writes ~/Library/LaunchAgents/dev.turno.rotate.plist (macOS) or ~/.config/systemd/user/turno-rotate.service (Linux), then loads it: the watcher starts now and at every login, and comes back after a crash.\nThe service copies PATH from this shell, since the terminals and the launcher must be found there.\nA file it replaces is first copied to <file>.bak-<YYYYMMDDHHMMSS>, and the path is printed. The stop timeout is 120 s, so a relaunch in progress finishes before the watcher exits.\n--dry-run prints the file and the commands and changes nothing.",
+          "Writes ~/Library/LaunchAgents/dev.turno.rotate.plist (macOS) or ~/.config/systemd/user/turno-rotate.service (Linux), then loads it: the watcher starts now and at every login, and comes back after a crash.\nThe service copies PATH from this shell, since the terminals and the launcher must be found there.\nA file it replaces is first copied to rotate/backups/<file>.bak-<YYYYMMDDHHMMSS> in turno's state folder (never next to it, where the service manager could load the copy), and the path is printed. The stop timeout is 120 s, so a relaunch in progress finishes before the watcher exits.\n--dry-run prints the file and the commands and changes nothing.",
         run: (a, io) => rotateService().then((m) => m.install(a, io)),
       },
       uninstall: {

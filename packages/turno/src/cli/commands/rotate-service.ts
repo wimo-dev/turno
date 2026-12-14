@@ -20,7 +20,7 @@ import type { Io } from "../io.js";
 import { findOnPath } from "../launch.js";
 import { style } from "../style.js";
 import type { Check } from "./doctor.js";
-import { entryScript } from "./mcpd.js";
+import { entryScript, serviceStep } from "./mcpd.js";
 import { loginState } from "./usage.js";
 
 /**
@@ -58,19 +58,6 @@ function offReason(config: Config): string | undefined {
   return config.rotate.enabled ? undefined : "[rotate] says enabled = false";
 }
 
-/** Run a service step; a ServiceError is one line on stderr and exit 1, never a stack. */
-async function serviceStep(io: Io, step: () => Promise<number>): Promise<number> {
-  try {
-    return await step();
-  } catch (err) {
-    if (err instanceof ServiceError) {
-      io.err(`turno: ${err.message}`);
-      return 1;
-    }
-    throw err;
-  }
-}
-
 interface ServiceOptions {
   dryRun?: boolean;
   platform?: NodeJS.Platform;
@@ -84,7 +71,9 @@ export async function installRotate(io: Io, opts: ServiceOptions = {}): Promise<
     const backend = await serviceBackend(io.env, platform, ROTATE_SERVICE);
     const choice = chooseProgram({ env: io.env, execPath: process.execPath, script: entryScript() });
     const journal = new Journal(io.env, "rotate install", dryRun);
-    const r = await installService(backend, { program: choice.program, env: io.env }, journal, { backup: true });
+    const r = await installService(backend, { program: choice.program, env: io.env }, journal, {
+      backupDir: join(rotateDir(io.env), "backups"),
+    });
     const t = (file: string) => tildify(file, io.env);
     if (dryRun) {
       io.out(`would write ${t(r.file)}${r.changed ? "" : " (unchanged)"} and load the ${backend.noun}`);
