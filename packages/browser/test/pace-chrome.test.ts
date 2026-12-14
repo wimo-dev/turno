@@ -167,6 +167,14 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     const tagged = /sourceURL|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
     expect([...broke, stack, saved].map((r) => r.text).filter((t) => tagged.test(t))).toEqual([]);
     expect([tagged.test(file), file.includes("<anonymous>")]).toEqual([false, true]);
+    // Its requests are the agent's: the gap applies, to a batch's step and a script's page code too.
+    const twice = "() => Promise.allSettled([fetch('/x'), fetch('/x')]).then((all) => all.map((r) => r.status))";
+    const bursts = [
+      await call(client, "browser_evaluate", { function: twice }),
+      await call(client, "browser_batch", { actions: [{ tool: "browser_evaluate", arguments: { function: twice } }] }),
+      await call(client, "browser_run_code_unsafe", { code: `async (page) => page.evaluate(${twice})` }),
+    ];
+    for (const { text } of bursts) expect(text).toMatch(/PACE_LIMIT: \S+\/x waits for at least 2s between the agent's/);
   }, 90_000);
 
   it("leaves the browser's HTTP cache on when nothing is paced", async () => {
