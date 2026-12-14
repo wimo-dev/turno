@@ -5,7 +5,7 @@ import { upstream } from "./upstream.js";
  * the glob goes through Playwright's own `resolveGlobToRegexPattern` (the base URL resolved,
  * the host lowercased, `**`, `*`, `?` and `{a,b}` read as `route` reads them), and the regular
  * expression it gives is read back here as an automaton. `reachesSite` then tells whether some
- * address of a site (`siteKey` in `redact.ts`: a scheme and a host, any subdomain and port of it)
+ * address of a site (`scopeSiteKey` in `redact.ts`: a scheme and a host, any subdomain and port of it)
  * matches, and `reachesAny` whether some http(s) address does. A pattern whose expression cannot
  * be read back (`undefined` from `routeScope`) counts as matching every address.
  */

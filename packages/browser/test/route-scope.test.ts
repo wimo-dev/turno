@@ -1,7 +1,7 @@
 import type { Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import { AgentCode, ownBody } from "../src/agent-code.js";
-import { siteKey } from "../src/redact.js";
+import { scopeSiteKey } from "../src/redact.js";
 import { routeScope } from "../src/route-scope.js";
 import { upstream } from "../src/upstream.js";
 
@@ -54,7 +54,7 @@ describe("routeScope", () => {
       expect(scope, glob).toBeDefined();
       for (const url of URLS) {
         if (!regex.test(url)) continue;
-        expect(scope!.reachesSite(siteKey(new URL(url).origin)!), `${glob} on ${url}`).toBe(true);
+        expect(scope!.reachesSite(scopeSiteKey(new URL(url).origin)!), `${glob} on ${url}`).toBe(true);
         expect(scope!.reachesAny(), glob).toBe(true);
       }
     }
@@ -79,7 +79,7 @@ describe("routeScope", () => {
   });
 
   it("counts a host written with the final dot of a fully qualified name", () => {
-    const site = siteKey("https://example.com.")!;
+    const site = scopeSiteKey("https://example.com.")!;
     expect(site).toBe("https://example.com");
     expect(routeScope("https://example.com./**")!.reachesSite(site)).toBe(true);
     expect(routeScope("https://login.example.com.:8443/**")!.reachesSite(site)).toBe(true);
