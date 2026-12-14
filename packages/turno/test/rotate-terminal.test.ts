@@ -77,6 +77,13 @@ describe("Orca driver", () => {
     ]);
   });
 
+  it("does not wait for a turn when told not to: /exit and a shell line start none", async () => {
+    await orca().send(orcaRef, "/exit", { waitSubmit: false });
+    expect(calls("orca")).toEqual([
+      ["terminal", "send", "--terminal", "term_1", "--text", "/exit", "--enter", "--json"],
+    ]);
+  });
+
   it("asks the terminal whether it exists", async () => {
     const d = orca();
     expect(await d.alive(orcaRef)).toBe(true);

@@ -10,8 +10,12 @@ import type { TerminalRef } from "./sessions.js";
  */
 
 export interface TerminalDriver {
-  /** Type `text` into the terminal and press Enter. A newline would submit early, so each run of line breaks becomes one space. */
-  send(ref: TerminalRef, text: string): Promise<void>;
+  /**
+   * Type `text` into the terminal and press Enter. A newline would submit early, so each run of line breaks
+   * becomes one space. Orca then waits for the prompt to start a turn, unless `waitSubmit` is false: `/exit`
+   * and a line typed into a shell start none.
+   */
+  send(ref: TerminalRef, text: string, opts?: { waitSubmit?: boolean }): Promise<void>;
   /** Whether the terminal still exists. Rejects when that cannot be told (the program did not run or did not answer). */
   alive(ref: TerminalRef): Promise<boolean>;
   /** Open a terminal in `cwd` that runs `command`, next to the one this driver was made for. */
@@ -94,8 +98,9 @@ function orcaDriver(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Terminal
     return ref.handle;
   };
   return {
-    async send(ref, text) {
+    async send(ref, text, opts) {
       const c = cmd();
+      const wait = opts?.waitSubmit !== false;
       const r = await run(
         c,
         [
@@ -106,12 +111,11 @@ function orcaDriver(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Terminal
           "--text",
           oneLine(text),
           "--enter",
-          "--wait-submit",
-          String(WAIT_SUBMIT_SECONDS),
+          ...(wait ? ["--wait-submit", String(WAIT_SUBMIT_SECONDS)] : []),
           "--json",
         ],
         env,
-        SEND_MS,
+        wait ? SEND_MS : CALL_MS,
       );
       if (r.code !== 0) throw new Error(`${c} terminal send failed: ${why(r)}`);
     },
