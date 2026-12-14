@@ -81,6 +81,7 @@ export class PaceRoute {
     const u = URL.parse(url) ?? URL.parse(`${url.startsWith("localhost") ? "http" : "https"}://${url}`);
     if (!u) return undefined;
     u.hash = "";
+    u.pathname = u.pathname.replaceAll("|", "%7C"); // As Chrome requests it.
     const refused = this.gate.refuse?.(u.href);
     const error = refused ?? (await this.pass(u.href, this.gate.reserve(u.href, true), session));
     if (!error) this.paid.set(u.href, session);
