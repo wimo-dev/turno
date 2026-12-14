@@ -2,9 +2,12 @@
 title: "A session in one sealed file: the format behind turno-browser export"
 description: turno-browser export writes an identity's cookies, site storage and, since 0.14.0, its settings into one file sealed with a passphrase, and since 0.16.0 its vault too when asked with --with-vault. scrypt derives an AES-256-GCM key, the header is authenticated with the ciphertext, the expiry sits inside the encrypted payload, and since 0.14.2 import refuses, before deriving a key, a header whose scrypt parameters differ from r 8 and p 1 or ask for an N above 2^17.
 date: 2026-12-14
+changes:
+  - date: 2026-12-14
+    note: "Added what import does on Windows since turno-browser 0.18.1 when a Chrome that has ended still holds the identity's profile, and the message it gives."
 tags: [research]
 product: browser
-releases: ["turno-browser@0.3.0", "turno-browser@0.9.0", "turno-browser@0.14.0", "turno-browser@0.14.2", "turno-browser@0.14.4", "turno-browser@0.16.0", "turno-browser@0.17.0"]
+releases: ["turno-browser@0.3.0", "turno-browser@0.9.0", "turno-browser@0.14.0", "turno-browser@0.14.2", "turno-browser@0.14.4", "turno-browser@0.16.0", "turno-browser@0.17.0", "turno-browser@0.18.1"]
 ---
 
 turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity. You sign in to a site once, by hand, and the agent works in that signed-in browser afterwards. To move an identity to another machine, `turno-browser export` writes its cookies and site storage, which hold its sign-ins, into one file, and that file has three jobs: it must be unreadable without the passphrase, it must fail to import when its contents are changed, and it must stop importing after a while.
@@ -146,7 +149,7 @@ On export the prompt states the rule, checks the length right after the first en
 | The expiry has not passed | `this session export expired on <expiresAt>; export it again` |
 | A person's yes when the identity exists or a risky setting changes, or `--yes` | refused when no person can answer (no terminal, `--no-input` or an agent's session); a no prints `nothing imported` |
 | The settings plan is still the one shown | `the settings of "<id>" changed after import showed what it would change; nothing was imported, run it again` |
-| No other turno-browser process and no Chrome holds the identity | `browser identity "<id>" is in use by ...`, naming the process, or `identity "<id>" is in use by a running Chrome; close it first` |
+| No other turno-browser process and no Chrome holds the identity. On Windows, since [0.18.1](/releases/browser/0-18-1), import waits up to 60 seconds for a Chrome that has ended to let go of the profile | `browser identity "<id>" is in use by ...`, naming the process; `identity "<id>" is in use by a running Chrome; close it first`; or, on Windows, `browser identity "<id>" is held by a Chrome that has ended and is still shutting down (pid <pid>). Try again in a moment.` |
 
 The first seven run in `readSessionExport`, the function `--dry-run` uses too, after import has read the file and the passphrase and before any identity is touched.
 
