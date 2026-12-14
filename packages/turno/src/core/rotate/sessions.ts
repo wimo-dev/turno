@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Config } from "../config.js";
 import { paths, profileDir } from "../paths.js";
-import { type LiveSession, liveSessions } from "../sessions.js";
+import { type LiveSession, liveSessions, parseProcStart } from "../sessions.js";
 import { findTranscript, transcriptCwd } from "../transcript.js";
 
 /**
@@ -23,6 +23,8 @@ export interface RotatableSession {
   firstCwd: string;
   status: string;
   name: string;
+  /** When the process started, as the session file says (Claude Code's `procStart`); tells a reused pid apart. */
+  procStart?: string;
   /** Undefined when nothing says where the session runs: rotate records it and skips it. */
   terminal: TerminalRef | undefined;
 }
@@ -124,26 +126,66 @@ function firstCwdOf(env: NodeJS.ProcessEnv, profile: string, s: LiveSession): st
 
 /**
  * Interactive Claude Code sessions in a terminal, on a known profile. Sessions started with `-p`, the SDK
- * or the desktop app are left out: whatever started them owns their lifecycle.
+ * or the desktop app are left out: whatever started them owns their lifecycle. `readEnv` gets the pid and
+ * the session's `procStart`, so a cache can tell a reused pid apart; `firstCwds` keeps the first folder of
+ * each session id between calls, since a transcript is long to read.
  */
 export function rotatableSessions(
   env: NodeJS.ProcessEnv,
   config: Config,
-  readEnv: (pid: number) => Record<string, string> | undefined = processEnv,
+  readEnv: (pid: number, procStart?: string) => Record<string, string> | undefined = (pid) => processEnv(pid),
+  firstCwds?: Map<string, string>,
 ): RotatableSession[] {
   const out: RotatableSession[] = [];
   for (const s of liveSessions(env, config)) {
     if (s.kind !== "interactive" || s.entrypoint !== "cli" || !s.profile || !s.sessionId) continue;
+    let firstCwd = firstCwds?.get(s.sessionId);
+    if (firstCwd === undefined) {
+      firstCwd = firstCwdOf(env, s.profile, s);
+      firstCwds?.set(s.sessionId, firstCwd);
+    }
     out.push({
       sessionId: s.sessionId,
       pid: s.pid,
       profile: s.profile,
       cwd: s.cwd,
-      firstCwd: firstCwdOf(env, s.profile, s),
+      firstCwd,
       status: s.status,
       name: s.name,
-      terminal: terminalOf(readEnv(s.pid)),
+      ...(s.procStart ? { procStart: s.procStart } : {}),
+      terminal: terminalOf(readEnv(s.pid, s.procStart)),
     });
   }
   return out;
+}
+
+/**
+ * When a running process started, in epoch milliseconds, from `ps -o lstart=` (local time, to the second).
+ * Undefined when it cannot be read: the process ended, or ps did not answer.
+ */
+export function processStartMs(pid: number): number | undefined {
+  if (!Number.isInteger(pid) || pid <= 0) return undefined;
+  try {
+    const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 5000,
+      // English month names; the time zone stays this process's, as ps prints local time.
+      env: { ...process.env, LC_ALL: "C" },
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return parseProcStart(out.trim())?.local;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether the process that started at `startMs` is the one a session file names with `procStart`. Claude
+ * Code writes it in UTC (local time is accepted too), to the second. When either is unknown nothing
+ * says the pid was reused, so it counts as the same process: a running copy is never overlooked.
+ */
+export function sameProcess(procStart: string | undefined, startMs: number | undefined): boolean {
+  const named = parseProcStart(procStart ?? "");
+  if (!named || startMs === undefined) return true;
+  return Math.min(Math.abs(named.utc - startMs), Math.abs(named.local - startMs)) < 2000;
 }

@@ -112,7 +112,7 @@ export function burnRate(samples: Sample[], profile: string, window: WindowName,
 }
 
 /** Percent used now: a missing window, or one that already reset, is empty. */
-function usedNow(w: Usage[WindowName], now: number): number {
+export function usedNow(w: Usage[WindowName], now: number): number {
   if (w === null || (w.resetsAt !== null && w.resetsAt <= now)) return 0;
   return w.used;
 }
@@ -168,6 +168,45 @@ function capReason(past: number[], now: number): string | undefined {
   return undefined;
 }
 
+/** Why a profile is outside the pool, or undefined when it is in. */
+function outsidePool(profile: string, config: RotateConfig, byProfile: Map<string, Usage>): string | undefined {
+  if (config.exclude.includes(profile)) return "profile is excluded";
+  // With no explicit pool, a profile is in it unless it is known to be logged out; one with no usage
+  // entry at all is left to the "usage unknown" check.
+  const inPool = config.pool.length > 0 ? config.pool.includes(profile) : byProfile.get(profile)?.loggedIn !== false;
+  return inPool ? undefined : "profile is not in the pool";
+}
+
+export type TargetInput = Pick<DecideInput, "now" | "config" | "usage" | "handedOut" | "lastAssigned">;
+
+/**
+ * The target for a session of `source`: a logged-in pool profile, not exhausted, with the most headroom
+ * left once what was handed out counts; ties to the one rotated into longest ago, then by name.
+ * Undefined when no profile has room.
+ */
+export function bestTarget(input: TargetInput, source: string): string | undefined {
+  const { now, config, handedOut } = input;
+  const lastAssigned = input.lastAssigned ?? {};
+  const byProfile = new Map(input.usage.map((u) => [u.profile, u]));
+  let best: { profile: string; room: number; last: number } | undefined;
+  for (const u of input.usage) {
+    if (u.profile === source || !u.loggedIn || outsidePool(u.profile, config, byProfile)) continue;
+    if (u.exhaustedUntil !== null && u.exhaustedUntil > now) continue;
+    const room =
+      Math.min(FIVE_HOUR_LIMIT - usedNow(u.fiveHour, now), WEEK_LIMIT - usedNow(u.week, now)) -
+      (handedOut[u.profile] ?? 0);
+    // Headroom above 0 is the same as 5-hour < 70% and weekly < 90% once what was handed out counts.
+    if (room <= 0) continue;
+    const last = lastAssigned[u.profile] ?? 0;
+    const better =
+      !best ||
+      room > best.room ||
+      (room === best.room && (last < best.last || (last === best.last && u.profile < best.profile)));
+    if (better) best = { profile: u.profile, room, last };
+  }
+  return best?.profile;
+}
+
 export function decide(input: DecideInput): Decision[] {
   const { now, config } = input;
   const byProfile = new Map(input.usage.map((u) => [u.profile, u]));
@@ -175,43 +214,10 @@ export function decide(input: DecideInput): Decision[] {
   const handedOut = { ...input.handedOut };
   const lastAssigned = { ...input.lastAssigned };
 
-  /** Why a profile is outside the pool, or undefined when it is in. */
-  const outsidePool = (profile: string): string | undefined => {
-    if (config.exclude.includes(profile)) return "profile is excluded";
-    // With no explicit pool, a profile is in it unless it is known to be logged out; one with no usage
-    // entry at all is left to the "usage unknown" check.
-    const inPool = config.pool.length > 0 ? config.pool.includes(profile) : byProfile.get(profile)?.loggedIn !== false;
-    return inPool ? undefined : "profile is not in the pool";
-  };
-
-  const targets = input.usage.filter(
-    (u) => u.loggedIn && !outsidePool(u.profile) && (u.exhaustedUntil === null || u.exhaustedUntil <= now),
-  );
-
-  /** The target with the most headroom left, ties to the one rotated into longest ago, then by name. */
-  const pickTarget = (source: string): string | undefined => {
-    let best: { profile: string; room: number; last: number } | undefined;
-    for (const u of targets) {
-      if (u.profile === source) continue;
-      const room =
-        Math.min(FIVE_HOUR_LIMIT - usedNow(u.fiveHour, now), WEEK_LIMIT - usedNow(u.week, now)) -
-        (handedOut[u.profile] ?? 0);
-      // Headroom above 0 is the same as 5-hour < 70% and weekly < 90% once what was handed out counts.
-      if (room <= 0) continue;
-      const last = lastAssigned[u.profile] ?? 0;
-      const better =
-        !best ||
-        room > best.room ||
-        (room === best.room && (last < best.last || (last === best.last && u.profile < best.profile)));
-      if (better) best = { profile: u.profile, room, last };
-    }
-    return best?.profile;
-  };
-
   return input.sessions.map((s): Decision => {
     const skip = (reason: string): Decision => ({ kind: "skip", sessionId: s.sessionId, reason });
     if (input.claimed.has(s.sessionId)) return skip("a rotation is already in progress (claim)");
-    const outside = outsidePool(s.profile);
+    const outside = outsidePool(s.profile, config, byProfile);
     if (outside) return skip(outside);
     const u = byProfile.get(s.profile);
     if (!u || u.updatedAt === null || now - u.updatedAt > STALE_AFTER) return skip("usage unknown");
@@ -231,7 +237,7 @@ export function decide(input: DecideInput): Decision[] {
     const capped = capReason(input.history[s.sessionId] ?? [], now);
     if (capped) return skip(capped);
 
-    const target = pickTarget(s.profile);
+    const target = bestTarget({ now, config, usage: input.usage, handedOut, lastAssigned }, s.profile);
     if (target === undefined)
       return { kind: "no-target", sessionId: s.sessionId, source: s.profile, percent: top.percent };
     handedOut[target] = (handedOut[target] ?? 0) + ASSIGN_POINTS;

@@ -30,6 +30,11 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "the Chrome program on Linux, for turno open (default: google-chrome, google-chrome-stable, chromium or chromium-browser on PATH)",
       ],
       [
+        "TURNO_ORCA",
+        "the Orca program turno rotate types into sessions with (default: ORCA_CLI_COMMAND, else orca-ide on Linux and orca elsewhere)",
+      ],
+      ["TURNO_TMUX", "the tmux program turno rotate types into sessions with (default: tmux)"],
+      [
         "TURNO_OPENING",
         "set by turno open for the xdg-open or open it starts; a turno open that finds it refuses, so a link cannot loop (launchers clear it)",
       ],

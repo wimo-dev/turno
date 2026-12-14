@@ -6,6 +6,7 @@ import {
   linkSync,
   mkdirSync,
   openSync,
+  readFileSync,
   readdirSync,
   rmSync,
   rmdirSync,
@@ -17,12 +18,13 @@ import type { RotateConfig } from "../config.js";
 import { atomicWrite } from "../journal.js";
 import { PRIVATE_FILE_MODE, ensurePrivateDir, paths, writePrivateFile } from "../paths.js";
 import { hasFields, isRecord, readState } from "../state-file.js";
+import type { Sample } from "./decide.js";
 import type { TerminalRef } from "./sessions.js";
 
 /**
  * What `turno rotate` keeps on disk, under `<state>/rotate/`: one claim per session it is moving
- * (`<sessionId>.json`), an append-only `log.jsonl`, and a `paused` flag. Every file is private (0600).
- * Times are epoch seconds.
+ * (`<sessionId>.json`), an append-only `log.jsonl`, the last hour of usage samples (`samples.json`) and a
+ * `paused` flag. Every file is private (0600). Times are epoch seconds.
  */
 
 export type ClaimState = "claimed" | "instructed" | "ready" | "ended" | "launched" | "done" | "failed" | "stale";
@@ -268,4 +270,115 @@ export function isPaused(env: NodeJS.ProcessEnv): boolean {
 export function setPaused(env: NodeJS.ProcessEnv, on: boolean): void {
   if (on) writePrivateFile(pausedFile(env), `${Math.floor(Date.now() / 1000)}\n`, env);
   else rmSync(pausedFile(env), { force: true });
+}
+
+/** One line of log.jsonl: `at` and `event` always, the rest by event. */
+export interface LogEntry {
+  at: number;
+  event: string;
+  sessionId?: string;
+  [key: string]: unknown;
+}
+
+/** Every line of log.jsonl that can be read, oldest first. */
+export function readLog(env: NodeJS.ProcessEnv): LogEntry[] {
+  let text: string;
+  try {
+    text = readFileSync(join(rotateDir(env), "log.jsonl"), "utf8");
+  } catch {
+    return [];
+  }
+  const out: LogEntry[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const v = JSON.parse(line) as unknown;
+      if (isRecord(v) && typeof v.at === "number" && typeof v.event === "string") out.push(v as LogEntry);
+    } catch {
+      // a line cut by a crash
+    }
+  }
+  return out;
+}
+
+const SAMPLES_VERSION = 1;
+
+const isWindow = (v: unknown) => v === null || typeof v === "number";
+
+function isSamples(v: unknown): v is { version: 1; samples: Sample[] } {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.samples) &&
+    v.samples.every(
+      (s) =>
+        isRecord(s) &&
+        typeof s.profile === "string" &&
+        typeof s.at === "number" &&
+        isWindow(s.fiveHour) &&
+        isWindow(s.week),
+    )
+  );
+}
+
+const samplesFile = (env: NodeJS.ProcessEnv) => join(rotateDir(env), "samples.json");
+
+/** The usage samples the watcher kept, for the burn rate; empty when there are none. */
+export function readSamples(env: NodeJS.ProcessEnv): Sample[] {
+  return readState(samplesFile(env), isSamples, SAMPLES_VERSION)?.samples ?? [];
+}
+
+export function writeSamples(env: NodeJS.ProcessEnv, samples: Sample[]): void {
+  ensurePrivateDir(rotateDir(env), env);
+  atomicWrite(samplesFile(env), `${JSON.stringify({ version: SAMPLES_VERSION, samples })}\n`, PRIVATE_FILE_MODE);
+}
+
+/**
+ * Mark a claim stale, keeping its `updatedAt` (so it holds nothing), as long as it is still the one read:
+ * false when it changed meanwhile (its owner wrote it) or the lock is busy.
+ */
+export function markStale(env: NodeJS.ProcessEnv, claim: Claim): boolean {
+  return (
+    withClaimLock(env, claim.sessionId, 0, () => {
+      const now = readClaim(env, claim.sessionId);
+      if (now?.startedAt !== claim.startedAt || now.updatedAt !== claim.updatedAt || now.state !== claim.state)
+        return false;
+      writeClaim(env, { ...now, state: "stale" });
+      return true;
+    }) ?? false
+  );
+}
+
+/** A copy of a replaced claim that `takeOverClaim` left next to the claim (`<id>.json.stale-<startedAt>`). */
+export interface Marker {
+  sessionId: string;
+  /** File name in the rotate folder. */
+  file: string;
+}
+
+/** Every marker a takeover left behind. */
+export function listMarkers(env: NodeJS.ProcessEnv): Marker[] {
+  let names: string[];
+  try {
+    names = readdirSync(rotateDir(env));
+  } catch {
+    return [];
+  }
+  const out: Marker[] = [];
+  for (const name of names) {
+    const m = /^(.+)\.json\.stale-\d+$/.exec(name);
+    if (m?.[1]) out.push({ sessionId: m[1], file: name });
+  }
+  return out.sort((a, b) => a.file.localeCompare(b.file));
+}
+
+/** Remove the claim on a session and the markers of its takeovers: what was there. */
+export function clearClaim(env: NodeJS.ProcessEnv, sessionId: string): { claim: boolean; markers: string[] } {
+  const file = claimFile(env, sessionId);
+  const claim = existsSync(file);
+  rmSync(file, { force: true });
+  const markers = listMarkers(env)
+    .filter((m) => m.sessionId === sessionId)
+    .map((m) => m.file);
+  for (const m of markers) rmSync(join(rotateDir(env), m), { force: true });
+  return { claim, markers };
 }
