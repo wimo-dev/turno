@@ -10,6 +10,7 @@ import {
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
+import type { RotateConfig } from "../config.js";
 import { atomicWrite } from "../journal.js";
 import { PRIVATE_FILE_MODE, ensurePrivateDir, paths, writePrivateFile } from "../paths.js";
 import { hasFields, isRecord, readState } from "../state-file.js";
@@ -103,17 +104,12 @@ export function writeClaim(env: NodeJS.ProcessEnv, claim: Claim): void {
   atomicWrite(file, claimText(claim), PRIVATE_FILE_MODE);
 }
 
-/**
- * Write a claim only when the session has none: false when one exists, even one being written by another
- * process at the same moment. The whole file appears at once (a hard link of a complete file), so a reader
- * never sees half a claim.
- */
-export function createClaim(env: NodeJS.ProcessEnv, claim: Claim): boolean {
-  const file = claimFile(env, claim.sessionId);
-  ensurePrivateDir(rotateDir(env), env);
+/** Write `text` to `file` only when nothing is there: false when something is. The whole file appears at once. */
+function createExclusive(file: string, text: string): boolean {
   const tmp = `${file}.turno-${process.pid}.tmp`;
-  atomicWrite(tmp, claimText(claim), PRIVATE_FILE_MODE);
+  atomicWrite(tmp, text, PRIVATE_FILE_MODE);
   try {
+    // A hard link fails when the name exists, and never shows half a file.
     linkSync(tmp, file);
     return true;
   } catch (err) {
@@ -122,6 +118,39 @@ export function createClaim(env: NodeJS.ProcessEnv, claim: Claim): boolean {
   } finally {
     rmSync(tmp, { force: true });
   }
+}
+
+/**
+ * Write a claim only when the session has none: false when one exists, even one being written by another
+ * process at the same moment. A reader never sees half a claim.
+ */
+export function createClaim(env: NodeJS.ProcessEnv, claim: Claim): boolean {
+  ensurePrivateDir(rotateDir(env), env);
+  return createExclusive(claimFile(env, claim.sessionId), claimText(claim));
+}
+
+/**
+ * Replace a stale claim with `claim`; true for exactly one of the processes that try with the same stale
+ * claim. The winner is the one that creates `<id>.json.stale-<startedAt>` (which keeps the old claim); it
+ * then removes the old claim, as long as it is still the same one, and creates its own exclusively.
+ */
+export function takeOverClaim(env: NodeJS.ProcessEnv, stale: Claim, claim: Claim): boolean {
+  const file = claimFile(env, stale.sessionId);
+  ensurePrivateDir(rotateDir(env), env);
+  if (!createExclusive(`${file}.stale-${stale.startedAt}`, claimText(stale))) return false;
+  const now = readClaim(env, stale.sessionId);
+  if (now && (now.startedAt !== stale.startedAt || now.updatedAt !== stale.updatedAt || now.state !== stale.state))
+    return false;
+  rmSync(file, { force: true });
+  return createClaim(env, claim);
+}
+
+/**
+ * How long a claim holds its session without a change: 30 minutes, or ready_timeout and 5 minutes when
+ * that is longer, since a rotation waits up to ready_timeout between two writes of its claim.
+ */
+export function staleAfterSeconds(config: RotateConfig): number {
+  return Math.max(30 * 60, Math.ceil(config.readyTimeoutMs / 1000) + 5 * 60);
 }
 
 /** Every claim that can be read, in no particular order. */

@@ -6,7 +6,15 @@ import { paths } from "../src/core/paths.js";
 import type { Decision } from "../src/core/rotate/decide.js";
 import { type RotateDeps, finish, instruct, launchCommand, renderPrompt, rotateOne } from "../src/core/rotate/run.js";
 import type { RotatableSession, TerminalRef } from "../src/core/rotate/sessions.js";
-import { type Claim, isPaused, markReady, readClaim, setPaused, writeClaim } from "../src/core/rotate/state.js";
+import {
+  type Claim,
+  isPaused,
+  markReady,
+  readClaim,
+  setPaused,
+  takeOverClaim,
+  writeClaim,
+} from "../src/core/rotate/state.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 let sb: Sandbox;
@@ -70,7 +78,9 @@ interface Call {
 interface World {
   deps: RotateDeps;
   calls: Call[];
-  signals: { at: number; sig: NodeJS.Signals }[];
+  signals: { at: number; pid: number; sig: NodeJS.Signals }[];
+  /** Every pid rotate asked about. */
+  asked: number[];
   /** Seconds since T0. */
   elapsed(): number;
   /** When `/exit` was typed, in seconds since T0. */
@@ -84,9 +94,9 @@ interface World {
  */
 function world(
   o: {
-    status?: (at: number) => string | undefined;
+    status?: (at: number, w: World) => string | undefined;
     sayReady?: boolean;
-    pidAlive?: (w: World) => boolean;
+    pidAlive?: (w: World, pid: number) => boolean;
     alive?: () => Promise<boolean>;
     send?: (text: string) => Promise<void>;
     findSession?: (w: World) => { pid: number; profile: string } | undefined;
@@ -96,11 +106,13 @@ function world(
   let t = T0;
   const calls: Call[] = [];
   const signals: World["signals"] = [];
+  const asked: number[] = [];
   const elapsed = () => (t - T0) / 1000;
   const launched = () => calls.some((c) => c.text === LAUNCH);
   const w: World = {
     calls,
     signals,
+    asked,
     elapsed,
     exitAt: () => calls.find((c) => c.text === "/exit")?.at,
     deps: {
@@ -125,18 +137,18 @@ function world(
         t += ms;
       },
       pidAlive: (pid) => {
-        expect(pid).toBe(4242);
-        return o.pidAlive ? o.pidAlive(w) : w.exitAt() === undefined;
+        asked.push(pid);
+        return o.pidAlive ? o.pidAlive(w, pid) : w.exitAt() === undefined;
       },
-      signal: (_pid, sig) => {
-        signals.push({ at: elapsed(), sig });
+      signal: (pid, sig) => {
+        signals.push({ at: elapsed(), pid, sig });
       },
       findSession: () =>
         o.findSession ? o.findSession(w) : launched() ? { pid: 5000, profile: "personal" } : undefined,
       sourceExhausted: () => o.exhausted ?? false,
       statusOf: (id) => {
         expect(id).toBe("s-1");
-        return o.status ? o.status(elapsed()) : "idle";
+        return o.status ? o.status(elapsed(), w) : "idle";
       },
     },
   };
@@ -179,9 +191,48 @@ describe("rotate: one rotation", () => {
     expect(await rotateOne(decision, session, w.deps)).toEqual(failed);
     expect(w.calls).toEqual([]);
 
-    // One that made no progress for 30 minutes no longer holds the session.
+    // With a long ready_timeout, a claim holds for ready_timeout and 5 minutes.
+    const old = { ...held, startedAt: T0S - 40 * 60, updatedAt: T0S - 40 * 60 };
+    writeClaim(sb.env, old);
+    const patient = world();
+    patient.deps.config = { ...config, readyTimeoutMs: 40 * 60_000 };
+    expect(await rotateOne(decision, session, patient.deps)).toEqual(old);
+
+    // One that made no progress for 30 minutes no longer holds the session, and the log says what it replaced.
     writeClaim(sb.env, { ...held, updatedAt: T0S - 30 * 60 });
     expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
+    expect(log()).toContainEqual(
+      expect.objectContaining({ event: "stale-replaced", oldState: "instructed", oldStartedAt: T0S - 29 * 60 }),
+    );
+  });
+
+  it("two rotations never both take a session", async () => {
+    const stale: Claim = {
+      version: 1,
+      sessionId: "s-1",
+      source: "work",
+      target: "side",
+      state: "instructed",
+      startedAt: T0S - 60 * 60,
+      updatedAt: T0S - 60 * 60,
+    };
+    writeClaim(sb.env, stale);
+    const mine: Claim = { ...stale, target: "personal", state: "claimed", startedAt: T0S, updatedAt: T0S };
+    // Both read the same stale claim; one replaces it.
+    expect(takeOverClaim(sb.env, stale, mine)).toBe(true);
+    expect(takeOverClaim(sb.env, stale, { ...mine, target: "side" })).toBe(false);
+    expect(readClaim(sb.env, "s-1")).toEqual(mine);
+
+    // A claim that appears between the read and the exclusive create (here one turno cannot read) wins.
+    sb.cleanup();
+    sb = sandbox();
+    const file = join(paths(sb.env).state, "rotate", "s-1.json");
+    sb.write(file.slice(sb.home.length + 1), "{ half");
+    const w = world();
+    const claim = await rotateOne(decision, session, w.deps);
+    expect(claim.state).toBe("failed");
+    expect(w.calls).toEqual([]);
+    expect(readFileSync(file, "utf8")).toBe("{ half");
   });
 
   it("waits for idle before typing", async () => {
@@ -210,14 +261,67 @@ describe("rotate: one rotation", () => {
     expect(log()).toContainEqual(expect.objectContaining({ sessionId: "s-1", event: "not-confirmed" }));
   });
 
+  it("gives the session the whole ready_timeout after the pause prompt", async () => {
+    // Busy for 9 of its 10 minutes: once idle, it still gets 10 minutes to say ready.
+    const w = world({ status: (at) => (at < 540 ? "busy" : "idle"), sayReady: false });
+    expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
+    expect(w.calls[0]).toMatchObject({ at: 540, text: PAUSE });
+    expect(w.exitAt()).toBe(540 + 600);
+    expect(log()).toContainEqual(expect.objectContaining({ event: "not-confirmed", reason: "ready_timeout passed" }));
+  });
+
+  it("types /exit only into an idle session", async () => {
+    // The source ran out and the session shows a dialog: Enter would answer it, so SIGTERM ends it.
+    const w = world({
+      status: (_at, x) => (x.calls.length ? "waiting" : "idle"),
+      sayReady: false,
+      exhausted: true,
+      pidAlive: (x) => x.signals.length === 0,
+    });
+    expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
+    expect(texts(w)).toEqual([PAUSE, LAUNCH]);
+    expect(w.signals).toEqual([{ at: 0, pid: 4242, sig: "SIGTERM" }]);
+  });
+
+  it("leaves a process that is already gone alone", async () => {
+    const w = world({ pidAlive: () => false });
+    expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
+    expect(texts(w)).toEqual([PAUSE, LAUNCH]);
+    expect(w.signals).toEqual([]);
+  });
+
+  it("ends the pid that runs the conversation now, and launches nothing while one does", async () => {
+    // The session was listed with pid 4242; it runs as 5001 by the time it is ended.
+    const moved = world({
+      findSession: (x) =>
+        texts(x).includes(LAUNCH)
+          ? { pid: 6000, profile: "personal" }
+          : x.exitAt() === undefined
+            ? { pid: 5001, profile: "work" }
+            : undefined,
+      pidAlive: (x, pid) => pid === 5001 && x.exitAt() === undefined,
+    });
+    expect((await rotateOne(decision, session, moved.deps)).state).toBe("done");
+    expect(new Set(moved.asked)).toEqual(new Set([5001]));
+
+    // Still running after the old pid is gone (resumed elsewhere): no second copy.
+    sb.cleanup();
+    sb = sandbox();
+    const elsewhere = world({ findSession: () => ({ pid: 5001, profile: "work" }), pidAlive: () => false });
+    const claim = await rotateOne(decision, session, elsewhere.deps);
+    expect(claim.state).toBe("failed");
+    expect(claim.note).toMatch(/5001/);
+    expect(texts(elsewhere)).toEqual([PAUSE]);
+  });
+
   it("does not launch while the old pid lives", async () => {
     // Outlives /exit and SIGTERM, ends on SIGKILL.
     const w = world({ pidAlive: (x) => !x.signals.some((s) => s.sig === "SIGKILL") });
     expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
     const exit = w.exitAt() ?? Number.NaN;
     expect(w.signals).toEqual([
-      { at: exit + 20, sig: "SIGTERM" },
-      { at: exit + 30, sig: "SIGKILL" },
+      { at: exit + 20, pid: 4242, sig: "SIGTERM" },
+      { at: exit + 30, pid: 4242, sig: "SIGKILL" },
     ]);
     const launch = w.calls.find((c) => c.text === LAUNCH);
     expect(launch?.at).toBeGreaterThanOrEqual(exit + 30);

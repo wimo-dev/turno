@@ -2,7 +2,15 @@ import type { RotateConfig } from "../config.js";
 import { quoteSh } from "../shquote.js";
 import type { Decision } from "./decide.js";
 import type { RotatableSession } from "./sessions.js";
-import { type Claim, appendLog, createClaim, readClaim, writeClaim } from "./state.js";
+import {
+  type Claim,
+  appendLog,
+  createClaim,
+  readClaim,
+  staleAfterSeconds,
+  takeOverClaim,
+  writeClaim,
+} from "./state.js";
 import type { TerminalDriver } from "./terminal.js";
 
 /**
@@ -15,8 +23,6 @@ import type { TerminalDriver } from "./terminal.js";
 
 /** How often the watcher looks again; the wait for an idle session checks this often. */
 export const TICK_MS = 60_000;
-/** A claim that changed within this long holds its session; an older one no longer does. */
-const CLAIM_FRESH_S = 30 * 60;
 /** How often the claim is read while waiting for `turno rotate ready`. */
 const READY_POLL_MS = 5_000;
 /** After `/exit`, how long the old process gets before SIGTERM, then before SIGKILL, then to be gone. */
@@ -150,7 +156,7 @@ export async function instruct(d: RotateDecision, s: RotatableSession, deps: Rot
   const { env, config } = deps;
   const now = seconds(deps.now());
   const held = readClaim(env, d.sessionId);
-  if (held && (held.state === "failed" || now - held.updatedAt < CLAIM_FRESH_S)) return held;
+  if (held && (held.state === "failed" || now - held.updatedAt < staleAfterSeconds(config))) return held;
 
   const fresh: Claim = {
     version: 1,
@@ -164,14 +170,21 @@ export async function instruct(d: RotateDecision, s: RotatableSession, deps: Rot
     percent: d.percent,
     resetsAt: now + d.resetIn,
   };
-  if (held) writeClaim(env, fresh);
-  else if (!createClaim(env, fresh)) {
-    // Another rotation claimed it a moment ago, or a claim is there that cannot be read: leave it be.
+  if (!(held ? takeOverClaim(env, held, fresh) : createClaim(env, fresh))) {
+    // Another rotation took it a moment ago, or a claim is there that cannot be read: leave it be.
     return (
       readClaim(env, d.sessionId) ?? { ...fresh, state: "failed", note: "the session has a claim turno cannot read" }
     );
   }
   taken.add(fresh);
+  if (held)
+    appendLog(env, {
+      at: now,
+      sessionId: d.sessionId,
+      event: "stale-replaced",
+      oldState: held.state,
+      oldStartedAt: held.startedAt,
+    });
   appendLog(env, { at: now, sessionId: d.sessionId, event: "claimed", source: d.source, target: d.target });
   let claim = fresh;
 
@@ -195,7 +208,7 @@ export async function instruct(d: RotateDecision, s: RotatableSession, deps: Rot
 }
 
 /**
- * Wait for `turno rotate ready` (or the source running out, or ready_timeout from the claim's start), end
+ * Wait for `turno rotate ready` (or the source running out, or ready_timeout from the pause prompt), end
  * the old process, launch the conversation under the target, and check it runs. Acts only on an
  * instructed claim that `instruct` took in this process; any other is returned unchanged.
  */
@@ -205,10 +218,10 @@ export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps
   const ref = claim.terminal;
   if (!ref) return fail(claim, "no terminal is known for this session", deps);
 
-  // 1. The pause.
+  // 1. The pause: the session gets the whole ready_timeout from the prompt, however long it took to be idle.
   let confirmed = false;
   let reason = "ready_timeout passed";
-  await waitFor(deps, claim.startedAt * 1000 + config.readyTimeoutMs, READY_POLL_MS, () => {
+  await waitFor(deps, claim.updatedAt * 1000 + config.readyTimeoutMs, READY_POLL_MS, () => {
     if (readClaim(env, claim.sessionId)?.state === "ready") {
       confirmed = true;
       return true;
@@ -231,8 +244,9 @@ export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps
     claim = { ...claim, note: withNote(claim, `pause not confirmed: ${reason}`) };
   }
 
-  // 2. The old process: /exit, then SIGTERM, then SIGKILL. Nothing starts while it lives.
-  const pid = s.pid;
+  // 2. The old process: /exit, then SIGTERM, then SIGKILL. Nothing starts while it lives. The pid is read
+  // again: the one in `s` is from when the session was listed.
+  const pid = deps.findSession(claim.sessionId)?.pid ?? s.pid;
   const gone = (ms: number) => waitFor(deps, deps.now() + ms, PID_POLL_MS, () => !deps.pidAlive(pid));
   const kill = (sig: NodeJS.Signals) => {
     try {
@@ -242,13 +256,17 @@ export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps
     }
   };
   if (deps.pidAlive(pid)) {
-    try {
-      await deps.driver.send(ref, "/exit", { waitSubmit: false });
-    } catch (err) {
-      // May have arrived: not typed again; the signals below end the process either way.
-      claim = { ...claim, note: withNote(claim, `/exit may not have arrived: ${messageOf(err)}`) };
+    // Typed only into an idle session: Enter on a dialog or a picker (a permission, the usage limit) would answer it.
+    let ended = false;
+    if (deps.statusOf(claim.sessionId) === "idle") {
+      try {
+        await deps.driver.send(ref, "/exit", { waitSubmit: false });
+      } catch (err) {
+        // May have arrived: not typed again; the signals below end the process either way.
+        claim = { ...claim, note: withNote(claim, `/exit may not have arrived: ${messageOf(err)}`) };
+      }
+      ended = await gone(EXIT_GRACE_MS);
     }
-    let ended = await gone(EXIT_GRACE_MS);
     if (!ended) {
       kill("SIGTERM");
       ended = await gone(TERM_GRACE_MS);
@@ -259,7 +277,11 @@ export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps
     }
     if (!ended) return fail(claim, `process ${pid} still runs after SIGKILL; nothing was launched`, deps);
   }
-  claim = step(claim, { state: "ended" }, deps);
+  claim = step(claim, { state: "ended", ...(claim.note ? { note: claim.note } : {}) }, deps);
+
+  // Nothing may run this conversation when the new one starts: two copies would write the same transcript.
+  const other = deps.findSession(claim.sessionId);
+  if (other) return fail(claim, `process ${other.pid} runs this conversation; nothing was launched`, deps);
 
   // 3. The launch: in the same terminal when it survived, else in a new one in the same folder.
   let open: boolean;
