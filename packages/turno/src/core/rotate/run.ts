@@ -192,6 +192,12 @@ const release = (claim: Claim, text: string, deps: RotateDeps, event?: string) =
 
 const STOPPED = "stopped";
 
+/** A claim this rotation no longer owns: nothing is written, and it is no longer kept fresh. */
+function disown(claim: Claim): Claim {
+  moving.delete(claim.sessionId);
+  return { ...claim, state: "stale", note: withNote(claim, "the claim was marked stale meanwhile; nothing was ended") };
+}
+
 /**
  * Check `done` now and every `everyMs` until it holds (true) or `deadlineMs` passes (false). An
  * `abortable` wait also ends (false) once `deps.stop` aborts, noticed within STOP_POLL_MS.
@@ -225,11 +231,24 @@ function holdsSession(claim: Claim, now: number, config: RotateConfig): boolean 
   return claim.state !== "stale" && now - claim.updatedAt < staleAfterSeconds(config);
 }
 
-/** Why `target` may no longer take the session under this [rotate] table, or undefined when it may. */
-function targetBarred(config: RotateConfig, target: string): string | undefined {
-  if (config.exclude.includes(target)) return `${target} is excluded now`;
-  if (config.pool.length && !config.pool.includes(target)) return `${target} is no longer in the pool`;
+/**
+ * Why the move may no longer happen under this [rotate] table (the source or the target excluded, the
+ * target out of the pool), or undefined when it may.
+ */
+function moveBarred(config: RotateConfig, claim: Claim): string | undefined {
+  if (config.exclude.includes(claim.source)) return `${claim.source} is excluded now`;
+  if (config.exclude.includes(claim.target)) return `${claim.target} is excluded now`;
+  if (config.pool.length && !config.pool.includes(claim.target)) return `${claim.target} is no longer in the pool`;
   return undefined;
+}
+
+/**
+ * Whether the claim on disk is still this rotation's: begun at the same time and not marked stale by a
+ * tick. One that is not is someone else's to move now, and this rotation stops without a write.
+ */
+function stillOwned(claim: Claim, deps: RotateDeps): boolean {
+  const now = readClaim(deps.env, claim.sessionId);
+  return now?.startedAt === claim.startedAt && now.state !== "stale";
 }
 
 /** The placeholders of both prompts, for this claim, now. */
@@ -374,14 +393,17 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   const ref = claim.terminal;
   if (!ref) return fail(claim, "no terminal is known for this session", deps);
 
-  // config.toml may have changed while the claim waited its turn: the target must still be allowed.
+  // Marked stale while it waited (its owner was away past the threshold): no longer this rotation's.
+  if (!stillOwned(claim, deps)) return disown(claim);
+
+  // config.toml may have changed while the claim waited its turn: the move must still be allowed.
   let now: RotateConfig | undefined;
   try {
     now = deps.freshConfig?.();
   } catch {
     // a config.toml that cannot be read now: the one the rotation started with stands
   }
-  const barred = now && targetBarred(now, claim.target);
+  const barred = now && moveBarred(now, claim);
   if (barred) return release(claim, `${barred}; nothing was ended`, deps);
 
   // 1. The pause: the session gets the whole ready_timeout from the prompt, however long it took to be idle.
@@ -406,6 +428,7 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   );
   const stopped = "the watcher stopped before the old session was ended; it runs on";
   if (deps.stop?.aborted) return release(claim, stopped, deps, STOPPED);
+  if (!stillOwned(claim, deps)) return disown(claim);
   if (confirmed) claim = { ...claim, state: "ready" };
   else {
     // The transcript is on disk: the new session reads it even without a resume note.
@@ -478,9 +501,8 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
     }
     if (!ended) return fail(claim, `process ${pid} still runs after SIGKILL; nothing was launched`, deps);
   }
-  claim = step(claim, { state: "ended", ...(claim.note ? { note: claim.note } : {}) }, deps);
-
-  // From here on, a failure leaves the conversation stopped: every note says how to continue it by hand.
+  // From here on, a failure (or a kill of the watcher) leaves the conversation stopped: the ended claim
+  // already says how to continue it by hand, and every later note keeps it.
   const command = launchCommand(
     config.launcher,
     claim.target,
@@ -488,12 +510,12 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
     s.firstCwd,
     renderPrompt(config.resumePrompt, promptVars(claim, deps)),
   );
-  const byHand = `to continue it by hand: ${command}`;
+  const before = claim.note;
+  claim = step(claim, { state: "ended", note: withNote(claim, `to continue it by hand: ${command}`) }, deps);
 
   // Nothing may run this conversation when the new one starts: two copies would write the same transcript.
   const other = deps.anyCopy(claim.sessionId);
-  if (other !== undefined)
-    return fail(claim, `process ${other} runs this conversation; nothing was launched; ${byHand}`, deps);
+  if (other !== undefined) return fail(claim, `process ${other} runs this conversation; nothing was launched`, deps);
 
   // 3. The launch: in the same terminal when it survived, else in a new one in the same folder. A terminal
   // that does not answer is asked once more, unless a stop is waiting.
@@ -508,11 +530,7 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   }
   if (open === undefined)
     // A new terminal next to one that still runs a shell could start a second copy later.
-    return fail(
-      claim,
-      `could not tell whether the terminal is still open (${why}); nothing was launched; ${byHand}`,
-      deps,
-    );
+    return fail(claim, `could not tell whether the terminal is still open (${why}); nothing was launched`, deps);
   const launched: Partial<Claim> = { state: "launched" };
   try {
     if (open) await deps.driver.send(ref, command, { waitSubmit: false });
@@ -526,15 +544,14 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   // 4. The check: the conversation runs under the target. No retry: a failure is left for a person. A stop
   // skips the wait: the claim is let go, and the next watcher sees the session wherever it runs.
   const runs = () => deps.findSession(claim.sessionId)?.profile === claim.target;
-  if (await waitFor(deps, deps.now() + VERIFY_MS, VERIFY_POLL_MS, runs, true))
-    return step(claim, { state: "done" }, deps);
+  // Done: the by-hand line is no longer needed.
+  const done = () => step({ ...claim, note: launched.note ? claim.note : before }, { state: "done" }, deps);
+  if (await waitFor(deps, deps.now() + VERIFY_MS, VERIFY_POLL_MS, runs, true)) return done();
   if (deps.stop?.aborted)
-    return runs()
-      ? step(claim, { state: "done" }, deps)
-      : release(claim, `the watcher stopped before it saw the new session; ${byHand}`, deps, STOPPED);
+    return runs() ? done() : release(claim, "the watcher stopped before it saw the new session", deps, STOPPED);
   return fail(
     claim,
-    `no session ${claim.sessionId} under ${claim.target} within ${VERIFY_MS / 1000} s; left for a person; ${byHand}`,
+    `no session ${claim.sessionId} under ${claim.target} within ${VERIFY_MS / 1000} s; left for a person`,
     deps,
   );
 }

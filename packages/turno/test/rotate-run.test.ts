@@ -12,7 +12,9 @@ import {
   markReady,
   readClaim,
   setPaused,
+  markStale,
   takeOverClaim,
+  touchClaim,
   writeClaim,
 } from "../src/core/rotate/state.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -436,6 +438,10 @@ describe("rotate: one rotation", () => {
     expect(claim.note).toMatch(/tmux did not answer/);
     expect(claim.note).toContain(`to continue it by hand: ${LAUNCH}`);
     expect(texts(w)).toEqual([PAUSE, "/exit"]);
+    // The line is on the ended claim already: a watcher killed before the launch still leaves it.
+    expect(log()).toContainEqual(
+      expect.objectContaining({ event: "ended", note: expect.stringContaining(`to continue it by hand: ${LAUNCH}`) }),
+    );
   });
 
   it("verifies the new session", async () => {
@@ -465,6 +471,37 @@ describe("rotate: one rotation", () => {
     expect(done.note).toMatch(/no answer in time/);
     expect(exit.signals.map((s) => s.sig)).toEqual(["SIGTERM"]);
     expect(texts(exit).filter((t) => t === "/exit")).toHaveLength(1);
+  });
+
+  it("lets go, ending nothing, when config.toml now excludes the source or the target", async () => {
+    for (const exclude of [["work"], ["personal"]]) {
+      sb.cleanup();
+      sb = sandbox();
+      const w = world();
+      w.deps.freshConfig = () => ({ ...config, exclude });
+      const claim = await rotateOne(decision, session, w.deps);
+      expect(claim).toMatchObject({ state: "stale", note: expect.stringMatching(`${exclude[0]} is excluded now`) });
+      expect(texts(w)).toEqual([PAUSE]);
+      expect(w.signals).toEqual([]);
+    }
+  });
+
+  it("stops, ending nothing, once a tick marked its claim stale, and its heartbeat no longer refreshes it", async () => {
+    // The owner was away past the threshold (host asleep): a tick marks the claim stale during the ready wait.
+    const w = world({
+      sayReady: false,
+      onSleep: (x) => {
+        const c = readClaim(sb.env, "s-1");
+        if (x.elapsed() >= 120 && c && c.state !== "stale") markStale(sb.env, c);
+      },
+    });
+    const claim = await rotateOne(decision, session, w.deps);
+    expect(claim).toMatchObject({ state: "stale", note: expect.stringContaining("marked stale meanwhile") });
+    expect(texts(w)).toEqual([PAUSE]);
+    expect(w.signals).toEqual([]);
+    expect(readClaim(sb.env, "s-1")?.state).toBe("stale");
+    expect(touchClaim(sb.env, "s-1", claim.startedAt, T0S + 900)).toBe(false);
+    expect(readClaim(sb.env, "s-1")?.updatedAt).toBeLessThan(T0S + 900);
   });
 
   it("finish leaves alone a claim this run did not take", async () => {

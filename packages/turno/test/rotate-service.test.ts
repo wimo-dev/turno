@@ -62,7 +62,7 @@ const backupsOf = () => (existsSync(backupDir()) ? readdirSync(backupDir()) : []
 const besideFile = (file: string) => readdirSync(dirname(file)).filter((f) => f !== basename(file));
 
 describe("the service files", () => {
-  it("writes a LaunchAgent that runs rotate watch with the installing shell's PATH and waits 120 s on stop", () => {
+  it("writes a LaunchAgent that runs rotate watch with the installing shell's PATH and waits 180 s on stop", () => {
     const env = { ...sb.env, PATH: "/opt/me/bin:/usr/bin", TURNO_ORCA: "/opt/me/bin/orca-ide", LC_ALL: "C.UTF-8" };
     const text = plist({ program: ["/opt/me/bin/turno"], env }, ROTATE_SERVICE);
     expect(plistPath(env, ROTATE_SERVICE)).toBe(join(sb.home, "Library/LaunchAgents/dev.turno.rotate.plist"));
@@ -76,7 +76,7 @@ describe("the service files", () => {
     expect(plistEnv(text).TURNO_ROTATE_SERVICE).toBe("launchd");
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
-    expect(text).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>120<\/integer>/);
+    expect(text).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>180<\/integer>/);
     // A stop leaves a tmux server the watcher started, and the session in it, running.
     expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
     // Both streams go to the one log the watcher keeps with its state.
@@ -85,14 +85,14 @@ describe("the service files", () => {
     expect(text).toMatch(new RegExp(`<key>StandardErrorPath</key>\\s*<string>${log}</string>`));
   });
 
-  it("writes a systemd user unit that restarts always and waits 120 s on stop", () => {
+  it("writes a systemd user unit that restarts always and waits 180 s on stop", () => {
     const env = { ...sb.env, PATH: "/opt/me/bin:/usr/bin", XDG_CONFIG_HOME: join(sb.home, "xdg") };
     expect(unitPath(env, ROTATE_SERVICE)).toBe(join(sb.home, "xdg/systemd/user/turno-rotate.service"));
     const text = unit({ program: ["/opt/my dir/node", "/srv/turno/main.js"], env }, ROTATE_SERVICE);
     expect(unitProgram(text)).toEqual(["/opt/my dir/node", "/srv/turno/main.js", "rotate", "watch"]);
     expect(unitEnv(text)).toMatchObject({ PATH: "/opt/me/bin:/usr/bin", TURNO_ROTATE_SERVICE: "systemd" });
     expect(text).toContain("Restart=always");
-    expect(text).toContain("TimeoutStopSec=120");
+    expect(text).toContain("TimeoutStopSec=180");
     expect(text).toContain("KillMode=process");
     expect(text).toContain("WantedBy=default.target");
   });

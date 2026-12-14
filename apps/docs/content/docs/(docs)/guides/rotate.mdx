@@ -171,7 +171,7 @@ On macOS it writes `~/Library/LaunchAgents/dev.turno.rotate.plist`, on Linux the
 
 Run it on each machine that should rotate. `turno rotate watch` in a terminal runs the same watcher until that terminal closes. While the `[rotate]` table is off, the service keeps waiting and starts working once it is on. A `config.toml` that cannot be read does not stop the service either: it reports the error each minute until the file is fixed.
 
-Stopping the watcher (`turno rotate uninstall`, the restart `turno rotate install` does, a logout) ends no session. A move that has not ended the old session lets go of it, and that session runs on; a move that has launches the new session first, within the service's 120-second stop timeout. A tmux server the watcher started for a relaunched session keeps running. Ctrl-C on `turno rotate now` does the same.
+Stopping the watcher (`turno rotate uninstall`, the restart `turno rotate install` does, a logout) ends no session. A move that has not ended the old session lets go of it, and that session runs on; a move that has launches the new session first, within the service's 180-second stop timeout. A tmux server the watcher started for a relaunched session keeps running. Ctrl-C on `turno rotate now` does the same.
 
 </Step>
 </Steps>

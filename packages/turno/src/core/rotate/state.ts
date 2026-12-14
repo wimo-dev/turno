@@ -300,14 +300,15 @@ export function markReady(env: NodeJS.ProcessEnv, sessionId: string): boolean {
 
 /**
  * The owner's heartbeat: set `updatedAt` of the claim begun at `startedAt`, keeping all else as it is on
- * disk (a ready the session wrote stays). False when the claim is another one now, or the lock is busy
- * (the next heartbeat tries again).
+ * disk (a ready the session wrote stays). False when the claim is another one now, was marked stale, or
+ * the lock is busy (the next heartbeat tries again).
  */
 export function touchClaim(env: NodeJS.ProcessEnv, sessionId: string, startedAt: number, at: number): boolean {
   return (
     withClaimLock(env, sessionId, 0, () => {
       const claim = readClaim(env, sessionId);
-      if (claim?.startedAt !== startedAt) return false;
+      // A claim a tick marked stale is no longer its owner's: refreshing it would make it hold again.
+      if (claim?.startedAt !== startedAt || claim.state === "stale") return false;
       writeClaim(env, { ...claim, updatedAt: at });
       return true;
     }) ?? false
