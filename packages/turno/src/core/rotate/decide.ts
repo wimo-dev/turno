@@ -100,7 +100,11 @@ export function burnRate(samples: Sample[], profile: string, window: WindowName,
   }
   points.sort((a, b) => a.at - b.at);
   let start = 0;
-  for (let i = 1; i < points.length; i++) if ((points[i]?.used ?? 0) < (points[i - 1]?.used ?? 0)) start = i;
+  for (let i = 1; i < points.length; i++) {
+    const before = points[i - 1];
+    const here = points[i];
+    if (before && here && here.used < before.used) start = i;
+  }
   const first = points[start];
   const last = points[points.length - 1];
   if (!first || !last || last.at - first.at < BURN_MIN_SPAN) return undefined;
@@ -174,7 +178,9 @@ export function decide(input: DecideInput): Decision[] {
   /** Why a profile is outside the pool, or undefined when it is in. */
   const outsidePool = (profile: string): string | undefined => {
     if (config.exclude.includes(profile)) return "profile is excluded";
-    const inPool = config.pool.length > 0 ? config.pool.includes(profile) : byProfile.get(profile)?.loggedIn === true;
+    // With no explicit pool, a profile is in it unless it is known to be logged out; one with no usage
+    // entry at all is left to the "usage unknown" check.
+    const inPool = config.pool.length > 0 ? config.pool.includes(profile) : byProfile.get(profile)?.loggedIn !== false;
     return inPool ? undefined : "profile is not in the pool";
   };
 

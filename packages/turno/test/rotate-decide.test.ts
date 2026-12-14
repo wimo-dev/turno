@@ -149,33 +149,40 @@ describe("decide", () => {
   });
 
   it("excluded profile is neither target nor source", () => {
-    const out = run({
+    const work = usage("work", { fiveHour: fiveHour(96, 3 * HOUR) });
+    const personal = usage("personal", { fiveHour: fiveHour(60) });
+    // side has the most headroom of all (0% used) but is excluded, so s1 goes to personal.
+    const asTarget = run({ config: config({ exclude: ["side"] }), usage: [work, personal, usage("side")] });
+    expect(asTarget).toMatchObject([{ kind: "rotate", sessionId: "s1", target: "personal" }]);
+    // A session on side is never moved out, even at 99% with the reset far away.
+    const asSource = run({
       config: config({ exclude: ["side"] }),
-      sessions: [session("s1"), session("s2", "side")],
-      usage: [
-        usage("work", { fiveHour: fiveHour(96, 3 * HOUR) }),
-        usage("personal", { fiveHour: fiveHour(60) }),
-        usage("side", { fiveHour: fiveHour(99, 3 * HOUR) }),
-      ],
+      sessions: [session("s2", "side")],
+      usage: [work, personal, usage("side", { fiveHour: fiveHour(99, 3 * HOUR) })],
     });
-    expect(out[0]).toMatchObject({ kind: "rotate", sessionId: "s1", target: "personal" });
-    expect(out[1]).toMatchObject({ kind: "skip", sessionId: "s2" });
-    expect((out[1] as { reason: string }).reason).toMatch(/excluded/);
+    expect(asSource).toMatchObject([{ kind: "skip", sessionId: "s2" }]);
+    expect((asSource[0] as { reason: string }).reason).toMatch(/excluded/);
   });
 
   it("a pool limits both targets and sources", () => {
-    const out = run({
+    const work = usage("work", { fiveHour: fiveHour(96, 3 * HOUR) });
+    const personal = usage("personal", { fiveHour: fiveHour(60) });
+    // side is outside the pool and has the most headroom, so s1 still goes to personal.
+    const asTarget = run({ config: config({ pool: ["work", "personal"] }), usage: [work, personal, usage("side")] });
+    expect(asTarget).toMatchObject([{ kind: "rotate", sessionId: "s1", target: "personal" }]);
+    // A session on side is not moved either.
+    const asSource = run({
       config: config({ pool: ["work", "personal"] }),
-      sessions: [session("s1"), session("s2", "side")],
-      usage: [
-        usage("work", { fiveHour: fiveHour(96, 3 * HOUR) }),
-        usage("personal", { fiveHour: fiveHour(60) }),
-        usage("side", { fiveHour: fiveHour(99, 3 * HOUR) }),
-      ],
+      sessions: [session("s2", "side")],
+      usage: [work, personal, usage("side", { fiveHour: fiveHour(99, 3 * HOUR) })],
     });
-    expect(out[0]).toMatchObject({ kind: "rotate", sessionId: "s1", target: "personal" });
-    expect(out[1]).toMatchObject({ kind: "skip", sessionId: "s2" });
-    expect((out[1] as { reason: string }).reason).toMatch(/pool/);
+    expect(asSource).toMatchObject([{ kind: "skip", sessionId: "s2" }]);
+    expect((asSource[0] as { reason: string }).reason).toMatch(/pool/);
+  });
+
+  it("a session on a profile with no usage entry is unknown, not outside the pool", () => {
+    const out = run({ sessions: [session("s1", "ghost")] });
+    expect(out).toEqual([{ kind: "skip", sessionId: "s1", reason: "usage unknown" }]);
   });
 
   it("target limits", () => {
@@ -207,10 +214,9 @@ describe("decide", () => {
         d.kind === "rotate" ? d.target : d.kind,
       );
 
-    expect(ASSIGN_POINTS).toBe(10);
     expect(targetsOf({})).toEqual(["personal", "side", "personal"]);
     // What rotate handed out in the last hour counts before the first assignment.
-    expect(targetsOf({ personal: 10 })).toEqual(["side", "personal", "side"]);
+    expect(targetsOf({ personal: ASSIGN_POINTS })).toEqual(["side", "personal", "side"]);
   });
 
   it("does not change the handedOut it was given", () => {
