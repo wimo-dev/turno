@@ -1,5 +1,5 @@
-import type { BrowserContext, Route } from "patchright-core";
-import type { PaceGate } from "./pace-gate.js";
+import type { BrowserContext, Request, Route } from "patchright-core";
+import type { Holder, PaceGate } from "./pace-gate.js";
 import { isMainFrameNavigation } from "./policy-guard.js";
 
 /**
@@ -7,7 +7,8 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * on the whole context holds one until its slot, or aborts it when the slot is further than the
  * longest hold. The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
  * request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
- * so a tab keeps the page it was on.
+ * so a tab keeps the page it was on. A hold ends with its request: when it fails, is replaced, or its
+ * page or the context closes (its slot is given back: it never went).
  *
  * Order (Playwright runs the route registered last first): installed after the routes set at
  * launch and before the policy's NavigationGuard, so the guard aborts a host the policy does not
@@ -72,9 +73,9 @@ export class PaceRoute {
         return await this.stop(route, `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`);
       }
       if (slot && wait > 0) {
-        const end = this.holding();
-        const holder = { session, agent: session !== undefined, until: slot.at };
-        await this.gate.held(holder, () => new Promise((resolve) => setTimeout(resolve, wait))).finally(end);
+        // Gone before its slot (failed, replaced, its page closed): nothing went, so its slot is given back.
+        if (!(await this.wait(request, { session, agent: session !== undefined, until: slot.at }, wait)))
+          return this.gate.unreserve(url, slot);
         const text = `held a navigation to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
         this.events.push({ at: performance.now(), text });
       }
@@ -82,6 +83,23 @@ export class PaceRoute {
       return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`);
     }
     await route.fallback().catch(() => {});
+  }
+
+  /** Holds `request` for `ms`, or until it fails (false then): Chrome fails it when its page or context closes too. */
+  private async wait(request: Request, holder: Holder, ms: number): Promise<boolean> {
+    let done = (_went: boolean) => {};
+    const ended = new Promise<boolean>((resolve) => (done = resolve));
+    const failed = (r: Request) => r === request && done(false);
+    const timer = setTimeout(() => done(true), ms);
+    this.context.on("requestfailed", failed);
+    const end = this.holding();
+    try {
+      return await this.gate.held(holder, () => ended);
+    } finally {
+      clearTimeout(timer);
+      this.context.off("requestfailed", failed);
+      end?.();
+    }
   }
 
   private async stop(route: Route, error: string): Promise<void> {

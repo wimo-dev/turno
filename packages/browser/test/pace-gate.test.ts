@@ -34,6 +34,11 @@ describe("the pace gate", () => {
     expect(at(g, "https://example.com/search/e")).toMatchObject({ wait: 0, taken: true });
     for (const other of ["https://example.com/other", "https://www.example.com/search/a"])
       expect(at(g, other)).toBeUndefined();
+    // A held request that never went gives its slot back, and the agent's last one stays its last.
+    const p = gate({ budgets: [{ match: "example.com/p", limit: 1, window: "10s" }], default: { interval: "4s" } });
+    expect(at(p, "https://example.com/p", true)).toMatchObject({ wait: 0 });
+    p.unreserve("https://example.com/p", p.reserve("https://example.com/p", true)!);
+    expect([at(p, "https://example.com/q", true)?.wait, at(p, "https://example.com/p")?.wait]).toEqual([4_000, 10_000]);
   });
 
   it("applies every budget a URL matches, and tells a slot past the hold limit without taking it", () => {
