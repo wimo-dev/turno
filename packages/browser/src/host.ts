@@ -21,6 +21,7 @@ import { type FamilyDialogWait, installFamilyTitleRace } from "./tab-titles.js";
 import {
   type OpenDialog,
   WITHHELD_DIALOG_MESSAGE,
+  ScriptLimit,
   UNWATCHED_TOOLS,
   callTimeoutMs,
   scriptTimeoutMs,
@@ -404,6 +405,9 @@ function activePin(): PagePin | undefined {
  * answers that call, so a tab the agent moves to afterwards is not counted as theirs.
  */
 const answeredCalls = new AsyncLocalStorage<Set<ScriptCall>>();
+
+/** A script tool call's limit (`ScriptLimit`) and session key: told when the script returned. */
+const scriptLimits = new AsyncLocalStorage<{ limit: ScriptLimit; key: string } | undefined>();
 
 /** A tool call's script tool, once let run (`refuseScript`): the page it runs on, and its call. */
 interface ScriptScope {
@@ -1517,11 +1521,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       });
       return { ...result, content: [...(result.content ?? []), { type: "text", text: await meter.report() }] };
     }
-    let limit: number;
+    let limit: number | ScriptLimit;
     try {
-      // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own.
+      // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own,
+      // and the checks after it have the call limit.
       const env = this.host.identity?.env ?? process.env;
-      limit = UNWATCHED_TOOLS.has(name) ? 0 : SCRIPT_TOOLS.has(name) ? scriptTimeoutMs(env) : callTimeoutMs(env);
+      limit = UNWATCHED_TOOLS.has(name)
+        ? 0
+        : SCRIPT_TOOLS.has(name)
+          ? new ScriptLimit(scriptTimeoutMs(env), callTimeoutMs(env))
+          : callTimeoutMs(env);
     } catch (error) {
       return errorResult((error as Error).message, json);
     }
@@ -1545,7 +1554,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The call's script calls: once the watchdog answers, the agent moves on without them.
     const scriptCalls = new Set<ScriptCall>();
     const answered = await watchCall(
-      answeredCalls.run(scriptCalls, () => this.callUnwatched(name, args, signal, session, sample, client, progress)),
+      answeredCalls.run(scriptCalls, () =>
+        scriptLimits.run(typeof limit === "number" ? undefined : { limit, key }, () =>
+          this.callUnwatched(name, args, signal, session, sample, client, progress),
+        ),
+      ),
       limit,
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
@@ -1643,6 +1656,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * The script of the call that runs returned: what follows (a page that never loads holds it)
+   * has the call limit (`ScriptLimit`), and is named if it runs over.
+   */
+  private scriptReturned(): void {
+    const script = scriptLimits.getStore();
+    if (!script || script.limit.returned) return;
+    this.pendingPart.set(script.key, "the read of the page's cookies and storage after the script");
+    script.limit.scriptReturned();
+  }
+
+  /**
    * The storage guard's read after a call (`storage-guard.ts`). A dialog holds the scripts of the
    * pages that share its renderer, the read of their web storage with them: the read ends once a
    * dialog that holds the page shows (`holdsScripts`), now or while it reads, instead of running
@@ -1735,7 +1759,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async stuck(
     name: string,
     key: string,
-    limit: number,
+    limit: number | ScriptLimit,
     reason: "limit" | "dialog",
     shown: Page | undefined,
   ): Promise<string> {
@@ -1757,7 +1781,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     return stuckMessage({
       tool: name,
-      limitMs: limit,
+      limitMs: typeof limit === "number" ? limit : limit.ms,
+      ...(typeof limit !== "number" && limit.returned ? { afterScript: true } : {}),
       pending: this.pendingPart.get(key) ?? `${name} itself`,
       ...(url ? { url } : {}),
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
@@ -1801,6 +1826,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
     this.pendingPart.set(session ?? DIRECT_SESSION, "the checks turno runs on the page after the call");
+    scriptLimits.getStore()?.limit.scriptReturned();
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -2164,6 +2190,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (counted) network--;
           if (saving) state--;
         }
+        if (SCRIPT_TOOLS.has(name)) this.scriptReturned();
         seen = await this.refreshStorage(browserContext, page(), scope);
       } finally {
         scope?.stop();
@@ -2654,6 +2681,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // A script may have read or set a session cookie or storage item: its value joins the
         // redactor before the result leaves, as after a stock call.
         if (SCRIPT_TOOLS.has(name) && browserContext) {
+          this.scriptReturned();
           const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
           if (!seen.complete) result = unreadScriptResult(name, result, json);
         }

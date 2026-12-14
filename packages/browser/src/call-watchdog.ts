@@ -17,8 +17,9 @@ import { parseDuration } from "./units.js";
  * (`browser_wait_for`), for a solver, or for many steps (batch, replay). The tools that run a
  * script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) have a longer limit of their own
  * (`TURNO_BROWSER_SCRIPT_TIMEOUT`, 10 minutes), since a bulk fetch or a download can take long;
- * a dialog still answers them at once. A call held while the person has the browser (the live
- * view's pause) is not counted against the limit either.
+ * once the script returned, the checks the server runs after it have the call limit, counted from
+ * then (`ScriptLimit`). A dialog still answers them at once. A call held while the person has the
+ * browser (the live view's pause) is not counted against the limit either.
  */
 
 const CALL_TIMEOUT_VAR = "TURNO_BROWSER_CALL_TIMEOUT";
@@ -88,6 +89,8 @@ export interface Stuck {
   dialogs: readonly OpenDialog[];
   /** `"dialog"`: answered because a dialog opened during the call, before the limit. */
   reason?: "limit" | "dialog";
+  /** The limit ran from the end of the call's script (`ScriptLimit`). */
+  afterScript?: boolean;
 }
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
@@ -97,7 +100,7 @@ export function stuckMessage(s: Stuck): string {
   const why =
     s.reason === "dialog"
       ? `${s.tool} did not finish once the page${where} opened a dialog`
-      : `${s.tool} did not finish within ${seconds(s.limitMs)}${where}`;
+      : `${s.tool} did not finish within ${seconds(s.limitMs)}${s.afterScript ? " of its script's return" : ""}${where}`;
   const lines = [
     `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
   ];
@@ -110,6 +113,27 @@ export function stuckMessage(s: Stuck): string {
   if (!s.dialogs.length)
     lines.push("Look at the page with browser_snapshot or browser_tabs before you try the call again.");
   return lines.join("\n");
+}
+
+/**
+ * A script tool's limit: the script's own until it returns, then the call limit for the checks
+ * the server runs after it (a page that never loads holds them), counted from `scriptReturned`.
+ */
+export class ScriptLimit {
+  returned = false;
+  /** Set by `watchCall`: counts the new limit from now. */
+  onChange: (() => void) | undefined;
+  constructor(
+    public ms: number,
+    private readonly afterMs: number,
+  ) {}
+
+  scriptReturned(): void {
+    if (this.returned) return;
+    this.returned = true;
+    this.ms = this.afterMs;
+    this.onChange?.();
+  }
 }
 
 /** The dialogs of the call's browser, for the watchdog. */
@@ -129,29 +153,32 @@ export interface DialogWatch {
 }
 
 /**
- * `work`'s value, or `stuck()`'s once `limitMs` passed (0: no limit) or, with `dialogs`, once a
+ * `work`'s value, or `stuck()`'s once `limit` passed (0: no limit) or, with `dialogs`, once a
  * dialog opened (or showed when the call began) and still shows a grace period later. While
- * `held()` (the person has the browser), neither counts: the watchdog looks again later.
+ * `held()` (the person has the browser), neither counts: the watchdog looks again later. A
+ * `ScriptLimit` that changes is counted again from the change.
  */
 export async function watchCall<T>(
   work: Promise<T>,
-  limitMs: number,
+  limit: number | ScriptLimit,
   held: () => boolean,
   stuck: (reason: "limit" | "dialog") => T | Promise<T>,
   dialogs?: DialogWatch,
 ): Promise<T> {
-  if (!limitMs && !dialogs) return await work;
+  const limitMs = () => (typeof limit === "number" ? limit : limit.ms);
+  if (typeof limit === "number" && !limit && !dialogs) return await work;
   let timer: NodeJS.Timeout | undefined;
   let graceTimer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
   const over = new Promise<"limit" | "dialog">((resolve) => {
-    if (limitMs) {
-      const arm = () => {
-        timer = setTimeout(() => (held() ? arm() : resolve("limit")), limitMs);
-        timer.unref?.();
-      };
-      arm();
-    }
+    const arm = () => {
+      clearTimeout(timer);
+      if (!limitMs()) return;
+      timer = setTimeout(() => (held() ? arm() : resolve("limit")), limitMs());
+      timer.unref?.();
+    };
+    arm();
+    if (typeof limit !== "number") limit.onChange = arm;
     if (dialogs) {
       const grace = dialogs.graceMs ?? DIALOG_GRACE_MS;
       const look = () => {
@@ -182,5 +209,6 @@ export async function watchCall<T>(
     clearTimeout(timer);
     clearTimeout(graceTimer);
     stop?.();
+    if (typeof limit !== "number") limit.onChange = undefined;
   }
 }

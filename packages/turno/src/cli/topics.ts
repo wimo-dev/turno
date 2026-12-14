@@ -68,7 +68,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_SCRIPT_TIMEOUT",
-        "the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose (default: 10m; 0: no limit)",
+        "the same limit for browser_evaluate, browser_evaluate_page and browser_run_code_unsafe, whose scripts may take long on purpose; the checks after the script have the call limit (default: 10m; 0: no limit)",
       ],
       [
         "TURNO_BROWSER_SNAPSHOT",

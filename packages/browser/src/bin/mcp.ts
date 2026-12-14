@@ -60,7 +60,8 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
   TURNO_BROWSER_SCRIPT_TIMEOUT=10m
                            the same for browser_evaluate, browser_evaluate_page and
                            browser_run_code_unsafe, whose scripts may take long on purpose (a
-                           bulk fetch, a download).
+                           bulk fetch, a download); the checks after the script have the call
+                           limit.
   TURNO_BROWSER_SNAPSHOT=full|compact
                            full: page snapshots as Playwright writes them, not compacted;
                            compact: no changes on an action's result (default: compact, a

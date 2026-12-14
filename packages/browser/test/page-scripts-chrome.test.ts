@@ -324,6 +324,8 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       });
       req.on("end", () => {
         posted.push(body);
+        // A post-back that never answers.
+        if (req.url === "/stalled") return;
         // The post-back answers slower than a read of web storage may take (STORAGE_READ_MS).
         res.setHeader("content-type", "text/html; charset=utf-8");
         const answer = () => res.end("<title>Posted</title><h1>Posted</h1>");
@@ -384,7 +386,11 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, posted, reports, close: () => new Promise((r) => server.close(() => r())) };
+  const close = () => {
+    server.closeAllConnections();
+    return new Promise<void>((r) => server.close(() => r()));
+  };
+  return { url: `http://127.0.0.1:${port}`, posted, reports, close };
 }
 
 describe.skipIf(reason !== undefined)(
@@ -439,6 +445,23 @@ describe.skipIf(reason !== undefined)(
       expect(loaded.error, loaded.text).toBe(false);
       expect(web.posted).toEqual(["__EVENTTARGET=save"]);
     }, 120_000);
+
+    it("answers a script whose post-back never loads within the call limit, with what is pending", async () => {
+      sb.env.TURNO_BROWSER_CALL_TIMEOUT = "5s";
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("scripts");
+      const opened = await call(client, "browser_navigate", { url: `${web.url}/` });
+      expect(opened.error, opened.text).toBe(false);
+      const t0 = Date.now();
+      const posted = await call(client, "browser_evaluate_page", {
+        function: "() => { document.forms[0].action = '/stalled'; __doPostBack('save'); return 'sent' }",
+      });
+      expect(posted.error, posted.text).toBe(true);
+      expect(posted.text).toContain("did not finish within 5 s of its script's return");
+      expect(posted.text).toContain("Still pending: the read of the page's cookies and storage after the script");
+      expect(Date.now() - t0).toBeLessThan(20_000);
+    }, 90_000);
 
     it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
       fakeSecretStore(sb);

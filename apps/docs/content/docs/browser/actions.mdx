@@ -317,8 +317,10 @@ or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait 
 call waits while the person has the browser. The tools that run a script (`browser_evaluate`,
 `browser_evaluate_page`, `browser_run_code_unsafe`) have a limit of their own, 10 minutes
 (`TURNO_BROWSER_SCRIPT_TIMEOUT`): a fetch of many pages or a script that waits for a download may
-take minutes, and cutting it would lose its result. A dialog the page opens still answers them at
-once.
+take minutes, and cutting it would lose its result. Once the script returned, the checks turno
+runs after it (a read of the page's cookies and storage, say, which a page that never finishes
+loading holds) have the call limit, counted from the return. A dialog the page opens still answers
+them at once.
 
 The answer frees the agent, not the page: a call that needs the same tab (a navigation that
 never got its answer holds it, say) may wait behind the one that ran over, and is answered at
