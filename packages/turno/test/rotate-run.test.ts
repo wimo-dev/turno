@@ -270,8 +270,16 @@ describe("rotate: one rotation", () => {
     expect(log()).toContainEqual(expect.objectContaining({ event: "not-confirmed", reason: "ready_timeout passed" }));
   });
 
+  it("lets the pause turn finish before typing /exit", async () => {
+    // `turno rotate ready` runs inside the pause turn: the session is busy when ready arrives, idle 4 s later.
+    const w = world({ status: (at, x) => (x.calls.length > 0 && at < 4 ? "busy" : "idle") });
+    expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
+    expect(w.exitAt()).toBe(4);
+    expect(w.signals).toEqual([]);
+  });
+
   it("types /exit only into an idle session", async () => {
-    // The source ran out and the session shows a dialog: Enter would answer it, so SIGTERM ends it.
+    // The source ran out and the session shows a dialog: Enter would answer it, so after 20 s SIGTERM ends it.
     const w = world({
       status: (_at, x) => (x.calls.length ? "waiting" : "idle"),
       sayReady: false,
@@ -280,7 +288,7 @@ describe("rotate: one rotation", () => {
     });
     expect((await rotateOne(decision, session, w.deps)).state).toBe("done");
     expect(texts(w)).toEqual([PAUSE, LAUNCH]);
-    expect(w.signals).toEqual([{ at: 0, pid: 4242, sig: "SIGTERM" }]);
+    expect(w.signals).toEqual([{ at: 20, pid: 4242, sig: "SIGTERM" }]);
   });
 
   it("leaves a process that is already gone alone", async () => {

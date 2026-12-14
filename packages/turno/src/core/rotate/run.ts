@@ -30,6 +30,9 @@ const EXIT_GRACE_MS = 20_000;
 const TERM_GRACE_MS = 10_000;
 const KILL_GRACE_MS = 5_000;
 const PID_POLL_MS = 1_000;
+/** Before `/exit`, how long the session gets to finish its turn and turn idle, and how often it is checked. */
+const IDLE_GRACE_MS = 20_000;
+const IDLE_POLL_MS = 2_000;
 /** The new session must show up within this long. */
 const VERIFY_MS = 60_000;
 const VERIFY_POLL_MS = 5_000;
@@ -257,8 +260,14 @@ export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps
   };
   if (deps.pidAlive(pid)) {
     // Typed only into an idle session: Enter on a dialog or a picker (a permission, the usage limit) would answer it.
+    // `turno rotate ready` runs inside the pause turn, so the session gets a moment to finish that turn first.
+    // A process that ends by itself meanwhile gets nothing: its terminal now runs a shell.
     let ended = false;
-    if (deps.statusOf(claim.sessionId) === "idle") {
+    await waitFor(deps, deps.now() + IDLE_GRACE_MS, IDLE_POLL_MS, () => {
+      ended = !deps.pidAlive(pid);
+      return ended || deps.statusOf(claim.sessionId) === "idle";
+    });
+    if (!ended && deps.statusOf(claim.sessionId) === "idle") {
       try {
         await deps.driver.send(ref, "/exit", { waitSubmit: false });
       } catch (err) {
