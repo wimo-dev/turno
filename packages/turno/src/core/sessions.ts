@@ -12,6 +12,8 @@ export interface LiveSession {
   status: string;
   cwd: string;
   entrypoint: string;
+  /** What Claude Code wrote as `kind` ("interactive" for a person's terminal session); absent when it did not. */
+  kind?: string;
   procStart?: string;
   /**
    * Owning profile. From the launcher's run record, else the system profile. Undefined for
@@ -87,6 +89,7 @@ interface RawSession {
   status?: unknown;
   cwd?: unknown;
   entrypoint?: unknown;
+  kind?: unknown;
   procStart?: unknown;
 }
 
@@ -123,6 +126,7 @@ export function liveSessions(env: NodeJS.ProcessEnv, config?: Config): LiveSessi
     if (!liveProcess(pid)) continue;
     const entrypoint = text(s.entrypoint);
     const procStart = text(s.procStart) || undefined;
+    const kind = text(s.kind) || undefined;
     const base = {
       pid,
       sessionId: text(s.sessionId),
@@ -130,6 +134,7 @@ export function liveSessions(env: NodeJS.ProcessEnv, config?: Config): LiveSessi
       status: text(s.status) || "?",
       cwd: text(s.cwd),
       entrypoint,
+      ...(kind ? { kind } : {}),
       ...(procStart ? { procStart } : {}),
     };
     if (entrypoint !== "cli") {

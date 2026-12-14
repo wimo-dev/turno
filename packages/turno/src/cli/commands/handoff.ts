@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "../../core/config.js";
 import { paths, profileDir } from "../../core/paths.js";
 import { listProfiles, profileFromConfigDir } from "../../core/profiles.js";
+import { findTranscript, transcriptCwd } from "../../core/transcript.js";
 import { type FlagSpec, bool, flagsOf, parseFlags } from "../args.js";
 import { type Command, type Io, fail } from "../io.js";
 import { realOr } from "../../core/fsutil.js";
@@ -24,31 +24,6 @@ and lists them.`;
 
 function shellQuote(s: string): string {
   return /^[A-Za-z0-9_./:@%+=-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
-}
-
-/** The first `cwd` recorded in a transcript: where the session started. */
-function transcriptCwd(file: string): string | undefined {
-  const text = readFileSync(file, "utf8");
-  for (const line of text.split("\n")) {
-    if (!line.includes('"cwd"')) continue;
-    try {
-      const entry = JSON.parse(line) as { cwd?: string };
-      if (entry.cwd) return entry.cwd;
-    } catch {
-      /* partial or foreign line */
-    }
-  }
-  return undefined;
-}
-
-function findTranscript(configDir: string, sessionId: string): string | undefined {
-  const projects = join(configDir, "projects");
-  if (!existsSync(projects)) return undefined;
-  for (const dir of readdirSync(projects)) {
-    const f = join(projects, dir, `${sessionId}.jsonl`);
-    if (existsSync(f)) return f;
-  }
-  return undefined;
 }
 
 export interface Handoff {
