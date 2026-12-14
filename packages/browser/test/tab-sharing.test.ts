@@ -236,6 +236,34 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(await ok(client, B, "browser_tabs", { action: "select", index: 0 })).toMatch(/- 0: \(current\) \[a\]/);
   }, 60_000);
 
+  it("refuses a first browser_evaluate with no tab, and closes the blank tabs an ended session opened", async () => {
+    const client = await start();
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    // A popup its page wrote into stays on about:blank with content: it stays when A ends.
+    await ok(client, A, "browser_evaluate", {
+      function: "() => { window.open('').document.write('<title>receipt</title>'); }",
+    });
+    const refused = await as(client, B, "browser_evaluate", { function: "() => document.title" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("this session has no tab yet; open <url> or tabs select <n> first");
+    await ok(client, A, "browser_tabs", { action: "new" });
+    await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+    const tabs = (list: string) => list.match(/^- \d+:/gm)?.length ?? 0;
+    expect(tabs(await ok(client, B, "browser_tabs", { action: "list" }))).toBe(4);
+    // With ended "keep" (the default), A's blank tab closes and the tab where it loaded /a stays.
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    let list = "";
+    for (let i = 0; i < 40; i++) {
+      list = await ok(client, B, "browser_tabs", { action: "list" });
+      if (tabs(list) === 3) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    expect(tabs(list), list).toBe(3);
+    expect(list).toContain("[a]");
+    expect(list).toContain("[receipt]");
+    expect(list).toContain("[b]");
+  }, 60_000);
+
   it("starts a session whose tabs lapsed in its own tab again, and a new one apart", async () => {
     const client = await start({ waitMs: 400, releaseMs: 300 });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });

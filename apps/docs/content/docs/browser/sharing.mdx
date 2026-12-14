@@ -81,10 +81,22 @@ the wait for a `browser_batch` runs out, the step it is running ends first (for 
 wait again), and its next steps wait for the close. Any other call still running then can fail at
 that moment, as the tabs close under it.
 
+With `"keep"` too, the tabs a session opened itself (the tab of its first call, `browser_tabs` new)
+and never started loading a page in close when it ends, with the same waits and checks: there is
+nothing in them to look at. A tab whose page is still loading stays, and so do a tab that
+`browser_evaluate` or `browser_run_code_unsafe` ran in and a popup, which can hold what was
+written into them on `about:blank`. The browser's last tab stays open too,
+since headed Chrome can quit when its last window closes.
+
+A session with no tab yet gets one on its first call, except for `browser_evaluate`: it only runs
+code in a page, so it fails with `this session has no tab yet; open <url> or tabs select <n> first`
+instead of opening a blank tab. Open a page with `browser_navigate`, or pick a tab with
+`browser_tabs` select. `browser_run_code_unsafe` gets a tab, since its code can navigate it.
+
 A session that only went quiet (no call for the release time) keeps its tabs open either way,
 since it may come back to them.
 
 They only matter with `"sharing": "tabs"`. Read mode works with tab sharing, so they apply there
 too; attach mode does not go with tab sharing, so they never apply to it.
 
-Two sessions' calls run at the same time on their own tabs. Every session shares the identity's profile: the same cookies, storage and signed-in accounts. Tab sharing keeps agents from acting in each other's tabs; it does not separate accounts (use one identity per account for that). Tabs a session leaves behind stay open until the tab governor parks and closes them, unless `tabLocks.ended` is `"close"`.
+Two sessions' calls run at the same time on their own tabs. Every session shares the identity's profile: the same cookies, storage and signed-in accounts. Tab sharing keeps agents from acting in each other's tabs; it does not separate accounts (use one identity per account for that). Tabs a session leaves behind stay open until the tab governor parks and closes them, unless `tabLocks.ended` is `"close"`; its blank tabs close when it ends.

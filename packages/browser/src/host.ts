@@ -203,6 +203,7 @@ import {
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
+import { CpuMeter } from "./cpu-metrics.js";
 
 /**
  * turno-browser as the MCP server host.
@@ -1458,6 +1459,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await withHumanizeLevel(asked.level, () =>
         this.callTool(name, args, signal, session, sample, client, progress),
       );
+    const meta = args._meta as { metrics?: unknown } | undefined;
+    if (meta?.metrics === true) {
+      const { metrics: _, ...rest } = meta;
+      const call = { ...args, _meta: rest };
+      const running = await this.current?.catch(() => undefined);
+      const page = await this.currentPageOf(session ?? DIRECT_SESSION);
+      if (!running || !page)
+        return errorResult("there is no tab to measure yet: open a page, then measure the next call", json);
+      let meter: CpuMeter;
+      try {
+        meter = await CpuMeter.start(page, running.launched.engine);
+      } catch (error) {
+        return errorResult((error as Error).message, json);
+      }
+      const result = await this.callTool(name, call, signal, session, sample, client, progress).catch((e) => {
+        meter.detach();
+        throw e;
+      });
+      return { ...result, content: [...(result.content ?? []), { type: "text", text: await meter.report() }] };
+    }
     let limit: number;
     try {
       // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own.

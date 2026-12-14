@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { BrowserContext, Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
-import { type SessionView, TabSharing, viewConfig } from "../src/sharing.js";
+import { NO_TAB_YET, type SessionView, TabSharing, viewConfig } from "../src/sharing.js";
 import type { BrowserBackendInstance, McpConfig } from "../src/upstream.js";
 import type { TabLockPolicy } from "../src/tab-locks.js";
 
@@ -22,6 +22,15 @@ class FakePage extends EventEmitter {
   }
   url(): string {
     return this.address;
+  }
+  /** The page is its own main frame. */
+  mainFrame(): this {
+    return this;
+  }
+  /** A navigation starts: its request goes out, and the address changes once it commits. */
+  goto(url: string, commit = true): void {
+    this.emit("request", { isNavigationRequest: () => true, frame: () => this });
+    if (commit) this.address = url;
   }
   isClosed(): boolean {
     return this.closed;
@@ -109,7 +118,7 @@ function setup(policy: TabLockPolicy = { waitMs: 0, releaseMs: 60_000 }) {
   const views: ReturnType<typeof fakeView>[] = [];
   const logged: string[] = [];
   const sharing = new TabSharing({
-    context: {} as BrowserContext,
+    context: { pages: () => browser.pages } as unknown as BrowserContext,
     root,
     policy,
     now: () => t,
@@ -312,6 +321,59 @@ describe("tab sharing: each session's own tab", () => {
     for (const p of [a1, a2]) p.close = async () => Promise.reject(new Error("Target closed"));
     await s.sharing.endSession(A);
     expect(s.logged).toEqual(["could not close 2 tabs of session aaaaaaaa after it ended: Target closed"]);
+  });
+
+  it('closes the tabs an ended session opened itself that never started loading a page, with ended "keep" too', async () => {
+    const s = setup();
+    const goto = (url: string) => (ctx: FakeContext) => ctx.currentTab()!.page.goto(url);
+    const first = (await s.call(A, "browser_navigate", {}, goto("https://a.example/"))).current!;
+    const blank = (await s.call(A, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    const parked = (await s.call(A, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    parked.goto("https://a2.example/");
+    // The tab governor parked it on about:blank: it loaded a page before, so it stays.
+    parked.goto("about:blank");
+    // A navigation under way, not committed yet: the tab stays and its page loads.
+    const loading = (await s.call(A, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    loading.goto("https://a3.example/", false);
+    const theirs = (await s.call(B, "browser_navigate")).current!;
+    const person = s.browser.open("about:blank");
+    await s.sharing.endSession(A);
+    expect(blank.isClosed()).toBe(true);
+    expect([first, parked, loading, theirs, person].map((p) => p.isClosed())).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
+    // Code ran in it, so it can hold what the code wrote without navigating: it stays.
+    const code = setup();
+    await code.call(B, "browser_navigate"); // so A's first call opens a tab of its own
+    const set = (await code.call(A, "browser_run_code_unsafe", { code: "async (page) => page.setContent('x')" }))
+      .current!;
+    const wrote = (await code.call(A, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    await code.call(A, "browser_evaluate", { function: "() => document.write('x')" });
+    const unused = (await code.call(A, "browser_tabs", { action: "new" }, (ctx) => void ctx.newTab())).current!;
+    await code.sharing.endSession(A);
+    expect([set, wrote, unused].map((p) => p.isClosed())).toEqual([false, false, true]);
+    // The browser's last tab stays open, blank or not.
+    const only = setup();
+    const last = (await only.call(A, "browser_snapshot")).current!;
+    await only.sharing.endSession(A);
+    expect(last.isClosed()).toBe(false);
+  });
+
+  it("refuses a first browser_evaluate when the session has no tab, opening none", async () => {
+    const s = setup();
+    await s.call(B, "browser_navigate");
+    expect((await s.call(A, "browser_evaluate", { function: "() => 1" })).refused).toBe(
+      `browser_evaluate: ${NO_TAB_YET}`,
+    );
+    expect(s.browser.pages).toHaveLength(1);
+    // Code run with the page can navigate it itself: it gets a tab.
+    expect((await s.call(A, "browser_run_code_unsafe", { code: "async (page) => 1" })).refused).toBeUndefined();
+    expect(s.browser.pages).toHaveLength(2);
+    expect((await s.call(A, "browser_evaluate", { function: "() => 1" })).refused).toBeUndefined();
   });
 
   it("marks the tabs other sessions hold in a tab list", async () => {

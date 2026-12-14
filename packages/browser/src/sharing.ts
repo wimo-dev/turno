@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "patchright-core";
+import type { BrowserContext, Page, Request } from "patchright-core";
 import type { TabView } from "./governor.js";
 import { DIRECT_SESSION, type TabLockPolicy, TabLockedError, TabLocks, sessionLabel } from "./tab-locks.js";
 import {
@@ -35,7 +35,13 @@ import {
  *   never starts in a tab another session left: that tab holds the other session's page, maybe
  *   a form half filled in.
  * - When mcpd says a session ended, its tabs stay open (`tabLocks.ended: "keep"`, the default)
- *   or close (`"close"`).
+ *   or close (`"close"`). With `"keep"`, the tabs it opened itself (a first call's tab, `tabs new`) that
+ *   never started loading a page and never ran page code close all the same, but for the
+ *   browser's last tab: nothing in them is worth looking at, and they would pile up. A popup
+ *   stays, and so does a tab code ran in: either can hold what was written into it on about:blank.
+ * - A session with no tab yet gets one on its first call, except for `browser_evaluate`: a blank
+ *   tab opened for it would hold nothing to run on. (`browser_run_code_unsafe` gets one: its code
+ *   can navigate it.)
  * - `browser_close` closes only the session's tabs: the browser stays for the others.
  */
 
@@ -129,6 +135,9 @@ async function settledUnlessAborted(promise: Promise<unknown>, signal?: AbortSig
   }
 }
 
+/** The answer to a `browser_evaluate` in a session with no tab yet. */
+export const NO_TAB_YET = "this session has no tab yet; open <url> or tabs select <n> first";
+
 function shortUrl(url: string): string {
   return url.length > 100 ? `${url.slice(0, 97)}...` : url;
 }
@@ -147,6 +156,8 @@ export class TabSharing {
   private readonly openedBy = new WeakMap<Page, string>();
   /** The tabs each session opened, whether it still holds them or not (`ended: "close"`). */
   private readonly opened = new Map<string, Set<Page>>();
+  /** The tabs sessions opened themselves that have not started loading a page yet. */
+  private readonly blank = new WeakSet<Page>();
   /** The closes of ended sessions' tabs still under way (`ended: "close"`). */
   private readonly closing = new Set<Closing>();
   /**
@@ -288,9 +299,12 @@ export class TabSharing {
     if (page && !this.usedBy.has(page) && !this.openedBy.has(page) && page.url() === "about:blank")
       this.noteOpened(session, page);
     if (!page) {
+      if (name === "browser_evaluate") return `${name}: ${NO_TAB_YET}`;
       page = (await ctx.newTab()).page;
-      this.noteOpened(session, page);
+      this.noteOpened(session, page, true);
     }
+    // Code run in the tab can fill it without navigating (document.write, page.setContent).
+    if (name === "browser_evaluate" || name === "browser_run_code_unsafe") this.blank.delete(page);
     this.select(ctx, page);
     return await this.lock(session, ctx, page, signal);
   }
@@ -302,7 +316,7 @@ export class TabSharing {
     const page = ctx.currentTab()?.page;
     const opening = this.opening.delete(session);
     if (page && !page.isClosed() && this.claim(session, page)) {
-      if (opening && !this.openedBy.has(page)) this.noteOpened(session, page);
+      if (opening && !this.openedBy.has(page)) this.noteOpened(session, page, true);
       this.working.set(session, page);
       return;
     }
@@ -338,7 +352,8 @@ export class TabSharing {
   /**
    * mcpd said the session ended: its tabs are free. They stay open (the tab governor parks and
    * closes them, and no new session starts in them), or, with `tabLocks.ended: "close"`, the
-   * tabs the session opened close.
+   * tabs the session opened close. With `"keep"`, those it opened itself that never started loading
+   * a page close too.
    */
   async endSession(session: string): Promise<void> {
     this.locks.sessionEnded(session);
@@ -347,7 +362,11 @@ export class TabSharing {
     this.opening.delete(session);
     const opened = this.opened.get(session) ?? new Set<Page>();
     this.opened.delete(session);
-    if (this.options.policy.ended === "close") await this.closeEnded(session, opened);
+    if (this.options.policy.ended === "close") await this.closeEnded(session, opened, false);
+    else {
+      const blank = new Set([...opened].filter((p) => this.isBlank(p)));
+      if (blank.size) await this.closeEnded(session, blank, true);
+    }
     await this.dropView(session);
   }
 
@@ -362,13 +381,15 @@ export class TabSharing {
   }
 
   /**
-   * Closes the tabs `session` opened, even those its locks let go of while it was idle, unless
-   * another session took one since: checked right before each close. Never a tab the person opened.
+   * Closes the tabs `session` opened (with `blankOnly`, those it opened itself that never started
+   * loading a page), even those its locks let go of while it was idle, unless another session took
+   * one since (or, with `blankOnly`, it started loading a page since): checked right before each
+   * close. Never a tab the person opened.
    * The calls of other sessions already under way read the tabs, so they end first (or their
    * session ends); calls that begin meanwhile wait for the closes. Each wait is bounded by the lock
    * wait (`tabLocks.waitMs`), and the log says which one ran over.
    */
-  private async closeEnded(session: string, opened: Set<Page>): Promise<void> {
+  private async closeEnded(session: string, opened: Set<Page>, blankOnly: boolean): Promise<void> {
     const { waitMs } = this.options.policy;
     const label = sessionLabel(session);
     const from = this.locks.nextCall;
@@ -380,6 +401,8 @@ export class TabSharing {
         const holder = this.locks.holder(page);
         if (holder !== undefined && holder !== session) continue;
         if ((this.usedBy.get(page) ?? session) !== session) continue;
+        // The browser's last tab stays: headed Chrome can quit when its last window closes.
+        if (blankOnly && (!this.isBlank(page) || this.options.context.pages().length < 2)) continue;
         await page.close().catch((error: unknown) => failed.push((error as Error).message));
       }
       if (failed.length)
@@ -417,8 +440,26 @@ export class TabSharing {
     }
   }
 
-  /** `page` is a tab `session` opened. */
-  private noteOpened(session: string, page: Page): void {
+  /**
+   * Whether `page` is a tab a session opened itself that never started loading a page nor ran
+   * page code. One that did and is back on about:blank (the tab governor parks there) is not; nor
+   * is one whose navigation has not committed yet.
+   */
+  private isBlank(page: Page): boolean {
+    return this.blank.has(page) && page.url() === "about:blank";
+  }
+
+  /** `page` is a tab `session` opened: `created` when the session made it (not a popup). */
+  private noteOpened(session: string, page: Page, created = false): void {
+    if (created && !this.openedBy.has(page) && page.url() === "about:blank") {
+      this.blank.add(page);
+      const started = (request: Request) => {
+        if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return;
+        this.blank.delete(page);
+        page.off("request", started);
+      };
+      page.on("request", started);
+    }
     this.openedBy.set(page, session);
     const pages = this.opened.get(session) ?? new Set<Page>();
     this.opened.set(session, pages);
