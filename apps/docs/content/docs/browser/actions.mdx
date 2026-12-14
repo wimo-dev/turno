@@ -344,8 +344,9 @@ ASP.NET `__doPostBack`) read `undefined` there. Start the server with
 which takes the same `function`, `target` and `element` and runs where the page's scripts run,
 in the target's frame when there is one. It works under a Content Security Policy without
 `unsafe-eval`. The tool waits for the function's promise and returns its value; a call that posts
-or navigates the page answers as soon as the function returns, so wait for the next page with
-`browser_wait_for` or take a snapshot.
+or navigates the page answers as soon as the function returns, or, when the page goes to a page of
+its own origin, once the server's answer arrives (the storage read after the call reads that page),
+so wait for the next page with `browser_wait_for` or take a snapshot.
 
 It is off by default because the page sees it: a function there calls what the page defines, and a
 page that replaced a global answers what it wants. A value the function reads leaves through the

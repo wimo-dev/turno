@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, rmSync } from "node:fs";
-import { type Server, createServer } from "node:http";
+import { type Server, type ServerResponse, createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -154,7 +154,9 @@ async function relaxedSite(dir: string): Promise<{ origin(name: string): string;
 /**
  * A page that keeps its state in globals, behind a CSP that allows only its own script files; a
  * same-origin frame with a global of its own; a post-back form; a sign-in page. `posted`
- * collects form bodies.
+ * collects form bodies; a post to `/slow` is answered past the storage read's 750 ms, one to `/prg`
+ * is sent on past 750 ms with a 303 to `/landing`, which takes as long, and `/hold` answers once
+ * either post has arrived (a script that waits for it returns with the post on its way).
  */
 async function site(): Promise<{ url: string; posted: string[]; reports: string[]; close(): Promise<void> }> {
   const posted: string[] = [];
@@ -316,16 +318,26 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
         <button>Sign in</button></form>`,
     ],
   };
+  let slow = false;
+  const holds: ServerResponse[] = [];
   const server: Server = createServer((req, res) => {
     if (req.method === "POST") {
+      if (req.url === "/slow" || req.url === "/prg") {
+        slow = true;
+        for (const h of holds.splice(0)) h.end("");
+      }
       let body = "";
       req.on("data", (c) => {
         body += c;
       });
       req.on("end", () => {
         posted.push(body);
+        if (req.url === "/prg") {
+          setTimeout(() => res.writeHead(303, { location: "/landing" }).end(), 1000);
+          return;
+        }
         res.setHeader("content-type", "text/html; charset=utf-8");
-        res.end("<title>Posted</title><h1>Posted</h1>");
+        setTimeout(() => res.end("<title>Posted</title><h1>Posted</h1>"), req.url === "/slow" ? 1500 : 0);
       });
       return;
     }
@@ -334,6 +346,16 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
     if (path === "/report") {
       reports.push(`${asked.searchParams.get("page")} ${asked.searchParams.get("lens")}`);
       res.end("");
+      return;
+    }
+    if (path === "/landing") {
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      setTimeout(() => res.end("<title>Posted</title><h1>Posted</h1>"), 1000);
+      return;
+    }
+    if (path === "/hold") {
+      if (slow) res.end("");
+      else holds.push(res);
       return;
     }
     const port = (req.headers.host ?? "").split(":")[1];
@@ -436,6 +458,30 @@ describe.skipIf(reason !== undefined)(
       expect(loaded.error, loaded.text).toBe(false);
       expect(web.posted).toEqual(["__EVENTTARGET=save"]);
     }, 120_000);
+
+    it.each([
+      ["shows", "its own origin", "127.0.0.1", "/slow"],
+      ["shows", "its own origin, which sends it on to a page of its own", "127.0.0.1", "/prg"],
+      ["withholds", "another origin", "localhost", "/slow"],
+    ])(
+      "%s its result when the script posts the page to %s and the answer is slow",
+      async (shows, _, host, to) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        const client = await start("scripts");
+        await call(client, "browser_navigate", { url: `${web.url}/` });
+        const action = `${web.url.replace("127.0.0.1", host)}${to}`;
+        const posted = await call(client, "browser_evaluate_page", {
+          function: `async () => { const f = document.forms[0]; f.action = ${JSON.stringify(action)}; f.submit(); await fetch('/hold'); return 'sent' }`,
+        });
+        if (shows === "shows") {
+          expect(posted.error, posted.text).toBe(false);
+          expect(posted.text).toContain('"sent"');
+        } else expect(posted.text).toContain("browser_evaluate_page ran, but its result is not shown");
+        expect((await call(client, "browser_wait_for", { text: "Posted" })).error).toBe(false);
+      },
+      120_000,
+    );
 
     it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
       fakeSecretStore(sb);
