@@ -556,6 +556,7 @@ export async function collectChecks(env: NodeJS.ProcessEnv, opts: CollectOptions
   }
 
   checks.push(...(await mcpdSection(env)));
+  if (config) checks.push(...(await rotateSection(env, config, platform)));
   return checks;
 }
 
@@ -566,6 +567,13 @@ async function mcpdSection(env: NodeJS.ProcessEnv): Promise<Check[]> {
   return (await mcpdChecks(env)).map((c) => ({ area: "mcpd", ...c }));
 }
 // ---- end of the mcpd section
+
+// ---- rotate section: the [rotate] table, the watcher service, the terminal driver and the pool.
+// The checks live in rotate-service.ts; they load only when doctor runs.
+async function rotateSection(env: NodeJS.ProcessEnv, config: Config, platform: NodeJS.Platform): Promise<Check[]> {
+  return (await import("./rotate-service.js")).rotateChecks(env, config, { platform });
+}
+// ---- end of the rotate section
 
 // ---- security section: `turno doctor --security` runs only these checks.
 async function securitySection(env: NodeJS.ProcessEnv): Promise<Check[]> {
@@ -581,6 +589,7 @@ const SECTIONS: readonly (readonly [string, (area: string) => boolean])[] = [
   ["MCP", (a) => a === "mcp"],
   ["Look", (a) => a === "look"],
   ["Gateway", (a) => a === "mcpd"],
+  ["Rotate", (a) => a === "rotate"],
   ["Security", (a) => a === "security"],
 ];
 

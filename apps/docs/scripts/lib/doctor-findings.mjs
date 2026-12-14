@@ -12,6 +12,7 @@ export const DOCTOR_SOURCES = [
   { file: "packages/turno/src/cli/commands/doctor.ts", command: "turno doctor" },
   { file: "packages/turno/src/core/profiles.ts", command: "turno doctor", only: "configFindings", level: "warn", area: "config" },
   { file: "packages/turno/src/mcpd/health.ts", command: "turno doctor", area: "gateway" },
+  { file: "packages/turno/src/cli/commands/rotate-service.ts", command: "turno doctor", area: "rotate" },
   { file: "packages/turno/src/cli/security.ts", command: "turno doctor --security", area: "security" },
   { file: "packages/browser/src/doctor.ts", command: "turno browser doctor" },
 ];

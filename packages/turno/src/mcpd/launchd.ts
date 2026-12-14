@@ -1,11 +1,21 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { ensurePrivateDir, paths } from "../core/paths.js";
-import { type ServiceBackend, type ServiceSpec, ServiceError, runTool, serviceArgs, serviceEnv } from "./service.js";
+import {
+  MCPD_SERVICE,
+  type ServiceBackend,
+  ServiceError,
+  type ServiceDef,
+  type ServiceSpec,
+  runTool,
+  serviceArgs,
+  serviceEnv,
+  shellWord,
+} from "./service.js";
 
-export const LABEL = "dev.turno.mcpd";
+export const LABEL = MCPD_SERVICE.label;
 
-export function plistPath(env: NodeJS.ProcessEnv = process.env): string {
-  return join(paths(env).home, "Library", "LaunchAgents", `${LABEL}.plist`);
+export function plistPath(env: NodeJS.ProcessEnv = process.env, def: ServiceDef = MCPD_SERVICE): string {
+  return join(paths(env).home, "Library", "LaunchAgents", `${def.label}.plist`);
 }
 
 function xml(s: string): string {
@@ -17,24 +27,32 @@ function unxml(s: string): string {
 }
 
 /**
- * LaunchAgent that keeps `turno mcp daemon run` alive. `Interactive` because mcpd answers
- * calls the user is waiting for and starts browsers (a `Background` job gets throttled).
+ * LaunchAgent that keeps the service's command alive. mcpd is `Interactive` because it answers
+ * calls the user is waiting for and starts browsers (a `Background` job gets throttled), and its
  * KeepAlive only restarts it after a failure: a clean exit (another mcpd already serves) stays down.
+ * A service with a stop timeout gets that long (ExitTimeOut) between the stop signal and SIGKILL.
  */
-export function plist(spec: ServiceSpec): string {
-  const p = paths(spec.env);
-  const envXml = Object.entries(serviceEnv(spec, "launchd"))
+export function plist(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string {
+  const logs = def.logs(spec.env);
+  const envXml = Object.entries(serviceEnv(spec, "launchd", def))
     .map(([k, v]) => `      <key>${xml(k)}</key>\n      <string>${xml(v)}</string>`)
     .join("\n");
-  const args = serviceArgs(spec)
+  const args = serviceArgs(spec, def)
     .map((a) => `      <string>${xml(a)}</string>`)
     .join("\n");
+  const keepAlive =
+    def.restart === "always"
+      ? "    <true/>"
+      : "    <dict>\n      <key>SuccessfulExit</key>\n      <false/>\n    </dict>";
+  const processType = def.processType ? `    <key>ProcessType</key>\n    <string>${def.processType}</string>\n` : "";
+  const exitTimeOut =
+    def.stopTimeout === undefined ? "" : `    <key>ExitTimeOut</key>\n    <integer>${def.stopTimeout}</integer>\n`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
   <dict>
     <key>Label</key>
-    <string>${LABEL}</string>
+    <string>${xml(def.label)}</string>
     <key>ProgramArguments</key>
     <array>
 ${args}
@@ -46,18 +64,13 @@ ${envXml}
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
-    <dict>
-      <key>SuccessfulExit</key>
-      <false/>
-    </dict>
+${keepAlive}
     <key>ThrottleInterval</key>
     <integer>10</integer>
-    <key>ProcessType</key>
-    <string>Interactive</string>
-    <key>StandardOutPath</key>
-    <string>${xml(join(p.logsDir, "mcpd.stdout.log"))}</string>
+${processType}${exitTimeOut}    <key>StandardOutPath</key>
+    <string>${xml(logs.stdout)}</string>
     <key>StandardErrorPath</key>
-    <string>${xml(join(p.logsDir, "mcpd.stderr.log"))}</string>
+    <string>${xml(logs.stderr)}</string>
   </dict>
 </plist>
 `;
@@ -86,32 +99,66 @@ function domain(): string {
   return `gui/${uid}`;
 }
 
-export const launchd: ServiceBackend = {
-  kind: "launchd",
-  noun: "LaunchAgent",
-  file: plistPath,
-  render: plist,
-  programOf: plistProgram,
-  envOf: plistEnv,
-  async isLoaded(env) {
-    try {
-      await runTool("launchctl", ["print", `${domain()}/${LABEL}`], env, 5000);
-      return true;
-    } catch (err) {
-      if (err instanceof ServiceError && /not found on PATH/.test(err.message)) throw err;
-      return false;
-    }
-  },
-  async load(env) {
-    ensurePrivateDir(paths(env).logsDir, env);
-    if (await launchd.isLoaded(env))
-      await runTool("launchctl", ["bootout", `${domain()}/${LABEL}`], env).catch(() => {});
-    await runTool("launchctl", ["bootstrap", domain(), plistPath(env)], env);
-  },
-  async unload(env) {
-    await runTool("launchctl", ["bootout", `${domain()}/${LABEL}`], env);
-  },
-  async restart(env) {
-    await runTool("launchctl", ["kickstart", "-k", `${domain()}/${LABEL}`], env);
-  },
-};
+const backends = new WeakMap<ServiceDef, ServiceBackend>();
+
+/** The LaunchAgent backend of one service (the same object each time, for the same definition). */
+export function launchdFor(def: ServiceDef): ServiceBackend {
+  let known = backends.get(def);
+  if (!known) {
+    known = makeBackend(def);
+    backends.set(def, known);
+  }
+  return known;
+}
+
+function makeBackend(def: ServiceDef): ServiceBackend {
+  const target = () => `${domain()}/${def.label}`;
+  const ctl = (args: string[], env: NodeJS.ProcessEnv, timeout?: number) =>
+    runTool("launchctl", args, env, timeout, def.name);
+  // bootout and kickstart -k wait for the job to stop, which may take its whole stop timeout.
+  const stopMs = (def.stopTimeout ?? 0) * 1000 + 10_000;
+  const backend: ServiceBackend = {
+    kind: "launchd",
+    noun: "LaunchAgent",
+    def,
+    file: (env) => plistPath(env, def),
+    render: (spec) => plist(spec, def),
+    programOf: plistProgram,
+    envOf: plistEnv,
+    async isLoaded(env) {
+      try {
+        await ctl(["print", target()], env, 5000);
+        return true;
+      } catch (err) {
+        if (err instanceof ServiceError && /not found on PATH/.test(err.message)) throw err;
+        return false;
+      }
+    },
+    async isRunning(env) {
+      try {
+        return /^\s*state = running\s*$/m.test(await ctl(["print", target()], env, 5000));
+      } catch {
+        return false;
+      }
+    },
+    async load(env) {
+      ensurePrivateDir(dirname(def.logs(env).stdout), env);
+      if (await backend.isLoaded(env)) await ctl(["bootout", target()], env, stopMs).catch(() => {});
+      await ctl(["bootstrap", domain(), plistPath(env, def)], env);
+    },
+    async unload(env) {
+      await ctl(["bootout", target()], env, stopMs);
+    },
+    async restart(env) {
+      await ctl(["kickstart", "-k", target()], env, stopMs);
+    },
+    loadCommands: (env) => [
+      `launchctl bootout ${target()}  (only if it is already loaded)`,
+      `launchctl bootstrap ${domain()} ${shellWord(plistPath(env, def))}`,
+    ],
+    unloadCommands: () => [`launchctl bootout ${target()}`],
+  };
+  return backend;
+}
+
+export const launchd = launchdFor(MCPD_SERVICE);

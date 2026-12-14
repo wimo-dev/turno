@@ -32,7 +32,7 @@ export const HELP_SUMMARY: Record<string, string> = {
   profile: "accounts (profiles) for each agent: list, add, repair, remove, and which folders use each",
   limit: "usage limits of each account, and the exhausted marks that move projects to the fallback",
   session: "live Claude Code sessions, and moving one to another account",
-  rotate: "move live sessions to another account before their limit: watch, status, now, pause",
+  rotate: "move live sessions to another account before their limit: watch, status, now, pause, install",
   open: "open a claude.ai link with an account (default: the session's)",
   host: "other machines turno reaches over SSH or Orca: add, list, remove, doctor",
   mcp: "MCP servers behind the lazy gateway, and the gateway daemon itself",

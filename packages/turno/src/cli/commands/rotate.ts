@@ -43,13 +43,13 @@ import {
 } from "../../core/rotate/state.js";
 import { type TerminalDriver, driverFor } from "../../core/rotate/terminal.js";
 import { type LiveSession, liveSessions } from "../../core/sessions.js";
-import { JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
+import { DRY_RUN, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
 import { Exit } from "../exit.js";
 import { group } from "../group.js";
 import { CliError, type Command, type Io, fail } from "../io.js";
 import { emit, jsonOutput } from "../output.js";
 import { limitsData } from "./limit.js";
-import { account, usageSnapshot } from "./usage.js";
+import { loginState, usageSnapshot } from "./usage.js";
 
 /**
  * `turno rotate`: the watcher that moves live sessions to another account before their limit, and the
@@ -137,10 +137,7 @@ export function hostDeps(): RotateCliDeps {
     },
     live: (env, config) => liveSessions(env, config),
     snapshots: snapshotsOf,
-    async loggedIn(profile, env) {
-      const a = await account(profile, env);
-      return a.why ? undefined : a.email !== "not logged in";
-    },
+    loggedIn: loginState,
     driver: (ref, setting, env) => driverFor(ref, setting, env),
     alive: (pid) => {
       try {
@@ -449,24 +446,30 @@ export async function tick(io: Io, deps: RotateCliDeps, memory: WatchMemory): Pr
   });
   const logError = (sessionId: string, err: unknown) =>
     appendLog(env, { at: secondsOf(deps.now()), sessionId, event: "error", note: messageOf(err) });
-  const instructed = Promise.allSettled(moves.map((m) => instruct(m.d, m.s, m.deps))).then((results) => {
-    for (const [i, r] of results.entries()) {
-      const m = moves[i]!;
-      if (r.status === "rejected") {
-        logError(m.d.sessionId, r.reason);
-        continue;
-      }
-      const claim = r.value;
-      if (!ownsClaim(claim) || claim.state !== "instructed") continue;
-      memory.queue.add(async () => {
-        try {
-          await finish(claim, m.s, m.deps);
-        } catch (err) {
-          logError(m.d.sessionId, err);
+  // Nobody awaits this in the watch loop, so it must never reject: a log that cannot be written is
+  // reported on stderr, and the watcher goes on with the rotations in progress.
+  const instructed = Promise.allSettled(moves.map((m) => instruct(m.d, m.s, m.deps)))
+    .then((results) => {
+      for (const [i, r] of results.entries()) {
+        const m = moves[i]!;
+        if (r.status === "rejected") {
+          logError(m.d.sessionId, r.reason);
+          continue;
         }
-      });
-    }
-  });
+        const claim = r.value;
+        if (!ownsClaim(claim) || claim.state !== "instructed") continue;
+        memory.queue.add(async () => {
+          try {
+            await finish(claim, m.s, m.deps);
+          } catch (err) {
+            logError(m.d.sessionId, err);
+          }
+        });
+      }
+    })
+    .catch((err) => {
+      io.err(`turno rotate: ${messageOf(err)}`);
+    });
   return { decisions, instructed };
 }
 
@@ -485,7 +488,9 @@ async function watch(args: string[], io: Io, deps: RotateCliDeps): Promise<numbe
   const p = parseFlags(args, WATCH_SPEC, 0);
   if (!loadConfig(io.env).rotate?.enabled) {
     io.out(OFF);
-    return 0;
+    // A service the manager restarts after any exit would start again every few seconds: it waits for the
+    // table instead, as a running watcher does when it is turned off, and picks it up on the next tick.
+    if (!io.env.TURNO_ROTATE_SERVICE || bool(p, "once")) return 0;
   }
   const memory = watchMemory();
   if (bool(p, "once")) {
@@ -750,7 +755,10 @@ async function clear(args: string[], io: Io, deps: RotateCliDeps): Promise<numbe
   return 0;
 }
 
-const SUMMARY = "move live sessions to another account before their limit: watch, status, now, pause";
+const SUMMARY = "move live sessions to another account before their limit: watch, status, now, pause, install";
+
+/** The service commands load only when asked for: the watcher and `status` never need them. */
+const rotateService = () => import("./rotate-service.js");
 
 /** The command, on the host `deps` describes (tests pass a host in memory). */
 export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
@@ -763,7 +771,7 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         synopsis: "[--once]",
         flags: flagsOf(WATCH_SPEC),
         details:
-          "--once runs one tick to its end and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.\nEach tick types the pause prompts at once; the relaunches then run one at a time while the ticks go on deciding.\nA claim with no progress for 30 min (or ready_timeout and 5 min) is marked stale and reported, never resumed; its session may rotate again from the start, with a new pause prompt.\nCtrl-C or SIGTERM stops the ticks and waits for the relaunch step in progress; relaunches still queued are left to go stale. A second signal stops at once.\nRotations are recorded in log.jsonl and shown by turno rotate status; no message is sent elsewhere.",
+          "--once runs one tick to its end and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.\nEach tick types the pause prompts at once; the relaunches then run one at a time while the ticks go on deciding.\nA claim with no progress for 30 min (or ready_timeout and 5 min) is marked stale and reported, never resumed; its session may rotate again from the start, with a new pause prompt.\nCtrl-C or SIGTERM stops the ticks and waits for the relaunch step in progress; relaunches still queued are left to go stale. A second signal stops at once.\nRotations are recorded in log.jsonl and shown by turno rotate status; no message is sent elsewhere.\nRun as the service turno rotate install sets up, it keeps waiting while rotate is off instead of exiting, and starts working once the [rotate] table is on.",
         run: (a, io) => watch(a, io, deps),
       },
       status: {
@@ -808,6 +816,20 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         args: ["any"],
         run: (a, io) => clear(a, io, deps),
       },
+      install: {
+        summary: "run the watcher as a user service: a LaunchAgent on macOS, a systemd user unit on Linux",
+        synopsis: "[--dry-run]",
+        flags: flagsOf(DRY_RUN),
+        details:
+          "Writes ~/Library/LaunchAgents/dev.turno.rotate.plist (macOS) or ~/.config/systemd/user/turno-rotate.service (Linux), then loads it: the watcher starts now and at every login, and comes back after a crash.\nThe service copies PATH from this shell, since the terminals and the launcher must be found there.\nA file it replaces is first copied to <file>.bak-<YYYYMMDDHHMMSS>, and the path is printed. The stop timeout is 120 s, so a relaunch in progress finishes before the watcher exits.\n--dry-run prints the file and the commands and changes nothing.",
+        run: (a, io) => rotateService().then((m) => m.install(a, io)),
+      },
+      uninstall: {
+        summary: "stop the service and remove its file, so the watcher does not start at login",
+        synopsis: "[--dry-run]",
+        flags: flagsOf(DRY_RUN),
+        run: (a, io) => rotateService().then((m) => m.uninstall(a, io)),
+      },
     },
     {
       fallback: "status",
@@ -819,6 +841,8 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         "turno rotate ready  # what the pause prompt asks the session to run",
         "turno rotate pause",
         "turno rotate resume",
+        "turno rotate install --dry-run  # the service file and the commands, nothing written",
+        "turno rotate uninstall",
         "turno rotate clear 3f2a  # after a failed or stale rotation",
       ],
     },

@@ -18,7 +18,7 @@ Commands that only read take `--json`. Commands that write take `--dry-run`, kee
 | Accounts | [`turno profile`](/docs/reference/cli/profile) | accounts (profiles) for each agent: list, add, repair, remove, and which folders use each |
 | Accounts | [`turno limit`](/docs/reference/cli/limit) | usage limits of each account, and the exhausted marks that move projects to the fallback |
 | Accounts | [`turno session`](/docs/reference/cli/session) | live Claude Code sessions, and moving one to another account |
-| Accounts | [`turno rotate`](/docs/reference/cli/rotate) | move live sessions to another account before their limit: watch, status, now, pause |
+| Accounts | [`turno rotate`](/docs/reference/cli/rotate) | move live sessions to another account before their limit: watch, status, now, pause, install |
 | Accounts | [`turno open`](/docs/reference/cli/open) | open a claude.ai link with an account (default: the session's) |
 | Other machines | [`turno host`](/docs/reference/cli/host) | other machines turno reaches over SSH or Orca: add, list, remove, doctor |
 | MCP servers and outside services | [`turno mcp`](/docs/reference/cli/mcp) | MCP servers behind the lazy gateway, and the gateway daemon itself |
@@ -65,7 +65,8 @@ Accounts
   limit       usage limits of each account, and the exhausted marks that move projects to the
               fallback
   session     live Claude Code sessions, and moving one to another account
-  rotate      move live sessions to another account before their limit: watch, status, now, pause
+  rotate      move live sessions to another account before their limit: watch, status, now, pause,
+              install
   open        open a claude.ai link with an account (default: the session's)
 
 Other machines

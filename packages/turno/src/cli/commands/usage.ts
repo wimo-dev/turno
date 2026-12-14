@@ -201,6 +201,12 @@ export async function account(profile: string, env: NodeJS.ProcessEnv): Promise<
   return { email: s.email || "?", plan: s.subscriptionType || s.authMethod || "?" };
 }
 
+/** Whether a profile is logged in, from `claude auth status`; undefined when that cannot be told (claude missing, a timeout). */
+export async function loginState(profile: string, env: NodeJS.ProcessEnv): Promise<boolean | undefined> {
+  const a = await account(profile, env);
+  return a.why ? undefined : a.email !== "not logged in";
+}
+
 /** Cells of the usage bars. */
 const BAR_CELLS = 20;
 

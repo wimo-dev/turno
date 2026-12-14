@@ -28,7 +28,7 @@ import type { TerminalRef } from "./sessions.js";
  * `paused` flag. Every file is private (0600). Times are epoch seconds.
  */
 
-export type ClaimState = "claimed" | "instructed" | "ready" | "ended" | "launched" | "done" | "failed" | "stale";
+type ClaimState = "claimed" | "instructed" | "ready" | "ended" | "launched" | "done" | "failed" | "stale";
 
 const STATES: readonly ClaimState[] = [
   "claimed",
@@ -86,7 +86,8 @@ function isClaim(v: unknown): v is Claim {
   );
 }
 
-function rotateDir(env: NodeJS.ProcessEnv): string {
+/** The folder rotate keeps its files in, and where the service writes `watch.log`. */
+export function rotateDir(env: NodeJS.ProcessEnv): string {
   return join(paths(env).state, "rotate");
 }
 

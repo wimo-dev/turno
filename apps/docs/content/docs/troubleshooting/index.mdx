@@ -69,6 +69,10 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [Synced configs run a turno-mcp-headers that does not exist](/docs/troubleshooting/headers-script-missing) | `mcpd: <where>, which does not exist, so their gateway servers get no token (<users>)` | failure |
 | [Synced configs run a turno-mcp-headers that turno did not write](/docs/troubleshooting/headers-script-not-turno) | `mcpd: <where>, which turno did not write, so turno does not choose the headers their gateway servers get (<users>)` | failure |
 | [The gateway's service file cannot be read](/docs/troubleshooting/service-file-unreadable) | `mcpd: cannot read the service file: <message>` | warning |
+| [The rotate watcher is not installed as a service](/docs/troubleshooting/rotate-service-not-installed) | `rotate: the watcher is not installed as a service, so nothing moves sessions at a limit` | warning |
+| [The rotate service is installed but not running](/docs/troubleshooting/rotate-service-not-running) | `rotate: the <noun> <file> is installed but not running` | warning |
+| [Neither Orca nor tmux is on PATH](/docs/troubleshooting/rotate-no-terminal-driver) | `rotate: no terminal driver: <names> not found on PATH (terminal = <terminal>)` | warning |
+| [No profile to rotate to on this host](/docs/troubleshooting/rotate-no-profile-to-rotate-to) | `rotate: no profile to rotate to on this host (<detail>)` | warning |
 
 ## turno doctor --security
 

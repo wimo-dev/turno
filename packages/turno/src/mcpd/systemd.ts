@@ -1,12 +1,20 @@
 import { join } from "node:path";
 import { paths } from "../core/paths.js";
-import { type ServiceBackend, type ServiceSpec, runTool, serviceArgs, serviceEnv } from "./service.js";
+import {
+  MCPD_SERVICE,
+  type ServiceBackend,
+  type ServiceDef,
+  type ServiceSpec,
+  runTool,
+  serviceArgs,
+  serviceEnv,
+} from "./service.js";
 
-export const UNIT = "turno-mcpd.service";
+export const UNIT = MCPD_SERVICE.unit;
 
-export function unitPath(env: NodeJS.ProcessEnv = process.env): string {
+export function unitPath(env: NodeJS.ProcessEnv = process.env, def: ServiceDef = MCPD_SERVICE): string {
   const base = env.XDG_CONFIG_HOME || join(paths(env).home, ".config");
-  return join(base, "systemd", "user", UNIT);
+  return join(base, "systemd", "user", def.unit);
 }
 
 /** One word of ExecStart or Environment, quoted for systemd: specifiers and variables are escaped. */
@@ -22,24 +30,26 @@ function unquote(s: string): string {
 }
 
 /**
- * `systemd --user` unit that keeps `turno mcp daemon run` alive. Restart=on-failure: a clean
- * exit (another mcpd already serves) is not restarted, a crash is.
+ * `systemd --user` unit that keeps the service's command alive. mcpd has Restart=on-failure: a
+ * clean exit (another mcpd already serves) is not restarted, a crash is. A service with a stop
+ * timeout gets TimeoutStopSec of that many seconds between the stop signal and SIGKILL.
  */
-export function unit(spec: ServiceSpec): string {
-  const env = Object.entries(serviceEnv(spec, "systemd"))
+export function unit(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string {
+  const env = Object.entries(serviceEnv(spec, "systemd", def))
     .map(([k, v]) => `Environment=${quote(`${k}=${v}`)}`)
     .join("\n");
+  const timeout = def.stopTimeout === undefined ? "" : `TimeoutStopSec=${def.stopTimeout}\n`;
   return `[Unit]
-Description=turno MCP gateway (mcpd)
+Description=${def.description}
 Documentation=https://github.com/wimo-dev/turno
 
 [Service]
 Type=simple
-ExecStart=${serviceArgs(spec).map(quote).join(" ")}
+ExecStart=${serviceArgs(spec, def).map(quote).join(" ")}
 ${env}
-Restart=on-failure
+Restart=${def.restart === "always" ? "always" : "on-failure"}
 RestartSec=5
-
+${timeout}
 [Install]
 WantedBy=default.target
 `;
@@ -64,37 +74,70 @@ export function unitEnv(text: string): Record<string, string> {
   return out;
 }
 
-const ctl = (env: NodeJS.ProcessEnv, ...args: string[]) => runTool("systemctl", ["--user", ...args], env);
+const backends = new WeakMap<ServiceDef, ServiceBackend>();
 
-export const systemd: ServiceBackend = {
-  kind: "systemd",
-  noun: "systemd user unit",
-  file: unitPath,
-  render: unit,
-  programOf: unitProgram,
-  envOf: unitEnv,
-  async isLoaded(env) {
-    try {
-      await ctl(env, "is-enabled", "--quiet", UNIT);
-      return true;
-    } catch {
+/** The systemd user unit backend of one service (the same object each time, for the same definition). */
+export function systemdFor(def: ServiceDef): ServiceBackend {
+  let known = backends.get(def);
+  if (!known) {
+    known = makeBackend(def);
+    backends.set(def, known);
+  }
+  return known;
+}
+
+function makeBackend(def: ServiceDef): ServiceBackend {
+  const ctl = (env: NodeJS.ProcessEnv, timeout: number | undefined, ...args: string[]) =>
+    runTool("systemctl", ["--user", ...args], env, timeout, def.name);
+  // Stopping waits for the unit to end, which may take its whole stop timeout.
+  const stopMs = (def.stopTimeout ?? 0) * 1000 + 10_000;
+  return {
+    kind: "systemd",
+    noun: "systemd user unit",
+    def,
+    file: (env) => unitPath(env, def),
+    render: (spec) => unit(spec, def),
+    programOf: unitProgram,
+    envOf: unitEnv,
+    async isLoaded(env) {
       try {
-        await ctl(env, "is-active", "--quiet", UNIT);
+        await ctl(env, undefined, "is-enabled", "--quiet", def.unit);
+        return true;
+      } catch {
+        try {
+          await ctl(env, undefined, "is-active", "--quiet", def.unit);
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    },
+    async isRunning(env) {
+      try {
+        await ctl(env, 5000, "is-active", "--quiet", def.unit);
         return true;
       } catch {
         return false;
       }
-    }
-  },
-  async load(env) {
-    await ctl(env, "daemon-reload");
-    await ctl(env, "enable", UNIT);
-    await ctl(env, "restart", UNIT);
-  },
-  async unload(env) {
-    await ctl(env, "disable", "--now", UNIT);
-  },
-  async restart(env) {
-    await ctl(env, "restart", UNIT);
-  },
-};
+    },
+    async load(env) {
+      await ctl(env, undefined, "daemon-reload");
+      await ctl(env, undefined, "enable", def.unit);
+      await ctl(env, stopMs, "restart", def.unit);
+    },
+    async unload(env) {
+      await ctl(env, stopMs, "disable", "--now", def.unit);
+    },
+    async restart(env) {
+      await ctl(env, stopMs, "restart", def.unit);
+    },
+    loadCommands: () => [
+      "systemctl --user daemon-reload",
+      `systemctl --user enable ${def.unit}`,
+      `systemctl --user restart ${def.unit}`,
+    ],
+    unloadCommands: () => [`systemctl --user disable --now ${def.unit}`],
+  };
+}
+
+export const systemd = systemdFor(MCPD_SERVICE);

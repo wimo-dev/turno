@@ -10,6 +10,7 @@
 const DOCTOR = "packages/turno/src/cli/commands/doctor.ts";
 const PROFILES = "packages/turno/src/core/profiles.ts";
 const HEALTH = "packages/turno/src/mcpd/health.ts";
+const ROTATE = "packages/turno/src/cli/commands/rotate-service.ts";
 const SECURITY = "packages/turno/src/cli/security.ts";
 const BROWSER = "packages/browser/src/doctor.ts";
 
@@ -349,6 +350,35 @@ export const DOCTOR_CHECKS = [
     match: "cannot read the service file",
     title: "The gateway's service file cannot be read",
     why: "turno could not read the LaunchAgent or systemd unit that keeps mcpd running.",
+  },
+  // turno doctor: rotate
+  {
+    id: "rotate-service-not-installed",
+    source: ROTATE,
+    match: "is not installed as a service",
+    title: "The rotate watcher is not installed as a service",
+    why: "config.toml has an enabled [rotate] table, but no LaunchAgent (macOS) or systemd user unit (Linux) runs `turno rotate watch`, so nothing moves a session when its account nears the limit. A watcher started by hand in a terminal does the same work until that terminal closes.",
+  },
+  {
+    id: "rotate-service-not-running",
+    source: ROTATE,
+    match: "is installed but not running",
+    title: "The rotate service is installed but not running",
+    why: "The service file is there, and the service manager does not run it: it was never loaded, it was stopped, or it keeps failing. `turno rotate install` loads it again; `turno rotate status` shows what it did last, and the log is ~/.local/state/turno/rotate/watch.log (macOS) or `journalctl --user -u turno-rotate` (Linux).",
+  },
+  {
+    id: "rotate-no-terminal-driver",
+    source: ROTATE,
+    match: "rotate: no terminal driver",
+    title: "Neither Orca nor tmux is on PATH",
+    why: "rotate moves a session by typing into the terminal that hosts it: through the Orca command line (`orca-ide` on Linux, `orca` elsewhere) or through tmux, as the `terminal` setting allows. doctor only looks for the programs on PATH and never runs them. Without one, every session is skipped as having no terminal driver.",
+  },
+  {
+    id: "rotate-no-profile-to-rotate-to",
+    source: ROTATE,
+    match: "no profile to rotate to on this host",
+    title: "No profile to rotate to on this host",
+    why: "A session moves to another profile of the pool: a Claude Code profile that is logged in on this host, not excluded, and (when `rotate.pool` lists some) named there. With fewer than two such profiles no session has anywhere to go, so rotate records \"no target\" and the session works until its own limit.",
   },
   // turno doctor --security
   {

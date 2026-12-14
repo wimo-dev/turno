@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CliError, UsageError } from "../src/cli/io.js";
@@ -367,6 +367,31 @@ describe("what the watcher writes", () => {
     expect(events("decision")).toEqual([
       expect.objectContaining({ sessionId: "s-1", kind: "skip", reason: "rotated 5 min ago" }),
     ]);
+  });
+
+  it("reports a log it cannot write on stderr instead of rejecting, so the watcher lives on", async () => {
+    writeConfig(ROTATE);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)]);
+    const open = h.deps.driver;
+    // The pause prompt fails and the log has become unwritable by then: logging the failure fails too.
+    h.deps.driver = (ref, setting, env) => {
+      const d = open(ref, setting, env);
+      return (
+        d && {
+          ...d,
+          async send() {
+            const log = join(rotateDir(), "log.jsonl");
+            rmSync(log);
+            mkdirSync(log);
+            throw new Error("terminal gone");
+          },
+        }
+      );
+    };
+    const io = fakeIo(sb.env);
+    const done = await tick(io, h.deps, watchMemory());
+    await expect(done?.instructed).resolves.toBeUndefined();
+    expect(io.errors.join("\n")).toMatch(/^turno rotate: /);
   });
 
   it("moves log.jsonl to log.1.jsonl once it passes the size limit", () => {
