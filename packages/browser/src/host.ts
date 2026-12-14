@@ -2069,7 +2069,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
 
   /**
    * After a browser call: a request the pace stopped during a call that acts makes the call an error
-   * with its reason; what it held, or stopped otherwise, is told in a last section. After browser_route,
+   * with its reason and how many more it stopped, which keeps what the call returned (a script's own
+   * result); what it held, or stopped otherwise, is told in a last section. After browser_route,
    * the pace's route runs first again (never with the guard, which must: browser_route is off with it).
    */
   private async afterPace(name: string, result: ToolResult, key: string, started: number, json: boolean) {
@@ -2081,8 +2082,25 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       };
     if (name === "browser_route" && !running?.guard) await running?.pace?.install();
     const events = running?.pace?.take(key) ?? [];
-    const stopped = this.acts(name) ? events.find((e) => e.error && e.at >= started) : undefined;
-    if (stopped?.error) return errorResult(stopped.error, json);
+    const stopped = this.acts(name) ? events.filter((e) => e.error && e.at >= started) : [];
+    if (stopped.length) {
+      const more = stopped.length > 1 ? ` (${stopped.length - 1} more stopped as well)` : "";
+      const error = errorResult(`${stopped[0]!.error}${more}`, json);
+      if (result.isError) return error;
+      const [first, ...rest] = result.content;
+      if (!json || first?.type !== "text") return { ...error, content: [...error.content, ...result.content] };
+      // In JSON, one document: the error's, with the call's own under `result` (as `withTrailer` nests a note).
+      const text = String(first.text);
+      const kept = (() => {
+        try {
+          return JSON.parse(text) as unknown;
+        } catch {
+          return text;
+        }
+      })();
+      const out = { isError: true, error: `${stopped[0]!.error}${more}`, result: kept };
+      return { ...error, content: [{ type: "text", text: JSON.stringify(out, null, 2) }, ...rest] };
+    }
     const lines = events.map((e) => `${e.at < started ? "Before this call: " : ""}${e.text}`);
     return lines.length ? withTrailer(result, "Pace", lines.join("\n"), "pace", json) : result;
   }

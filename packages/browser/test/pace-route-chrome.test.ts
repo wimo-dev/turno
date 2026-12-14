@@ -246,6 +246,33 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(stop!.at - asked).toBeLessThan(500); // From when the route saw it, not when the news came.
   });
 
+  it("takes a request Chrome never tells of as the page's own, and pairs the later ones with their own news", async () => {
+    const pace = { budgets: [{ match: "site.test/pp", limit: 100, window: "1s" }], default: { interval: "1h" } };
+    const { route } = await paced(pace);
+    // A popup polls /pp, and fetches /once, from its first moment, before Chrome tells of its requests:
+    // neither first one is ever told. /once's waits its 3 s and stays on the list of the late.
+    const go = "const go=()=>fetch('/pp').catch(()=>window.stopped++);go();setInterval(go,300);fetch('/once')";
+    const popped = `<script>window.stopped=0;${go}</script>`;
+    await context!.route("http://site.test/popped", (r) => r.fulfill({ contentType: "text/html", body: popped }));
+    await page.goto("http://site.test/");
+    const opened = Date.now();
+    const [pop] = await Promise.all([context!.waitForEvent("page"), page.evaluate(() => void window.open("/popped"))]);
+    const fetches = (url: string) => pop.evaluate((u) => fetch(u).then(String, () => "stopped"), url);
+    const agent: string[] = [];
+    for (const at of [1_500, 2_200, 2_900, 4_000]) {
+      await new Promise((r) => setTimeout(r, opened + at - Date.now()));
+      agent.push(await fetches(at < 4_000 ? "/pp" : "/once"));
+    }
+    // The agent's are its own, inside the default's gap since the popup opened; the site's polls are never.
+    const site = await pop.evaluate(
+      () => (window as unknown as { stopped: number }).stopped,
+      undefined,
+      undefined,
+      false,
+    );
+    expect([agent, site, route.take("s").length]).toEqual([Array(4).fill("stopped"), 0, 4]);
+  });
+
   it("tells an agent's burst from the page's request to the same URL, however late Chrome tells of them", async () => {
     for (const late of [0, 1_000]) {
       const pace = { budgets: [{ match: "site.test/poll", limit: 1, window: "8s" }], default: { interval: "1h" } };

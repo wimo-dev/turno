@@ -105,9 +105,9 @@ export class PaceRoute {
   /** Per URL, oldest first: the fetch/XHR requests Chrome told of, whether an agent's script began each. */
   private readonly told = new Map<string, { at: number; scripted: boolean }[]>();
   /** Per URL, oldest first: the requests the route waits for Chrome to tell of. */
-  private readonly waiting = new Map<string, ((scripted: boolean) => void)[]>();
+  private readonly waiting = new Map<string, { wall: number; tell: (scripted: boolean) => void }[]>();
   /** Per URL: the requests it gave up waiting for, whose news, when it comes, is dropped. */
-  private readonly late = new Map<string, { at: number }[]>();
+  private readonly late = new Map<string, { at: number; wall: number }[]>();
   private watching = false;
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
@@ -238,22 +238,27 @@ export class PaceRoute {
     const told = this.fresh(this.told, url).shift();
     if (told) return told.scripted;
     if (!page) return false;
+    // When the route saw it (epoch ms), to tell it from a later request's news (`began` below).
+    const wall = Date.now();
     const waiting = this.waiting.get(url) ?? this.waiting.set(url, []).get(url)!;
     const scripted = await new Promise<boolean | undefined>((resolve) => {
       // Off the list as it times out, so Chrome's news of it, if it comes, is dropped.
       const timer = setTimeout(() => {
-        waiting.splice(waiting.indexOf(tell), 1);
+        waiting.splice(waiting.indexOf(entry), 1);
         resolve(undefined);
       }, TELL_MS);
-      const tell = (scripted: boolean) => {
-        clearTimeout(timer);
-        resolve(scripted);
+      const entry = {
+        wall,
+        tell: (scripted: boolean) => {
+          clearTimeout(timer);
+          resolve(scripted);
+        },
       };
-      waiting.push(tell);
+      waiting.push(entry);
     });
     if (!waiting.length) this.waiting.delete(url);
     if (scripted !== undefined) return scripted;
-    this.fresh(this.late, url).push({ at: performance.now() });
+    this.fresh(this.late, url).push({ at: performance.now(), wall });
     return false;
   }
 
@@ -274,11 +279,18 @@ export class PaceRoute {
     cdp?.on("Network.requestWillBeSent", (e) => {
       if (!["Fetch", "XHR"].includes(e.type ?? "")) return;
       const url = e.request.url;
-      if (this.fresh(this.late, url).shift()) return;
+      // News of a request that began after the route saw another to this URL is not that one's: Chrome
+      // never tells of some (a new tab's first moment). Those are the page's own, and their place goes.
+      const began = e.wallTime * 1_000;
+      const late = this.fresh(this.late, url);
+      while (late.length && late[0]!.wall + 2 < began) late.shift();
+      if (late.shift()) return;
+      const queue = this.waiting.get(url) ?? [];
+      while (queue.length && queue[0]!.wall + 2 < began) queue.shift()!.tell(false);
       // Chrome gives one frame, the frame that called fetch (the Runtime agent, which would give more, is off).
       const scripted = !!e.initiator.stack?.callFrames[0]?.url.startsWith(TAG);
-      const waiting = this.waiting.get(url)?.shift();
-      if (waiting) waiting(scripted);
+      const waiting = queue.shift();
+      if (waiting) waiting.tell(scripted);
       else this.fresh(this.told, url).push({ at: performance.now(), scripted });
     });
     await cdp?.send("Network.enable").catch(() => {});
