@@ -78,7 +78,11 @@ export class PaceGate {
    * hold (it is then counted at it), or only told when further (nothing is counted). Undefined when
    * nothing paces the URL. `agent`: the agent drives it, so the default's gap applies too.
    */
-  reserve(url: string, agent: boolean, maxWaitMs = MAX_HOLD_MS): (Slot & { taken: boolean }) | undefined {
+  reserve(
+    url: string,
+    agent: boolean,
+    maxWaitMs = MAX_HOLD_MS,
+  ): (Slot & { taken: boolean; lastAgent?: number }) | undefined {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
@@ -104,9 +108,23 @@ export class PaceGate {
     if (slot.at > now) slot.at += this.jitter * this.gapMs * this.random();
     if (slot.at - now > Math.min(maxWaitMs, MAX_HOLD_MS)) return { ...slot, taken: false };
     for (const r of hits) this.log.get(r.match)!.push(slot.at);
+    const lastAgent = this.lastAgent.get(site);
     if (agent) this.lastAgent.set(site, slot.at);
     if (hits.length) this.save();
-    return { ...slot, taken: true };
+    return { ...slot, taken: true, lastAgent };
+  }
+
+  /** Gives back a slot `reserve` took for a request that never went (it failed while held). */
+  unreserve(url: string, slot: { at: number; lastAgent?: number }): void {
+    const u = new URL(url);
+    for (const r of this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(u.pathname)))) {
+      const times = this.log.get(r.match)!;
+      if (times.includes(slot.at)) times.splice(times.lastIndexOf(slot.at), 1);
+    }
+    const site = siteKey(u.hostname);
+    if (this.lastAgent.get(site) === slot.at)
+      slot.lastAgent === undefined ? this.lastAgent.delete(site) : this.lastAgent.set(site, slot.lastAgent);
+    this.save();
   }
 
   /**
