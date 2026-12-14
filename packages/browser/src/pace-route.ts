@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page, Request, Route } from "patchright-core";
 import type { Holder, PaceGate, Slot } from "./pace-gate.js";
 import { isMainFrameNavigation } from "./policy-guard.js";
@@ -6,7 +7,9 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * The pace (`pace-gate.ts`) on a browser's main-frame navigations, whoever starts them, and on its
  * pages' fetch/XHR requests: a route on the whole context holds one until its slot, or aborts it
  * when the slot is further than the longest hold. A fetch/XHR request is the page's own: budgets
- * hold it, the default's gap between the agent's requests does not. The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
+ * hold it, the default's gap between the agent's requests does not. The agent's code is evaluated
+ * under a URL of this server's own (`TAG`), which a page's code never has; the text the agent reads
+ * leaves it out (`untag`). The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
  * request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
  * so a tab keeps the page it was on. A hold ends with its request: when it fails, is replaced, or its
  * page or the context closes (its slot is given back: it never went).
@@ -24,6 +27,56 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * happened in, or the next; `error`, when it was stopped, is the error of the call that asked for it.
  */
 export type PaceEvent = { at: number; text: string; error?: string; session?: string };
+
+/** The URL the agent's evaluated code runs under, one per server. */
+const TAG = randomUUID();
+type Send = (
+  object: unknown,
+  method: string,
+  params: { expression?: unknown; isFunction?: boolean },
+  ...rest: unknown[]
+) => unknown;
+/**
+ * Every evaluation of this client (any frame, handle or world; `$eval`, `evaluateAll` and
+ * `waitForFunction` too) runs under `TAG`, as written (trimmed).
+ */
+function tagEvaluations(context: BrowserContext): void {
+  const connection = (context as unknown as { _connection: { sendMessageToServer: Send; tagged?: true } })._connection;
+  if (connection.tagged) return;
+  connection.tagged = true;
+  const send = connection.sendMessageToServer.bind(connection);
+  connection.sendMessageToServer = (object, method, params, ...rest) => {
+    if (
+      !/^(evaluateExpression(Handle)?|evalOnSelector(All)?|waitForFunction)$/.test(method) ||
+      typeof params.expression !== "string"
+    )
+      return send(object, method, params, ...rest);
+    let expression = params.expression.trim();
+    // As Playwright reads a function (a method written short, `f() {}`, too), which the comment would hide from it.
+    if (params.isFunction) {
+      try {
+        new Function(`(${expression})`);
+      } catch {
+        expression = `${expression.startsWith("async ") ? "async function " : "function "}${expression.replace(/^async /, "")}`;
+      }
+      expression = `(${expression})`;
+    }
+    return send(object, method, { ...params, expression: `//# sourceURL=${TAG}\n${expression}` }, ...rest);
+  };
+}
+
+/**
+ * The agent's source for a tool that compiles it in the page with `eval` (browser_evaluate,
+ * browser_evaluate_page), whose code would otherwise have no URL: it runs under `TAG` + "c".
+ */
+export const tagSource = (source: string) => `${source}\n//# sourceURL=${TAG}c\n`;
+
+/** Text the agent reads, without the tags: its code's place (`TAG:2:14`) reads `<anonymous>:1:14`, as with no pace. */
+export const untag = (text: string) =>
+  text
+    .replace(new RegExp(`(\\\\n|\\n)//# sourceURL=${TAG}c(\\\\n|\\n)`, "g"), "")
+    .replace(new RegExp(`${TAG}(c?):(\\d+)`, "g"), (_, c, line) => `<anonymous>:${Number(line) - (c ? 0 : 1)}`)
+    .replaceAll(TAG, "<anonymous>");
 
 // With its scheme, so the result's URL masking reads it as a URL, as everywhere else.
 const where = (url: string) => {
@@ -60,6 +113,7 @@ export class PaceRoute {
 
   /** Registers the route, or registers it again: it then runs before every route added since. */
   async install(): Promise<this> {
+    tagEvaluations(this.context);
     await this.context.unroute("**", this.handler);
     await this.context.route("**", this.handler);
     return this;

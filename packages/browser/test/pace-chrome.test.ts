@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
  * An identity's pace on a real Google Chrome, through the built server, on a local site that counts what it
- * serves: `/reload` reloads every 300 ms, `/later` goes on to `/once` once its `/release` is answered.
+ * serves: `/reload` reloads every 300 ms, RELOADS times, `/later` goes on to `/once` once its `/release` is answered.
  */
 const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
@@ -25,6 +25,7 @@ let transport: StdioClientTransport | undefined;
 let server: Server | undefined;
 const served: string[] = [];
 const releases: { end: (body: string) => void }[] = [];
+const RELOADS = 8;
 const LATER =
   "fetch('/release').then(() => { location.href = '/once'; return fetch('/after'); }).then(() => document.body.append('tried'))";
 beforeEach(() => void (sb = sandbox()));
@@ -52,7 +53,8 @@ async function start(pace: PaceSettings, used: Record<string, number[]> = {}, en
     if (req.url === "/release") return void releases.push(res);
     res.setHeader("content-type", "text/html");
     res.setHeader("cache-control", "max-age=3600");
-    const next = { "/reload": "setTimeout(() => location.reload(), 300)", "/later": LATER }[req.url ?? ""];
+    const reload = served.filter((u) => u === "/reload").length < RELOADS;
+    const next = { "/reload": reload && "setTimeout(() => location.reload(), 300)", "/later": LATER }[req.url ?? ""];
     res.end(`<title>site</title>${next ? `<script>${next}</script>` : ""}`);
   });
   await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
@@ -127,7 +129,8 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
   it("keeps the agent's gap to the calls that act, and masks the pace's URLs like the rest", async () => {
     const segment = randomBytes(24).toString("base64url");
     const budgets = [{ match: `127.0.0.1:*/tok/*`, limit: 1, window: "3s" }];
-    const { go, client } = await start({ budgets, default: { interval: "2s" } });
+    const pageScripts = { ...sb.env, TURNO_BROWSER_PAGE_SCRIPTS: "on" };
+    const { go, client } = await start({ budgets, default: { interval: "2s" } }, {}, pageScripts);
     const held = await go(`/tok/${segment}`).then(() => go(`/tok/${segment}`));
     expect([held.error, held.text.includes("### Pace"), held.text.includes(segment)]).toEqual([false, true, false]);
     // A navigation the agent's script starts is the agent's too.
@@ -135,10 +138,35 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     const gap = (to: string) => new RegExp(`held a navigation to \\S+/${to} \\S+: at least 2s between the agent's`);
     expect((await call(client, "browser_evaluate", { function: next })).text).toMatch(gap("next"));
     expect((await go("/reload")).text).toMatch(gap("reload"));
-    // The page loads itself again every 300 ms while a call only waits: none of it is the agent's.
-    const [before, waited] = [served.length, await call(client, "browser_wait_for", { time: 3 })];
-    expect(served.length - before).toBeGreaterThanOrEqual(3);
-    expect(waited.text).not.toContain("between the agent's requests");
+    // The page loads itself again every 300 ms while calls only wait: none of it is the agent's.
+    const waits: string[] = [];
+    while (served.filter((u) => u === "/reload").length < RELOADS)
+      waits.push((await call(client, "browser_wait_for", { time: 0.5 })).text);
+    expect([waits.length > 0, waits.filter((t) => t.includes("between the agent's requests"))]).toEqual([true, []]);
+    // The agent's code runs under the pace's tag (`pace-route.ts`), which what it reads leaves out:
+    // its errors tell its places as with no pace, a batch's step's and a script's page code's too.
+    const broken = { function: "() => null.x" };
+    await go("/still");
+    const broke = [
+      await call(client, "browser_evaluate", broken),
+      await call(client, "browser_evaluate_page", broken),
+      await call(client, "browser_batch", { actions: [{ tool: "browser_evaluate", arguments: broken }] }),
+      await call(client, "browser_run_code_unsafe", { code: "async (page) => page.evaluate(() => null.x)" }),
+    ];
+    for (const { text } of broke) expect(text).toMatch(/TypeError: [^\n]+\n\s+at eval \(<anonymous>:1:13\)/);
+    const stack = await call(client, "browser_evaluate", { function: "() => new Error().stack" });
+    expect(stack.text).toMatch(
+      /Ran Playwright code\n```js\nawait page\.evaluate\('\(\) => new Error\(\)\.stack'\);\n```/,
+    );
+    // A result saved to a file leaves it out too.
+    const saved = await call(client, "browser_evaluate", {
+      function: "() => new Error().stack",
+      filename: "stack.txt",
+    });
+    const file = readFileSync(join(sb.home, "stack.txt"), "utf-8");
+    const tagged = /sourceURL|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
+    expect([...broke, stack, saved].map((r) => r.text).filter((t) => tagged.test(t))).toEqual([]);
+    expect([tagged.test(file), file.includes("<anonymous>")]).toEqual([false, true]);
   }, 90_000);
 
   it("leaves the browser's HTTP cache on when nothing is paced", async () => {
