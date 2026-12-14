@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { api as browserPackage } from "turno-browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -582,7 +582,14 @@ describe("turno browser reputation", () => {
     const sites = ["c.example", "example.com", "localhost", "127.0.0.1", "xn--bcher-kva.example"];
     const entry = `{"since":"${api.ts}","until":"${until}","by":"x"}`;
     const cooldown = `{"sites":{${sites.map((site) => `"${site}":${entry}`).join(",")}}}`;
-    sb.write(".local/state/turno/browser/identities/school/cooldown.json", cooldown);
+    const dir = ".local/state/turno/browser/identities";
+    sb.write(`${dir}/school/cooldown.json`, cooldown);
+    // The identity is checked before anything is written or said, and a site that is not cooling writes no clear.
+    const nobody = fakeIo(sb.env);
+    await expect(cmd.run(["reputation", "nobody", "--clear-cooldown", "c.example"], nobody)).rejects.toThrow(/nobody/);
+    expect(nobody.lines).toEqual([]);
+    expect(await cmd.run(["reputation", "school", "--clear-cooldown", "other.example"], fakeIo(sb.env))).toBe(0);
+    expect(existsSync(join(sb.home, dir, "school/cooldown-clears.json"))).toBe(false);
     const cooling = fakeIo(sb.env);
     expect(await cmd.run(["reputation", "school"], cooling)).toBe(0);
     expect(cooling.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +10 min +1 +0 +up/);
@@ -608,5 +615,19 @@ describe("turno browser reputation", () => {
     await expect(cmd.run(["reputation", "school", "--clear-cooldown", ""], fakeIo(sb.env))).rejects.toThrow(
       /needs the identity and a site/,
     );
+
+    // An end a day away (a clock that moved) shows as the full duration at most, as the server sets it back.
+    const far = new Date(now + 86_400_000).toISOString();
+    sb.write(`${dir}/school/cooldown.json`, `{"sites":{"c.example":{"since":"${far}","until":"${far}","by":"x"}}}`);
+    const capped = fakeIo(sb.env);
+    expect(await cmd.run(["reputation", "school"], capped)).toBe(0);
+    expect(capped.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +15 min /);
+    // A clears file that cannot be read fails both views with the error that names it.
+    sb.write(`${dir}/school/cooldown-clears.json`, "{");
+    for (const json of [[], ["--json"]])
+      await expect(cmd.run(["reputation", "school", ...json], fakeIo(sb.env))).rejects.toMatchObject({
+        name: "UsageError",
+        message: expect.stringMatching(/cooldown-clears\.json cannot be read as a cool-down file/),
+      });
   });
 });

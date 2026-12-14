@@ -1398,8 +1398,8 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
   const id = p.positionals[0] === undefined ? undefined : checkId(p.positionals[0].replace(/^browser:/, ""));
   const clear = str(p, "clear-cooldown");
   let report: ReturnType<typeof m.reputationReport>;
-  // Each identity's cool-downs (`cooldown.json`), read here so the API's report keeps its shape.
-  let cooling: Map<string, CooldownTable>;
+  // Each identity's cool-down ends per site, read here so the API's report keeps its shape.
+  let ends: Map<string, Map<string, string | undefined>>;
   // A site or a URL; without a scheme it is read as http's, so a port, case or an IDN come out as the server keys it.
   const url = clear !== undefined && (/^[a-z][\w+.-]*:\/\//i.test(clear) ? clear : `http://${clear}`);
   const site = url && URL.canParse(url) ? siteKey(new URL(url).hostname) : "";
@@ -1411,7 +1411,12 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       const ended = new CooldownTable(cooldownPath(id, io.env), COOLDOWN_MS).clear(site);
       (bool(p, "json") ? io.err : io.out)(`${ended ? "Ended" : "No"} cool-down of ${site} for browser:${id}.`);
     }
-    cooling = new Map(report.identities.map((i) => [i.id, new CooldownTable(cooldownPath(i.id, io.env), COOLDOWN_MS)]));
+    ends = new Map(
+      report.identities.map((i) => {
+        const table = new CooldownTable(cooldownPath(i.id, io.env), COOLDOWN_MS);
+        return [i.id, new Map(i.sites.map((x) => [x.site, table.until(x.site)]))];
+      }),
+    );
   } catch (err) {
     return fail((err as Error).message);
   }
@@ -1424,7 +1429,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
         id: `browser:${i.id}`,
         file: tildify(i.file, io.env),
         total: i.total,
-        sites: i.sites.map((x) => ({ ...x, cooldownUntil: cooling.get(i.id)?.until(x.site) })),
+        sites: i.sites.map((x) => ({ ...x, cooldownUntil: ends.get(i.id)?.get(x.site) })),
       })),
     );
     return Exit.ok;
@@ -1449,7 +1454,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     // The api column shows only once a fetch or XHR of a site's pages was refused.
     const api = ident.sites.some((x) => x.apiBlock > 0);
     // The cooling column shows only while a site cools down, with the minutes left.
-    const left = ident.sites.map((x) => Date.parse(cooling.get(ident.id)?.until(x.site) ?? "") - Date.now());
+    const left = ident.sites.map((x) => Date.parse(ends.get(ident.id)?.get(x.site) ?? "") - Date.now());
     const cool = left.some((ms) => ms > 0);
     const head = [
       "site",
