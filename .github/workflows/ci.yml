@@ -14,9 +14,10 @@ concurrency:
 jobs:
   # macOS runners are few, so a pull request runs the macOS check only when it changes code that
   # behaves differently there: turno-cli and turno-core, a source or test file that branches on the
-  # platform or calls a macOS tool, the dependencies, or this workflow; or when it carries the
-  # `macos` label. Otherwise the check is skipped, which counts as passing. Pushes to main always
-  # run every Node line on macOS.
+  # platform or calls a system tool, the scripts, build and test config, the dependencies, or this
+  # workflow; or when it carries the `macos` label (read at the next push: adding a label does not
+  # start a run). Otherwise the check is skipped, which counts as passing. Pushes to main always run
+  # every Node line on macOS.
   macos-scope:
     name: macos scope
     if: github.event_name == 'pull_request'
@@ -39,19 +40,21 @@ jobs:
           LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
-          changed=$(git diff --no-renames --name-only "$BASE" HEAD)
           why=""
           if [ "$LABELED" = "true" ]; then why="the macos label"; fi
-          if [ -z "$why" ] && echo "$changed" | grep -qE '^(packages/(turno|core)/src/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
-            why="turno-cli, turno-core, dependencies or this workflow"
-          fi
-          if [ -z "$why" ]; then
-            for f in $(echo "$changed" | grep -E '^packages/[^/]+/(src|test)/.*\.(ts|mjs|js)$'); do
-              if [ -f "$f" ] && grep -qE 'process\.platform|darwin|launchctl|keychain|lstart|osascript' "$f"; then
-                why="$f is platform-specific"; break
-              fi
-            done
-          fi
+          always='^(packages/(turno|core)/src/|scripts/|bench/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|(packages/[^/]+/)?tsconfig[^/]*\.json$|(packages/[^/]+/)?vitest\.config\.[mc]?[jt]s$|\.github/workflows/ci\.yml$)'
+          platform='process\.platform|os\.platform\(|NodeJS\.Platform|"(darwin|linux|win32)"|darwin|launchctl|keychain|lstart|osascript|scutil|sysctl|networksetup|\.plist|/Applications|Library/|getuid'
+          while IFS= read -r -d '' f; do
+            [ -n "$why" ] && break
+            if printf '%s\n' "$f" | grep -qE "$always"; then why="$f is always checked on macOS"; break; fi
+            case "$f" in
+              packages/*/src/*.ts|packages/*/src/*.mjs|packages/*/src/*.js|packages/*/test/*.ts|packages/*/test/*.mjs|packages/*/test/*.js)
+                # The file as the pull request leaves it, or as it was when the pull request deletes it.
+                if { git show "HEAD:$f" 2>/dev/null || git show "$BASE:$f" 2>/dev/null; } | grep -qE "$platform"; then
+                  why="$f is platform-specific"
+                fi ;;
+            esac
+          done < <(git diff -z --no-renames --name-only "$BASE" HEAD)
           if [ -n "$why" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "macOS check runs: $why."
@@ -73,6 +76,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read # check out the code
+    env:
+      NODE_LINE: ${{ matrix.node }}
     steps: &check-steps
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         if: runner.os == 'Linux'
@@ -103,7 +108,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.scope.outputs.docs_only != 'true'
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_LINE }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
         if: steps.scope.outputs.docs_only != 'true'
@@ -126,21 +131,20 @@ jobs:
 
 
   # The pull request's macOS check, named as the required check, on the steps above.
-  # The name is written out, not built from the matrix: a skipped job reports its name before its
-  # matrix is expanded, and the required check has to find this one.
+  # No matrix: GitHub adds a matrix's values to a job's name, and the required check has to find
+  # this name as written, whether the job runs or is skipped.
   check-macos:
     name: check (macos-latest, node 24)
     needs: macos-scope
-    if: needs.macos-scope.outputs.run == 'true'
-    # One line, so the steps above read matrix.node as they do there.
-    strategy:
-      matrix:
-        os: [macos-latest]
-        node: [24]
+    # Fails closed: when the scope job did not succeed, the check runs.
+    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
     runs-on: macos-latest
+    env:
+      NODE_LINE: "24"
     permissions:
       contents: read # check out the code
     steps: *check-steps
+
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
     # not supported there, so only these two packages build and test here.
@@ -162,7 +166,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: ${{ env.NODE_LINE }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter turno-core --filter turno-browser run build
