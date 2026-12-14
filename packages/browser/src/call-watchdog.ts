@@ -1,3 +1,4 @@
+import type { PaceGate } from "./pace-gate.js";
 import { parseDuration } from "./units.js";
 
 /**
@@ -131,7 +132,9 @@ export interface DialogWatch {
 /**
  * `work`'s value, or `stuck()`'s once `limitMs` passed (0: no limit) or, with `dialogs`, once a
  * dialog opened (or showed when the call began) and still shows a grace period later. While
- * `held()` (the person has the browser), neither counts: the watchdog looks again later.
+ * `held()` (the person has the browser), neither counts: the watchdog looks again later. The time
+ * the call's own pace holds ran (`pace`, `pace-gate.ts`) is added to the limit; while one runs,
+ * the watchdog looks again at most once a second.
  */
 export async function watchCall<T>(
   work: Promise<T>,
@@ -139,6 +142,7 @@ export async function watchCall<T>(
   held: () => boolean,
   stuck: (reason: "limit" | "dialog") => T | Promise<T>,
   dialogs?: DialogWatch,
+  pace?: { gate: PaceGate; session: string },
 ): Promise<T> {
   if (!limitMs && !dialogs) return await work;
   let timer: NodeJS.Timeout | undefined;
@@ -146,11 +150,18 @@ export async function watchCall<T>(
   let stop: (() => void) | undefined;
   const over = new Promise<"limit" | "dialog">((resolve) => {
     if (limitMs) {
-      const arm = () => {
-        timer = setTimeout(() => (held() ? arm() : resolve("limit")), limitMs);
+      let start = Date.now();
+      const arm = (ms: number) => {
+        timer = setTimeout(() => {
+          // While the person has the browser, the limit starts again.
+          if (held()) start = Date.now();
+          const left = start + limitMs + (pace?.gate.heldMs(pace.session, start) ?? 0) - Date.now();
+          if (left <= 0) resolve("limit");
+          else arm(Math.max(left, pace?.gate.holding(pace.session) ? Math.min(limitMs, 1_000) : 0));
+        }, ms);
         timer.unref?.();
       };
-      arm();
+      arm(limitMs);
     }
     if (dialogs) {
       const grace = dialogs.graceMs ?? DIALOG_GRACE_MS;

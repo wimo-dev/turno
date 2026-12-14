@@ -123,10 +123,12 @@ async function startInProcess(
     idleMs?: number;
     sweepMs?: number;
     leaseMs?: number;
+    holding?: () => boolean;
   } = {},
 ): Promise<BackgroundServer & { reasons: string[] }> {
   const reasons: string[] = [];
-  const server = await serveBackground(await host(options.tools ?? [sessionTool()]), {
+  const served = Object.assign(await host(options.tools ?? [sessionTool()]), { holding: options.holding });
+  const server = await serveBackground(served, {
     identity: { id: ID, env },
     idleMs: options.idleMs ?? 0,
     sharing: () => options.sharing ?? "session",
@@ -354,6 +356,16 @@ describe("the background server in process", () => {
     expect(existsSync(backgroundStatePath(ID, env))).toBe(false);
     expect(existsSync(backgroundSocketPath(ID, env))).toBe(false);
     expect(backgroundStatus(ID, { env })).toBeUndefined();
+  });
+
+  it("does not exit while the pace holds a request, between calls too", async () => {
+    let holding = true;
+    const server = await startInProcess({ idleMs: 200, sweepMs: 50, holding: () => holding });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(server.reasons).toEqual([]);
+    holding = false;
+    await server.closed;
+    expect(server.reasons).toEqual(["no request for 0s"]);
   });
 
   it("does not exit while a call runs past the idle limit", async () => {

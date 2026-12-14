@@ -81,4 +81,24 @@ describe("the pace gate", () => {
       expect(() => gate(pace)).toThrow(/pace\.json cannot be read .*remove it to start the pace over/);
     }
   });
+
+  it("counts a session's own holds once, and none past its slot and grace", () => {
+    const g = gate({});
+    const t0 = now;
+    const mine = { session: "s", agent: true, until: t0 + 10_000 };
+    const a = g.hold(mine);
+    now += 1_000;
+    const b = g.hold(mine);
+    g.hold({ session: "other", agent: true, until: t0 + 5_000 });
+    g.hold({ session: "s", agent: false, until: t0 + 60_000 });
+    now += 1_000;
+    a();
+    now += 1_000;
+    [b, b].forEach((release) => release());
+    expect([g.holding("s"), g.holding(), g.heldMs("s", t0)]).toEqual([false, true, 3_000]);
+    // Never released: it counts until its slot and a second of grace, then nothing holds.
+    g.hold({ session: "s", agent: true, until: now + 2_000 });
+    now += 10_000;
+    expect([g.heldMs("s", t0), g.heldMs("other", t0), g.holding()]).toEqual([6_000, 5_000, false]);
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CALL_TIMEOUT_MS,
   DEFAULT_SCRIPT_TIMEOUT_MS,
@@ -7,6 +7,7 @@ import {
   stuckMessage,
   watchCall,
 } from "../src/call-watchdog.js";
+import { PaceGate } from "../src/pace-gate.js";
 
 describe("call watchdog", () => {
   it("reads the limit from TURNO_BROWSER_CALL_TIMEOUT and refuses what is not a duration", () => {
@@ -76,6 +77,41 @@ describe("call watchdog", () => {
         () => "stuck",
       ),
     ).toBe("done");
+  });
+
+  it("adds the time the call's own pace holds ran to the limit, to the millisecond", async () => {
+    vi.useFakeTimers();
+    try {
+      // A 100 ms limit, a gate whose hold runs from `from` until released at `to` (or its slot and grace).
+      const answered = async (from: number, to: number | undefined, until = 60_000) => {
+        const t0 = Date.now();
+        const gate = new PaceGate({}, "unused");
+        let release = () => {};
+        const hold = () => void (release = gate.hold({ session: "s", agent: true, until: t0 + until }));
+        vi.setSystemTime(t0 + Math.min(from, 0));
+        if (from <= 0) hold();
+        vi.setSystemTime(t0);
+        const done = watchCall(
+          new Promise(() => {}),
+          100,
+          () => false,
+          () => "stuck",
+          undefined,
+          { gate, session: "s" },
+        );
+        if (from > 0) setTimeout(hold, from);
+        if (to !== undefined) setTimeout(() => release(), to);
+        const at = done.then(() => Date.now() - t0);
+        await vi.advanceTimersByTimeAsync(5_000);
+        return await at;
+      };
+      expect(await answered(0, 650)).toBe(750);
+      expect(await answered(-50, 30)).toBe(130);
+      // Never released: it ends at its slot (200 ms) and a second of grace.
+      expect(await answered(50, undefined, 200)).toBe(1_250);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers a call a second after a dialog opened, while the dialog still shows", async () => {

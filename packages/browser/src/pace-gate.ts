@@ -20,6 +20,13 @@ const MAX_HOLD_MS = 60_000;
 type Budget = NonNullable<PaceSettings["budgets"]>[number];
 type Rule = Budget & { windowMs: number; host: HostPattern; path: RegExp | undefined };
 
+/** A grace past a hold's slot: the request goes on, then its holder releases the hold. */
+const HOLD_GRACE_MS = 1_000;
+
+/** Who holds a request, and until when at most (its slot, epoch ms): an agent's call in `session`, or a page. */
+export type Holder = { session?: string; agent: boolean; until: number };
+type Hold = Holder & { from: number; to?: number };
+
 /** When a request may go (`at`, epoch ms), and the budget or default gap that decided it (`why`). */
 export type Slot = { at: number; why: string };
 
@@ -39,6 +46,7 @@ export class PaceGate {
   private readonly log = new Map<string, number[]>();
   /** The time of the agent's last request to each site. */
   private readonly lastAgent = new Map<string, number>();
+  private holds: Hold[] = [];
 
   constructor(
     private readonly settings: PaceSettings,
@@ -95,6 +103,49 @@ export class PaceGate {
     if (agent) this.lastAgent.set(site, slot.at);
     if (hits.length) this.save();
     return { ...slot, taken: true };
+  }
+
+  /**
+   * Marks a hold from now until the returned function runs (once), and never past its slot (`until`)
+   * and a short grace: a hold nothing releases ends there all the same. Use `held` where it can.
+   */
+  hold(holder: Holder): () => void {
+    const now = this.now();
+    const hold: Hold = { ...holder, from: now };
+    // Kept an hour after they end: longer than the watchdog looks back.
+    this.holds = [...this.holds.filter((h) => this.end(h, now) > now - 3_600_000), hold];
+    return () => {
+      hold.to ??= this.now();
+    };
+  }
+
+  /** `work`, as a hold of `holder` while it runs. */
+  async held<T>(holder: Holder, work: () => Promise<T>): Promise<T> {
+    return await Promise.resolve().then(work).finally(this.hold(holder));
+  }
+
+  /** True while a hold of the agent's runs, in `session` or in any: the background server is busy. */
+  holding(session?: string): boolean {
+    const now = this.now();
+    const mine = (h: Holder) => h.agent && (session === undefined || h.session === session);
+    return this.holds.some((h) => mine(h) && h.to === undefined && h.until + HOLD_GRACE_MS > now);
+  }
+
+  /** How long the agent's holds in `session` ran since `since` (epoch ms): overlapping ones count once. */
+  heldMs(session: string | undefined, since: number): number {
+    const now = this.now();
+    const spans = this.holds
+      .filter((h) => h.agent && h.session === session)
+      .map((h) => [Math.max(h.from, since), this.end(h, now)] as const)
+      .sort((a, b) => a[0] - b[0]);
+    let [total, reached] = [0, since];
+    for (const [from, to] of spans)
+      [total, reached] = [total + Math.max(0, to - Math.max(from, reached)), Math.max(reached, to)];
+    return total;
+  }
+
+  private end(h: Hold, now: number): number {
+    return Math.min(h.to ?? now, h.until + HOLD_GRACE_MS, now);
   }
 
   private save(): void {
