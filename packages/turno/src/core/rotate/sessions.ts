@@ -91,14 +91,17 @@ function tmuxSocket(tmux: string | undefined): string | undefined {
   return /^(.+),\d+,\d+$/.exec(tmux ?? "")?.[1];
 }
 
-/** Orca wins over tmux: its handle names one terminal; a tmux pane needs the pane id and its socket. */
+/**
+ * A tmux pane wins over an Orca handle: the pane is the innermost terminal and addresses the exact
+ * pane, while text typed through the Orca handle reaches whichever pane of that terminal is active.
+ */
 function terminalOf(vars: Record<string, string> | undefined): TerminalRef | undefined {
   if (!vars) return undefined;
-  if (vars.ORCA_TERMINAL_HANDLE) return { kind: "orca", handle: vars.ORCA_TERMINAL_HANDLE };
   if (vars.TMUX_PANE) {
     const socket = tmuxSocket(vars.TMUX);
     return { kind: "tmux", pane: vars.TMUX_PANE, ...(socket ? { socket } : {}) };
   }
+  if (vars.ORCA_TERMINAL_HANDLE) return { kind: "orca", handle: vars.ORCA_TERMINAL_HANDLE };
   return undefined;
 }
 
