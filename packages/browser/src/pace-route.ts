@@ -3,9 +3,10 @@ import type { Holder, PaceGate, Slot } from "./pace-gate.js";
 import { isMainFrameNavigation } from "./policy-guard.js";
 
 /**
- * The pace (`pace-gate.ts`) on a browser's main-frame navigations, whoever starts them: a route
- * on the whole context holds one until its slot, or aborts it when the slot is further than the
- * longest hold. The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
+ * The pace (`pace-gate.ts`) on a browser's main-frame navigations, whoever starts them, and on its
+ * pages' fetch/XHR requests: a route on the whole context holds one until its slot, or aborts it
+ * when the slot is further than the longest hold. A fetch/XHR request is the page's own: budgets
+ * hold it, the default's gap between the agent's requests does not. The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
  * request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
  * so a tab keeps the page it was on. A hold ends with its request: when it fails, is replaced, or its
  * page or the context closes (its slot is given back: it never went).
@@ -94,15 +95,16 @@ export class PaceRoute {
     const navigation = isMainFrameNavigation(request);
     const page = pageOf(request);
     const session = page && this.caller(page);
+    const fetched = !navigation && ["fetch", "xhr"].includes(request.resourceType());
     try {
-      const looked = navigation || ["fetch", "xhr"].includes(request.resourceType());
-      const refused = looked ? this.gate.refuse?.(url) : undefined;
+      const refused = navigation || fetched ? this.gate.refuse?.(url) : undefined;
       if (refused) return await this.stop(route, refused, session);
+      let error: string | undefined;
       // Uncounted: what `before` waited for, and the guard's way back to a tab's last allowed page.
-      if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url))) {
-        const error = await this.pass(url, this.gate.reserve(url, session !== undefined), session, request);
-        if (error !== undefined) return error ? await this.stop(route, error, session) : undefined;
-      }
+      if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url)))
+        error = await this.pass(url, this.gate.reserve(url, session !== undefined), session, request);
+      else if (fetched) error = await this.pass(url, this.gate.reserve(url, false), undefined, request);
+      if (error !== undefined) return error ? await this.stop(route, error, session) : undefined;
     } catch (error) {
       return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`, session);
     }
@@ -130,7 +132,8 @@ export class PaceRoute {
       this.gate.unreserve(url, slot);
       return "";
     }
-    const text = `held a navigation to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
+    const what = request && !isMainFrameNavigation(request) ? "a request" : "a navigation";
+    const text = `held ${what} to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
     this.events.push({ at: performance.now(), text, session });
     return undefined;
   }
