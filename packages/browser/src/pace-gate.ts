@@ -9,7 +9,7 @@ import { parseDuration } from "./units.js";
 /**
  * The pace of an identity (`pace.ts`) at work: when the next request to a URL may go. Each budget
  * keeps the times it counted (a sliding window, kept in `pace.json` across restarts; a time past the
- * longest hold comes from a clock that went back and is dropped). A request waits for the latest slot
+ * longest hold comes from a clock that went back and counts at the longest hold). A request waits for the latest slot
  * among the budgets its URL matches, and an agent's request also for the default's gap since its last
  * request to the site, give or take the jitter, which also spreads a held request's release.
  */
@@ -93,12 +93,18 @@ export class PaceGate {
     const now = this.now();
     const hits = this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(u.pathname)));
     const site = siteKey(u.hostname);
+    // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
+    // request still goes out after it). One older than the longest gap can no longer hold anything.
     for (const [k, t] of this.lastAgent)
-      if (t > now + MAX_HOLD_MS || t < now - 2 * this.gapMs) this.lastAgent.delete(k);
+      if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
+      else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
     const gap = agent && this.settings.default ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1)) : undefined;
     if (!hits.length && gap === undefined) return undefined;
+    let clamped = false;
     const slots: Slot[] = hits.map((r) => {
-      const times = this.log.get(r.match)!.filter((t) => t > now - r.windowMs && t <= now + MAX_HOLD_MS);
+      const kept = this.log.get(r.match)!.filter((t) => t > now - r.windowMs);
+      const times = kept.map((t) => Math.min(t, now + MAX_HOLD_MS));
+      clamped ||= times.some((t, i) => t !== kept[i]);
       this.log.set(r.match, times);
       const full = times.length >= r.limit ? times[times.length - r.limit]! + r.windowMs : 0;
       // Not before the last slot: a budget's requests go in the order they took their slots (a page's
@@ -111,7 +117,11 @@ export class PaceGate {
     }
     const slot = slots.reduce((a, b) => (b.at > a.at ? b : a));
     if (slot.at > now) slot.at += this.jitter * this.gapMs * this.random();
-    if (slot.at - now > Math.min(maxWaitMs, MAX_HOLD_MS)) return { ...slot, taken: false };
+    if (slot.at - now > Math.min(maxWaitMs, MAX_HOLD_MS)) {
+      // Saved, so a restart does not read the times ahead again.
+      if (clamped) this.save();
+      return { ...slot, taken: false };
+    }
     for (const r of hits) this.log.get(r.match)!.push(slot.at);
     const lastAgent = this.lastAgent.get(site);
     if (agent) this.lastAgent.set(site, slot.at);

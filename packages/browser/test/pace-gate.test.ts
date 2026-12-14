@@ -76,11 +76,15 @@ describe("the pace gate", () => {
     now += 30_000;
     const g = gate(pace);
     expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 30_000 });
-    // A clock that goes back an hour forgets the times past the longest hold, before and after a restart.
+    // A clock that goes back an hour keeps what was counted, at most the longest hold ahead: the budget
+    // stays full for a window after that, not an hour, before and after restarts.
+    const ahead = { wait: 120_000, taken: false };
     now -= 3_600_000;
-    expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 0 });
+    expect(at(g, "https://example.com/", true)).toMatchObject(ahead);
     now -= 3_600_000;
-    expect(at(gate(pace), "https://example.com/")).toMatchObject({ wait: 0 });
+    expect(at(gate(pace), "https://example.com/")).toMatchObject(ahead);
+    now += 100_000;
+    expect(at(gate(pace), "https://example.com/")).toMatchObject({ wait: 20_000, taken: true });
     for (const text of ["{ not json", "{}", "[]", '{"budgets":{"example.com":["2000000"]}}']) {
       sb.write("state/pace.json", text);
       expect(() => gate(pace)).toThrow(/pace\.json cannot be read .*remove it to start the pace over/);
@@ -105,5 +109,24 @@ describe("the pace gate", () => {
     g.hold({ session: "s", agent: true, until: now + 2_000 });
     now += 10_000;
     expect([g.heldMs("s", t0), g.heldMs("other", t0), g.holding()]).toEqual([6_000, 5_000, false]);
+  });
+
+  it("keeps a held slot when the clock goes back a little, and bounds every slot by the longest hold", () => {
+    const g = gate({ default: { interval: "50s" } });
+    at(g, "https://example.com/", true);
+    expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 50_000, taken: true });
+    now -= 11_000;
+    // Its slot is now 61 s ahead: it counts at 60 s, so the next waits a gap after it.
+    expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 110_000, taken: false });
+    const minute = gate({ budgets: [{ match: "a.example.com", limit: 1, window: "1m" }] });
+    for (const wait of [0, 60_000]) expect(at(minute, "https://a.example.com/")).toMatchObject({ wait, taken: true });
+    expect(at(minute, "https://a.example.com/")).toMatchObject({ wait: 120_000, taken: false });
+    const long = gate({ budgets: [{ match: "b.example.com", limit: 1, window: "90s" }] });
+    long.reserve("https://b.example.com/", false);
+    expect(long.reserve("https://b.example.com/", false, 120_000)!.taken).toBe(false);
+    const jitter = gate({ default: { interval: "4s", jitter: 50 } }, () => 1);
+    at(jitter, "https://example.com/", true);
+    now += 4_001;
+    expect(at(jitter, "https://example.com/", true)!.wait).toBeGreaterThan(0);
   });
 });
