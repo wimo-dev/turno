@@ -4,9 +4,12 @@ import {
   fchmodSync,
   fstatSync,
   linkSync,
+  mkdirSync,
   openSync,
   readdirSync,
   rmSync,
+  rmdirSync,
+  statSync,
   writeSync,
 } from "node:fs";
 import { join } from "node:path";
@@ -182,17 +185,77 @@ export function appendLog(env: NodeJS.ProcessEnv, entry: Record<string, unknown>
   }
 }
 
+/** Sleep without a timer: the lock is held for one read and one write. */
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Run `fn` holding a lock folder next to a session's claim, so two read-then-write changes (the owner's
+ * heartbeat and `turno rotate ready`) never undo each other. Waits up to `waitMs`, then gives up
+ * (undefined). A lock older than 10 s is left by a crash and taken over.
+ */
+function withClaimLock<T>(env: NodeJS.ProcessEnv, sessionId: string, waitMs: number, fn: () => T): T | undefined {
+  const lock = `${claimFile(env, sessionId)}.lock`;
+  ensurePrivateDir(rotateDir(env), env);
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      mkdirSync(lock, { mode: 0o700 });
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 10_000) rmdirSync(lock);
+      } catch {
+        // removed by its holder meanwhile
+      }
+      if (Date.now() >= deadline) return undefined;
+      pause(10);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try {
+      rmdirSync(lock);
+    } catch {
+      // already gone
+    }
+  }
+}
+
 /**
  * What `turno rotate ready` does: the session says it has paused. Moves an instructed claim to ready and
  * returns true; false with no claim or a claim in any other state.
  */
 export function markReady(env: NodeJS.ProcessEnv, sessionId: string): boolean {
-  const claim = readClaim(env, sessionId);
-  if (claim?.state !== "instructed") return false;
-  const at = Math.floor(Date.now() / 1000);
-  writeClaim(env, { ...claim, state: "ready", updatedAt: at });
-  appendLog(env, { at, sessionId, event: "ready", source: claim.source, target: claim.target });
-  return true;
+  return (
+    withClaimLock(env, sessionId, 2000, () => {
+      const claim = readClaim(env, sessionId);
+      if (claim?.state !== "instructed") return false;
+      const at = Math.floor(Date.now() / 1000);
+      writeClaim(env, { ...claim, state: "ready", updatedAt: at });
+      appendLog(env, { at, sessionId, event: "ready", source: claim.source, target: claim.target });
+      return true;
+    }) ?? false
+  );
+}
+
+/**
+ * The owner's heartbeat: set `updatedAt` of the claim begun at `startedAt`, keeping all else as it is on
+ * disk (a ready the session wrote stays). False when the claim is another one now, or the lock is busy
+ * (the next heartbeat tries again).
+ */
+export function touchClaim(env: NodeJS.ProcessEnv, sessionId: string, startedAt: number, at: number): boolean {
+  return (
+    withClaimLock(env, sessionId, 0, () => {
+      const claim = readClaim(env, sessionId);
+      if (claim?.startedAt !== startedAt) return false;
+      writeClaim(env, { ...claim, updatedAt: at });
+      return true;
+    }) ?? false
+  );
 }
 
 const pausedFile = (env: NodeJS.ProcessEnv) => join(rotateDir(env), "paused");

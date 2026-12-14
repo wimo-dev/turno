@@ -94,13 +94,15 @@ interface World {
  */
 function world(
   o: {
-    status?: (at: number, w: World) => string | undefined;
+    status?: (at: number, w: World, sessionId: string) => string | undefined;
     sayReady?: boolean;
     pidAlive?: (w: World, pid: number) => boolean;
     alive?: () => Promise<boolean>;
     send?: (text: string) => Promise<void>;
     findSession?: (w: World) => { pid: number; profile: string } | undefined;
     exhausted?: boolean;
+    /** Runs after each sleep of rotate, with the clock moved on. */
+    onSleep?: (w: World) => void;
   } = {},
 ): World {
   let t = T0;
@@ -135,6 +137,7 @@ function world(
       now: () => t,
       async sleep(ms) {
         t += ms;
+        o.onSleep?.(w);
       },
       pidAlive: (pid) => {
         asked.push(pid);
@@ -146,10 +149,7 @@ function world(
       findSession: () =>
         o.findSession ? o.findSession(w) : launched() ? { pid: 5000, profile: "personal" } : undefined,
       sourceExhausted: () => o.exhausted ?? false,
-      statusOf: (id) => {
-        expect(id).toBe("s-1");
-        return o.status ? o.status(elapsed(), w) : "idle";
-      },
+      statusOf: (id) => (o.status ? o.status(elapsed(), w, id) : "idle"),
     },
   };
   return w;
@@ -204,6 +204,46 @@ describe("rotate: one rotation", () => {
     expect(log()).toContainEqual(
       expect.objectContaining({ event: "stale-replaced", oldState: "instructed", oldStartedAt: T0S - 29 * 60 }),
     );
+  });
+
+  it("an owned claim stays fresh while it waits", async () => {
+    // Started long ago but updated a minute ago: its owner is still at work, so it is not taken over.
+    const busy: Claim = {
+      version: 1,
+      sessionId: "s-1",
+      source: "work",
+      target: "side",
+      state: "instructed",
+      startedAt: T0S - 60 * 60,
+      updatedAt: T0S - 60,
+    };
+    writeClaim(sb.env, busy);
+    const w = world();
+    expect(await rotateOne(decision, session, w.deps)).toEqual(busy);
+    expect(w.calls).toEqual([]);
+
+    // s-1 is instructed (and says ready), then waits its turn while this process works on s-2 for 40
+    // minutes: every wait refreshes it, and keeps its ready.
+    sb.cleanup();
+    sb = sandbox();
+    let oldest = 0;
+    const host = world({
+      status: (_at, _x, id) => (id === "s-2" ? "busy" : "idle"),
+      onSleep: (x) => {
+        const c = readClaim(sb.env, "s-1");
+        if (c) oldest = Math.max(oldest, T0S + x.elapsed() - c.updatedAt);
+      },
+    });
+    host.deps.config = { ...config, readyTimeoutMs: 40 * 60_000 };
+    const first = await instruct(decision, session, host.deps);
+    expect(first.state).toBe("instructed");
+    const other = { ...session, sessionId: "s-2", pid: 4343 };
+    expect((await instruct({ ...decision, sessionId: "s-2" }, other, host.deps)).state).toBe("failed");
+    expect(host.elapsed()).toBe(40 * 60);
+    expect(oldest).toBeLessThanOrEqual(60);
+    expect(readClaim(sb.env, "s-1")?.state).toBe("ready");
+    expect((await finish(first, session, host.deps)).state).toBe("done");
+    expect(log().some((e) => e.event === "not-confirmed")).toBe(false);
   });
 
   it("two rotations never both take a session", async () => {

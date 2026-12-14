@@ -9,6 +9,7 @@ import {
   readClaim,
   staleAfterSeconds,
   takeOverClaim,
+  touchClaim,
   writeClaim,
 } from "./state.js";
 import type { TerminalDriver } from "./terminal.js";
@@ -63,6 +64,34 @@ type RotateDecision = Extract<Decision, { kind: "rotate" }>;
  */
 const taken = new WeakSet<Claim>();
 
+/**
+ * The claims this process is moving and has not finished (session id to `startedAt`). Each wait refreshes
+ * them all, so a claim stays fresh while it waits for `finish`, behind other sessions, as long as its
+ * owner runs.
+ */
+const moving = new Map<string, number>();
+/** When each set of deps (one per watcher or command) last refreshed its claims. */
+const lastBeat = new WeakMap<RotateDeps, number>();
+/** At most one heartbeat a minute. */
+const HEARTBEAT_MS = 60_000;
+
+/** Set `updatedAt` of every claim this process is moving, at most once a minute. */
+function heartbeat(deps: RotateDeps): void {
+  const now = deps.now();
+  const last = lastBeat.get(deps);
+  if (last !== undefined && now - last < HEARTBEAT_MS) return;
+  lastBeat.set(deps, now);
+  for (const [sessionId, startedAt] of moving) {
+    try {
+      touchClaim(deps.env, sessionId, startedAt, seconds(now));
+    } catch {
+      // best effort: the next heartbeat, or the next state change, writes it
+    }
+  }
+}
+
+const FINAL: ReadonlySet<Claim["state"]> = new Set(["done", "failed", "stale"]);
+
 /** Whether `claim` was taken by `instruct` in this process (and so may be passed to `finish`). */
 export function ownsClaim(claim: Claim): boolean {
   return taken.has(claim);
@@ -114,6 +143,7 @@ function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps): Claim {
   const next: Claim = { ...claim, ...patch, updatedAt: seconds(deps.now()) };
   writeClaim(deps.env, next);
   taken.add(next);
+  if (FINAL.has(next.state)) moving.delete(next.sessionId);
   appendLog(deps.env, {
     at: next.updatedAt,
     sessionId: next.sessionId,
@@ -134,6 +164,7 @@ async function waitFor(deps: RotateDeps, deadlineMs: number, everyMs: number, do
     if (done()) return true;
     const left = deadlineMs - deps.now();
     if (left <= 0) return false;
+    heartbeat(deps);
     await deps.sleep(Math.min(everyMs, left));
   }
 }
@@ -156,6 +187,16 @@ function promptVars(claim: Claim, deps: RotateDeps) {
  * is returned unchanged, and nothing else happens.
  */
 export async function instruct(d: RotateDecision, s: RotatableSession, deps: RotateDeps): Promise<Claim> {
+  try {
+    return await instructSteps(d, s, deps);
+  } catch (err) {
+    // A rotation that broke off is never kept fresh: once stale, it is reported and replaced.
+    moving.delete(d.sessionId);
+    throw err;
+  }
+}
+
+async function instructSteps(d: RotateDecision, s: RotatableSession, deps: RotateDeps): Promise<Claim> {
   const { env, config } = deps;
   const now = seconds(deps.now());
   const held = readClaim(env, d.sessionId);
@@ -180,6 +221,7 @@ export async function instruct(d: RotateDecision, s: RotatableSession, deps: Rot
     );
   }
   taken.add(fresh);
+  moving.set(fresh.sessionId, fresh.startedAt);
   if (held)
     appendLog(env, {
       at: now,
@@ -217,6 +259,17 @@ export async function instruct(d: RotateDecision, s: RotatableSession, deps: Rot
  */
 export async function finish(claim: Claim, s: RotatableSession, deps: RotateDeps): Promise<Claim> {
   if (!taken.has(claim) || claim.state !== "instructed") return claim;
+  try {
+    return await finishSteps(claim, s, deps);
+  } catch (err) {
+    moving.delete(claim.sessionId);
+    throw err;
+  }
+}
+
+async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps): Promise<Claim> {
+  // It may have waited its turn behind other sessions: fresh again before anything else.
+  heartbeat(deps);
   const { env, config } = deps;
   const ref = claim.terminal;
   if (!ref) return fail(claim, "no terminal is known for this session", deps);
