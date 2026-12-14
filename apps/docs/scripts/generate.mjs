@@ -200,12 +200,21 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
     "hosts.<name>.orca": "this machine's Orca environment for the host; with it set and Orca also running on this machine, --on opens in Orca by default, otherwise in tmux",
     "hosts.<name>.home": "the home folder on this host",
     "hosts.<name>.owner": 'whose machine it is: "me" (default) or "other"',
+    "rotate.enabled": "true or false: whether turno rotate moves sessions; true whenever the [rotate] table exists, and without the table rotation is off (default: true)",
+    "rotate.threshold": "percent used of the 5-hour or weekly window that makes turno move a session to another account, a whole number from 50 to 99 (default: 95)",
+    "rotate.exclude": 'profiles that are never a target and whose sessions are never moved out, like ["side"] (default: none)',
+    "rotate.pool": "profiles that may be a target; when empty, every Claude Code profile that is not excluded and is logged in (default: empty)",
+    "rotate.launcher": "the one-word command that starts the new session (default: turno)",
+    "rotate.terminal": "where sessions run: auto, orca or tmux (default: auto)",
+    "rotate.pause_prompt": "the text typed into the session that is being moved; {target}, {source}, {percent}, {reset_in} and {session} are filled in (default: write a resume note, then run turno rotate ready)",
+    "rotate.resume_prompt": "the first prompt of the new session, with the same placeholders (default: continue from the resume note)",
+    "rotate.ready_timeout": 'how long to wait for the session to say it is ready, like "10m" or "90s" (default: 10m)',
   };
   const described = new Set([...keys.map(([k]) => k), ...Object.keys(EXTRA)]);
   const all = [];
   for (const [tableName, names] of Object.entries(known)) {
     for (const n of names) {
-      if (tableName === "" && ["profiles", "agents", "projects", "hosts", "open", "mcpd"].includes(n)) continue;
+      if (tableName === "" && ["profiles", "agents", "projects", "hosts", "rotate", "open", "mcpd"].includes(n)) continue;
       const prefix = tableName === "" ? "" : tableName === "profiles.*" ? "profiles.<name>." : tableName === "agents.*" ? "agents.<agent>." : tableName === "projects[]" ? "projects[]." : tableName === "hosts.*" ? "hosts.<name>." : `${tableName}.`;
       all.push(`${prefix}${n}`);
     }
@@ -234,7 +243,7 @@ meta("reference/cli/meta.json", { title: "Commands", defaultOpen: true, pages: c
         "",
         "## Keys turno writes for you",
         "",
-        "Profiles, folder rules and hosts have their own commands (`turno profile add`, `turno profile assign`, `turno host add`), and a rule's server set is edited in the file.",
+        "Profiles, folder rules and hosts have their own commands (`turno profile add`, `turno profile assign`, `turno host add`), and a rule's server set and the `[rotate]` keys are edited in the file.",
         "",
         table(
           ["Key", "What it does"],
