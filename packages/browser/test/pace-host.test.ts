@@ -32,5 +32,8 @@ describe("the pace in the host", () => {
     mkdirSync(identityStateDir("site", sb.env), { recursive: true });
     writeFileSync(join(identityStateDir("site", sb.env), "pace.json"), "{");
     await expect(host()).rejects.toThrow(/pace\.json cannot be read/);
+    // With no pace, the gate (there for a cool-down) reads no pace.json and lets read mode be.
+    writeIdentitySettings("site", { pace: null }, sb.env);
+    expect([(await host()).holding?.(), (await host({ engine: "lightpanda" })).holding?.()]).toEqual([false, false]);
   });
 });

@@ -58,6 +58,13 @@ export class PaceGate {
 
   /** Why a request to `url` may not go at all (it then takes no slot), checked before `reserve`. */
   refuse?: (url: string) => string | undefined;
+  /**
+   * When the last cool-down that `refuse` applies ends (epoch ms), or undefined with none on: the
+   * route stays registered until then (`PaceRoute.sync`). It reads through the clears as `refuse`
+   * does, so one cleared in another process has ended; whoever sets it calls `sync()` when a
+   * cool-down starts, when it is cleared here, and when a check finds a clear from another process.
+   */
+  cooling?: () => number | undefined;
   private holds: Hold[] = [];
 
   constructor(
@@ -70,16 +77,18 @@ export class PaceGate {
     this.gapMs = settings.default ? parseDuration(settings.default.interval)! : 0;
     this.jitter = (settings.default?.jitter ?? 0) / 100;
     let kept: Record<string, number[]> = {};
-    try {
-      const b = (JSON.parse(readFileSync(file, "utf8")) as { budgets?: unknown } | null)?.budgets;
-      const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
-      if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
-        throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
-      kept = b as Record<string, number[]>;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-        throw new Error(`${file} cannot be read (${(error as Error).message}); remove it to start the pace over`);
-    }
+    // Read only with budgets: an identity with none has a gate too (for a cool-down), and no use for the file.
+    if (this.rules.length)
+      try {
+        const b = (JSON.parse(readFileSync(file, "utf8")) as { budgets?: unknown } | null)?.budgets;
+        const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
+        if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
+          throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
+        kept = b as Record<string, number[]>;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+          throw new Error(`${file} cannot be read (${(error as Error).message}); remove it to start the pace over`);
+      }
     for (const r of this.rules) this.log.set(r.match, kept[r.match] ?? []);
   }
 
