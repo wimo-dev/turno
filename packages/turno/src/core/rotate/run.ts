@@ -7,6 +7,7 @@ import {
   appendLog,
   createClaim,
   readClaim,
+  replaceClaim,
   staleAfterSeconds,
   takeOverClaim,
   touchClaim,
@@ -19,7 +20,10 @@ import type { TerminalDriver } from "./terminal.js";
  * type the pause prompt (`instruct`); then wait for `turno rotate ready`, end the old process, launch
  * the same conversation under the target profile and check that it runs (`finish`). Every state change
  * is written to the claim and appended to log.jsonl. Nothing here is retried: a step that may or may
- * not have happened is recorded, never done twice.
+ * not have happened is recorded, never done twice. A rotation that has ended nothing lets go of its
+ * claim (state stale, with a note) when it cannot go on, so a later tick may move the session again;
+ * once the old process is ended, a failure holds the claim for a person, with the line that continues
+ * the conversation by hand.
  */
 
 /** How often the watcher looks again; the wait for an idle session checks this often. */
@@ -34,8 +38,10 @@ const PID_POLL_MS = 1_000;
 /** Before `/exit`, how long the session gets to finish its turn and turn idle, and how often it is checked. */
 const IDLE_GRACE_MS = 20_000;
 const IDLE_POLL_MS = 2_000;
-/** The new session must show up within this long. */
-const VERIFY_MS = 60_000;
+/** The new session must show up within this long: resuming a long transcript on a loaded host is slow. */
+const VERIFY_MS = 120_000;
+/** A wait that a stop may cut short looks at the stop at least this often. */
+const STOP_POLL_MS = 5_000;
 const VERIFY_POLL_MS = 5_000;
 
 export interface RotateDeps {
@@ -49,12 +55,27 @@ export interface RotateDeps {
   signal(pid: number, sig: NodeJS.Signals): void;
   /** The running session with this id, and the profile it runs under. */
   findSession(sessionId: string): { pid: number; profile: string } | undefined;
+  /**
+   * A live process whose session file names this conversation, unless its start proves the pid now
+   * belongs to a later process: the check before a launch, which must never overlook a running copy.
+   */
+  anyCopy(sessionId: string): number | undefined;
   /** The source profile has reached its limit: waiting for the pause is pointless. */
   sourceExhausted(): boolean;
   /** The session's status now, from its session file; only "idle" is safe to type into. */
   statusOf(sessionId: string): string | undefined;
   /** Told once this process has taken a claim, before it waits for anything. */
   onClaimed?(claim: Claim): void;
+  /**
+   * The [rotate] table as config.toml says now, read when a relaunch starts: a claim may wait hours in
+   * the queue. Undefined (or none given) keeps `config`.
+   */
+  freshConfig?(): RotateConfig | undefined;
+  /**
+   * Aborted when the watcher, or `turno rotate now`, is told to stop. A rotation that has ended nothing
+   * lets go of its claim at once; one past `/exit` launches the new session and skips the check.
+   */
+  stop?: AbortSignal;
 }
 
 type RotateDecision = Extract<Decision, { kind: "rotate" }>;
@@ -140,8 +161,8 @@ export function launchCommand(
   return `cd ${quoteSh(cwd)} && ${bare(launcher)} ${bare(target)} --resume ${bare(sessionId)} ${quoteSh(prompt)}`;
 }
 
-/** Move a claim to its next state: written to disk and to the log. */
-function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps): Claim {
+/** Move a claim to its next state: written to disk and to the log (as `event`, by default the state). */
+function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps, event?: string): Claim {
   const next: Claim = { ...claim, ...patch, updatedAt: seconds(deps.now()) };
   writeClaim(deps.env, next);
   taken.add(next);
@@ -149,7 +170,7 @@ function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps): Claim {
   appendLog(deps.env, {
     at: next.updatedAt,
     sessionId: next.sessionId,
-    event: next.state,
+    event: event ?? next.state,
     source: next.source,
     target: next.target,
     ...(patch.note ? { note: patch.note } : {}),
@@ -158,18 +179,57 @@ function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps): Claim {
   return next;
 }
 
+/** The rotation ended something and cannot go on: the claim holds the session until a person clears it. */
 const fail = (claim: Claim, text: string, deps: RotateDeps) =>
   step(claim, { state: "failed", note: withNote(claim, text) }, deps);
 
-/** Check `done` now and every `everyMs` until it holds (true) or `deadlineMs` passes (false). */
-async function waitFor(deps: RotateDeps, deadlineMs: number, everyMs: number, done: () => boolean): Promise<boolean> {
+/**
+ * Let go of a claim: stale, with the note, so the session holds nothing and a later tick may move it
+ * again from the start, within the caps. Logged as `stale`, or as `event`.
+ */
+const release = (claim: Claim, text: string, deps: RotateDeps, event?: string) =>
+  step(claim, { state: "stale", note: withNote(claim, text) }, deps, event);
+
+const STOPPED = "stopped";
+
+/**
+ * Check `done` now and every `everyMs` until it holds (true) or `deadlineMs` passes (false). An
+ * `abortable` wait also ends (false) once `deps.stop` aborts, noticed within STOP_POLL_MS.
+ */
+async function waitFor(
+  deps: RotateDeps,
+  deadlineMs: number,
+  everyMs: number,
+  done: () => boolean,
+  abortable = false,
+): Promise<boolean> {
+  const stop = abortable ? deps.stop : undefined;
+  let next = deps.now();
   for (;;) {
-    if (done()) return true;
-    const left = deadlineMs - deps.now();
+    if (stop?.aborted) return false;
+    const now = deps.now();
+    if (now >= next || now >= deadlineMs) {
+      if (done()) return true;
+      next = now + everyMs;
+    }
+    const left = deadlineMs - now;
     if (left <= 0) return false;
     heartbeat(deps);
-    await deps.sleep(Math.min(everyMs, left));
+    await deps.sleep(Math.min(next - now, left, stop ? STOP_POLL_MS : Number.POSITIVE_INFINITY));
   }
+}
+
+/** Whether a claim keeps a new rotation off its session: failed (left for a person), or recent and not let go. */
+function holdsSession(claim: Claim, now: number, config: RotateConfig): boolean {
+  if (claim.state === "failed") return true;
+  return claim.state !== "stale" && now - claim.updatedAt < staleAfterSeconds(config);
+}
+
+/** Why `target` may no longer take the session under this [rotate] table, or undefined when it may. */
+function targetBarred(config: RotateConfig, target: string): string | undefined {
+  if (config.exclude.includes(target)) return `${target} is excluded now`;
+  if (config.pool.length && !config.pool.includes(target)) return `${target} is no longer in the pool`;
+  return undefined;
 }
 
 /** The placeholders of both prompts, for this claim, now. */
@@ -185,9 +245,11 @@ function promptVars(claim: Claim, deps: RotateDeps) {
 }
 
 /**
- * Claim the session, wait until it is idle, and type the pause prompt. Ends in state "instructed", or
- * "failed" with a note. A claim that already holds the session (fresh, or failed and left for a person)
- * is returned unchanged, and nothing else happens.
+ * Claim the session, wait until it is idle, and type the pause prompt. Ends in state "instructed" (also
+ * when the prompt may not have arrived, or the source ran out first and none was typed: the ready wait
+ * tells), "stale" with a note when it let go (never idle, or stopped), or "failed". A claim that already
+ * holds the session (recent, or failed and left for a person) is returned unchanged, and nothing else
+ * happens.
  */
 export async function instruct(d: RotateDecision, s: RotatableSession, deps: RotateDeps): Promise<Claim> {
   try {
@@ -203,7 +265,7 @@ async function instructSteps(d: RotateDecision, s: RotatableSession, deps: Rotat
   const { env, config } = deps;
   const now = seconds(deps.now());
   const held = readClaim(env, d.sessionId);
-  if (held && (held.state === "failed" || now - held.updatedAt < staleAfterSeconds(config))) return held;
+  if (held && holdsSession(held, now, config)) return held;
 
   const fresh: Claim = {
     version: 1,
@@ -217,7 +279,15 @@ async function instructSteps(d: RotateDecision, s: RotatableSession, deps: Rotat
     percent: d.percent,
     resetsAt: now + d.resetIn,
   };
-  if (!(held ? takeOverClaim(env, held, fresh) : createClaim(env, fresh))) {
+  // A claim nobody moves (done, or let go) is replaced as it is; one that went stale while it moved is
+  // taken over through a marker, since its owner may still be at work.
+  const quiet = held?.state === "done" || held?.state === "stale";
+  const took = !held
+    ? createClaim(env, fresh)
+    : quiet
+      ? replaceClaim(env, held, fresh)
+      : takeOverClaim(env, held, fresh);
+  if (!took) {
     // Another rotation took it a moment ago, or a claim is there that cannot be read: leave it be.
     return (
       readClaim(env, d.sessionId) ?? { ...fresh, state: "failed", note: "the session has a claim turno cannot read" }
@@ -225,7 +295,7 @@ async function instructSteps(d: RotateDecision, s: RotatableSession, deps: Rotat
   }
   taken.add(fresh);
   moving.set(fresh.sessionId, fresh.startedAt);
-  if (held)
+  if (held && held.state !== "done")
     appendLog(env, {
       at: now,
       sessionId: d.sessionId,
@@ -240,18 +310,44 @@ async function instructSteps(d: RotateDecision, s: RotatableSession, deps: Rotat
   const ref = s.terminal;
   if (!ref) return fail(claim, "no terminal is known for this session", deps);
 
-  // Typing into a session that shows a dialog or a picker would answer it: wait for idle, within ready_timeout.
+  // Typing into a session that shows a dialog or a picker would answer it: wait for idle, within
+  // ready_timeout. A source that runs out meanwhile ends the wait: the session can do no more turns.
   const deadline = claim.startedAt * 1000 + config.readyTimeoutMs;
-  const idle = await waitFor(deps, deadline, TICK_MS, () => deps.statusOf(d.sessionId) === "idle");
-  if (!idle) return fail(claim, `the session was not idle within ${inWords(config.readyTimeoutMs / 1000)}`, deps);
+  let exhausted = false;
+  const settled = await waitFor(
+    deps,
+    deadline,
+    TICK_MS,
+    () => {
+      if (deps.statusOf(d.sessionId) === "idle") return true;
+      exhausted = deps.sourceExhausted();
+      return exhausted;
+    },
+    true,
+  );
+  if (!settled) {
+    if (deps.stop?.aborted) return release(claim, "stopped before the pause prompt", deps, STOPPED);
+    // A busy session reaches its limit, stops its turn and turns idle: a later tick moves it then.
+    return release(claim, `never idle within ${inWords(config.readyTimeoutMs / 1000)}`, deps);
+  }
+  if (exhausted)
+    return step(
+      claim,
+      { state: "instructed", note: "the source ran out before the session was idle: no pause prompt" },
+      deps,
+    );
 
   // Instructed before typing, so a session that answers at once finds the claim ready to take its answer.
   claim = step(claim, { state: "instructed" }, deps);
   try {
     await deps.driver.send(ref, renderPrompt(config.pausePrompt, promptVars(claim, deps)));
   } catch (err) {
-    // The session may or may not have it: typing it again could pause it twice.
-    return fail(claim, `the pause prompt may not have arrived: ${messageOf(err)}`, deps);
+    // The session may or may not have it: typing it again could pause it twice. The ready wait tells; the
+    // note reaches the claim with its next state (a ready the session writes meanwhile is kept).
+    const note = `the pause prompt may not have arrived: ${messageOf(err)}`;
+    appendLog(env, { at: seconds(deps.now()), sessionId: claim.sessionId, event: "note", note });
+    claim = { ...claim, note: withNote(claim, note) };
+    taken.add(claim);
   }
   return claim;
 }
@@ -278,20 +374,38 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   const ref = claim.terminal;
   if (!ref) return fail(claim, "no terminal is known for this session", deps);
 
+  // config.toml may have changed while the claim waited its turn: the target must still be allowed.
+  let now: RotateConfig | undefined;
+  try {
+    now = deps.freshConfig?.();
+  } catch {
+    // a config.toml that cannot be read now: the one the rotation started with stands
+  }
+  const barred = now && targetBarred(now, claim.target);
+  if (barred) return release(claim, `${barred}; nothing was ended`, deps);
+
   // 1. The pause: the session gets the whole ready_timeout from the prompt, however long it took to be idle.
   let confirmed = false;
   let reason = "ready_timeout passed";
-  await waitFor(deps, claim.updatedAt * 1000 + config.readyTimeoutMs, READY_POLL_MS, () => {
-    if (readClaim(env, claim.sessionId)?.state === "ready") {
-      confirmed = true;
-      return true;
-    }
-    if (deps.sourceExhausted()) {
-      reason = "the source account ran out";
-      return true;
-    }
-    return false;
-  });
+  await waitFor(
+    deps,
+    claim.updatedAt * 1000 + config.readyTimeoutMs,
+    READY_POLL_MS,
+    () => {
+      if (readClaim(env, claim.sessionId)?.state === "ready") {
+        confirmed = true;
+        return true;
+      }
+      if (deps.sourceExhausted()) {
+        reason = "the source account ran out";
+        return true;
+      }
+      return false;
+    },
+    true,
+  );
+  const stopped = "the watcher stopped before the old session was ended; it runs on";
+  if (deps.stop?.aborted) return release(claim, stopped, deps, STOPPED);
   if (confirmed) claim = { ...claim, state: "ready" };
   else {
     // The transcript is on disk: the new session reads it even without a resume note.
@@ -305,8 +419,18 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   }
 
   // 2. The old process: /exit, then SIGTERM, then SIGKILL. Nothing starts while it lives. The pid is read
-  // again: the one in `s` is from when the session was listed.
-  const pid = deps.findSession(claim.sessionId)?.pid ?? s.pid;
+  // again: a conversation that another process runs now is not this terminal's to end.
+  const found = deps.findSession(claim.sessionId);
+  if (found && found.pid !== s.pid)
+    return fail(claim, `the conversation moved to process ${found.pid}; nothing was ended`, deps);
+  const pid = s.pid;
+  // The terminal must answer before anything ends: once the old process is gone, a terminal that cannot
+  // be asked leaves nowhere to launch.
+  try {
+    await deps.driver.alive(ref);
+  } catch (err) {
+    return fail(claim, `could not ask the terminal (${messageOf(err)}); nothing was ended, the session runs on`, deps);
+  }
   const gone = (ms: number) => waitFor(deps, deps.now() + ms, PID_POLL_MS, () => !deps.pidAlive(pid));
   const kill = (sig: NodeJS.Signals) => {
     try {
@@ -320,10 +444,21 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
     // `turno rotate ready` runs inside the pause turn, so the session gets a moment to finish that turn first.
     // A process that ends by itself meanwhile gets nothing: its terminal now runs a shell.
     let ended = false;
-    await waitFor(deps, deps.now() + IDLE_GRACE_MS, IDLE_POLL_MS, () => {
+    await waitFor(
+      deps,
+      deps.now() + IDLE_GRACE_MS,
+      IDLE_POLL_MS,
+      () => {
+        ended = !deps.pidAlive(pid);
+        return ended || deps.statusOf(claim.sessionId) === "idle";
+      },
+      true,
+    );
+    // The last moment a stop leaves the session running; past it, the stop waits for the launch.
+    if (deps.stop?.aborted) {
       ended = !deps.pidAlive(pid);
-      return ended || deps.statusOf(claim.sessionId) === "idle";
-    });
+      if (!ended) return release(claim, stopped, deps, STOPPED);
+    }
     if (!ended && deps.statusOf(claim.sessionId) === "idle") {
       try {
         await deps.driver.send(ref, "/exit", { waitSubmit: false });
@@ -345,22 +480,7 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   }
   claim = step(claim, { state: "ended", ...(claim.note ? { note: claim.note } : {}) }, deps);
 
-  // Nothing may run this conversation when the new one starts: two copies would write the same transcript.
-  const other = deps.findSession(claim.sessionId);
-  if (other) return fail(claim, `process ${other.pid} runs this conversation; nothing was launched`, deps);
-
-  // 3. The launch: in the same terminal when it survived, else in a new one in the same folder.
-  let open: boolean;
-  try {
-    open = await deps.driver.alive(ref);
-  } catch (err) {
-    // A new terminal next to one that still runs a shell could start a second copy later.
-    return fail(
-      claim,
-      `could not tell whether the terminal is still open (${messageOf(err)}); nothing was launched`,
-      deps,
-    );
-  }
+  // From here on, a failure leaves the conversation stopped: every note says how to continue it by hand.
   const command = launchCommand(
     config.launcher,
     claim.target,
@@ -368,6 +488,31 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
     s.firstCwd,
     renderPrompt(config.resumePrompt, promptVars(claim, deps)),
   );
+  const byHand = `to continue it by hand: ${command}`;
+
+  // Nothing may run this conversation when the new one starts: two copies would write the same transcript.
+  const other = deps.anyCopy(claim.sessionId);
+  if (other !== undefined)
+    return fail(claim, `process ${other} runs this conversation; nothing was launched; ${byHand}`, deps);
+
+  // 3. The launch: in the same terminal when it survived, else in a new one in the same folder. A terminal
+  // that does not answer is asked once more, unless a stop is waiting.
+  let open: boolean | undefined;
+  let why = "";
+  for (let tries = 0; open === undefined && tries < (deps.stop?.aborted ? 1 : 2); tries++) {
+    try {
+      open = await deps.driver.alive(ref);
+    } catch (err) {
+      why = messageOf(err);
+    }
+  }
+  if (open === undefined)
+    // A new terminal next to one that still runs a shell could start a second copy later.
+    return fail(
+      claim,
+      `could not tell whether the terminal is still open (${why}); nothing was launched; ${byHand}`,
+      deps,
+    );
   const launched: Partial<Claim> = { state: "launched" };
   try {
     if (open) await deps.driver.send(ref, command, { waitSubmit: false });
@@ -378,20 +523,20 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   }
   claim = step(claim, launched, deps);
 
-  // 4. The check: the conversation runs under the target. No retry: a failure is left for a person.
-  const runs = await waitFor(
+  // 4. The check: the conversation runs under the target. No retry: a failure is left for a person. A stop
+  // skips the wait: the claim is let go, and the next watcher sees the session wherever it runs.
+  const runs = () => deps.findSession(claim.sessionId)?.profile === claim.target;
+  if (await waitFor(deps, deps.now() + VERIFY_MS, VERIFY_POLL_MS, runs, true))
+    return step(claim, { state: "done" }, deps);
+  if (deps.stop?.aborted)
+    return runs()
+      ? step(claim, { state: "done" }, deps)
+      : release(claim, `the watcher stopped before it saw the new session; ${byHand}`, deps, STOPPED);
+  return fail(
+    claim,
+    `no session ${claim.sessionId} under ${claim.target} within ${VERIFY_MS / 1000} s; left for a person; ${byHand}`,
     deps,
-    deps.now() + VERIFY_MS,
-    VERIFY_POLL_MS,
-    () => deps.findSession(claim.sessionId)?.profile === claim.target,
   );
-  if (!runs)
-    return fail(
-      claim,
-      `no session ${claim.sessionId} under ${claim.target} within ${VERIFY_MS / 1000} s; left for a person`,
-      deps,
-    );
-  return step(claim, { state: "done" }, deps);
 }
 
 /** One rotation end to end (`turno rotate now`): `instruct`, then `finish` when the pause prompt went out. */

@@ -1,6 +1,7 @@
 import { type Config, type RotateConfig, loadConfig } from "../../core/config.js";
 import { exhaustedUntil } from "../../core/exhausted.js";
 import { signalProcess } from "turno-core/process";
+import { paths, profileDir } from "../../core/paths.js";
 import { listProfiles } from "../../core/profiles.js";
 import {
   ASSIGN_POINTS,
@@ -20,6 +21,7 @@ import {
   processStartMs,
   rotatableSessions,
   sameProcess,
+  startedLater,
 } from "../../core/rotate/sessions.js";
 import {
   type Assignment,
@@ -43,6 +45,7 @@ import {
 } from "../../core/rotate/state.js";
 import { type TerminalDriver, driverFor } from "../../core/rotate/terminal.js";
 import { type LiveSession, liveSessions } from "../../core/sessions.js";
+import { findTranscript } from "../../core/transcript.js";
 import { DRY_RUN, JSON_FLAG, bool, flagsOf, parseFlags, str } from "../args.js";
 import { Exit } from "../exit.js";
 import { group } from "../group.js";
@@ -73,6 +76,8 @@ export interface RotateCliDeps {
   snapshots(env: NodeJS.ProcessEnv): Promise<Snapshot[]>;
   /** Whether a profile is logged in (`claude auth status`, a process); undefined when that cannot be told. */
   loggedIn(profile: string, env: NodeJS.ProcessEnv): Promise<boolean | undefined>;
+  /** Whether `profile` sees the transcript of a conversation, so `--resume` under it finds the conversation. */
+  canResume(env: NodeJS.ProcessEnv, config: Config, sessionId: string, profile: string): boolean;
   driver(
     ref: TerminalRef | undefined,
     setting: RotateConfig["terminal"],
@@ -102,6 +107,8 @@ const LAST = 20;
 export function hostDeps(): RotateCliDeps {
   const envs = new Map<string, Record<string, string> | undefined>();
   const firstCwds = new Map<string, string>();
+  /** Conversations a profile was seen to reach ("<session> <profile>"): a transcript does not go away. */
+  const reachable = new Set<string>();
   return {
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -138,6 +145,21 @@ export function hostDeps(): RotateCliDeps {
     live: (env, config) => liveSessions(env, config),
     snapshots: snapshotsOf,
     loggedIn: loginState,
+    canResume(env, config, sessionId, profile) {
+      const key = `${sessionId} ${profile}`;
+      if (reachable.has(key)) return true;
+      // A profile reads its own folder (its `projects` often links the hub's); the system profile the hub.
+      const dirs = [profileDir(profile, env), ...(profile === config.system ? [paths(env).hub] : [])];
+      const seen = dirs.some((dir) => {
+        try {
+          return findTranscript(dir, sessionId) !== undefined;
+        } catch {
+          return false;
+        }
+      });
+      if (seen) reachable.add(key);
+      return seen;
+    },
     driver: (ref, setting, env) => driverFor(ref, setting, env),
     alive: (pid) => {
       try {
@@ -182,22 +204,23 @@ async function usageOf(
   logins: Logins,
   now: number,
 ): Promise<Usage[]> {
-  const out: Usage[] = [];
-  for (const snap of await deps.snapshots(env)) {
-    if (snap.updatedAt === null && !snap.fiveHour && !snap.week) continue;
-    let loggedIn = true;
-    const candidate = rc && !rc.exclude.includes(snap.profile) && (!rc.pool.length || rc.pool.includes(snap.profile));
-    if (candidate) {
-      let known = logins.get(snap.profile);
-      if (!known || now - known.at >= LOGIN_TTL) {
-        known = { at: now, value: await deps.loggedIn(snap.profile, env) };
-        logins.set(snap.profile, known);
-      }
-      loggedIn = known.value !== false;
-    }
-    out.push({ ...snap, loggedIn });
-  }
-  return out;
+  const snaps = (await deps.snapshots(env)).filter((s) => s.updatedAt !== null || s.fiveHour || s.week);
+  const candidate = (profile: string) =>
+    rc && !rc.exclude.includes(profile) && (!rc.pool.length || rc.pool.includes(profile));
+  // The logins still to ask, all at once: each is a process of its own.
+  const ask = snaps.filter((s) => {
+    const known = logins.get(s.profile);
+    return candidate(s.profile) && (!known || now - known.at >= LOGIN_TTL);
+  });
+  await Promise.all(
+    ask.map(async (s) => {
+      logins.set(s.profile, { at: now, value: await deps.loggedIn(s.profile, env) });
+    }),
+  );
+  return snaps.map((snap) => ({
+    ...snap,
+    loggedIn: !candidate(snap.profile) || logins.get(snap.profile)?.value !== false,
+  }));
 }
 
 const secondsOf = (ms: number) => Math.floor(ms / 1000);
@@ -229,7 +252,7 @@ function sourceExhausted(
   return usedNow(usage.fiveHour, now) >= 100 || usedNow(usage.week, now) >= 100;
 }
 
-/** The deps of one rotation: its driver, and the pid and source it is about. */
+/** The deps of one rotation: its driver, the pid and source it is about, and the stop it obeys. */
 function rotationDeps(
   deps: RotateCliDeps,
   env: NodeJS.ProcessEnv,
@@ -238,6 +261,7 @@ function rotationDeps(
   s: RotatableSession,
   driver: TerminalDriver,
   source: string,
+  stop: AbortSignal | undefined,
 ): RotateDeps {
   return {
     env,
@@ -251,12 +275,21 @@ function rotationDeps(
       const f = liveFile(deps, env, config, id);
       return f ? { pid: f.pid, profile: f.profile ?? "" } : undefined;
     },
+    anyCopy(id) {
+      // A start that cannot be told apart counts as this conversation's process: never two copies.
+      const f = deps
+        .live(env, config)
+        .find((x) => x.sessionId === id && deps.alive(x.pid) && !startedLater(x.procStart, deps.startOf(x.pid)));
+      return f?.pid;
+    },
     // The snapshot is read again each time: the source may run out while the session pauses.
     sourceExhausted: () => sourceExhausted(snapshotUsage(env, source), env, source, secondsOf(deps.now())),
     statusOf: (id) => liveFile(deps, env, config, id)?.status,
     // Counted for the caps and the headroom from the moment the claim is taken, before the pause.
     onClaimed: (c) =>
       recordAssignment(env, { sessionId: c.sessionId, source: c.source, target: c.target, at: c.startedAt }),
+    freshConfig: () => loadConfig(env).rotate,
+    ...(stop ? { stop } : {}),
   };
 }
 
@@ -286,28 +319,14 @@ function holds(c: Claim, now: number, rc: RotateConfig): boolean {
  */
 export class FinishQueue {
   private tail: Promise<void> = Promise.resolve();
-  private current: Promise<void> | undefined;
-  private stopped = false;
 
   add(step: () => Promise<void>): void {
-    this.tail = this.tail.then(async () => {
-      if (this.stopped) return;
-      const running = step().catch(() => {});
-      this.current = running;
-      await running;
-      this.current = undefined;
-    });
+    this.tail = this.tail.then(() => step().catch(() => {}));
   }
 
   /** Resolves once every step added so far has run. */
   drained(): Promise<void> {
     return this.tail;
-  }
-
-  /** No further step starts; resolves when the one running ends. */
-  async stop(): Promise<void> {
-    this.stopped = true;
-    await this.current;
   }
 }
 
@@ -317,10 +336,15 @@ export interface WatchMemory {
   decisions: Map<string, string>;
   logins: Logins;
   queue: FinishQueue;
+  /**
+   * Aborted on a stop signal: every rotation that has ended nothing lets go of its claim, and the one
+   * past `/exit` launches and skips its check, so the watcher exits within the service's stop timeout.
+   */
+  stop: AbortController;
 }
 
 export function watchMemory(): WatchMemory {
-  return { decisions: new Map(), logins: new Map(), queue: new FinishQueue() };
+  return { decisions: new Map(), logins: new Map(), queue: new FinishQueue(), stop: new AbortController() };
 }
 
 /** A reason without its numbers ("rotated 12 min ago" and "rotated 13 min ago" are the same). */
@@ -337,7 +361,7 @@ function decisionEntry(d: Decision): { key: string; entry: Record<string, unknow
   };
 }
 
-/** What one tick did: its decisions, and a promise that settles once its pause prompts went out and their relaunches are queued. */
+/** What one tick did: its decisions, and a promise that settles once each of its pause prompts went out (or its rotation let go) and the relaunch is queued. */
 export interface Tick {
   decisions: Decision[];
   instructed: Promise<void>;
@@ -363,10 +387,22 @@ function sample(env: NodeJS.ProcessEnv, usage: Usage[], now: number): Sample[] {
   return samples;
 }
 
-/** The sessions whose claim holds them; marks stale claims (logged once) and drops done claims past a day. */
-function heldSessions(env: NodeJS.ProcessEnv, rc: RotateConfig, now: number): Set<string> {
+/**
+ * The sessions whose claim holds them, and of those the ones that failed; marks stale claims (logged
+ * once) and drops done claims past a day.
+ */
+function heldSessions(
+  env: NodeJS.ProcessEnv,
+  rc: RotateConfig,
+  now: number,
+): { claimed: Set<string>; failed: Set<string> } {
   const claimed = new Set<string>();
+  const failed = new Set<string>();
   for (const c of listClaims(env)) {
+    if (c.state === "failed") {
+      failed.add(c.sessionId);
+      continue;
+    }
     if (c.state === "done") {
       if (now - c.updatedAt > DAY) pruneClaim(env, c);
       continue;
@@ -383,7 +419,7 @@ function heldSessions(env: NodeJS.ProcessEnv, rc: RotateConfig, now: number): Se
     }
     if (holds(c, now, rc)) claimed.add(c.sessionId);
   }
-  return claimed;
+  return { claimed, failed };
 }
 
 /**
@@ -400,13 +436,17 @@ export async function tick(io: Io, deps: RotateCliDeps, memory: WatchMemory): Pr
 
   const usage = await usageOf(env, deps, rc, memory.logins, now);
   const samples = sample(env, usage, now);
-  const claimed = heldSessions(env, rc, now);
+  const { claimed, failed } = heldSessions(env, rc, now);
 
-  // The decision, over the sessions rotate can type into.
+  // The decision, over the sessions rotate can type into and whose profile is sure.
   const sessions = deps.sessions(env, config);
   const drivers = new Map<string, TerminalDriver>();
   const decisions: Decision[] = [];
   for (const s of sessions) {
+    if (s.profileUnknown) {
+      decisions.push({ kind: "skip", sessionId: s.sessionId, reason: "profile unknown" });
+      continue;
+    }
     const driver = deps.driver(s.terminal, rc.terminal, env);
     if (driver) drivers.set(s.sessionId, driver);
     else decisions.push({ kind: "skip", sessionId: s.sessionId, reason: "no terminal driver" });
@@ -421,8 +461,10 @@ export async function tick(io: Io, deps: RotateCliDeps, memory: WatchMemory): Pr
       samples,
       history,
       claimed,
+      failed,
       handedOut,
       lastAssigned,
+      canResume: (id, target) => deps.canResume(env, config, id, target),
     }),
   );
   const live = new Set(sessions.map((s) => s.sessionId));
@@ -435,41 +477,41 @@ export async function tick(io: Io, deps: RotateCliDeps, memory: WatchMemory): Pr
   }
 
   // Every pause prompt of the tick at once, so all sessions pause while quota remains. Each claim is on
-  // disk before `instruct` first waits, so the next tick already sees it.
+  // disk before `instruct` first waits, so the next tick already sees it. Each one joins the relaunch
+  // queue as soon as its prompt went out, not after the slowest of the tick.
   const bySession = new Map(sessions.map((s) => [s.sessionId, s]));
   const moves = decisions.flatMap((d) => {
     const s = bySession.get(d.sessionId);
     const driver = drivers.get(d.sessionId);
     return d.kind === "rotate" && s && driver
-      ? [{ d, s, deps: rotationDeps(deps, env, config, rc, s, driver, d.source) }]
+      ? [{ d, s, deps: rotationDeps(deps, env, config, rc, s, driver, d.source, memory.stop.signal) }]
       : [];
   });
   const logError = (sessionId: string, err: unknown) =>
     appendLog(env, { at: secondsOf(deps.now()), sessionId, event: "error", note: messageOf(err) });
   // Nobody awaits this in the watch loop, so it must never reject: a log that cannot be written is
   // reported on stderr, and the watcher goes on with the rotations in progress.
-  const instructed = Promise.allSettled(moves.map((m) => instruct(m.d, m.s, m.deps)))
-    .then((results) => {
-      for (const [i, r] of results.entries()) {
-        const m = moves[i]!;
-        if (r.status === "rejected") {
-          logError(m.d.sessionId, r.reason);
-          continue;
-        }
-        const claim = r.value;
-        if (!ownsClaim(claim) || claim.state !== "instructed") continue;
-        memory.queue.add(async () => {
-          try {
-            await finish(claim, m.s, m.deps);
-          } catch (err) {
-            logError(m.d.sessionId, err);
-          }
-        });
-      }
-    })
-    .catch((err) => {
-      io.err(`turno rotate: ${messageOf(err)}`);
-    });
+  const instructed = Promise.all(
+    moves.map((m) =>
+      instruct(m.d, m.s, m.deps)
+        .then(
+          (claim) => {
+            if (!ownsClaim(claim) || claim.state !== "instructed") return;
+            memory.queue.add(async () => {
+              try {
+                await finish(claim, m.s, m.deps);
+              } catch (err) {
+                logError(m.d.sessionId, err);
+              }
+            });
+          },
+          (err) => logError(m.d.sessionId, err),
+        )
+        .catch((err) => {
+          io.err(`turno rotate: ${messageOf(err)}`);
+        }),
+    ),
+  ).then(() => {});
   return { decisions, instructed };
 }
 
@@ -486,7 +528,17 @@ const WATCH_SPEC = { once: { type: "boolean" } } as const;
 
 async function watch(args: string[], io: Io, deps: RotateCliDeps): Promise<number> {
   const p = parseFlags(args, WATCH_SPEC, 0);
-  if (!loadConfig(io.env).rotate?.enabled) {
+  let on: boolean;
+  try {
+    on = Boolean(loadConfig(io.env).rotate?.enabled);
+  } catch (err) {
+    // A service that exits here is started again every few seconds until config.toml is fixed: it says so
+    // once and goes into the loop, where each tick reports the error.
+    if (!io.env.TURNO_ROTATE_SERVICE || bool(p, "once")) throw err;
+    io.err(`turno rotate: ${messageOf(err)}`);
+    on = true;
+  }
+  if (!on) {
     io.out(OFF);
     // A service the manager restarts after any exit would start again every few seconds: it waits for the
     // table instead, as a running watcher does when it is turned off, and picks it up on the next tick.
@@ -510,31 +562,36 @@ async function watch(args: string[], io: Io, deps: RotateCliDeps): Promise<numbe
     for (const d of done.decisions) io.out(decisionLine(d));
     return 0;
   }
-  // A signal stops the ticks and waits for the relaunch step in progress; relaunches still queued are left
-  // to go stale and be reported. A second signal stops at once.
-  const stop = new AbortController();
+  // A signal stops the ticks. Every rotation that has ended nothing lets go of its claim and leaves its
+  // session running; one past `/exit` launches the new session first. A second signal stops at once.
+  const stop = memory.stop;
   const onSignal = () => {
     if (stop.signal.aborted) process.exit(Exit.cancelled);
-    io.err("turno rotate: stopping after the relaunch in progress (signal again to stop now)");
+    io.err("turno rotate: stopping; a session already ended is launched first (signal again to stop now)");
     stop.abort();
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
+  const pending = new Set<Promise<void>>();
   try {
     while (!stop.signal.aborted) {
       try {
-        await tick(io, deps, memory);
+        const done = await tick(io, deps, memory);
+        if (done) {
+          pending.add(done.instructed);
+          void done.instructed.then(() => pending.delete(done.instructed));
+        }
       } catch (err) {
         io.err(`turno rotate: ${messageOf(err)}`);
       }
       await deps.wait(TICK_MS, stop.signal);
     }
-    await memory.queue.stop();
+    await Promise.all(pending);
+    await memory.queue.drained();
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
   }
-  // Pause prompts still waiting for an idle session would go on typing: the process ends here.
   process.exit(Exit.ok);
 }
 
@@ -644,13 +701,17 @@ async function now(args: string[], io: Io, deps: RotateCliDeps): Promise<number>
   const rc = config.rotate;
   if (!rc) fail("turno rotate now needs a [rotate] table in config.toml (its prompts and launcher)");
   const to = str(p, "to");
+  // One answer per profile for the whole command: `claude auth status` is a process.
+  const logins: Logins = new Map();
   if (to !== undefined) {
     if (rc.exclude.includes(to)) fail(`${to} is excluded from rotate (rotate.exclude in config.toml)`);
     if (rc.pool.length && !rc.pool.includes(to)) fail(`${to} is not in the rotate pool (rotate.pool in config.toml)`);
     if (!listProfiles(config, env, "claude").includes(to)) fail(`no Claude Code profile '${to}'`);
     if (exhaustedUntil(to, env, secondsOf(deps.now())) !== undefined)
       fail(`${to} is marked exhausted (turno limit clear ${to})`);
-    if ((await deps.loggedIn(to, env)) === false) fail(`${to} is not logged in on this host`);
+    const value = await deps.loggedIn(to, env);
+    logins.set(to, { at: secondsOf(deps.now()), value });
+    if (value === false) fail(`${to} is not logged in on this host`);
   }
   const sessions = deps.sessions(env, config);
   const matches = sessions.filter((s) => s.sessionId === id || s.sessionId.startsWith(id));
@@ -661,42 +722,71 @@ async function now(args: string[], io: Io, deps: RotateCliDeps): Promise<number>
         ? `'${id}' names ${matches.length} sessions; give more of the id`
         : `no live session '${id}' that rotate can move (turno rotate status lists them)`,
     );
+  if (s.profileUnknown)
+    fail(
+      `the profile of this session is not known: no launcher record, and its CLAUDE_CONFIG_DIR does not name ${s.profile}`,
+    );
   if (rc.exclude.includes(s.profile)) fail(`the session runs under ${s.profile}, which is excluded from rotate`);
   if (to === s.profile) fail(`the session already runs under ${to}`);
+  if (to !== undefined && !deps.canResume(env, config, s.sessionId, to))
+    fail(`${to} cannot see this conversation (its transcript), so it could not resume it`);
   const driver = deps.driver(s.terminal, rc.terminal, env);
   if (!driver)
     throw new CliError(`no terminal driver for this session (terminal = ${rc.terminal}); it cannot be moved`);
 
   const t = secondsOf(deps.now());
-  const usage = await usageOf(env, deps, rc, new Map(), t);
+  const usage = await usageOf(env, deps, rc, logins, t);
   const { handedOut, lastAssigned } = fromAssignments(readAssignments(env, t), t);
-  const target = to ?? bestTarget({ now: t, config: rc, usage, handedOut, lastAssigned }, s.profile);
-  if (!target) throw new CliError("no profile in the pool has room for this session (turno rotate status)");
+  const target =
+    to ??
+    bestTarget({ now: t, config: rc, usage, handedOut, lastAssigned }, s.profile, (profile) =>
+      deps.canResume(env, config, s.sessionId, profile),
+    );
+  if (!target)
+    throw new CliError(
+      "no profile in the pool has room for this session and can see its conversation (turno rotate status)",
+    );
   const src = usage.find((u) => u.profile === s.profile);
   const five = usedNow(src?.fiveHour ?? null, t);
   const week = usedNow(src?.week ?? null, t);
   const window = week > five ? "week" : "fiveHour";
   const resetsAt = src?.[window]?.resetsAt ?? null;
-  const claim = await rotateOne(
-    {
-      kind: "rotate",
-      sessionId: s.sessionId,
-      source: s.profile,
-      target,
-      percent: Math.max(five, week),
-      window,
-      resetIn: resetsAt === null ? 0 : Math.max(0, resetsAt - t),
-    },
-    s,
-    rotationDeps(deps, env, config, rc, s, driver, s.profile),
-  );
+  // Ctrl-C lets the session run on while nothing is ended yet; once it is, the new session is launched first.
+  const stop = new AbortController();
+  const onSignal = () => {
+    if (stop.signal.aborted) process.exit(Exit.cancelled);
+    io.err("turno rotate: stopping; a session already ended is launched first (Ctrl-C again to stop now)");
+    stop.abort();
+  };
+  process.on("SIGINT", onSignal);
+  process.on("SIGTERM", onSignal);
+  let claim: Claim;
+  try {
+    claim = await rotateOne(
+      {
+        kind: "rotate",
+        sessionId: s.sessionId,
+        source: s.profile,
+        target,
+        percent: Math.max(five, week),
+        window,
+        resetIn: resetsAt === null ? 0 : Math.max(0, resetsAt - t),
+      },
+      s,
+      rotationDeps(deps, env, config, rc, s, driver, s.profile, stop.signal),
+    );
+  } finally {
+    process.off("SIGINT", onSignal);
+    process.off("SIGTERM", onSignal);
+  }
   if (!ownsClaim(claim))
     throw new CliError(
       `a rotation of this session is already in progress or left for a person (state ${claim.state}); turno rotate status`,
     );
   if (claim.state !== "done")
     throw new CliError(
-      `the rotation ${claim.state === "failed" ? "failed" : `stopped at ${claim.state}`}${claim.note ? `: ${claim.note}` : ""}`,
+      `the rotation ${claim.state === "failed" ? "failed" : claim.state === "stale" ? "let go of the session" : `stopped at ${claim.state}`}${claim.note ? `: ${claim.note}` : ""}`,
+      stop.signal.aborted ? Exit.cancelled : undefined,
     );
   io.out(`${s.sessionId} now runs under ${target}`);
   return 0;
@@ -771,7 +861,7 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         synopsis: "[--once]",
         flags: flagsOf(WATCH_SPEC),
         details:
-          "--once runs one tick to its end and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.\nEach tick types the pause prompts at once; the relaunches then run one at a time while the ticks go on deciding.\nA claim with no progress for 30 min (or ready_timeout and 5 min) is marked stale and reported, never resumed; its session may rotate again from the start, with a new pause prompt.\nCtrl-C or SIGTERM stops the ticks and waits for the relaunch step in progress; relaunches still queued are left to go stale. A second signal stops at once.\nRotations are recorded in log.jsonl and shown by turno rotate status; no message is sent elsewhere.\nRun as the service turno rotate install sets up, it keeps waiting while rotate is off instead of exiting, and starts working once the [rotate] table is on.",
+          "--once runs one tick to its end and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.\nEach tick types the pause prompts at once; the relaunches then run one at a time while the ticks go on deciding.\nA rotation that ended nothing and cannot go on (a session never idle within ready_timeout, a stop) lets go of its claim: stale, with the reason. A claim with no progress for 30 min (or ready_timeout and 5 min) is marked stale and reported, never resumed. Either way the session may rotate again from the start, with a new pause prompt.\nCtrl-C or SIGTERM stops the ticks: a rotation that has ended nothing lets go of its session, which runs on; one past /exit launches the new session first. A second signal stops at once.\nRotations are recorded in log.jsonl and shown by turno rotate status; no message is sent elsewhere.\nRun as the service turno rotate install sets up, it keeps waiting while rotate is off instead of exiting, and starts working once the [rotate] table is on.",
         run: (a, io) => watch(a, io, deps),
       },
       status: {
@@ -821,7 +911,7 @@ export function rotateCommand(deps: RotateCliDeps = hostDeps()): Command {
         synopsis: "[--dry-run]",
         flags: flagsOf(DRY_RUN),
         details:
-          "Writes ~/Library/LaunchAgents/dev.turno.rotate.plist (macOS) or ~/.config/systemd/user/turno-rotate.service (Linux), then loads it: the watcher starts now and at every login, and comes back after a crash.\nThe service copies PATH from this shell, since the terminals and the launcher must be found there.\nA file it replaces is first copied to rotate/backups/<file>.bak-<YYYYMMDDHHMMSS> in turno's state folder (never next to it, where the service manager could load the copy), and the path is printed. The stop timeout is 120 s, so a relaunch in progress finishes before the watcher exits.\n--dry-run prints the file and the commands and changes nothing.",
+          "Writes ~/Library/LaunchAgents/dev.turno.rotate.plist (macOS) or ~/.config/systemd/user/turno-rotate.service (Linux), then loads it: the watcher starts now and at every login, and comes back after a crash.\nThe service copies PATH from this shell, since the terminals and the launcher must be found there.\nA file it replaces is first copied to rotate/backups/<file>.bak-<YYYYMMDDHHMMSS> in turno's state folder (never next to it, where the service manager could load the copy), and the path is printed. The stop timeout is 120 s, so a session already ended is relaunched before the watcher exits; a stop ends the watcher only, never a tmux server it started for a relaunched session.\n--dry-run prints the file and the commands and changes nothing.",
         run: (a, io) => rotateService().then((m) => m.install(a, io)),
       },
       uninstall: {

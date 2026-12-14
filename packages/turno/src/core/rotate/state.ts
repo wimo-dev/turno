@@ -149,12 +149,35 @@ export function createClaim(env: NodeJS.ProcessEnv, claim: Claim): boolean {
 export function takeOverClaim(env: NodeJS.ProcessEnv, stale: Claim, claim: Claim): boolean {
   const file = claimFile(env, stale.sessionId);
   ensurePrivateDir(rotateDir(env), env);
-  if (!createExclusive(`${file}.stale-${stale.startedAt}`, claimText(stale))) return false;
+  const marker = `${file}.stale-${stale.startedAt}`;
+  if (!createExclusive(marker, claimText(stale))) return false;
   const now = readClaim(env, stale.sessionId);
-  if (now && (now.startedAt !== stale.startedAt || now.updatedAt !== stale.updatedAt || now.state !== stale.state))
+  if (now && !sameClaim(now, stale)) {
+    // Its owner wrote it meanwhile: no takeover, and no marker left to block the next one.
+    rmSync(marker, { force: true });
     return false;
+  }
   rmSync(file, { force: true });
   return createClaim(env, claim);
+}
+
+const sameClaim = (a: Claim, b: Claim) =>
+  a.startedAt === b.startedAt && a.updatedAt === b.updatedAt && a.state === b.state;
+
+/**
+ * Replace a claim that nobody moves any more (done, or let go as stale) with `claim`, leaving no marker:
+ * under the claim lock, as long as it is still the one read. False when it changed, the lock is busy, or
+ * another rotation created its claim first.
+ */
+export function replaceClaim(env: NodeJS.ProcessEnv, old: Claim, claim: Claim): boolean {
+  return (
+    withClaimLock(env, old.sessionId, 0, () => {
+      const now = readClaim(env, old.sessionId);
+      if (now && !sameClaim(now, old)) return false;
+      rmSync(claimFile(env, old.sessionId), { force: true });
+      return createClaim(env, claim);
+    }) ?? false
+  );
 }
 
 /**

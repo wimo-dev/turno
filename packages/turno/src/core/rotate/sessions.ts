@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import type { Config } from "../config.js";
 import { paths, profileDir } from "../paths.js";
+import { profileFromConfigDir } from "../profiles.js";
 import { type LiveSession, liveSessions, parseProcStart } from "../sessions.js";
 import { findTranscript, transcriptCwd } from "../transcript.js";
 
@@ -28,12 +29,17 @@ export interface RotatableSession {
   name: string;
   /** When the process started, as the session file says (Claude Code's `procStart`); tells a reused pid apart. */
   procStart?: string;
+  /**
+   * True when nothing confirms `profile`: no launcher record, and the process's CLAUDE_CONFIG_DIR does not
+   * name the profile it was given. rotate skips such a session: it could run under an excluded account.
+   */
+  profileUnknown?: boolean;
   /** Undefined when nothing says where the session runs: rotate records it and skips it. */
   terminal: TerminalRef | undefined;
 }
 
-/** The only variables read from a process: the ones that say which terminal hosts it. */
-const TERMINAL_VARS = new Set(["ORCA_TERMINAL_HANDLE", "TMUX_PANE", "TMUX"]);
+/** The only variables read from a process: the ones that say which terminal hosts it, and its config folder. */
+const PROCESS_VARS = new Set(["ORCA_TERMINAL_HANDLE", "TMUX_PANE", "TMUX", "CLAUDE_CONFIG_DIR"]);
 
 /** Terminal variables from a `/proc/<pid>/environ` buffer: `KEY=value` entries separated by NUL. */
 export function parseEnviron(raw: string): Record<string, string> {
@@ -43,7 +49,7 @@ export function parseEnviron(raw: string): Record<string, string> {
     if (eq <= 0) continue;
     const key = entry.slice(0, eq);
     // The first entry of a name wins, as it does for getenv.
-    if (TERMINAL_VARS.has(key) && out[key] === undefined) out[key] = entry.slice(eq + 1);
+    if (PROCESS_VARS.has(key) && out[key] === undefined) out[key] = entry.slice(eq + 1);
   }
   return out;
 }
@@ -60,7 +66,7 @@ export function parsePsEnv(line: string): Record<string, string> | undefined {
     const eq = word.indexOf("=");
     if (eq <= 0) continue;
     const key = word.slice(0, eq);
-    if (TERMINAL_VARS.has(key) && out[key] === undefined) out[key] = word.slice(eq + 1);
+    if (PROCESS_VARS.has(key) && out[key] === undefined) out[key] = word.slice(eq + 1);
   }
   return out;
 }
@@ -130,7 +136,9 @@ function firstCwdOf(env: NodeJS.ProcessEnv, profile: string, s: LiveSession): st
 
 /**
  * Interactive Claude Code sessions in a terminal, on a known profile. Sessions started with `-p`, the SDK
- * or the desktop app are left out: whatever started them owns their lifecycle. `readEnv` gets the pid and
+ * or the desktop app are left out: whatever started them owns their lifecycle. A session without a
+ * launcher record is given the system profile; it is marked `profileUnknown` unless its CLAUDE_CONFIG_DIR
+ * (unset meaning the hub) says the same. `readEnv` gets the pid and
  * the session's `procStart`, so a cache can tell a reused pid apart; `firstCwds` keeps the first folder of
  * each session id between calls, since a transcript is long to read.
  */
@@ -148,6 +156,10 @@ export function rotatableSessions(
       firstCwd = firstCwdOf(env, s.profile, s);
       firstCwds?.set(s.sessionId, firstCwd);
     }
+    const vars = readEnv(s.pid, s.procStart);
+    const known =
+      s.source === "record" ||
+      (vars !== undefined && profileFromConfigDir(vars.CLAUDE_CONFIG_DIR, config, env) === s.profile);
     out.push({
       sessionId: s.sessionId,
       pid: s.pid,
@@ -157,7 +169,8 @@ export function rotatableSessions(
       status: s.status,
       name: s.name,
       ...(s.procStart ? { procStart: s.procStart } : {}),
-      terminal: terminalOf(readEnv(s.pid, s.procStart)),
+      ...(known ? {} : { profileUnknown: true }),
+      terminal: terminalOf(vars),
     });
   }
   return out;
@@ -183,6 +196,9 @@ export function processStartMs(pid: number): number | undefined {
   }
 }
 
+/** How far apart the start a session file names and the start ps reads may be for one process. */
+const SLACK_MS = 120_000;
+
 /**
  * Whether the process that started at `startMs` is the one a session file names with `procStart`. Claude
  * Code writes it in UTC (local time is accepted too), to the second; 120 s of slack, as run records get,
@@ -193,5 +209,15 @@ export function processStartMs(pid: number): number | undefined {
 export function sameProcess(procStart: string | undefined, startMs: number | undefined): boolean {
   const named = parseProcStart(procStart ?? "");
   if (!named || startMs === undefined) return true;
-  return Math.min(Math.abs(named.utc - startMs), Math.abs(named.local - startMs)) < 120_000;
+  return Math.min(Math.abs(named.utc - startMs), Math.abs(named.local - startMs)) < SLACK_MS;
+}
+
+/**
+ * Whether the process that started at `startMs` began after the one a session file names, past the slack
+ * under either reading: proof that the pid was given to another process. Unknown is no proof.
+ */
+export function startedLater(procStart: string | undefined, startMs: number | undefined): boolean {
+  const named = parseProcStart(procStart ?? "");
+  if (!named || startMs === undefined) return false;
+  return startMs - Math.max(named.utc, named.local) >= SLACK_MS;
 }

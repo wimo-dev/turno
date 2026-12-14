@@ -259,11 +259,16 @@ describe("decide", () => {
     expect((out[1] as { reason: string }).reason).toMatch(/3 times/);
   });
 
-  it("claimed session is skipped", () => {
-    const out = run({ sessions: [session("s1"), session("s2")], claimed: new Set(["s1"]) });
+  it("claimed session is skipped, and a failed one says how to free it", () => {
+    const out = run({
+      sessions: [session("s1"), session("s2"), session("s3")],
+      claimed: new Set(["s1"]),
+      failed: new Set(["s3"]),
+    });
     expect(out[0]).toMatchObject({ kind: "skip", sessionId: "s1" });
     expect((out[0] as { reason: string }).reason).toMatch(/claim/);
     expect(out[1]?.kind).toBe("rotate");
+    expect(out[2]).toMatchObject({ kind: "skip", reason: "a failed rotation waits for turno rotate clear" });
   });
 
   it("a window with an unknown reset waits instead of guessing", () => {

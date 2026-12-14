@@ -76,6 +76,13 @@ export interface DecideInput {
   history: History;
   /** Sessions with a rotation in progress. */
   claimed: Set<string>;
+  /** Sessions whose rotation failed and waits for `turno rotate clear`. */
+  failed?: Set<string>;
+  /**
+   * Whether `target` can resume this conversation (it sees the transcript); a profile that cannot is never
+   * its target. Every profile can when this is not given.
+   */
+  canResume?(sessionId: string, target: string): boolean;
   /** Percent points of headroom already handed out per target in the last hour. */
   handedOut: Record<string, number>;
   /** When rotate last moved a session into each profile; a profile missing here counts as never. */
@@ -181,10 +188,14 @@ export type TargetInput = Pick<DecideInput, "now" | "config" | "usage" | "handed
 
 /**
  * The target for a session of `source`: a logged-in pool profile, not exhausted, with the most headroom
- * left once what was handed out counts; ties to the one rotated into longest ago, then by name.
- * Undefined when no profile has room.
+ * left once what was handed out counts; ties to the one rotated into longest ago, then by name. `accept`,
+ * asked last, may turn a profile down. Undefined when no profile has room.
  */
-export function bestTarget(input: TargetInput, source: string): string | undefined {
+export function bestTarget(
+  input: TargetInput,
+  source: string,
+  accept?: (profile: string) => boolean,
+): string | undefined {
   const { now, config, handedOut } = input;
   const lastAssigned = input.lastAssigned ?? {};
   const byProfile = new Map(input.usage.map((u) => [u.profile, u]));
@@ -202,7 +213,7 @@ export function bestTarget(input: TargetInput, source: string): string | undefin
       !best ||
       room > best.room ||
       (room === best.room && (last < best.last || (last === best.last && u.profile < best.profile)));
-    if (better) best = { profile: u.profile, room, last };
+    if (better && (!accept || accept(u.profile))) best = { profile: u.profile, room, last };
   }
   return best?.profile;
 }
@@ -216,6 +227,7 @@ export function decide(input: DecideInput): Decision[] {
 
   return input.sessions.map((s): Decision => {
     const skip = (reason: string): Decision => ({ kind: "skip", sessionId: s.sessionId, reason });
+    if (input.failed?.has(s.sessionId)) return skip("a failed rotation waits for turno rotate clear");
     if (input.claimed.has(s.sessionId)) return skip("a rotation is already in progress (claim)");
     const outside = outsidePool(s.profile, config, byProfile);
     if (outside) return skip(outside);
@@ -237,9 +249,14 @@ export function decide(input: DecideInput): Decision[] {
     const capped = capReason(input.history[s.sessionId] ?? [], now);
     if (capped) return skip(capped);
 
-    const target = bestTarget({ now, config, usage: input.usage, handedOut, lastAssigned }, s.profile);
-    if (target === undefined)
+    const targets = { now, config, usage: input.usage, handedOut, lastAssigned };
+    const canResume = input.canResume;
+    const target = bestTarget(targets, s.profile, canResume && ((p) => canResume(s.sessionId, p)));
+    if (target === undefined) {
+      if (canResume && bestTarget(targets, s.profile) !== undefined)
+        return skip("no profile with room can see this conversation (its transcript)");
       return { kind: "no-target", sessionId: s.sessionId, source: s.profile, percent: top.percent };
+    }
     handedOut[target] = (handedOut[target] ?? 0) + ASSIGN_POINTS;
     lastAssigned[target] = now;
     return {

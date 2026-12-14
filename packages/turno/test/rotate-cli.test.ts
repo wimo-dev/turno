@@ -87,7 +87,16 @@ interface Host {
 function host(
   sessions: { id: string; profile: string; terminal?: TerminalRef | null }[],
   usage: Usage[],
-  o: { loggedOut?: string[]; aliveGate?: Promise<void> } = {},
+  o: {
+    loggedOut?: string[];
+    aliveGate?: Promise<void>;
+    /** The session never runs `turno rotate ready`. */
+    noReady?: boolean;
+    /** The terminal program does not answer whether a terminal exists. */
+    aliveError?: string;
+    /** Profiles that do not see the conversations' transcripts. */
+    blind?: string[];
+  } = {},
 ): Host {
   let t = T0;
   let next = 5000;
@@ -143,6 +152,7 @@ function host(
       authCalls.push(profile);
       return !o.loggedOut?.includes(profile);
     },
+    canResume: (_env, _config, _id, profile) => !o.blind?.includes(profile),
     driver: (ref) =>
       ref && {
         async send(r, text) {
@@ -150,11 +160,12 @@ function host(
           typed.push({ to: found?.[1].sessionId ?? "?", text });
           if (!found) return;
           const [pid, p] = found;
-          if (text.startsWith("pause for")) markReady(sb.env, p.sessionId);
+          if (text.startsWith("pause for") && !o.noReady) markReady(sb.env, p.sessionId);
           else if (text === "/exit") procs.delete(pid);
         },
         async alive() {
           await o.aliveGate;
+          if (o.aliveError) throw new Error(o.aliveError);
           return true;
         },
         async create() {
@@ -295,15 +306,15 @@ describe("turno rotate watch", () => {
     const first = await tick(fakeIo(sb.env), h.deps, memory);
     await first?.instructed;
     await new Promise((r) => setImmediate(r));
-    // s-1 ended and waits to be launched: its relaunch is still running.
-    expect(readClaim(sb.env, "s-1")?.state).toBe("ended");
+    // s-1 said ready and its relaunch waits on the terminal: it is still running.
+    expect(readClaim(sb.env, "s-1")?.state).toBe("ready");
 
     h.add("s-2", "work");
     h.advance(60_000);
     const second = await tick(fakeIo(sb.env), h.deps, memory);
     await second?.instructed;
     expect(h.typed.filter((x) => x.to === "s-2").map((x) => x.text)).toEqual(["pause for side"]);
-    expect(readClaim(sb.env, "s-1")?.state).toBe("ended");
+    expect(readClaim(sb.env, "s-1")?.state).toBe("ready");
 
     release();
     await memory.queue.drained();
@@ -329,7 +340,7 @@ describe("turno rotate watch", () => {
     for (const p of h.procs.values()) p.start = START_MS + 3_600_000;
     await run(h, "watch", "--once");
     expect(h.typed).toEqual([]);
-    expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "failed" });
+    expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "stale" });
   });
 
   it("asks claude auth status once per profile across ticks", async () => {
@@ -340,6 +351,96 @@ describe("turno rotate watch", () => {
     h.advance(60_000);
     await fullTick(h, memory);
     expect(h.authCalls.sort()).toEqual(["personal", "side", "work"]);
+  });
+});
+
+describe("when a rotation cannot go on", () => {
+  const where = (h: Host) => [...h.procs.values()].map((p) => [p.sessionId, p.profile]);
+
+  it("a stop during the ready wait ends nothing and lets go of the claim", async () => {
+    writeConfig(ROTATE);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)], {
+      noReady: true,
+    });
+    const memory = watchMemory();
+    const sleep = h.deps.sleep;
+    h.deps.sleep = async (ms) => {
+      await sleep(ms);
+      if (h.deps.now() >= T0 + 120_000) memory.stop.abort();
+    };
+    await fullTick(h, memory);
+    expect(h.typed.map((x) => x.text)).toEqual(["pause for personal"]);
+    expect(where(h)).toEqual([["s-1", "work"]]);
+    expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "stale", note: expect.stringMatching(/stopped/) });
+    expect(events("stopped")).toHaveLength(1);
+  });
+
+  it("skips a session that no target can resume, since it cannot see the transcript", async () => {
+    writeConfig(ROTATE);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)], {
+      blind: ["personal"],
+    });
+    await run(h, "watch", "--once");
+    expect(h.typed).toEqual([]);
+    expect(readClaim(sb.env, "s-1")).toBeUndefined();
+    expect(events("decision")).toEqual([
+      expect.objectContaining({ kind: "skip", reason: expect.stringMatching(/can see this conversation/) }),
+    ]);
+  });
+
+  it("fails with the session still running when the terminal does not answer before the end", async () => {
+    writeConfig(ROTATE);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)], {
+      aliveError: "tmux did not answer",
+    });
+    await run(h, "watch", "--once");
+    expect(h.typed.map((x) => x.text)).toEqual(["pause for personal"]);
+    expect(where(h)).toEqual([["s-1", "work"]]);
+    expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "failed", note: expect.stringMatching(/runs on/) });
+  });
+
+  it("lets go of a session that is never idle, and moves it once it is", async () => {
+    writeConfig(ROTATE);
+    const usage = [usageOf("work", 97), usageOf("personal", 10)];
+    const h = host([{ id: "s-1", profile: "work" }], usage);
+    for (const p of h.procs.values()) p.status = "busy";
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    expect(h.typed).toEqual([]);
+    expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "stale", note: expect.stringMatching(/never idle/) });
+
+    // Past the 30 minute gap, with the turn over and a fresh snapshot that still rises: it moves.
+    h.advance(21 * 60_000);
+    for (const p of h.procs.values()) p.status = "idle";
+    for (const u of usage) u.updatedAt = h.deps.now() / 1000 - 60;
+    usage[0]!.fiveHour!.used = 98;
+    await fullTick(h, memory);
+    expect(readClaim(sb.env, "s-1")?.state).toBe("done");
+    expect(where(h)).toEqual([["s-1", "personal"]]);
+  });
+
+  it("goes on to the ready wait when the pause prompt may not have arrived", async () => {
+    writeConfig(ROTATE);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)]);
+    const open = h.deps.driver;
+    h.deps.driver = (ref, setting, env) => {
+      const d = open(ref, setting, env);
+      return (
+        d && {
+          ...d,
+          async send(r, text, opts) {
+            if (text.startsWith("pause for")) throw new Error("no answer in time");
+            await d.send(r, text, opts);
+          },
+        }
+      );
+    };
+    await run(h, "watch", "--once");
+    expect(h.typed.map((x) => x.text.split(" ")[0])).toEqual(["/exit", "cd"]);
+    expect(readClaim(sb.env, "s-1")).toMatchObject({
+      state: "done",
+      note: expect.stringMatching(/may not have arrived: no answer in time/),
+    });
   });
 });
 

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RotateConfig } from "../src/core/config.js";
@@ -102,6 +102,8 @@ function world(
     alive?: () => Promise<boolean>;
     send?: (text: string) => Promise<void>;
     findSession?: (w: World) => { pid: number; profile: string } | undefined;
+    /** A live process that may run the conversation; by default the one `findSession` finds. */
+    anyCopy?: (w: World) => number | undefined;
     exhausted?: boolean;
     /** Runs after each sleep of rotate, with the clock moved on. */
     onSleep?: (w: World) => void;
@@ -150,6 +152,7 @@ function world(
       },
       findSession: () =>
         o.findSession ? o.findSession(w) : launched() ? { pid: 5000, profile: "personal" } : undefined,
+      anyCopy: (id) => (o.anyCopy ? o.anyCopy(w) : w.deps.findSession(id)?.pid),
       sourceExhausted: () => o.exhausted ?? false,
       statusOf: (id) => (o.status ? o.status(elapsed(), w, id) : "idle"),
     },
@@ -240,7 +243,7 @@ describe("rotate: one rotation", () => {
     const first = await instruct(decision, session, host.deps);
     expect(first.state).toBe("instructed");
     const other = { ...session, sessionId: "s-2", pid: 4343 };
-    expect((await instruct({ ...decision, sessionId: "s-2" }, other, host.deps)).state).toBe("failed");
+    expect((await instruct({ ...decision, sessionId: "s-2" }, other, host.deps)).state).toBe("stale");
     expect(host.elapsed()).toBe(40 * 60);
     expect(oldest).toBeLessThanOrEqual(60);
     expect(readClaim(sb.env, "s-1")?.state).toBe("ready");
@@ -283,16 +286,25 @@ describe("rotate: one rotation", () => {
     expect(claim.state).toBe("done");
     expect(w.calls[0]).toMatchObject({ at: 180, text: PAUSE });
 
-    // Never idle: nothing is typed, and the claim fails once ready_timeout has passed.
+    // Never idle, and the source runs out after 3 minutes: no prompt is typed, the wait ends there, and
+    // the session (not idle, so no /exit) is ended with SIGTERM before the launch.
     sb.cleanup();
     sb = sandbox();
-    const never = world({ status: () => "waiting" });
-    const failed = await instruct(decision, session, never.deps);
-    expect(failed.state).toBe("failed");
-    expect(failed.note).toMatch(/idle/);
-    expect(never.calls).toEqual([]);
-    expect(never.elapsed()).toBe(600);
-    expect(readClaim(sb.env, "s-1")?.state).toBe("failed");
+    const never = world({
+      status: () => "waiting",
+      sayReady: false,
+      pidAlive: (x) => x.signals.length === 0,
+      onSleep: (x) => {
+        if (x.elapsed() >= 180) x.deps.sourceExhausted = () => true;
+      },
+    });
+    const moved = await rotateOne(decision, session, never.deps);
+    expect(moved.state).toBe("done");
+    expect(texts(never)).toEqual([LAUNCH]);
+    expect(never.signals.map((x) => [x.at, x.sig])).toEqual([[200, "SIGTERM"]]);
+    expect(log()).toContainEqual(
+      expect.objectContaining({ event: "instructed", note: expect.stringMatching(/ran out/) }),
+    );
   });
 
   it("goes on without ready when the source runs out", async () => {
@@ -340,28 +352,22 @@ describe("rotate: one rotation", () => {
     expect(w.signals).toEqual([]);
   });
 
-  it("ends the pid that runs the conversation now, and launches nothing while one does", async () => {
-    // The session was listed with pid 4242; it runs as 5001 by the time it is ended.
-    const moved = world({
-      findSession: (x) =>
-        texts(x).includes(LAUNCH)
-          ? { pid: 6000, profile: "personal" }
-          : x.exitAt() === undefined
-            ? { pid: 5001, profile: "work" }
-            : undefined,
-      pidAlive: (x, pid) => pid === 5001 && x.exitAt() === undefined,
-    });
-    expect((await rotateOne(decision, session, moved.deps)).state).toBe("done");
-    expect(new Set(moved.asked)).toEqual(new Set([5001]));
+  it("ends nothing when the conversation moved to another pid, and launches nothing while a copy may run", async () => {
+    // The session was listed with pid 4242; it runs as 5001 by the time it would be ended: its old terminal
+    // may host something else now.
+    const moved = world({ findSession: () => ({ pid: 5001, profile: "work" }) });
+    const claim = await rotateOne(decision, session, moved.deps);
+    expect(claim).toMatchObject({ state: "failed", note: expect.stringMatching(/moved to process 5001/) });
+    expect(texts(moved)).toEqual([PAUSE]);
+    expect(moved.signals).toEqual([]);
 
-    // Still running after the old pid is gone (resumed elsewhere): no second copy.
+    // The old pid is gone, and a process whose start cannot be told apart still names the conversation.
     sb.cleanup();
     sb = sandbox();
-    const elsewhere = world({ findSession: () => ({ pid: 5001, profile: "work" }), pidAlive: () => false });
-    const claim = await rotateOne(decision, session, elsewhere.deps);
-    expect(claim.state).toBe("failed");
-    expect(claim.note).toMatch(/5001/);
-    expect(texts(elsewhere)).toEqual([PAUSE]);
+    const copy = world({ findSession: () => undefined, anyCopy: () => 5001, pidAlive: () => false });
+    const held = await rotateOne(decision, session, copy.deps);
+    expect(held).toMatchObject({ state: "failed", note: expect.stringMatching(/process 5001 runs this conversation/) });
+    expect(texts(copy)).toEqual([PAUSE]);
   });
 
   it("does not launch while the old pid lives", async () => {
@@ -418,11 +424,17 @@ describe("rotate: one rotation", () => {
     ]);
   });
 
-  it("launches nothing when it cannot tell whether the terminal is open", async () => {
-    const w = world({ alive: () => Promise.reject(new Error("tmux did not answer")) });
+  it("asks the terminal again once after the end, and leaves the line to continue by hand when it never answers", async () => {
+    // It answers before the end, then never again.
+    let asked = 0;
+    const w = world({
+      alive: () => (asked++ === 0 ? Promise.resolve(true) : Promise.reject(new Error("tmux did not answer"))),
+    });
     const claim = await rotateOne(decision, session, w.deps);
     expect(claim.state).toBe("failed");
+    expect(asked).toBe(3);
     expect(claim.note).toMatch(/tmux did not answer/);
+    expect(claim.note).toContain(`to continue it by hand: ${LAUNCH}`);
     expect(texts(w)).toEqual([PAUSE, "/exit"]);
   });
 
@@ -438,23 +450,12 @@ describe("rotate: one rotation", () => {
     const claim = await rotateOne(decision, session, never.deps);
     expect(claim.state).toBe("failed");
     const launch = never.calls.find((c) => c.text === LAUNCH)?.at ?? Number.NaN;
-    expect(never.elapsed()).toBe(launch + 60);
+    expect(never.elapsed()).toBe(launch + 120);
     expect(texts(never).filter((t) => t === LAUNCH)).toHaveLength(1);
   });
 
-  it("never retries an ambiguous send", async () => {
-    // The pause prompt: the session may or may not have it, so the rotation stops there.
-    const w = world({
-      send: (t) => (t === PAUSE ? Promise.reject(new Error("no answer in time")) : Promise.resolve()),
-    });
-    const claim = await rotateOne(decision, session, w.deps);
-    expect(claim.state).toBe("failed");
-    expect(claim.note).toMatch(/no answer in time/);
-    expect(texts(w)).toEqual([PAUSE]);
-
-    // /exit: on to SIGTERM, which ends the process here.
-    sb.cleanup();
-    sb = sandbox();
+  it("never retries an ambiguous /exit", async () => {
+    // On to SIGTERM, which ends the process here.
     const exit = world({
       send: (t) => (t === "/exit" ? Promise.reject(new Error("no answer in time")) : Promise.resolve()),
       pidAlive: (x) => x.signals.length === 0,
@@ -498,13 +499,49 @@ describe("rotate: prompts and the launch line", () => {
   });
 
   it("launchCommand quotes a cwd and a prompt with spaces and quotes", () => {
-    expect(launchCommand("claudio", "side", "abc-123", "/home/me/my repo", `it's "done"`)).toBe(
-      `cd '/home/me/my repo' && claudio side --resume abc-123 'it'\\''s "done"'`,
+    expect(launchCommand("mylauncher", "side", "abc-123", "/home/me/my repo", `it's "done"`)).toBe(
+      `cd '/home/me/my repo' && mylauncher side --resume abc-123 'it'\\''s "done"'`,
     );
   });
 });
 
 describe("rotate: state files", () => {
+  const rotateFiles = () => readdirSync(join(paths(sb.env).state, "rotate"));
+
+  it("takeOverClaim removes its marker when the claim changed meanwhile, so a later takeover still works", () => {
+    const stale: Claim = {
+      version: 1,
+      sessionId: "s-1",
+      source: "work",
+      target: "side",
+      state: "instructed",
+      startedAt: T0S - 60 * 60,
+      updatedAt: T0S - 60 * 60,
+    };
+    // Its owner wrote it after it was read.
+    writeClaim(sb.env, { ...stale, updatedAt: T0S - 60 });
+    const mine: Claim = { ...stale, state: "claimed", startedAt: T0S, updatedAt: T0S };
+    expect(takeOverClaim(sb.env, stale, mine)).toBe(false);
+    expect(rotateFiles().filter((f) => f.includes(".stale-"))).toEqual([]);
+    expect(takeOverClaim(sb.env, { ...stale, updatedAt: T0S - 60 }, mine)).toBe(true);
+    expect(readClaim(sb.env, "s-1")).toEqual(mine);
+  });
+
+  it("replaces a done claim with no marker and no stale-replaced entry", async () => {
+    writeClaim(sb.env, {
+      version: 1,
+      sessionId: "s-1",
+      source: "personal",
+      target: "work",
+      state: "done",
+      startedAt: T0S - 3 * 60 * 60,
+      updatedAt: T0S - 3 * 60 * 60,
+    });
+    expect((await rotateOne(decision, session, world().deps)).state).toBe("done");
+    expect(rotateFiles().filter((f) => f.includes(".stale-"))).toEqual([]);
+    expect(log().map((e) => e.event)).not.toContain("stale-replaced");
+  });
+
   it("markReady moves only an instructed claim to ready", () => {
     expect(markReady(sb.env, "s-1")).toBe(false);
     const base: Claim = {

@@ -77,6 +77,28 @@ describe("rotatableSessions", () => {
     ]);
   });
 
+  it("marks the profile unknown for a session without a record whose config folder is not the system profile's", () => {
+    const unset = live("unset");
+    const hub = live("hub");
+    const other = live("other");
+    const unread = live("unread");
+    const recorded = live("recorded", { profile: "work" });
+    const table: Record<number, Record<string, string> | undefined> = {
+      [unset.pid]: {},
+      [hub.pid]: { CLAUDE_CONFIG_DIR: `${sb.home}/.claude` },
+      [other.pid]: { CLAUDE_CONFIG_DIR: `${sb.home}/.claude-side` },
+      [unread.pid]: undefined,
+      [recorded.pid]: { CLAUDE_CONFIG_DIR: `${sb.home}/.claude-side` },
+    };
+    const unknown = Object.fromEntries(
+      rotatableSessions(sb.env, config('system = "personal"'), (pid) => table[pid]).map((s) => [
+        s.sessionId,
+        s.profileUnknown ?? false,
+      ]),
+    );
+    expect(unknown).toEqual({ unset: false, hub: false, other: true, unread: true, recorded: false });
+  });
+
   it("carries what rotate needs to know about each session", () => {
     live("s1", { profile: "work", cwd: "/w/acme/sub", status: "busy", name: "feature" });
     const [s] = rotatableSessions(sb.env, config(), () => undefined);
