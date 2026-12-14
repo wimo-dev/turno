@@ -164,7 +164,8 @@ release: `ELEMENT_COVERED`, `ELEMENT_HIDDEN`, `ELEMENT_DISABLED`, `ELEMENT_READO
 `ELEMENT_GONE` or `ELEMENT_NOT_STABLE` (in a JSON result, `code`, and `cover` for the element in
 the way). A target in view that another element covers before the call, and still covers it
 300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
-second action timeout.
+second action timeout. `ELEMENT_READONLY` is for typing only: a click on a read-only field (a date
+field that opens its picker) runs, and when it fails, the error says what kept it, as for any element.
 
 Two timeouts are not failures, and are answered as done:
 

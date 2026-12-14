@@ -60,9 +60,12 @@ export function isActionabilityFailure(text: string): boolean {
 
 /**
  * Runs in the page, on the target element: what keeps an action from it. Self-contained, as
- * Playwright serializes it.
+ * Playwright serializes it. `false` looks without scrolling; `{ edits }` scrolls, and with `edits`
+ * (the action types into the target) a read-only field is what keeps it. A click, a hover or a
+ * drag on a read-only field (a date field that opens a picker) is looked at as on any element.
  */
-function inspect(el: Element, scroll = true): Diagnosis {
+function inspect(el: Element, look: boolean | { edits: boolean } = true): Diagnosis {
+  const scroll = look !== false;
   const clean = (s: string | null | undefined, max = 60) => {
     const t = (s ?? "").replace(/\s+/g, " ").trim();
     return t.length > max ? `${t.slice(0, max - 3)}...` : t;
@@ -154,7 +157,12 @@ function inspect(el: Element, scroll = true): Diagnosis {
     return { state: "hidden", target };
   }
 
-  if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.readOnly)
+  if (
+    typeof look === "object" &&
+    look.edits &&
+    (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) &&
+    el.readOnly
+  )
     return { state: "readonly", target };
 
   if (scroll) el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
@@ -202,9 +210,10 @@ function locatorOf(page: Page, target: string): Locator {
 }
 
 /** Looks at the target of a failed call. Undefined when it cannot be found (it is gone). */
-async function diagnoseTarget(page: Page, target: string): Promise<Diagnosis | undefined> {
+async function diagnoseTarget(page: Page, tool: string, target: string): Promise<Diagnosis | undefined> {
   try {
-    return await locatorOf(page, target).first().evaluate(inspect, undefined, { timeout: 1_000 });
+    const look = { edits: tool === "browser_type" };
+    return await locatorOf(page, target).first().evaluate(inspect, look, { timeout: 1_000 });
   } catch {
     return undefined;
   }
@@ -818,7 +827,7 @@ export async function explainFailure(
   if (original === undefined || !isActionabilityFailure(original)) return result;
   const target = targetOf(args);
   if (!target) return result;
-  const d = await diagnoseTarget(page, target);
+  const d = await diagnoseTarget(page, tool, target);
   const message = failureMessage(tool, target, d, original);
   return { ...result, content: [{ type: "text", text: errorText(message, d, json) }, ...result.content.slice(1)] };
 }
