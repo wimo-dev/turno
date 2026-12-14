@@ -136,7 +136,7 @@ const SHARED_HOSTS = new Set([
  * (`example.co.uk`) or under a shared hosting domain (`someone.github.io`). An IP address or a
  * one-label host is its own site.
  */
-function siteKey(host: string): string {
+export function siteKey(host: string): string {
   const h = host.toLowerCase().replace(/\.$/, "");
   if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
   const labels = h.split(".");

@@ -31,6 +31,7 @@ export function paceProblems(p: unknown, engine: string, out: string[]): void {
   if (p === undefined) return;
   if (!isObject(p)) return void out.push('pace must be an object, like { "budgets": [...], "default": {...} }');
   const budgets = p.budgets;
+  const seen = new Set<string>();
   if (budgets !== undefined && (!Array.isArray(budgets) || !inRange(budgets.length, 1, 50)))
     out.push("pace.budgets must be a list of 1 to 50 budgets");
   else
@@ -44,6 +45,7 @@ export function paceProblems(p: unknown, engine: string, out: string[]): void {
         out.push(`pace: "${b.match}" is not a host with an optional path (like "example.com/search/*")`);
       if (/[?#\s]/.test(path.join("/")))
         out.push(`pace: "${b.match}": the path is matched without the query, so it cannot have "?", "#" or spaces`);
+      if (seen.size === seen.add(paceMatch(b.match)).size) out.push(`pace: two budgets have the match "${b.match}"`);
       if (!inRange(b.limit, 1, 10_000))
         out.push(`pace: the limit of "${b.match}" must be a whole number from 1 to 10000`);
       if (!durationIn(b.window, 1_000, 24 * 3_600_000))
