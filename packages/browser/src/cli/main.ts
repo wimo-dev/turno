@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFileSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   CliError,
@@ -20,6 +20,7 @@ import {
   wrap,
 } from "turno-core/cli";
 import { api } from "../api.js";
+import { PACKAGE_VERSION } from "../runtime-stats.js";
 import { type BrowserCli, browserCli } from "./commands.js";
 import { standaloneHost } from "./context.js";
 import { COMPLETION_USAGE, complete, completionScript } from "./completion.js";
@@ -45,10 +46,7 @@ const SECTIONS: readonly { title: string; commands: readonly string[] }[] = [
 ];
 
 export function version(): string {
-  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")) as {
-    version: string;
-  };
-  return pkg.version;
+  return PACKAGE_VERSION;
 }
 
 /** The main help: every command by section, drawn the way turno draws its own. */

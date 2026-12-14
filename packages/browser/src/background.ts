@@ -1,8 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, type Server as HttpServer, type ServerResponse, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { fileURLToPath } from "node:url";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   type JSONRPCMessage,
@@ -27,6 +26,7 @@ import type { IdentityRef } from "./engine.js";
 import { type Host, type SharedHost, shareHost } from "./host.js";
 import { touchLastUsed } from "./last-used.js";
 import { inUseMessage, readRuntimeLock, runtimeLockAlive } from "./runtime-lock.js";
+import { PACKAGE_VERSION } from "./runtime-stats.js";
 import { SESSION_META_KEY } from "./session.js";
 import type { SharingMode } from "./sharing.js";
 import { parseDuration } from "./units.js";
@@ -71,10 +71,6 @@ export const OWNER_HEADER = "x-turno-pid";
 
 /** Longest Unix socket path (macOS allows 103 bytes, Linux 107). */
 const MAX_SOCKET_PATH = 103;
-
-const PACKAGE_VERSION = (
-  JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")) as { version: string }
-).version;
 
 export class BackgroundError extends Error {
   constructor(message: string) {
