@@ -52,22 +52,25 @@ describe("the storage guard's read after a call", () => {
 /** A page at `url` whose session holds `session`, opened by `opener`; `go` moves its main frame. */
 function fakePage(url: string, opts: { opener?: Page; closed?: boolean; session?: string } = {}) {
   const frame = { url: () => url };
-  const listeners: ((f: unknown) => void)[] = [];
+  const listeners: [string, (f: unknown) => void][] = [];
   const page = {
     isClosed: () => !!opts.closed,
     url: () => url,
     opener: async () => opts.opener ?? null,
     mainFrame: () => frame,
-    on: (_: string, fn: (f: unknown) => void) => listeners.push(fn),
+    on: (event: string, fn: (f: unknown) => void) => listeners.push([event, fn]),
     off: () => {},
     localStorage: { items: async () => [] },
     sessionStorage: { items: async () => (opts.session ? [{ name: "k", value: opts.session }] : []) },
   } as unknown as Page;
+  const emit = (event: string, arg: unknown) => {
+    for (const [e, fn] of listeners) if (e === event) fn(arg);
+  };
   const go = (to: string) => {
     url = to;
-    for (const fn of listeners) fn(frame);
+    emit("framenavigated", frame);
   };
-  return { page, go };
+  return { page, go, emit, frame };
 }
 
 describe("the read after a page script, of the pages it opened", () => {
@@ -111,5 +114,28 @@ describe("the read after a page script, of the pages it opened", () => {
 
   it("counts a popup of another site sent to a blank page as not read", async () => {
     expect((await read(B, {}, ["about:blank"])).complete).toBe(false);
+  });
+});
+
+describe("the read after a page script that navigates its page", () => {
+  const ctx = { cookies: async () => [], on: () => {}, off: () => {} } as unknown as BrowserContext;
+  /** The read after a script whose page starts a main-frame navigation to each of `to`, none committed. */
+  const read = (to: string[]) => {
+    const { page, emit, frame } = fakePage("http://127.0.0.1:1/");
+    const scope = new ScriptStart(ctx, page);
+    for (const url of to)
+      emit("request", {
+        isNavigationRequest: () => true,
+        frame: () => frame,
+        url: () => url,
+        redirectedFrom: () => null,
+      });
+    return new StorageGuard(new Redactor()).refresh(ctx, page, undefined, scope);
+  };
+
+  it("counts a navigation to another origin as leaving the page as soon as it starts, even one that comes back", async () => {
+    expect((await read(["http://127.0.0.1:1/next"])).complete).toBe(true);
+    expect((await read(["http://localhost:1/"])).complete).toBe(false);
+    expect((await read(["http://localhost:1/", "http://127.0.0.1:1/back"])).complete).toBe(false);
   });
 });

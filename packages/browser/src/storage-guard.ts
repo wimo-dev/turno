@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { BrowserContext, Frame, Page } from "patchright-core";
+import type { BrowserContext, Frame, Page, Request } from "patchright-core";
 import { originOf } from "./page-origin.js";
 import type { Redactor } from "./redact.js";
 import {
@@ -34,6 +34,8 @@ import type { ToolResult } from "./upstream.js";
 
 /** Longest a read of the page's web storage may take: a page that is navigating can stall it. */
 const STORAGE_READ_MS = 750;
+/** Longest the read waits for a page script's navigation of its own origin to commit, as a stock navigation would. */
+const COMMIT_MS = 60_000;
 
 /**
  * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
@@ -67,7 +69,21 @@ async function webStorage(
   };
   const both = (target: Page, from: string | undefined) =>
     Promise.all([read(target, "localStorage", from), read(target, "sessionStorage", from)]);
-  const own = await both(page, scope ? scope.origin : originOf(page.url()));
+  let own = await both(page, scope ? scope.origin : originOf(page.url()));
+  // A page the script sent to its own origin (a form post, a reload) is read once the new
+  // document commits: until then the read can stall, for as long as the server takes to answer.
+  const commit = own.includes(undefined) && page === scope?.page ? scope.committing() : undefined;
+  if (commit) {
+    let timer: NodeJS.Timeout | undefined;
+    const done = await Promise.race([
+      commit.then(() => true),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), COMMIT_MS);
+      }),
+      ...(held ? [held.then(() => false as const)] : []),
+    ]).finally(() => clearTimeout(timer));
+    if (done && !page.isClosed()) own = await both(page, scope?.origin);
+  }
   const left = scope?.left(page) ?? false;
   const opened = await Promise.all(
     (scope?.opened ?? []).map(async (p) =>
@@ -84,7 +100,9 @@ async function webStorage(
 
 /**
  * Where a page script started, for the read after it: that read is complete only on the same
- * page, still open and of the origin the script started on, and on each page that opened before
+ * page, still open and of the origin the script started on, its main frame sent nowhere else
+ * meanwhile (a navigation to another origin counts as soon as it starts, even when a later one
+ * brings the page back to its origin), and on each page that opened before
  * the read ends, still open and of one origin all along (a popup keeps its own sessionStorage,
  * and it can close or move to another site before the read). A page with an opener starts with a
  * blank document of its opener's origin that the opener can write to, and a blank document is of
@@ -100,6 +118,49 @@ export class ScriptStart {
   /** The URLs each opened page's main frame showed while watched. */
   private readonly shown = new Map<Page, string[]>();
   private readonly unwatch: (() => void)[] = [];
+  /**
+   * The last navigation of the page's main frame since the script started, when it goes to the
+   * page's own origin, `request` its latest redirect hop: `ended` resolves once it commits a
+   * document at that hop's URL, fails, ends without a document (a 204, a download) or the page
+   * closes. A redirect's response does not end it: the next hop carries the wait on.
+   */
+  private pending: { request: Request; ended: Promise<void>; end: () => void } | undefined;
+  /** Whether the page's main frame started a navigation to another origin: see the class. */
+  private away = false;
+  private readonly onRequest = (request: Request) => {
+    if (!request.isNavigationRequest() || request.frame() !== this.page?.mainFrame()) return;
+    const home = originOf(request.url()) === this.origin;
+    if (home && this.pending && request.redirectedFrom() === this.pending.request) {
+      this.pending.request = request;
+      return;
+    }
+    this.pending?.end();
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    if (!home) this.away = true;
+    this.pending = home ? { request, ended, end } : undefined;
+  };
+  private readonly onRequestEnd = (request: Request) => {
+    if (request !== this.pending?.request) return;
+    if (request.failure()) return this.pending.end();
+    // Chrome finishes a redirect's request before the next hop's starts: that hop goes on.
+    void request
+      .response()
+      .then((r) => r?.status() ?? 0)
+      .catch(() => 0)
+      .then((status) => {
+        if (request === this.pending?.request && (status < 300 || status > 399)) this.pending.end();
+      });
+  };
+  private readonly onCommit = (frame: Frame) => {
+    const bare = (url: string) => url.split("#")[0];
+    // A same-document change (pushState, a fragment) commits no new document.
+    if (frame === this.page?.mainFrame() && this.pending && bare(frame.url()) === bare(this.pending.request.url()))
+      this.pending.end();
+  };
+  private readonly onClose = () => this.pending?.end();
   private readonly onPage = (page: Page) => {
     this.opened.push(page);
     const urls = [page.url()];
@@ -127,6 +188,25 @@ export class ScriptStart {
   ) {
     this.origin = page ? originOf(page.url()) : undefined;
     context.on("page", this.onPage);
+    if (!page) return;
+    page.on("request", this.onRequest);
+    this.unwatch.push(() => page.off("request", this.onRequest));
+    page.on("requestfinished", this.onRequestEnd);
+    this.unwatch.push(() => page.off("requestfinished", this.onRequestEnd));
+    page.on("requestfailed", this.onRequestEnd);
+    this.unwatch.push(() => page.off("requestfailed", this.onRequestEnd));
+    page.on("framenavigated", this.onCommit);
+    this.unwatch.push(() => page.off("framenavigated", this.onCommit));
+    page.on("close", this.onClose);
+    this.unwatch.push(() => page.off("close", this.onClose));
+  }
+
+  /**
+   * Once the navigation of the page to its own origin that the script started commits or ends:
+   * undefined when there is none (a navigation to another origin is none either).
+   */
+  committing(): Promise<void> | undefined {
+    return this.pending?.ended;
   }
 
   /** Stops watching for pages that open: the read calls it, and the caller when none follows. */
@@ -138,7 +218,7 @@ export class ScriptStart {
   /** Whether the read of `page` cannot cover what the script left on it: see the class. */
   left(page: Page | undefined): boolean {
     this.stop();
-    return page !== this.page || !!page?.isClosed();
+    return page !== this.page || !!page?.isClosed() || this.away;
   }
 }
 
