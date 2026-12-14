@@ -160,9 +160,14 @@ function orcaDriver(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Terminal
 /** `home` is the terminal this driver was made for: new windows open in its session and on its socket. */
 function tmuxDriver(env: NodeJS.ProcessEnv, home: TmuxRef): TerminalDriver {
   const cmd = () => tmuxExecutable(env);
-  /** Every call names the ref's own socket; a ref without one uses tmux's default. */
-  const call = (socket: string | undefined, args: string[], ms = CALL_MS) =>
-    run(cmd(), [...(socket ? ["-S", socket] : []), ...args], env, ms);
+  /**
+   * Every call names the ref's own socket; a ref without one uses tmux's default. A server that `create`
+   * starts takes the call's environment, and so does the session in it: not the mark of the service.
+   */
+  const call = (socket: string | undefined, args: string[], ms = CALL_MS) => {
+    const { TURNO_ROTATE_SERVICE: _, ...clean } = env;
+    return run(cmd(), [...(socket ? ["-S", socket] : []), ...args], clean, ms);
+  };
   const paneOf = (ref: TerminalRef): TmuxRef => {
     if (ref.kind !== "tmux") throw new Error("not a tmux pane");
     return ref;

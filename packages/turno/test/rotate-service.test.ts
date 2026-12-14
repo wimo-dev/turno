@@ -63,16 +63,22 @@ const besideFile = (file: string) => readdirSync(dirname(file)).filter((f) => f 
 
 describe("the service files", () => {
   it("writes a LaunchAgent that runs rotate watch with the installing shell's PATH and waits 120 s on stop", () => {
-    const env = { ...sb.env, PATH: "/opt/me/bin:/usr/bin", TURNO_ORCA: "/opt/me/bin/orca-ide" };
+    const env = { ...sb.env, PATH: "/opt/me/bin:/usr/bin", TURNO_ORCA: "/opt/me/bin/orca-ide", LC_ALL: "C.UTF-8" };
     const text = plist({ program: ["/opt/me/bin/turno"], env }, ROTATE_SERVICE);
     expect(plistPath(env, ROTATE_SERVICE)).toBe(join(sb.home, "Library/LaunchAgents/dev.turno.rotate.plist"));
     expect(text).toContain("<string>dev.turno.rotate</string>");
     expect(plistProgram(text)).toEqual(["/opt/me/bin/turno", "rotate", "watch"]);
-    expect(plistEnv(text)).toMatchObject({ PATH: "/opt/me/bin:/usr/bin", TURNO_ORCA: "/opt/me/bin/orca-ide" });
+    expect(plistEnv(text)).toMatchObject({
+      PATH: "/opt/me/bin:/usr/bin",
+      TURNO_ORCA: "/opt/me/bin/orca-ide",
+      LC_ALL: "C.UTF-8",
+    });
     expect(plistEnv(text).TURNO_ROTATE_SERVICE).toBe("launchd");
     expect(text).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>KeepAlive<\/key>\s*<true\/>/);
     expect(text).toMatch(/<key>ExitTimeOut<\/key>\s*<integer>120<\/integer>/);
+    // A stop leaves a tmux server the watcher started, and the session in it, running.
+    expect(text).toMatch(/<key>AbandonProcessGroup<\/key>\s*<true\/>/);
     // Both streams go to the one log the watcher keeps with its state.
     const log = join(paths(env).state, "rotate", "watch.log");
     expect(text).toMatch(new RegExp(`<key>StandardOutPath</key>\\s*<string>${log}</string>`));
@@ -87,18 +93,72 @@ describe("the service files", () => {
     expect(unitEnv(text)).toMatchObject({ PATH: "/opt/me/bin:/usr/bin", TURNO_ROTATE_SERVICE: "systemd" });
     expect(text).toContain("Restart=always");
     expect(text).toContain("TimeoutStopSec=120");
+    expect(text).toContain("KillMode=process");
     expect(text).toContain("WantedBy=default.target");
   });
 
-  it("leaves the mcpd service files as they were", () => {
-    const env = { ...sb.env, PATH: "/usr/bin" };
-    const text = plist({ program: ["/usr/bin/turno"], env });
-    expect(text).toContain("<string>dev.turno.mcpd</string>");
-    expect(text).toMatch(/<key>SuccessfulExit<\/key>\s*<false\/>/);
-    expect(text).not.toContain("ExitTimeOut");
-    const u = unit({ program: ["/usr/bin/turno"], env });
-    expect(u).toContain("Restart=on-failure");
-    expect(u).not.toContain("TimeoutStopSec");
+  it("leaves the mcpd service files as they were, byte for byte", () => {
+    const env = { HOME: "/home/me", PATH: "/usr/bin" };
+    expect(plist({ program: ["/usr/bin/turno"], env })).toMatchInlineSnapshot(`
+      "<?xml version="1.0" encoding="UTF-8"?>
+      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+      <plist version="1.0">
+        <dict>
+          <key>Label</key>
+          <string>dev.turno.mcpd</string>
+          <key>ProgramArguments</key>
+          <array>
+            <string>/usr/bin/turno</string>
+            <string>mcp</string>
+            <string>daemon</string>
+            <string>run</string>
+          </array>
+          <key>EnvironmentVariables</key>
+          <dict>
+            <key>PATH</key>
+            <string>/usr/bin</string>
+            <key>HOME</key>
+            <string>/home/me</string>
+            <key>TURNO_MCPD_SERVICE</key>
+            <string>launchd</string>
+          </dict>
+          <key>RunAtLoad</key>
+          <true/>
+          <key>KeepAlive</key>
+          <dict>
+            <key>SuccessfulExit</key>
+            <false/>
+          </dict>
+          <key>ThrottleInterval</key>
+          <integer>10</integer>
+          <key>ProcessType</key>
+          <string>Interactive</string>
+          <key>StandardOutPath</key>
+          <string>/home/me/.local/state/turno/logs/mcpd.stdout.log</string>
+          <key>StandardErrorPath</key>
+          <string>/home/me/.local/state/turno/logs/mcpd.stderr.log</string>
+        </dict>
+      </plist>
+      "
+    `);
+    expect(unit({ program: ["/usr/bin/turno"], env })).toMatchInlineSnapshot(`
+      "[Unit]
+      Description=turno MCP gateway (mcpd)
+      Documentation=https://github.com/wimo-dev/turno
+
+      [Service]
+      Type=simple
+      ExecStart="/usr/bin/turno" "mcp" "daemon" "run"
+      Environment="PATH=/usr/bin"
+      Environment="HOME=/home/me"
+      Environment="TURNO_MCPD_SERVICE=systemd"
+      Restart=on-failure
+      RestartSec=5
+
+      [Install]
+      WantedBy=default.target
+      "
+    `);
     expect(launchd.def.label).toBe("dev.turno.mcpd");
     expect(systemd.def.unit).toBe("turno-mcpd.service");
   });

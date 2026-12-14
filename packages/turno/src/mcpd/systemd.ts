@@ -32,13 +32,16 @@ function unquote(s: string): string {
 /**
  * `systemd --user` unit that keeps the service's command alive. mcpd has Restart=on-failure: a
  * clean exit (another mcpd already serves) is not restarted, a crash is. A service with a stop
- * timeout gets TimeoutStopSec of that many seconds between the stop signal and SIGKILL.
+ * timeout gets TimeoutStopSec of that many seconds between the stop signal and SIGKILL, and one
+ * with killMode KillMode=process, so a stop leaves what it started running.
  */
 export function unit(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string {
   const env = Object.entries(serviceEnv(spec, "systemd", def))
     .map(([k, v]) => `Environment=${quote(`${k}=${v}`)}`)
     .join("\n");
-  const timeout = def.stopTimeout === undefined ? "" : `TimeoutStopSec=${def.stopTimeout}\n`;
+  const timeout =
+    (def.stopTimeout === undefined ? "" : `TimeoutStopSec=${def.stopTimeout}\n`) +
+    (def.killMode ? `KillMode=${def.killMode}\n` : "");
   return `[Unit]
 Description=${def.description}
 Documentation=https://github.com/wimo-dev/turno

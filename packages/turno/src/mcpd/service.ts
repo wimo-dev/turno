@@ -46,6 +46,11 @@ export interface ServiceDef {
   readonly restart: "failure" | "always";
   /** Seconds the manager waits after the stop signal before it kills the process; the manager's own default when unset. */
   readonly stopTimeout?: number;
+  /**
+   * `process`: a stop ends only the service's own process, and what it started (a tmux server and the
+   * sessions in it) runs on: systemd KillMode=process, launchd AbandonProcessGroup. Unset: the manager's default.
+   */
+  readonly killMode?: "process";
   /** launchd's ProcessType; left to the system when unset. */
   readonly processType?: "Interactive";
   /** Where launchd writes the service's output. */

@@ -30,7 +30,8 @@ function unxml(s: string): string {
  * LaunchAgent that keeps the service's command alive. mcpd is `Interactive` because it answers
  * calls the user is waiting for and starts browsers (a `Background` job gets throttled), and its
  * KeepAlive only restarts it after a failure: a clean exit (another mcpd already serves) stays down.
- * A service with a stop timeout gets that long (ExitTimeOut) between the stop signal and SIGKILL.
+ * A service with a stop timeout gets that long (ExitTimeOut) between the stop signal and SIGKILL, and one
+ * with killMode AbandonProcessGroup, so a stop leaves what it started running.
  */
 export function plist(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string {
   const logs = def.logs(spec.env);
@@ -47,6 +48,7 @@ export function plist(spec: ServiceSpec, def: ServiceDef = MCPD_SERVICE): string
   const processType = def.processType ? `    <key>ProcessType</key>\n    <string>${def.processType}</string>\n` : "";
   const exitTimeOut =
     def.stopTimeout === undefined ? "" : `    <key>ExitTimeOut</key>\n    <integer>${def.stopTimeout}</integer>\n`;
+  const abandon = def.killMode === "process" ? "    <key>AbandonProcessGroup</key>\n    <true/>\n" : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -67,7 +69,7 @@ ${envXml}
 ${keepAlive}
     <key>ThrottleInterval</key>
     <integer>10</integer>
-${processType}${exitTimeOut}    <key>StandardOutPath</key>
+${processType}${exitTimeOut}${abandon}    <key>StandardOutPath</key>
     <string>${xml(logs.stdout)}</string>
     <key>StandardErrorPath</key>
     <string>${xml(logs.stderr)}</string>

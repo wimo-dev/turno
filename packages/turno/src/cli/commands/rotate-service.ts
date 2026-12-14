@@ -30,10 +30,11 @@ import { loginState } from "./usage.js";
  */
 
 /**
- * The rotate watcher. It restarts after any exit, and its stop timeout is generous: on a stop signal the
- * watcher finishes the relaunch step it is in (between `/exit` and the new session) before it exits, and a
- * short default would kill it there. The terminal programs it types through are passed on from the
- * installing shell, with PATH.
+ * The rotate watcher. It restarts after any exit. On a stop signal it ends no session it has not ended
+ * yet, and a rotation past `/exit` launches the new session before the watcher exits: the stop timeout is
+ * generous so a short default does not kill it there. A stop ends the watcher's process only: a tmux
+ * server it started for a relaunched session, and that session, run on. The terminal programs it types
+ * through, and the locale, are passed on from the installing shell, with PATH.
  */
 export const ROTATE_SERVICE: ServiceDef = {
   name: "rotate",
@@ -43,9 +44,10 @@ export const ROTATE_SERVICE: ServiceDef = {
   args: ["rotate", "watch"],
   foreground: "turno rotate watch",
   marker: "TURNO_ROTATE_SERVICE",
-  passEnv: ["TURNO_ORCA", "TURNO_TMUX", "ORCA_CLI_COMMAND"],
+  passEnv: ["TURNO_ORCA", "TURNO_TMUX", "ORCA_CLI_COMMAND", "LC_ALL"],
   restart: "always",
   stopTimeout: 120,
+  killMode: "process",
   logs: (env) => {
     const log = join(rotateDir(env), "watch.log");
     return { stdout: log, stderr: log };
