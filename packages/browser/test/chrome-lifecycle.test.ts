@@ -12,6 +12,7 @@ import { runDoctor } from "../src/doctor.js";
 import { readHealth } from "../src/health.js";
 import { createHost, serve } from "../src/host.js";
 import { startedChromePid } from "../src/lifecycle.js";
+import { api } from "../src/api.js";
 import { cooldownPath } from "../src/cooldown.js";
 import { readApiBlocks, readChallenges } from "../src/reputation.js";
 import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
@@ -21,6 +22,7 @@ import { upstream } from "../src/upstream.js";
 import { htmlPages } from "./helpers/html-pages.js";
 import { alive, chromeUnavailable, stopSandboxProcesses, sandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+import { cli, fakeIo } from "./cli/helpers.js";
 
 // Pages with given markup, each on an origin of its own.
 const pages = await htmlPages();
@@ -457,9 +459,12 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
     const cf = "127.0.0.1 127.0.0.1/api/cf 403 high";
     expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), cf, at("localhost", "popup")]);
-    // A vendor's block page cools its own site down too.
+    // A vendor's block page cools its own site down too, until the person ends it from the command line.
     await nav(`${other}/blocked`);
-    expect(textOf(await nav(`${other}/blank`))).toMatch(/SITE_COOLDOWN: localhost .* \(cloudflare's block page\)/);
+    expect(textOf(await nav(`${other}/blank`))).toMatch(/localhost .*block page\).*clear-cooldown localhost` in their/);
+    expect(await cli(api).run("reputation", ["rep", "--clear-cooldown", "localhost"], fakeIo(sb.env))).toBe(0);
+    const back = await nav(`${other}/blank`);
+    expect(back.isError ?? false, textOf(back)).toBe(false);
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {

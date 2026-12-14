@@ -29,7 +29,7 @@ describe("site cool-down", () => {
     expect(table.refusal("https://www.example.com/")).toBeUndefined();
     table.note({ ...block, status: 403, confidence: "high", vendor: "cloudflare" });
     expect(table.refusal("https://shop.example.com/cart?x=1")).toBe(
-      "SITE_COOLDOWN: example.com refused this browser at 2026-12-14T09:00:00.000Z (403 from cloudflare's block on api.example.com/v1/*). Requests to it are held for 15 more minutes (until 2026-12-14T09:15:00.000Z). Work on another site meanwhile, or ask the person.",
+      "SITE_COOLDOWN: example.com refused this browser at 2026-12-14T09:00:00.000Z (403 from cloudflare's block on api.example.com/v1/*). Requests to it are held for 15 more minutes (until 2026-12-14T09:15:00.000Z). Leave the site until then, or tell the person.",
     );
     expect(table.refusal("https://other.example/")).toBeUndefined();
   });
@@ -64,6 +64,30 @@ describe("site cool-down", () => {
       writeFileSync(file, bad);
       expect(() => at(T0)).toThrow(/cooldown\.json cannot be read as a cool-down file/);
     }
+  });
+
+  it("ends a cool-down by hand for a running server, which never writes the clear, whatever the clocks", () => {
+    const file = cooldownPath("school", sb.env);
+    const clears = file.replace("cooldown.json", "cooldown-clears.json");
+    let now = T0;
+    const server = new CooldownTable(file, COOLDOWN_MS, () => now);
+    server.note(high);
+    expect(server.refusal("https://example.com/")).toContain(
+      "tell the person: they can end it once the site works for them again with `turno-browser reputation school --clear-cooldown example.com` in their own terminal.",
+    );
+    // The command's clock is an hour behind, and the server writes another site before it reads the clear.
+    expect(new CooldownTable(file, COOLDOWN_MS, () => T0 - 3_600_000).clear("www.example.com")).toBe(true);
+    server.note({ ...high, site: "a.example" });
+    expect(server.refusal("https://example.com/")).toBeUndefined();
+    expect(new CooldownTable(file, COOLDOWN_MS, () => T0).until("example.com")).toBeUndefined();
+    now = T0 + 60_000; // a later refusal starts a cool-down the clear does not name
+    server.note(high);
+    expect(server.refusal("https://example.com/")).toContain("held for 15 more minutes");
+    expect(new CooldownTable(file, COOLDOWN_MS, () => now).clear("example.org")).toBe(false);
+    writeFileSync(clears, '{"clears":{"example.com":1}}');
+    expect(() => server.refusal("https://example.com/")).toThrow(/clears\.json cannot be read .* restart the server/);
+    writeFileSync(file, '{"sites":[]}');
+    expect(() => new CooldownTable(file, COOLDOWN_MS)).toThrow(/cooldown\.json cannot be read/);
   });
 
   it("cools a site down on a vendor's block page of its own, never on a captcha page with the same mark", () => {

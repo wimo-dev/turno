@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -127,5 +128,17 @@ describe("a policy in the host", () => {
     mkdirSync(cooldownPath("shop", sb.env), { recursive: true }); // a folder where the file goes
     const res = await call(await connect("shop"), "browser_snapshot", {});
     expect(res).toEqual({ error: true, text: expect.stringContaining("cannot be read as a cool-down file") });
+  });
+
+  it("refuses a batch step's url on a cooling site, not its expect.url", async () => {
+    const file = cooldownPath("shop", sb.env);
+    const [since, until] = [new Date(), new Date(Date.now() + 600_000)].map((d) => d.toISOString());
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `{"sites":{"example.com":{"since":"${since}","until":"${until}","by":"x"}}}`);
+    const client = await connect("shop");
+    const go = { tool: "browser_navigate", arguments: { url: "https://www.example.com/" } };
+    expect((await call(client, "browser_batch", { actions: [go] })).text).toContain("SITE_COOLDOWN: example.com");
+    const wait = { tool: "browser_click", arguments: { target: "e1" }, expect: { url: "https://example.com/done" } };
+    expect((await call(client, "browser_batch", { actions: [wait] })).text).toContain("no browser in this test");
   });
 });
