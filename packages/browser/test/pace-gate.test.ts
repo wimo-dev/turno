@@ -1,0 +1,84 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { PaceGate } from "../src/pace-gate.js";
+import type { PaceSettings } from "../src/pace.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+let sb: Sandbox;
+let now: number;
+let file: string;
+beforeEach(() => {
+  sb = sandbox();
+  now = Date.UTC(2026, 0, 1);
+  file = `${sb.home}/state/pace.json`;
+});
+afterEach(() => sb.cleanup());
+
+const gate = (pace: PaceSettings, random = () => 0.5) => new PaceGate(pace, file, () => now, random);
+const at = (g: PaceGate, url: string, agent = false) => {
+  const slot = g.reserve(url, agent);
+  return slot && { wait: slot.at - now, taken: slot.taken, why: slot.why };
+};
+
+describe("the pace gate", () => {
+  it("lets a budget's requests go until its window is full, then gives the slot the oldest one frees", () => {
+    const g = gate({ budgets: [{ match: "example.com/search/*", limit: 2, window: "10s" }] });
+    expect(at(g, "https://example.com/search/a?q=1")).toMatchObject({ wait: 0, taken: true });
+    now += 4_000;
+    expect(at(g, "https://example.com/search/b")).toMatchObject({ wait: 0, taken: true });
+    now += 4_000;
+    const why = "budget example.com/search/* allows 2 per 10s";
+    expect(at(g, "https://example.com/search/c")).toEqual({ wait: 2_000, taken: true, why });
+    // The held one counts at its slot: the next waits for the second one, in order.
+    expect(at(g, "https://example.com/search/d")).toMatchObject({ wait: 6_000, taken: true });
+    now += 12_000;
+    expect(at(g, "https://example.com/search/e")).toMatchObject({ wait: 0, taken: true });
+    for (const other of ["https://example.com/other", "https://www.example.com/search/a"])
+      expect(at(g, other)).toBeUndefined();
+  });
+
+  it("applies every budget a URL matches, and tells a slot past the hold limit without taking it", () => {
+    const g = gate({
+      budgets: [
+        { match: "api.example.com/v1/*", limit: 5, window: "1m" },
+        { match: "*.example.com", limit: 1, window: "1h" },
+      ],
+    });
+    expect(at(g, "https://api.example.com/v1/items")).toMatchObject({ wait: 0, taken: true });
+    const why = "budget *.example.com allows 1 per 1h";
+    expect(at(g, "https://api.example.com/v1/items")).toEqual({ wait: 3_600_000, taken: false, why });
+    now += 3_600_000;
+    expect(at(g, "https://api.example.com/v1/items")).toMatchObject({ wait: 0, taken: true });
+  });
+
+  it("keeps the default's gap between the agent's requests to one site, give or take its jitter", () => {
+    const g = gate({ default: { interval: "4s", jitter: 50 } }, () => 1);
+    expect(at(g, "https://a.example.com/", true)).toMatchObject({ wait: 0, taken: true });
+    // A page's own request is not the agent's: no gap.
+    expect(at(g, "https://b.example.com/", false)).toBeUndefined();
+    // random() = 1: the gap is 4s + 50%, and the release 50% of 4s later still.
+    const why = "at least 4s between the agent's requests to example.com";
+    expect(at(g, "https://b.example.com/x", true)).toEqual({ wait: 8_000, taken: true, why });
+    // A page's own request after it waits in order behind it when a budget matches both.
+    const both = gate({ budgets: [{ match: "example.com", limit: 3, window: "10s" }], default: { interval: "4s" } });
+    at(both, "https://example.com/", true);
+    expect(at(both, "https://example.com/", true)).toMatchObject({ wait: 4_000 });
+    expect(at(both, "https://example.com/")).toMatchObject({ wait: 4_000 });
+  });
+
+  it("keeps the window across a restart in pace.json, and refuses a file it cannot read", () => {
+    const pace = { budgets: [{ match: "example.com", limit: 1, window: "1m" }], default: { interval: "4s" } };
+    at(gate(pace), "https://example.com/", true);
+    now += 30_000;
+    const g = gate(pace);
+    expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 30_000 });
+    // A clock that goes back an hour forgets the times past the longest hold, before and after a restart.
+    now -= 3_600_000;
+    expect(at(g, "https://example.com/", true)).toMatchObject({ wait: 0 });
+    now -= 3_600_000;
+    expect(at(gate(pace), "https://example.com/")).toMatchObject({ wait: 0 });
+    for (const text of ["{ not json", "{}", "[]", '{"budgets":{"example.com":["2000000"]}}']) {
+      sb.write("state/pace.json", text);
+      expect(() => gate(pace)).toThrow(/pace\.json cannot be read .*remove it to start the pace over/);
+    }
+  });
+});

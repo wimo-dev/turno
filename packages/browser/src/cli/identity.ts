@@ -357,6 +357,7 @@ function pacePatch(
     if (!m) fail(`--pace takes <host/path>=<n>/<window>, like example.com/search/*=6/1m, not "${text}"`);
     const match = paceMatch(m[1]!);
     const rest = (pace.budgets ?? []).filter((b) => b.match !== match);
+    if (!m[2] && rest.length === (pace.budgets ?? []).length) fail(`--pace "${match}=": no budget has that match`);
     pace.budgets = m[2] ? [...rest, { match, limit: Number(m[2]), window: m[3]! }] : rest;
   }
   if (!pace.budgets?.length) delete pace.budgets;

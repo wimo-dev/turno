@@ -1,0 +1,106 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { replaceFileSync } from "turno-core/paths";
+import { siteKey } from "./health.js";
+import type { PaceSettings } from "./pace.js";
+import { type HostPattern, hostAllowed, parseHostPattern } from "./policy.js";
+import { parseDuration } from "./units.js";
+
+/**
+ * The pace of an identity (`pace.ts`) at work: when the next request to a URL may go. Each budget
+ * keeps the times it counted (a sliding window, kept in `pace.json` across restarts; a time past the
+ * longest hold comes from a clock that went back and is dropped). A request waits for the latest slot
+ * among the budgets its URL matches, and an agent's request also for the default's gap since its last
+ * request to the site, give or take the jitter, which also spreads a held request's release.
+ */
+
+/** Longest hold: a call answers well within the two minutes after which MCP clients give up. */
+const MAX_HOLD_MS = 60_000;
+
+type Budget = NonNullable<PaceSettings["budgets"]>[number];
+type Rule = Budget & { windowMs: number; host: HostPattern; path: RegExp | undefined };
+
+/** When a request may go (`at`, epoch ms), and the budget or default gap that decided it (`why`). */
+export type Slot = { at: number; why: string };
+
+function rule(b: Budget): Rule {
+  const slash = b.match.indexOf("/");
+  const host = parseHostPattern(slash < 0 ? b.match : b.match.slice(0, slash)) as HostPattern;
+  const glob = slash < 0 ? undefined : b.match.slice(slash).replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  const path = glob === undefined ? undefined : new RegExp(`^${glob.replace(/\*/g, ".*")}$`);
+  return { ...b, windowMs: parseDuration(b.window)!, host, path };
+}
+
+export class PaceGate {
+  private readonly rules: Rule[];
+  private readonly gapMs: number;
+  private readonly jitter: number;
+  /** Request times each budget counted (epoch ms, ascending; a held one is counted at its slot). */
+  private readonly log = new Map<string, number[]>();
+  /** The time of the agent's last request to each site. */
+  private readonly lastAgent = new Map<string, number>();
+
+  constructor(
+    private readonly settings: PaceSettings,
+    private readonly file: string,
+    private readonly now: () => number = Date.now,
+    private readonly random: () => number = Math.random,
+  ) {
+    this.rules = (settings.budgets ?? []).map(rule);
+    this.gapMs = settings.default ? parseDuration(settings.default.interval)! : 0;
+    this.jitter = (settings.default?.jitter ?? 0) / 100;
+    let kept: Record<string, number[]> = {};
+    try {
+      const b = (JSON.parse(readFileSync(file, "utf8")) as { budgets?: unknown } | null)?.budgets;
+      const sorted = (v: unknown) => Array.isArray(v) && v.every((t, i) => Number.isFinite(t) && !(t < v[i - 1]));
+      if (typeof b !== "object" || !b || Array.isArray(b) || !Object.values(b).every(sorted))
+        throw new Error("it is not { budgets: { <match>: [<times, ascending>] } }");
+      kept = b as Record<string, number[]>;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        throw new Error(`${file} cannot be read (${(error as Error).message}); remove it to start the pace over`);
+    }
+    for (const r of this.rules) this.log.set(r.match, kept[r.match] ?? []);
+  }
+
+  /**
+   * The slot of a request to `url`, taken when it is at most `maxWaitMs` away, never past the longest
+   * hold (it is then counted at it), or only told when further (nothing is counted). Undefined when
+   * nothing paces the URL. `agent`: the agent drives it, so the default's gap applies too.
+   */
+  reserve(url: string, agent: boolean, maxWaitMs = MAX_HOLD_MS): (Slot & { taken: boolean }) | undefined {
+    const u = URL.parse(url);
+    if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
+    const now = this.now();
+    const hits = this.rules.filter((r) => hostAllowed([r.host], u) && (!r.path || r.path.test(u.pathname)));
+    const site = siteKey(u.hostname);
+    for (const [k, t] of this.lastAgent)
+      if (t > now + MAX_HOLD_MS || t < now - 2 * this.gapMs) this.lastAgent.delete(k);
+    const gap = agent && this.settings.default ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1)) : undefined;
+    if (!hits.length && gap === undefined) return undefined;
+    const slots: Slot[] = hits.map((r) => {
+      const times = this.log.get(r.match)!.filter((t) => t > now - r.windowMs && t <= now + MAX_HOLD_MS);
+      this.log.set(r.match, times);
+      const full = times.length >= r.limit ? times[times.length - r.limit]! + r.windowMs : 0;
+      return { at: Math.max(now, times.at(-1) ?? 0, full), why: `budget ${r.match} allows ${r.limit} per ${r.window}` };
+    });
+    if (gap !== undefined) {
+      const why = `at least ${this.settings.default!.interval} between the agent's requests to ${site}`;
+      slots.push({ at: Math.max(now, (this.lastAgent.get(site) ?? Number.NEGATIVE_INFINITY) + gap), why });
+    }
+    const slot = slots.reduce((a, b) => (b.at > a.at ? b : a));
+    if (slot.at > now) slot.at += this.jitter * this.gapMs * this.random();
+    if (slot.at - now > Math.min(maxWaitMs, MAX_HOLD_MS)) return { ...slot, taken: false };
+    for (const r of hits) this.log.get(r.match)!.push(slot.at);
+    if (agent) this.lastAgent.set(site, slot.at);
+    if (hits.length) this.save();
+    return { ...slot, taken: true };
+  }
+
+  private save(): void {
+    mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify({ budgets: Object.fromEntries(this.log) })}\n`, { mode: 0o600 });
+    replaceFileSync(tmp, this.file);
+  }
+}

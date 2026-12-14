@@ -48,6 +48,9 @@ describe("the pace on the command line", () => {
     await expect(set("--pace", "example.com=6/2d")).rejects.toThrow(/window of "example.com" must be a duration/);
     await expect(set("--pace", "*.com/a=6/1m")).rejects.toThrow(/is not a host with an optional path/);
     await expect(set("--pace-default", "3s~150%")).rejects.toThrow(/jitter must be a whole percent/);
+    await expect(set("--pace", "nothere.example.com=")).rejects.toThrow(/no budget has that match/);
+    const twice = ["example.com", "Example.com"].map((match) => ({ match, limit: 1, window: "1m" }));
+    expect(() => api.writeIdentitySettings("site", { pace: { budgets: twice } }, sb.env)).toThrow(/two budgets have/);
     await expect(set("--pace", "example.com/s?q=1=6/1m")).rejects.toThrow(/cannot have "\?", "#" or spaces/);
     await expect(set("--engine", "lightpanda", "--pace", "example.com=6/1m")).rejects.toThrow(/read mode is not paced/);
     expect(await pace()).toBeUndefined();
