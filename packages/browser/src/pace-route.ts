@@ -6,11 +6,14 @@ import { isMainFrameNavigation } from "./policy-guard.js";
 /**
  * The pace (`pace-gate.ts`) on a browser's main-frame navigations, whoever starts them, and on its
  * pages' fetch/XHR requests: a route on the whole context holds one until its slot, or aborts it
- * when the slot is further than the longest hold. A fetch/XHR request is the page's own: budgets
- * hold it, the default's gap between the agent's requests does not. The agent's code is evaluated
- * under a URL of this server's own (`TAG`), which a page's code never has; the text the agent reads
- * leaves it out (`untag`). The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
- * request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
+ * when the slot is further than the longest hold. A fetch/XHR request an agent's script began
+ * (browser_evaluate, browser_evaluate_page, page code of browser_run_code_unsafe) is the agent's: the
+ * default's gap applies and it is never held, so a burst past the pace is aborted (`PACE_LIMIT`). It
+ * is told by the frame that called fetch (Chrome's initiator, over CDP): the agent's code runs under
+ * a URL of this server's own (`TAG`), which the text the agent reads leaves out (`untag`). Chrome
+ * tells of a request around when the route sees it: the route waits up to TELL_MS, then counts it as
+ * the page's own, as it does every request without CDP (not Chrome). The gate's `refuse` runs first, on
+ * navigations and on fetch/XHR requests: a request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
  * so a tab keeps the page it was on. A hold ends with its request: when it fails, is replaced, or its
  * page or the context closes (its slot is given back: it never went).
  *
@@ -23,13 +26,15 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  */
 
 /**
- * A request the pace held or stopped (`at`: `performance.now()`), told in the result of the call it
- * happened in, or the next; `error`, when it was stopped, is the error of the call that asked for it.
+ * A request the pace held or stopped (`at`: `performance.now()` as a hold ended, or as the route saw a stopped
+ * one), told in the result of the call it happened in, or the next; `error` is the error of that call.
  */
 export type PaceEvent = { at: number; text: string; error?: string; session?: string };
 
 /** The URL the agent's evaluated code runs under, one per server. */
 const TAG = randomUUID();
+/** How long the route waits for Chrome to tell who began a request, and keeps what it told. */
+const TELL_MS = 3_000;
 type Send = (
   object: unknown,
   method: string,
@@ -97,6 +102,13 @@ export class PaceRoute {
   private events: PaceEvent[] = [];
 
   private readonly handler = (route: Route) => this.route(route);
+  /** Per URL, oldest first: the fetch/XHR requests Chrome told of, whether an agent's script began each. */
+  private readonly told = new Map<string, { at: number; scripted: boolean }[]>();
+  /** Per URL, oldest first: the requests the route waits for Chrome to tell of. */
+  private readonly waiting = new Map<string, ((scripted: boolean) => void)[]>();
+  /** Per URL: the requests it gave up waiting for, whose news, when it comes, is dropped. */
+  private readonly late = new Map<string, { at: number }[]>();
+  private watching = false;
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
 
@@ -113,7 +125,12 @@ export class PaceRoute {
 
   /** Registers the route, or registers it again: it then runs before every route added since. */
   async install(): Promise<this> {
-    tagEvaluations(this.context);
+    if (!this.watching) {
+      this.watching = true;
+      tagEvaluations(this.context);
+      for (const page of this.context.pages()) await this.watch(page);
+      this.context.on("page", (page) => void this.watch(page));
+    }
     await this.context.unroute("**", this.handler);
     await this.context.route("**", this.handler);
     return this;
@@ -146,21 +163,27 @@ export class PaceRoute {
   private async route(route: Route): Promise<void> {
     const request = route.request();
     const url = request.url();
+    // A stop counts from here: a call that began while Chrome's news of it was awaited did not start it.
+    const seen = performance.now();
     const navigation = isMainFrameNavigation(request);
     const page = pageOf(request);
     const session = page && this.caller(page);
     const fetched = !navigation && ["fetch", "xhr"].includes(request.resourceType());
     try {
+      const scripted = fetched && (await this.scripted(url.split("#")[0]!, page));
       const refused = navigation || fetched ? this.gate.refuse?.(url) : undefined;
-      if (refused) return await this.stop(route, refused, session);
+      if (refused) return await this.stop(route, refused, session, seen);
       let error: string | undefined;
       // Uncounted: what `before` waited for, and the guard's way back to a tab's last allowed page.
       if (navigation && !this.paid.delete(url) && !(page && this.exempt(page, url)))
         error = await this.pass(url, this.gate.reserve(url, session !== undefined), session, request);
-      else if (fetched) error = await this.pass(url, this.gate.reserve(url, false), undefined, request);
-      if (error !== undefined) return error ? await this.stop(route, error, session) : undefined;
+      // The agent's script is never held (past its slot, PACE_LIMIT at once); a page's own request is.
+      else if (fetched)
+        error = await this.pass(url, this.gate.reserve(url, scripted, scripted ? 0 : undefined), undefined, request);
+      if (error !== undefined) return error ? await this.stop(route, error, session, seen) : undefined;
     } catch (error) {
-      return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`, session);
+      const why = `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`;
+      return await this.stop(route, why, session, seen);
     }
     await route.fallback().catch(() => {});
   }
@@ -209,8 +232,60 @@ export class PaceRoute {
     }
   }
 
-  private async stop(route: Route, error: string, session: string | undefined): Promise<void> {
-    this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session });
+  /** Whether an agent's script began a request to `url` of `page`, as Chrome tells over CDP within
+   * TELL_MS; one with no page (a service worker's), or no news by then, is the page's own. */
+  private async scripted(url: string, page: Page | undefined): Promise<boolean> {
+    const told = this.fresh(this.told, url).shift();
+    if (told) return told.scripted;
+    if (!page) return false;
+    const waiting = this.waiting.get(url) ?? this.waiting.set(url, []).get(url)!;
+    const scripted = await new Promise<boolean | undefined>((resolve) => {
+      // Off the list as it times out, so Chrome's news of it, if it comes, is dropped.
+      const timer = setTimeout(() => {
+        waiting.splice(waiting.indexOf(tell), 1);
+        resolve(undefined);
+      }, TELL_MS);
+      const tell = (scripted: boolean) => {
+        clearTimeout(timer);
+        resolve(scripted);
+      };
+      waiting.push(tell);
+    });
+    if (!waiting.length) this.waiting.delete(url);
+    if (scripted !== undefined) return scripted;
+    this.fresh(this.late, url).push({ at: performance.now() });
+    return false;
+  }
+
+  /** `url`'s list in `map`, which it keeps; what is older than TELL_MS is dropped, for every URL. */
+  private fresh<T extends { at: number }>(map: Map<string, T[]>, url: string): T[] {
+    const now = performance.now();
+    for (const [u, list] of map) {
+      const kept = list.filter((t) => t.at > now - TELL_MS);
+      if (kept.length) map.set(u, kept);
+      else map.delete(u);
+    }
+    return map.get(url) ?? map.set(url, []).get(url)!;
+  }
+
+  /** Has Chrome tell of the fetch/XHR requests `page` starts, and whether an agent's script began each (CDP: Chrome only). */
+  private async watch(page: Page): Promise<void> {
+    const cdp = await this.context.newCDPSession(page).catch(() => undefined);
+    cdp?.on("Network.requestWillBeSent", (e) => {
+      if (!["Fetch", "XHR"].includes(e.type ?? "")) return;
+      const url = e.request.url;
+      if (this.fresh(this.late, url).shift()) return;
+      // Chrome gives one frame, the frame that called fetch (the Runtime agent, which would give more, is off).
+      const scripted = !!e.initiator.stack?.callFrames[0]?.url.startsWith(TAG);
+      const waiting = this.waiting.get(url)?.shift();
+      if (waiting) waiting(scripted);
+      else this.fresh(this.told, url).push({ at: performance.now(), scripted });
+    });
+    await cdp?.send("Network.enable").catch(() => {});
+  }
+
+  private async stop(route: Route, error: string, session: string | undefined, at: number): Promise<void> {
+    this.events.push({ at, text: `stopped: ${error}`, error, session });
     await route.abort("aborted").catch(() => {});
   }
 }

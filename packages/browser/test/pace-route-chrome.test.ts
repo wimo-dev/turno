@@ -33,8 +33,19 @@ afterEach(() => {
   return context?.close();
 });
 
-async function paced(pace: PaceSettings, exempt?: (page: Page, url: string) => boolean) {
+/** `late` delays what Chrome tells of a request over CDP by the ms it returns (a busy machine's order). */
+type Late = (e: { request?: { url: string } }) => number;
+async function paced(pace: PaceSettings, exempt?: (page: Page, url: string) => boolean, late?: Late) {
   context = await browser.newContext();
+  const open = context.newCDPSession.bind(context);
+  if (late)
+    vi.spyOn(context, "newCDPSession").mockImplementation(async (target) => {
+      const cdp = await open(target);
+      const on = cdp.on.bind(cdp);
+      cdp.on = ((event: never, fn: (e: never) => void) =>
+        on(event, (e: never) => setTimeout(() => fn(e), late(e)))) as never;
+      return cdp;
+    });
   const headers = { "access-control-allow-origin": "*" };
   await context.route("http://*.test/**", (r) =>
     r.fulfill({ contentType: "text/html", headers, body: "<title>site</title>" }),
@@ -184,18 +195,82 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await tab.waitForURL("http://other.test/new", { timeout: 3_000 });
   });
 
-  it("holds a page's fetches until their slot, without the agent's gap", async () => {
+  it("holds a page's own fetches without the agent's gap, and stops an agent script's burst past it", async () => {
     const pace = { budgets: [{ match: "site.test/poll", limit: 1, window: "2s" }], default: { interval: "5s" } };
     const { route } = await paced(pace);
-    const polls =
-      "<script>Promise.all([fetch('/poll'), fetch('/poll'), fetch('/free')]).then(() => { document.title = 'polled'; })</script>";
+    // The page polls on its own as it loads (through eval and a script it adds itself, as sites do),
+    // while the agent drives: a budget holds it, the agent's gap does not.
+    const polls = `<script>const s = document.createElement("script"); s.text = "fetch('/poll').then(done)";
+      const added = new Promise((d) => { window.done = d; }); document.head.append(s);
+      Promise.all([eval("fetch('/poll')"), added, fetch('/free')]).then(() => { document.title = 'polled'; });</script>`;
     await context!.route("http://site.test/polls", (r) => r.fulfill({ contentType: "text/html", body: polls }));
     const loaded = () =>
       page.goto("http://site.test/polls").then(() => page.waitForFunction(() => document.title === "polled"));
     expect(await took(loaded)).toBeGreaterThanOrEqual(1_500);
     const held = /^held a request to http:\/\/site\.test\/poll \d\.\ds: budget site\.test\/poll allows 1 per 2s$/;
     expect(route.take("s").map((e) => e.text)).toEqual([expect.stringMatching(held)]);
+    // The agent's script, and what it leaves for later: the second request within the gap is stopped at once.
+    const burst = () =>
+      Promise.allSettled([
+        fetch("http://other.test/a"),
+        new Promise((done) => setTimeout(() => done(fetch("http://other.test/b")), 10)),
+      ]).then((all) => all.map((r) => r.status));
+    expect(await page.evaluate(burst)).toEqual(["fulfilled", "rejected"]);
+    const gap =
+      /^PACE_LIMIT: http:\/\/other\.test\/b waits for at least 5s between the agent's requests to other\.test;/;
+    expect(route.take("s").map((e) => e.error)).toEqual([expect.stringMatching(gap)]);
   });
+
+  it("waits for Chrome's news of a request, takes none as the page's own, and drops what comes after", async () => {
+    let lost = 0;
+    const late = (e: { request?: { url: string } }) =>
+      e.request?.url.endsWith("/lost") ? ([3_500, 3_500, 1_000][lost++] ?? 0) : 0;
+    const { route } = await paced({ default: { interval: "1h" } }, undefined, late);
+    const poll = "<script>window.poll = (u) => fetch(u)</script>";
+    await context!.route("http://site.test/", (r) => r.fulfill({ contentType: "text/html", body: poll }));
+    await page.goto("http://site.test/");
+    // In the page's own world, or the agent's: whether it went or was stopped.
+    const ask = (code: string) =>
+      page.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, undefined, !code.includes("window."));
+    expect(await ask("fetch('/mine')")).toBe("went");
+    // The page's own two, told of past the wait, go as its own; each late news drops its own, oldest first.
+    const twice =
+      "Promise.all([window.poll('/lost'), new Promise((r) => setTimeout(r, 50)).then(() => window.poll('/lost'))])";
+    expect(await took(() => ask(twice))).toBeGreaterThanOrEqual(3_000);
+    const gaveUp = (route as unknown as { late: Map<string, unknown[]> }).late;
+    await vi.waitUntil(() => !gaveUp.get("http://site.test/lost")?.length, { timeout: 5_000, interval: 20 });
+    const asked = performance.now();
+    expect(await ask("fetch('/lost')")).toBe("stopped");
+    const [stop] = route.take("s").filter((e) => e.error);
+    expect(stop!.error).toMatch(/^PACE_LIMIT: http:\/\/site\.test\/lost waits for at least 1h between the agent's/);
+    expect(stop!.at - asked).toBeLessThan(500); // From when the route saw it, not when the news came.
+  });
+
+  it("tells an agent's burst from the page's request to the same URL, however late Chrome tells of them", async () => {
+    for (const late of [0, 1_000]) {
+      const pace = { budgets: [{ match: "site.test/poll", limit: 1, window: "8s" }], default: { interval: "1h" } };
+      const { route } = await paced(pace, undefined, () => late);
+      const poll = "<script>window.poll = () => fetch('/poll').then((r) => r.status)</script>";
+      await context!.route("http://site.test/", (r) => r.fulfill({ contentType: "text/html", body: poll }));
+      await page.goto("http://site.test/");
+      // 300 of the agent's own, then the page's own function called by its script: the first goes, the page's
+      // is held for the budget (8 s: a loaded machine's slowest burst still falls within it), the rest are stopped.
+      const sent = () => {
+        const t0 = performance.now();
+        const after = (p: Promise<unknown>) => p.then(() => performance.now() - t0).catch(() => "stopped");
+        const poll = (window as unknown as { poll: () => Promise<number> }).poll;
+        return Promise.all([...Array.from({ length: 300 }, () => after(fetch("/poll"))), after(poll())]);
+      };
+      const [first, ...rest] = await page.evaluate(sent, undefined, undefined, false);
+      const pollMs = rest.pop() as number;
+      const timely = [typeof first === "number", pollMs >= late + 1_500];
+      expect([rest.every((r) => r === "stopped"), ...timely]).toEqual(Array(3).fill(true));
+      const events = route.take("s");
+      expect(events.filter((e) => /between the agent's requests/.test(e.error ?? "")).length).toBe(299);
+      expect(events.filter((e) => !e.error).map((e) => e.text)).toEqual([expect.stringMatching(/^held a request to/)]);
+      await context!.close();
+    }
+  }, 120_000);
 
   it("evaluates the agent's code as written under its tag, and tells its errors' places as with none", async () => {
     await paced({ default: { interval: "1s" } });
