@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseFlags } from "turno-core/cli";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BackgroundState } from "../../src/background-state.js";
@@ -226,6 +226,16 @@ describe("the background transport of do", () => {
     f.version = PACKAGE_VERSION;
     await run();
     expect(io.errors).toHaveLength(2);
+  });
+
+  it("forgets the saved sessions of owners that exited, and their lock files", async () => {
+    const dir = dirname(savedFile());
+    mkdirSync(dir, { recursive: true });
+    // An owner pid above any pid limit is gone; a command killed while it held the lock leaves it behind.
+    for (const f of ["999999999.default.json", "999999999.default.json.lock", `${OWNER.pid}.default.json.lock`])
+      writeFileSync(join(dir, f), "");
+    await backgroundTransport(fake().deps).target("school", p(), fakeIo(sb.env));
+    expect(readdirSync(dir)).toEqual([`${OWNER.pid}.default.json.lock`]);
   });
 
   it("says when the identity does not exist, and describes a server that is not running", async () => {

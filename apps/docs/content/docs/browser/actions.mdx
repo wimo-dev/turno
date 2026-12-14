@@ -96,6 +96,17 @@ gets):
 
 <SnapshotTokens />
 
+### Files Playwright writes
+
+Playwright writes a file for many calls into its output folder: `.playwright-mcp` in the agent's
+folder (the background server's folder for `do`), or the folder `--output-dir` names. They are the
+snapshot after an action, the console and network logs, and a screenshot or PDF saved without a
+`filename`. Each folder keeps the 200 most recently written of the files Playwright names itself
+(`page-2026-12-13T20-05-42-773Z.yml`, `console-<time>.log`, ...) and every one written in the last
+hour, so a console log a session still writes to stays; the others are removed. A folder is
+checked after a call, at most once a minute. A file the agent named, a download, the `traces`
+folder and any other file stay. An agent that needs an older snapshot takes a new one.
+
 ## Actions
 
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
@@ -495,6 +506,8 @@ Subagents of one agent share its session unless each sets its own name
 With the background server, a command from another folder than the one before it, less than 10
 seconds after it, in the same session prints a `warning:` on stderr that names both folders: likely
 two agents sharing one session by mistake. The command still runs.
+Each command removes the saved sessions of owners that exited, with the `.lock` file a command
+killed mid-way leaves next to one.
 
 | The identity | What a CLI session does |
 |---|---|
