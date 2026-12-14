@@ -12,6 +12,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # macOS runners are few, so a pull request runs the macOS check only when it changes code that
+  # behaves differently there: turno-cli and turno-core, a source or test file that branches on the
+  # platform or calls a macOS tool, the dependencies, or this workflow; or when it carries the
+  # `macos` label. Otherwise the check is skipped, which counts as passing. Pushes to main always
+  # run every Node line on macOS.
+  macos-scope:
+    name: macos scope
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out the code and diff it against the base
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Does the change need macOS
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE"
+          changed=$(git diff --no-renames --name-only "$BASE" HEAD)
+          why=""
+          if [ "$LABELED" = "true" ]; then why="the macos label"; fi
+          if [ -z "$why" ] && echo "$changed" | grep -qE '^(packages/(turno|core)/src/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/ci\.yml$)'; then
+            why="turno-cli, turno-core, dependencies or this workflow"
+          fi
+          if [ -z "$why" ]; then
+            for f in $(echo "$changed" | grep -E '^packages/[^/]+/(src|test)/.*\.(ts|mjs|js)$'); do
+              if [ -f "$f" ] && grep -qE 'process\.platform|darwin|launchctl|keychain|lstart|osascript' "$f"; then
+                why="$f is platform-specific"; break
+              fi
+            done
+          fi
+          if [ -n "$why" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "macOS check runs: $why."
+          else
+            echo "macOS check skipped: nothing in this change behaves differently on macOS."
+          fi
+
   check:
     name: check (${{ matrix.os }}, node ${{ matrix.node }})
     strategy:
@@ -20,13 +67,13 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         # Every Node line that is LTS (active or maintenance) at release time.
         node: [22, 24, 26]
-        # macOS runners are few: a pull request runs macOS on Node 24 only, and main runs every
-        # line on both systems.
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
+        # A pull request runs macOS in the job below, only when macos-scope says so; main runs
+        # every line on both systems.
+        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":24},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read # check out the code
-    steps:
+    steps: &check-steps
       - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         if: runner.os == 'Linux'
         with:
@@ -77,6 +124,23 @@ jobs:
           node scripts/no-em-dash.mjs
           node scripts/changeset-names.mjs
 
+
+  # The pull request's macOS check, named as the required check, on the steps above.
+  # The name is written out, not built from the matrix: a skipped job reports its name before its
+  # matrix is expanded, and the required check has to find this one.
+  check-macos:
+    name: check (macos-latest, node 24)
+    needs: macos-scope
+    if: needs.macos-scope.outputs.run == 'true'
+    # One line, so the steps above read matrix.node as they do there.
+    strategy:
+      matrix:
+        os: [macos-latest]
+        node: [24]
+    runs-on: macos-latest
+    permissions:
+      contents: read # check out the code
+    steps: *check-steps
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
     # not supported there, so only these two packages build and test here.
