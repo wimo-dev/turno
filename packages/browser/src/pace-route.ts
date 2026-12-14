@@ -1,0 +1,91 @@
+import type { BrowserContext, Route } from "patchright-core";
+import type { PaceGate } from "./pace-gate.js";
+import { isMainFrameNavigation } from "./policy-guard.js";
+
+/**
+ * The pace (`pace-gate.ts`) on a browser's main-frame navigations, whoever starts them: a route
+ * on the whole context holds one until its slot, or aborts it when the slot is further than the
+ * longest hold. The gate's `refuse` runs first, on navigations and on fetch/XHR requests: a
+ * request it refuses is aborted and takes no slot. A stopped request is aborted as a cancelled one,
+ * so a tab keeps the page it was on.
+ *
+ * Order (Playwright runs the route registered last first): installed after the routes set at
+ * launch and before the policy's NavigationGuard, so the guard aborts a host the policy does not
+ * allow before it takes a slot, and upstream's routes see a held request only once it goes on. A
+ * route the agent adds later (`browser_route`) answers without falling back, so `install()` registers
+ * this one again after it: the pace still counts and holds a request the agent's route answers
+ * (never with the guard: a policy with allowedDomains turns browser_route off).
+ */
+
+/**
+ * A request the pace held or stopped (`at`: `performance.now()`), told in the result of the call it
+ * happened in, or the next; `error`, when it was stopped, is the error of the call that asked for it.
+ */
+export type PaceEvent = { at: number; text: string; error?: string };
+
+const where = (url: string) => {
+  const u = URL.parse(url);
+  return u ? `${u.host}${u.pathname}` : url;
+};
+
+export class PaceRoute {
+  private events: PaceEvent[] = [];
+
+  private readonly handler = (route: Route) => this.route(route);
+
+  constructor(
+    private readonly context: BrowserContext,
+    private readonly gate: PaceGate,
+    /** The session whose call drives the browser now, if one does: the default's gap applies, and holds are its. */
+    private readonly caller: () => string | undefined,
+    /** Marks a hold until the returned function runs, besides the gate's (the browser's idle timer). */
+    private readonly holding: () => (() => void) | undefined = () => undefined,
+  ) {}
+
+  /** Registers the route, or registers it again: it then runs before every route added since. */
+  async install(): Promise<this> {
+    await this.context.unroute("**", this.handler);
+    await this.context.route("**", this.handler);
+    return this;
+  }
+
+  /** What the pace held or stopped since the last call, oldest first. */
+  take(): PaceEvent[] {
+    const out = this.events;
+    this.events = [];
+    return out;
+  }
+
+  private async route(route: Route): Promise<void> {
+    const request = route.request();
+    const url = request.url();
+    const navigation = isMainFrameNavigation(request);
+    try {
+      const looked = navigation || ["fetch", "xhr"].includes(request.resourceType());
+      const refused = looked ? this.gate.refuse?.(url) : undefined;
+      if (refused) return await this.stop(route, refused);
+      const session = this.caller();
+      const slot = navigation ? this.gate.reserve(url, session !== undefined) : undefined;
+      const wait = slot ? slot.at - Date.now() : 0;
+      if (slot && !slot.taken) {
+        const next = `in ${Math.ceil(wait / 1000)}s (${new Date(slot.at).toISOString()})`;
+        return await this.stop(route, `PACE_LIMIT: ${where(url)} waits for ${slot.why}; its next slot is ${next}`);
+      }
+      if (slot && wait > 0) {
+        const end = this.holding();
+        const holder = { session, agent: session !== undefined, until: slot.at };
+        await this.gate.held(holder, () => new Promise((resolve) => setTimeout(resolve, wait))).finally(end);
+        const text = `held a navigation to ${where(url)} ${(wait / 1000).toFixed(1)}s: ${slot.why}`;
+        this.events.push({ at: performance.now(), text });
+      }
+    } catch (error) {
+      return await this.stop(route, `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    await route.fallback().catch(() => {});
+  }
+
+  private async stop(route: Route, error: string): Promise<void> {
+    this.events.push({ at: performance.now(), text: `stopped: ${error}`, error });
+    await route.abort("aborted").catch(() => {});
+  }
+}
