@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { BrowserContext, Frame, Page, Request } from "patchright-core";
 import { replaceFileSync } from "turno-core/paths";
 import { identityStateDir } from "./ids.js";
-import { siteKey } from "./redact.js";
+import { scopeSiteKey } from "./redact.js";
 import { routeScope } from "./route-scope.js";
 
 /**
@@ -296,7 +296,7 @@ export class AgentCode {
         .then(() => frame.evaluate(() => self.origin, undefined, undefined, true))
         .then(
           (origin) => {
-            const read = typeof origin === "string" && origin !== "null" ? siteKey(origin) : undefined;
+            const read = typeof origin === "string" && origin !== "null" ? scopeSiteKey(origin) : undefined;
             if (read) this.filledSites.add(read);
           },
           () => undefined,
@@ -621,10 +621,10 @@ export function ownBody(args: Record<string, unknown>): boolean {
   return args.body !== undefined && args.body !== "";
 }
 
-/** The site (`siteKey`) of a URL with an origin of its own. */
+/** The site (`scopeSiteKey`) of a URL with an origin of its own. */
 function urlSite(url: string): string | undefined {
   const o = origin(url);
-  return o ? siteKey(o) : undefined;
+  return o ? scopeSiteKey(o) : undefined;
 }
 
 function origin(url: string): string | undefined {
