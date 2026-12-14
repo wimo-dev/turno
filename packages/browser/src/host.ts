@@ -116,6 +116,7 @@ import {
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
+import { PaceRoute } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
@@ -745,6 +746,8 @@ interface Running {
   locale: UiLocale;
   /** The policy's domain check, when it has allowedDomains (`policy-guard.ts`). */
   guard?: NavigationGuard;
+  /** The identity's pace on this browser's requests (`pace-route.ts`). */
+  pace?: PaceRoute;
   /** The passkey prompts of this browser's pages (`passkey.ts`). */
   passkeys?: PasskeyWatch;
   /** Wraps a page's credential methods while the agent acts on it (`passkey.ts`). */
@@ -810,6 +813,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private recordSettings: { flows: boolean } | undefined;
   /** What the exit check found wrong, told once in the next result (`exit-geo.ts`). */
   private exitNote: string | undefined;
+  /** The sessions whose calls that act run now (the last to start last): a navigation then is the agent's. */
+  private readonly callers: string[] = [];
   /** That read mode runs with humanize off, told once per server in the next result. */
   private readModeNote: string | undefined;
   private readModeNoted = false;
@@ -1114,6 +1119,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       };
       const sessionConfig = configForSession(config, cliOptions, tuning);
       let guard: NavigationGuard | undefined;
+      let pace: PaceRoute | undefined;
       const idle = launched.idleTimer ? new CallIdleTimer(launched.idleTimer, () => launched.isOpen()) : undefined;
       // The agent cursor (on when someone can see this browser): the input tools move it. It wraps
       // the humanized tools, so it is the layer next to the page: humanize's pointer path runs
@@ -1236,6 +1242,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // later (browser_route) would run before it, which is why the policy turns the network
         // tools off with allowedDomains.
         const patterns = hostPatterns(this.host.policy);
+        // Before the guard, which then runs first: a host it stops takes no slot (`pace-route.ts`).
+        // Only when something is paced, or with the guard: a route turns the browser's HTTP cache off.
+        const gate = this.host.pace;
+        if (gate && (gate.paces || patterns)) {
+          const exempt = (page: Page, url: string) => guard?.reverting(page, url) ?? false;
+          // With sessions sharing the browser, a tab's request is the acting call's of the session holding it.
+          const caller = (page: Page, owner = sharing ? sharing.owner(page) : this.callers.at(-1)) =>
+            owner !== undefined && this.callers.includes(owner) ? owner : undefined;
+          pace = await new PaceRoute(launched.context, gate, caller, () => idle?.begin(), exempt).install();
+        }
         if (patterns) guard = await NavigationGuard.install(launched.context, patterns);
         // Never in read or attach mode: the engine refuses traces and screenshots there first.
         const idleLimit = idleMs(sessionConfig);
@@ -1412,6 +1428,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(cursor ? { cursor } : {}),
         locale,
         ...(guard ? { guard } : {}),
+        ...(pace ? { pace } : {}),
         ...(watched ? { passkeys: watched.watch, passkeyProbe: watched.probe } : {}),
         ...(authenticators ? { authenticators } : {}),
         devtools: new Set<string>(),
@@ -1541,8 +1558,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       .catch(() => {});
     // The call's script calls: once the watchdog answers, the agent moves on without them.
     const scriptCalls = new Set<ScriptCall>();
+    // A call that only reads or waits (a snapshot, wait_for) does not drive the page: what it does is the page's own.
+    const acting = this.acts(name);
+    if (acting) this.callers.push(key);
+    const work = answeredCalls.run(scriptCalls, () =>
+      this.callUnwatched(name, args, signal, session, sample, client, progress),
+    );
+    void work.finally(() => acting && this.callers.splice(this.callers.indexOf(key), 1)).catch(() => {});
     const answered = await watchCall(
-      answeredCalls.run(scriptCalls, () => this.callUnwatched(name, args, signal, session, sample, client, progress)),
+      work,
       limit,
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
@@ -1788,6 +1812,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       refused = (error as Error).message;
     }
     refused ??= this.refusePolicy(name, args);
+    // browser_navigate waits for its pace slot before it navigates (`pace-route.ts`), its first too.
+    if (!refused && this.host.pace && name === "browser_navigate" && typeof args.url === "string") {
+      this.waitNote = progress && ((message) => progress(0, message));
+      refused = await (await this.browser().catch(() => undefined))?.pace?.before(args.url, session ?? DIRECT_SESSION);
+    }
     if (refused)
       return this.noteStep(
         name,
@@ -1814,6 +1843,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
       result = await this.afterCall(name, args, result, session, started);
       result = await this.afterPolicy(result, session, started, json);
+      result = await this.afterPace(name, result, session ?? DIRECT_SESSION, started, json);
       // After the policy: a call it turns into an error (the passkey page went to a host it does
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
@@ -1921,6 +1951,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const message = `${blockedMessage(identity.id, targets, policy)}${where}`;
     if (seen.some((v) => v.at >= started)) return errorResult(message, json);
     return withTrailer(result, "Policy", `Before this call: ${message}`, "policy", json);
+  }
+
+  /**
+   * After a browser call: a request the pace stopped during a call that acts makes the call an error
+   * with its reason; what it held, or stopped otherwise, is told in a last section. After browser_route,
+   * the pace's route runs first again (never with the guard, which must: browser_route is off with it).
+   */
+  private async afterPace(name: string, result: ToolResult, key: string, started: number, json: boolean) {
+    const running = await this.current?.catch(() => undefined);
+    if (name === "browser_route" && !running?.guard) await running?.pace?.install();
+    const events = running?.pace?.take(key) ?? [];
+    const stopped = this.acts(name) ? events.find((e) => e.error && e.at >= started) : undefined;
+    if (stopped?.error) return errorResult(stopped.error, json);
+    const lines = events.map((e) => `${e.at < started ? "Before this call: " : ""}${e.text}`);
+    return lines.length ? withTrailer(result, "Pace", lines.join("\n"), "pace", json) : result;
   }
 
   /**
@@ -2415,6 +2460,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Behind an open dialog the page runs no script: wrapping would wait until it is answered.
     if (!page || this.dialogIn(page)) return undefined;
     return await running.passkeyProbe.arm(page).catch(() => undefined);
+  }
+
+  /** False for a tool that only reads or waits, or a person's step: what the page does meanwhile is not the agent's. */
+  private acts(name: string): boolean {
+    return !this.readsOnly(name) && this.host.stockTypes.get(name) !== "assertion" && name !== HUMAN_STEP_TOOL;
   }
 
   /** True for a call that changes nothing on the page (a snapshot, the tab list, `browser_extract`). */

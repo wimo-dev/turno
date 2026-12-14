@@ -24,6 +24,7 @@ export const NOTE_HEADINGS = [
   "Hint",
   "Vault",
   "Policy",
+  "Pace",
   "Challenge",
   "Tabs",
 ] as const;
