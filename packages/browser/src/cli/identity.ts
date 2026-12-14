@@ -26,6 +26,7 @@ import {
   fromDefault,
 } from "../defaults.js";
 import { describePermissions, parsePermissions } from "../permissions.js";
+import { type PaceSettings, describePace, paceMatch } from "../pace.js";
 import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
@@ -172,6 +173,10 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "no-policy": { type: "boolean" },
   // The Chromium-based browser that opens the profile (format 13): a name or an absolute path.
   browser: { type: "string" },
+  // A pace for your own sessions on a site (format 16): budgets, repeatable, and a default gap.
+  pace: { type: "string", multiple: true },
+  "pace-default": { type: "string" },
+  "no-pace": { type: "boolean" },
 };
 
 /** The identity.json key behind each tuning flag, so the package's messages name the flag. */
@@ -330,7 +335,36 @@ export function settingsPatch(p: Parsed, current?: IdentitySettings): SettingsPa
   if (attach !== undefined) patch.attach = attach;
   networkPatch(p, value, patch, current);
   policyPatch(p, value, patch, current);
+  pacePatch(p, value, patch, current);
   return patch;
+}
+
+/** The format 16 `pace` key: each --pace adds, replaces or (with no rule) removes one budget. */
+function pacePatch(
+  p: Parsed,
+  value: (name: string) => string | null | undefined,
+  patch: SettingsPatch,
+  current?: IdentitySettings,
+): void {
+  const given = (p.values.pace as string[] | undefined) ?? [];
+  const gap = value("pace-default");
+  if (bool(p, "no-pace"))
+    patch.pace = given.length || gap !== undefined ? fail("--no-pace does not go with --pace or --pace-default") : null;
+  if (!given.length && gap === undefined) return;
+  const pace: PaceSettings = { ...current?.pace };
+  for (const text of given) {
+    const m = /^(.+)=(?:(\d+)\/(\S+))?$/.exec(text.trim());
+    if (!m) fail(`--pace takes <host/path>=<n>/<window>, like example.com/search/*=6/1m, not "${text}"`);
+    const match = paceMatch(m[1]!);
+    const rest = (pace.budgets ?? []).filter((b) => b.match !== match);
+    pace.budgets = m[2] ? [...rest, { match, limit: Number(m[2]), window: m[3]! }] : rest;
+  }
+  if (!pace.budgets?.length) delete pace.budgets;
+  const d = gap ? /^([^~\s]+)(?:~(\d+)%)?$/.exec(gap) : undefined;
+  if (gap && !d) fail(`--pace-default takes <interval>~<jitter>%, like 3s~30%, not "${gap}"`);
+  if (gap === null) delete pace.default;
+  else if (d) pace.default = d[2] === undefined ? { interval: d[1]! } : { interval: d[1]!, jitter: Number(d[2]) };
+  patch.pace = Object.keys(pace).length ? pace : null;
 }
 
 /** A policy file: one JSON object, checked by the package when it is written. */
@@ -867,6 +901,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     const recorded = describeRecord(settings.record);
     if (recorded) rows.push(["recording", recorded]);
     if (settings.policy) rows.push(["policy", describePolicy(settings.policy)]);
+    if (settings.pace) rows.push(["pace", describePace(settings.pace)]);
     if (settings.live?.enabled === false) rows.push(["live view", "off"]);
     if (settings.live?.enabled)
       rows.push([
@@ -938,7 +973,7 @@ export const SET_SYNOPSIS =
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
-  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--force] [--dry-run] [--json]";
+  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** More help for `set`: what each tuning flag writes to identity.json, with the host's command names. */
 export function setDetails(n: CliNames): string {
@@ -1120,7 +1155,15 @@ Which browser opens the profile (read at every browser start; ${b} doctor lists 
                                   --browser or --executable-path wins over it
   --force                         switch the browser of a profile another browser already opened:
                                   the cookies carry over with the default keychain, but the new
-                                  browser rewrites the profile and an older one can refuse it`;
+                                  browser rewrites the profile and an older one can refuse it
+
+A pace for your own sessions on a site (none by default):
+  --pace <host/path>=<n>/<window> at most n requests to that host and path (* matches anything,
+                                  no query) in any window, like example.com/search/*=6/1m; repeat
+                                  it for more; <host/path>= removes one
+  --pace-default <interval>~<j>%  the least time between two requests the agent drives to one
+                                  site, give or take j percent, like 3s~30%
+  --no-pace                       remove every budget and the default`;
 }
 
 /** The flags of `set`, for completion. */

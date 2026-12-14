@@ -46,8 +46,9 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--browser
-      chrome|edge|brave|chromium|chrome-for-testing|<path>] [--force]
-      [--dry-run] [--json]
+      chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
+      <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
+      [--no-pace] [--force] [--dry-run] [--json]
                                 change a browser identity's identity.json:
                                 place, languages, health check, tabs, blocking,
                                 cache
@@ -154,8 +155,9 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--browser
-      chrome|edge|brave|chromium|chrome-for-testing|<path>] [--force]
-      [--dry-run] [--json]
+      chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
+      <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
+      [--no-pace] [--force] [--dry-run] [--json]
     change a browser identity's identity.json: place, languages, health check,
     tabs, blocking, cache
 
@@ -337,6 +339,14 @@ Which browser opens the profile (read at every browser start; turno browser doct
   --force                         switch the browser of a profile another browser already opened:
                                   the cookies carry over with the default keychain, but the new
                                   browser rewrites the profile and an older one can refuse it
+
+A pace for your own sessions on a site (none by default):
+  --pace <host/path>=<n>/<window> at most n requests to that host and path (* matches anything,
+                                  no query) in any window, like example.com/search/*=6/1m; repeat
+                                  it for more; <host/path>= removes one
+  --pace-default <interval>~<j>%  the least time between two requests the agent drives to one
+                                  site, give or take j percent, like 3s~30%
+  --no-pace                       remove every budget and the default
 
 Examples:
   $ turno identity set browser:school --timezone Europe/Madrid --languages es-ES,es,en

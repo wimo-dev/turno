@@ -9,6 +9,7 @@ import { type BrowserChoice, browserProblem } from "./browsers.js";
 import { HUMANIZE_LEVELS, type HumanizeSettings } from "./humanize.js";
 import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProblems } from "./network.js";
 import { type IdentityPolicy, policyProblems } from "./policy.js";
+import { type PaceSettings, paceProblems } from "./pace.js";
 import { type Permissions, permissionProblems } from "./permissions.js";
 import { ENDED_TABS, type EndedTabs } from "./tab-locks.js";
 import { parseDuration, parseSize } from "./units.js";
@@ -103,6 +104,9 @@ import { parseDuration, parseSize } from "./units.js";
  *   it opened itself that never started loading a page nor ran page code close with `"keep"` too,
  *   but for the browser's last tab; popups stay.
  *
+ * - `pace` (format 16): a pace for your own sessions on a site (`pace.ts`), written only by the
+ *   command line; nothing is paced without it.
+ *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
  * Those defaults are never written here, so a file keeps saying only what the person chose.
@@ -115,7 +119,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 15;
+export const IDENTITY_FORMAT_VERSION = 16;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -183,6 +187,9 @@ const FORMAT_14_KEYS = ["notify", "lastClick", "sidePanel"] as const;
 
 /** The keys format 15 added. */
 const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"] as const;
+
+/** The keys format 16 added. */
+const FORMAT_16_KEYS = ["pace"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -335,6 +342,8 @@ export interface IdentitySettings {
   permissions?: Permissions;
   /** Where Chrome's own component downloads go (`network.ts`); `"proxy"` by default. */
   componentUpdates?: ComponentUpdateMode;
+  /** A pace for your own sessions on a site (`pace.ts`); none by default. */
+  pace?: PaceSettings;
   /** ISO dates. */
   created: string;
   updated: string;
@@ -361,7 +370,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_12_KEYS)[number]
     | (typeof FORMAT_13_KEYS)[number]
     | (typeof FORMAT_14_KEYS)[number]
-    | (typeof FORMAT_15_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_15_KEYS)[number]
+    | (typeof FORMAT_16_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -385,6 +395,7 @@ const KEYS = new Set([
   ...FORMAT_13_KEYS,
   ...FORMAT_14_KEYS,
   ...FORMAT_15_KEYS,
+  ...FORMAT_16_KEYS,
   "created",
   "updated",
 ]);
@@ -484,6 +495,7 @@ function browserProblems(v: Record<string, unknown>, out: string[]): void {
       'resources must be "auto" (the default: the low-resource preset while memory is short), "normal" or "low"',
     );
   engineProblems(v, out);
+  paceProblems(v.pace, engineOf(v), out);
   if (v.browser !== undefined) {
     const problem = browserProblem(v.browser);
     if (problem) out.push(problem);
@@ -850,7 +862,8 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
   const found = formats.findIndex((keys) => keys.some((k) => next[k] !== undefined));
   const camoufox = formats.indexOf(FORMAT_11_KEYS);
   const newest = next.engine === "camoufox" && (found < 0 || found > camoufox) ? camoufox : found;
-  next.version = usesFormat15(next) ? 15 : usesFormat14(next) ? 14 : newest < 0 ? 1 : 13 - newest;
+  const format16 = FORMAT_16_KEYS.some((k) => next[k] !== undefined);
+  next.version = format16 ? 16 : usesFormat15(next) ? 15 : usesFormat14(next) ? 14 : newest < 0 ? 1 : 13 - newest;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
