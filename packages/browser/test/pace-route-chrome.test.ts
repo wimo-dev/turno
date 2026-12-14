@@ -104,11 +104,9 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(route.take("s").map((e) => e.error)).toEqual(["PACE_ERROR: the check broke"]);
   });
 
-  it("ends a hold when its page or context closes or its navigation is replaced, and holds no fetch", async () => {
+  it("ends a hold when its page or context closes or its navigation is replaced", async () => {
     const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "4s" }] });
     await page.goto("http://site.test/a");
-    // A fetch is not a navigation: its budget does not hold it.
-    expect(await took(() => page.evaluate(() => fetch("http://site.test/api")))).toBeLessThan(1_000);
     const set = vi.spyOn(globalThis, "setTimeout");
     const cleared = vi.spyOn(globalThis, "clearTimeout");
     const held = page.goto("http://site.test/b").catch(String);
@@ -184,5 +182,18 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await page.setContent('<a target="_blank" href="http://other.test/new">new</a>');
     const [tab] = await Promise.all([context!.waitForEvent("page"), page.click("a")]);
     await tab.waitForURL("http://other.test/new", { timeout: 3_000 });
+  });
+
+  it("holds a page's fetches until their slot, without the agent's gap", async () => {
+    const pace = { budgets: [{ match: "site.test/poll", limit: 1, window: "2s" }], default: { interval: "5s" } };
+    const { route } = await paced(pace);
+    const polls =
+      "<script>Promise.all([fetch('/poll'), fetch('/poll'), fetch('/free')]).then(() => { document.title = 'polled'; })</script>";
+    await context!.route("http://site.test/polls", (r) => r.fulfill({ contentType: "text/html", body: polls }));
+    const loaded = () =>
+      page.goto("http://site.test/polls").then(() => page.waitForFunction(() => document.title === "polled"));
+    expect(await took(loaded)).toBeGreaterThanOrEqual(1_500);
+    const held = /^held a request to http:\/\/site\.test\/poll \d\.\ds: budget site\.test\/poll allows 1 per 2s$/;
+    expect(route.take("s").map((e) => e.text)).toEqual([expect.stringMatching(held)]);
   });
 });
