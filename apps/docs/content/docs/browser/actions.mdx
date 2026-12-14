@@ -290,8 +290,8 @@ A call that still has not finished after 90 seconds is answered with an error th
 pending and what the page shows (a dialog, with its message), and the server goes on serving:
 the next calls, `browser_handle_dialog` among them, run as usual. What the call did in the
 browser stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
-limit (`"2m"`; `"0"` turns it off). Clients built on the MCP SDK give up on a call after 60
-seconds by default, before this answer comes: set the client's request timeout above 90 seconds,
+limit (`"2m"`; `"0"` turns it off). Clients built on the MCP TypeScript SDK give up on a call
+after 60 seconds by default, before this answer comes: set the client's request timeout above 90 seconds,
 or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait by design are not limited: for a person
 (`browser_request_human`, `browser_login`, `browser_resume`, a passkey), for a model
 (`browser_act`, `browser_extract`, `browser_observe`), for a solver, for a condition you named

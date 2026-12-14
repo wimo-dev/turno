@@ -235,6 +235,23 @@ describe("resolveFailure", () => {
     );
   });
 
+  // Playwright logged the click as done, and only the wait after it ran out: the answer stays that
+  // the click was done, even while a dialog of another page of the family holds the tab.
+  it("answers a click logged as done as done, also while a dialog of another page of the tab's family holds it", async () => {
+    const modal = ['- ["alert" dialog with message "Left open"] in another page of this tab\'s family'];
+    const page = { locator: () => ({}) } as unknown as Page;
+    const res = await resolveFailure(
+      page,
+      "browser_click",
+      { target: "#pop" },
+      result(`### Error\n${DONE}`),
+      false,
+      modal,
+    );
+    expect(res.isError).toBeUndefined();
+    expect(textOf(res)).toMatch(/^### Result\nThe click was done\./);
+  });
+
   it("tells a click that was done, and a target that never held still, from the rest", () => {
     expect(actionWasDone(DONE)).toBe(true);
     expect(actionWasDone(DONE.replace("click action done", "trial click action done"))).toBe(false);
