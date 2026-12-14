@@ -150,11 +150,13 @@ function trapPage(n: string): string {
           ? `<iframe id="theirs" class="n" src="/frame-reload"></iframe>`
           : n === "submit"
             ? `<span id="theirs" class="n">Theirs</span>`
-            : `<a id="theirs" class="n" href="/landed-theirs${n === "script-slow" ? "-slow" : ""}">Theirs</a>`;
+            : n === "zone"
+              ? `<span id="theirs" class="n" style="left:0;width:200px" onpointerup="document.title = 'theirs'">Theirs</span>`
+              : `<a id="theirs" class="n" href="/landed-theirs${n === "script-slow" ? "-slow" : ""}">Theirs</a>`;
   const mine =
     n === "submit"
       ? `<form action="/landed-mine"><button id="mine">Mine</button></form>`
-      : `<a id="mine" href="${n === "self" ? "#" : "/landed-mine"}">Mine</a>`;
+      : `<a id="mine" href="${n === "self" ? "#" : "/landed-mine"}"${n === "zone" ? ' style="z-index:1" onpointerdown="this.style.top = \'300px\'"' : ""}>Mine</a>`;
   // Not a router that calls pushState (that sends no request): it loads the link's address.
   const script =
     n === "script" || n === "script-slow"
@@ -166,7 +168,7 @@ function trapPage(n: string): string {
     <script>${script}
       const mine = document.getElementById("mine"), theirs = document.getElementById("theirs");
       let x = 20; (function f() { x = x === 20 ? 21 : 20; mine.style.left = x + "px"; requestAnimationFrame(f); })();
-      if (${JSON.stringify(n)} !== "submit") document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
+      if (!["submit", "zone"].includes(${JSON.stringify(n)})) document.addEventListener("mousemove", () => { theirs.style.left = "15px"; theirs.style.width = "140px"; theirs.style.zIndex = "5"; }, { once: true });
     </script>`;
 }
 
@@ -539,6 +541,10 @@ describe.skipIf(reason !== undefined)(
         });
         expect(state, n).toContain("/trap trap");
       }
+      // The target moves away on its own pointerdown: its release, over a zone, is cancelled as on main.
+      await call(client, "browser_navigate", { url: `${web.url}/trap?n=zone` });
+      await client.callTool({ name: "browser_click", arguments: { target: "#mine" } });
+      expect(await call(client, "browser_evaluate", { function: "() => document.title" })).not.toContain("theirs");
       // A frame whose link navigates the top page, or a script that listens first: turno sees
       // none of the click's events and the page goes elsewhere, so it is not reported as Clicked.
       // On a slow machine the page it goes to can answer after the click's own timeout: the click

@@ -176,11 +176,18 @@ release: `ELEMENT_COVERED`, `ELEMENT_HIDDEN`, `ELEMENT_DISABLED`, `ELEMENT_READO
 the way). A target in view that another element covers before the call, and still covers it
 300 ms later, is named at once: the call does not run, instead of waiting out Playwright's 5
 second action timeout. An ancestor of the target inside its own button or link does not cover it.
+When that element is pinned to the view (a `position: fixed` or `sticky` header) and is not over
+the middle of the view, the target is first scrolled to the middle once, in the top frame: the call
+runs if it is clear there, and the scroll is restored if not (the page still gets one `scroll`
+event per scrolled box, at the restored position).
 A plain left click runs under the target's own `<label>`; when Playwright will not click through it,
-after its action timeout, turno presses the target's center once if nothing else to click (a link,
-another field) lies there, and answers as done, saying whether the click reached the target (in JSON,
-`confirmed`, and `outcome`: `clicked`, `label_kept` or `unconfirmed`), and not to click again when a
-page started loading. Another click, a hover or a drag under the target's own label is refused at once.
+after its action timeout, turno scrolls the target to the middle of the view and presses its center
+once if nothing else to click (a link, another field) lies there. It answers as done, saying whether
+the click reached the target (in a JSON result (`_meta.json`), `confirmed`, and `outcome`:
+`clicked`, `label_kept` or `unconfirmed`), and not to click again when a navigation started. A
+press that lands on any other element (the page moved) is cancelled there, and when nothing reached
+the target or its label, the click is refused as `ELEMENT_COVERED`.
+Another click, a hover or a drag under the target's own label is refused at once.
 `ELEMENT_READONLY` is for typing only: a click on a read-only field (a date
 field that opens its picker) runs, and when it fails, the error says what kept it, as for any element.
 
