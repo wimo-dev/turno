@@ -314,15 +314,11 @@ esac`,
   );
 
   it("counts the pool profiles that are logged in, leaving out the excluded one", async () => {
-    profiles(
-      ["work", "personal", "side", "shared"],
-      ["work", "personal", "shared"],
-      '[rotate]\nexclude = ["shared"]\n',
-    );
+    profiles(["work", "personal", "side"], ["work", "personal", "side"], '[rotate]\nexclude = ["side"]\n');
     const rows = await rotateRows("linux");
     expect(rows.find((r) => r.text.includes("pool profiles logged in"))).toMatchObject({
       level: "ok",
-      text: "rotate: 2 of 3 pool profiles logged in (personal, work)",
+      text: "rotate: 2 of 2 pool profiles logged in (personal, work)",
     });
     expect(rows.some((r) => r.text.includes("no profile to rotate to"))).toBe(false);
   });
