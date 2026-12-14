@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
+import { API_BLOCK_VENDORS } from "./challenge-markers.js";
 import { type ChallengeKind, classifyChallenge } from "./detectors.js";
 import { sameSiteFrame } from "./health.js";
 import { IdentityError, identityStateDir } from "./ids.js";
@@ -54,7 +55,10 @@ export interface SolveEvent {
   ok: boolean;
 }
 
-/** A fetch or XHR of the page's own site that the site refused; `possible`: a 401 is often a session that ended. */
+/**
+ * A fetch or XHR of the page's own site that the site refused: `high` when a vendor's header says its edge refused it
+ * (`API_BLOCK_VENDORS`), with `vendor`; `possible` otherwise, whatever the status: a 401 is often a session that ended.
+ */
 export interface ApiBlockEvent {
   ts: string;
   site: string;
@@ -62,7 +66,8 @@ export interface ApiBlockEvent {
   host: string;
   path: string;
   status: number;
-  confidence: "possible";
+  confidence: "high" | "possible";
+  vendor?: string;
 }
 
 export interface SiteSummary {
@@ -446,13 +451,14 @@ function pathPattern(pathname: string): string {
 
 /**
  * Reports a fetch or XHR of any page of the context refused with 401, 403, 406 or 429 whose host is of its top frame's
- * site (`sameSiteFrame`). No body is read. A dedicated worker's request counts for its page; a service worker's own
- * has no page. `fresh` is false for the same site, host, path and status within `dedupeMs`.
+ * site (`sameSiteFrame`). Only those four statuses' headers are read, never a body. A dedicated worker's request
+ * counts for its page; a service worker's own has no page. `fresh` is false for the same site, host, path and status
+ * within `dedupeMs` (1,000 keys at most). A page `hears` refuses (a person's tab in attach mode) is passed over first.
  */
 export function watchApiBlocks(
   context: Pick<BrowserContext, "on">,
+  opts: { dedupeMs?: number; now?: () => number; hears?: (page: Page) => boolean },
   onBlock: (event: Omit<ApiBlockEvent, "ts">, page: Page, fresh: boolean) => void,
-  opts: { dedupeMs?: number; now?: () => number } = {},
 ): void {
   const last = new Map<string, number>();
   context.on("response", (response) => {
@@ -464,16 +470,26 @@ export function watchApiBlocks(
       if (request.resourceType() !== "fetch" && request.resourceType() !== "xhr") return;
       page = request.frame().page();
       url = new URL(response.url());
-      site = new URL(page.url()).hostname;
-      if (!/^https?:$/.test(url.protocol) || !sameSiteFrame(url.href, page.url())) return;
+      site = new URL(page.url()).hostname.replace(/\.$/, "");
+      if (!/^https?:$/.test(url.protocol) || !sameSiteFrame(url.href, page.url()) || opts.hears?.(page) === false)
+        return;
     } catch {
       return; // a service worker's request (no frame), or a page already gone
     }
-    const event = { site, kind: "api-block", host: url.hostname, path: pathPattern(url.pathname), status } as const;
+    const host = url.hostname.replace(/\.$/, "");
+    const event = { site, kind: "api-block", host, path: pathPattern(url.pathname), status } as const;
     const key = `${site}\n${event.host}\n${event.path}\n${status}`;
     const t = (opts.now ?? Date.now)();
     const fresh = t - (last.get(key) ?? -Infinity) >= (opts.dedupeMs ?? 60_000);
-    if (fresh) last.set(key, t);
-    onBlock({ ...event, confidence: "possible" }, page, fresh);
+    if (fresh) {
+      last.delete(key); // set again last, so past 1,000 keys the oldest goes first
+      last.set(key, t);
+      if (last.size > 1000) last.delete(last.keys().next().value as string);
+    }
+    const headers = response.headers();
+    const vendor = API_BLOCK_VENDORS.find(
+      (v) => headers[v.header] !== undefined && (!v.value || headers[v.header]?.toLowerCase() === v.value),
+    )?.vendor;
+    onBlock(vendor ? { ...event, confidence: "high", vendor } : { ...event, confidence: "possible" }, page, fresh);
   });
 }

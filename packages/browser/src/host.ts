@@ -129,6 +129,7 @@ import { type ExitProxy, checkExit } from "./exit-geo.js";
 import { STORAGE_WRITE_TOOLS, maskStorageStateText } from "./storage-mask.js";
 import type { ChallengeKind } from "./challenge-markers.js";
 import {
+  type ApiBlockEvent,
   type ChallengeEvent,
   type PageChallenge,
   needsPerson,
@@ -597,6 +598,14 @@ function challengeNote(
   return `This page (${event.site}) shows ${what}. ${who} should handle it: ask them to (with browser_request_human, if this server offers it), and go on once they are done.`;
 }
 
+/** What the agent reads when a fetch or XHR of the page's own site was refused (`watchApiBlocks`). */
+function apiBlockNote(e: Omit<ApiBlockEvent, "ts">): string {
+  const at = `${e.host}${e.path}`;
+  if (e.vendor)
+    return `A request of this page to ${at} got ${e.status} from ${e.vendor}'s block. Stop work on this site: tell the person (with browser_request_human, if this server offers it), and do not retry now.`;
+  return `A request of this page to ${at} was refused with ${e.status}: possibly a block, or an ended session. Compare with a request that worked on this site before treating it as a block; if the site does block this browser or limits how often it may ask, stop work on this site and tell the person (with browser_request_human, if this server offers it).`;
+}
+
 /** The host of an address, or the address when it has none. */
 function hostOf(url: string): string {
   try {
@@ -845,6 +854,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
   private readonly challenges = new WeakMap<Page, Promise<PageChallenge | undefined>>();
+  /** The strongest refused fetch or XHR of each page's own site (a `high` one over the last), until a result says it. */
+  private readonly apiBlocks = new WeakMap<Page, Omit<ApiBlockEvent, "ts">>();
   /** The system's notifications of this session's browser (`notify.ts`), from its launch on. */
   private notifier: Notifier | undefined;
   /** Tells the person when the agent is done after a long run of calls. */
@@ -1075,10 +1086,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // health check, challenge log and resource rules do not apply to them. Camoufox keeps a
       // profile of its own, so they do.
       const profile = launched.engine !== "lightpanda" && launched.engine !== "attach";
-      if (identity && profile)
-        watchApiBlocks(launched.context, (event, _page, fresh) => {
+      // A refused fetch or XHR of a page's own site: the next result says so, in attach mode too, where only the
+      // tabs the agent works in count (`works`, set with the tab governor) and nothing is logged (`watchApiBlocks`).
+      let works: ((page: Page) => boolean) | undefined;
+      const hears = (page: Page) => !launched.userBrowser || !!works?.(page);
+      if (launched.engine !== "lightpanda")
+        watchApiBlocks(launched.context, { hears }, (event, page, fresh) => {
+          if (event.vendor || !this.apiBlocks.get(page)?.vendor) this.apiBlocks.set(page, event);
+          if (fresh && event.vendor) this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS.block}.`);
           try {
-            if (fresh) recordApiBlock(identity.id, identity.env, event);
+            if (fresh && identity && profile) recordApiBlock(identity.id, identity.env, event);
           } catch {
             /* a refused fetch's line is best effort; a full disk must not break a tool call */
           }
@@ -1338,8 +1355,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // The person's tabs keep their file chooser and stay out of the console log from the moment
         // upstream makes a tab of them, which the first `newTab` below does for every open page.
         const upstreamTabs = backendContext(backend);
+        works = (page: Page) => tabs.governs(page) || this.chosenUserTabs.has(page);
         if (upstreamTabs) {
-          const works = (page: Page) => tabs.governs(page) || this.chosenUserTabs.has(page);
           attachTabs = new AttachTabs(upstreamTabs, launched.context, works);
         }
         // The user's browser: the agent starts in a tab of its own, so its first navigation
@@ -1942,7 +1959,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!page) return result;
     if ((this.fieldsRead.get(page) ?? -1) < started) await this.readFields(page);
     const check = this.challenges.get(page);
-    if (!check) return result;
+    const block = this.apiBlocks.get(page);
+    this.apiBlocks.delete(page);
+    // A challenge page says more than a refused request: it wins when there are both.
+    const blockNote = () => (block ? withTrailer(result, "Challenge", apiBlockNote(block), "challenge", json) : result);
+    if (!check) return blockNote();
     this.challenges.delete(page);
     let timer: NodeJS.Timeout | undefined;
     const event = await Promise.race([
@@ -1951,7 +1972,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         timer = setTimeout(() => r(undefined), CHALLENGE_WAIT_MS);
       }),
     ]).finally(() => clearTimeout(timer));
-    if (!event) return result;
+    if (!event) return blockNote();
     // A session that ended is the agent's to sign in again: no person step cue, no notification.
     // A code page is a sign-in step, not a captcha: the person step that answers it is a plain one.
     if (event.kind !== "signed-out" && event.kind !== "code") this.challengeUrls.set(page, page.url());

@@ -324,19 +324,20 @@ describe("who answers a challenge page", () => {
 });
 
 describe("api blocks", () => {
-  const response = (url: string, status: number, page?: string, type = "fetch") => ({
+  const response = (url: string, status: number, page?: string, type = "fetch", headers = {}) => ({
     status: () => status,
     url: () => url,
+    headers: () => headers,
     request: () => ({
       resourceType: () => type,
       frame: () => (page ? { page: () => ({ url: () => page }) } : assert.fail("no frame")),
     }),
   });
 
-  it("hears a refused fetch or XHR of the page's own site only (a 406 too), its path but lowercase words as *", () => {
+  it("hears a refused fetch or XHR of the page's own site only, high only with a vendor's own header (a 406 alone stays possible), its path but lowercase words as *", () => {
     const ctx = new EventEmitter();
     const seen: unknown[] = [];
-    watchApiBlocks(ctx as never, (event, _page, fresh) => seen.push({ ...event, fresh }), { now: () => 0 });
+    watchApiBlocks(ctx as never, { now: () => 0 }, (event, _page, fresh) => seen.push({ ...event, fresh }));
     const page = "https://www.example.com/app";
     // Tokens of letters only, digit-free hex, mixed case and dotted names are *; a lowercase name is kept.
     ctx.emit("response", response("https://api.example.com/v1/kYzQhTbRwXpLmNvQaFsDgHjK/jane.doe?token=x", 429, page));
@@ -345,17 +346,46 @@ describe("api blocks", () => {
       "response",
       response("https://www.example.com/janedoe/kYzQhTbRwXp_LmNvQaFs-DgHjK/a.b.example/d", 406, page),
     );
+    ctx.emit("response", response("https://www.example.com./me", 403, page, "xhr", { "cf-mitigated": "challenge" }));
+    ctx.emit("response", response("https://www.example.com/me", 403, page, "fetch", { server: "AkamaiGHost" }));
+    // Headers that only say who serves the site stay possible.
+    for (const h of [{ "cf-ray": "1-X" }, { server: "cloudflare" }, { server: "nginx" }])
+      ctx.emit(
+        "response",
+        response("https://www.example.com/you", 403, `${page.replace(".com", ".com.")}`, "fetch", h),
+      );
     // Another site's host, a status that is no refusal, a page load, a service worker's request (no frame).
     ctx.emit("response", response("https://analytics.other.example/c", 403, page));
     ctx.emit("response", response("https://www.example.com/x", 404, page));
     ctx.emit("response", response("https://www.example.com/x", 403, page, "document"));
     ctx.emit("response", response("https://www.example.com/x", 401));
     const at = { site: "www.example.com", kind: "api-block", host: "api.example.com", confidence: "possible" };
+    const me = { ...at, host: "www.example.com", path: "/me", status: 403, confidence: "high" };
+    const you = { ...at, host: "www.example.com", path: "/you", status: 403, fresh: false };
     expect(seen).toEqual([
       { ...at, path: "/v1/*/*", status: 429, fresh: true },
       { ...at, path: "/v1/*/*", status: 429, fresh: false },
       { ...at, host: "www.example.com", path: "/janedoe/*/*/…", status: 406, fresh: true },
+      { ...me, vendor: "cloudflare", fresh: true },
+      { ...me, vendor: "akamai", fresh: false },
+      { ...you, fresh: true },
+      you,
+      you,
     ]);
+  });
+
+  it("keeps 1,000 dedupe keys at most, the oldest going first; a page it does not hear takes none", () => {
+    const ctx = new EventEmitter();
+    const fresh: boolean[] = [];
+    const hears = (p: { url(): string }) => p.url() === "https://example.com/";
+    watchApiBlocks(ctx as never, { now: () => 0, hears }, (_e, _p, f) => fresh.push(f));
+    const emit = (i: number, page = "https://example.com/") =>
+      ctx.emit("response", response(`https://h${i}.example.com/x`, 403, page));
+    emit(0, "https://example.com/theirs");
+    for (let i = 0; i <= 1000; i++) emit(i);
+    emit(0);
+    emit(1000);
+    expect([fresh.length, fresh[0], ...fresh.slice(-2)]).toEqual([1003, true, true, false]);
   });
 
   it("counts an api-block line per site, the readers of other kinds skip it, and past 1 MiB it goes first", () => {

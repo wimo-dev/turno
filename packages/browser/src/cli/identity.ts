@@ -1431,6 +1431,8 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     const solved = ident.sites.some((x) => x.solved > 0);
     // The locked column shows only once a page said an account is locked.
     const locked = ident.sites.some((x) => x.locked > 0);
+    // The api column shows only once a fetch or XHR of a site's pages was refused.
+    const api = ident.sites.some((x) => x.apiBlock > 0);
     const head = [
       "site",
       "total",
@@ -1438,6 +1440,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       "verify",
       "block",
       ...(locked ? ["locked"] : []),
+      ...(api ? ["api"] : []),
       ...(solved ? ["solved"] : []),
       "7d",
       "prev 7d",
@@ -1451,6 +1454,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       String(x.verify),
       String(x.block),
       ...(locked ? [String(x.locked)] : []),
+      ...(api ? [String(x.apiBlock)] : []),
       ...(solved ? [String(x.solved)] : []),
       String(x.last7d),
       String(x.prev7d),
@@ -1466,6 +1470,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
         right,
         right,
         ...(locked ? [right] : []),
+        ...(api ? [right] : []),
         ...(solved ? [right] : []),
         right,
         right,
