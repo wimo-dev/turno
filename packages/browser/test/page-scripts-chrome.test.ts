@@ -324,8 +324,11 @@ async function site(): Promise<{ url: string; posted: string[]; reports: string[
       });
       req.on("end", () => {
         posted.push(body);
+        // The post-back answers slower than a read of web storage may take (STORAGE_READ_MS).
         res.setHeader("content-type", "text/html; charset=utf-8");
-        res.end("<title>Posted</title><h1>Posted</h1>");
+        const answer = () => res.end("<title>Posted</title><h1>Posted</h1>");
+        if (req.url === "/posted") setTimeout(answer, 1_500);
+        else answer();
       });
       return;
     }

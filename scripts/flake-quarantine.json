@@ -54,12 +54,5 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
-  },
-  {
-    "file": "packages/browser/test/page-scripts-chrome.test.ts",
-    "name": "browser_evaluate_page on real Chrome > sees the page's globals and calls its functions, in a frame too, where browser_evaluate sees none",
-    "tracking": "https://github.com/wimo-dev/turno/issues/475",
-    "pr": null,
-    "added": "2026-12-14"
   }
 ]

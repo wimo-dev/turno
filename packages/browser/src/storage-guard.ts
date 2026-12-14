@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
-import type { BrowserContext, Frame, Page } from "patchright-core";
+import type { BrowserContext, Frame, Page, Request, Response } from "patchright-core";
+import { NAVIGATION_CAP_MS } from "./action-wait.js";
 import { originOf } from "./page-origin.js";
 import type { Redactor } from "./redact.js";
 import {
@@ -49,17 +50,32 @@ async function webStorage(
 ): Promise<{ local: Item[]; session: Item[]; complete: boolean }> {
   if (!page || page.isClosed())
     return { local: [], session: [], complete: !scope?.left(page) && !scope?.opened.length };
+  // A read of a page that is navigating waits for its next document: when the script's page
+  // started a navigation, the read that runs out its time waits for that navigation to load
+  // (`ScriptStart.loaded`), once, and has its time again, so the limit holds for the read alone.
   const read = async (target: Page, kind: "localStorage" | "sessionStorage", from: string | undefined) => {
     let timer: NodeJS.Timeout | undefined;
     let over = false;
+    const items = itemsOf(target, kind, from, () => over);
+    const late = Symbol("late");
+    // The wait for a navigation also ends when the read itself answers.
+    const answered = items.then(
+      () => true,
+      () => true,
+    );
     try {
-      return await Promise.race([
-        itemsOf(target, kind, from, () => over),
-        new Promise<undefined>((resolve) => {
-          timer = setTimeout(() => resolve(undefined), STORAGE_READ_MS);
-        }),
-        ...(held ? [held.then(() => undefined)] : []),
-      ]);
+      for (let waited = false; ; waited = true) {
+        const found = await Promise.race([
+          items,
+          new Promise<typeof late>((resolve) => {
+            timer = setTimeout(() => resolve(late), STORAGE_READ_MS);
+          }),
+          ...(held ? [held.then(() => undefined)] : []),
+        ]);
+        clearTimeout(timer);
+        if (found !== late) return found;
+        if (waited || target !== scope?.page || !(await Promise.race([scope.loaded(held), answered]))) return undefined;
+      }
     } finally {
       over = true;
       clearTimeout(timer);
@@ -92,6 +108,8 @@ async function webStorage(
  * The watcher listens to the whole browser context, not to the `popup` event of the script's tab:
  * a page that a page the script opened opens in turn is a popup of that page, not of the
  * script's. So a page another session opens meanwhile counts too, and can withhold this result.
+ * A navigation of the script's page's main frame (a form the script submits) is watched as well,
+ * for the read to wait for its document (`loaded`).
  */
 export class ScriptStart {
   readonly origin: string | undefined;
@@ -110,6 +128,28 @@ export class ScriptStart {
     page.on("framenavigated", onNavigated);
     this.unwatch.push(() => page.off("framenavigated", onNavigated));
   };
+  /** The request of a navigation of the page's main frame that has no document yet. */
+  private navigating: Request | undefined;
+  /** Whether such a navigation committed its document, which may still be loading. */
+  private committed = false;
+  private settled: (() => void) | undefined;
+  private waited: Promise<boolean> | undefined;
+  private readonly onRequest = (request: Request) => {
+    if (request.isNavigationRequest() && request.frame() === this.page?.mainFrame()) this.navigating = request;
+  };
+  private readonly onCommit = (frame: Frame) => {
+    if (frame !== this.page?.mainFrame() || !this.navigating) return;
+    this.committed = true;
+    this.end();
+  };
+  // A navigation that brings no document: a download or an error fails its request, a 204 or 205 answers it.
+  private readonly onFailed = (request: Request) => request === this.navigating && this.end();
+  private readonly onResponse = (response: Response) =>
+    response.request() === this.navigating && [204, 205].includes(response.status()) && this.end();
+  private readonly end = () => {
+    this.navigating = undefined;
+    this.settled?.();
+  };
 
   /** Whether opened `page` showed documents of more than one origin: see the class. */
   async moved(page: Page): Promise<boolean> {
@@ -121,17 +161,61 @@ export class ScriptStart {
     return new Set([...(opener ? [from] : []), ...urls.map(of)]).size > 1;
   }
 
+  /**
+   * Waits until a navigation of the page's main frame since the script started has brought its
+   * document to `domcontentloaded` or ended without one, for up to `NAVIGATION_CAP_MS` or until
+   * `held` resolves. The load of a document of another origin is not waited for, only its commit:
+   * the read refuses it. True when there was such a navigation, for the read to have its time
+   * again. The reads share one wait.
+   */
+  loaded(held?: Promise<void>): Promise<boolean> {
+    this.waited ??= (async () => {
+      const page = this.page;
+      if (!page || (!this.navigating && !this.committed)) return false;
+      let timer: NodeJS.Timeout | undefined;
+      const deadline = performance.now() + NAVIGATION_CAP_MS;
+      const cut = Promise.race([
+        new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, NAVIGATION_CAP_MS);
+        }),
+        ...(held ? [held] : []),
+      ]);
+      try {
+        if (this.navigating) await Promise.race([new Promise<void>((resolve) => (this.settled = resolve)), cut]);
+        if (this.committed && !this.navigating && originOf(page.url()) === this.origin) {
+          const timeout = Math.max(1, deadline - performance.now());
+          await Promise.race([page.waitForLoadState("domcontentloaded", { timeout }).catch(() => {}), cut]);
+        }
+        return true;
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return this.waited;
+  }
+
   constructor(
     private readonly context: BrowserContext,
     readonly page: Page | undefined,
   ) {
     this.origin = page ? originOf(page.url()) : undefined;
     context.on("page", this.onPage);
+    if (!page) return;
+    page.on("request", this.onRequest);
+    page.on("framenavigated", this.onCommit);
+    page.on("requestfailed", this.onFailed);
+    page.on("response", this.onResponse);
+    page.on("close", this.end);
   }
 
-  /** Stops watching for pages that open: the read calls it, and the caller when none follows. */
+  /** Stops watching for pages that open and for navigations: the read calls it, and the caller when none follows. */
   stop(): void {
     this.context.off("page", this.onPage);
+    this.page?.off("request", this.onRequest);
+    this.page?.off("framenavigated", this.onCommit);
+    this.page?.off("requestfailed", this.onFailed);
+    this.page?.off("response", this.onResponse);
+    this.page?.off("close", this.end);
     for (const off of this.unwatch.splice(0)) off();
   }
 

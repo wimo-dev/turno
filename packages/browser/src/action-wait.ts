@@ -52,7 +52,7 @@ import type { UpstreamTab } from "./upstream.js";
 const GRACE_MS = 100;
 /** Upstream's cap on the requests of an action, and on `load` after a navigation. */
 const REQUEST_CAP_MS = 5_000;
-const NAVIGATION_CAP_MS = 10_000;
+export const NAVIGATION_CAP_MS = 10_000;
 /** Animation frames without a DOM change that make the page still. */
 const QUIET_FRAMES = 2;
 /** Frames whose DOM the check watches: the top one first. Pages with dozens of ad frames stay cheap. */
