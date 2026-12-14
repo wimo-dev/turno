@@ -85,7 +85,7 @@ How it is enforced, and where it stops:
 
 Whatever the list says:
 
-- **Any policy turns `run_code` off.** `browser_run_code_unsafe` runs code in the server process, which could rewrite `identity.json` and the policy with it.
+- **Any policy turns `run_code` off.** `browser_run_code_unsafe` runs code in the server process, which could rewrite `identity.json` and the policy with it. Code run with `browser_run_code_unsafe` runs in the server's process and is not bound by the [cool-down](/docs/browser/identities#reputation-log): it can change the cool-down's files and reach a cooling site directly.
 - **`allowedDomains` turns `network` off**: a route the agent adds runs before the domain check and could let a navigation through. A server started with `--caps network` for such an identity refuses to start, and so does any `--caps` whose every tool the policy turns off.
 - **`allowedDomains` does not go with attach mode** (the check would apply to your own tabs) or read mode (Lightpanda).
 - **Files inside turno's own folders are off limits**, for every identity, with or without a policy: a tool's `filename` or `paths` argument that points inside them is refused, symbolic links followed, so a tool that writes a file cannot reach `identity.json`.

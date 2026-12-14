@@ -576,5 +576,37 @@ describe("turno browser reputation", () => {
     expect(await cmd.run(["reputation", "school"], withApi)).toBe(0);
     expect(withApi.lines.join("\n")).toMatch(/^ +site +total +captcha +verify +block +api +7d/m);
     expect(withApi.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +1 +0 +up/);
+
+    // A site cooling down shows its minutes left, and its end in --json, until --clear-cooldown ends it.
+    const until = new Date(now + 600_000).toISOString();
+    const sites = ["c.example", "example.com", "localhost", "127.0.0.1", "xn--bcher-kva.example"];
+    const entry = `{"since":"${api.ts}","until":"${until}","by":"x"}`;
+    const cooldown = `{"sites":{${sites.map((site) => `"${site}":${entry}`).join(",")}}}`;
+    sb.write(".local/state/turno/browser/identities/school/cooldown.json", cooldown);
+    const cooling = fakeIo(sb.env);
+    expect(await cmd.run(["reputation", "school"], cooling)).toBe(0);
+    expect(cooling.lines.join("\n")).toMatch(/c\.example +1 +0 +0 +0 +1 +10 min +1 +0 +up/);
+    const ends = fakeIo(sb.env);
+    expect(await cmd.run(["reputation", "school", "--json"], ends)).toBe(0);
+    expect(JSON.parse(ends.lines.join("\n"))[0].sites).toContainEqual(
+      expect.objectContaining({ cooldownUntil: until }),
+    );
+    await expect(cmd.run(["reputation", "--clear-cooldown", "c.example"], fakeIo(sb.env))).rejects.toThrow(/identity/);
+    const cleared = fakeIo(sb.env);
+    expect(await cmd.run(["reputation", "school", "--clear-cooldown", "https://www.c.example/x"], cleared)).toBe(0);
+    expect(cleared.lines[0]).toBe("Ended cool-down of c.example for browser:school.");
+    expect(cleared.lines.join("\n")).not.toContain("cooling");
+    // A site with a port, an IDN or a path is keyed as the server keys it.
+    const inputs = ["example.com:8080", "localhost:3000", "127.0.0.1:8080", "bücher.example", "example.com/x"];
+    for (const [n, site] of inputs.entries()) {
+      const io = fakeIo(sb.env);
+      expect(await cmd.run(["reputation", "school", "--clear-cooldown", site], io)).toBe(0);
+      expect(io.lines[0]).toBe(
+        `${n < 4 ? "Ended" : "No"} cool-down of ${sites[n + 1] ?? "example.com"} for browser:school.`,
+      );
+    }
+    await expect(cmd.run(["reputation", "school", "--clear-cooldown", ""], fakeIo(sb.env))).rejects.toThrow(
+      /needs the identity and a site/,
+    );
   });
 });
