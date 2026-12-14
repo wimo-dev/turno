@@ -441,7 +441,7 @@ turno-browser do school end
 ```
 
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
-`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `tabs`, `login` (a vault
+`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `tabs`, `emulate`, `login` (a vault
 sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session` and `end`.
 `read` prints `browser_read`'s text (`text: true`), of the page or, with a ref, of that element,
 so `browser_login` still fills the page afterwards, with every engine. No other action of `do`
@@ -485,6 +485,19 @@ before anything is printed (and fails when the result has none).
 `--result-only` does not go with `--json`. What it prints comes from the page, masked as every
 output is, and no more trustworthy than the page: a script that hands it to a model should pass it
 as data, not as instructions.
+
+`emulate` sets CSS media features in the session's tab with `browser_emulate_media`:
+`--color-scheme light|dark`, `--reduced-motion reduce|no-preference`, `--forced-colors active|none`
+and `--contrast more|no-preference`, any of them in one command; `default` drops one again. The tab
+keeps them through its navigations. With the background server they last for the session: `do <id>
+session` shows them as an `emulating:` line, and `end` gives the session's current tab back the
+browser's own features. A tab a session opens or picks with `tabs new` or `tabs select` gets the
+features that session emulates; the others stay as the tab has them. Through mcpd they stay in the
+tab they were
+set in. A `call browser_emulate_media` is not kept: `session` does not show it and `end` does not
+clear it. Under humanize `full` they are an override of the page a site can compare with the
+system: `--forced-colors active`, Windows' contrast mode, is refused on another platform, and the
+others print a warning; they are meant for testing your own site.
 
 ### One session per agent or shell
 

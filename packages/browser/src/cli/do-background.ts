@@ -17,7 +17,7 @@ import { type BackgroundState, backgroundDir } from "../background-state.js";
 import { type BackgroundSession, backgroundStatus, openBackgroundSession } from "../client.js";
 import { identityExists } from "../identities.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
-import type { DoSession, DoTarget, DoTransport, ToolResult } from "./do.js";
+import { type DoSession, type DoTarget, type DoTransport, type Emulation, type ToolResult, clearMedia } from "./do.js";
 
 /**
  * How `turno-browser do` reaches an identity's browser without turno: through the identity's
@@ -86,6 +86,8 @@ interface SavedSession {
   usedAt: string;
   /** The folder the last command ran in. */
   cwd?: string;
+  /** What `emulate` set in the session. */
+  emulation?: Emulation;
 }
 
 /** Two commands of one session from two folders this close together are likely two agents sharing it. */
@@ -195,6 +197,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
       return {
         head: { identity: id, server: "background", profile: null },
         info: (resumed) => ({ name, ownerPid: owner.pid, owner: ownerName(owner), resumed }),
+        emulation: () => current()?.emulation,
         describe() {
           const saved = current();
           const server = api.backgroundStatus(id, { env });
@@ -218,7 +221,13 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
           const saved = readSaved(file);
           if (!saved) return false;
           const live = current();
-          if (live) await (await reopen(live))?.end();
+          const session = live && (await reopen(live));
+          // The tab outlives the session: it goes back to the browser's own media features.
+          if (session && live.emulation)
+            await session
+              .callTool("browser_emulate_media", clearMedia(live.emulation), { timeoutMs: 10_000 })
+              .catch(() => {});
+          await session?.end();
           dropSaved(file);
           return true;
         },
@@ -285,7 +294,9 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
                     createdAt: saved?.createdAt ?? now,
                     usedAt: now,
                     cwd,
+                    ...(saved?.emulation ? { emulation: saved.emulation } : {}),
                   };
+                  saved = next;
                   writePrivateFile(file, `${JSON.stringify(next, null, 2)}\n`, env);
                 }
                 used = true;
@@ -295,6 +306,15 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
                 ended = true;
                 await s.end();
                 dropSaved(file);
+              },
+              get emulation() {
+                return saved?.emulation;
+              },
+              setEmulation(e) {
+                if (!saved || ended) return;
+                // JSON leaves out an emulation that is undefined.
+                saved = { ...saved, emulation: Object.keys(e).length ? e : undefined };
+                writePrivateFile(file, `${JSON.stringify(saved, null, 2)}\n`, env);
               },
             };
             try {

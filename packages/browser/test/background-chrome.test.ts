@@ -223,6 +223,102 @@ describe.skipIf(reason !== undefined)(
       expect(open.stdout).toContain("title: late");
       expect(Date.now() - started).toBeGreaterThanOrEqual(1500);
     }, 90_000);
+    it("do emulate lasts for the session: across pages and into a tab it moves to, and shows in do session", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const tb = (...args: string[]) =>
+        spawnSync(process.execPath, [cli, ...args], {
+          env: { ...env, TURNO_NO_INPUT: "1" },
+          encoding: "utf8",
+          timeout: 60_000,
+        });
+      const media = () =>
+        tb(
+          "do",
+          ID,
+          "call",
+          "browser_evaluate",
+          "--arg",
+          `function=() => ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(forced-colors: active)", "(prefers-contrast: more)"].map((q) => matchMedia(q).matches).join()`,
+        ).stdout;
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      tb("do", ID, "open", page("one"));
+      // Chrome's own features come from the system: a Windows runner reports reduced motion.
+      const own = /"((?:true|false)(?:,(?:true|false)){3})"/.exec(media())?.[1];
+      expect(own).toBeDefined();
+      expect(own).not.toBe("true,true,true,true");
+      const [, , ownForced, ownContrast] = own!.split(",");
+      const set = tb(
+        "do",
+        ID,
+        "emulate",
+        "--color-scheme",
+        "dark",
+        "--reduced-motion",
+        "reduce",
+        "--forced-colors",
+        "active",
+        "--contrast",
+        "more",
+      );
+      expect(set.stdout).toContain(
+        "emulating: color-scheme dark, reduced-motion reduce, forced-colors active, contrast more",
+      );
+      expect(media()).toContain('"true,true,true,true"');
+      tb("do", ID, "open", page("two"));
+      expect(media()).toContain('"true,true,true,true"');
+      tb("do", ID, "emulate", "--forced-colors", "default", "--contrast", "default");
+      expect(tb("do", ID, "session").stdout).toContain("emulating: color-scheme dark, reduced-motion reduce\n");
+      expect(tb("do", ID, "tabs", "new", page("three")).stdout).toContain(
+        "note: emulating: color-scheme dark, reduced-motion reduce",
+      );
+      expect(media()).toContain(`"true,true,${ownForced},${ownContrast}"`);
+      expect(tb("do", ID, "emulate", "--color-scheme", "blue").stderr).toMatch(
+        /--color-scheme takes light, dark, default, not "blue"/,
+      );
+      tb("do", ID, "end");
+      // A new session starts with the browser's own media features.
+      tb("do", ID, "open", page("four"));
+      expect(media()).toContain(`"${own}"`);
+      expect(tb("do", ID, "session").stdout).toContain("emulating: nothing (the browser's own media features)");
+      // end gave the tab the session left back to the browser's own media features.
+      const three = /(\d+): .*three/.exec(tb("do", ID, "tabs").stdout)?.[1];
+      expect(tb("do", ID, "tabs", "select", three!).status).toBe(0);
+      expect(media()).toContain(`"${own}"`);
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
+
+    it("tabs new and select keep the media features of the launch that the session does not emulate", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      const media = () =>
+        tb(
+          "do",
+          ID,
+          "call",
+          "browser_evaluate",
+          "--arg",
+          `function=() => ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)"].map((q) => matchMedia(q).matches).join()`,
+        ).stdout;
+      expect(tb("add", ID).status).toBe(0);
+      const config = join(env.HOME!, "dark.json");
+      writeFileSync(config, JSON.stringify({ browser: { contextOptions: { colorScheme: "dark" } } }));
+      await startBackground(ID, { env, bin, args: ["--headless", "--config", config] });
+      tb("do", ID, "open", page("one"));
+      // Dark from the --config; reduced motion is Chrome's own, which a Windows runner reports.
+      const launch = /"true,(true|false)"/.exec(media())?.[0];
+      expect(launch).toBeDefined();
+      tb("do", ID, "tabs", "new", page("two"));
+      expect(media()).toContain(launch!);
+      tb("do", ID, "tabs", "select", "0");
+      expect(media()).toContain(launch!);
+      const reduce = launch === '"true,true"';
+      tb("do", ID, "emulate", "--reduced-motion", reduce ? "no-preference" : "reduce");
+      tb("do", ID, "tabs", "select", "1");
+      expect(media()).toContain(`"true,${!reduce}"`);
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
 
     it("do --metrics prints what an action cost its tab: a 180 ms click handler is one long task", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");

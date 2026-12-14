@@ -89,6 +89,10 @@ export interface DoSession {
   call(tool: string, args: Record<string, unknown>, timeoutMs: number): Promise<ToolResult>;
   /** End the session now (after `close`): the next command opens a new one. */
   end(): Promise<void>;
+  /** The media features `emulate` set in this session, when the transport keeps them. */
+  readonly emulation?: Emulation;
+  /** Keep what `emulate` set, with the session, for `session` and the session's next tabs. */
+  setEmulation?(e: Emulation): void;
 }
 
 /** The server of one identity and the session the commands of this shell or agent belong to. */
@@ -99,6 +103,8 @@ export interface DoTarget {
   info(resumed: boolean | null): DoSessionInfo;
   /** `do <id> session`: whether a session is saved, and the lines that describe it. */
   describe(io: Io): { open: boolean; lines: string[] };
+  /** What `emulate` set in the saved session, when the transport keeps it. */
+  emulation?(): Emulation | undefined;
   /** `do <id> end`: end the saved session at once; false when there was none. */
   end(): Promise<boolean>;
   /** After `end`: what still runs (the server and its Chrome) and how to close it now, when anything does. */
@@ -152,6 +158,51 @@ interface Action {
 }
 
 const DEFAULT_MAX_CHARS = 20_000;
+
+/** `do emulate`'s flags: the media feature, browser_emulate_media's argument and the values. */
+const MEDIA: Record<string, { arg: string; values: string[] }> = {
+  "color-scheme": { arg: "colorScheme", values: ["light", "dark"] },
+  "reduced-motion": { arg: "reducedMotion", values: ["reduce", "no-preference"] },
+  "forced-colors": { arg: "forcedColors", values: ["active", "none"] },
+  contrast: { arg: "contrast", values: ["more", "no-preference"] },
+};
+
+/** The media features a session emulates, by flag (`color-scheme: dark`). */
+export type Emulation = Record<string, string>;
+
+/** browser_emulate_media's arguments for `e`; a feature set to `default` clears its override. */
+function mediaArgs(e: Emulation): Record<string, string | null> {
+  return Object.fromEntries(Object.entries(e).map(([f, v]) => [MEDIA[f]!.arg, v === "default" ? null : v]));
+}
+
+/** browser_emulate_media's arguments that clear what `e` set. */
+export function clearMedia(e: Emulation): Record<string, null> {
+  return Object.fromEntries(Object.keys(e).map((f) => [MEDIA[f]!.arg, null]));
+}
+
+/**
+ * Under humanize `full`, a site may compare what the page reports with the platform: forced colors
+ * (Windows' contrast mode) on another platform is refused, since a real Chrome there never reports
+ * it, and the other features get a warning that they are an override of the page.
+ */
+function emulateUnderFull(c: Ctx, id: string, p: Parsed, flag: string | undefined, io: Io): void {
+  const level = flag ?? c.api.checkIdentitySettings(id, io.env).settings?.humanize?.level;
+  if (level !== "full") return;
+  const platform = c.deps.platform ?? process.platform;
+  if (str(p, "forced-colors") === "active" && platform !== "win32")
+    fail(
+      `--forced-colors active is Windows' contrast mode, and a real Chrome on ${platform} never reports it: ${id} runs at humanize full, so emulate refuses it`,
+    );
+  if (Object.keys(MEDIA).some((f) => str(p, f) !== undefined && str(p, f) !== "default"))
+    io.err(
+      "warning: humanize is full: emulated media features are an override of the page, not the system's; meant for testing your own site",
+    );
+}
+
+function emulationText(e: Emulation | undefined): string {
+  const set = Object.entries(e ?? {});
+  return set.length ? set.map(([f, v]) => `${f} ${v}`).join(", ") : "nothing (the browser's own media features)";
+}
 
 function int(p: Parsed, name: string): number | undefined {
   const v = str(p, name);
@@ -322,6 +373,27 @@ const ACTIONS: Record<string, Action> = {
         return { tool: "browser_tabs", args: { action: what, index } };
       }
       return fail(`tabs takes new, select <n> or close <n>, not "${what}"`);
+    },
+  },
+  emulate: {
+    synopsis: Object.entries(MEDIA)
+      .map(([f, { values }]) => `[--${f} ${values.join("|")}]`)
+      .join(" "),
+    summary: "emulate CSS media features for the rest of the session (default drops one), like dark mode",
+    flags: Object.fromEntries(Object.keys(MEDIA).map((f) => [f, { type: "string" as const }])),
+    min: 0,
+    max: 0,
+    shape: "page",
+    build: (_, p) => {
+      const set: Emulation = {};
+      for (const [f, { values }] of Object.entries(MEDIA)) {
+        const v = str(p, f);
+        if (v !== undefined && v !== "default" && !values.includes(v))
+          fail(`--${f} takes ${[...values, "default"].join(", ")}, not "${v}"`);
+        if (v !== undefined) set[f] = v;
+      }
+      if (!Object.keys(set).length) fail(`emulate needs at least one of --${Object.keys(MEDIA).join(", --")}`);
+      return { tool: "browser_emulate_media", args: mediaArgs(set) };
     },
   },
   login: {
@@ -745,6 +817,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     humanize || metrics ? { _meta: { ...(humanize ? { humanize } : {}), ...(metrics ? { metrics } : {}) } } : {};
   // Build the call before anything connects: a bad argument opens no session.
   const call = act ? await act.build(p.positionals, p, c.deps.stdin ?? readStdin) : undefined;
+  if (action === "emulate") emulateUnderFull(c, id, p, humanize, io);
 
   const t = await transport.target(id, p, io);
   const head = t.head;
@@ -757,6 +830,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       return Exit.ok;
     }
     for (const l of lines) io.out(l);
+    if (open && t.emulation) io.out(`emulating: ${emulationText(t.emulation())}`);
     return Exit.ok;
   }
 
@@ -809,6 +883,19 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     }
     if (waitMs && !r.ok && REFUSED.test(r.error ?? ""))
       r.error = `nothing answered at ${cl.args.url} for ${waitFlag} (${tries} tries): start the server, or wait longer with --wait-server`;
+    if (r.ok && action === "emulate") {
+      const set = Object.fromEntries(Object.keys(MEDIA).flatMap((f) => (str(p, f) ? [[f, str(p, f)!]] : [])));
+      const next = Object.fromEntries(Object.entries({ ...s.emulation, ...set }).filter(([, v]) => v !== "default"));
+      s.setEmulation?.(next);
+      r.result = `emulating: ${emulationText(next)}`;
+    }
+    // A tab the session moves to gets the features it emulates; the others stay as the tab has them.
+    const mine = s.emulation && Object.keys(s.emulation).length ? s.emulation : undefined;
+    if (r.ok && mine && action === "tabs" && /^(new|select)$/.test(p.positionals[0] ?? "")) {
+      const again = await s.call("browser_emulate_media", mediaArgs(mine), timeout);
+      if (again.isError) r.warnings.push(`could not emulate ${emulationText(mine)} in this tab`);
+      else r.notes.push(`emulating: ${emulationText(mine)}`);
+    }
     if (r.ok && bool(p, "snapshot") && act!.shape === "page" && !closing) {
       const snap = await s.call("browser_snapshot", {}, timeout).catch(() => undefined);
       const sc = (Array.isArray(snap?.content) ? snap.content : []) as ContentItem[];
