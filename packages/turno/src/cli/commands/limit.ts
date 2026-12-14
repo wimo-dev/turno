@@ -1,5 +1,6 @@
 import { adapter } from "../../agents/index.js";
 import { loadConfig } from "../../core/config.js";
+import { parseDuration } from "../../core/duration.js";
 import { clearExhausted, exhaustedUntil, markExhausted } from "../../core/exhausted.js";
 import { agentOf, listProfiles } from "../../core/profiles.js";
 import { formatUntil } from "../../core/resolve.js";
@@ -11,12 +12,7 @@ import { launcherPath } from "../launch.js";
 import { parseLocalDateTime } from "./exhausted.js";
 import { command as usage, account, usageSnapshot } from "./usage.js";
 
-/** "5h", "90m", "2h30m" to seconds. */
-export function parseDuration(text: string): number | undefined {
-  const m = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(text.trim());
-  if (!m || (!m[1] && !m[2])) return undefined;
-  return Number(m[1] ?? 0) * 3600 + Number(m[2] ?? 0) * 60;
-}
+export { parseDuration };
 
 /** Usage of every profile as data, for --json and turno status. */
 export async function limitsData(env: NodeJS.ProcessEnv, withAccounts = true) {

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
 import { type AgentId, AGENT_IDS, DEFAULT_AGENT, adapter, isAgentId } from "../agents/index.js";
 import { distance } from "../cli/io.js";
+import { parseDuration } from "./duration.js";
 import { expandHome, paths, tildify } from "./paths.js";
 
 type BrowserMode = "chrome" | "default";
@@ -46,6 +47,34 @@ export interface HostConfig {
   owner: "me" | "other";
 }
 
+/** What `turno rotate` does, from `[rotate]`; absent when config.toml has no such table. */
+export interface RotateConfig {
+  /** Rotation is on; true when the table exists unless it says `enabled = false`. */
+  enabled: boolean;
+  /** Percent used of the 5-hour or weekly window that triggers a move. */
+  threshold: number;
+  /** Profiles that are never a target, and whose sessions are never moved out. */
+  exclude: string[];
+  /** Profiles that may be a target; empty means every Claude Code profile not excluded and logged in. */
+  pool: string[];
+  /** The command that starts the new session (one word). */
+  launcher: string;
+  /** Where sessions run: both terminals, or only Orca or only tmux. */
+  terminal: "auto" | "orca" | "tmux";
+  /** Typed into the old session; may hold {target}, {source}, {percent}, {reset_in} and {session}. */
+  pausePrompt: string;
+  /** First prompt of the new session; same placeholders. */
+  resumePrompt: string;
+  /** How long to wait for the old session to say it is ready, in milliseconds. */
+  readyTimeoutMs: number;
+}
+
+export const DEFAULT_PAUSE_PROMPT =
+  "Your account is at {percent}% with its reset in {reset_in}. turno will move this session to the {target} profile. Write a resume note with the exact next step, release any locks, then run: turno rotate ready";
+
+export const DEFAULT_RESUME_PROMPT =
+  "Continue from your resume note. This session moved from {source} to {target} because {source} was near its limit.";
+
 export interface Config {
   /**
    * Profile that the plain `claude` command (hub config dir) is logged into. An empty string
@@ -69,6 +98,8 @@ export interface Config {
   projects: ProjectRule[];
   /** `[hosts.<name>]`: machines reachable over SSH, by name. */
   hosts: Record<string, HostConfig>;
+  /** `[rotate]`: automatic moves of sessions to another account; undefined without the table (off). */
+  rotate?: RotateConfig;
   open: { chromeDir: string };
   /**
    * `port` of the gateway; whether mcpd keeps the call log; `maxRequestBody`, the
@@ -94,6 +125,7 @@ const KNOWN_KEYS: Record<string, readonly string[]> = {
     "agents",
     "projects",
     "hosts",
+    "rotate",
     "open",
     "mcpd",
   ],
@@ -101,6 +133,17 @@ const KNOWN_KEYS: Record<string, readonly string[]> = {
   "agents.*": ["default", "fallback"],
   "projects[]": ["path", "profile", "mcp", "mcp_deny"],
   "hosts.*": ["ssh", "orca", "home", "owner"],
+  rotate: [
+    "enabled",
+    "threshold",
+    "exclude",
+    "pool",
+    "launcher",
+    "terminal",
+    "pause_prompt",
+    "resume_prompt",
+    "ready_timeout",
+  ],
   open: ["chrome_dir"],
   mcpd: ["port", "call_log", "max_request_body", "idle_under_pressure"],
 };
@@ -243,10 +286,55 @@ function names(v: unknown, file: string, key: string): string[] | undefined {
   return v as string[];
 }
 
+/** A list of profile names (`rotate.exclude`, `rotate.pool`); empty when unset. */
+function profileNames(v: unknown, file: string, key: string): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string" || !isValidProfileName(x)))
+    throw new ConfigError(file, `${key} must be an array of profile names, like ["work", "personal"]`);
+  return v as string[];
+}
+
 function table(v: unknown, file: string, key: string): Record<string, unknown> {
   if (v === undefined) return {};
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new ConfigError(file, `[${key}] must be a table`);
   return v as Record<string, unknown>;
+}
+
+/** The `[rotate]` table, with its defaults; called only when the table exists. */
+function parseRotate(v: Record<string, unknown>, file: string, warnings: string[]): RotateConfig {
+  unknownKeys(v, KNOWN_KEYS.rotate!, "rotate.", warnings);
+  const enabled = v.enabled ?? true;
+  if (typeof enabled !== "boolean") throw new ConfigError(file, "rotate.enabled must be true or false");
+  const threshold = v.threshold ?? 95;
+  if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 50 || threshold > 99)
+    throw new ConfigError(file, "rotate.threshold must be a whole number between 50 and 99");
+  const exclude = profileNames(v.exclude, file, "rotate.exclude");
+  const pool = profileNames(v.pool, file, "rotate.pool");
+  const both = pool.find((name) => exclude.includes(name));
+  if (both) throw new ConfigError(file, `rotate: ${both} is in both exclude and pool`);
+  const launcher = str(v.launcher, file, "rotate.launcher") ?? "turno";
+  const launcherProblem = wordProblem(launcher);
+  if (launcherProblem) throw new ConfigError(file, `rotate.launcher ${launcherProblem}`);
+  const terminal = v.terminal ?? "auto";
+  if (terminal !== "auto" && terminal !== "orca" && terminal !== "tmux")
+    throw new ConfigError(file, "rotate.terminal must be auto, orca or tmux");
+  // An empty prompt is unset, as in [agents.*].
+  const pausePrompt = str(v.pause_prompt, file, "rotate.pause_prompt") || DEFAULT_PAUSE_PROMPT;
+  const resumePrompt = str(v.resume_prompt, file, "rotate.resume_prompt") || DEFAULT_RESUME_PROMPT;
+  const timeout = v.ready_timeout ?? "10m";
+  const seconds = typeof timeout === "string" ? parseDuration(timeout, { seconds: true }) : undefined;
+  if (!seconds) throw new ConfigError(file, 'rotate.ready_timeout must be a duration above zero, like "10m" or "90s"');
+  return {
+    enabled,
+    threshold,
+    exclude,
+    pool,
+    launcher,
+    terminal,
+    pausePrompt,
+    resumePrompt,
+    readyTimeoutMs: seconds * 1000,
+  };
 }
 
 export function parseConfig(text: string, path = "config.toml", env: NodeJS.ProcessEnv = process.env): Config {
@@ -371,6 +459,8 @@ export function parseConfig(text: string, path = "config.toml", env: NodeJS.Proc
     if (owner !== "me" && owner !== "other") throw new ConfigError(file, `hosts.${name}.owner is "me" or "other"`);
     cfg.hosts[name] = { ssh, ...(orca ? { orca } : {}), ...(home ? { home } : {}), owner };
   }
+
+  if (raw.rotate !== undefined) cfg.rotate = parseRotate(table(raw.rotate, file, "rotate"), file, warnings);
 
   const open = table(raw.open, file, "open");
   unknownKeys(open, KNOWN_KEYS.open!, "open.", warnings);
