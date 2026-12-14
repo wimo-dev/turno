@@ -37,7 +37,8 @@ jobs:
       # A pull request that changes only the docs content (and changesets) cannot change what the
       # packages build or test: it skips them here, and the docs workflow checks the site. The
       # base is fetched shallow and compared tree to tree, so anything that changed on main since
-      # the branch point also counts, which can only turn the full run back on.
+      # the branch point also counts, which can only turn the full run back on. Renames are listed
+      # as both paths, so moving code into the docs is never docs-only.
       - name: Scope of the change
         id: scope
         if: github.event_name == 'pull_request'
@@ -45,7 +46,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
-          changed=$(git diff --name-only "$BASE" HEAD)
+          changed=$(git diff --no-renames --name-only "$BASE" HEAD)
           if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(apps/docs/content/|\.changeset/[^/]+\.md$)'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "Only docs content and changesets change: build, tests and pack are skipped."
@@ -68,6 +69,13 @@ jobs:
           TURNO_SKIP_E2E: "1"
       - run: node scripts/pack-check.mjs
         if: steps.scope.outputs.docs_only != 'true'
+      # The two repository-wide checks that read docs content and changesets still run, with the
+      # runner's own Node: they need no dependencies.
+      - name: Docs-only checks
+        if: steps.scope.outputs.docs_only == 'true'
+        run: |
+          node scripts/no-em-dash.mjs
+          node scripts/changeset-names.mjs
 
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
