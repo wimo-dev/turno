@@ -1,0 +1,5 @@
+---
+"turno-cli": minor
+---
+
+`turno rotate` moves a live Claude Code session to another of your accounts before its own account is used up, and continues the same conversation in the same terminal. A watcher, which `turno rotate install` runs as a LaunchAgent or a systemd user unit, reads the 5-hour and weekly usage of each profile; when a session's account reaches `rotate.threshold` with its reset still far, the session is asked to pause and run `turno rotate ready`, is ended, and is relaunched under the profile with the most room, in the same Orca terminal or tmux pane and the same folder. It never moves a session onto or off a profile listed in `rotate.exclude`, never types into a session that is not idle, and never runs two copies of a conversation. `turno rotate status`, `now`, `pause`, `resume` and `clear` show and steer it, `turno doctor` checks the service, the terminal driver and the pool, and the new "My sessions stall at the usage limit" guide walks through the `[rotate]` table in config.toml.
