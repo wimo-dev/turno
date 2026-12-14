@@ -1,7 +1,9 @@
 import { type Browser, type BrowserContext, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PaceGate } from "../src/pace-gate.js";
-import { PaceRoute } from "../src/pace-route.js";
+import { type PaceEvent, PaceRoute } from "../src/pace-route.js";
+import { type HostPattern, parseHostPattern } from "../src/policy.js";
+import { NavigationGuard } from "../src/policy-guard.js";
 import type { PaceSettings } from "../src/pace.js";
 import { chromeEnv } from "../src/settings.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
@@ -31,14 +33,14 @@ afterEach(() => {
   return context?.close();
 });
 
-async function paced(pace: PaceSettings) {
+async function paced(pace: PaceSettings, exempt?: (page: Page, url: string) => boolean) {
   context = await browser.newContext();
   const headers = { "access-control-allow-origin": "*" };
   await context.route("http://*.test/**", (r) =>
     r.fulfill({ contentType: "text/html", headers, body: "<title>site</title>" }),
   );
   const gate = new PaceGate(pace, `${home.home}/state/pace-${Math.random()}.json`);
-  const route = await new PaceRoute(context, gate, () => "s").install();
+  const route = await new PaceRoute(context, gate, () => "s", undefined, exempt).install();
   page = await context.newPage();
   return { gate, route };
 }
@@ -50,8 +52,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "8s" }] });
     await page.goto("http://site.test/a");
     const ms = await took(() => page.goto("http://site.test/b"));
-    const held = /^held a navigation to site\.test\/b (\d\.\d)s: budget site\.test allows 1 per 8s$/;
-    const texts = route.take().map((e) => e.text);
+    const held = /^held a navigation to http:\/\/site\.test\/b (\d\.\d)s: budget site\.test allows 1 per 8s$/;
+    const texts = route.take("s").map((e) => e.text);
     expect(texts).toEqual([expect.stringMatching(held)]);
     // Held as long as it says, which counts from when /a passed the route, not from when its goto ended.
     const said = Number(texts[0]!.match(held)![1]) * 1_000;
@@ -73,8 +75,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await page.goto("http://site.test/once");
     await expect(page.goto("http://site.test/once")).rejects.toThrow(/ERR_ABORTED/);
     const limit =
-      /^PACE_LIMIT: site\.test\/once waits for budget site\.test\/once allows 1 per 1h; its next slot is in 3600s \(\d{4}-/;
-    expect(route.take().map((e) => e.error)).toEqual([undefined, expect.stringMatching(limit)]);
+      /^PACE_LIMIT: http:\/\/site\.test\/once waits for budget site\.test\/once allows 1 per 1h; its next slot is in 3600s \(\d{4}-/;
+    expect(route.take("s").map((e) => e.error)).toEqual([undefined, expect.stringMatching(limit)]);
   });
 
   it("aborts a navigation or a fetch its refuse check names, before it takes a slot", async () => {
@@ -90,7 +92,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await page.setContent('<a href="http://blocked.test/">go</a>');
     await page.click("a");
     expect([page.url(), await page.locator("a").count()]).toEqual(["http://site.test/", 1]);
-    expect(route.take().map((e) => e.error)).toEqual(Array(3).fill("blocked.test is cooling down"));
+    expect(route.take("s").map((e) => e.error)).toEqual(Array(3).fill("blocked.test is cooling down"));
     gate.refuse = undefined;
     expect(gate.reserve("http://blocked.test/", false)!.at).toBeLessThanOrEqual(Date.now());
     // A check that throws stops the request, with why (whatever it throws).
@@ -98,7 +100,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       throw "the check broke";
     };
     await expect(page.goto("http://site.test/c")).rejects.toThrow(/ERR_ABORTED/);
-    expect(route.take().map((e) => e.error)).toEqual(["PACE_ERROR: the check broke"]);
+    expect(route.take("s").map((e) => e.error)).toEqual(["PACE_ERROR: the check broke"]);
   });
 
   it("ends a hold when its page or context closes or its navigation is replaced, and holds no fetch", async () => {
@@ -116,7 +118,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       .map((r) => r.value);
     await page.close();
     expect(await took(() => expect.poll(() => gate.holding(), { interval: 20 }).toBe(false))).toBeLessThan(200);
-    expect([await held, route.take()]).toEqual([expect.stringMatching(/ERR_ABORTED|closed/), []]);
+    expect([await held, route.take("s")]).toEqual([expect.stringMatching(/ERR_ABORTED|closed/), []]);
     // It never went: its slot is given back, and nothing is left listening or timing it.
     expect(gate.reserve("http://site.test/x", false)!.at - Date.now()).toBeLessThan(4_000);
     expect([
@@ -129,10 +131,50 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await expect.poll(() => gate.holding()).toBe(true);
     await page.goto("http://other.test/");
     expect(await took(() => expect.poll(() => gate.holding(), { interval: 20 }).toBe(false))).toBeLessThan(200);
-    expect([await replaced, route.take()]).toEqual([expect.stringMatching(/ERR_ABORTED|interrupted/), []]);
+    expect([await replaced, route.take("s")]).toEqual([expect.stringMatching(/ERR_ABORTED|interrupted/), []]);
     void page.goto("http://site.test/d").catch(() => {});
     await expect.poll(() => gate.holding()).toBe(true);
     await context!.close();
     expect(gate.holding()).toBe(false);
+  });
+
+  it("lets go what `before` waited for once, fragment or not, and never holds the guard's way back", async () => {
+    let guard: NavigationGuard | undefined;
+    // The guard's way back is the only navigation of its tab it exempts.
+    const asked: boolean[] = [];
+    const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 3, window: "1h" }] }, (p, u) => {
+      asked.push(Boolean(guard?.reverting(p, "http://site.test/elsewhere")));
+      return Boolean(guard?.reverting(p, u));
+    });
+    expect(await route.before("http://site.test/a#top", "s")).toBeUndefined();
+    await page.goto("http://site.test/a#top");
+    await page.goto("http://site.test/a");
+    // A slot taken by another session's call is not this one's to tell.
+    expect(gate.reserve("http://site.test/b", true)?.taken).toBe(true);
+    expect(gate.reserve("http://site.test/c", true)?.taken).toBe(false);
+    (route as unknown as { events: PaceEvent[] }).events.push({ at: 0, text: "theirs", session: "other" });
+    expect(route.take("s")).toEqual([]);
+    guard = await NavigationGuard.install(context!, [parseHostPattern("site.test") as HostPattern]);
+    // A page's own navigation to a host the policy blocks: the guard takes the tab back.
+    await page.evaluate(() => void (location.href = "http://blocked.test/"));
+    await expect.poll(() => guard?.take().length).toBe(1);
+    await guard.settled();
+    expect([page.url(), route.take("s"), asked.at(-1)]).toEqual(["http://site.test/a", [], false]);
+    expect(route.take("other").map((e) => e.text)).toEqual(["theirs"]);
+  });
+
+  it("forgets what `before` let go for a session at the end of its call, and only that session's", async () => {
+    const { route } = await paced({ budgets: [{ match: "site.test", limit: 2, window: "1h" }] });
+    expect([await route.before("http://site.test/p", "s"), await route.before("http://site.test/q", "t")]).toEqual([
+      undefined,
+      undefined,
+    ]);
+    route.take("s");
+    await page.goto("http://site.test/q");
+    await expect(page.goto("http://site.test/p")).rejects.toThrow(/ERR_ABORTED/);
+    // A new tab's first navigation comes before its frame: it goes, as the page's own.
+    await page.setContent('<a target="_blank" href="http://other.test/new">new</a>');
+    const [tab] = await Promise.all([context!.waitForEvent("page"), page.click("a")]);
+    await tab.waitForURL("http://other.test/new", { timeout: 3_000 });
   });
 });
