@@ -1,4 +1,4 @@
-import { type Browser, type BrowserContext, type Page, chromium } from "patchright-core";
+import { type Browser, type BrowserContext, type Frame, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PaceGate } from "../src/pace-gate.js";
 import { type PaceEvent, PaceRoute, untag } from "../src/pace-route.js";
@@ -298,6 +298,51 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       await context!.close();
     }
   }, 120_000);
+
+  it("hears of a worker's and a frame's requests in other processes, and no redirect's next hop", async () => {
+    const { route } = await paced({ default: { interval: "1h" } });
+    const html = `<iframe src="http://other.test/frame"></iframe><script>window.poll = (u) => fetch(u);
+      window.add = (u) => new Promise((d) => { const s = document.createElement("script"); s.src = u;
+        s.onload = s.onerror = d; document.head.append(s); });
+      window.worked = new Promise((d) => { new Worker("/w.js").onmessage = d; })</script>`;
+    const body: Record<string, string> = {
+      "/": html,
+      "/w.js": "fetch('/fromworker').then(() => postMessage(1))",
+      // A frame in a frame of another process, in a third.
+      "/frame": "<iframe src='http://third.test/inner'></iframe>",
+      "/inner": "<script>fetch('/early')</script>",
+    };
+    await context!.route(/\/(w\.js|frame|inner|redirect)?$/, (r) => {
+      const path = new URL(r.request().url()).pathname;
+      if (path === "/redirect") return r.fulfill({ status: 302, headers: { location: "/to" } });
+      return r.fulfill({ contentType: "text/html", body: body[path] });
+    });
+    await page.goto("http://site.test/");
+    // In the page's own world, or the agent's: whether it went or was stopped.
+    const ask = (code: string, where: Page | Frame = page) =>
+      where.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, undefined, !code.includes("window."));
+    expect(await took(() => ask("window.worked"))).toBeLessThan(2_000);
+    const frame = page.frames().find((f) => f.url() === "http://third.test/inner")!;
+    expect([await ask("fetch('/x')", frame), await ask("fetch('/x')", frame)]).toEqual(["went", "stopped"]);
+    expect(await ask("fetch('/mine')")).toBe("went");
+    // A redirect (answered here before the pace) goes on as the same request: its next hop is no later request's news.
+    await ask("fetch('/redirect')");
+    expect(await ask("fetch('/to')")).toBe("stopped");
+    // A script's request, the page's, is no fetch's news.
+    await ask("window.add('/same')");
+    expect(await ask("fetch('/same')")).toBe("stopped");
+    // News of a request the route never saw is the next one's for a while only.
+    (route as unknown as { told: Map<string, unknown[]> }).told.set("http://site.test/stale", [
+      { at: performance.now() - 3_001, scripted: true },
+    ]);
+    expect(await ask("window.poll('/stale')")).toBe("went");
+    const stops = route.take("s").filter((e) => e.error);
+    expect(stops.map((e) => e.error)).toEqual([
+      expect.stringMatching(/^PACE_LIMIT: http:\/\/third\.test\/x waits for at least 1h between the agent's/),
+      expect.stringMatching(/^PACE_LIMIT: http:\/\/site\.test\/to waits/),
+      expect.stringMatching(/^PACE_LIMIT: http:\/\/site\.test\/same waits/),
+    ]);
+  }, 30_000);
 
   it("evaluates the agent's code as written under its tag, and tells its errors' places as with none", async () => {
     await paced({ default: { interval: "1s" } });
