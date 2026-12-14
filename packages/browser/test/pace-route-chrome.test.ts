@@ -164,6 +164,13 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(route.take("other").map((e) => e.text)).toEqual(["theirs"]);
   });
 
+  it("lets go what `before` waited for once, with a `|` in its path too", async () => {
+    const { route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "1h" }] });
+    expect(await route.before("http://site.test/a|b", "s")).toBeUndefined();
+    await page.goto("http://site.test/a|b");
+    expect([page.url(), route.take("s")]).toEqual(["http://site.test/a%7Cb", []]);
+  });
+
   it("forgets what `before` let go for a session at the end of its call, and only that session's", async () => {
     const { route } = await paced({ budgets: [{ match: "site.test", limit: 2, window: "1h" }] });
     expect([await route.before("http://site.test/p", "s"), await route.before("http://site.test/q", "t")]).toEqual([
