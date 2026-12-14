@@ -88,6 +88,7 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     const budgets = [
       { match: "127.0.0.1:*/page", limit: 1, window: "20s" }, // Past a slow start: the gate reads pace.json only then.
       { match: "127.0.0.1:*/once", limit: 2, window: "1h" },
+      { match: "127.0.0.1:*/api", limit: 1, window: "1h" },
     ];
     // The first call, with the budget used by an earlier server and the one browser allowed held by another
     // process for a moment (told of): several seconds of window remain, past the 2 s navigation timeout.
@@ -124,6 +125,16 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     await later(async () => (await Promise.all([wait(), release()]))[0], told, 5);
     await later(() => release().then(() => call(client, "browser_snapshot")), owed);
     expect(served.filter((u) => u === "/once")).toHaveLength(2);
+    // A script's burst past a budget: the call is an error that keeps what the script returned.
+    const burst =
+      "() => Promise.allSettled([1, 2, 3].map(() => fetch('/api'))).then((all) => all.map((r) => r.status))";
+    const api = await call(client, "browser_evaluate", { function: burst });
+    expect([api.error, api.text]).toEqual([true, expect.stringContaining(`PACE_LIMIT: ${site}/api waits for budget`)]);
+    expect(api.text).toMatch(/\(1 more stopped as well\)[\s\S]*"fulfilled",\n  "rejected",\n  "rejected"/);
+    // In JSON, one document: the error with the script's result in it.
+    const asJson = await call(client, "browser_evaluate", { function: burst, _meta: { json: true } });
+    expect(JSON.parse(asJson.text)).toMatchObject({ isError: true, error: expect.stringMatching(/PACE_LIMIT/) });
+    expect(JSON.stringify(JSON.parse(asJson.text).result)).toMatch(/rejected/);
   }, 90_000);
 
   it("keeps the agent's gap to the calls that act, and masks the pace's URLs like the rest", async () => {
