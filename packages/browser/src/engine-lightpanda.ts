@@ -69,6 +69,7 @@ const NOT_IN_READ_MODE: Readonly<Record<string, string>> = {
   browser_take_screenshot:
     "Lightpanda does not lay pages out, so a screenshot shows only their text; use browser_snapshot",
   browser_resize: "Lightpanda does not lay pages out, so there is no window to resize",
+  browser_pdf_save: "Lightpanda does not lay pages out, so there is no page to print",
   browser_emulate_media: "Lightpanda does not lay pages out, so media emulation changes nothing visible",
   browser_handle_dialog: "Lightpanda closes alert, confirm and prompt dialogs by itself",
   browser_drag: "dragging needs a laid out page",

@@ -30,6 +30,13 @@ function options() {
   };
 }
 
+/** What is wrong with these print options, in the tool's own words; undefined when nothing is. */
+export function pdfOptionsProblem(given: Record<string, unknown>): string | undefined {
+  const parsed = upstream().utils.z.object(options()).safeParse(given);
+  const { issues = [] } = (parsed.success ? {} : parsed.error) as { issues?: { path: unknown[]; message: string }[] };
+  return issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") || undefined;
+}
+
 /** `media` holds while the page prints; then the page has what browser_emulate_media last set (`emulated`). */
 async function print(page: Page, params: Record<string, unknown>): Promise<Buffer> {
   const { filename: _file, media, ...rest } = params;

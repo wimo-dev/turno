@@ -953,6 +953,12 @@ Actions:
   screenshot [--out <file.png>] [--full]  save a PNG of the tab (default: a file
                                           in the temporary folder) and print its
                                           path
+  pdf [--out <file.pdf>] [--format <A4|Letter|...>] [--landscape] [--margin
+      <len>[,<right>,<bottom>,<left>]] [--scale <n>] [--page-ranges <1-3,5>]
+      [--media print|screen] [--background] [--css-page-size]
+                                          save the tab as a PDF (Chromium only)
+                                          and print its path (default: a file in
+                                          the temporary folder)
   tabs [new [<url>] | select <n> | close <n>]
                                           the browser's tabs (others' marked in
                                           use), or open, pick or close one

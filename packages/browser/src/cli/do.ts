@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -139,7 +139,7 @@ async function readStdin(): Promise<string> {
 }
 
 /** How an action's result is printed. */
-type Shape = "page" | "snapshot" | "read" | "screenshot" | "result" | "raw";
+type Shape = "page" | "snapshot" | "read" | "screenshot" | "pdf" | "result" | "raw";
 
 interface Call {
   tool: string;
@@ -211,6 +211,16 @@ function int(p: Parsed, name: string): number | undefined {
   if (!Number.isInteger(n) || n < 0) fail(`--${name} must be a whole number, not "${v}"`);
   return n;
 }
+
+function num(p: Parsed, name: string): number | undefined {
+  const v = str(p, name);
+  if (v !== undefined && !Number.isFinite(Number(v))) fail(`--${name} must be a number, not "${v}"`);
+  return v === undefined ? undefined : Number(v);
+}
+
+/** `o` without its undefined values. */
+const defined = (o: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 
 const ACTIONS: Record<string, Action> = {
   open: {
@@ -356,6 +366,38 @@ const ACTIONS: Record<string, Action> = {
       tool: "browser_take_screenshot",
       args: { type: "png", scale: "css", ...(bool(p, "full") ? { fullPage: true } : {}) },
     }),
+  },
+  pdf: {
+    synopsis:
+      "[--out <file.pdf>] [--format <A4|Letter|...>] [--landscape] [--margin <len>[,<right>,<bottom>,<left>]] [--scale <n>] [--page-ranges <1-3,5>] [--media print|screen] [--background] [--css-page-size]",
+    summary: "save the tab as a PDF (Chromium only) and print its path (default: a file in the temporary folder)",
+    flags: Object.fromEntries([
+      ...["out", "format", "margin", "scale", "page-ranges", "media"].map((f) => [f, { type: "string" }]),
+      ...["landscape", "background", "css-page-size"].map((f) => [f, { type: "boolean" }]),
+    ]) as FlagSpec,
+    min: 0,
+    max: 0,
+    shape: "pdf",
+    build: async (_pos, p) => {
+      const margin = str(p, "margin")?.split(",");
+      if (margin && margin.length !== 1 && margin.length !== 4)
+        fail(`--margin takes one length or four (top,right,bottom,left), not "${str(p, "margin")}"`);
+      const [top, right = top, bottom = top, left = right] = margin ?? [];
+      const given = {
+        format: str(p, "format"),
+        landscape: bool(p, "landscape") || undefined,
+        printBackground: bool(p, "background") || undefined,
+        preferCSSPageSize: bool(p, "css-page-size") || undefined,
+        margin: margin && { top, right, bottom, left },
+        scale: num(p, "scale"),
+        pageRanges: str(p, "page-ranges"),
+        media: str(p, "media"),
+      };
+      // The tool's own schema, so a bad value opens no session.
+      const problem = (await import("../pdf-tool.js")).pdfOptionsProblem(defined(given));
+      if (problem) fail(problem);
+      return { tool: "browser_pdf_save", args: defined(given) };
+    },
   },
   tabs: {
     synopsis: "[new [<url>] | select <n> | close <n>]",
@@ -609,6 +651,15 @@ function render(
       writeFileSync(file, Buffer.from(image.data!, "base64"));
       return { ...base, file };
     }
+    case "pdf": {
+      // The link is relative to this command's folder (`_meta.cwd`); the file moves to --out.
+      const saved = /\]\((.+\.pdf)\)/.exec(result ?? "")?.[1];
+      if (!saved) return { ...base, ok: false, error: "the server saved no PDF" };
+      const file = resolve(opts.out ?? join(tmpdir(), `turno-${opts.identity}-${Date.now()}.pdf`));
+      copyFileSync(resolve(saved), file);
+      if (resolve(saved) !== file) rmSync(resolve(saved));
+      return { ...base, file };
+    }
     case "raw":
       return { ...base, result: whole.replace(ANSI, "") || null };
     default:
@@ -813,8 +864,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
     return fail(`--humanize must be ${HUMANIZE_LEVELS.join(", ")}, not "${humanize}"`);
   // The server reads it from the call's _meta, for this call only (`human-input.ts`).
   const metrics = bool(p, "metrics");
-  const meta =
-    humanize || metrics ? { _meta: { ...(humanize ? { humanize } : {}), ...(metrics ? { metrics } : {}) } } : {};
+  // `pdf`: the server links the file it saved relative to this command's folder.
+  const fields = { humanize, metrics: metrics || undefined, cwd: act?.shape === "pdf" ? process.cwd() : undefined };
+  const meta = Object.values(fields).some(Boolean) ? { _meta: defined(fields) } : {};
   // Build the call before anything connects: a bad argument opens no session.
   const call = act ? await act.build(p.positionals, p, c.deps.stdin ?? readStdin) : undefined;
   if (action === "emulate") emulateUnderFull(c, id, p, humanize, io);

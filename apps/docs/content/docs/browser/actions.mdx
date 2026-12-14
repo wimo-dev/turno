@@ -447,12 +447,13 @@ turno-browser do school type e5 'quarterly report' --submit
 # the visible text
 turno-browser do school read
 turno-browser do school screenshot --out page.png
+turno-browser do school pdf --out page.pdf --format A4 --landscape
 # end the session; the browser keeps running
 turno-browser do school end
 ```
 
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
-`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `tabs`, `emulate`, `login` (a vault
+`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `pdf`, `tabs`, `emulate`, `login` (a vault
 sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session` and `end`.
 `read` prints `browser_read`'s text (`text: true`), of the page or, with a ref, of that element,
 so `browser_login` still fills the page afterwards, with every engine. No other action of `do`
@@ -463,7 +464,7 @@ named `show` could not be told from the subcommand. `turno-browser school snapsh
 for an identity whose id is not a subcommand; scripts and agents should write `do`.
 
 Output is short and the same every time: `url:` and `title:` lines, then what the action
-returned (the snapshot for `snapshot`, the text for `read`, `file:` for a screenshot, `note:` for a
+returned (the snapshot for `snapshot`, the text for `read`, `file:` for a screenshot or a PDF, `note:` for a
 dialog, a new tab or what the tab governor closed). The code Playwright ran and the snapshot file
 an action saves on the server are left out; `--snapshot` after an action prints a fresh snapshot.
 A failed action prints `error:` and upstream's message on stderr and exits 1. `--json` prints one object (`schemaVersion`, `page`, `result`, `snapshot`, `error`, ...).
@@ -483,6 +484,13 @@ of a page: past that, new ones are not seen. For an action that navigates, only 
 tasks count. A page a dialog holds does not answer within 2 s: the action runs, and the report says
 `not measured`. It needs Chrome, attach mode included: on another engine, and before the session
 has a tab, the action does not run and the command says why.
+
+`pdf` calls `browser_pdf_save` with its [print options](#pdfs) as flags: `--format`, `--landscape`,
+`--margin` (one length for all four sides, or `top,right,bottom,left`), `--scale`, `--page-ranges`,
+`--media`, and `--background` and `--css-page-size` to turn on `printBackground` and
+`preferCSSPageSize`. The tool's own schema refuses a bad value before `do` connects. The server
+saves the file in its output folder and links it relative to the command's folder (`_meta.cwd`);
+`pdf` then moves it to `--out`, or to the temporary folder.
 
 `call <tool> --result-only` prints what the tool returned and nothing else, for a pipe: its
 `### Result` sections as the tool gave them (JSON for `browser_evaluate`), or, when it has none,
@@ -538,7 +546,7 @@ killed mid-way leaves next to one.
 | `"sharing": "session"` (the default in attach mode) | it holds the identity's lease like an agent session: while it is open (until `end`, or after 5 minutes without a command on the background server, 10 through mcpd), an agent's call is refused with a message that names it, and the other way round |
 | `"sharing": "tabs"` (default) | it gets its own tabs next to the agents' and holds them with the same locks; `tabs` marks the others' tabs in use |
 | attach mode | one session at a time, as above (attach does not go with tab sharing); it works in turno's own tab of your Chrome, and `close` closes only the tabs turno opened, never your browser. The first command may wait for Chrome's consent dialog (`--timeout`, default 120 seconds) |
-| read mode (Lightpanda) | every action works but `screenshot` and `login`: the server refuses those before anything runs, with the reason (Lightpanda lays out no page; read mode keeps no vault sign-ins) |
+| read mode (Lightpanda) | every action works but `screenshot`, `pdf` and `login`: the server refuses those before anything runs, with the reason (Lightpanda lays out no page; read mode keeps no vault sign-ins) |
 | humanize | `click`, `type`, `hover`, `select` and `press` move and type like a person, with the latency of the level |
 | recordings | each CLI session is one session to the recorder: with `record.flows` its commands become one `auto-<time>` flow; traces and screenshots cover them like an agent's calls |
 | vault | `login <site>` fills a vault credential; the value never reaches the shell, its history or the output. Never `type` a password |

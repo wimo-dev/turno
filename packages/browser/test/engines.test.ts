@@ -206,6 +206,7 @@ describe("Lightpanda discovery and read mode", () => {
       expect(readModeRefusal(tool)).toBeUndefined();
     expect(readModeRefusal("browser_take_screenshot")).toMatch(/does not lay pages out.*browser_snapshot/);
     expect(readModeRefusal("browser_login")).toMatch(/read mode/);
+    expect(readModeRefusal("browser_pdf_save")).toMatch(/there is no page to print/);
     expect(readModeRefusal("browser_something_new")).toMatch(/not checked against Lightpanda/);
   });
 

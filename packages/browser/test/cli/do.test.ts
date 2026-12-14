@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
@@ -9,8 +9,11 @@ import { readTool } from "../../src/read-tool.js";
 import { NOTE_HEADINGS } from "../../src/notes.js";
 import { ctx, fakeIo } from "./helpers.js";
 
-/** A transport that records the calls `do` makes and answers each with a page. */
-function recording(emulation?: Emulation): {
+/** A transport that records the calls `do` makes and answers each with a page, or with `answer`. */
+function recording(
+  emulation?: Emulation,
+  answer?: (args: Record<string, unknown>) => string,
+): {
   transport: DoTransport;
   calls: { tool: string; args: Record<string, unknown> }[];
 } {
@@ -29,7 +32,8 @@ function recording(emulation?: Emulation): {
           emulation,
           call: async (tool, args) => {
             calls.push({ tool, args });
-            return { content: [{ type: "text", text: "### Page\n- Page URL: https://example.com/\n- Page Title: x" }] };
+            const text = answer?.(args) ?? "### Page\n- Page URL: https://example.com/\n- Page Title: x";
+            return { content: [{ type: "text", text }] };
           },
           end: async () => {},
         }),
@@ -37,6 +41,38 @@ function recording(emulation?: Emulation): {
   };
   return { transport, calls };
 }
+
+describe("do pdf", () => {
+  it("passes the print options, and moves the PDF the server saved to --out", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "turno-do-pdf-"));
+    const [saved, out] = [join(dir, "page.pdf"), join(dir, "out.pdf")];
+    // The server links the file relative to the folder the call's _meta names.
+    const { transport, calls } = recording(undefined, (args) => {
+      writeFileSync(saved, "%PDF-");
+      return `### Result\n- [Page as pdf](${relative((args._meta as { cwd: string }).cwd, saved)})`;
+    });
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    const flags = ["--format", "A4", "--landscape", "--margin", "1cm", "--scale", "0.5", "--page-ranges", "2-3"];
+    expect(await browserDo(c, ["school", "pdf", "--out", out, ...flags, "--media", "screen", "--background"], io)).toBe(
+      0,
+    );
+    const margin = { top: "1cm", right: "1cm", bottom: "1cm", left: "1cm" };
+    const options = { format: "A4", landscape: true, printBackground: true, margin, scale: 0.5, pageRanges: "2-3" };
+    expect(calls).toEqual([
+      { tool: "browser_pdf_save", args: { ...options, media: "screen", _meta: { cwd: process.cwd() } } },
+    ]);
+    expect([io.lines, readFileSync(out, "utf8"), existsSync(saved)]).toEqual([[`file: ${out}`], "%PDF-", false]);
+    rmSync(dir, { recursive: true, force: true });
+    // The tool's schema refuses a bad value before anything connects.
+    for (const [flag, value, said] of [
+      ["--scale", "3", "at most 2"],
+      ["--page-ranges", "5-2", "a later one"],
+    ])
+      await expect(browserDo(c, ["school", "pdf", flag!, value!], fakeIo({}))).rejects.toThrow(said);
+    expect(calls).toHaveLength(1);
+  });
+});
 
 describe("do --humanize", () => {
   it("sends the level in the call's _meta, for that action only, and refuses one that is not a level", async () => {
