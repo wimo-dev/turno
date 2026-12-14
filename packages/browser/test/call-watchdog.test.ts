@@ -570,7 +570,7 @@ describe.skipIf(reason !== undefined)(
         // after the navigation do.
         expect(nav.text).toContain('"alert" dialog with message "Pick a profile"');
         // The call includes starting Chrome, which a cold CI runner takes over 10 s to do; waiting
-        // out the limit would take the default 90 s.
+        // out the call limit would take 50 s (the limit the sandbox sets).
         expect(nav.ms).toBeLessThan(30_000);
         const answered = await timed(client, "browser_handle_dialog", { accept: true });
         expect(answered.isError, answered.text).toBe(false);
