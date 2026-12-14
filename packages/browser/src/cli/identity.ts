@@ -340,6 +340,10 @@ export function settingsPatch(p: Parsed, current?: IdentitySettings): SettingsPa
   return patch;
 }
 
+/** What `show` says a pace counts and costs, as `pace-route.ts` does it. */
+const PACE_COVERS =
+  "navigations and fetch/XHR requests, the agent's and the page's (a redirect counts once); while a pace is set, the browser's HTTP cache is off";
+
 /** The format 16 `pace` key: each --pace adds, replaces or (with no rule) removes one budget. */
 function pacePatch(
   p: Parsed,
@@ -903,7 +907,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     const recorded = describeRecord(settings.record);
     if (recorded) rows.push(["recording", recorded]);
     if (settings.policy) rows.push(["policy", describePolicy(settings.policy)]);
-    if (settings.pace) rows.push(["pace", describePace(settings.pace)]);
+    if (settings.pace) rows.push(["pace", describePace(settings.pace)], ["pace covers", PACE_COVERS]);
     if (settings.live?.enabled === false) rows.push(["live view", "off"]);
     if (settings.live?.enabled)
       rows.push([

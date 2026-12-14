@@ -49,6 +49,13 @@ describe("the pace gate", () => {
     expect(at(p, "https://example.com/p", true)).toMatchObject({ wait: 0 });
     p.unreserve("https://example.com/p", p.reserve("https://example.com/p", true)!);
     expect([at(p, "https://example.com/q", true)?.wait, at(p, "https://example.com/p")?.wait]).toEqual([4_000, 10_000]);
+    // The agent's first on a site given back leaves it none; one given back before a later one leaves the later.
+    const q = gate({ default: { interval: "4s" } });
+    q.unreserve("https://example.com/q", q.reserve("https://example.com/q", true)!);
+    const first = q.reserve("https://example.com/q", true)!;
+    q.reserve("https://example.com/q", true);
+    q.unreserve("https://example.com/q", first);
+    expect([first.at - now, at(q, "https://example.com/q", true)?.wait]).toEqual([0, 8_000]);
   });
 
   it("applies every budget a URL matches, and tells a slot past the hold limit without taking it", () => {

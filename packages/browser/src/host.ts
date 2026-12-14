@@ -2227,8 +2227,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const out = { isError: true, error: `${stopped[0]!.error}${more}`, result: kept };
       return { ...error, content: [{ type: "text", text: JSON.stringify(out, null, 2) }, ...rest] };
     }
-    const lines = events.map((e) => `${e.at < started ? "Before this call: " : ""}${e.text}`);
-    return lines.length ? withTrailer(result, "Pace", lines.join("\n"), "pace", json) : result;
+    // The same stop again and again (a page that polls) is one line, with a count.
+    const lines = new Map<string, { line: string; more: number }>();
+    for (const e of events) {
+      const line = `${e.at < started ? "Before this call: " : ""}${e.text}`;
+      const key = e.error ? line.replace(/; its next slot is in .*/s, "") : `${lines.size}\n${line}`;
+      const same = lines.get(key);
+      if (same) same.more++;
+      else lines.set(key, { line, more: 0 });
+    }
+    const text = [...lines.values()].map((l) => (l.more ? `${l.line} (${l.more} more like it)` : l.line));
+    return text.length ? withTrailer(result, "Pace", text.join("\n"), "pace", json) : result;
   }
 
   /**
@@ -3061,6 +3070,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+    // A batch's, a flow's or a replay's navigation, browser_tabs new with a URL, and back, wait for their
+    // slot before they go, as browser_navigate does; back within its document goes uncounted (`backUrl`).
+    const view =
+      running.pace &&
+      name === "browser_navigate_back" &&
+      (sharing ? await sharing.view(session ?? DIRECT_SESSION) : running);
+    const page = view ? backendContext(view.backend)?.currentTab()?.page : undefined;
+    const back = page && (await running.pace?.backUrl(page));
+    const opens = name === "browser_tabs" && args.action === "new";
+    const to = (options.step && name === "browser_navigate") || opens ? args.url : back;
+    if (running.pace && typeof to === "string") {
+      const stopped = await running.pace.before(to, session ?? DIRECT_SESSION);
+      if (stopped) return errorResult(stopped, json);
+    }
     // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).
     if (running.pace && name === "browser_evaluate" && typeof args.function === "string")
       args = { ...args, function: tagSource(args.function) };

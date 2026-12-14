@@ -195,6 +195,13 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await tab.waitForURL("http://other.test/new", { timeout: 3_000 });
   });
 
+  it("forgets, at a session's next pre-wait, what its last one let go and was never asked for", async () => {
+    const { route } = await paced({ budgets: [{ match: "site.test/a", limit: 1, window: "1h" }] });
+    // A step's back to a page from the back/forward cache lets it go, and Chrome asks for nothing.
+    for (const to of ["http://site.test/a", "http://site.test/b"]) expect(await route.before(to, "s")).toBeUndefined();
+    await expect(page.goto("http://site.test/a")).rejects.toThrow(/ERR_ABORTED/);
+  });
+
   it("holds a page's own fetches without the agent's gap, and stops an agent script's burst past it", async () => {
     const pace = { budgets: [{ match: "site.test/poll", limit: 1, window: "2s" }], default: { interval: "5s" } };
     const { route } = await paced(pace);

@@ -35,8 +35,60 @@ which pauses only the requests a rule may block (only the blocked types, when th
 trackers or patterns), and requests in a cross-site iframe or a dedicated or shared worker are
 blocked too, by the same rules, as is a request Chrome reports without a frame. The disk
 cache, and any other route in the context (`--allowed-origins`, a policy's navigation guard,
-`browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
+an identity's pace, `browser_route`), intercepts every request, and Chrome's cache is off while one is set: the disk
 cache stands in for it. Camoufox blocks through a route too.
+
+## A pace for your own sessions on a site
+
+None by default. A budget caps the requests to a host and path in any window, and the default
+sets the least time between two requests the agent drives to one site:
+
+```sh
+turno-browser set school --pace 'example.com/search/*=6/1m' --pace-default 3s~30%
+turno-browser show school   # the budgets, and what they cover
+```
+
+- **What counts.** Top-level navigations (a tool's, a click's, a script's, the page's own) and
+  fetch/XHR requests whose URL matches a budget, without the query. A redirect counts once.
+  Images, scripts and other requests are not paced.
+- **Held, or stopped.** A navigation or a page's request waits for its slot, up to 60 s; past that it
+  is stopped with `PACE_LIMIT`. `browser_navigate`, `browser_tabs` `new` with a URL, a batch's, a
+  flow's or a replay's navigation and `browser_navigate_back` wait before they go, so the navigation
+  timeout never counts the wait. `browser_navigate_back` counts its page even when Chrome shows it
+  from its back/forward cache, and not when it stays in its document (a `#` or a `history.pushState`
+  away), where Chrome requests nothing. Forward and reload, by a key or a script, are held as they go
+  when Chrome requests the page; one Chrome shows from its back/forward cache is not counted.
+- **The agent's script.** A fetch/XHR request the agent's script starts is never held: past its slot
+  it is stopped at once, and the call is an error that says how many more were stopped and keeps what
+  the script returned (in JSON, under the error's `result`). The default gap applies to it, and to
+  navigations during a call that acts.
+- **What the agent sees.** A `### Pace` section below the result tells what was held or stopped,
+  `Before this call:` when it happened between calls; the same stop again is one line with a count.
+
+turno-browser tells the agent's requests from the page's own by the code that called `fetch` or
+XHR, the top of the stack Chrome reports for the request: the agent's code runs under a URL of the
+server's own. The report can come just after the request, so turno-browser waits up to 1.5 s for
+it; with none, the request counts as the page's own. Until turno-browser hears of a new tab or popup
+(its first moment, before its CDP session there is on), every request it sends counts as the page's
+own at once, the agent's script's too; from then on, its requests and its frames' wait for their
+report like any other's, so a burst the agent's script starts once the tab has loaded is paced in
+full. A request Chrome never reports counts as the page's own once a later request to the same URL
+is reported, or after the 1.5 s. The report's time is compared with turno-browser's clock, so the
+pace takes Chrome on the same machine. A worker's request, a page function that the
+agent's script calls, a script added with `addScriptTag` or `addInitScript`, and an `eval` or a
+`new Function` in the agent's script count as the page's own too. Camoufox has no report, so every
+fetch/XHR request there is the page's own at once; the lightpanda engine refuses a pace.
+
+What a pace costs:
+
+- the browser's HTTP cache is off while a pace is set, as with any route (above); an identity with
+  no pace leaves it as it was;
+- a fetch/XHR request waits up to 1.5 s for Chrome's report of who began it, and a page's own
+  request that Chrome never reports is held that long, unless a later request to the same URL is
+  reported first;
+- a page function that the agent's code calls can see that URL in `new Error().stack`, and a trace
+  (`browser_start_tracing`) keeps the agent's code as it was sent, that URL included. Tool results,
+  and the file `browser_evaluate` saves with `filename`, leave it out.
 
 ## Network and user agent
 

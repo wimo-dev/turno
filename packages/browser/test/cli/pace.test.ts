@@ -32,13 +32,16 @@ describe("the pace on the command line", () => {
       default: { interval: "3s", jitter: 30 },
     });
     expect((await settings()).version).toBe(16);
-    expect(await run(["show", "site"])).toMatch(
+    const shown = await run(["show", "site"]);
+    expect(shown).toMatch(
       /pace\s+\*\.example\.com at most 30 per 1h; example\.com\/search\/\* at most 4 per 1m; at least 3s \(±30%\) between the agent's requests to one site/,
     );
+    expect(shown).toMatch(/pace covers\s+navigations and fetch\/XHR .*a redirect counts once.*HTTP cache is off/);
     await run(["set", "site", "--pace", " *.Example.COM =", "--pace-default", ""]);
     expect(await pace()).toEqual({ budgets: [{ match: "example.com/search/*", limit: 4, window: "1m" }] });
     await run(["set", "site", "--no-pace"]);
     expect(await pace()).toBeUndefined();
+    expect(await run(["show", "site"])).not.toContain("pace covers");
   });
 
   it("refuses what is not a budget, with the flag's own words", async () => {
