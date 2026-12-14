@@ -12,7 +12,9 @@ import type { ToolResult } from "./upstream.js";
  * element covers, such as a cookie banner over the page. When the same element still covers it
  * a moment later, the call does not run and the agent hears which element is in the way at
  * once, instead of after the 5 second action timeout. That check costs one look at the target
- * per call and never scrolls the page.
+ * per call and never scrolls the page. An ancestor of the target inside its button or link is not
+ * a cover. A click Playwright will not make through the target's own label is pressed once at the
+ * target's center when nothing else to click lies there; the answer says whether the target got it.
  *
  * Every message starts with a stable code (`FailureCode`), and the JSON form carries it as `code`.
  *
@@ -43,8 +45,9 @@ interface ElementInfo {
   selector: string;
 }
 
+type Covered = { state: "covered"; target: ElementInfo; cover: ElementInfo; buttons: string[]; through?: true };
 export type Diagnosis =
-  | { state: "covered"; target: ElementInfo; cover: ElementInfo; buttons: string[] }
+  | Covered
   | { state: "hidden"; target: ElementInfo; because?: ElementInfo }
   | { state: "disabled"; target: ElementInfo }
   | { state: "readonly"; target: ElementInfo }
@@ -182,6 +185,17 @@ function inspect(el: Element, look: boolean | { edits: boolean } = true): Diagno
     return false;
   };
   if (!hit || inside(hit)) return { state: "ok", target };
+  // Not a cover: an ancestor of the target inside the button or link it belongs to (its `::after`).
+  if (hit.contains(el) && el.closest('button, a[href], [role="button"], [role="link"]')?.contains(hit))
+    return { state: "ok", target };
+  // The target's own label (a floating label over its field) with nothing to click between it and
+  // the point hit: a cover a click can go through, as it passes the click on to the target.
+  const label = hit.closest("label");
+  const between = hit.closest(
+    'a[href], button, input, select, textarea, details, summary, label, iframe, embed, audio[controls], video[controls], [role="button"], [role="link"]',
+  );
+  if (label?.control === el && !(between && between !== label && label.contains(between)))
+    return { state: "covered", target, cover: describe(label), buttons: [], through: true };
 
   // The covering element: the outermost ancestor of what was hit that does not hold the target
   // (the cookie banner, not the paragraph inside it).
@@ -327,11 +341,11 @@ function targetOf(args: Record<string, unknown>): string {
  * or the look fails. The timeout bounds finding the element, not the look itself, which reads the
  * element at once.
  */
-async function lookAt(page: Page, target: string, timeout = 500): Promise<Diagnosis | undefined> {
+async function lookAt(page: Page, target: string, timeout = 500, scroll = false): Promise<Diagnosis | undefined> {
   try {
     const locator = locatorOf(page, target);
     if ((await locator.count()) !== 1) return undefined;
-    return await locator.evaluate(inspect, false, { timeout });
+    return await locator.evaluate(inspect, scroll, { timeout });
   } catch {
     return undefined;
   }
@@ -361,11 +375,15 @@ export async function coveredBeforeCall(
   if (!page || !(tool in DIAGNOSED_TOOLS)) return undefined;
   const target = targetOf(args);
   if (!target) return undefined;
+  // A typing, a select or a plain left click (`resolveFailure` presses it) goes through the target's own label.
+  const through =
+    tool === "browser_click" ? plainLeft(args) : tool === "browser_type" || tool === "browser_select_option";
+  const blocks = (d?: Diagnosis): d is Covered => d?.state === "covered" && !(d.through && through);
   const first = await lookAt(page, target);
-  if (first?.state !== "covered") return undefined;
+  if (!blocks(first)) return undefined;
   await wait(COVER_STABLE_MS);
   const again = await lookAt(page, target);
-  if (again?.state !== "covered" || again.cover.selector !== first.cover.selector) return undefined;
+  if (!blocks(again) || again.cover.selector !== first.cover.selector) return undefined;
   return coveredError(tool, target, again, "the call did not run: the target is covered", json);
 }
 
@@ -439,9 +457,11 @@ function stripAnsi(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, "");
 }
 
-function okResult(message: string, json: boolean): ToolResult {
+function okResult(message: string, json: boolean, more = {}): ToolResult {
   return {
-    content: [{ type: "text", text: json ? JSON.stringify({ result: message }, null, 2) : `### Result\n${message}` }],
+    content: [
+      { type: "text", text: json ? JSON.stringify({ result: message, ...more }, null, 2) : `### Result\n${message}` },
+    ],
   };
 }
 
@@ -677,6 +697,65 @@ async function clickMoving(
   }
 }
 
+/** Runs in the page: watches the clicks of turno's press (`arm`), or stops and says which reached the target. */
+function clickWatch(el: Element, arm: boolean): boolean[] {
+  const doc = el.ownerDocument;
+  const win: EventTarget = doc.defaultView ?? doc;
+  const store = doc as unknown as { __turnoClick?: { got: boolean[]; on: (e: Event) => void } };
+  const watch = store.__turnoClick;
+  if (watch) win.removeEventListener("click", watch.on, true);
+  delete store.__turnoClick;
+  if (!arm) return watch?.got ?? [];
+  const got: boolean[] = [];
+  // The first element on the click's path: inside a shadow root, `target` is only its host.
+  const on = (e: Event) => void got.push(e.composedPath()[0] === el);
+  win.addEventListener("click", on, true);
+  store.__turnoClick = { got, on };
+  return got;
+}
+
+/** A click with the left button and no modifier key: the only one turno presses through a label. */
+const plainLeft = (args: Record<string, unknown>) =>
+  (args.button ?? "left") === "left" && !(Array.isArray(args.modifiers) && args.modifiers.length);
+
+/** What a press through the target's own label did, and whether a page started loading meanwhile. */
+type Through = { d: Covered; outcome: "clicked" | "label_kept" | "unconfirmed"; loading: boolean };
+
+/**
+ * A plain left click Playwright would not make because the target's own label lies over it: pressed
+ * once at the target's center, where the label passes it on. "label_kept": a click reached only the
+ * label; "unconfirmed": turno saw no click in time. Undefined when no press was sent.
+ */
+async function clickThrough(page: Page, target: string, args: Record<string, unknown>): Promise<Through | undefined> {
+  if (!plainLeft(args)) return undefined;
+  const d = await lookAt(page, target, MOVING_CLICK_MS, true);
+  if (d?.state !== "covered" || !d.through) return undefined;
+  const locator = locatorOf(page, target);
+  let sent = true;
+  let got: boolean[] | undefined;
+  let loading = false;
+  const onRequest = (r: Request) => {
+    if (r.isNavigationRequest() && r.frame() === page.mainFrame()) loading = true;
+  };
+  page.on("request", onRequest);
+  try {
+    await locator.evaluate(clickWatch, true, { timeout: MOVING_CLICK_MS });
+    const options = { force: true, timeout: MOVING_CLICK_MS };
+    await (args.doubleClick === true ? locator.dblclick(options) : locator.click(options));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    loading ||= actionWasDone(message);
+    sent = loading || actionUnfinished(message);
+  } finally {
+    page.off("request", onRequest);
+    // Bounded: a page that holds its main thread answers no script until it lets go.
+    const read = locator.evaluate(clickWatch, false, { timeout: MOVING_CLICK_MS }).catch(() => undefined);
+    got = await within(read, MOVING_CLICK_MS, undefined);
+  }
+  if (!sent) return undefined;
+  return { d, outcome: got?.includes(true) ? "clicked" : got?.length ? "label_kept" : "unconfirmed", loading };
+}
+
 /**
  * After a failed stock call: answers as done an action that was done (the page it started is
  * still loading) and a click on a target that never stopped moving, once it is clicked where it
@@ -807,6 +886,25 @@ export async function resolveFailure(
         ].join("\n"),
         json,
       );
+  }
+  if (tool === "browser_click" && target && /intercepts pointer events/.test(original)) {
+    const through = await clickThrough(page, target, args);
+    if (through) {
+      const { d, outcome, loading } = through;
+      const how = `${named(d.target)}, ${target} through ${named(d.cover)}, which lies over it`;
+      return okResult(
+        [
+          outcome === "clicked"
+            ? `Clicked ${how} and passes the click on to it.`
+            : `Pressed ${how}, once at its center, but cannot confirm the click reached it: ${outcome === "label_kept" ? "the label kept the click" : "turno saw no click in time"}. The page may have acted on it.`,
+          loading
+            ? `A page started loading during the click. Next: wait for it to load (browser_wait_for); do not click ${target} again.`
+            : `Next: take a snapshot (browser_snapshot) to see ${outcome === "clicked" ? "what the click did" : "whether it worked before clicking again"}.`,
+        ].join("\n"),
+        json,
+        { confirmed: outcome === "clicked", outcome },
+      );
+    }
   }
   return explainFailure(page, tool, args, result, json);
 }
