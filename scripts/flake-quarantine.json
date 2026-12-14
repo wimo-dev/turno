@@ -54,5 +54,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/browser-tools.test.ts",
+    "name": "browser tools on real Chrome > with --background-throttling, slows a tab in the background and still acts at once on the current tab",
+    "tracking": "https://github.com/wimo-dev/turno/issues/469",
+    "pr": null,
+    "added": "2026-12-14"
   }
 ]
