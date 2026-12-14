@@ -1,5 +1,5 @@
 import { type Browser, type BrowserContext, type Page, chromium } from "patchright-core";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PaceGate } from "../src/pace-gate.js";
 import { PaceRoute } from "../src/pace-route.js";
 import type { PaceSettings } from "../src/pace.js";
@@ -26,7 +26,10 @@ afterAll(async () => {
   await browser?.close();
   home?.cleanup();
 });
-afterEach(() => context?.close());
+afterEach(() => {
+  vi.restoreAllMocks();
+  return context?.close();
+});
 
 async function paced(pace: PaceSettings) {
   context = await browser.newContext();
@@ -96,5 +99,40 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     };
     await expect(page.goto("http://site.test/c")).rejects.toThrow(/ERR_ABORTED/);
     expect(route.take().map((e) => e.error)).toEqual(["PACE_ERROR: the check broke"]);
+  });
+
+  it("ends a hold when its page or context closes or its navigation is replaced, and holds no fetch", async () => {
+    const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "4s" }] });
+    await page.goto("http://site.test/a");
+    // A fetch is not a navigation: its budget does not hold it.
+    expect(await took(() => page.evaluate(() => fetch("http://site.test/api")))).toBeLessThan(1_000);
+    const set = vi.spyOn(globalThis, "setTimeout");
+    const cleared = vi.spyOn(globalThis, "clearTimeout");
+    const held = page.goto("http://site.test/b").catch(String);
+    await expect.poll(() => gate.holding()).toBe(true);
+    // The hold's timer: the 4s window, less the moments since /a went.
+    const timers = set.mock.results
+      .filter((_, i) => Number(set.mock.calls[i]![1]) > 3_100 && Number(set.mock.calls[i]![1]) <= 4_000)
+      .map((r) => r.value);
+    await page.close();
+    expect(await took(() => expect.poll(() => gate.holding(), { interval: 20 }).toBe(false))).toBeLessThan(200);
+    expect([await held, route.take()]).toEqual([expect.stringMatching(/ERR_ABORTED|closed/), []]);
+    // It never went: its slot is given back, and nothing is left listening or timing it.
+    expect(gate.reserve("http://site.test/x", false)!.at - Date.now()).toBeLessThan(4_000);
+    expect([
+      (context as unknown as { listenerCount(e: string): number }).listenerCount("requestfailed"),
+      timers.length === 1 && cleared.mock.calls.some(([c]) => c === timers[0]),
+    ]).toEqual([0, true]);
+    // Replaced by another navigation in its tab: the held one fails, and its hold ends.
+    page = await context!.newPage();
+    const replaced = page.goto("http://site.test/c").catch(String);
+    await expect.poll(() => gate.holding()).toBe(true);
+    await page.goto("http://other.test/");
+    expect(await took(() => expect.poll(() => gate.holding(), { interval: 20 }).toBe(false))).toBeLessThan(200);
+    expect([await replaced, route.take()]).toEqual([expect.stringMatching(/ERR_ABORTED|interrupted/), []]);
+    void page.goto("http://site.test/d").catch(() => {});
+    await expect.poll(() => gate.holding()).toBe(true);
+    await context!.close();
+    expect(gate.holding()).toBe(false);
   });
 });
