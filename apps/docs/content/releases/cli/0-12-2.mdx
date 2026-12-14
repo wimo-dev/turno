@@ -1,13 +1,13 @@
 ---
 title: turno 0.12.2
-description: "A session that ends while mcpd starts its server sends nothing to that server and takes no exclusive lease, and a 2026-07-28 request closed before mcpd has identified its client is not sent either."
+description: "A session that ends while mcpd starts its server sends nothing to that server and takes no exclusive lease, and mcpd does not send a 2026-07-28 request closed before it has identified its client."
 product: cli
 version: 0.12.2
 date: 2026-12-14
 with: ["turno-browser@0.18.1","turno-core@0.7.1"]
 ---
 
-A session that ends while mcpd starts its server sends nothing to that server and takes no exclusive lease, and a 2026-07-28 request closed before mcpd has identified its client is not sent either. It goes with [turno-browser 0.18.1](/releases/browser/0-18-1).
+When a session ends while **[mcpd starts its server](/docs/concepts/gateway#what-it-does)**, the session sends nothing to that server and takes no **[exclusive lease](/docs/concepts/scopes#exclusive-shared-one-session-at-a-time)**. A 2026-07-28 request closed before mcpd has identified its client is not sent either. It goes with [turno-browser 0.18.1](/releases/browser/0-18-1).
 
 ## Upgrade
 
@@ -19,8 +19,11 @@ A session that ends while mcpd starts its server sends nothing to that server an
 
 ## Changes
 
-- A session that ends while mcpd starts its server sends nothing to that server and takes no exclusive lease, and a 2026-07-28 request closed before mcpd has identified its client is not sent either.
+- **A session that ends while mcpd starts its server**: it sends nothing to that server and takes no exclusive lease.
+- **A 2026-07-28 request closed before mcpd has identified its client**: it is not sent.
 
 ## Links
 
 - Full changelog: [turno-cli](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.2/packages/turno/CHANGELOG.md).
+- [What the gateway does](/docs/concepts/gateway#what-it-does) and [exclusive servers](/docs/concepts/scopes#exclusive-shared-one-session-at-a-time).
+- [turno-browser 0.18.1](/releases/browser/0-18-1).
