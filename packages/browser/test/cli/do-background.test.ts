@@ -238,6 +238,19 @@ describe("the background transport of do", () => {
     expect(readdirSync(dir)).toEqual([`${OWNER.pid}.default.json.lock`]);
   });
 
+  it("goes on when it cannot write that it noted the version", async () => {
+    const f = fake();
+    const io = fakeIo(sb.env);
+    // A folder where the marker file goes: the write fails.
+    mkdirSync(join(dirname(savedFile()), "version-noted"), { recursive: true });
+    const t = await backgroundTransport(f.deps).target("school", p(), io);
+    await t.session((s) => s.call("browser_snapshot", {}, 1000));
+    await t.session((s) => s.call("browser_snapshot", {}, 1000));
+    expect(io.errors).toHaveLength(2);
+    expect(io.errors[0]).toMatch(/^note: the background server of school \(pid 4242\) runs turno-browser 0\.0\.0/);
+    expect(io.lines).toEqual([]);
+  });
+
   it("says when the identity does not exist, and describes a server that is not running", async () => {
     const f = fake();
     f.server = undefined;

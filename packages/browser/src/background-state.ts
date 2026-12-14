@@ -109,15 +109,15 @@ export function readBackgroundState(id: string, env: NodeJS.ProcessEnv = process
 /**
  * True while the state's process runs and, when the process table can be read, is a background
  * server (a pid the system gave to another program after a kill is not one; not checked on
- * Windows).
+ * Windows). `table`: the process table to look in (doctor passes the one it read).
  */
-export function backgroundAlive(state: BackgroundState, platform: NodeJS.Platform = process.platform): boolean {
+export function backgroundAlive(state: BackgroundState, platform = process.platform, table = readProcTable): boolean {
   if (state.pid === process.pid) return true;
   if (!pidAlive(state.pid)) return false;
   // Windows reads command lines through PowerShell, about a second per call: too slow for a
   // check that clients make in a loop, so a live pid is taken at its word there.
   if (platform === "win32") return true;
-  const command = readProcTable()?.get(state.pid)?.command;
+  const command = table()?.get(state.pid)?.command;
   return command === undefined || command.includes("--background");
 }
 

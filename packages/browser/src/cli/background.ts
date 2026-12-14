@@ -173,15 +173,25 @@ async function restart(c: Ctx, args: string[], io: Io): Promise<number> {
     ...(old.idleMs !== DEFAULT_BACKGROUND_IDLE_MS ? ["--background-idle", `${Math.ceil(old.idleMs / 1000)}s`] : []),
     ...(bool(p, "headless") || old.headless ? ["--headless"] : []),
   ];
+  const start = () => c.api.startBackground(id, { env: io.env, args: startArgs });
   let started: Awaited<ReturnType<Ctx["api"]["startBackground"]>>;
   try {
-    started = await c.api.startBackground(id, { env: io.env, args: startArgs });
+    started = await start();
+    // Right after a SIGKILL the old server can still be found, dying: once it is gone, start
+    // again. The start time tells it from a new server that got the same pid, and the status
+    // reads the process table, so a pid left as a zombie does not count as the server.
+    const same = (s: BackgroundState | undefined) => s?.pid === old.pid && s.startedAt === old.startedAt;
+    if (!started.started && same(started.state)) {
+      const deadline = Date.now() + 10_000;
+      const found = () => same(c.api.backgroundStatus(id, { env: io.env }));
+      while (found() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+      if (found())
+        return fail(`the background server of "${id}" (pid ${old.pid}) was stopped and has not exited 10 s later`);
+      started = await start();
+    }
   } catch (err) {
     return fail((err as Error).message);
   }
-  // Right after a SIGKILL the old pid can still be found, dying.
-  if (!started.started && started.state.pid === old.pid)
-    return fail(`the background server of "${id}" (pid ${old.pid}) has not exited yet; run restart again`);
   const now = `pid ${started.state.pid} (turno-browser ${started.state.version})`;
   io.out(
     started.started

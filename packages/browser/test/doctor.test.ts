@@ -492,39 +492,61 @@ describe("browser doctor: identities", () => {
     addIdentity("school", sb.env);
     const dir = backgroundDir("school", sb.env);
     mkdirSync(dir, { recursive: true });
-    const state = { v: 1, pid: process.pid, identity: "school", version: "0.0.0", startedAt: NOW.toISOString() };
-    writeFileSync(join(dir, "server.json"), JSON.stringify({ ...state, idleMs: 0, transport: "socket", socket: "s" }));
     const servers = join(identityStateDir("school", sb.env), "servers");
     mkdirSync(servers, { recursive: true });
     const report = (pid: number, startedAt: string, version?: string) =>
       writeFileSync(join(servers, `${pid}.json`), JSON.stringify({ v: 1, pid, startedAt, browsers: [], version }));
     const now = new Date().toISOString();
     const live = () => spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
-    const [agent, current, reused] = [live(), live(), live()];
-    // The process table: the reused pid now runs another node program.
+    const [bg, agent, current, reused, hidden] = [live(), live(), live(), live(), live()];
+    // The background server is a process of its own, which the injected table alone says is one.
+    const state = { v: 1, pid: bg.pid!, identity: "school", version: "0.0.0", startedAt: NOW.toISOString() };
+    writeFileSync(join(dir, "server.json"), JSON.stringify({ ...state, idleMs: 0, transport: "socket", socket: "s" }));
+    // The process table: the reused pid now runs another node program; Windows shows no command
+    // line of another user's process.
     const proc = (p: ChildProcess, command: string) =>
       [p.pid!, { pid: p.pid!, ppid: 1, pgid: p.pid!, command }] as const;
     const mcp = "node /opt/turno-browser/dist/bin/mcp.js --identity school";
-    const table = new Map([proc(agent, mcp), proc(current, mcp), proc(reused, "node server.js")]);
+    const table = new Map([
+      proc(bg, `${mcp} --background`),
+      proc(agent, mcp),
+      proc(current, mcp),
+      proc(reused, "node server.js"),
+      proc(hidden, ""),
+    ]);
     try {
       report(agent.pid!, now, "0.0.0");
       report(current.pid!, now, PACKAGE_VERSION);
       report(reused.pid!, now, "0.0.0");
+      report(hidden.pid!, now, "0.0.0");
       // A report from before reports had a version, of a pid not in the table: no command to stop it.
       const old =
         process.platform === "win32"
           ? []
           : [/^turno-browser-mcp \(pid 1\) since .* runs an older turno-browser, .* => end that agent session$/];
       if (old.length) report(1, new Date(statSync(PACKAGE_JSON).mtimeMs - 1000).toISOString());
-      const { checks } = await doctor({ procTable: () => table });
+      let reads = 0;
+      const { checks } = await doctor({
+        procTable: () => {
+          reads++;
+          return table;
+        },
+      });
+      expect(reads).toBe(1);
+      expect(find(checks, "identity school", /serves it to turno-browser do/)?.text).toContain(`pid ${bg.pid}`);
       const rows = checks.filter((c) => c.area === "identity school" && c.level === "warn");
-      expect(rows.map((r) => `${r.text} => ${r.fix ?? r.manual}`)).toEqual([
-        `background server (pid ${process.pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until it restarts => turno-browser background restart school --when-idle`,
-        ...old.map((re) => expect.stringMatching(re)),
-        `turno-browser-mcp (pid ${agent.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session, or stop the process: ${stopCommand(agent.pid!)}`,
-      ]);
+      // In the order the reports are listed, which the file system picks.
+      expect(rows).toHaveLength(3 + old.length);
+      expect(rows.map((r) => `${r.text} => ${r.fix ?? r.manual}`)).toEqual(
+        expect.arrayContaining([
+          `background server (pid ${bg.pid}) runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until it restarts => turno-browser background restart school --when-idle`,
+          ...old.map((re) => expect.stringMatching(re)),
+          `turno-browser-mcp (pid ${agent.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session, or stop the process: ${stopCommand(agent.pid!)}`,
+          `turno-browser-mcp (pid ${hidden.pid}) since ${now} runs turno-browser 0.0.0, another version than the installed ${PACKAGE_VERSION}, until the agent session that started it ends => end that agent session`,
+        ]),
+      );
     } finally {
-      for (const p of [agent, current, reused]) p.kill();
+      for (const p of [bg, agent, current, reused, hidden]) p.kill();
     }
   });
 

@@ -143,7 +143,11 @@ function noteOutdated(state: BackgroundState, dir: string, id: string, io: Io): 
   } catch {
     // not said yet
   }
-  writePrivateFile(file, `${server}\n`, io.env);
+  try {
+    writePrivateFile(file, `${server}\n`, io.env);
+  } catch {
+    // The command goes on: the note only comes again on the next one.
+  }
   io.err(
     `note: the background server of ${id} (pid ${state.pid}) runs turno-browser ${state.version}, another version than the installed ${PACKAGE_VERSION}; turno-browser background restart ${id} --when-idle starts the installed one once its calls end`,
   );

@@ -504,7 +504,8 @@ function providerRows(id: string, settings: IdentitySettings | undefined, env: N
  * keeps the code it started with. The background server's state and each server's runtime report
  * say their version; a report from a version before reports had one counts as older when the
  * server started before the installed package.json was written. A pid the process table shows
- * running another program was reused: no row; one it does not show gets no stop command.
+ * running another program was reused: no row; one it does not show, or shows without its command
+ * line, gets no stop command.
  */
 function outdatedRows(
   id: string,
@@ -515,7 +516,7 @@ function outdatedRows(
   installedAt = statSync(PACKAGE_JSON).mtimeMs,
 ): Omit<DoctorCheck, "area">[] {
   const out: Omit<DoctorCheck, "area">[] = [];
-  const live = background?.transport && backgroundAlive(background) ? background : undefined;
+  const live = background?.transport && backgroundAlive(background, process.platform, procs) ? background : undefined;
   if (live && live.version !== installed)
     out.push({
       level: "warn",
@@ -525,7 +526,8 @@ function outdatedRows(
   for (const s of readServerStats(id, env)) {
     if (s.pid === live?.pid) continue;
     if (s.version !== undefined ? s.version === installed : Date.parse(s.startedAt) >= installedAt) continue;
-    const command = procs()?.get(s.pid)?.command;
+    // Windows shows no command line of another user's process: unknown, like a pid it does not show.
+    const command = procs()?.get(s.pid)?.command || undefined;
     const ours = command !== undefined && /turno-browser-mcp|bin[\\/]mcp\.js/i.test(command);
     if (command !== undefined && !ours) continue;
     const runs = s.version !== undefined ? `turno-browser ${s.version}` : "an older turno-browser";
@@ -577,7 +579,7 @@ function identityChecks(
   if (!problems.length) for (const c of servingRows(id, settings, servers)) add(c);
 
   const lock = readRuntimeLock(id, env);
-  const chrome = findProfileChrome(identityDir(id, env));
+  const chrome = findProfileChrome(identityDir(id, env), { table: procs() });
   if (lock && runtimeLockAlive(lock)) {
     add({
       level: "ok",
@@ -618,7 +620,7 @@ function identityChecks(
   // The background server `turno-browser do` starts: while it runs, an agent's server of this
   // identity refuses to launch the browser, so say it runs and how to stop it.
   const background = readBackgroundState(id, env);
-  if (background?.transport && backgroundAlive(background)) {
+  if (background?.transport && backgroundAlive(background, process.platform, procs)) {
     const idle =
       background.idleMs > 0 ? `; it exits after ${Math.round(background.idleMs / 60_000)}m without a request` : "";
     add({
@@ -1177,15 +1179,21 @@ async function collect(
       });
     }
   }
+  // One read of the process table, after the smoke launch, for every check that looks at it.
+  const table = (opts.procTable ?? readProcTable)();
+  const procs = () => table;
   checks.push(
     ...systemChecks(env, platform, opts.xDisplays, opts.xvfb),
-    ...xvfbChecks((opts.procTable ?? readProcTable)()),
+    ...xvfbChecks(table),
     secretStoreCheck(env, platform, opts),
     ...codeHelperCheck(env, platform),
     await memoryCheck(opts.memory ?? memoryPressureProbe()),
   );
   const ids = identityIds(env);
-  checks.push(...engineChecks(opts, env, ids), patchrightCheck((opts.patchrightVersion ?? patchrightCoreVersion)()));
+  checks.push(
+    ...engineChecks({ ...opts, procTable: procs }, env, ids),
+    patchrightCheck((opts.patchrightVersion ?? patchrightCoreVersion)()),
+  );
   if (!ids.length)
     checks.push({
       area: "identities",
@@ -1194,11 +1202,6 @@ async function collect(
       fix: "turno identity add browser:<id>",
     });
   const installed = [...(chrome ? [{ id: "chrome" as const, label: "Google Chrome", ...chrome }] : []), ...others];
-  let table: ProcTable | undefined | null = null;
-  const procs = () => {
-    if (table === null) table = (opts.procTable ?? readProcTable)();
-    return table;
-  };
   for (const id of ids)
     checks.push(
       ...identityChecks(id, env, now, opts.servers, installed, procs),
@@ -1213,11 +1216,13 @@ async function collect(
 /** Repairs what is safe: stale runtime locks, a Chrome left running with no server, a stray Lightpanda or Xvfb. */
 async function repair(env: NodeJS.ProcessEnv, opts: DoctorOptions): Promise<string[]> {
   const done: string[] = [];
-  for (const pid of strayLightpandas((opts.procTable ?? readProcTable)())) {
+  // One read for the stray Lightpanda and Xvfb processes; each identity's Chrome reads its own.
+  const table = (opts.procTable ?? readProcTable)();
+  for (const pid of strayLightpandas(table)) {
     signalProcess(pid, "SIGTERM");
     done.push(`stopped Lightpanda pid ${pid}, left running by a server that is gone`);
   }
-  for (const swept of await sweepOrphanXvfbs(opts.procTable ? { table: opts.procTable() ?? new Map() } : {}))
+  for (const swept of await sweepOrphanXvfbs({ table: table ?? new Map() }))
     done.push(
       swept.action === "survived"
         ? `Xvfb pid ${swept.pid} did not stop`
