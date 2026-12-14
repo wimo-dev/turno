@@ -679,7 +679,7 @@ export class VaultGuard {
         const read = filledOrigins.get(f);
         if (read) return read;
         const origin = urlOrigin(f.url());
-        return origin ? { origin, site: siteKey(origin) } : undefined;
+        return origin ? { origin, site: scopeSiteKey(origin) } : undefined;
       }),
     );
     return page.frames().some((f) => {
@@ -865,7 +865,7 @@ async function filledOrigin(frame: OriginFrame): Promise<Reach | undefined> {
   const [origin, isolated] = read;
   // Only a frame that reports origin isolation is judged by origin: a browser that does not
   // report it (the property is missing in Firefox, which allows `document.domain`) counts by site.
-  const reach = { origin, ...(isolated !== true ? { site: siteKey(origin) } : {}) };
+  const reach = { origin, ...(isolated !== true ? { site: scopeSiteKey(origin) } : {}) };
   filledOrigins.set(frame, reach);
   return reach;
 }
@@ -873,7 +873,7 @@ async function filledOrigin(frame: OriginFrame): Promise<Reach | undefined> {
 /** Whether a frame of security origin `origin` can reach one of the `filled` frames. */
 function reaches(origin: string, filled: readonly (Reach | undefined)[]): boolean {
   if (origin === "null") return false;
-  const site = siteKey(origin);
+  const site = scopeSiteKey(origin);
   return filled.some((f) => !!f && f.origin !== "null" && (f.origin === origin || (!!f.site && f.site === site)));
 }
 
@@ -902,7 +902,7 @@ const LOCAL_NAMES = new Set([
  * list this is wider than a registrable domain, never narrower (every site under `co.uk` shares
  * one), so it counts more pages as the same site, not fewer. An IP address stays whole.
  */
-export function siteKey(origin: string): string | undefined {
+export function scopeSiteKey(origin: string): string | undefined {
   try {
     const { protocol, hostname } = new URL(origin);
     const host = hostname.toLowerCase().replace(/\.$/, "");
