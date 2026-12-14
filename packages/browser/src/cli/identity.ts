@@ -976,7 +976,9 @@ How the host runs this identity's Chrome (read at every Chrome start):
   --tab-lock-release <duration>   with tabs: a session without calls lets go of its tabs after
                                   this, "0" (free between calls) to "24h" (default 5m)
   --tab-lock-ended keep|close     with tabs: when a session ends, its tabs stay open ("keep",
-                                  default; no new session starts in them) or close
+                                  default; no new session starts in them, and those it opened
+                                  that never loaded a page nor ran code close but for the last
+                                  one) or close
 
 Blocking alone keeps Chrome's own HTTP cache; the disk cache stands in for it when on.
 

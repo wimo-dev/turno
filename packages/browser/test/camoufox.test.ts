@@ -246,12 +246,14 @@ describe.skipIf(reason)("the camoufox engine with a real Firefox build", () => {
 
   it("works with humanize and recordings, and with tab sharing", async () => {
     addIdentity("fox", sb.env);
+    // One session, so browser_close closes the browser and ends the recording.
     writeIdentitySettings(
       "fox",
       {
         engine: "camoufox",
         humanize: { level: "light", seed: 1 },
         record: { flows: true, traces: true, screenshots: true },
+        sharing: "session",
       },
       sb.env,
     );
@@ -275,11 +277,20 @@ describe.skipIf(reason)("the camoufox engine with a real Firefox build", () => {
     expect(rec!.screenshots).toBeGreaterThan(0);
 
     addIdentity("shared", sb.env);
-    writeIdentitySettings("shared", { engine: "camoufox", sharing: "tabs" }, sb.env);
+    writeIdentitySettings("shared", { engine: "camoufox", sharing: "tabs", record: { traces: true } }, sb.env);
     const tabs = await start(["--identity", "shared"]);
     const opened = await call(tabs, "browser_navigate", { url: base });
     expect(opened.error, opened.text).toBe(false);
     expect((await call(tabs, "browser_snapshot")).text).toContain("Camoufox page");
+    // Closing the session's tabs, the browser's last, leaves the browser open as it says: the
+    // recording goes on, and the next call needs no new browser (a new one starts a new recording).
+    const closed = await call(tabs, "browser_close");
+    expect(closed.text).toContain("The browser stays open");
+    const again = await call(tabs, "browser_navigate", { url: `${base}/second` });
+    expect(again.error, again.text).toBe(false);
+    const recordings = listRecordings("shared", sb.env);
+    expect(recordings.length, JSON.stringify(recordings)).toBe(1);
+    expect(recordings[0]!.ended, JSON.stringify(recordings)).toBeUndefined();
   }, 90_000);
   it("runs natural language actions, browser_login and the live view's pause, and refuses the view and captcha solving", async () => {
     const password = "F0x vault&<pass>";
@@ -307,9 +318,8 @@ describe.skipIf(reason)("the camoufox engine with a real Firefox build", () => {
     expect(acted.error, `${acted.text}\n${serverLog}`).toBe(false);
     expect(prompts.length).toBeGreaterThanOrEqual(3);
     expect(prompts[0]).toContain("Camoufox page");
-    const out = await call(client, "browser_evaluate", {
-      function: "() => document.getElementById('out').textContent",
-    });
+    // Read without a script: browser_login refuses an origin where a script of the agent ran.
+    const out = await call(client, "browser_read", { text: true });
     expect(out.text).toContain("clicked");
 
     expect((await call(client, "browser_navigate", { url: `${base}/login` })).error).toBe(false);

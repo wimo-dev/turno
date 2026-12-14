@@ -43,6 +43,9 @@ export function sandbox(): Sandbox {
     TURNO_BROWSER_ACT_CLI: "off",
     // A test run shows no notification of the system (`notify.ts`).
     TURNO_BROWSER_NOTIFY: "off",
+    // Below the 60 s the MCP SDK's client waits for a call by default: a call that hangs answers
+    // with its tool and what it still waited on, not with the client's bare timeout (-32001).
+    TURNO_BROWSER_CALL_TIMEOUT: "50s",
     ...(process.platform === "win32" ? windowsEnv(home) : {}),
   };
   return {

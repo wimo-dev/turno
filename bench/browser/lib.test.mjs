@@ -15,7 +15,7 @@ import {
   taskConfig,
   withoutOptional,
 } from "./lib/configs.mjs";
-import { LIMITS, gate } from "./gate.mjs";
+import { LIMITS, gate, rerunTasks } from "./gate.mjs";
 import { compareDetector, publicDetectorsAllowed } from "./lib/public.mjs";
 import { runProcesses } from "./lib/server.mjs";
 import { bootstrapMedian, estimateTokens, median, paired, schedule } from "./lib/stats.mjs";
@@ -191,8 +191,16 @@ test("an optional identity key a build does not know is dropped; any other unkno
   assert.equal(withoutOptional(identity, ["lastClick"], "engine must be chrome"), undefined);
 });
 
-test("the gate fails on fewer passed runs and on a total above its limit", () => {
-  const cell = (ok, wallMs) => ({ ok, runs: 3, wallMs, calls: 5, tokens: 400, observationTokens: 90, peakMiB: 1600 });
+test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drops again, and on a total above its limit", () => {
+  const cell = (ok, wallMs, runs = 3) => ({
+    ok,
+    runs,
+    wallMs,
+    calls: 5,
+    tokens: 400,
+    observationTokens: 90,
+    peakMiB: 1600,
+  });
   const report = (okB, wallB) => ({
     rounds: 3,
     configs: [{ name: "npm" }, { name: "build" }],
@@ -209,7 +217,18 @@ test("the gate fails on fewer passed runs and on a total above its limit", () =>
       },
     },
   });
+  const rerun = (okB) => ({
+    results: [],
+    summary: { cells: { form: { npm: cell(5, 0, 5), build: cell(okB, 0, 5) } } },
+  });
   assert.equal(gate(report(3, 1090)).ok, true);
-  assert.match(gate(report(2, 1000)).failures.join(), /form: 2\/3 runs passed/);
-  assert.match(gate(report(3, 1110)).failures.join(), /wallMs: \+11%, limit \+10%/);
+  assert.match(gate(report(1, 1000)).failures.join(), /form: 1\/3 runs passed, 3\/3 on npm$/);
+  assert.deepEqual(rerunTasks(report(2, 1000)), ["form"]);
+  assert.match(gate(report(2, 1000)).failures.join(), /form: 2\/3 runs passed, 3\/3 on npm, and no re-run/);
+  const passed = gate(report(2, 1000), rerun(5));
+  assert.equal(passed.ok, true);
+  assert.match(passed.markdown, /re-run alone 5\/5 · 5\/5: did not reproduce/);
+  assert.match(gate(report(2, 1000), rerun(4)).failures.join(), /re-run alone 5\/5 · 4\/5: reproduced/);
+  assert.equal(gate(report(3, 1100)).ok, true);
+  assert.match(gate(report(3, 1101)).failures.join(), /wallMs: \+10.10%, limit \+10.00%/);
 });

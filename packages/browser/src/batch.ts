@@ -235,7 +235,7 @@ async function check(stock: StockAccess, expect: Expect, target: string | undefi
  * opener): the tab runs no script until they are answered, so the batch says so in place of a
  * snapshot.
  */
-function heldLines(held: { url: string; dialogs: readonly OpenDialog[] }, snapshotAsked: boolean): string[] {
+export function heldLines(held: { url: string; dialogs: readonly OpenDialog[] }, snapshotAsked: boolean): string[] {
   const where = `in another page of this tab's family (${held.url}), which holds this tab's scripts`;
   const lines = held.dialogs.length
     ? held.dialogs.map(
@@ -281,7 +281,7 @@ async function runAction(
     const shown = stock.shownDialog?.();
     return shown !== undefined && !shown.own;
   };
-  return watchCall<ToolResult | undefined>(
+  const result = await watchCall<ToolResult | undefined>(
     run,
     0,
     () => stock.held?.() !== undefined,
@@ -295,6 +295,9 @@ async function runAction(
       },
     },
   );
+  // An action that failed with the dialog still open did not finish because of it, as the grace
+  // would have said had the dialog been seen in time.
+  return result?.isError && others() ? undefined : result;
 }
 
 /**

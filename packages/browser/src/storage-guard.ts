@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { BrowserContext, Page } from "patchright-core";
+import { originOf } from "./page-origin.js";
 import type { Redactor } from "./redact.js";
 import {
   MASK,
@@ -37,28 +38,59 @@ const STORAGE_READ_MS = 750;
 /**
  * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
  * `held` resolves first: a dialog that holds the page's scripts holds the read with them, so the
- * read would only run out its time. The next call reads them again.
+ * read would only run out its time. `complete` says whether both were read; the next call reads
+ * them again.
  */
-async function webStorage(page: Page | undefined, held?: Promise<void>): Promise<{ local: Item[]; session: Item[] }> {
-  if (!page || page.isClosed()) return { local: [], session: [] };
-  const read = async (kind: "localStorage" | "sessionStorage"): Promise<Item[]> => {
+async function webStorage(
+  page: Page | undefined,
+  held?: Promise<void>,
+): Promise<{ local: Item[]; session: Item[]; complete: boolean }> {
+  if (!page || page.isClosed()) return { local: [], session: [], complete: true };
+  const read = async (kind: "localStorage" | "sessionStorage"): Promise<Item[] | undefined> => {
     let timer: NodeJS.Timeout | undefined;
+    let over = false;
     try {
       return await Promise.race([
-        page[kind].items(),
-        new Promise<Item[]>((resolve) => {
-          timer = setTimeout(() => resolve([]), STORAGE_READ_MS);
+        itemsOf(page, kind, () => over),
+        new Promise<undefined>((resolve) => {
+          timer = setTimeout(() => resolve(undefined), STORAGE_READ_MS);
         }),
-        ...(held ? [held.then(() => [])] : []),
+        ...(held ? [held.then(() => undefined)] : []),
       ]);
-    } catch {
-      return [];
     } finally {
+      over = true;
       clearTimeout(timer);
     }
   };
   const [local, session] = await Promise.all([read("localStorage"), read("sessionStorage")]);
-  return { local, session };
+  return { local: local ?? [], session: session ?? [], complete: local !== undefined && session !== undefined };
+}
+
+/**
+ * One kind of `page`'s web storage, or undefined when it cannot be read. A page that navigates
+ * meanwhile is read again once its next document has loaded, if that document is of the same
+ * origin (it holds the same storage); one of another origin no longer holds what the call left.
+ * A document whose URL gives no origin and whose storage is refused (`data:`, a blank tab nobody
+ * opened) has none to read: its scripts are refused it too.
+ */
+async function itemsOf(
+  page: Page,
+  kind: "localStorage" | "sessionStorage",
+  over: () => boolean,
+): Promise<Item[] | undefined> {
+  const from = originOf(page.url());
+  for (let attempt = 0; attempt < 3 && !over() && !page.isClosed(); attempt++) {
+    try {
+      const items = await page[kind].items();
+      return originOf(page.url()) === from ? items : undefined;
+    } catch (error) {
+      if (!/Execution context was destroyed/.test(String(error)))
+        return from === undefined && originOf(page.url()) === undefined ? [] : undefined;
+      if (originOf(page.url()) !== from) return undefined;
+      await page.waitForLoadState("domcontentloaded").catch(() => {});
+    }
+  }
+  return undefined;
 }
 
 interface Item {
@@ -71,6 +103,8 @@ export interface StorageSeen {
   cookies: StateCookie[];
   local: Item[];
   session: Item[];
+  /** Whether the page's web storage was read: false when the read ended without its items. */
+  complete: boolean;
 }
 
 export class StorageGuard {

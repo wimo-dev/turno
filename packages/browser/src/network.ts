@@ -228,10 +228,16 @@ export function componentUpdatesEngineClash(engine: string, mode: ComponentUpdat
   return `identity.json componentUpdates "off" does not go with ${what}. Remove it (turno-browser set <id> --component-updates proxy) or let turno launch Chrome.`;
 }
 
-/** The same for Firefox (Camoufox): ICE candidates only through the proxy. */
+/**
+ * The same for Firefox (Camoufox): ICE candidates only through the proxy, and loopback addresses
+ * (localhost, 127.0.0.1) through it too. Firefox never sends those to a proxy unless
+ * `network.proxy.allow_hijacking_localhost` is set, where Chrome under Playwright does
+ * (`<-loopback>`), so without it a local site would be reached around the identity's proxy.
+ */
 export const FIREFOX_PROXY_PREFS: Readonly<Record<string, boolean>> = Object.freeze({
   "media.peerconnection.ice.proxy_only_if_behind_proxy": true,
   "media.peerconnection.ice.default_address_only": true,
+  "network.proxy.allow_hijacking_localhost": true,
 });
 
 /** The OS tokens of Chrome's reduced user agent string, frozen by Chrome for every version of each OS. */

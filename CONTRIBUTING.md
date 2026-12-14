@@ -81,12 +81,13 @@ pnpm docs:tapes               # re-render the text recordings (needs vhs, ttyd a
   with" lines. The commit hook rejects them. AI use is declared in the pull request template
   instead (see [AI_POLICY.md](AI_POLICY.md)).
 - **Flaky tests**: a test that fails at random goes in `scripts/flake-quarantine.json`, with
-  its file (from the repository root, with `/`), its full name (`describe > test`), the issue
-  that tracks it (`tracking`; a maintainer opens it), the pull request that fixes it (`pr`, or
-  `null`) and the date it was added (`added`, a UTC day). A listed test gets one retry; no other
-  test is retried. A test that passes on its retry still shows under "Flaky Tests" in the CI
-  job's summary. An entry that names no test of its file fails that file. `pnpm check` fails on
-  an entry older than 7 days with no pull request. Remove the entry when its pull request merges.
+  its file (`packages/<package>/test/<name>.test.ts`), its full name (`describe > test`), the
+  issue that tracks it (`tracking`; a maintainer opens it), the pull request that fixes it
+  (`pr`, or `null`) and the date it was added (`added`, a UTC day). A listed test gets one
+  retry; no other test is retried. When two tests of a file share a full name, only the first
+  one gets it. A test that passes on its retry still shows under "Flaky Tests" in the CI job's
+  summary. An entry that names no test of its file fails that file. `pnpm check` fails on an
+  entry older than 7 days with no pull request. Remove the entry when its pull request merges.
 - **No personal data**: no real emails, account names, tokens or paths under a real home in
   code, tests or fixtures. Use `work`, `personal`, `alice@example.com`.
 

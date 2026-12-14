@@ -11,7 +11,8 @@
  *   `[cursor=pointer]`), on headings and landmarks (`browser_read` reads a part of the page by
  *   them) and on lists and tables; other refs go;
  * - `[cursor=pointer]` goes where the role already says the element is clickable;
- * - separator text (`|`, `·`) and text that repeats the name of the control next to it go;
+ * - separator text (`|`, `·`) and text that repeats the name of the control next to it go (whole
+ *   words of the name; an option, and an element that shows a state, always stay);
  * - runs of identical lines without a ref collapse into one line and a count.
  *
  * Refs are upstream's, so they stay what they were: the same element keeps its ref from one
@@ -344,11 +345,42 @@ function normalized(text: string | undefined): string | undefined {
   return t || undefined;
 }
 
-/** True when a subtree without refs says nothing its parent's name does not already say. */
+/** States an element shows in its attributes (`[selected]`, `[checked=mixed]`, `[disabled]`). */
+const STATE_ATTR = /^\[(?:selected|checked|pressed|expanded|disabled|active|invalid)(?:=[^\]]*)?\]$/;
+
+/** Roles whose value is what the user entered or picked, not text of the page. */
+const VALUE_ROLES = new Set(["combobox", "searchbox", "slider", "spinbutton", "textbox"]);
+
+/** Whether a line says something about the element's state: that is never in its parent's name. */
+function holdsState(node: SnapNode): boolean {
+  return node.attrs.some((a) => STATE_ATTR.test(a)) || (VALUE_ROLES.has(node.role) && node.value !== undefined);
+}
+
+/** The words of a normalized text, in order (letters and digits in any script). */
+function words(text: string): string[] {
+  return text.match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** Whether `text`'s words appear in a row among `label`'s: "a" is not in "clase", "5" is not in "15". */
+function saysAgain(label: string, text: string): boolean {
+  const l = words(label);
+  const t = words(text);
+  if (!t.length) return label.includes(text);
+  for (let i = 0; i + t.length <= l.length; i++) if (t.every((w, j) => l[i + j] === w)) return true;
+  return false;
+}
+
+/**
+ * True when a subtree without refs says nothing its parent's name does not already say: its text
+ * is made of whole words of that name, and no line of it carries a state (an option `[selected]`,
+ * a checkbox `[checked]`, a field's value), which the name never holds. An option is never an
+ * echo: it is one of the choices of its select, whatever the select's name says.
+ */
 function echoes(node: SnapNode, label: string): boolean {
-  if (!node.parsed || refOf(node) || node.role.startsWith("/")) return false;
+  if (!node.parsed || refOf(node) || node.role.startsWith("/") || node.role === "option" || holdsState(node))
+    return false;
   const pieces = [nameText(node), plain(node.value)].map(normalized).filter((t): t is string => !!t);
-  return pieces.every((t) => label.includes(t)) && node.children.every((c) => echoes(c, label));
+  return pieces.every((t) => saysAgain(label, t)) && node.children.every((c) => echoes(c, label));
 }
 
 /** Text that repeats the name of the control next to it (`radio "Small"` then `text: Small`). */

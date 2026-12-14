@@ -424,6 +424,22 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
       void close("stop requested by its client");
       return;
     }
+    if (pathname === "/tabs" && req.method === "GET") {
+      // `tabs <id>` and `sessions <id>`: read without a session, and without starting the browser.
+      const label = (key: string) => key.slice(0, 8);
+      const now = Date.now();
+      const tabs = (await shared.tabs()).map((t) => ({ ...t, session: t.session === null ? null : label(t.session) }));
+      const list = [...sessions.values()].map((s) => ({
+        id: label(s.key),
+        owner: s.owner ?? null,
+        idleMs: s.inflight.size ? 0 : now - s.lastSeen,
+        calls: s.inflight.size,
+        lease: holder?.session === s,
+      }));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ sharing: options.sharing(), tabs, sessions: list }));
+      return;
+    }
     if (pathname !== "/mcp") {
       reply(res, 404, "not found");
       return;
@@ -456,12 +472,13 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
   };
 
   const http = createServer((req, res) => {
-    // A request in flight keeps the server up; an open event stream (GET) does not.
+    // A request in flight keeps the server up; an open event stream (GET) or a read of the tabs does not.
     const counts = req.method !== "GET";
-    lastActivity = Date.now();
+    const reads = req.method === "GET" && req.url === "/tabs";
+    if (!reads) lastActivity = Date.now();
     if (counts) active++;
     res.once("close", () => {
-      lastActivity = Date.now();
+      if (!reads) lastActivity = Date.now();
       if (counts) active--;
     });
     const port = (http.address() as AddressInfo | null)?.port ?? 0;

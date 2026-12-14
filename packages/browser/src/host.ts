@@ -29,6 +29,7 @@ import {
 import { AttachTabs, type Download, downloadsNote } from "./attach-tabs.js";
 import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captcha.js";
 import { refuseWhileBackground } from "./background-state.js";
+import { heldLines } from "./batch.js";
 import { coveredBeforeCall, resolveFailure } from "./diagnose.js";
 import { allFramesOf, originOf, reachesOpener } from "./page-origin.js";
 import {
@@ -202,6 +203,7 @@ import {
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
+import { CpuMeter } from "./cpu-metrics.js";
 
 /**
  * turno-browser as the MCP server host.
@@ -680,6 +682,34 @@ export class CallIdleTimer implements IdleTimerLike {
 
   dispose(): void {
     this.inner.dispose();
+  }
+}
+
+/** One tab of the open browser, for `tabs <id>` (`SessionBackend.tabRows`). */
+export interface TabRow {
+  /** Its number in `browser_tabs`. */
+  index: number;
+  /** A parked tab's own address, not about:blank. */
+  url: string;
+  title: string;
+  parked: boolean;
+  /** With `"sharing": "tabs"`: the session that holds it, else the last one that worked in it. */
+  session: string | null;
+  held: boolean;
+  /** How long ago a session last took it; null when none did. */
+  idleMs: number | null;
+}
+
+/** `page.title()`, or "" when it does not come within `ms`. */
+async function titleWithin(page: Page, ms: number): Promise<string> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => resolve(""), ms);
+  });
+  try {
+    return await Promise.race([page.title().catch(() => ""), late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1429,6 +1459,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await withHumanizeLevel(asked.level, () =>
         this.callTool(name, args, signal, session, sample, client, progress),
       );
+    const meta = args._meta as { metrics?: unknown } | undefined;
+    if (meta?.metrics === true) {
+      const { metrics: _, ...rest } = meta;
+      const call = { ...args, _meta: rest };
+      const running = await this.current?.catch(() => undefined);
+      const page = await this.currentPageOf(session ?? DIRECT_SESSION);
+      if (!running || !page)
+        return errorResult("there is no tab to measure yet: open a page, then measure the next call", json);
+      let meter: CpuMeter;
+      try {
+        meter = await CpuMeter.start(page, running.launched.engine);
+      } catch (error) {
+        return errorResult((error as Error).message, json);
+      }
+      const result = await this.callTool(name, call, signal, session, sample, client, progress).catch((e) => {
+        meter.detach();
+        throw e;
+      });
+      return { ...result, content: [...(result.content ?? []), { type: "text", text: await meter.report() }] };
+    }
     let limit: number;
     try {
       // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own.
@@ -1534,6 +1584,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (to < 0) return undefined;
     ctx._setCurrentTab(tabs[to]!);
     return `The dialog showed in tab ${to}, ${shown.isClosed() ? "a popup" : `a popup (${shown.url()})`} of the tab this session was on, or the tab that opened it, so it was answered there and this session now works in tab ${to}.${from >= 0 ? ` browser_tabs select ${from} goes back to tab ${from}.` : ""}`;
+  }
+
+  /** The modal state of a dialog in another page of `page`'s tab family, which holds `page`'s scripts. */
+  private heldModal(page: Page | undefined): string[] | undefined {
+    const shown = page ? this.dialogIn(page) : undefined;
+    if (!shown || shown === page) return undefined;
+    return heldLines({ url: shown.url(), dialogs: this.openDialogs.get(shown) ?? [] }, false);
   }
 
   /**
@@ -2048,6 +2105,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (saving) state--;
       }
       const seen = await this.refreshStorage(browserContext, page());
+      if (!seen.complete && SCRIPT_TOOLS.has(name)) return unreadScriptResult(name, result, json);
       const masked = storage.maskResult(name, result, seen);
       const reports = acting ? waits.get(acting) : undefined;
       if (acting) waits.delete(acting);
@@ -2300,6 +2358,36 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return (this.host.stockTypes.get(name) ?? this.host.turno.get(name)?.schema.type) === "readOnly";
   }
 
+  /**
+   * The open browser's tabs for `tabs <id>`, in `browser_tabs` order, without starting anything:
+   * empty while no browser is open. In attach mode, only the agent's own tabs. A title that does
+   * not come within a second (a dialog holds the page's scripts) is left empty.
+   */
+  async tabRows(now = Date.now()): Promise<TabRow[]> {
+    const running = await this.current?.catch(() => undefined);
+    if (!running || !running.launched.isOpen()) return [];
+    const { governor, sharing } = running;
+    const tabs = backendContext(running.backend)?.tabs() ?? [];
+    const rows = tabs.map(async (tab, index): Promise<TabRow | undefined> => {
+      const page = tab.page;
+      if (page.isClosed() || (running.launched.userBrowser && !governor.governs(page))) return undefined;
+      const parked = governor.parkedUrl(page);
+      const info = sharing?.tabInfo(page);
+      // The same URL mask as every other output: the URL first, so the title hides what it held.
+      const url = this.host.redactor.text(parked ?? page.url());
+      return {
+        index,
+        url,
+        title: this.host.redactor.text(tab.modalStates().length ? "" : await titleWithin(page, 1000)),
+        parked: parked !== undefined,
+        session: info?.session ?? null,
+        held: info?.held ?? false,
+        idleMs: info?.usedAt == null ? null : Math.max(0, now - info.usedAt),
+      };
+    });
+    return (await Promise.all(rows)).filter((r): r is TabRow => r !== undefined);
+  }
+
   /** The tab a session's backend calls current now, without starting anything. */
   private async currentPageOf(key: string): Promise<Page | undefined> {
     const running = await this.current?.catch(() => undefined);
@@ -2481,14 +2569,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           : {}),
       };
       const pin = script.pin;
+      // The page the script runs on: the pinned one, or the current tab.
+      const scriptPage = () => pin?.page ?? stock?.currentPage();
       const handled = await (pin && scriptView
         ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
         : tool.handle(context, parsed.params));
-      const result =
-        (scriptView ? await this.withheldScript(name, pin?.page ?? stock?.currentPage(), json) : undefined) ?? handled;
+      let result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
       // A script may have read or set a session cookie or storage item: its value joins the
       // redactor before the result leaves, as after a stock call.
-      if (SCRIPT_TOOLS.has(name) && browserContext) await this.refreshStorage(browserContext, stock?.currentPage());
+      if (SCRIPT_TOOLS.has(name) && browserContext) {
+        const seen = await this.refreshStorage(browserContext, scriptPage());
+        if (!seen.complete) result = unreadScriptResult(name, result, json);
+      }
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
         if (!result.isError) {
@@ -2624,7 +2716,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const shown = unchosen ? undefined : backendContext(backend)?.currentTab()?.page;
         void running.cursor?.end(shown, key, result.isError === true);
         this.watch.follow(key, shown);
-        if (result.isError) result = await resolveFailure(shown, name, args, result, json);
+        if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
         await this.afterStock(running, session, name, args, pending, result, shown);
         await governor.afterCall();
         if (unchosen) {
@@ -2730,7 +2822,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
             void running.cursor?.end(tabs.current(), key);
             this.watch.follow(key, tabs.current());
-            if (result.isError) result = await resolveFailure(tabs.current(), name, args, result, json);
+            if (result.isError) {
+              const page = tabs.current();
+              result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
+            }
             await this.afterStock(running, key, name, args, pending, result, tabs.current());
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);
@@ -3574,6 +3669,26 @@ function withDownloads(
   };
 }
 
+/**
+ * A script's result when the page's web storage could not be read after it: what the script
+ * returned is shown only once the read has run, so it waits for the next call. The result's modal
+ * state (the dialog the page shows) stays, for the agent to answer it.
+ */
+function unreadScriptResult(name: string, result: ToolResult, json: boolean): ToolResult {
+  const modal = result.content
+    .map((part) =>
+      part.type === "text"
+        ? /^### Modal state\n[\s\S]*?(?=^### |$(?![\s\S]))/m.exec((part as { text: string }).text)?.[0]
+        : undefined,
+    )
+    .find((section) => section !== undefined)
+    ?.trimEnd();
+  return errorResult(
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${modal ? `\n\n${modal}` : ""}`,
+    json,
+  );
+}
+
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */
 function userTabSelected(
   name: string,
@@ -4154,6 +4269,8 @@ export interface SharedHost {
   connect(transport: Transport): Promise<Server>;
   /** A client session ended: with `"sharing": "tabs"` its tabs are free at once. */
   endSession(session: string): Promise<void>;
+  /** The open browser's tabs (`SessionBackend.tabRows`); empty while none is open. Starts nothing. */
+  tabs(): Promise<TabRow[]>;
   /** Closes the browser. */
   dispose(): Promise<void>;
 }
@@ -4188,6 +4305,9 @@ export function shareHost(host: Host): SharedHost {
     },
     async endSession(session) {
       await (await backend?.catch(() => undefined))?.endSession(session);
+    },
+    async tabs() {
+      return (await (await backend?.catch(() => undefined))?.tabRows()) ?? [];
     },
     async dispose() {
       const b = await backend?.catch(() => undefined);

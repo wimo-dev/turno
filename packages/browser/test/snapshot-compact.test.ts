@@ -32,4 +32,48 @@ describe("compactSnapshot", () => {
     expect(out).toContain('radio "Monthly" [ref=e3]');
     expect(out).not.toContain("e4");
   });
+
+  // A native select's options have no refs. Each is one of the select's choices, whatever its
+  // name says: one inside a word of it, one that is a whole word of it, one that shows a state.
+  it("keeps every option of a select, even when the select's name holds its text", () => {
+    const out = compactSnapshot(`- combobox "Vehicle class" [ref=e11]:
+  - option "Choose..."
+  - option "A" [selected]
+  - option "B"
+  - option "C"
+- combobox "Seats (max. 5)" [ref=e20]:
+  - option "2" [selected]
+  - option "5"
+- combobox "Plan Basic or Plus" [ref=e30]:
+  - option "Plus"
+  - option "Basic" [disabled]`);
+    expect(out).toContain('option "A" [selected]');
+    expect(out).toContain('option "C"');
+    expect(out).toContain('option "2" [selected]');
+    expect(out).toContain('option "5"');
+    expect(out).toContain('option "Plus"');
+    expect(out).toContain('option "Basic" [disabled]');
+  });
+
+  it("keeps a control without a ref that shows a state, even when it repeats its parent's name", () => {
+    const out = compactSnapshot(`- group "Terms" [ref=e1] [cursor=pointer]:
+  - checkbox "Terms" [checked]
+- group "Details" [ref=e2] [cursor=pointer]:
+  - button "Details" [expanded]
+- group "Name" [ref=e3] [cursor=pointer]:
+  - textbox "Name": Ana`);
+    expect(out).toContain('checkbox "Terms" [checked]');
+    expect(out).toContain('button "Details" [expanded]');
+    expect(out).toContain('textbox "Name": Ana');
+  });
+
+  it("still drops text inside a control that only repeats words of its name", () => {
+    const out = compactSnapshot(`- button "Save changes" [ref=e1]:
+  - img "Save"
+  - text: Save changes
+- link "Download the report" [ref=e2]:
+  - text: report`);
+    expect(out).toBe(`- button "Save changes" [ref=e1]
+- link "Download the report" [ref=e2]`);
+  });
 });

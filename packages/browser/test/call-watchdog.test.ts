@@ -615,6 +615,23 @@ describe.skipIf(reason !== undefined)(
       120_000,
     );
 
+    // A script's result is shown once the page's web storage has been read after it. When that read
+    // ends without the items (here the page shows a dialog right after the script; a page that does
+    // not answer within the read's limit is the storage guard's test), the result waits for the
+    // next call, and the call says so.
+    it("shows a script's result only once the page's web storage was read after it", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start();
+      await timed(client, "browser_navigate", { url: `${web.url}/` });
+      const token = randomBytes(24).toString("base64url");
+      const kept = await timed(client, "browser_evaluate", {
+        function: `() => { localStorage.setItem("session", ${JSON.stringify(token)}); setTimeout(() => alert("Session about to end")); return "value:" + ${JSON.stringify(token)}; }`,
+      });
+      expect(kept.text).not.toContain(token);
+      expect(kept.text).toContain("browser_evaluate ran, but its result is not shown");
+    }, 120_000);
+
     it("reports an alert a timer opens after the page loaded", async () => {
       const web = await site();
       onTestFinished(() => web.close());

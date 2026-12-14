@@ -13,7 +13,7 @@ const DAY_MS = 86_400_000;
 const REPO = "https://github\\.com/wimo-dev/turno";
 const PR = new RegExp(`^${REPO}/pull/\\d+$`);
 const ISSUE_OR_PR = new RegExp(`^${REPO}/(issues|pull)/\\d+$`);
-const TEST_FILE = /^[^./\\][^\\]*\.test\.(ts|mjs)$/;
+const TEST_FILE = /^packages\/[^/\\]+\/test\/[^\\]*\.test\.ts$/;
 
 /** The listed entries; throws when the file is not a JSON array. */
 export function readQuarantine(path = LIST) {
@@ -30,14 +30,15 @@ export function quarantineProblems(entries, today = new Date(), root = ROOT) {
     const name = `entry ${i + 1} (${e?.file} > ${e?.name})`;
     const file = typeof e?.file === "string" ? e.file : "";
     if (!TEST_FILE.test(file) || posix.normalize(file) !== file || !existsSync(join(root, file))) {
-      problems.push(`${name}: "file" must be a test file's path from the repository root, with "/"`);
+      problems.push(`${name}: "file" must be a packages/*/test/**.test.ts path from the repository root, with "/"`);
     }
     if (typeof e?.name !== "string" || e.name.trim() === "")
       problems.push(`${name}: "name" must be the test's full name`);
-    if (!ISSUE_OR_PR.test(e?.tracking ?? "")) {
+    if (typeof e?.tracking !== "string" || !ISSUE_OR_PR.test(e.tracking)) {
       problems.push(`${name}: "tracking" must be the URL of the issue or pull request that tracks the flake`);
     }
-    if (e?.pr !== null && !PR.test(e?.pr ?? "")) problems.push(`${name}: "pr" must be null or a pull request URL`);
+    if (e?.pr !== null && (typeof e?.pr !== "string" || !PR.test(e.pr)))
+      problems.push(`${name}: "pr" must be null or a pull request URL`);
     const added = /^\d{4}-\d{2}-\d{2}$/.test(e?.added ?? "") ? Date.parse(`${e.added}T00:00:00Z`) : Number.NaN;
     if (Number.isNaN(added) || new Date(added).toISOString().slice(0, 10) !== e.added || added > day) {
       problems.push(`${name}: "added" must be a past or present date, YYYY-MM-DD`);

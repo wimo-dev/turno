@@ -58,12 +58,24 @@ jobs:
         run: |
           node bench/browser/eval.mjs --config-file "$RUNNER_TEMP/configs.json" --a npm --b build \
             --rounds "$ROUNDS" --out "$RUNNER_TEMP/eval.json" || echo "eval.mjs exited $?"
+      # A task that passed exactly one run fewer on this build runs again alone, 5 paired rounds:
+      # the gate fails it only if this build drops a run again.
+      - name: Re-run a task that dropped one run
+        run: |
+          tasks=$(node bench/browser/gate.mjs --rerun-tasks "$RUNNER_TEMP/eval.json")
+          if [ -n "$tasks" ]; then
+            node bench/browser/eval.mjs --config-file "$RUNNER_TEMP/configs.json" --a npm --b build \
+              --tasks "$tasks" --rounds 5 --out "$RUNNER_TEMP/rerun.json" || echo "eval.mjs exited $?"
+          fi
       - name: Gate and summary
-        run: node bench/browser/gate.mjs "$RUNNER_TEMP/eval.json" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          rerun=()
+          if [ -f "$RUNNER_TEMP/rerun.json" ]; then rerun=(--rerun "$RUNNER_TEMP/rerun.json"); fi
+          node bench/browser/gate.mjs "$RUNNER_TEMP/eval.json" "${rerun[@]}" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: short-bench
-          path: ${{ runner.temp }}/eval.json
+          path: ${{ runner.temp }}/*.json
           if-no-files-found: ignore
           retention-days: 14

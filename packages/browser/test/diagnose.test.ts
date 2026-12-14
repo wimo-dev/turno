@@ -197,6 +197,44 @@ describe("resolveFailure", () => {
     return { page, clicks, listeners };
   };
 
+  // A popup the click opened shows an alert before Playwright logs the click as done: the alert
+  // holds the tab's scripts, so the click times out, and a look at its target would wait out its
+  // second and call the target gone. Here the look takes longer than that, as on a held page.
+  it("answers a failure while a dialog of another page of the tab's family holds it with the dialog, without a look", async () => {
+    let looked = 0;
+    const held = {
+      locator: () => ({
+        first() {
+          return this;
+        },
+        count: async () => 1,
+        evaluate: async () => {
+          looked++;
+          await new Promise((r) => setTimeout(r, 1_200));
+          throw new Error("locator.evaluate: Timeout 1000ms exceeded.");
+        },
+      }),
+    } as unknown as Page;
+    const modal = ['- ["alert" dialog with message "Left open"] in another page of this tab\'s family'];
+    const unfinished =
+      "locator.click: Timeout 4991ms exceeded.\nCall log:\n  - waiting for locator('#pop')\n  - performing click action";
+    const started = performance.now();
+    const res = await resolveFailure(
+      held,
+      "browser_click",
+      { target: "#pop" },
+      result(`### Error\n${unfinished}`),
+      false,
+      modal,
+    );
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(looked).toBe(0);
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toBe(
+      `### Error\nbrowser_click did not finish once a dialog opened in another page of this tab's family, which holds this tab's scripts. What it did in the browser stays done. Answer the dialog with browser_handle_dialog, then look at the page before you try it again.\nPlaywright: locator.click: Timeout 4991ms exceeded.\n### Modal state\n${modal[0]}`,
+    );
+  });
+
   it("tells a click that was done, and a target that never held still, from the rest", () => {
     expect(actionWasDone(DONE)).toBe(true);
     expect(actionWasDone(DONE.replace("click action done", "trial click action done"))).toBe(false);
