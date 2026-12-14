@@ -1,12 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CALL_TIMEOUT_MS,
   DEFAULT_SCRIPT_TIMEOUT_MS,
+  ScriptLimit,
   callTimeoutMs,
   scriptTimeoutMs,
   stuckMessage,
   watchCall,
 } from "../src/call-watchdog.js";
+import { PaceGate } from "../src/pace-gate.js";
 
 describe("call watchdog", () => {
   it("reads the limit from TURNO_BROWSER_CALL_TIMEOUT and refuses what is not a duration", () => {
@@ -76,6 +78,39 @@ describe("call watchdog", () => {
         () => "stuck",
       ),
     ).toBe("done");
+  });
+
+  it("adds the time the call's own pace holds ran to the limit of the phase they ran in, once", async () => {
+    vi.useFakeTimers();
+    try {
+      // A hold from `from` to `to`; the limit (call 100 ms, script 300 ms) changes at `started` and `returned`.
+      const answered = async (from: number, to: number, started?: number, returned?: number) => {
+        const [t0, gate, limit] = [Date.now(), new PaceGate({}, "unused"), new ScriptLimit(100, 300)];
+        let release = () => {};
+        const hold = () => void (release = gate.hold({ session: "s", agent: true, until: t0 + 60_000 }));
+        vi.setSystemTime(t0 + Math.min(from, 0));
+        if (from <= 0) hold();
+        vi.setSystemTime(t0);
+        const [pace, never, phase] = [{ gate, session: "s" }, () => false, () => limit.phase];
+        const done = watchCall(new Promise(() => {}), limit, never, phase, undefined, pace);
+        if (from > 0) setTimeout(hold, from);
+        setTimeout(() => release(), to);
+        if (started !== undefined) setTimeout(() => limit.scriptStarted(), started);
+        if (returned !== undefined) setTimeout(() => limit.scriptReturned(), returned);
+        const at = done.then((where) => [where, Date.now() - t0]);
+        await vi.advanceTimersByTimeAsync(5_000);
+        return await at;
+      };
+      expect(await answered(0, 650)).toEqual(["before", 750]);
+      expect(await answered(-50, 30)).toEqual(["before", 130]); // Only its part after the call began.
+      expect(await answered(100, 300, 50)).toEqual(["script", 550]);
+      // Across the script's start, only its part after the start: the script's limit counts from there.
+      expect(await answered(20, 150, 80)).toEqual(["script", 450]);
+      // Held while the script ran, which then returned: the call's limit counts from the return, without it.
+      expect(await answered(60, 160, 50, 200)).toEqual(["after", 300]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("answers a call a second after a dialog opened, while the dialog still shows", async () => {

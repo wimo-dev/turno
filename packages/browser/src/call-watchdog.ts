@@ -1,3 +1,4 @@
+import type { PaceGate } from "./pace-gate.js";
 import { parseDuration } from "./units.js";
 
 /**
@@ -174,7 +175,8 @@ export interface DialogWatch {
  * `work`'s value, or `stuck()`'s once `limit` passed (0: no limit) or, with `dialogs`, once a
  * dialog opened (or showed when the call began) and still shows a grace period later. While
  * `held()` (the person has the browser), neither counts: the watchdog looks again later. A
- * `ScriptLimit` that changes is counted again from the change.
+ * `ScriptLimit` that changes is counted again from the change. Either limit is extended by the time
+ * the call's own pace holds (`pace`) ran since it began counting, looked at once a second at most.
  */
 export async function watchCall<T>(
   work: Promise<T>,
@@ -182,6 +184,7 @@ export async function watchCall<T>(
   held: () => boolean,
   stuck: (reason: "limit" | "dialog") => T | Promise<T>,
   dialogs?: DialogWatch,
+  pace?: { gate: PaceGate; session: string },
 ): Promise<T> {
   const limitMs = () => (typeof limit === "number" ? limit : limit.ms);
   if (typeof limit === "number" && !limit && !dialogs) return await work;
@@ -189,14 +192,22 @@ export async function watchCall<T>(
   let graceTimer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
   const over = new Promise<"limit" | "dialog">((resolve) => {
-    const arm = () => {
+    // When the limit now counts from (the call, a change of phase, the person's pause): holds since extend it.
+    let start = Date.now();
+    const arm = (ms = limitMs(), restart = false) => {
+      if (restart) start = Date.now();
       clearTimeout(timer);
       if (!limitMs()) return;
-      timer = setTimeout(() => (held() ? arm() : resolve("limit")), limitMs());
+      timer = setTimeout(() => {
+        if (held()) start = Date.now();
+        const left = start + limitMs() + (pace?.gate.heldMs(pace.session, start) ?? 0) - Date.now();
+        if (left <= 0) resolve("limit");
+        else arm(Math.max(left, pace?.gate.holding(pace.session) ? Math.min(limitMs(), 1_000) : 0));
+      }, ms);
       timer.unref?.();
     };
     arm();
-    if (typeof limit !== "number") limit.onChange = arm;
+    if (typeof limit !== "number") limit.onChange = () => arm(undefined, true);
     if (dialogs) {
       const grace = dialogs.graceMs ?? DIALOG_GRACE_MS;
       const look = () => {

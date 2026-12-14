@@ -558,6 +558,8 @@ export async function serveBackground(host: Host, options: BackgroundOptions): P
         void endSession(s);
         void s.transport.close().catch(() => {});
       }
+    // A request the pace holds for the agent is activity, until its slot at most (`pace-gate.ts`).
+    if (host.holding?.()) lastActivity = Date.now();
     if (!ours()) void close("its state file was replaced or removed");
     else if (idleMs > 0 && active === 0 && Date.now() - lastActivity >= idleMs)
       void close(`no request for ${duration(idleMs)}`);

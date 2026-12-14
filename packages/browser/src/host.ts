@@ -116,6 +116,7 @@ import {
   privateFileRefusal,
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
+import { PaceGate } from "./pace-gate.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -300,6 +301,8 @@ export interface Host {
   redact(text: string): string;
   /** The live view server, when the live view is on for the identity served. */
   live?: LiveServer;
+  /** True while the identity's pace holds a request for the agent, until its slot at most (`pace-gate.ts`). */
+  holding?(): boolean;
 }
 
 /** Tells the client a long call is still at work: MCP progress, when the call asked for it. */
@@ -895,6 +898,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       live?: LiveServer;
       /** identity.json `policy` as the server started (`policy.ts`). */
       policy?: IdentityPolicy;
+      /** The identity's pace as the server started (`pace-gate.ts`). */
+      pace?: PaceGate;
       /** `--engine` and `--attach`, for the engine the defaults resolve against. */
       engineFlags: EngineFlags;
       /** The memory pressure now, for `resources: "auto"`. */
@@ -1618,6 +1623,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               return () => this.dialogListeners.delete(own);
             },
           },
+      // The call's own pace holds are the site's time, not the call's: they never count toward the limit.
+      this.host.pace && { gate: this.host.pace, session: key },
     );
     return answered;
   }
@@ -4142,6 +4149,11 @@ export function createHost(options: HostOptions): Host {
   const given = options.config.capabilities;
   const { config, off } = defaultCaps(options.config, atStart, options);
   const policy = options.identity ? atStart?.policy : undefined;
+  // The identity's pace, with the request times kept from earlier servers (`pace-gate.ts`).
+  const pace =
+    options.identity && atStart?.pace
+      ? new PaceGate(atStart.pace, join(identityStateDir(options.identity.id, options.identity.env), "pace.json"))
+      : undefined;
   // The tools a policy turns off are not listed, and the session's browser does not know them.
   const disabled = disabledTools(policy);
   // A call to a tool of a capability left out is refused before the browser starts, with why.
@@ -4160,6 +4172,10 @@ export function createHost(options: HostOptions): Host {
   refuseCaps(options.config, policy, disabled, options.identity);
   const clash = capsEngineClash(startEngine(atStart, options), given);
   if (clash) throw new Error(clash);
+  if (pace && startEngine(atStart, options) === "lightpanda")
+    throw new Error(
+      `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
+    );
   const stock = pdfOptionTools(tools.filteredTools(config)).filter((t) => !disabled.has(t.schema.name));
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
@@ -4230,6 +4246,7 @@ export function createHost(options: HostOptions): Host {
     ...(options.vaultStore ? { vaultStore: options.vaultStore } : {}),
     ...(options.providers ? { providers: options.providers } : {}),
     ...(policy ? { policy } : {}),
+    ...(pace ? { pace } : {}),
     ...(actFallback ? { actFallback } : {}),
     ...(captcha && captcha.kind !== "none" && turno.has("browser_solve_captcha")
       ? { solver: captchaSourceLabel(captcha) }
@@ -4239,6 +4256,7 @@ export function createHost(options: HostOptions): Host {
     config,
     ...(live ? { live } : {}),
     redact: (text) => redactor.text(text),
+    ...(pace ? { holding: () => pace.holding() } : {}),
     listTools: (client) => (client?.sampling === false ? withoutSampling : schemas).map(toMcpTool),
     factory: {
       name: SERVER_INFO.name,
