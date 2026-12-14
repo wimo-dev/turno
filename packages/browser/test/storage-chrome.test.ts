@@ -305,6 +305,33 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       expect(sent.text).toContain("browser_evaluate ran, but its result is not shown");
     }, 120_000);
 
+    it("does not show the result of a script that opens a page of another site, and says how to read it", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => done("told")); window.open("${s.other}/told"); })`,
+      });
+      expect(opened.text).toContain("browser_evaluate ran, but its result is not shown");
+      expect(opened.text).toContain(
+        "has its result withheld each time it runs: open the page with one call, then read it with another",
+      );
+    }, 120_000);
+
+    it("does not show the result of a script that writes to a blank popup, then closes it", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const t = token();
+      const closed = await call(client, "browser_evaluate", {
+        function: `() => { const w = window.open(""); w.sessionStorage.setItem("session", ${JSON.stringify(t)}); w.close(); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(closed.text).not.toContain(t);
+      expect(closed.text).toContain("browser_evaluate ran, but its result is not shown");
+    }, 120_000);
+
     it("shows the result of a script whose popup writes and stays, with the value masked", async () => {
       const s = await pages();
       addIdentity("script", sb.env);

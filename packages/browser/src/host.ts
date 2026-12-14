@@ -2147,16 +2147,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (counted) network++;
       if (saving) state++;
       let result: ToolResult;
+      let seen: StorageSeen;
+      // The watcher stops on every way out, as in browser_evaluate_page.
       try {
-        result = await call(name, callArgs, signal);
-      } catch (error) {
-        scope?.stop();
-        throw error;
+        try {
+          result = await call(name, callArgs, signal);
+        } finally {
+          if (counted) network--;
+          if (saving) state--;
+        }
+        seen = await this.refreshStorage(browserContext, page(), scope);
       } finally {
-        if (counted) network--;
-        if (saving) state--;
+        scope?.stop();
       }
-      const seen = await this.refreshStorage(browserContext, page(), scope);
       if (!seen.complete && SCRIPT_TOOLS.has(name)) return unreadScriptResult(name, result, json);
       const masked = saveTo
         ? await this.saveScriptResult(context, result, saveTo, args, json)
@@ -2633,25 +2636,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       const scope =
         name === "browser_evaluate_page" && browserContext ? new ScriptStart(browserContext, scriptPage()) : undefined;
-      const handled = await (pin && scriptView
-        ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
-        : tool.handle(context, parsed.params)
-      ).catch((error: unknown) => {
+      let result: ToolResult;
+      // The watcher stops on every way out, a throw before the call's promise exists included.
+      try {
+        const handled = await (pin && scriptView
+          ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
+          : tool.handle(context, parsed.params));
+        result = (scriptView ? await this.withheldScript(name, scriptPage(), json) : undefined) ?? handled;
+        // A script may have read or set a session cookie or storage item: its value joins the
+        // redactor before the result leaves, as after a stock call.
+        if (SCRIPT_TOOLS.has(name) && browserContext) {
+          const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
+          if (!seen.complete) result = unreadScriptResult(name, result, json);
+        }
+      } finally {
         scope?.stop();
-        throw error;
-      });
-      let result =
-        (scriptView
-          ? await this.withheldScript(name, scriptPage(), json).catch((error: unknown) => {
-              scope?.stop();
-              throw error;
-            })
-          : undefined) ?? handled;
-      // A script may have read or set a session cookie or storage item: its value joins the
-      // redactor before the result leaves, as after a stock call.
-      if (SCRIPT_TOOLS.has(name) && browserContext) {
-        const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
-        if (!seen.complete) result = unreadScriptResult(name, result, json);
       }
       if (stock) this.watch.follow(session ?? DIRECT_SESSION, stock.currentPage());
       if (name === "browser_login") {
@@ -3821,7 +3820,7 @@ function unreadScriptResult(name: string, result: ToolResult, json: boolean): To
     .find((section) => section !== undefined)
     ?.trimEnd();
   return errorResult(
-    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${modal ? `\n\n${modal}` : ""}`,
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${modal ? `\n\n${modal}` : ""}`,
     json,
   );
 }

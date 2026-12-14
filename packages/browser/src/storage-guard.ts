@@ -89,6 +89,9 @@ async function webStorage(
  * and it can close or move to another site before the read). A page with an opener starts with a
  * blank document of its opener's origin that the opener can write to, and a blank document is of
  * the origin of the page that opened it, so a popup that shows another site counts as moved.
+ * The watcher listens to the whole browser context, not to the `popup` event of the script's tab:
+ * a page that a page the script opened opens in turn is a popup of that page, not of the
+ * script's. So a page another session opens meanwhile counts too, and can withhold this result.
  */
 export class ScriptStart {
   readonly origin: string | undefined;

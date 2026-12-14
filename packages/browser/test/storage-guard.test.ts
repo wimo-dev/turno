@@ -105,6 +105,10 @@ describe("the read after a page script, of the pages it opened", () => {
     expect((await read("about:blank", {}, [B])).complete).toBe(false);
   });
 
+  it("counts a popup first seen on another site as not read: it started as its opener's blank page", async () => {
+    expect((await read(B)).complete).toBe(false);
+  });
+
   it("counts a popup of another site sent to a blank page as not read", async () => {
     expect((await read(B, {}, ["about:blank"])).complete).toBe(false);
   });
