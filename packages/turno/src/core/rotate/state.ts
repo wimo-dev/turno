@@ -6,8 +6,9 @@ import {
   linkSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   readdirSync,
+  renameSync,
   rmSync,
   rmdirSync,
   statSync,
@@ -154,8 +155,18 @@ export function takeOverClaim(env: NodeJS.ProcessEnv, stale: Claim, claim: Claim
  * How long a claim holds its session without a change: 30 minutes, or ready_timeout and 5 minutes when
  * that is longer, since a rotation waits up to ready_timeout between two writes of its claim.
  */
-export function staleAfterSeconds(config: RotateConfig): number {
+export function staleAfterSeconds(config: Pick<RotateConfig, "readyTimeoutMs">): number {
   return Math.max(30 * 60, Math.ceil(config.readyTimeoutMs / 1000) + 5 * 60);
+}
+
+/**
+ * Whether nobody moves a claim any more: marked stale, or past `staleAfterSeconds` without a change and
+ * neither done nor failed. `config` is undefined without a [rotate] table (the default ready_timeout).
+ */
+export function claimIsStale(claim: Claim, now: number, config: RotateConfig | undefined): boolean {
+  if (claim.state === "stale") return true;
+  if (claim.state === "done" || claim.state === "failed") return false;
+  return now - claim.updatedAt >= staleAfterSeconds(config ?? { readyTimeoutMs: 10 * 60_000 });
 }
 
 /** Every claim that can be read, in no particular order. */
@@ -175,10 +186,24 @@ export function listClaims(env: NodeJS.ProcessEnv): Claim[] {
   return out;
 }
 
-/** Append one line to log.jsonl. Each line has `at` (epoch seconds), now unless the entry names it. */
+/** Past this size, log.jsonl becomes log.1.jsonl (replacing the one before) and a new log starts. */
+export const LOG_MAX_BYTES = 2 * 1024 * 1024;
+
+const logFile = (env: NodeJS.ProcessEnv) => join(rotateDir(env), "log.jsonl");
+
+/**
+ * Append one line to log.jsonl. Each line has `at` (epoch seconds), now unless the entry names it. A log
+ * past LOG_MAX_BYTES is first moved to log.1.jsonl, so the two files together stay under twice that.
+ */
 export function appendLog(env: NodeJS.ProcessEnv, entry: Record<string, unknown>): void {
   ensurePrivateDir(rotateDir(env), env);
-  const fd = openSync(join(rotateDir(env), "log.jsonl"), "a", PRIVATE_FILE_MODE);
+  const file = logFile(env);
+  try {
+    if (statSync(file).size > LOG_MAX_BYTES) renameSync(file, join(rotateDir(env), "log.1.jsonl"));
+  } catch {
+    // no log yet, or another process moved it a moment ago
+  }
+  const fd = openSync(file, "a", PRIVATE_FILE_MODE);
   try {
     if (fstatSync(fd).mode & 0o077) fchmodSync(fd, PRIVATE_FILE_MODE);
     writeSync(fd, `${JSON.stringify({ at: Math.floor(Date.now() / 1000), ...entry })}\n`);
@@ -280,11 +305,25 @@ export interface LogEntry {
   [key: string]: unknown;
 }
 
-/** Every line of log.jsonl that can be read, oldest first. */
-export function readLog(env: NodeJS.ProcessEnv): LogEntry[] {
+/** How much of the end of log.jsonl `readLog` reads. */
+const LOG_TAIL_BYTES = 256 * 1024;
+
+/** The last `count` lines of log.jsonl that can be read, oldest first; only the end of the file is read. */
+export function readLog(env: NodeJS.ProcessEnv, count: number): LogEntry[] {
   let text: string;
   try {
-    text = readFileSync(join(rotateDir(env), "log.jsonl"), "utf8");
+    const fd = openSync(logFile(env), "r");
+    try {
+      const size = fstatSync(fd).size;
+      const length = Math.min(size, LOG_TAIL_BYTES);
+      const buf = Buffer.alloc(length);
+      readSync(fd, buf, 0, length, size - length);
+      text = buf.toString("utf8");
+      // A cut first line is not a whole entry.
+      if (length < size) text = text.slice(text.indexOf("\n") + 1);
+    } finally {
+      closeSync(fd);
+    }
   } catch {
     return [];
   }
@@ -298,7 +337,54 @@ export function readLog(env: NodeJS.ProcessEnv): LogEntry[] {
       // a line cut by a crash
     }
   }
-  return out;
+  return out.slice(-count);
+}
+
+/** One rotation into a profile, kept for a day: the per-session caps and the headroom handed out. */
+export interface Assignment {
+  sessionId: string;
+  source: string;
+  target: string;
+  at: number;
+}
+
+/** Assignments are kept this long: the per-session cap counts a day, the headroom an hour. */
+const ASSIGNMENTS_KEEP = 24 * 60 * 60;
+
+function isAssignments(v: unknown): v is { version: 1; assignments: Assignment[] } {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.assignments) &&
+    v.assignments.every((a) => hasFields(a, { sessionId: "string", source: "string", target: "string", at: "number" }))
+  );
+}
+
+const assignmentsFile = (env: NodeJS.ProcessEnv) => join(rotateDir(env), "assignments.json");
+
+/** The rotations of the last day, oldest first (`now` in epoch seconds). */
+export function readAssignments(env: NodeJS.ProcessEnv, now: number): Assignment[] {
+  const all = readState(assignmentsFile(env), isAssignments, 1)?.assignments ?? [];
+  return all.filter((a) => a.at > now - ASSIGNMENTS_KEEP);
+}
+
+/** Add a rotation to assignments.json, dropping those older than a day. */
+export function recordAssignment(env: NodeJS.ProcessEnv, a: Assignment): void {
+  const kept = [...readAssignments(env, a.at), a];
+  ensurePrivateDir(rotateDir(env), env);
+  atomicWrite(assignmentsFile(env), `${JSON.stringify({ version: 1, assignments: kept })}\n`, PRIVATE_FILE_MODE);
+}
+
+/** Remove a claim, as long as it is still the one read (a done claim past the day it counts for). */
+export function pruneClaim(env: NodeJS.ProcessEnv, claim: Claim): boolean {
+  return (
+    withClaimLock(env, claim.sessionId, 0, () => {
+      const now = readClaim(env, claim.sessionId);
+      if (now?.startedAt !== claim.startedAt || now.state !== claim.state || now.updatedAt !== claim.updatedAt)
+        return false;
+      rmSync(claimFile(env, claim.sessionId), { force: true });
+      return true;
+    }) ?? false
+  );
 }
 
 const SAMPLES_VERSION = 1;

@@ -53,6 +53,8 @@ export interface RotateDeps {
   sourceExhausted(): boolean;
   /** The session's status now, from its session file; only "idle" is safe to type into. */
   statusOf(sessionId: string): string | undefined;
+  /** Told once this process has taken a claim, before it waits for anything. */
+  onClaimed?(claim: Claim): void;
 }
 
 type RotateDecision = Extract<Decision, { kind: "rotate" }>;
@@ -231,6 +233,7 @@ async function instructSteps(d: RotateDecision, s: RotatableSession, deps: Rotat
       oldStartedAt: held.startedAt,
     });
   appendLog(env, { at: now, sessionId: d.sessionId, event: "claimed", source: d.source, target: d.target });
+  deps.onClaimed?.(fresh);
   let claim = fresh;
 
   const ref = s.terminal;

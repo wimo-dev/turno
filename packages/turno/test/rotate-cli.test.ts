@@ -1,18 +1,22 @@
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CliError, UsageError } from "../src/cli/io.js";
-import { type RotateCliDeps, rotateCommand, tick } from "../src/cli/commands/rotate.js";
+import { type RotateCliDeps, type WatchMemory, rotateCommand, tick, watchMemory } from "../src/cli/commands/rotate.js";
 import { paths } from "../src/core/paths.js";
 import type { Usage } from "../src/core/rotate/decide.js";
 import type { TerminalRef } from "../src/core/rotate/sessions.js";
+import { markExhausted } from "../src/core/exhausted.js";
 import {
   type Claim,
+  LOG_MAX_BYTES,
   appendLog,
   markReady,
+  readAssignments,
   readClaim,
   readLog,
   readSamples,
+  recordAssignment,
   writeClaim,
 } from "../src/core/rotate/state.js";
 import type { LiveSession } from "../src/core/sessions.js";
@@ -36,7 +40,6 @@ const START_MS = T0 - 3_600_000;
 const PROC_START = procStart(START_MS);
 
 const ROTATE = `[rotate]
-exclude = ["side"]
 pause_prompt = "pause for {target}"
 resume_prompt = "resume from {source}"
 `;
@@ -65,6 +68,12 @@ interface Proc {
 
 interface Host {
   deps: RotateCliDeps;
+  /** Each profile `claude auth status` was asked about, in order. */
+  authCalls: string[];
+  /** A new session, idle, on `profile`. */
+  add(id: string, profile: string): void;
+  /** Move the clock on. */
+  advance(ms: number): void;
   /** What was typed, in order, with the session whose terminal got it. */
   typed: { to: string; text: string }[];
   procs: Map<number, Proc>;
@@ -75,12 +84,17 @@ interface Host {
  * terminal per session that records what is typed. A session says ready when it reads its pause prompt,
  * ends on `/exit`, and the launch line starts the conversation under the target.
  */
-function host(sessions: { id: string; profile: string; terminal?: TerminalRef | null }[], usage: Usage[]): Host {
+function host(
+  sessions: { id: string; profile: string; terminal?: TerminalRef | null }[],
+  usage: Usage[],
+  o: { loggedOut?: string[]; aliveGate?: Promise<void> } = {},
+): Host {
   let t = T0;
   let next = 5000;
   const typed: Host["typed"] = [];
+  const authCalls: string[] = [];
   const procs = new Map<number, Proc>();
-  for (const s of sessions)
+  const add = (s: { id: string; profile: string; terminal?: TerminalRef | null }) =>
     procs.set(next++, {
       sessionId: s.id,
       profile: s.profile,
@@ -89,6 +103,7 @@ function host(sessions: { id: string; profile: string; terminal?: TerminalRef | 
       terminal: s.terminal === null ? undefined : (s.terminal ?? { kind: "tmux", pane: `%${s.id}` }),
       procStart: PROC_START,
     });
+  for (const s of sessions) add(s);
   const owner = (ref: TerminalRef) =>
     [...procs.entries()].find(([, p]) => p.terminal && JSON.stringify(p.terminal) === JSON.stringify(ref));
   const live = (): LiveSession[] =>
@@ -123,7 +138,11 @@ function host(sessions: { id: string; profile: string; terminal?: TerminalRef | 
         terminal: procs.get(s.pid)!.terminal,
       })),
     live,
-    usage: async () => usage,
+    snapshots: async () => usage.map(({ loggedIn: _, ...snap }) => snap),
+    loggedIn: async (profile) => {
+      authCalls.push(profile);
+      return !o.loggedOut?.includes(profile);
+    },
     driver: (ref) =>
       ref && {
         async send(r, text) {
@@ -135,6 +154,7 @@ function host(sessions: { id: string; profile: string; terminal?: TerminalRef | 
           else if (text === "/exit") procs.delete(pid);
         },
         async alive() {
+          await o.aliveGate;
           return true;
         },
         async create() {
@@ -170,7 +190,16 @@ function host(sessions: { id: string; profile: string; terminal?: TerminalRef | 
       },
     };
   };
-  return { deps, typed, procs };
+  return {
+    deps,
+    typed,
+    procs,
+    authCalls,
+    add: (id, profile) => add({ id, profile }),
+    advance: (ms) => {
+      t += ms;
+    },
+  };
 }
 
 /** Run a rotate subcommand; the exit code, as main would return it. */
@@ -186,7 +215,14 @@ async function run(h: Host, ...args: string[]): Promise<{ code: number; io: Retu
 }
 
 const rotateDir = () => join(paths(sb.env).state, "rotate");
-const events = (name: string) => readLog(sb.env).filter((e) => e.event === name);
+const events = (name: string) => readLog(sb.env, 10_000).filter((e) => e.event === name);
+
+/** One tick, to its end: the pause prompts, then the relaunches queued so far. */
+async function fullTick(h: Host, memory: WatchMemory): Promise<void> {
+  const done = await tick(fakeIo(sb.env), h.deps, memory);
+  await done?.instructed;
+  await memory.queue.drained();
+}
 
 describe("turno rotate watch", () => {
   it("does nothing without a [rotate] table and says rotate is off", async () => {
@@ -206,6 +242,7 @@ describe("turno rotate watch", () => {
     expect(h.typed[0]).toEqual({ to: "s-1", text: "pause for personal" });
     expect(readClaim(sb.env, "s-1")).toMatchObject({ source: "work", target: "personal", state: "done" });
     expect([...h.procs.values()].map((p) => [p.sessionId, p.profile])).toEqual([["s-1", "personal"]]);
+    expect(readAssignments(sb.env, T0S)).toEqual([{ sessionId: "s-1", source: "work", target: "personal", at: T0S }]);
   });
 
   it("does nothing on the next tick once paused", async () => {
@@ -228,7 +265,7 @@ describe("turno rotate watch", () => {
         { id: "s-1", profile: "work" },
         { id: "s-2", profile: "work" },
       ],
-      [usageOf("work", 97), usageOf("personal", 10), usageOf("extra", 20)],
+      [usageOf("work", 97), usageOf("personal", 10), usageOf("side", 20)],
     );
     await run(h, "watch", "--once");
     const texts = h.typed.map((x) => x.text);
@@ -239,21 +276,51 @@ describe("turno rotate watch", () => {
     // One relaunch at a time, each to the target with the most room after the previous one.
     expect([readClaim(sb.env, "s-1"), readClaim(sb.env, "s-2")]).toEqual([
       expect.objectContaining({ target: "personal", state: "done" }),
-      expect.objectContaining({ target: "extra", state: "done" }),
+      expect.objectContaining({ target: "side", state: "done" }),
     ]);
   });
 
-  it("counts the rotations of the last hour in log.jsonl against a target", async () => {
+  it("keeps deciding and instructing while a relaunch is still running", async () => {
     writeConfig(ROTATE);
-    for (const id of ["a", "b", "c"])
-      appendLog(sb.env, { at: T0S - 600, sessionId: id, event: "claimed", source: "work", target: "personal" });
+    let release = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
     const h = host(
       [{ id: "s-1", profile: "work" }],
-      [usageOf("work", 97), usageOf("personal", 10), usageOf("extra", 20)],
+      [usageOf("work", 97), usageOf("personal", 10), usageOf("side", 20)],
+      { aliveGate: gate },
+    );
+    const memory = watchMemory();
+    const first = await tick(fakeIo(sb.env), h.deps, memory);
+    await first?.instructed;
+    await new Promise((r) => setImmediate(r));
+    // s-1 ended and waits to be launched: its relaunch is still running.
+    expect(readClaim(sb.env, "s-1")?.state).toBe("ended");
+
+    h.add("s-2", "work");
+    h.advance(60_000);
+    const second = await tick(fakeIo(sb.env), h.deps, memory);
+    await second?.instructed;
+    expect(h.typed.filter((x) => x.to === "s-2").map((x) => x.text)).toEqual(["pause for side"]);
+    expect(readClaim(sb.env, "s-1")?.state).toBe("ended");
+
+    release();
+    await memory.queue.drained();
+    expect([readClaim(sb.env, "s-1")?.state, readClaim(sb.env, "s-2")?.state]).toEqual(["done", "done"]);
+  });
+
+  it("counts the rotations of the last hour in assignments.json against a target", async () => {
+    writeConfig(ROTATE);
+    for (const id of ["a", "b", "c"])
+      recordAssignment(sb.env, { sessionId: id, source: "work", target: "personal", at: T0S - 600 });
+    const h = host(
+      [{ id: "s-1", profile: "work" }],
+      [usageOf("work", 97), usageOf("personal", 10), usageOf("side", 20)],
     );
     await run(h, "watch", "--once");
-    // personal: 60 points of room less 30 handed out; extra: 50.
-    expect(readClaim(sb.env, "s-1")?.target).toBe("extra");
+    // personal: 60 points of room less 30 handed out; side: 50.
+    expect(readClaim(sb.env, "s-1")?.target).toBe("side");
   });
 
   it("never types into a session whose pid now belongs to another process", async () => {
@@ -265,23 +332,58 @@ describe("turno rotate watch", () => {
     expect(readClaim(sb.env, "s-1")).toMatchObject({ state: "failed" });
   });
 
+  it("asks claude auth status once per profile across ticks", async () => {
+    writeConfig(ROTATE);
+    const h = host([], [usageOf("work", 10), usageOf("personal", 10), usageOf("side", 10)]);
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    h.advance(60_000);
+    await fullTick(h, memory);
+    expect(h.authCalls.sort()).toEqual(["personal", "side", "work"]);
+  });
+});
+
+describe("what the watcher writes", () => {
   it("logs a session with no terminal driver once, not every tick", async () => {
     writeConfig(ROTATE);
     const h = host([{ id: "s-1", profile: "work", terminal: null }], [usageOf("work", 97), usageOf("personal", 10)]);
-    const memory = { decisions: new Map<string, string>() };
-    const io = fakeIo(sb.env);
-    await tick(io, h.deps, memory);
-    await tick(io, h.deps, memory);
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    await fullTick(h, memory);
     expect(events("decision")).toEqual([
       expect.objectContaining({ sessionId: "s-1", kind: "skip", reason: "no terminal driver" }),
     ]);
     expect(readClaim(sb.env, "s-1")).toBeUndefined();
   });
 
-  it("keeps one sample per snapshot, for the last hour", async () => {
+  it("logs a decision again only when it changes, not when its numbers do", async () => {
     writeConfig(ROTATE);
+    recordAssignment(sb.env, { sessionId: "s-1", source: "personal", target: "work", at: T0S - 300 });
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)]);
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    h.advance(60_000);
+    await fullTick(h, memory);
+    expect(events("decision")).toEqual([
+      expect.objectContaining({ sessionId: "s-1", kind: "skip", reason: "rotated 5 min ago" }),
+    ]);
+  });
+
+  it("moves log.jsonl to log.1.jsonl once it passes the size limit", () => {
+    const big = `${JSON.stringify({ at: T0S, event: "decision", note: "x".repeat(1000) })}\n`.repeat(
+      Math.ceil(LOG_MAX_BYTES / 1000) + 10,
+    );
+    sb.write(relative(sb.home, join(rotateDir(), "log.jsonl")), big);
+    appendLog(sb.env, { at: T0S, event: "cleared", sessionId: "s-1" });
+    expect(statSync(join(rotateDir(), "log.1.jsonl")).size).toBe(Buffer.byteLength(big));
+    expect(readLog(sb.env, 10)).toEqual([{ at: T0S, event: "cleared", sessionId: "s-1" }]);
+  });
+
+  it("keeps one sample per snapshot for the last hour, and writes the file only when they change", async () => {
+    writeConfig(ROTATE);
+    const file = join(rotateDir(), "samples.json");
     sb.write(
-      relative(sb.home, join(rotateDir(), "samples.json")),
+      relative(sb.home, file),
       JSON.stringify({
         version: 1,
         samples: [
@@ -291,9 +393,11 @@ describe("turno rotate watch", () => {
       }),
     );
     const h = host([], [usageOf("work", 90), usageOf("personal", 10)]);
-    const memory = { decisions: new Map<string, string>() };
-    await tick(fakeIo(sb.env), h.deps, memory);
-    await tick(fakeIo(sb.env), h.deps, memory);
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    utimesSync(file, 1000, 1000);
+    await fullTick(h, memory);
+    expect(statSync(file).mtimeMs).toBe(1_000_000);
     expect(readSamples(sb.env)).toEqual([
       { profile: "work", at: T0S - 1200, fiveHour: 80, week: 9 },
       { profile: "work", at: T0S - 60, fiveHour: 90, week: 10 },
@@ -302,7 +406,7 @@ describe("turno rotate watch", () => {
   });
 });
 
-describe("stale and failed claims", () => {
+describe("stale, failed and done claims", () => {
   const claim = (state: Claim["state"], ageMin: number): Claim => ({
     version: 1,
     sessionId: "s-1",
@@ -318,9 +422,9 @@ describe("stale and failed claims", () => {
     writeClaim(sb.env, claim("instructed", 31));
     writeFileSync(join(rotateDir(), "s-1.json.stale-1700000000"), "{}");
     const h = host([], [usageOf("work", 10)]);
-    const memory = { decisions: new Map<string, string>() };
-    await tick(fakeIo(sb.env), h.deps, memory);
-    await tick(fakeIo(sb.env), h.deps, memory);
+    const memory = watchMemory();
+    await fullTick(h, memory);
+    await fullTick(h, memory);
     expect(readClaim(sb.env, "s-1")?.state).toBe("stale");
     expect(events("stale")).toHaveLength(1);
 
@@ -338,6 +442,26 @@ describe("stale and failed claims", () => {
     expect((await run(h, "clear", "s-1")).code).toBe(0);
     expect(readdirSync(rotateDir()).filter((f) => f.startsWith("s-1"))).toEqual([]);
     expect(events("cleared")).toEqual([expect.objectContaining({ sessionId: "s-1", oldState: "stale" })]);
+  });
+
+  it("rotates the session of a stale claim again from the start, never resuming the old one", async () => {
+    writeConfig(ROTATE);
+    writeClaim(sb.env, claim("instructed", 31));
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 97), usageOf("personal", 10)]);
+    await run(h, "watch", "--once");
+    expect(readLog(sb.env, 100).map((e) => e.event)).toEqual(
+      expect.arrayContaining(["stale", "stale-replaced", "claimed"]),
+    );
+    expect(h.typed[0]).toEqual({ to: "s-1", text: "pause for personal" });
+    expect(readClaim(sb.env, "s-1")).toMatchObject({ startedAt: T0S, state: "done" });
+  });
+
+  it("drops done claims older than a day", async () => {
+    writeConfig(ROTATE);
+    writeClaim(sb.env, claim("done", 25 * 60));
+    writeClaim(sb.env, { ...claim("done", 60), sessionId: "s-2" });
+    await fullTick(host([], []), watchMemory());
+    expect([readClaim(sb.env, "s-1"), readClaim(sb.env, "s-2")?.state]).toEqual([undefined, "done"]);
   });
 
   it("refuses to clear a claim a rotation is moving", async () => {
@@ -366,8 +490,20 @@ describe("turno rotate status, now and ready", () => {
   });
 
   it("now refuses an excluded target", async () => {
-    writeConfig(ROTATE);
+    writeConfig(`${ROTATE}exclude = ["side"]\n`);
     const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 50), usageOf("side", 0)]);
+    expect((await run(h, "now", "s-1", "--to", "side")).code).toBe(2);
+    expect(h.typed).toEqual([]);
+    expect(readClaim(sb.env, "s-1")).toBeUndefined();
+  });
+
+  it("now refuses a target that is logged out or exhausted", async () => {
+    writeConfig(`[profiles.work]\n[profiles.personal]\n[profiles.side]\n\n${ROTATE}`);
+    markExhausted("side", T0S + 3600, sb.env);
+    const h = host([{ id: "s-1", profile: "work" }], [usageOf("work", 50), usageOf("personal", 0)], {
+      loggedOut: ["personal"],
+    });
+    expect((await run(h, "now", "s-1", "--to", "personal")).code).toBe(2);
     expect((await run(h, "now", "s-1", "--to", "side")).code).toBe(2);
     expect(h.typed).toEqual([]);
     expect(readClaim(sb.env, "s-1")).toBeUndefined();

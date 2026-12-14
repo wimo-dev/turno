@@ -41,8 +41,10 @@ Usage:
   turno rotate watch [--once]  the watcher: every 60 s, move each session near
                                its limit to the profile with the most room
 
---once runs one tick and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.
-Ctrl-C or SIGTERM stops it between ticks: a rotation in progress runs to its end; a second signal stops at once.
+--once runs one tick to its end and prints its decisions. Without a [rotate] table in config.toml it says rotate is off and exits 0.
+Each tick types the pause prompts at once; the relaunches then run one at a time while the ticks go on deciding.
+A claim with no progress for 30 min (or ready_timeout and 5 min) is marked stale and reported, never resumed; its session may rotate again from the start, with a new pause prompt.
+Ctrl-C or SIGTERM stops the ticks and waits for the relaunch step in progress; relaunches still queued are left to go stale. A second signal stops at once.
 Rotations are recorded in log.jsonl and shown by turno rotate status; no message is sent elsewhere.
 
 Examples:

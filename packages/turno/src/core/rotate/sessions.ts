@@ -181,11 +181,13 @@ export function processStartMs(pid: number): number | undefined {
 
 /**
  * Whether the process that started at `startMs` is the one a session file names with `procStart`. Claude
- * Code writes it in UTC (local time is accepted too), to the second. When either is unknown nothing
- * says the pid was reused, so it counts as the same process: a running copy is never overlooked.
+ * Code writes it in UTC (local time is accepted too), to the second; 120 s of slack, as run records get,
+ * absorbs clock steps and how each side reads the start, and a reused pid starts long after the session
+ * did. When either is unknown nothing says the pid was reused, so it counts as the same process: a
+ * running copy is never overlooked.
  */
 export function sameProcess(procStart: string | undefined, startMs: number | undefined): boolean {
   const named = parseProcStart(procStart ?? "");
   if (!named || startMs === undefined) return true;
-  return Math.min(Math.abs(named.utc - startMs), Math.abs(named.local - startMs)) < 2000;
+  return Math.min(Math.abs(named.utc - startMs), Math.abs(named.local - startMs)) < 120_000;
 }
