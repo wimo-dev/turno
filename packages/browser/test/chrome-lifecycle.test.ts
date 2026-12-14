@@ -12,7 +12,7 @@ import { runDoctor } from "../src/doctor.js";
 import { readHealth } from "../src/health.js";
 import { createHost, serve } from "../src/host.js";
 import { startedChromePid } from "../src/lifecycle.js";
-import { readChallenges } from "../src/reputation.js";
+import { readApiBlocks, readChallenges } from "../src/reputation.js";
 import { readRuntimeLock, stopCommand } from "../src/runtime-lock.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { type TurnoTool, turnoZod } from "../src/tools.js";
@@ -97,7 +97,15 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
     res.setHeader("content-type", "text/html; charset=utf-8");
     const path = new URL(req.url ?? "/", "http://x").pathname;
-    if (path === "/challenge")
+    const js = { "content-type": "text/javascript" };
+    if (path.startsWith("/api/"))
+      res.writeHead(path.startsWith("/api/limit/") ? 429 : 403, { "access-control-allow-origin": "*" }).end("{}");
+    else if (path === "/sw.js")
+      res.writeHead(200, js).end(`onmessage = (e) => fetch("/api/denied/sw").then(() => e.source.postMessage(1));`);
+    else if (path === "/worker.js")
+      res.writeHead(200, js).end(`fetch("/api/limit/worker").then(() => postMessage(1));`);
+    else if (path === "/popup") res.end(`<title>Popup</title><script>fetch("/api/limit/popup")</script>`);
+    else if (path === "/challenge")
       res.end("<title>Just a moment...</title><body>Checking your browser before you continue</body>");
     else if (path === "/account") res.end("<title>Account</title><body><h1>Welcome back, Alice</h1></body>");
     // The signed-in app lives in an iframe the page adds once it has loaded.
@@ -400,6 +408,24 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
       "utf8",
     );
     expect(raw).not.toMatch(/secret|challenge\?/);
+  }, 60_000);
+
+  it("logs a refused fetch of the page's own site, its worker's or its popup's, not another site's or a service worker's", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    const r = await start("rep");
+    await r.client.callTool({ name: "browser_navigate", arguments: { url: `${web.url}/blank` } });
+    const run = (fn: string) => r.client.callTool({ name: "browser_evaluate", arguments: { function: fn } });
+    const other = web.url.replace("127.0.0.1", "localhost");
+    await run(`async () => { await fetch("${other}/api/denied/1"); const reg = await navigator.serviceWorker.register("/sw.js");
+      await new Promise((r) => { navigator.serviceWorker.onmessage = r; (reg.installing || reg.waiting || reg.active).postMessage(1); }); }`);
+    await run(`() => new Promise((r) => (new Worker("/worker.js").onmessage = r))`);
+    await run(`() => fetch("/api/limit/123?session=secret")`);
+    await run(`() => { open("${other}/popup"); }`); // its refusal counts under the popup's own site
+    expect(await waitFor(() => readApiBlocks("rep", sb.env).length === 3, 10_000)).toBe(true);
+    const lines = readApiBlocks("rep", sb.env).map((e) => `${e.site} ${e.host}${e.path} ${e.status} ${e.confidence}`);
+    const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
+    expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), at("localhost", "popup")]);
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {

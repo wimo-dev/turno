@@ -1,6 +1,8 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { BrowserContext, Page } from "patchright-core";
 import { type ChallengeKind, classifyChallenge } from "./detectors.js";
+import { sameSiteFrame } from "./health.js";
 import { IdentityError, identityStateDir } from "./ids.js";
 import { identityExists, listIdentities } from "./identities.js";
 
@@ -20,6 +22,7 @@ import { identityExists, listIdentities } from "./identities.js";
  *
  *     {"ts":"2026-11-19T16:00:00.000Z","site":"shop.example.com","kind":"solve","widget":"recaptcha","provider":"task-api","ok":true}
  *
+ * A refused fetch or XHR of a page's own site is an `api-block` line (`watchApiBlocks`): `site` the page's host.
  * An older turno-browser skips those lines when it reads the log.
  */
 
@@ -51,6 +54,17 @@ export interface SolveEvent {
   ok: boolean;
 }
 
+/** A fetch or XHR of the page's own site that the site refused; `possible`: a 401 is often a session that ended. */
+export interface ApiBlockEvent {
+  ts: string;
+  site: string;
+  kind: "api-block";
+  host: string;
+  path: string;
+  status: number;
+  confidence: "possible";
+}
+
 export interface SiteSummary {
   site: string;
   total: number;
@@ -61,6 +75,8 @@ export interface SiteSummary {
   block: number;
   /** Pages that said the account is locked or suspended. */
   locked: number;
+  /** Fetches or XHRs of the site's pages refused with 401, 403, 406 or 429 (`api-block`). */
+  apiBlock: number;
   last7d: number;
   prev7d: number;
   trend: "up" | "down" | "flat";
@@ -109,14 +125,26 @@ export function recordSolve(
   appendLine(id, env, line);
 }
 
-function appendLine(id: string, env: NodeJS.ProcessEnv, line: ChallengeEvent | SolveEvent): void {
+export function recordApiBlock(id: string, env: NodeJS.ProcessEnv, e: Omit<ApiBlockEvent, "ts">, now = new Date()) {
+  appendLine(id, env, { ts: now.toISOString(), ...e });
+}
+
+function appendLine(id: string, env: NodeJS.ProcessEnv, line: ChallengeEvent | SolveEvent | ApiBlockEvent): void {
   const file = reputationPath(id, env);
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
   appendFileSync(file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
   try {
-    if (statSync(file).size > MAX_BYTES) {
-      const lines = readFileSync(file, "utf8").trim().split("\n");
-      writeFileSync(file, `${lines.slice(Math.floor(lines.length / 2)).join("\n")}\n`, { mode: 0o600 });
+    // Past the cap, api-block lines go first, oldest first, so refused fetches never push a block line out.
+    let over = statSync(file).size - MAX_BYTES / 2;
+    if (over > MAX_BYTES / 2) {
+      let lines = readFileSync(file, "utf8").trim().split("\n");
+      lines = lines.filter((l) => {
+        if (over <= 0 || !l.includes('"kind":"api-block"')) return true;
+        over -= Buffer.byteLength(l) + 1;
+        return false;
+      });
+      if (over > MAX_BYTES / 2) lines = lines.slice(Math.floor(lines.length / 2));
+      writeFileSync(file, `${lines.join("\n")}\n`, { mode: 0o600 });
     }
   } catch {
     /* trimming is best effort */
@@ -196,6 +224,12 @@ export function readLoggedSites(id: string, env: NodeJS.ProcessEnv = process.env
   return [...sites];
 }
 
+/** Every refused fetch or XHR of the identity's log, oldest first. */
+export function readApiBlocks(id: string, env: NodeJS.ProcessEnv = process.env): ApiBlockEvent[] {
+  const ok = (e: Partial<ApiBlockEvent> | null) => e?.kind === "api-block" && typeof e.ts === "string" && !!e.site;
+  return readLines(id, env, (v): v is ApiBlockEvent => ok(v as Partial<ApiBlockEvent> | null));
+}
+
 /** Every challenge of the identity's log, oldest first. Lines that do not parse are skipped. */
 export function readChallenges(id: string, env: NodeJS.ProcessEnv = process.env): ChallengeEvent[] {
   return readLines(id, env, isEvent);
@@ -208,7 +242,7 @@ export function readSolves(id: string, env: NodeJS.ProcessEnv = process.env): So
 
 /** Counts per site, most recent first, with the trend of the last 7 days against the 7 before. */
 export function summarizeChallenges(
-  events: readonly ChallengeEvent[],
+  events: readonly (ChallengeEvent | ApiBlockEvent)[],
   now: Date = new Date(),
   solves: readonly SolveEvent[] = [],
 ): SiteSummary[] {
@@ -222,6 +256,7 @@ export function summarizeChallenges(
     verify: 0,
     block: 0,
     locked: 0,
+    apiBlock: 0,
     last7d: 0,
     prev7d: 0,
     trend: "flat",
@@ -230,7 +265,7 @@ export function summarizeChallenges(
   for (const e of events) {
     const s = bySite.get(e.site) ?? empty(e.site, e.ts);
     s.total++;
-    s[e.kind]++;
+    s[e.kind === "api-block" ? "apiBlock" : e.kind]++;
     const age = t - Date.parse(e.ts);
     if (age <= 7 * DAY) s.last7d++;
     else if (age <= 14 * DAY) s.prev7d++;
@@ -258,7 +293,7 @@ export function reputationReport(
   for (const id of list) if (!identityExists(id, env)) throw new IdentityError(`identity "${id}" does not exist`);
   return {
     identities: list.map((id) => {
-      const events = readChallenges(id, env);
+      const events = [...readChallenges(id, env), ...readApiBlocks(id, env)];
       return {
         id,
         file: reputationPath(id, env),
@@ -398,4 +433,47 @@ export function watchChallenges(
     for (const [page, listener] of listeners) page.off?.("load", listener);
     listeners.clear();
   };
+}
+
+/** A path without its query, 3 segments at most: each but a version (`v2`) or a lowercase word (`a-b` too, 24
+ * characters at most, not a run of 12 or more hex letters) as `*`. */
+function pathPattern(pathname: string): string {
+  const parts = pathname.split("/").filter(Boolean);
+  const word = (p: string) => p.length <= 24 && /^(v\d{1,2}|(?![a-f]{12,}$)[a-z]+(?:[-_][a-z]+)*)$/.test(p);
+  const kept = parts.slice(0, 3).map((p) => (word(p) ? p : "*"));
+  return `/${kept.join("/")}${parts.length > 3 ? "/…" : ""}`;
+}
+
+/**
+ * Reports a fetch or XHR of any page of the context refused with 401, 403, 406 or 429 whose host is of its top frame's
+ * site (`sameSiteFrame`). No body is read. A dedicated worker's request counts for its page; a service worker's own
+ * has no page. `fresh` is false for the same site, host, path and status within `dedupeMs`.
+ */
+export function watchApiBlocks(
+  context: Pick<BrowserContext, "on">,
+  onBlock: (event: Omit<ApiBlockEvent, "ts">, page: Page, fresh: boolean) => void,
+  opts: { dedupeMs?: number; now?: () => number } = {},
+): void {
+  const last = new Map<string, number>();
+  context.on("response", (response) => {
+    const status = response.status();
+    if (![401, 403, 406, 429].includes(status)) return;
+    let page: Page, url: URL, site: string;
+    try {
+      const request = response.request();
+      if (request.resourceType() !== "fetch" && request.resourceType() !== "xhr") return;
+      page = request.frame().page();
+      url = new URL(response.url());
+      site = new URL(page.url()).hostname;
+      if (!/^https?:$/.test(url.protocol) || !sameSiteFrame(url.href, page.url())) return;
+    } catch {
+      return; // a service worker's request (no frame), or a page already gone
+    }
+    const event = { site, kind: "api-block", host: url.hostname, path: pathPattern(url.pathname), status } as const;
+    const key = `${site}\n${event.host}\n${event.path}\n${status}`;
+    const t = (opts.now ?? Date.now)();
+    const fresh = t - (last.get(key) ?? -Infinity) >= (opts.dedupeMs ?? 60_000);
+    if (fresh) last.set(key, t);
+    onBlock({ ...event, confidence: "possible" }, page, fresh);
+  });
 }

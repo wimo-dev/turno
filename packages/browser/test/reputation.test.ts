@@ -1,17 +1,20 @@
 import { EventEmitter } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import {
   needsPerson,
   readChallenges,
+  readLoggedSites,
   vaultAnswersCode,
   helperAnswersCode,
+  recordApiBlock,
   recordChallenge,
   reputationPath,
   reputationReport,
   summarizeChallenges,
+  watchApiBlocks,
   watchChallenges,
 } from "../src/reputation.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
@@ -87,6 +90,7 @@ describe("reputation log", () => {
         verify: 0,
         block: 1,
         locked: 0,
+        apiBlock: 0,
         last7d: 3,
         prev7d: 1,
         trend: "up",
@@ -100,6 +104,7 @@ describe("reputation log", () => {
         verify: 2,
         block: 0,
         locked: 0,
+        apiBlock: 0,
         last7d: 0,
         prev7d: 2,
         trend: "down",
@@ -113,6 +118,7 @@ describe("reputation log", () => {
         verify: 0,
         block: 1,
         locked: 0,
+        apiBlock: 0,
         last7d: 0,
         prev7d: 0,
         trend: "flat",
@@ -314,5 +320,58 @@ describe("who answers a challenge page", () => {
     expect(helperAnswersCode(email, hosts, true, true)).toBe(false);
     expect(helperAnswersCode(email, ["other.example"], false, true)).toBe(false);
     expect(helperAnswersCode({ ...email, kind: "captcha" }, hosts, false, true)).toBe(false);
+  });
+});
+
+describe("api blocks", () => {
+  const response = (url: string, status: number, page?: string, type = "fetch") => ({
+    status: () => status,
+    url: () => url,
+    request: () => ({
+      resourceType: () => type,
+      frame: () => (page ? { page: () => ({ url: () => page }) } : assert.fail("no frame")),
+    }),
+  });
+
+  it("hears a refused fetch or XHR of the page's own site only (a 406 too), its path but lowercase words as *", () => {
+    const ctx = new EventEmitter();
+    const seen: unknown[] = [];
+    watchApiBlocks(ctx as never, (event, _page, fresh) => seen.push({ ...event, fresh }), { now: () => 0 });
+    const page = "https://www.example.com/app";
+    // Tokens of letters only, digit-free hex, mixed case and dotted names are *; a lowercase name is kept.
+    ctx.emit("response", response("https://api.example.com/v1/kYzQhTbRwXpLmNvQaFsDgHjK/jane.doe?token=x", 429, page));
+    ctx.emit("response", response("https://api.example.com/v1/deadbeefcafebabefacefeed/Jane-Doe", 429, page, "xhr"));
+    ctx.emit(
+      "response",
+      response("https://www.example.com/janedoe/kYzQhTbRwXp_LmNvQaFs-DgHjK/a.b.example/d", 406, page),
+    );
+    // Another site's host, a status that is no refusal, a page load, a service worker's request (no frame).
+    ctx.emit("response", response("https://analytics.other.example/c", 403, page));
+    ctx.emit("response", response("https://www.example.com/x", 404, page));
+    ctx.emit("response", response("https://www.example.com/x", 403, page, "document"));
+    ctx.emit("response", response("https://www.example.com/x", 401));
+    const at = { site: "www.example.com", kind: "api-block", host: "api.example.com", confidence: "possible" };
+    expect(seen).toEqual([
+      { ...at, path: "/v1/*/*", status: 429, fresh: true },
+      { ...at, path: "/v1/*/*", status: 429, fresh: false },
+      { ...at, host: "www.example.com", path: "/janedoe/*/*/…", status: 406, fresh: true },
+    ]);
+  });
+
+  it("counts an api-block line per site, the readers of other kinds skip it, and past 1 MiB it goes first", () => {
+    addIdentity("school", sb.env);
+    recordChallenge("school", sb.env, { site: "a.example", kind: "block", markers: ["access denied"] }, NOW);
+    const line = { site: "www.example.com", host: "api.example.com", path: "/v1", status: 429 };
+    recordApiBlock("school", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
+    expect(readChallenges("school", sb.env).map((e) => e.site)).toEqual(["a.example"]);
+    expect(readLoggedSites("school", sb.env)).toEqual(["a.example", "www.example.com"]);
+    const { total, sites } = reputationReport(sb.env, ["school"], NOW).identities[0]!;
+    const counts = sites.map((x) => `${x.site} ${x.block} ${x.apiBlock}`);
+    expect([total, counts]).toEqual([2, ["a.example 1 0", "www.example.com 0 1"]]);
+    const file = reputationPath("school", sb.env);
+    writeFileSync(file, readFileSync(file, "utf8").split("\n")[1]!.concat("\n").repeat(7000), { flag: "a" });
+    recordApiBlock("school", sb.env, { ...line, kind: "api-block", confidence: "possible" }, NOW);
+    expect(readFileSync(file, "utf8").length).toBeLessThan(600_000);
+    expect(readLoggedSites("school", sb.env)).toEqual(["a.example", "www.example.com"]);
   });
 });
