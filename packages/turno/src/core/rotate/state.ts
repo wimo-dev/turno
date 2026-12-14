@@ -66,7 +66,12 @@ const CLAIM_VERSION = 1;
 function isTerminalRef(v: unknown): v is TerminalRef {
   if (!isRecord(v)) return false;
   if (v.kind === "orca") return typeof v.handle === "string";
-  return v.kind === "tmux" && typeof v.pane === "string" && (v.socket === undefined || typeof v.socket === "string");
+  return (
+    v.kind === "tmux" &&
+    typeof v.pane === "string" &&
+    (v.socket === undefined || typeof v.socket === "string") &&
+    (v.session === undefined || typeof v.session === "string")
+  );
 }
 
 function isClaim(v: unknown): v is Claim {

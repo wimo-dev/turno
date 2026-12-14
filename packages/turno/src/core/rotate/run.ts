@@ -153,6 +153,7 @@ function step(claim: Claim, patch: Partial<Claim>, deps: RotateDeps): Claim {
     source: next.source,
     target: next.target,
     ...(patch.note ? { note: patch.note } : {}),
+    ...(patch.newTerminal ? { newTerminal: patch.newTerminal } : {}),
   });
   return next;
 }
@@ -370,7 +371,7 @@ async function finishSteps(claim: Claim, s: RotatableSession, deps: RotateDeps):
   const launched: Partial<Claim> = { state: "launched" };
   try {
     if (open) await deps.driver.send(ref, command, { waitSubmit: false });
-    else launched.newTerminal = await deps.driver.create(s.firstCwd, s.name || s.sessionId, command);
+    else launched.newTerminal = await deps.driver.create(s.firstCwd, s.name || s.sessionId, command, claim.sessionId);
   } catch (err) {
     // May have happened: not tried again; the check below tells.
     launched.note = withNote(claim, `the launch may not have happened: ${messageOf(err)}`);

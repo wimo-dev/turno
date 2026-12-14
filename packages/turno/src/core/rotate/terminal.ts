@@ -18,8 +18,11 @@ export interface TerminalDriver {
   send(ref: TerminalRef, text: string, opts?: { waitSubmit?: boolean }): Promise<void>;
   /** Whether the terminal still exists. Rejects when that cannot be told (the program did not run or did not answer). */
   alive(ref: TerminalRef): Promise<boolean>;
-  /** Open a terminal in `cwd` that runs `command`, next to the one this driver was made for. */
-  create(cwd: string, title: string, command: string): Promise<TerminalRef>;
+  /**
+   * Open a terminal in `cwd` that runs `command`, next to the one this driver was made for. `id` (a session
+   * id) names a tmux session when none is left to hold the window.
+   */
+  create(cwd: string, title: string, command: string, id?: string): Promise<TerminalRef>;
 }
 
 type TmuxRef = Extract<TerminalRef, { kind: "tmux" }>;
@@ -179,27 +182,30 @@ function tmuxDriver(env: NodeJS.ProcessEnv, home: TmuxRef): TerminalDriver {
       return (await call(socket, ["display-message", "-p", "-t", pane, "#{pane_id}"])).code === 0;
     },
 
-    async create(cwd, title, command) {
-      // -d keeps the window the person is in; -a with a pane as target opens it after that pane's window,
-      // in that pane's session; -P -F prints the new pane, which is the handle people address.
-      const r = await call(home.socket, [
-        "new-window",
-        "-d",
-        "-a",
-        "-t",
-        home.pane,
-        "-c",
-        cwd,
-        "-n",
-        title,
-        "-P",
-        "-F",
-        "#{pane_id}",
-        command,
-      ]);
-      if (r.code !== 0) throw new Error(`${cmd()} new-window failed: ${why(r)}`);
+    async create(cwd, title, command, id) {
+      // The terminal usually closed with the session, so its pane is gone. Then the window goes into the
+      // pane's session when that still exists, and into a session of its own when it does not.
+      const paneGone = (await call(home.socket, ["display-message", "-p", "-t", home.pane, "#{pane_id}"])).code !== 0;
+      let verb: "new-window" | "new-session";
+      let where: string[];
+      if (!paneGone) {
+        // -a with a pane as target opens the window after that pane's window, in that pane's session.
+        verb = "new-window";
+        where = ["-d", "-a", "-t", home.pane];
+      } else if (home.session && (await call(home.socket, ["has-session", "-t", home.session])).code === 0) {
+        // `<session>:` names the session alone, so the window takes the next free index.
+        verb = "new-window";
+        where = ["-d", "-t", `${home.session}:`];
+      } else {
+        const short = (id ?? "").replace(/\W/g, "").slice(0, 8);
+        verb = "new-session";
+        where = ["-d", "-s", short ? `turno-rotate-${short}` : "turno-rotate"];
+      }
+      // -d keeps the window the person is in; -P -F prints the new pane, which is the handle people address.
+      const r = await call(home.socket, [verb, ...where, "-c", cwd, "-n", title, "-P", "-F", "#{pane_id}", command]);
+      if (r.code !== 0) throw new Error(`${cmd()} ${verb} failed: ${why(r)}`);
       const pane = r.stdout.trim();
-      if (!/^%\d+$/.test(pane)) throw new Error(`${cmd()} new-window did not name the new pane`);
+      if (!/^%\d+$/.test(pane)) throw new Error(`${cmd()} ${verb} did not name the new pane`);
       return { kind: "tmux", pane, ...(home.socket ? { socket: home.socket } : {}) };
     },
   };

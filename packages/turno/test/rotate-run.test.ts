@@ -73,6 +73,8 @@ interface Call {
   ref?: TerminalRef;
   cwd?: string;
   title?: string;
+  /** The session id `create` was given, to name a tmux session. */
+  id?: string;
 }
 
 interface World {
@@ -129,8 +131,8 @@ function world(
         async alive() {
           return o.alive ? o.alive() : true;
         },
-        async create(cwd, title, command) {
-          calls.push({ at: elapsed(), op: "create", cwd, title, text: command });
+        async create(cwd, title, command, id) {
+          calls.push({ at: elapsed(), op: "create", cwd, title, text: command, id });
           return { kind: "tmux", pane: "%9" };
         },
       },
@@ -401,9 +403,19 @@ describe("rotate: one rotation", () => {
     const w = world({ alive: async () => false });
     const claim = await rotateOne(decision, session, w.deps);
     expect(claim.state).toBe("done");
-    expect(w.calls.at(-1)).toMatchObject({ op: "create", cwd: "/home/me/repo", title: "fix tests", text: LAUNCH });
+    expect(w.calls.at(-1)).toMatchObject({
+      op: "create",
+      cwd: "/home/me/repo",
+      title: "fix tests",
+      text: LAUNCH,
+      id: "s-1",
+    });
     expect(claim.newTerminal).toEqual({ kind: "tmux", pane: "%9" });
     expect(readClaim(sb.env, "s-1")?.newTerminal).toEqual({ kind: "tmux", pane: "%9" });
+    // The log names the new terminal on the launched entry, and only there.
+    expect(log().filter((e) => "newTerminal" in e)).toEqual([
+      expect.objectContaining({ event: "launched", newTerminal: { kind: "tmux", pane: "%9" } }),
+    ]);
   });
 
   it("launches nothing when it cannot tell whether the terminal is open", async () => {

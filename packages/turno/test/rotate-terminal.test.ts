@@ -17,10 +17,15 @@ case "$2" in
      echo '{"ok":true,"result":{}}' ;;
 esac`;
 
-/** tmux: new-window prints the new pane; FAKE_FAIL makes the others fail like a pane that is gone. */
+/**
+ * tmux: new-window and new-session print the new pane; FAKE_FAIL makes the other calls fail like a pane that is
+ * gone, and FAKE_NO_SESSION makes has-session fail like a session that is gone too.
+ */
 const FAKE_TMUX = `${record("tmux")}
 case "$*" in
   *new-window*) echo '%9' ;;
+  *new-session*) echo '%11' ;;
+  *has-session*) if [ -n "$FAKE_NO_SESSION" ]; then echo "can't find session" >&2; exit 1; fi ;;
   *) if [ -n "$FAKE_FAIL" ]; then echo "can't find pane" >&2; exit 1; fi
      echo '%3' ;;
 esac`;
@@ -137,10 +142,11 @@ describe("tmux driver", () => {
     ]);
   });
 
-  it("opens a window in the old pane's session without switching to it and returns its pane", async () => {
-    const ref = await tmux().create("/home/me/proj", "api work", "turno work --resume abc");
+  it("opens a window after the old pane, without switching to it, and returns its pane", async () => {
+    const ref = await tmux().create("/home/me/proj", "api work", "turno work --resume abc", "3f2a91c4-7b1e");
     expect(ref).toEqual({ kind: "tmux", pane: "%9", socket: "/tmp/tmux-1000/default" });
     expect(calls("tmux")).toEqual([
+      ["-S", "/tmp/tmux-1000/default", "display-message", "-p", "-t", "%3", "#{pane_id}"],
       [
         "-S",
         "/tmp/tmux-1000/default",
@@ -158,6 +164,61 @@ describe("tmux driver", () => {
         "#{pane_id}",
         "turno work --resume abc",
       ],
+    ]);
+  });
+
+  it("opens the window in the old pane's session when the pane is gone", async () => {
+    const withSession: TerminalRef = { ...tmuxRef, session: "$3" };
+    sb.env.FAKE_FAIL = "1";
+    const ref = await tmux(withSession).create("/home/me/proj", "api work", "turno work --resume abc", "3f2a91c4-7b1e");
+    expect(ref).toEqual({ kind: "tmux", pane: "%9", socket: "/tmp/tmux-1000/default" });
+    expect(calls("tmux")).toEqual([
+      ["-S", "/tmp/tmux-1000/default", "display-message", "-p", "-t", "%3", "#{pane_id}"],
+      ["-S", "/tmp/tmux-1000/default", "has-session", "-t", "$3"],
+      [
+        "-S",
+        "/tmp/tmux-1000/default",
+        "new-window",
+        "-d",
+        "-t",
+        "$3:",
+        "-c",
+        "/home/me/proj",
+        "-n",
+        "api work",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "turno work --resume abc",
+      ],
+    ]);
+  });
+
+  it.each([
+    ["the ref has no session id", tmuxRef, "", ["display-message"]],
+    ["that session is gone too", { ...tmuxRef, session: "$3" }, "1", ["display-message", "has-session"]],
+  ] as const)("starts a session of its own when the pane is gone and %s", async (_why, ref, noSession, before) => {
+    sb.env.FAKE_FAIL = "1";
+    sb.env.FAKE_NO_SESSION = noSession;
+    const made = await tmux(ref).create("/home/me/proj", "api work", "turno work --resume abc", "3f2a91c4-7b1e");
+    expect(made).toEqual({ kind: "tmux", pane: "%11", socket: "/tmp/tmux-1000/default" });
+    const argv = calls("tmux");
+    expect(argv.map((a) => a[2])).toEqual([...before, "new-session"]);
+    expect(argv.at(-1)).toEqual([
+      "-S",
+      "/tmp/tmux-1000/default",
+      "new-session",
+      "-d",
+      "-s",
+      "turno-rotate-3f2a91c4",
+      "-c",
+      "/home/me/proj",
+      "-n",
+      "api work",
+      "-P",
+      "-F",
+      "#{pane_id}",
+      "turno work --resume abc",
     ]);
   });
 

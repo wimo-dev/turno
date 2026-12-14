@@ -11,7 +11,10 @@ import { findTranscript, transcriptCwd } from "../transcript.js";
  */
 
 /** Where a session's terminal is, in the words of the program that owns it. */
-export type TerminalRef = { kind: "orca"; handle: string } | { kind: "tmux"; pane: string; socket?: string };
+export type TerminalRef =
+  | { kind: "orca"; handle: string }
+  /** `session` is the tmux session id (`$3`) of the pane, so a window can still be opened when the pane is gone. */
+  | { kind: "tmux"; pane: string; socket?: string; session?: string };
 
 export interface RotatableSession {
   sessionId: string;
@@ -88,9 +91,10 @@ export function processEnv(
   return undefined;
 }
 
-/** `TMUX` is `<socket path>,<server pid>,<session index>`. */
-function tmuxSocket(tmux: string | undefined): string | undefined {
-  return /^(.+),\d+,\d+$/.exec(tmux ?? "")?.[1];
+/** `TMUX` is `<socket path>,<server pid>,<session id number>`: the socket, and the id tmux writes as `$<number>`. */
+function tmuxServer(tmux: string | undefined): { socket?: string; session?: string } {
+  const m = /^(.+),\d+,(\d+)$/.exec(tmux ?? "");
+  return m?.[1] && m[2] ? { socket: m[1], session: `$${m[2]}` } : {};
 }
 
 /**
@@ -100,8 +104,8 @@ function tmuxSocket(tmux: string | undefined): string | undefined {
 function terminalOf(vars: Record<string, string> | undefined): TerminalRef | undefined {
   if (!vars) return undefined;
   if (vars.TMUX_PANE) {
-    const socket = tmuxSocket(vars.TMUX);
-    return { kind: "tmux", pane: vars.TMUX_PANE, ...(socket ? { socket } : {}) };
+    const { socket, session } = tmuxServer(vars.TMUX);
+    return { kind: "tmux", pane: vars.TMUX_PANE, ...(socket ? { socket } : {}), ...(session ? { session } : {}) };
   }
   if (vars.ORCA_TERMINAL_HANDLE) return { kind: "orca", handle: vars.ORCA_TERMINAL_HANDLE };
   return undefined;

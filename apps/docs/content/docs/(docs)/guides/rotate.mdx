@@ -1,11 +1,11 @@
 ---
 title: My sessions stall at the usage limit
-description: Let turno move a live Claude Code session to another of your accounts when its account nears a limit, and continue the same conversation in the same terminal.
+description: Let turno move a live Claude Code session to another of your accounts when its account nears a limit, and continue the same conversation in its terminal.
 ---
 
 This guide turns on `turno rotate`, so a long session that runs while you are away moves to another of your accounts before its own account is used up, instead of waiting until you paste a `--resume` command into a new terminal.
 
-turno already knows how much each account has used and which sessions are live. rotate adds the trigger and the typing: a watcher reads both, asks the session to pause, ends it, and starts the same conversation again under another profile, in the same terminal and the same folder. It works for Claude Code profiles, on the machine where the watcher runs.
+turno already knows how much each account has used and which sessions are live. rotate adds the trigger and the typing: a watcher reads both, asks the session to pause, ends it, and starts the same conversation again under another profile, in its terminal and in the folder the conversation began in. It works for Claude Code profiles, on the machine where the watcher runs.
 
 <Callout title="Check your plan first" type="warn">
 Each account you add is yours and stays bound by its vendor's terms; turno does not change them. Check that your plan allows several accounts, and use each one for what its terms allow (for example, a work account for work): `exclude` keeps an account out of rotate. Vendors' usage policies forbid using accounts to get around usage limits or safeguards, so read your plan's terms before you turn rotate on, and do not use it for that. See [Vendor terms](/docs/security#vendor-terms).
@@ -13,7 +13,7 @@ Each account you add is yours and stays bound by its vendor's terms; turno does 
 
 ## What you need
 
-- Two or more Claude Code profiles, each signed in on this machine ([I have work and personal accounts](/docs/guides/work-and-personal) sets them up). A profile that is not signed in here is never a target.
+- Two or more Claude Code profiles, each signed in on this machine ([I have work and personal accounts](/docs/guides/work-and-personal) sets them up). A profile that turno finds signed out here is never a target; when it cannot tell, it counts as signed in.
 - Sessions that run in an Orca terminal or in a tmux pane. rotate types into the terminal; it does not read the screen or drive the mouse.
 
 ## When it acts
@@ -22,10 +22,10 @@ Every 60 seconds the watcher looks at each live session. A session moves when al
 
 - **Its account is near the limit.** The 5-hour or the weekly window is at `threshold` percent used or more (95 by default), and that window resets later than the account would run out. The pace comes from how fast the window rose over the last hour; until there are two readings five minutes apart, the reset has to be more than 20 minutes away. A window that already reset counts as empty. When the window resets before the account would run out, nothing moves: the session waits for the reset.
 - **The usage is recent.** It comes from the snapshot the status line last wrote for the profile, the numbers [`turno limit show`](/docs/reference/cli/limit) prints. A snapshot older than 10 minutes counts as unknown, and rotate does nothing on it.
-- **Another profile has room.** A target is a profile of the pool (every Claude Code profile that is not excluded, unless `pool` lists some) that is signed in here, is not marked exhausted, and has used less than 70% of its 5-hour window and less than 90% of its weekly one. The one with the most room wins, and a tie goes to the profile rotate moved a session into longest ago. When none qualifies, rotate records "no target" and the session keeps working until its own limit.
+- **Another profile has room.** A target is a profile of the pool (every Claude Code profile that is not excluded, unless `pool` lists some) that is not signed out here, is not marked exhausted, and has used less than 70% of its 5-hour window and less than 90% of its weekly one. The room counts what rotate already sent that way in the last hour, 10 points of it per move, so a profile that took a move lately has less. The one with the most room wins, and a tie goes to the profile rotate moved a session into longest ago. When none qualifies, rotate records "no target" and the session keeps working until its own limit.
 - **The session did not move lately.** A session is not moved twice within 30 minutes, and at most three times in 24 hours.
 
-When several sessions of one account qualify in the same tick, all of them get their pause prompt at once, so they pause while quota remains. Their relaunches then run one at a time, and each picks the target with the most room left after the one before, so they spread over the targets.
+When several sessions of one account qualify in the same tick, all of them get their pause prompt at once, so they pause while quota remains. Each session's target is chosen when it is asked to pause, and every choice uses up 10 points of that target's room, so the sessions spread over the targets. Their relaunches then run one at a time.
 
 ## Which sessions it can move
 
@@ -80,7 +80,7 @@ Once the pause turn is over, rotate types `/exit`. A process that is still alive
 
 ### Relaunch in the same terminal
 
-rotate types `cd <folder> && <launcher> <target> --resume <session> '<resume prompt>'`, where the folder is the one the conversation began in. If the terminal closed with the session, rotate opens a new one in the same folder (an Orca terminal, or a tmux window next to the old pane) and the log names it.
+rotate types `cd <folder> && <launcher> <target> --resume <session> '<resume prompt>'`, where the folder is the one the conversation began in. If the terminal closed with the session, rotate opens a new one in that folder and the `launched` entry of the log names it: an Orca terminal, or in tmux a window in the old pane's session, or a session of its own called `turno-rotate-<id>` when that session is gone too.
 
 </Step>
 <Step>
@@ -96,10 +96,11 @@ Every state change is written to the claim and appended to the log.
 
 ## What it never does
 
-- **It never moves a session onto an excluded profile, or off one.** A profile outside a non-empty `pool` is left alone the same way.
+- **It never moves a session onto an excluded profile, or off one.** `turno rotate now` refuses an excluded profile on either side too. The watcher never moves a session onto or off a profile outside a non-empty `pool`; `turno rotate now` applies `pool` to the target only.
+- **It never touches a non-interactive session.** A session started with `claude -p`, through the SDK or from the desktop app is left to whatever started it.
 - **It never types into a session that is not idle.** Not the pause prompt, and not `/exit`.
 - **It never runs two copies of a conversation.** The new session starts only when the old process is gone and no other process runs that conversation. A step that may or may not have happened is recorded and never repeated.
-- **It never signs in.** A profile that is not signed in on this machine is not a target, and the new session uses the target's own login: turno does not read, copy or forward tokens.
+- **It never signs in.** A profile that is signed out on this machine is not a target, and the new session uses the target's own login: turno does not read, copy or forward tokens.
 - **It never moves a session to another machine.** Each machine has its own watcher, and nothing runs over SSH.
 - **It never touches Codex, Copilot or Cursor profiles.** The usage windows come from Claude Code only.
 - **It never sends a message elsewhere.** The record is the log and `turno rotate status`.
@@ -151,7 +152,7 @@ Each session shows its name, profile, status, the percent used of its account's 
 turno rotate now 3f2a
 ```
 
-`now` takes a session id, or its first characters, and runs the sequence above once, whatever the session's usage. It picks the profile with the most room, or the one you name with `--to personal`, and prints `<session> now runs under <profile>` when the new session runs. It refuses an excluded profile on either side.
+`now` takes a session id, or its first characters, and runs the sequence above once, whatever the session's usage. It picks the profile with the most room, or the one you name with `--to personal`, and prints `<session> now runs under <profile>` when the new session runs. It refuses an excluded profile on either side, and a target outside `pool`.
 
 </Step>
 <Step>
@@ -204,7 +205,7 @@ pause_prompt = "The {source} account is at {percent}% and resets in {reset_in}. 
 resume_prompt = "Continue from the resume note. This session moved from {source} to {target}. Run /pick-up first."
 ```
 
-Whatever the pause prompt says, it has to end with the session running `turno rotate ready`, because that is how the session says it paused. The command works only from inside the session being moved, and only while a rotation waits for it; anywhere else it exits with an error that says no rotation waits. If it never comes, rotate waits `ready_timeout` and goes on without it.
+Whatever the pause prompt says, it has to end with the session running `turno rotate ready`, because that is how the session says it paused. The command works only from inside the session being moved, and only while a rotation waits for it; anywhere else it exits with an error: `CLAUDE_CODE_SESSION_ID is empty; run this from inside the Claude Code session being moved` outside a session, `no rotation is waiting for session <id>` when none is under way, and `the rotation of session <id> is claimed, not waiting for ready` before the pause prompt went out (another state shows in place of `claimed`). If it never comes, rotate waits `ready_timeout` and goes on without it.
 
 ## Every key
 
@@ -213,14 +214,14 @@ Whatever the pause prompt says, it has to end with the session running `turno ro
 enabled = true          # true whenever the table exists
 threshold = 95          # percent used of the 5-hour or weekly window, 50 to 99
 exclude = []            # never a target, and their sessions are never moved
-pool = []               # empty: every signed-in Claude Code profile that is not excluded
+pool = []               # empty: every Claude Code profile that is not excluded or signed out
 launcher = "turno"      # one word; called as: <launcher> <target> --resume <session> <prompt>
 terminal = "auto"       # auto, orca or tmux
 ready_timeout = "10m"   # how long a session has to say it paused, like "90s"
 # pause_prompt and resume_prompt: see above for their defaults
 ```
 
-`pool` lists the profiles that may take part; a profile in both `pool` and `exclude` is an error. With a pool, rotate moves sessions between the profiles it lists and leaves the others alone. `launcher` is for a machine where a command of your own opens a profile by name; it has to take the profile first, then `--resume <session>` and the prompt. The keys are also in the [config.toml reference](/docs/reference/config-toml).
+`pool` lists the profiles that may take part; a profile in both `pool` and `exclude` is an error. With a pool, the watcher moves sessions between the profiles it lists and leaves the others alone; `turno rotate now` applies the pool to the target only. `launcher` is for a machine where a command of your own opens a profile by name; it has to take the profile first, then `--resume <session>` and the prompt. The keys are also in the [config.toml reference](/docs/reference/config-toml).
 
 ## Watch it, pause it, put it right
 

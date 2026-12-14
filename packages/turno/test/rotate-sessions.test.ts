@@ -91,7 +91,7 @@ describe("rotatableSessions", () => {
     expect(s!.pid).toBeGreaterThan(0);
   });
 
-  it("finds the terminal from the tmux pane and its socket, else the Orca handle", () => {
+  it("finds the terminal from the tmux pane, its socket and session, else the Orca handle", () => {
     const orca = live("orca", { profile: "work" });
     const both = live("both", { profile: "work" });
     const tmux = live("tmux", { profile: "work" });
@@ -110,8 +110,8 @@ describe("rotatableSessions", () => {
       rotatableSessions(sb.env, config(), (pid) => table[pid]).map((s) => [s.sessionId, s.terminal]),
     );
     expect(by.orca).toStrictEqual({ kind: "orca", handle: "term_1" });
-    expect(by.both).toStrictEqual({ kind: "tmux", pane: "%2", socket: "/tmp/tmux-1000/default" });
-    expect(by.tmux).toStrictEqual({ kind: "tmux", pane: "%4", socket: "/tmp/tmux-1000/side" });
+    expect(by.both).toStrictEqual({ kind: "tmux", pane: "%2", socket: "/tmp/tmux-1000/default", session: "$0" });
+    expect(by.tmux).toStrictEqual({ kind: "tmux", pane: "%4", socket: "/tmp/tmux-1000/side", session: "$1" });
     expect(by.bare).toStrictEqual({ kind: "tmux", pane: "%5" });
     expect(by.none).toBeUndefined();
     expect(by.gone).toBeUndefined();
