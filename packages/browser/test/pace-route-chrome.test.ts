@@ -236,7 +236,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     // The page's own two, told of past the wait, go as its own; each late news drops its own, oldest first.
     const twice =
       "Promise.all([window.poll('/lost'), new Promise((r) => setTimeout(r, 50)).then(() => window.poll('/lost'))])";
-    expect(await took(() => ask(twice))).toBeGreaterThanOrEqual(3_000);
+    const ms = await took(() => ask(twice));
+    expect([ms >= 1_500, ms < 3_000]).toEqual([true, true]); // The wait is 1.5 s; its news is kept for 3 s.
     const gaveUp = (route as unknown as { late: Map<string, unknown[]> }).late;
     await vi.waitUntil(() => !gaveUp.get("http://site.test/lost")?.length, { timeout: 5_000, interval: 20 });
     const asked = performance.now();
@@ -250,7 +251,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     const pace = { budgets: [{ match: "site.test/pp", limit: 100, window: "1s" }], default: { interval: "1h" } };
     const { route } = await paced(pace);
     // A popup polls /pp, and fetches /once, from its first moment, before Chrome tells of its requests:
-    // neither first one is ever told. /once's waits its 3 s and stays on the list of the late.
+    // neither first one is ever told. Each is the popup's own and stays on the list of the late.
     const go = "const go=()=>fetch('/pp').catch(()=>window.stopped++);go();setInterval(go,300);fetch('/once')";
     const popped = `<script>window.stopped=0;${go}</script>`;
     await context!.route("http://site.test/popped", (r) => r.fulfill({ contentType: "text/html", body: popped }));
@@ -298,6 +299,65 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       await context!.close();
     }
   }, 120_000);
+
+  it("paces the agent's burst in a new tab at once, and never waits on a page Chrome cannot tell of", async () => {
+    // Chrome's reports 300 ms late, as on a busy machine.
+    await paced({ default: { interval: "1h" } }, undefined, () => 300);
+    // A tab the agent opens and fires 300 from as soon as it loads: one goes, the rest are paced.
+    const tab = await context!.newPage();
+    await tab.goto("http://site.test/");
+    const burst = () =>
+      Promise.all(Array.from({ length: 300 }, (_, i) => fetch(`http://other.test/b${i}`).then(String, () => "x")));
+    expect((await tab.evaluate(burst)).filter((r) => r !== "x").length).toBe(1);
+    // A page with no CDP (not Chrome): its requests are the page's own at once, not after the wait.
+    vi.spyOn(context!, "newCDPSession").mockRejectedValue(new Error("no CDP"));
+    const blind = await context!.newPage();
+    await blind.goto("http://third.test/");
+    expect(await took(() => blind.evaluate(() => fetch("http://other.test/c")))).toBeLessThan(1_500);
+  });
+
+  it("takes what a popup asks for before it is watched as its own at once, and drops Chrome's news of it", async () => {
+    // Chrome's reports 300 ms late, as on a busy machine.
+    const { route } = await paced({ default: { interval: "1h" } }, undefined, () => 300);
+    // A popup that asks for /a and /b `?<ms>` after it loads, and shows how long they took or that they timed out.
+    const own = `<script>const t0 = performance.now(), signal = AbortSignal.timeout(2_500);
+      setTimeout(() => Promise.all(["/a", "/b"].map((u) => fetch(u, { signal }))).then(() => performance.now() - t0,
+        () => "timed out").then((ms) => { document.title = ms; }), Number(location.search.slice(1)))</script>`;
+    await context!.route("http://site.test/popup?*", (r) => r.fulfill({ contentType: "text/html", body: own }));
+    await page.goto("http://site.test/");
+    const popup = async (after: number) => {
+      const opens = (u: string) => void window.open(u);
+      const [pop] = await Promise.all([context!.waitForEvent("page"), page.evaluate(opens, `/popup?${after}`)]);
+      await pop.waitForFunction(() => document.title, undefined, { timeout: 5_000 });
+      return pop;
+    };
+    const spy = vi.spyOn(context!, "newCDPSession");
+    const open = spy.getMockImplementation()!;
+    // The route's CDP session on a new page comes 800 ms late: what the popup asks for until then goes at
+    // once, well within the site's own timeout.
+    spy.mockImplementation((target) => new Promise((r) => setTimeout(r, 800)).then(() => open(target)));
+    expect(Number(await (await popup(0)).title())).toBeLessThan(1_000);
+    // Network.enable answered 2 s late: Chrome tells of what the popup asks for meanwhile (at 0.5 s), and
+    // that news is dropped, not taken for the agent's next request to the URL.
+    spy.mockImplementation(async (target) => {
+      const cdp = await open(target);
+      const [send, late] = [cdp.send.bind(cdp), (r: unknown) => new Promise((d) => setTimeout(() => d(r), 2_000))];
+      cdp.send = ((m: "Network.enable", p?: never) =>
+        m === "Network.enable" ? send(m).then(late) : send(m, p)) as never;
+      return cdp;
+    });
+    const pop = await popup(500);
+    const watched = (route as unknown as { watched: WeakSet<Page> }).watched;
+    await vi.waitUntil(() => watched.has(pop), { timeout: 5_000, interval: 20 });
+    expect(
+      await pop.evaluate(() =>
+        fetch("/a").then(
+          () => "went",
+          () => "stopped",
+        ),
+      ),
+    ).toBe("stopped");
+  });
 
   it("hears of a worker's and a frame's requests in other processes, and no redirect's next hop", async () => {
     const { route } = await paced({ default: { interval: "1h" } });
