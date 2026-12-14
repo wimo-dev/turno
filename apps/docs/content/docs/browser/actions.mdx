@@ -382,6 +382,17 @@ script in the page can change that back (and the page can see the change), so it
 hardening. An [identity policy](/docs/browser/policy) that lists `evaluate` turns both off. Any
 other value of the variable than `on` or `off` stops the server with an error.
 
+### PDFs
+
+`browser_pdf_save` takes Chrome's print options besides `filename`: `format` (`Letter`, the
+default, `Legal`, `Tabloid`, `Ledger`, `A0` to `A6`); `landscape`, `printBackground` and
+`preferCSSPageSize` (the page's CSS size wins over `format`), all `false` unless set; `margin`
+(`top`, `right`, `bottom`, `left`, each a length like `1cm`, `.5in` or `20px`); `scale` (0.1 to 2);
+`pageRanges` (`"1-5, 8, 11-13"`, no range ending before it starts); and `media` (`print`, the
+default, or `screen` while the page prints, then back to what `browser_emulate_media` set). Other
+values are refused before the page prints. Only Chromium makes PDFs: on Camoufox the call fails and
+says so, and read mode refuses it.
+
 ### A request's response
 
 `browser_network_request` with `part` set to `response-body` or `response-headers`, with or
