@@ -35,6 +35,21 @@ export type PaceEvent = { at: number; text: string; error?: string; session?: st
 const TAG = randomUUID();
 /** How long the route waits for Chrome to tell who began a request, and keeps what it told. */
 const TELL_MS = 3_000;
+/**
+ * Workers and frames in other processes tell of their requests on their own targets, attached
+ * unflattened (this session cannot route a flat one's events). Playwright holds a new one until it
+ * has set it up, which is after it is asked to tell (not holding it here too: a held worker's
+ * requests then never reach the route).
+ */
+const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: false, flatten: false };
+/** What the route reads of CDP's `Network.requestWillBeSent`. */
+type WillBeSent = {
+  wallTime: number;
+  type?: string;
+  redirectResponse?: object;
+  request: { url: string };
+  initiator: { stack?: { callFrames: { url: string }[] } };
+};
 type Send = (
   object: unknown,
   method: string,
@@ -232,8 +247,11 @@ export class PaceRoute {
     }
   }
 
-  /** Whether an agent's script began a request to `url` of `page`, as Chrome tells over CDP within
-   * TELL_MS; one with no page (a service worker's), or no news by then, is the page's own. */
+  /**
+   * Whether an agent's script began a request to `url` of `page`, as Chrome tells over CDP on its
+   * page's target or its worker's or frame's, awaited up to TELL_MS. One with no page (a service
+   * worker's), or no news by then, is the page's own.
+   */
   private async scripted(url: string, page: Page | undefined): Promise<boolean> {
     const told = this.fresh(this.told, url).shift();
     if (told) return told.scripted;
@@ -273,27 +291,52 @@ export class PaceRoute {
     return map.get(url) ?? map.set(url, []).get(url)!;
   }
 
-  /** Has Chrome tell of the fetch/XHR requests `page` starts, and whether an agent's script began each (CDP: Chrome only). */
+  private tell(e: WillBeSent): void {
+    // A redirect goes on as the same request, which the route saw once.
+    if (!["Fetch", "XHR"].includes(e.type ?? "") || e.redirectResponse) return;
+    const url = e.request.url;
+    // News of a request that began after the route saw another to this URL is not that one's: Chrome
+    // never tells of some (a new tab's first moment). Those are the page's own, and their place goes.
+    const began = e.wallTime * 1_000;
+    const late = this.fresh(this.late, url);
+    while (late.length && late[0]!.wall + 2 < began) late.shift();
+    if (late.shift()) return;
+    const queue = this.waiting.get(url) ?? [];
+    while (queue.length && queue[0]!.wall + 2 < began) queue.shift()!.tell(false);
+    // Chrome gives one frame, the frame that called fetch (the Runtime agent, which would give more, is off).
+    const scripted = !!e.initiator.stack?.callFrames[0]?.url.startsWith(TAG);
+    const waiting = queue.shift();
+    if (waiting) waiting.tell(scripted);
+    else this.fresh(this.told, url).push({ at: performance.now(), scripted });
+  }
+
+  /** Has Chrome tell of the fetch/XHR requests of `page`, its workers and its frames in other processes (CDP: Chrome only). */
   private async watch(page: Page): Promise<void> {
     const cdp = await this.context.newCDPSession(page).catch(() => undefined);
-    cdp?.on("Network.requestWillBeSent", (e) => {
-      if (!["Fetch", "XHR"].includes(e.type ?? "")) return;
-      const url = e.request.url;
-      // News of a request that began after the route saw another to this URL is not that one's: Chrome
-      // never tells of some (a new tab's first moment). Those are the page's own, and their place goes.
-      const began = e.wallTime * 1_000;
-      const late = this.fresh(this.late, url);
-      while (late.length && late[0]!.wall + 2 < began) late.shift();
-      if (late.shift()) return;
-      const queue = this.waiting.get(url) ?? [];
-      while (queue.length && queue[0]!.wall + 2 < began) queue.shift()!.tell(false);
-      // Chrome gives one frame, the frame that called fetch (the Runtime agent, which would give more, is off).
-      const scripted = !!e.initiator.stack?.callFrames[0]?.url.startsWith(TAG);
-      const waiting = queue.shift();
-      if (waiting) waiting.tell(scripted);
-      else this.fresh(this.told, url).push({ at: performance.now(), scripted });
-    });
-    await cdp?.send("Network.enable").catch(() => {});
+    if (!cdp) return;
+    type Post = (method: string, params: object) => void;
+    let id = 0;
+    const to = (send: Post, sessionId: string) => (method: string, params: object) =>
+      send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id: ++id, method, params }) });
+    // biome-ignore lint/suspicious/noExplicitAny: CDP messages of any target, unwrapped as they come.
+    const on = (method: string, params: any, send: Post): void => {
+      if (method === "Network.requestWillBeSent") this.tell(params);
+      else if (method === "Target.attachedToTarget" && ["iframe", "worker"].includes(params.targetInfo.type)) {
+        for (const [m, p] of [
+          ["Network.enable", {}],
+          ["Target.setAutoAttach", AUTO_ATTACH],
+        ] as const)
+          to(send, params.sessionId)(m, p);
+      } else if (method === "Target.receivedMessageFromTarget") {
+        const message = JSON.parse(params.message);
+        if (message.method) on(message.method, message.params, to(send, params.sessionId));
+      }
+    };
+    const send: Post = (method, params) =>
+      void cdp.send(method as "Target.sendMessageToTarget", params as never).catch(() => {});
+    for (const method of ["Network.requestWillBeSent", "Target.attachedToTarget", "Target.receivedMessageFromTarget"])
+      cdp.on(method as "Target.attachedToTarget", (params) => on(method, params, send));
+    await Promise.all([cdp.send("Network.enable"), cdp.send("Target.setAutoAttach", AUTO_ATTACH)]).catch(() => {});
   }
 
   private async stop(route: Route, error: string, session: string | undefined, at: number): Promise<void> {
