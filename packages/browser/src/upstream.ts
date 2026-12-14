@@ -58,6 +58,7 @@ export interface ToolSchema {
 export interface ZodObject extends ZodType {
   parse(value: unknown): Record<string, unknown>;
   safeParse(value: unknown): { success: true; data: Record<string, unknown> } | { success: false; error: unknown };
+  extend(shape: Record<string, ZodType>): ZodObject;
 }
 
 export interface UpstreamTool {
@@ -257,6 +258,14 @@ interface ZodType {
   optional(): ZodType;
 }
 
+/** A string or a number schema, with the checks turno adds to one. */
+interface ZodChecked extends ZodType {
+  min(n: number, message: string): ZodChecked;
+  max(n: number, message: string): ZodChecked;
+  regex(pattern: RegExp, message: string): ZodChecked;
+  refine(check: (value: string) => boolean, params: { message: string }): ZodType;
+}
+
 interface ZodArray extends ZodType {
   min(n: number): ZodArray;
   max(n: number): ZodArray;
@@ -265,9 +274,9 @@ interface ZodArray extends ZodType {
 /** The bundled zod v4: the constructors a turno tool uses, and what the host needs. */
 export interface Zod {
   object(shape: Record<string, ZodType>): ZodObject;
-  string(): ZodType;
+  string(): ZodChecked;
   enum(values: readonly [string, ...string[]]): ZodType;
-  number(): ZodType;
+  number(): ZodChecked;
   boolean(): ZodType;
   unknown(): ZodType;
   array(item: ZodType): ZodArray;

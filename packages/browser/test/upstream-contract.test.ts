@@ -149,6 +149,12 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
         sb.home,
       );
       expect(host.length).toBeGreaterThanOrEqual(25 + TURNO_NAMES.length);
+      // browser_pdf_save takes Chrome's print options besides upstream's filename (`pdf-tool.ts`).
+      const tools = host as { name: string; inputSchema: { properties: object } }[];
+      const pdf = tools.find((t) => t.name === "browser_pdf_save")!;
+      const { filename, ...options } = pdf.inputSchema.properties as Record<string, unknown>;
+      expect(Object.keys(options)).toContain("pageRanges");
+      pdf.inputSchema.properties = { filename };
       expect(host.slice(0, host.length - TURNO_NAMES.length)).toEqual(stock);
       expect(host.slice(-TURNO_NAMES.length).map((t) => (t as { name: string }).name)).toEqual(TURNO_NAMES);
     }

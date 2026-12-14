@@ -206,6 +206,7 @@ import {
 } from "./upstream.js";
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
+import { pdfOptionTools } from "./pdf-tool.js";
 import { CpuMeter } from "./cpu-metrics.js";
 import type { TurnoNote } from "./notes.js";
 
@@ -4095,7 +4096,7 @@ export function createHost(options: HostOptions): Host {
   refuseCaps(options.config, policy, disabled, options.identity);
   const clash = capsEngineClash(startEngine(atStart, options), given);
   if (clash) throw new Error(clash);
-  const stock = tools.filteredTools(config).filter((t) => !disabled.has(t.schema.name));
+  const stock = pdfOptionTools(tools.filteredTools(config)).filter((t) => !disabled.has(t.schema.name));
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
   // The model for natural language actions and the captcha solver, from identity.json and the
