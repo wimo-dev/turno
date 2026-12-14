@@ -1,0 +1,142 @@
+import { randomBytes } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { type Server, createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { browserSlot } from "../src/browser-slots.js";
+import { identityStateDir } from "../src/ids.js";
+import type { PaceSettings } from "../src/pace.js";
+import { writeIdentitySettings } from "../src/settings.js";
+import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+/**
+ * An identity's pace on a real Google Chrome, through the built server, on a local site that counts what it
+ * serves: `/reload` reloads every 300 ms, `/later` goes on to `/once` once its `/release` is answered.
+ */
+const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
+const reason = chromeUnavailable();
+let sb: Sandbox;
+let transport: StdioClientTransport | undefined;
+let server: Server | undefined;
+const served: string[] = [];
+const releases: { end: (body: string) => void }[] = [];
+const LATER =
+  "fetch('/release').then(() => { location.href = '/once'; return fetch('/after'); }).then(() => document.body.append('tried'))";
+beforeEach(() => void (sb = sandbox()));
+afterEach(async () => {
+  await transport?.close().catch(() => {});
+  await new Promise((r) => server?.close(r));
+  await stopSandboxProcesses(sb.home);
+  sb.cleanup();
+});
+
+async function call(client: Client, name: string, args: Record<string, unknown> = {}, onprogress?: () => void) {
+  const res = await client.callTool({ name, arguments: args }, undefined, { onprogress });
+  const text = ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
+  return { text, error: Boolean(res.isError) };
+}
+
+/**
+ * The server on `pace` (budgets on `127.0.0.1:*`, the site), with `pace.json` as `used` left it, its
+ * browser launched by a call the 2 s call limit leaves alone (it counts a launch) unless not `launch`.
+ */
+async function start(pace: PaceSettings, used: Record<string, number[]> = {}, env = sb.env, launch = true) {
+  served.length = 0;
+  server = createServer((req, res) => {
+    served.push(req.url ?? "");
+    if (req.url === "/release") return void releases.push(res);
+    res.setHeader("content-type", "text/html");
+    res.setHeader("cache-control", "max-age=3600");
+    const next = { "/reload": "setTimeout(() => location.reload(), 300)", "/later": LATER }[req.url ?? ""];
+    res.end(`<title>site</title>${next ? `<script>${next}</script>` : ""}`);
+  });
+  await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+  writeIdentitySettings("site", { pace }, sb.env);
+  mkdirSync(identityStateDir("site", sb.env), { recursive: true });
+  writeFileSync(join(identityStateDir("site", sb.env), "pace.json"), JSON.stringify({ budgets: used }));
+  transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [bin, "--identity", "site", "--headless", "--timeout-navigation", "2000"],
+    env: { TURNO_BROWSER_CALL_TIMEOUT: "2s", ...env } as Record<string, string>,
+    cwd: sb.home,
+    stderr: "pipe",
+  });
+  const client = new Client({ name: "pace-chrome", version: "0.0.0" });
+  await client.connect(transport);
+  const site = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
+  const go = (path: string, note?: () => void) => call(client, "browser_navigate", { url: `${site}${path}` }, note);
+  if (launch) expect((await call(client, "browser_wait_for", { time: 0.1 })).error).toBe(false);
+  return { site, go, client };
+}
+
+/** Lets the `/later` page go on to `/once`, until it fetched `/after`. */
+async function release(from = served.length, soon = { timeout: 10_000, interval: 20 }) {
+  await vi.waitUntil(() => releases.splice(0).map((res) => res.end("go")).length, soon);
+  await vi.waitUntil(() => served.slice(from).includes("/after"), soon);
+}
+const timed = async <T>(go: () => Promise<T>, t0 = Date.now()) => [await go(), Date.now() - t0] as const;
+
+describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
+  it("holds browser_navigate before it navigates, its first too, and stops what goes past the longest hold", async (t) => {
+    const budgets = [
+      { match: "127.0.0.1:*/page", limit: 1, window: "20s" }, // Past a slow start: the gate reads pace.json only then.
+      { match: "127.0.0.1:*/once", limit: 2, window: "1h" },
+    ];
+    // The first call, with the budget used by an earlier server and the one browser allowed held by another
+    // process for a moment (told of): several seconds of window remain, past the 2 s navigation timeout.
+    const env = { ...sb.env, TURNO_BROWSER_MAX_BROWSERS: "1", TURNO_BROWSER_CALL_TIMEOUT: "20s" };
+    const { site, go, client } = await start({ budgets }, { "127.0.0.1:*/page": [Date.now()] }, env, false);
+    setTimeout(await browserSlot("other", env, () => {}), 1_000);
+    let notes = 0;
+    const [held, took] = await timed(() => go("/page", () => notes++));
+    expect([held.error, took >= 3_000, notes > 0], held.text).toEqual([false, true, true]);
+    expect(held.text).toContain(`### Pace\nheld a navigation to ${site}/page `);
+    // A fragment is not requested: it counts once.
+    expect([(await go("/once#top")).error, (await go("/once")).error]).toEqual([false, false]);
+    const limit = `PACE_LIMIT: ${site}/once waits for budget 127.0.0.1:*/once allows 2 per 1h; its next slot is in`;
+    expect(await go("/once")).toEqual({ error: true, text: expect.stringContaining(limit) });
+    // The page's own navigation: in a call that acts, its error; in one that only waits (5 times: a wrong verdict
+    // now and then fails), or between calls, told below the next. Again only if seen after the call (snapshot: during).
+    const [told, owed] = [`### Pace\nstopped: ${limit}`, `Before this call: stopped: ${limit}`];
+    const later = async (next: () => Promise<{ text: string; error: boolean }>, shows: string, times = 1) => {
+      let [got, late, hits, tries] = [{ text: "", error: false }, false, 0, 0];
+      while (hits < times && tries++ < times + 4) {
+        expect((await go("/later")).text.includes(owed), `try ${tries}`).toBe(late);
+        const hit = (got = await next()).text.includes(shows) && got.error === (shows === limit);
+        late = !got.error && shows !== owed && !got.text.includes("PACE_LIMIT");
+        expect(hit || late || (!got.error && shows === owed && got.text.includes(told)), `try ${tries}`).toBe(true);
+        hits += Number(hit);
+      }
+      await t.annotate(`${JSON.stringify(shows.split(":")[0])}: ${tries} tries`);
+      expect(hits, `${tries} tries, the last: ${got.text}`).toBe(times);
+    };
+    const script = "async () => { location.href = '/once'; await fetch('/after'); }";
+    await later(() => call(client, "browser_evaluate", { function: script }), limit);
+    const wait = () => call(client, "browser_wait_for", { text: "tried" });
+    await later(async () => (await Promise.all([wait(), release()]))[0], told, 5);
+    await later(() => release().then(() => call(client, "browser_snapshot")), owed);
+    expect(served.filter((u) => u === "/once")).toHaveLength(2);
+  }, 90_000);
+
+  it("keeps the agent's gap to the calls that act, and masks the pace's URLs like the rest", async () => {
+    const segment = randomBytes(24).toString("base64url");
+    const budgets = [{ match: `127.0.0.1:*/tok/*`, limit: 1, window: "3s" }];
+    const { go, client } = await start({ budgets, default: { interval: "2s" } });
+    const held = await go(`/tok/${segment}`).then(() => go(`/tok/${segment}`));
+    expect([held.error, held.text.includes("### Pace"), held.text.includes(segment)]).toEqual([false, true, false]);
+    // A navigation the agent's script starts is the agent's too.
+    const next = "async () => { location.href = '/next'; await new Promise((r) => setTimeout(r, 2500)); }";
+    const gap = (to: string) => new RegExp(`held a navigation to \\S+/${to} \\S+: at least 2s between the agent's`);
+    expect((await call(client, "browser_evaluate", { function: next })).text).toMatch(gap("next"));
+    expect((await go("/reload")).text).toMatch(gap("reload"));
+    // The page loads itself again every 300 ms while a call only waits: none of it is the agent's.
+    const [before, waited] = [served.length, await call(client, "browser_wait_for", { time: 3 })];
+    expect(served.length - before).toBeGreaterThanOrEqual(3);
+    expect(waited.text).not.toContain("between the agent's requests");
+  }, 90_000);
+});
