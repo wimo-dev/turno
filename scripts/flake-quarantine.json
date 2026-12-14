@@ -54,12 +54,5 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
-  },
-  {
-    "file": "packages/browser/test/background.test.ts",
-    "name": "the background server as a program, through the client > makes a stdio server of the identity refuse calls that need the browser, without launching one",
-    "tracking": "https://github.com/wimo-dev/turno/issues/455",
-    "pr": null,
-    "added": "2026-12-14"
   }
 ]

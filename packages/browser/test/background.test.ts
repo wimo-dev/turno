@@ -68,7 +68,7 @@ afterEach(async () => {
   for (const s of servers.splice(0)) await s.close("test end");
   await stopBackground(ID, { env }).catch(() => {});
   for (const c of children.splice(0)) if (c.exitCode === null) c.kill("SIGKILL");
-  rmSync(stateRoot, { recursive: true, force: true });
+  rmSync(stateRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   sb.cleanup();
 });
 
