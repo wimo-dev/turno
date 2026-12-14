@@ -17,6 +17,7 @@ import { type Io } from "../src/cli/io.js";
 import { writeLauncher } from "../src/cli/launchers.js";
 import { main } from "../src/cli/main.js";
 import { Journal, listJournals, undoJournal } from "../src/core/journal.js";
+import { ROTATE_SERVICE } from "../src/cli/commands/rotate-service.js";
 import { plistPath } from "../src/mcpd/launchd.js";
 import { unitPath } from "../src/mcpd/systemd.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
@@ -41,6 +42,8 @@ const callLog = (): string[] => {
   }
 };
 const serviceFile = () => (process.platform === "darwin" ? plistPath(sb.env) : unitPath(sb.env));
+const rotateFile = () =>
+  process.platform === "darwin" ? plistPath(sb.env, ROTATE_SERVICE) : unitPath(sb.env, ROTATE_SERVICE);
 
 beforeEach(() => {
   sb = sandbox();
@@ -256,6 +259,27 @@ describe("turno uninstall (02-H5)", () => {
     expect(existsSync(cfgFile())).toBe(true);
     expect(callLog()).toEqual([]);
     expect(listJournals(sb.env)).toEqual([]);
+  });
+
+  it("also removes the rotate service when it is installed, and undo puts it back", async () => {
+    setUpTurno();
+    writeFileSync(rotateFile(), "rotate service file\n");
+    const dry = await run(["uninstall", "--dry-run"]);
+    expect(dry.io.lines.join("\n")).toContain("the rotate ");
+    expect(dry.io.lines.join("\n")).toContain(rotateFile().replace(sb.home, "~"));
+    expect(existsSync(rotateFile())).toBe(true);
+    expect(callLog()).toEqual([]);
+
+    expect((await run(["uninstall"], asking("y"))).code).toBe(0);
+    expect(existsSync(rotateFile())).toBe(false);
+    expect(
+      callLog().some((l) =>
+        /^(launchctl bootout \S+\/dev\.turno\.rotate|systemctl --user disable --now turno-rotate\.service)$/.test(l),
+      ),
+    ).toBe(true);
+    expect((await run(["undo", "last"])).code).toBe(0);
+    expect(readFileSync(rotateFile(), "utf8")).toBe("rotate service file\n");
+    expect(existsSync(serviceFile())).toBe(true);
   });
 
   it("refuses without a terminal or --yes, and a no in a terminal changes nothing", async () => {

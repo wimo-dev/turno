@@ -11,6 +11,7 @@ Usage: turno uninstall [--dry-run] [--yes] [--keep-config] [--purge]
 Removes what turno set up on this machine, then tells you the command that
 removes the package itself:
   - the mcpd service (LaunchAgent or systemd user unit), and stops mcpd
+  - the rotate service (turno rotate install), when it is installed
   - the MCP entries turno mcp sync added to agent configs (your own entries stay)
   - the status line turno ui install set (the one you had before comes back)
   - the launchers turno wrote in ~/.local/bin (claude-<name>, turno-auto, ...)

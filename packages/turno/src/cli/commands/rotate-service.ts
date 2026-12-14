@@ -250,8 +250,8 @@ async function poolCheck(
 }
 
 /**
- * The rotate part of `turno doctor`. Without a (enabled) `[rotate]` table it is one line saying rotate is
- * off; with it, the table, the service, the terminal driver and the pool.
+ * The rotate part of `turno doctor`. Without a `[rotate]` table there is none; with `enabled = false` it is
+ * one line saying rotate is off; otherwise the table, the service, the terminal driver and the pool.
  */
 export async function rotateChecks(
   env: NodeJS.ProcessEnv,
@@ -260,8 +260,10 @@ export async function rotateChecks(
 ): Promise<Check[]> {
   const { platform = process.platform, loggedIn = loginState } = opts;
   const rc = config.rotate;
+  // A host with no [rotate] table does not use rotate: nothing to report.
+  if (!rc) return [];
   const off = offReason(config);
-  if (!rc || off) return [{ area: "rotate", level: "info", text: `rotate is off: ${off}` }];
+  if (off) return [{ area: "rotate", level: "info", text: `rotate is off: ${off}` }];
   return [
     {
       area: "rotate",

@@ -206,11 +206,9 @@ esac`,
     );
   }
 
-  it("is one line saying rotate is off without a [rotate] table", async () => {
+  it("shows no rotate section without a [rotate] table, and asks the service manager nothing", async () => {
     profiles(["work", "personal"], ["work", "personal"], "");
-    const rows = await rotateRows("darwin");
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ level: "info", text: "rotate is off: config.toml has no [rotate] table" });
+    expect(await rotateRows("darwin")).toEqual([]);
     expect(callLog()).toEqual([]);
   });
 

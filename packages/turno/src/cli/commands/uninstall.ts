@@ -28,6 +28,7 @@ const USAGE = `Usage: turno uninstall [--dry-run] [--yes] [--keep-config] [--pur
 Removes what turno set up on this machine, then tells you the command that
 removes the package itself:
   - the mcpd service (LaunchAgent or systemd user unit), and stops mcpd
+  - the rotate service (turno rotate install), when it is installed
   - the MCP entries turno mcp sync added to agent configs (your own entries stay)
   - the status line turno ui install set (the one you had before comes back)
   - the launchers turno wrote in ~/.local/bin (claude-<name>, turno-auto, ...)
@@ -65,6 +66,8 @@ interface ConfigFiles {
 
 export interface UninstallPlan {
   service?: { backend: ServiceBackend; file: string };
+  /** The `turno rotate install` service, when its file is in this HOME. */
+  rotateService?: { backend: ServiceBackend; file: string };
   daemonPid?: number;
   /** Agent config files and the managed server names still in each. */
   configs: { file: string; names: string[] }[];
@@ -208,6 +211,9 @@ export async function planUninstall(
   const { installedBackend } = await import("../../mcpd/service.js");
   const backend = await installedBackend(env);
   if (backend) plan.service = { backend, file: backend.file(env) };
+  const { ROTATE_SERVICE } = await import("./rotate-service.js");
+  const rotateBackend = await installedBackend(env, process.platform, ROTATE_SERVICE);
+  if (rotateBackend) plan.rotateService = { backend: rotateBackend, file: rotateBackend.file(env) };
   const { liveLock } = await import("../../mcpd/state.js");
   const lock = liveLock(env);
   if (lock && lock.pid !== process.pid) plan.daemonPid = lock.pid;
@@ -295,6 +301,7 @@ export async function planUninstall(
 function isEmpty(plan: UninstallPlan): boolean {
   return (
     !plan.service &&
+    !plan.rotateService &&
     !plan.daemonPid &&
     !plan.configs.length &&
     !plan.statusLine &&
@@ -311,6 +318,7 @@ function describe(plan: UninstallPlan, env: NodeJS.ProcessEnv): string[] {
   const t = (p: string) => tildify(p, env);
   const out: string[] = [];
   if (plan.service) out.push(`the mcpd ${plan.service.backend.noun} ${t(plan.service.file)}`);
+  if (plan.rotateService) out.push(`the rotate ${plan.rotateService.backend.noun} ${t(plan.rotateService.file)}`);
   if (plan.daemonPid) out.push(`stop mcpd (pid ${plan.daemonPid})`);
   for (const c of plan.configs) out.push(`MCP entries turno added: ${c.names.join(", ")} from ${t(c.file)}`);
   if (plan.statusLine) {
@@ -341,15 +349,16 @@ export function packageRemoval(argv1: string | undefined = process.argv[1]): str
 async function apply(plan: UninstallPlan, journal: Journal, io: Io): Promise<void> {
   const env = io.env;
   const { ServiceError } = await import("../../mcpd/service.js");
-  if (plan.service) {
+  for (const service of [plan.service, plan.rotateService]) {
+    if (!service) continue;
     const { removeService } = await import("../../mcpd/service.js");
     try {
-      await removeService(plan.service.backend, env, journal);
+      await removeService(service.backend, env, journal);
     } catch (err) {
       if (!(err instanceof ServiceError)) throw err;
       // The file still goes, so the service does not come back at the next login.
       io.err(`turno: warning: ${err.message}`);
-      if (existsSync(plan.service.file)) journal.remove(plan.service.file);
+      if (existsSync(service.file)) journal.remove(service.file);
     }
   }
   if (plan.daemonPid) {
