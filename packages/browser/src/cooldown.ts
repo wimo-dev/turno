@@ -3,14 +3,36 @@ import { dirname, join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { siteKey } from "./health.js";
 import { identityStateDir } from "./ids.js";
-import type { ApiBlockEvent } from "./reputation.js";
+import { BLOCK_VENDORS } from "./challenge-markers.js";
+import type { ApiBlockEvent, PageChallenge } from "./reputation.js";
 
 /** After a site refused the browser with high confidence, requests to it get SITE_COOLDOWN for a while. */
 export const COOLDOWN_MS = 15 * 60_000;
 /** Attach mode drives the person's own Chrome, accounts and address, and keeps it in memory only. */
 export const ATTACH_COOLDOWN_MS = 60 * 60_000;
 
-type Cooldown = Pick<ApiBlockEvent, "host" | "path" | "status"> & { since: string; until: string; vendor: string };
+/** What refused the browser (`403 from cloudflare's block on host/path`), and from when to when. */
+type Cooldown = { since: string; until: string; by: string };
+
+const tools = (names: string) => new Set(names.match(/\S+/g)?.map((n) => `browser_${n}`));
+/**
+ * The tools that still run on a tab of a cooling site: they read it, leave it, or act on the browser rather than the
+ * page. Any other tool, one added later too, is refused there (`test/cooldown.test.ts` sorts every tool).
+ */
+export const COOLDOWN_READ_TOOLS: ReadonlySet<string> = tools(`
+  snapshot read find extract observe take_screenshot wait_for request_human tabs close navigate console_messages
+  console_clear network_requests network_request network_clear storage_state
+  cookie_get cookie_list localstorage_get localstorage_list sessionstorage_get sessionstorage_list generate_locator
+  verify_element_visible verify_list_visible verify_text_visible verify_value get_config pdf_save annotate
+  highlight hide_highlight route route_list unroute webmcp_list
+  start_recording stop_recording start_tracing stop_tracing start_video stop_video video_chapter video_show_actions
+  video_hide_actions flows record batch replay`);
+
+/** The vendor of a block page (`BLOCK_VENDORS`), the page-load twin of a high api-block; never a captcha's. */
+export function pageBlockVendor(e: PageChallenge): string | undefined {
+  if (e.kind !== "block") return undefined;
+  return e.markers.find((m) => BLOCK_VENDORS.some((v) => v.marker === m))?.split(":")[0];
+}
 
 export function cooldownPath(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(identityStateDir(id, env), "cooldown.json");
@@ -32,11 +54,20 @@ export class CooldownTable {
 
   /** A high-confidence refusal extends its site's cool-down to the full duration from now; a `possible` one never. */
   note({ confidence, site, host, path, status, vendor }: Omit<ApiBlockEvent, "ts">): void {
-    if (confidence !== "high" || !vendor) return;
+    if (confidence === "high" && vendor) this.start(site, `${status} from ${vendor}'s block on ${host}${path}`);
+  }
+
+  /** A vendor's block page on its own site (`pageBlockVendor`) extends it too. */
+  notePage(e: PageChallenge): void {
+    const vendor = pageBlockVendor(e);
+    if (vendor) this.start(e.site, `${vendor}'s block page`);
+  }
+
+  private start(site: string, by: string): void {
     const t = this.now();
     const prev = this.sites.get(siteKey(site));
     const until = new Date(Math.max(t + this.durationMs, prev ? Date.parse(prev.until) : 0)).toISOString();
-    this.sites.set(siteKey(site), { since: new Date(t).toISOString(), until, host, path, status, vendor });
+    this.sites.set(siteKey(site), { since: new Date(t).toISOString(), until, by });
     this.save();
   }
 
@@ -52,14 +83,14 @@ export class CooldownTable {
     // No end lies further than the full duration from now but a clock that moved or a hand edit: set back, said once.
     if (Date.parse(c.until) - t > this.durationMs) {
       c.until = new Date(t + this.durationMs).toISOString();
-      note = ` Its end was more than ${this.durationMs / 60_000} minutes away (a clock change or an edited ${this.file}), so it was set to the full duration from now.`;
+      note = ` Its end was more than ${this.durationMs / 60_000} minutes away (a clock change${this.file ? ` or an edited ${this.file}` : ""}), so it was set to the full duration from now.`;
       this.save();
     }
     const left = Math.ceil((Date.parse(c.until) - t) / 60_000);
     if (!(left > 0)) return undefined;
     note += this.unsaved ?? "";
     if (this.unsaved) this.unsaved = "";
-    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.status} from ${c.vendor}'s block on ${c.host}${c.path}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Work on another site meanwhile, or ask the person.${note}`;
+    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.by}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Work on another site meanwhile, or ask the person.${note}`;
   }
 
   /** Writes the cool-downs that have not ended; a failure is said in the next refusal, never thrown. */
@@ -86,7 +117,8 @@ function read(file: string): Record<string, Cooldown> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
   }
-  const ok = (c: Partial<Cooldown>) => typeof c?.until === "string" && !Number.isNaN(Date.parse(c.until));
+  const ok = (c: Partial<Cooldown>) =>
+    typeof c?.since === "string" && typeof c.by === "string" && !Number.isNaN(Date.parse(c.until ?? ""));
   if (typeof sites !== "object" || !sites || !Object.values(sites).every(ok))
     throw new Error(`${file} cannot be read as a cool-down file; remove it to end every cool-down`);
   return sites as Record<string, Cooldown>;

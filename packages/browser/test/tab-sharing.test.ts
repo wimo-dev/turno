@@ -62,6 +62,7 @@ beforeAll(async () => {
       };
       return;
     }
+    if (path === "/api/cf") return void res.writeHead(403, { "cf-mitigated": "challenge" }).end();
     if (path === "/wait") {
       setTimeout(send, 3000);
       return;
@@ -162,6 +163,15 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     const client = await start();
     expect(client.getServerCapabilities()?.experimental).toEqual({ [SESSION_CAPABILITY]: {} });
   }, 30_000);
+
+  it("refuses a tool that acts only in the session whose tab shows a cooling site", async () => {
+    const client = await start();
+    await ok(client, B, "browser_navigate", { url: `${web.url.replace("127.0.0.1", "localhost")}/b` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
+    await as(client, A, "browser_evaluate", { function: `() => fetch("/api/cf").then((r) => r.status)` });
+    expect((await as(client, A, "browser_press_key", { key: "Tab" })).text).toContain("SITE_COOLDOWN: 127.0.0.1");
+    await ok(client, B, "browser_press_key", { key: "Tab" });
+  }, 60_000);
 
   it("runs two sessions at once, each in its own tab with its own current tab", async () => {
     const client = await start();

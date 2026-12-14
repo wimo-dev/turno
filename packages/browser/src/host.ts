@@ -142,7 +142,7 @@ import {
   recordChallenge,
   watchChallenges,
 } from "./reputation.js";
-import { ATTACH_COOLDOWN_MS, COOLDOWN_MS, CooldownTable, cooldownPath } from "./cooldown.js";
+import { ATTACH_COOLDOWN_MS, COOLDOWN_MS, COOLDOWN_READ_TOOLS, CooldownTable, cooldownPath } from "./cooldown.js";
 import { installResources } from "./resources.js";
 import { BandwidthMeter } from "./bandwidth.js";
 import {
@@ -604,10 +604,10 @@ function challengeNote(
 }
 
 /** What the agent reads when a fetch or XHR of the page's own site was refused (`watchApiBlocks`). */
-function apiBlockNote(e: Omit<ApiBlockEvent, "ts">): string {
+function apiBlockNote(e: Omit<ApiBlockEvent, "ts">, heldMinutes: number): string {
   const at = `${e.host}${e.path}`;
   if (e.vendor)
-    return `A request of this page to ${at} got ${e.status} from ${e.vendor}'s block. Stop work on this site: tell the person (with browser_request_human, if this server offers it), and do not retry now.`;
+    return `A request of this page to ${at} got ${e.status} from ${e.vendor}'s block. Stop work on this site: tell the person (with browser_request_human, if this server offers it), and do not retry now. Requests to this site are held for ${heldMinutes} minutes (SITE_COOLDOWN).`;
   return `A request of this page to ${at} was refused with ${e.status}: possibly a block, or an ended session. Compare with a request that worked on this site before treating it as a block; if the site does block this browser or limits how often it may ask, stop work on this site and tell the person (with browser_request_human, if this server offers it).`;
 }
 
@@ -1118,7 +1118,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           await afterIdentityLaunch(
             identity,
             launched,
-            (event) => aim?.noteChallenge(event.site),
+            (event) => {
+              aim?.noteChallenge(event.site);
+              this.cooldowns.notePage(event);
+            },
             (page, found) => this.challenges.set(page, found),
           );
         } catch (error) {
@@ -1840,7 +1843,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     } catch (error) {
       refused = (error as Error).message;
     }
-    refused ??= this.refusePolicy(name, args);
+    refused ??= this.refusePolicy(name, args) ?? (await this.cooledTabRefusal(name, args, session));
     // browser_navigate waits for its pace slot before it navigates (`pace-route.ts`), its first too.
     if (!refused && this.host.pace?.paces && name === "browser_navigate" && typeof args.url === "string") {
       this.waitNote = progress && ((message) => progress(0, message));
@@ -1975,6 +1978,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return this.cooldownTable;
   }
 
+  /** SITE_COOLDOWN for a tool outside `COOLDOWN_READ_TOOLS` on the caller's tab (a step's pinned page) while its site cools. */
+  private async cooledTabRefusal(name: string, args: Record<string, unknown>, session?: string) {
+    // Dismissing a dialog or a file chooser (no paths at all: an empty list still fires the input's change) sends
+    // nothing: it only lets the agent read the page or leave it.
+    const dismiss = name === "browser_handle_dialog" ? args.accept === false : name === "browser_file_upload";
+    if (dismiss && args.paths === undefined) return undefined;
+    if (COOLDOWN_READ_TOOLS.has(name)) return undefined;
+    const page = activePin()?.page ?? (await this.currentPageOf(session ?? DIRECT_SESSION));
+    return page ? this.cooldowns.refusal(page.url()) : undefined;
+  }
+
   /**
    * After a browser call: a navigation the domain check stopped during the call makes the call
    * an error that names the host and the allowed list; one that happened between calls (a page's
@@ -2069,7 +2083,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const block = this.apiBlocks.get(page);
     this.apiBlocks.delete(page);
     // A challenge page says more than a refused request: it wins when there are both.
-    const blockNote = () => (block ? withTrailer(result, "Challenge", apiBlockNote(block), "challenge", json) : result);
+    const said = block && apiBlockNote(block, this.cooldowns.durationMs / 60_000);
+    const blockNote = () => (said ? withTrailer(result, "Challenge", said, "challenge", json) : result);
     if (!check) return blockNote();
     this.challenges.delete(page);
     let timer: NodeJS.Timeout | undefined;
@@ -2846,7 +2861,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } catch (error) {
         return errorResult((error as Error).message, !!(args._meta as { json?: boolean } | undefined)?.json);
       }
-    const refusal = this.host.engine.refuse?.(name, this.host.identity) ?? this.refusePolicy(name, args);
+    const refusal =
+      this.host.engine.refuse?.(name, this.host.identity) ??
+      this.refusePolicy(name, args) ??
+      (options.step ? await this.cooledTabRefusal(name, args, session) : undefined);
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
