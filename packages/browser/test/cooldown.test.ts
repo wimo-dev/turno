@@ -54,11 +54,13 @@ describe("site cool-down", () => {
     expect(at(T0 + 60_000).refusal("https://example.com/")).toContain("held for 14 more minutes");
     at(T0 + 16 * 60_000).note({ ...high, site: "a.example" });
     expect(readFileSync(file, "utf8")).not.toContain('"example.com"'); // an ended one goes on the next write
-    const far = `{"since":"2026-12-14T09:00:00Z","until":"2026-12-14T19:00:00Z","by":"x"}`;
+    const far = `{"since":"2026-12-14T19:00:00Z","until":"2026-12-14T19:15:00Z","by":"x"}`; // a clock set back
     writeFileSync(file, `{"sites":{"example.com":${far}}}`);
     mkdirSync(`${file}.${process.pid}.tmp`); // a write that fails holds the cool-down, and says so once
     const table = at(T0);
-    expect(table.refusal("https://example.com/")).toMatch(/15 more minutes .* away.* not be kept .*\(E[A-Z]+\)/);
+    expect(table.refusal("https://example.com/")).toMatch(
+      /at 2026-12-14T09:00:00\.000Z .*15 more minutes .* away.* not be kept .*\(E[A-Z]+\)/,
+    );
     expect(table.refusal("https://example.com/")).not.toMatch(/away|not be kept/);
     for (const bad of ["{}", `{"sites":{"a.example":{"until":"2026-12-20T09:00:00Z"}}}`]) {
       writeFileSync(file, bad);
@@ -85,9 +87,13 @@ describe("site cool-down", () => {
     expect(server.refusal("https://example.com/")).toContain("held for 15 more minutes");
     expect(new CooldownTable(file, COOLDOWN_MS, () => now).clear("example.org")).toBe(false);
     writeFileSync(clears, '{"clears":{"example.com":1}}');
-    expect(() => server.refusal("https://example.com/")).toThrow(/clears\.json cannot be read .* restart the server/);
+    expect(() => server.refusal("https://example.com/")).toThrow(
+      /clears\.json cannot be read .*; remove it, and the cool-downs it ended hold again until their end$/,
+    );
     writeFileSync(file, '{"sites":[]}');
-    expect(() => new CooldownTable(file, COOLDOWN_MS)).toThrow(/cooldown\.json cannot be read/);
+    expect(() => new CooldownTable(file, COOLDOWN_MS)).toThrow(
+      /cooldown\.json cannot be read as a cool-down file; remove it and restart the server$/,
+    );
   });
 
   it("cools a site down on a vendor's block page of its own, never on a captcha page with the same mark", () => {

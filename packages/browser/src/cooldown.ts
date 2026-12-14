@@ -82,9 +82,11 @@ export class CooldownTable {
     return true;
   }
 
-  /** When `site`'s cool-down ends, or undefined when it is not cooling down. */
+  /** When `site`'s cool-down ends, at most the full duration from now; undefined when it is not cooling down. */
   until(site: string): string | undefined {
-    return this.active(siteKey(site))?.until;
+    const c = this.active(siteKey(site));
+    const cap = this.now() + this.durationMs; // as `refusal` sets a far end back, without writing the file here
+    return c && Date.parse(c.until) > cap ? new Date(cap).toISOString() : c?.until;
   }
 
   /** `key`'s cool-down while it lasts and no clear names its start. */
@@ -115,7 +117,9 @@ export class CooldownTable {
     const id = this.file && basename(dirname(this.file));
     note += this.unsaved ?? "";
     if (this.unsaved) this.unsaved = "";
-    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.by}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Leave the site until then, or tell the person${id ? `: they can end it once the site works for them again with \`turno-browser reputation ${id} --clear-cooldown ${key}\` in their own terminal` : ""}.${note}`;
+    // A start later than now (a clock set back) is said as now; `since` itself stays, since a clear names it.
+    const when = Date.parse(c.since) > t ? new Date(t).toISOString() : c.since;
+    return `SITE_COOLDOWN: ${key} refused this browser at ${when} (${c.by}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Leave the site until then, or tell the person${id ? `: they can end it once the site works for them again with \`turno-browser reputation ${id} --clear-cooldown ${key}\` in their own terminal` : ""}.${note}`;
   }
 
   /** Writes the cool-downs that have not ended, never a clear; a failure is said in the next refusal, never thrown. */
@@ -151,6 +155,8 @@ function read<T>(file: string, field: string, ok: (e: T) => boolean): Record<str
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
   }
   if (typeof map !== "object" || !map || Array.isArray(map) || !Object.values(map).every(ok))
-    throw new Error(`${file} cannot be read as a cool-down file; remove it and restart the server`);
+    throw new Error(
+      `${file} cannot be read as a cool-down file; ${field === "clears" ? "remove it, and the cool-downs it ended hold again until their end" : "remove it and restart the server"}`,
+    );
   return map as Record<string, T>;
 }
