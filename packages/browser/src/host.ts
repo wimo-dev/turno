@@ -1957,8 +1957,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (file) return file;
     // Read before any action: a cool-down file that cannot be read fails the call before it runs.
     const cooldowns = this.cooldowns;
+    // A batch step's expect.url is a part of the URL to wait for, not a request.
+    const { actions } = args;
+    const requests = Array.isArray(actions) ? { ...args, actions: actions.map((a) => ({ ...a, expect: 0 })) } : args;
     let cooled: string | undefined;
-    mapUrls(args, (url) => {
+    mapUrls(requests, (url) => {
       cooled ??= cooldowns.refusal(url);
       return url;
     });

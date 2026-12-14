@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { siteKey } from "./health.js";
 import { identityStateDir } from "./ids.js";
@@ -40,6 +40,8 @@ export function cooldownPath(id: string, env: NodeJS.ProcessEnv = process.env): 
 
 export class CooldownTable {
   private readonly sites: Map<string, Cooldown>;
+  /** `cooldown-clears.json`, written by `reputation --clear-cooldown` only: a clear names the `since` it ends. */
+  private readonly clears: string | undefined;
   /** That the file could not be written, said once in a refusal (then ""); the cool-down holds in memory. */
   private unsaved: string | undefined;
 
@@ -49,7 +51,8 @@ export class CooldownTable {
     readonly durationMs: number,
     private readonly now: () => number = Date.now,
   ) {
-    this.sites = new Map(Object.entries(file ? read(file) : {}));
+    this.clears = file && join(dirname(file), "cooldown-clears.json");
+    this.sites = new Map(Object.entries(file ? read<Cooldown>(file, "sites", cooldown) : {}));
   }
 
   /** A high-confidence refusal extends its site's cool-down to the full duration from now; a `possible` one never. */
@@ -71,12 +74,32 @@ export class CooldownTable {
     this.save();
   }
 
+  /** Ends `site`'s cool-down, for a server already running too; false when it was not cooling down. */
+  clear(site: string): boolean {
+    const c = this.active(siteKey(site));
+    if (!c || !this.clears) return false;
+    write(this.clears, { clears: { ...read<string>(this.clears, "clears", at), [siteKey(site)]: c.since } });
+    return true;
+  }
+
+  /** When `site`'s cool-down ends, or undefined when it is not cooling down. */
+  until(site: string): string | undefined {
+    return this.active(siteKey(site))?.until;
+  }
+
+  /** `key`'s cool-down while it lasts and no clear names its start. */
+  private active(key: string): Cooldown | undefined {
+    const c = this.sites.get(key);
+    if (!c || Date.parse(c.until) <= this.now()) return undefined;
+    return this.clears && read<string>(this.clears, "clears", at)[key] === c.since ? undefined : c;
+  }
+
   /** The SITE_COOLDOWN message for a request to `url`, or undefined when its site is not cooling down. */
   refusal(url: string): string | undefined {
     const u = URL.canParse(url) ? new URL(url) : undefined;
     if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) return undefined;
     const key = siteKey(u.hostname);
-    const c = this.sites.get(key);
+    const c = this.active(key);
     if (!c) return undefined;
     const t = this.now();
     let note = "";
@@ -88,20 +111,19 @@ export class CooldownTable {
     }
     const left = Math.ceil((Date.parse(c.until) - t) / 60_000);
     if (!(left > 0)) return undefined;
+    // cooldownPath puts the file in the identity's own folder, so the folder's name is the identity's.
+    const id = this.file && basename(dirname(this.file));
     note += this.unsaved ?? "";
     if (this.unsaved) this.unsaved = "";
-    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.by}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Work on another site meanwhile, or ask the person.${note}`;
+    return `SITE_COOLDOWN: ${key} refused this browser at ${c.since} (${c.by}). Requests to it are held for ${left} more minute${left === 1 ? "" : "s"} (until ${c.until}). Leave the site until then, or tell the person${id ? `: they can end it once the site works for them again with \`turno-browser reputation ${id} --clear-cooldown ${key}\` in their own terminal` : ""}.${note}`;
   }
 
-  /** Writes the cool-downs that have not ended; a failure is said in the next refusal, never thrown. */
+  /** Writes the cool-downs that have not ended, never a clear; a failure is said in the next refusal, never thrown. */
   private save(): void {
     if (!this.file) return;
     for (const [key, c] of this.sites) if (Date.parse(c.until) <= this.now()) this.sites.delete(key);
     try {
-      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify({ sites: Object.fromEntries(this.sites) })}\n`, { mode: 0o600 });
-      replaceFileSync(tmp, this.file);
+      write(this.file, { sites: Object.fromEntries(this.sites) });
     } catch (error) {
       const why = (error as NodeJS.ErrnoException).code ?? (error as Error).message;
       this.unsaved ??= ` It could not be kept in ${this.file} (${why}), so it holds until this server stops.`;
@@ -109,17 +131,26 @@ export class CooldownTable {
   }
 }
 
-/** The file's cool-downs; one it cannot read fails loudly, naming the file. */
-function read(file: string): Record<string, Cooldown> {
-  let sites: unknown;
+const at = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v));
+const cooldown = (c: Partial<Cooldown> | undefined) => at(c?.until) && at(c?.since) && typeof c?.by === "string";
+
+/** Replaces `file` at once, readable by its owner only. */
+function write(file: string, data: object): void {
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(data)}\n`, { mode: 0o600 });
+  replaceFileSync(tmp, file);
+}
+
+/** The `field` map of `file`, none when it is missing; one it cannot read fails loudly, naming the file. */
+function read<T>(file: string, field: string, ok: (e: T) => boolean): Record<string, T> {
+  let map: unknown;
   try {
-    sites = (JSON.parse(readFileSync(file, "utf8")) as { sites?: unknown }).sites;
+    map = (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>)[field];
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
   }
-  const ok = (c: Partial<Cooldown>) =>
-    typeof c?.since === "string" && typeof c.by === "string" && !Number.isNaN(Date.parse(c.until ?? ""));
-  if (typeof sites !== "object" || !sites || !Object.values(sites).every(ok))
-    throw new Error(`${file} cannot be read as a cool-down file; remove it to end every cool-down`);
-  return sites as Record<string, Cooldown>;
+  if (typeof map !== "object" || !map || Array.isArray(map) || !Object.values(map).every(ok))
+    throw new Error(`${file} cannot be read as a cool-down file; remove it and restart the server`);
+  return map as Record<string, T>;
 }

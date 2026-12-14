@@ -31,6 +31,8 @@ import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
+import { COOLDOWN_MS, CooldownTable, cooldownPath } from "../cooldown.js";
+import { siteKey } from "../health.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
@@ -1440,11 +1442,24 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
 
 export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string) => string): number {
   const m = c.api;
-  const p = parseFlags(args, JSON_FLAG, 1);
+  const p = parseFlags(args, { ...JSON_FLAG, "clear-cooldown": { type: "string" } }, 1);
   const id = p.positionals[0] === undefined ? undefined : checkId(p.positionals[0].replace(/^browser:/, ""));
+  const clear = str(p, "clear-cooldown");
   let report: ReturnType<typeof m.reputationReport>;
+  // Each identity's cool-downs (`cooldown.json`), read here so the API's report keeps its shape.
+  let cooling: Map<string, CooldownTable>;
+  // A site or a URL; without a scheme it is read as http's, so a port, case or an IDN come out as the server keys it.
+  const url = clear !== undefined && (/^[a-z][\w+.-]*:\/\//i.test(clear) ? clear : `http://${clear}`);
+  const site = url && URL.canParse(url) ? siteKey(new URL(url).hostname) : "";
+  if (clear !== undefined && !(id && site))
+    return fail(`--clear-cooldown needs the identity and a site or URL: reputation <id> --clear-cooldown example.com`);
   try {
     report = m.reputationReport(io.env, id ? [id] : undefined);
+    if (site && id) {
+      const ended = new CooldownTable(cooldownPath(id, io.env), COOLDOWN_MS).clear(site);
+      (bool(p, "json") ? io.err : io.out)(`${ended ? "Ended" : "No"} cool-down of ${site} for browser:${id}.`);
+    }
+    cooling = new Map(report.identities.map((i) => [i.id, new CooldownTable(cooldownPath(i.id, io.env), COOLDOWN_MS)]));
   } catch (err) {
     return fail((err as Error).message);
   }
@@ -1457,7 +1472,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
         id: `browser:${i.id}`,
         file: tildify(i.file, io.env),
         total: i.total,
-        sites: i.sites,
+        sites: i.sites.map((x) => ({ ...x, cooldownUntil: cooling.get(i.id)?.until(x.site) })),
       })),
     );
     return Exit.ok;
@@ -1481,6 +1496,9 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     const locked = ident.sites.some((x) => x.locked > 0);
     // The api column shows only once a fetch or XHR of a site's pages was refused.
     const api = ident.sites.some((x) => x.apiBlock > 0);
+    // The cooling column shows only while a site cools down, with the minutes left.
+    const left = ident.sites.map((x) => Date.parse(cooling.get(ident.id)?.until(x.site) ?? "") - Date.now());
+    const cool = left.some((ms) => ms > 0);
     const head = [
       "site",
       "total",
@@ -1490,12 +1508,13 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       ...(locked ? ["locked"] : []),
       ...(api ? ["api"] : []),
       ...(solved ? ["solved"] : []),
+      ...(cool ? ["cooling"] : []),
       "7d",
       "prev 7d",
       "trend",
       "last seen",
     ].map((h) => s.muted(h));
-    const rows = ident.sites.map((x) => [
+    const rows = ident.sites.map((x, n) => [
       x.site,
       String(x.total),
       String(x.captcha),
@@ -1504,6 +1523,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       ...(locked ? [String(x.locked)] : []),
       ...(api ? [String(x.apiBlock)] : []),
       ...(solved ? [String(x.solved)] : []),
+      ...(cool ? [(left[n] ?? 0) > 0 ? `${Math.ceil((left[n] ?? 0) / 60_000)} min` : ""] : []),
       String(x.last7d),
       String(x.prev7d),
       TREND[x.trend],
@@ -1520,6 +1540,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
         ...(locked ? [right] : []),
         ...(api ? [right] : []),
         ...(solved ? [right] : []),
+        ...(cool ? [right] : []),
         right,
         right,
         {},
