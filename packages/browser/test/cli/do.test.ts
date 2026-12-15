@@ -74,6 +74,20 @@ describe("do pdf", () => {
   });
 });
 
+describe("do resize", () => {
+  it("sends the width and height to browser_resize, and refuses a size that is not <width>x<height> before any call", async () => {
+    const { transport, calls } = recording();
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    expect(await browserDo(c, ["school", "resize", "1280x800"], fakeIo({}))).toBe(0);
+    expect(calls).toEqual([{ tool: "browser_resize", args: { width: 1280, height: 800 } }]);
+    for (const bad of ["1280", "0x800", "1280x", "12.5x800", "1280x800px"]) {
+      const err = await browserDo(c, ["school", "resize", bad], fakeIo({})).catch((e: Error) => e.message);
+      expect(err).toContain(`resize takes <width>x<height> in pixels, 1 or more each, like 1280x800, not "${bad}"`);
+    }
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("do --humanize", () => {
   it("sends the level in the call's _meta, for that action only, and refuses one that is not a level", async () => {
     const { transport, calls } = recording();
