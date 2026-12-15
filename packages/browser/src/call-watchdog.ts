@@ -177,7 +177,8 @@ export interface DialogWatch {
 /**
  * `work`'s value, or `stuck()`'s once `limit` passed (0: no limit) or, with `dialogs`, once a
  * dialog opened (or showed when the call began) and still shows a grace period later. While
- * `held()` (the person has the browser), neither counts: the watchdog looks again later. A
+ * `held()` (the person has the browser), neither counts: the watchdog looks once a second at most,
+ * and the limit counts again in full from the first look after the pause. A
  * `ScriptLimit` that changes is counted again from the change. Either limit is extended by the time
  * the call's own pace holds (`pace`) ran since it began counting, looked at once a second at most,
  * and by one limit at most over the whole call: the holds of every phase draw on that one limit,
@@ -218,14 +219,18 @@ export async function watchCall<T>(
       // A number never changes; a script tool's limit that drops on a change of phase leaves nothing past it.
       if (typeof limit === "number") most = Math.min(most, Math.max(0, HELD_CALL_ANSWER_BY_MS - limit));
       else spent = Math.min(spent, most);
+      // In the pause a look comes once a second at most, so the count restarts at most 1 s after it ends.
+      const wait = held() ? Math.min(ms, 1_000) : ms;
       timer = setTimeout(() => {
-        if (held()) from(Date.now(), !paused);
-        paused = held();
+        // The pause's end shows only at the first look after it: the limit counts again from that look.
+        const inPause = held();
+        if (inPause || paused) from(Date.now(), !paused);
+        paused = inPause;
         const holds = pace ? Math.min(pace.gate.heldMs(pace.session, start), most - spent) : 0;
         const left = start + limitMs() + holds - Date.now();
         if (left <= 0) resolve("limit");
         else arm(Math.max(left, pace?.gate.holding(pace.session) ? Math.min(limitMs(), 1_000) : 0));
-      }, ms);
+      }, wait);
       timer.unref?.();
     };
     arm();
