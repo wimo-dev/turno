@@ -50,8 +50,13 @@ afterEach(async () => {
 
 /** The CLI, without blocking this process (the test's site answers from it). */
 function tb(...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
+  return tbIn(undefined, ...args);
+}
+
+/** The CLI with `input` on its stdin. */
+function tbIn(input: string | undefined, ...args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(
+    const child = execFile(
       process.execPath,
       [cli, ...args],
       { env: { ...(sb.env as Record<string, string>), TURNO_NO_INPUT: "1" }, timeout: 90_000 },
@@ -62,6 +67,7 @@ function tb(...args: string[]): Promise<{ code: number; stdout: string; stderr: 
           stderr: String(stderr),
         }),
     );
+    if (input !== undefined) child.stdin!.end(input);
   });
 }
 
@@ -178,6 +184,23 @@ describe.skipIf(reason !== undefined)(
         expect(now.page, url).toBeNull();
       }
     }, 300_000);
+
+    it("runs the actions on stdin in order, each printing what its own command prints, until one fails", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      await ready("lines", web.url);
+      const url = `${web.url}/login`;
+      const open = await tb("do", "lines", "open", url);
+      const read = await tb("do", "lines", "read");
+      expect([open.code, read.code], open.stderr + read.stderr).toEqual([0, 0]);
+      const all = await tbIn(`# the sign-in page\nopen ${url}\n\nread\n`, "do", "lines", "-");
+      expect(all.code, all.stderr).toBe(0);
+      expect(all.stdout).toBe(open.stdout + read.stdout);
+      const stop = await tbIn(`open ${url}\nclick e999\nread\n`, "do", "lines", "-");
+      expect(stop.code).toBe(1);
+      expect(stop.stdout).toBe(open.stdout);
+      expect(stop.stderr).toMatch(/^error: [\s\S]*\nline 2 of stdin failed; the lines after it did not run\n$/);
+    }, 120_000);
 
     it("reads the page without a script of the agent, so do login fills there after it", async () => {
       const web = await site();

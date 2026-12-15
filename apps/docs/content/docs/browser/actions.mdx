@@ -487,6 +487,17 @@ dialog, a new tab or what the tab governor closed). The code Playwright ran and 
 an action saves on the server are left out; `--snapshot` after an action prints a fresh snapshot.
 A failed action prints `error:` and upstream's message on stderr and exits 1. `--json` prints one object (`schemaVersion`, `page`, `result`, `snapshot`, `error`, ...).
 
+`-` in place of the action reads one action per line on stdin and runs each as `do <id> <line>`
+would, in order and in this session: the output is what those commands print, one after the other.
+The first action that fails stops the rest, and stderr says which line it was. Words are split as a
+shell splits them: `'...'` keeps everything, `"..."` keeps all but `\"` and `\\`; blank lines and lines
+that start with `#` are skipped. Every line must name an action before the first one runs. Flags
+go on each line, not after the `-`, and a line cannot read stdin itself (`type e5 -`).
+
+```sh
+printf 'open https://example.com/\nsnapshot\n' | turno-browser do school -
+```
+
 `open <url> --wait-server <duration>` (`30s`, `2m`) is for a server that is still starting, such as
 a local dev server: while the navigation fails because nothing accepts the connection
 (`ERR_CONNECTION_REFUSED`), `open` tries again, 250 ms after the first try and then twice as long

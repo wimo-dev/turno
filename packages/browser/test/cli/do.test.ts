@@ -482,3 +482,30 @@ describe("do emulate", () => {
       );
   });
 });
+
+describe("do <id> -", () => {
+  it("runs one action per line of stdin, with quotes and comments, and checks every action before one runs", async () => {
+    const { transport, calls } = recording();
+    const host = { ...standaloneHost(), doTransport: transport };
+    const on = (text: string) => ctx({} as BrowserFunctions, { stdin: async () => text }, host);
+    const lines = `# sign in\nopen https://example.com\n\ntype e5 'a "b" c' --submit\n  type e6 "say \\"hi\\" \\\\ ok"\n`;
+    const io = fakeIo({});
+    expect(await browserDo(on(lines), ["school", "-"], io)).toBe(0);
+    expect(calls.map((x) => [x.tool, x.args.url ?? x.args.text])).toEqual([
+      ["browser_navigate", "https://example.com"],
+      ["browser_type", 'a "b" c'],
+      ["browser_type", 'say "hi" \\ ok'],
+    ]);
+    // What three commands of their own print.
+    expect(io.lines).toEqual(Array(3).fill(["url: https://example.com/", "title: x"]).flat());
+    for (const [text, said] of [
+      ["open https://example.com\nclik e1\n", 'line 2 of stdin: unknown action "clik"'],
+      ["type e5 'a\n", "line 1 of stdin: a ' quote is not closed"],
+      ["type e5 -\n", "line 1 of stdin: a line of stdin cannot read stdin too"],
+      ["# nothing\n", "read no action on stdin"],
+    ])
+      await expect(browserDo(on(text!), ["school", "-"], fakeIo({}))).rejects.toThrow(said);
+    await expect(browserDo(on(lines), ["school", "-", "--json"], fakeIo({}))).rejects.toThrow("put flags on each line");
+    expect(calls).toHaveLength(3);
+  });
+});

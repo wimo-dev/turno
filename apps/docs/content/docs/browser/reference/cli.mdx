@@ -999,6 +999,10 @@ Actions:
                                           open and free, the browser keeps
                                           running
 
+- in place of the action reads one action per line on stdin ('...' and "..." quote; lines that
+start with # are skipped) and runs them in order in this session, each printing what it prints as a
+command of its own; the first that fails stops the rest.
+
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
 snapshot; take a new one after the page changes.
 --humanize off|light|full|adaptive|auto runs this command's action at that humanize level
@@ -1028,6 +1032,7 @@ Examples:
   $ turno-browser do school read
   $ turno-browser do school screenshot --out page.png
   $ turno-browser do school end
+  $ printf 'open https://example.com\nsnapshot\n' | turno-browser do school -
 ```
 
 ## turno-browser tabs

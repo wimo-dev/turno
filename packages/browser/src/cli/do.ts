@@ -788,6 +788,10 @@ ${columns(
   40,
 )}
 
+- in place of the action reads one action per line on stdin ('...' and "..." quote; lines that
+start with # are skipped) and runs them in order in this session, each printing what it prints as a
+command of its own; the first that fails stops the rest.
+
 Refs (e12, or f3e12 once the tab has gone on to another page or in an iframe) come from the last
 snapshot; take a new one after the page changes.
 --humanize off|light|full|adaptive|auto runs this command's action at that humanize level
@@ -809,6 +813,7 @@ function doExamples(c: Ctx): string[] {
     `${b} do school read`,
     `${b} do school screenshot --out page.png`,
     `${b} do school end`,
+    `printf 'open https://example.com\\nsnapshot\\n' | ${b} do school -`,
   ];
 }
 
@@ -826,6 +831,54 @@ function actionUsage(c: Ctx, name: string): string {
 
 // ---- the command -----------------------------------------------------------------------
 
+/** A line of `do <id> -` as words: '...' keeps everything, "..." all but \" and \\, as a shell would. */
+function lineWords(line: string, n: number): string[] {
+  const words: string[] = [];
+  let word: string | undefined;
+  let quote: string | undefined;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]!;
+    if (!quote && /\s/.test(ch)) {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    } else if (!quote && (ch === "'" || ch === '"')) [quote, word] = [ch, word ?? ""];
+    else if (ch === quote) quote = undefined;
+    else word = (word ?? "") + (quote === '"' && ch === "\\" && /["\\]/.test(line[i + 1] ?? "") ? line[++i] : ch);
+  }
+  if (quote) fail(`line ${n} of stdin: a ${quote} quote is not closed`);
+  return word === undefined ? words : [...words, word];
+}
+
+/**
+ * `do <id> -`: one action per line of stdin, each run as `do <id> <line>` would run it, in this
+ * session and in order, printing what that command prints. The first that fails stops the rest.
+ */
+async function doLines(c: Ctx, id: string, rest: string[], io: Io): Promise<number> {
+  if (rest.length) return fail(`${c.names.subject}do ${id} - takes nothing after the -: put flags on each line`);
+  const lines = (await (c.deps.stdin ?? readStdin)())
+    .split(/\r?\n/)
+    .map((l, i) => ({ n: i + 1, words: l.trim().startsWith("#") ? [] : lineWords(l, i + 1) }))
+    .filter((l) => l.words.length);
+  // Every line names an action before the first runs: a typo on line 3 opens no session.
+  for (const { n, words } of lines)
+    if (!ACTIONS[words[0]!] && !LOCAL[words[0]!])
+      return fail(`line ${n} of stdin: unknown action "${words[0]}" (actions: ${ACTION_NAMES.join(", ")})`);
+  if (!lines.length) return fail(`${c.names.subject}do ${id} - read no action on stdin`);
+  const stdin = async () => fail("a line of stdin cannot read stdin too: put the text on the line");
+  const own: Ctx = { ...c, deps: { ...c.deps, stdin } };
+  for (const { n, words } of lines) {
+    const code = await browserDo(own, [id, ...words], io).catch((e: unknown) => {
+      if (e instanceof Error) e.message = `line ${n} of stdin: ${e.message}`;
+      throw e;
+    });
+    if (code !== Exit.ok) {
+      io.err(`line ${n} of stdin failed${n === lines.at(-1)!.n ? "" : "; the lines after it did not run"}`);
+      return code;
+    }
+  }
+  return Exit.ok;
+}
+
 const IDENTITY_ID = /^[a-z0-9][a-z0-9_-]*$/;
 
 /** `<browser> do <id> <action> [args]`. */
@@ -839,6 +892,7 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
   const lister = c.names.subject ? `${b} identities` : `${b} list`;
   if (!IDENTITY_ID.test(id) || id.length > 64)
     return fail(`invalid identity "${id}": use lowercase letters, digits, "-" and "_" (${lister} lists them)`);
+  if (action === "-") return await doLines(c, id, rest, io);
   if (action === undefined || action.startsWith("-")) {
     if (action === "--help" || action === "-h") {
       io.out(doUsage(c));
