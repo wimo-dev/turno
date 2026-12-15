@@ -355,7 +355,7 @@ describe.skipIf(reason !== undefined || process.platform === "win32")("files wri
 });
 
 describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome", () => {
-  it("keeps text bodies with bodies true, masked whole before the cut", async () => {
+  it("keeps text bodies with bodies true, masked whole before the cut, and none to or from another site's frame", async () => {
     const { url, release } = await bodySite();
     const client = await start();
     const capture = async (args: Record<string, unknown>) => (await call(client, "browser_capture", args)).text;
@@ -365,24 +365,44 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
         text = await new Promise((r) => setTimeout(r, 200)).then(() => capture(args));
       return text;
     };
-    await capture({ action: "start", bodies: true });
+    await capture({ action: "start", bodies: true, frames: "all" });
     await call(client, "browser_navigate", { url });
-    await until({ action: "list" }, (t) => t.includes("/set =>"));
+    const posts = ["/set =>", "/postframe =>", "/postto =>", "/postchild =>"];
+    await until({ action: "list" }, (t) => posts.every((p) => t.includes(p)));
     release(); // the cookie comes after the navigation's storage read: only get's own read knows it
-    const list = await until({ action: "list" }, (t) => /\/echo => \[200\]/.test(t));
+    let list = await until({ action: "list" }, (t) => /\/echo => \[200\]/.test(t));
     const get = (path: string, host = "127.0.0.1") => {
       const index = Number(new RegExp(`(\\d+)\\. \\[\\w+\\] http://${host}:\\d+${path} `).exec(list)?.[1]);
       return until({ action: "get", index }, (t) => !/\((not read|no answer) yet\)/.test(t));
     };
     expect(await get("/set")).toContain('{"access_token":"[redacted]","note":"kept"}');
     expect(await get("/echo")).toContain("### Response body\nseen [masked]");
+    expect(await get("/post")).toContain("### Request body\nfrom the page\n");
+    for (const [path, host] of [
+      ["/post", "localhost"],
+      ["/postframe", "127.0.0.1"],
+      ["/postto", "localhost"],
+      ["/postchild", "127.0.0.1"],
+    ] as const)
+      expect(await get(path, host)).toContain("### Request body\n[withheld: a frame of another site]");
     expect(await get("/big")).toContain("[not read: 3145728 bytes, over 2 MB]");
     expect(await get("/png")).toContain("[not kept: image/png, 8 bytes]");
-    for (const path of ["/split", "/splitcookie", "/splitwide", "/shrink"]) {
-      const body = (await get(path)).split("### Response body\n")[1] ?? "";
+    for (const [path, part] of [
+      ["/split", "Response"],
+      ["/splitcookie", "Response"],
+      ["/splitwide", "Response"],
+      ["/shrink", "Response"],
+      ["/postsplit", "Request"],
+    ] as const) {
+      const body = (await get(path)).split(`### ${part} body\n`)[1]?.split("\n### Response body")[0] ?? "";
       expect(/Tk7a|Kq4v|part value/.test(body), path).toBe(false);
-      const shown = body.slice(0, body.indexOf("\n[truncated at 256 KB of ")); // 256 KB of bytes, in whole characters
-      expect(Buffer.byteLength(shown), path).toBe({ "/splitwide": 262_137, "/shrink": 190_133 }[path] ?? 262_144);
+      const shown = body.slice(0, body.indexOf("\n[truncated at 256 KB of "));
+      expect(Buffer.byteLength(shown), path).toBe(
+        ({ "/splitwide": 262_137, "/shrink": 190_133 } as Record<string, number>)[path] ?? 262_144,
+      );
     }
+    await call(client, "browser_navigate", { url: `${url}top` }); // its frame of another site posts into the top page
+    list = await until({ action: "list" }, (t) => /\/posttop => \[200\]/.test(t));
+    expect(await get("/posttop")).toContain("### Request body\n[withheld: a frame of another site]");
   }, 90_000);
 });

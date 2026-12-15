@@ -31,6 +31,7 @@ it("browser_capture keeps 32 MB of bodies a session, the newest whatever its ent
     url: () => `http://a.test/${n}`,
     method: () => "GET",
     resourceType: () => "xhr",
+    postDataBuffer: () => null,
     response: async () => ({ headers: () => ({ "content-type": "text/plain" }), body: async () => body }),
   });
   const answered = () => new Promise((r) => setImmediate(r));
@@ -46,7 +47,7 @@ it("browser_capture keeps 32 MB of bodies a session, the newest whatever its ent
   ctx.emit("requestfinished", slow); // one past 32 MB: the oldest other body goes
   await answered();
   expect(capture.held).toBe(SESSION_BYTES);
-  expect([1, 2, 3].map((n) => capture.get(n)[2]?.slice(0, 5))).toEqual(["aaaaa", "[body", "aaaaa"]);
+  expect([1, 2, 3].map((n) => capture.get(n)[4]?.slice(0, 5))).toEqual(["aaaaa", "[body", "aaaaa"]);
   capture.stop();
   expect(capture.held).toBe(0);
 });

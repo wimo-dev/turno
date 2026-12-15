@@ -18,7 +18,7 @@ const TEXT = /^text\/|json|xml|x-www-form-urlencoded|javascript/i;
 const ENDS = /[\s"'&;,<>{}[\]()]/;
 
 type Body = string | { text: string; size: number };
-type Entry = { method: string; url: string; type: string; end?: string; res?: Body; held?: number };
+type Entry = { method: string; url: string; type: string; end?: string; req?: Body; res?: Body; held?: number };
 
 export class SessionCapture {
   private readonly entries: Entry[] = [];
@@ -65,10 +65,31 @@ export class SessionCapture {
     }
     const entry: Entry = { method: request.method(), url: request.url(), type: request.resourceType() };
     this.byRequest.set(request, entry);
+    const data = this.bodies ? request.postDataBuffer() : null;
+    if (data) void this.request(entry, request, frame !== page.mainFrame() ? frame.url() : undefined, page.url(), data);
     if (this.entries.push(entry) > KEPT) {
       this.held -= this.entries.shift()?.held ?? 0;
       this.dropped++;
     }
+  }
+
+  /**
+   * What a frame of another site sends, or what goes to one, is never kept, whatever frames says. The sender is
+   * the request's `Origin` (a form a frame posts into the top page or into a child lands there), read with the
+   * request's full headers, and a frame's own document.
+   */
+  private async request(entry: Entry, request: Request, frameUrl: string | undefined, top: string, data: Buffer) {
+    entry.req = "(not read yet)";
+    const headers = await request.allHeaders().catch(() => undefined);
+    if (this.stopped || !this.entries.includes(entry)) return;
+    const foreign = (url: string) => !sameSiteFrame(url, top);
+    if (!headers) entry.req = "[not kept: its headers could not be read]";
+    else if (
+      (headers.origin !== undefined && foreign(headers.origin)) ||
+      (frameUrl !== undefined && (foreign(frameUrl) || foreign(request.url())))
+    )
+      entry.req = "[withheld: a frame of another site]";
+    else entry.req = this.unread(headers["content-type"], data.length) ?? this.keep(entry, data);
   }
 
   private async response(request: Request): Promise<void> {
@@ -102,7 +123,8 @@ export class SessionCapture {
       if (!e.held || e === entry) continue; // the body being kept is the newest, whatever its entry's age
       this.held -= e.held;
       e.held = 0;
-      e.res = "[body dropped]";
+      e.req &&= "[body dropped]";
+      e.res &&= "[body dropped]";
     }
     return body.length > CUT ? { text, size: body.length } : text;
   }
@@ -129,7 +151,8 @@ export class SessionCapture {
       return `${preview}\n[truncated at 256 KB of ${body.size} bytes]`;
     };
     const res = e.res === undefined ? (e.end ? "(not read yet)" : "(no answer yet)") : shown(e.res);
-    return [`${index}. [${e.method}] ${e.url}`, "### Response body", res];
+    const req = e.req === undefined ? "(none)" : shown(e.req);
+    return [`${index}. [${e.method}] ${e.url}`, "### Request body", req, "### Response body", res];
   }
 
   counts(): string {
@@ -183,7 +206,7 @@ export function captureTool(): TurnoTool {
         inputSchema: z.object({
           action: z.enum(["start", "stop", "list", "clear", "get"]),
           frames: z.enum(["top", "all"]).optional().describe('For start: "top" (the default) or "all"'),
-          bodies: z.boolean().optional().describe("For start: keep response bodies"),
+          bodies: z.boolean().optional().describe("For start: keep request and response bodies"),
           index: z.number().optional().describe("For get: the request's number in list"),
         }),
         type: "readOnly",

@@ -29,6 +29,7 @@ const RESULTS = [
   "Remaining steps",
   "Replay",
   "Response body",
+  "Request body",
 ];
 
 describe("NOTE_HEADINGS", () => {
