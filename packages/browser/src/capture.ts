@@ -20,7 +20,7 @@ export const SERVER_BYTES = 128 * MB;
 // and 26 (V8 does not report it), so the largest, or three times a semi-space the server is started with. V8 reads
 // NODE_OPTIONS, then the command line, and the last setting wins, in either spelling.
 export const youngBytes = (execArgv: readonly string[], nodeOptions = "") => {
-  const set = [...`${nodeOptions} ${execArgv.join(" ")}`.matchAll(/--max[-_]semi[-_]space[-_]size(?:=|\s+)(\d+)/g)];
+  const set = [...`${nodeOptions} ${execArgv.join(" ")}`.matchAll(/--?max[-_]semi[-_]space[-_]size=\+?(\d+)/g)];
   return Math.max(192, 3 * Number(set.at(-1)?.[1] ?? 0)) * MB;
 };
 const YOUNG = youngBytes(process.execArgv, process.env.NODE_OPTIONS);

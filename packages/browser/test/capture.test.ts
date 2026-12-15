@@ -95,10 +95,11 @@ it("browser_capture counts V8's young generation as its largest default, or thre
   const young = (execArgv: string[], nodeOptions?: string) => youngBytes(execArgv, nodeOptions) / 1024 / 1024;
   expect(young([])).toBe(192);
   expect(young(["--max-semi-space-size=100"])).toBe(300);
-  expect(young(["--max-semi-space-size", "8"])).toBe(192);
   expect(young(["--max-semi-space-size=16", "--max-semi-space-size=128"])).toBe(384);
   expect(young(["--max_semi_space_size=128"])).toBe(384);
-  expect(young(["--max_semi-space_size", "128"])).toBe(384);
+  expect(young(["-max-semi-space-size=+128"])).toBe(384);
+  expect(young(["--max_semi-space_size", "128"])).toBe(192);
   expect(young(["--max-semi-space-size=128"], "--max-semi-space-size=16")).toBe(384);
+  expect(young(["--max-semi-space-size=16"], "--max_semi_space_size=128")).toBe(192);
   expect(young([], "--max-semi-space-size=16 --max_semi_space_size=128")).toBe(384);
 });
