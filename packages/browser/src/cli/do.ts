@@ -782,13 +782,32 @@ function printResultOnly(io: Io, content: ContentItem[], isError: boolean, tool:
     .join("\n\n")
     .replace(ANSI, "");
   // The file first: a path that cannot be written fails before anything is printed.
-  if (other[0]) writeFileSync(resolve(out!), Buffer.from(other[0].data!, "base64"));
-  else if (out) {
-    writeFileSync(resolve(out), result ? `${result}\n` : "", "utf8");
-    return Exit.ok;
+  if (out) {
+    const file = resolve(out);
+    try {
+      writeFileSync(file, other[0] ? Buffer.from(other[0].data!, "base64") : result ? `${result}\n` : "");
+    } catch (error) {
+      io.err(`error: cannot write ${file}: ${notWritten(error as NodeJS.ErrnoException)}`);
+      return Exit.failure;
+    }
+    if (!other[0]) return Exit.ok;
   }
   if (result) io.out(result);
   return Exit.ok;
+}
+
+/** Why a file could not be written, in a few words. */
+function notWritten(error: NodeJS.ErrnoException): string {
+  const why: Record<string, string> = {
+    ENOENT: "its folder does not exist",
+    EISDIR: "it is a folder",
+    ENOTDIR: "a part of its path is a file, not a folder",
+    EACCES: "no permission to write there",
+    EPERM: "no permission to write there",
+    EROFS: "the disk is read-only",
+    ENOSPC: "the disk is full",
+  };
+  return (error.code && why[error.code]) ?? error.message;
 }
 
 function printText(io: Io, r: Rendered, json: boolean, program: string): void {

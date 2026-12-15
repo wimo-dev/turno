@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -413,18 +413,33 @@ describe("do call --result-only", () => {
     expect((await run({ content: [image, image] }, "--out", file)).err).toEqual([
       "error: browser_evaluate returned image/png, image/png, not text: --out saves exactly one image",
     ]);
-    // A file that cannot be written fails before anything is printed.
-    const missing = await run(
-      { content: [text("### Result\nsaved"), image] },
-      "--out",
-      join(dirname(file), "no", "x.png"),
-    ).catch((e: Error) => ({ code: e.message, out: [], err: [] }));
-    expect(missing.out).toEqual([]);
     expect((await run({ content: [] }, "--json")).code).toMatch(/drop --json/);
     const io = fakeIo({});
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: answering({ content: [] }) });
     await expect(browserDo(c, ["school", "call", "x", "--out", file], io)).rejects.toThrow(/goes with --result-only/);
     rmSync(dirname(file), { recursive: true, force: true });
+  });
+
+  it("--out that cannot be written says which file and why in one line, prints nothing and exits 1", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tb-result-"));
+    const image = { type: "image", mimeType: "image/png", data: Buffer.from("png-bytes").toString("base64") };
+    const saved = text("### Result\nsaved");
+    const locked = join(dir, "locked");
+    mkdirSync(locked, { mode: 0o500 });
+    const cases: [unknown[], string, string][] = [
+      [[saved, image], join(dir, "no", "x.png"), "its folder does not exist"],
+      [[saved], dir, "it is a folder"],
+    ];
+    // A folder with no write permission, where a user that is not root can tell.
+    if (process.platform !== "win32" && process.getuid?.() !== 0)
+      cases.push([[saved], join(locked, "r.txt"), "no permission to write there"]);
+    for (const [content, out, why] of cases)
+      expect(await run({ content }, "--out", out)).toEqual({
+        code: 1,
+        out: [],
+        err: [`error: cannot write ${out}: ${why}`],
+      });
+    rmSync(dir, { recursive: true, force: true });
   });
 });
 
