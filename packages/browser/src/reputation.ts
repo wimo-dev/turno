@@ -2,7 +2,9 @@ import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from
 import { join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
 import { API_BLOCK_VENDORS } from "./challenge-markers.js";
+import { BROWSER_IDS } from "./browsers.js";
 import { type ChallengeKind, classifyChallenge } from "./detectors.js";
+import type { EngineId } from "./engine.js";
 import { sameSiteFrame, siteKey } from "./health.js";
 import { IdentityError, identityStateDir } from "./ids.js";
 import { identityExists, listIdentities } from "./identities.js";
@@ -34,6 +36,29 @@ import { identityExists, listIdentities } from "./identities.js";
 interface SeenBy {
   engine?: string;
   browser?: string;
+}
+
+/** The engines a line can name; a Record so that a new engine has to be added here. */
+const ENGINES: Record<EngineId, true> = {
+  chrome: true,
+  upstream: true,
+  lightpanda: true,
+  attach: true,
+  camoufox: true,
+};
+
+/**
+ * A line's `engine` and `browser` when both are known values (an engine, and one of `BROWSER_IDS`
+ * or `other` for the chrome engine's browser); otherwise neither, so the report counts the line as
+ * `unknown` and never shows what a hand edit or another tool wrote there.
+ */
+function knownSeenBy<T extends SeenBy>(e: T): T {
+  const { engine, browser, ...rest } = e;
+  const engineOk = typeof engine === "string" && Object.hasOwn(ENGINES, engine);
+  const browserOk =
+    browser === undefined ||
+    (typeof browser === "string" && ((BROWSER_IDS as readonly string[]).includes(browser) || browser === "other"));
+  return (engineOk && browserOk ? e : rest) as T;
 }
 
 /** What a page load showed: its host name, the kind and the matched phrases. */
@@ -244,12 +269,12 @@ export function readLoggedSites(id: string, env: NodeJS.ProcessEnv = process.env
 /** Every refused fetch or XHR of the identity's log, oldest first. */
 export function readApiBlocks(id: string, env: NodeJS.ProcessEnv = process.env): ApiBlockEvent[] {
   const ok = (e: Partial<ApiBlockEvent> | null) => e?.kind === "api-block" && typeof e.ts === "string" && !!e.site;
-  return readLines(id, env, (v): v is ApiBlockEvent => ok(v as Partial<ApiBlockEvent> | null));
+  return readLines(id, env, (v): v is ApiBlockEvent => ok(v as Partial<ApiBlockEvent> | null)).map(knownSeenBy);
 }
 
 /** Every challenge of the identity's log, oldest first. Lines that do not parse are skipped. */
 export function readChallenges(id: string, env: NodeJS.ProcessEnv = process.env): ChallengeEvent[] {
-  return readLines(id, env, isEvent);
+  return readLines(id, env, isEvent).map(knownSeenBy);
 }
 
 /** Every captcha solving attempt of the identity's log, oldest first. */

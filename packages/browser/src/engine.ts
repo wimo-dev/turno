@@ -63,7 +63,7 @@ import { SIDE_PANEL_SWITCH } from "./side-panel.js";
  * `LaunchedBrowser`.
  */
 
-type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox";
+export type EngineId = "chrome" | "upstream" | "lightpanda" | "attach" | "camoufox";
 
 export interface LaunchedBrowser {
   engine: EngineId;
