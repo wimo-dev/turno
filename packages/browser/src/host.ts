@@ -1607,7 +1607,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await withHumanizeLevel(asked.level, () =>
         this.callTool(name, args, signal, session, sample, client, progress),
       );
-    const meta = args._meta as { metrics?: unknown } | undefined;
+    const meta = args._meta as { metrics?: unknown; dialog?: unknown } | undefined;
+    // `do` asks with `_meta.dialog`: the result says which dialogs hold the session's tab (`### Dialog`).
+    if (meta?.dialog === true) {
+      const { dialog: _, ...rest } = meta;
+      const result = await this.callTool(name, { ...args, _meta: rest }, signal, session, sample, client, progress);
+      const section = await this.dialogSection(session);
+      return section ? { ...result, content: [...(result.content ?? []), { type: "text", text: section }] } : result;
+    }
+    if (name === "browser_handle_dialog" && typeof args.promptText === "string") {
+      const page = await this.currentPageOf(session ?? DIRECT_SESSION).catch(() => undefined);
+      const why = this.textRefusal(name, args, page);
+      if (why) return this.host.redactor.result(errorResult(why, json));
+    }
     if (meta?.metrics === true) {
       const { metrics: _, ...rest } = meta;
       const call = { ...args, _meta: rest };
@@ -1779,6 +1791,39 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const shown = page ? this.dialogIn(page) : undefined;
     if (!shown || shown === page) return undefined;
     return heldLines({ url: shown.url(), dialogs: this.openDialogs.get(shown) ?? [] }, false);
+  }
+
+  /**
+   * `### Dialog` (`_meta.dialog`): one JSON line per dialog open in the session's tab, or in another
+   * page of its family (`own` false), through the redactor as every result is. A message
+   * `withheld` as the dialog opened (`heldNear`) has no `message`.
+   */
+  private async dialogSection(session: string | undefined): Promise<string | undefined> {
+    const page = await this.currentPageOf(session ?? DIRECT_SESSION).catch(() => undefined);
+    const shown = page ? this.dialogIn(page) : undefined;
+    const dialogs = shown ? (this.openDialogs.get(shown) ?? []) : [];
+    if (!shown || !dialogs.length) return undefined;
+    const line = (d: OpenDialog) =>
+      JSON.stringify({
+        type: d.type,
+        own: shown === page,
+        url: shown.url(),
+        ...(d.withheld ? { withheld: true } : { message: d.message }),
+      });
+    return this.host.redactor.text(`### Dialog\n${dialogs.map(line).join("\n")}`);
+  }
+
+  /**
+   * Upstream answers a dialog that takes no text with the text dropped: said here instead, for a
+   * call and a batch step alike.
+   */
+  private textRefusal(name: string, args: Record<string, unknown>, page: Page | undefined): string | undefined {
+    if (name !== "browser_handle_dialog" || typeof args.promptText !== "string") return undefined;
+    const shown = page ? this.dialogIn(page) : undefined;
+    const type = shown ? this.openDialogs.get(shown)?.[0]?.type : undefined;
+    if (!type || type === "prompt") return undefined;
+    const article = /^[aeiou]/.test(type) ? "an" : "a";
+    return `the open dialog is ${article} "${type}", which takes no text: answer it without promptText`;
   }
 
   /**
@@ -3794,28 +3839,41 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (why) throw new Error(why);
       return pin.page;
     };
+    // A pinned call's refusal is said by the step itself.
+    const pageOrNone = () => {
+      try {
+        return current();
+      } catch {
+        return undefined;
+      }
+    };
     return {
       schemas: this.host.stockSchemas,
       formatError: (error) => upstream().utils.z.prettifyError(error),
       // A batch, a replay or an act run stops at its next step once the user pauses the agent.
-      call: (name, args, options) =>
-        this.watch.paused
-          ? Promise.resolve(
-              errorResult(
-                `${PAUSED_STEP}: this step and the ones after it were not run. Your next call waits until they resume.`,
-                !!(args._meta as { json?: boolean } | undefined)?.json,
-              ),
-            )
-          : this.callStock(
-              name,
-              args,
-              signal,
-              { ...options, step: true, ...(outerCall === undefined ? {} : { outerCall }) },
-              session,
-            ).then((result) => {
-              reports?.note(result);
-              return result;
-            }),
+      call: (name, args, options) => {
+        const json = !!(args._meta as { json?: boolean } | undefined)?.json;
+        if (this.watch.paused)
+          return Promise.resolve(
+            errorResult(
+              `${PAUSED_STEP}: this step and the ones after it were not run. Your next call waits until they resume.`,
+              json,
+            ),
+          );
+        // A step that answers a dialog with text it would drop fails as the call does.
+        const why = name === "browser_handle_dialog" ? this.textRefusal(name, args, pageOrNone()) : undefined;
+        if (why) return Promise.resolve(this.host.redactor.result(errorResult(why, json)));
+        return this.callStock(
+          name,
+          args,
+          signal,
+          { ...options, step: true, ...(outerCall === undefined ? {} : { outerCall }) },
+          session,
+        ).then((result) => {
+          reports?.note(result);
+          return result;
+        });
+      },
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {
         const page = current();

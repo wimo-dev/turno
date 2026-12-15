@@ -41,8 +41,17 @@ describe("Timeline", () => {
     t.resumed("the live view", false, 3_000, [
       `Current tab: https://bank.example/a?token=zz9 -> https://b.example/${SECRET}`,
     ]);
+    t.call(call("browser_handle_dialog", { accept: true, promptText: "prompt answer 456" }));
     const all = JSON.stringify(t.list());
-    for (const leak of [SECRET, "typed by the agent", "4111111111111111", "document.cookie", "abc123", "zz9"])
+    for (const leak of [
+      SECRET,
+      "typed by the agent",
+      "4111111111111111",
+      "document.cookie",
+      "abc123",
+      "zz9",
+      "answer 456",
+    ])
       expect(all).not.toContain(leak);
     const [click, type, form, , nav, back] = t.list();
     expect(click).toMatchObject({

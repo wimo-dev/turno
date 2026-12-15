@@ -313,6 +313,12 @@ call is judged by the tab it is on when that second runs out. The tab
 list a result shows (every result once more than one tab is open, not only `browser_tabs`) leaves
 out the title of a tab whose family shows a dialog instead of waiting for it.
 
+`promptText` goes only to a `prompt`: on an alert, a confirm or a page-leave dialog the call fails
+and says so, in a `browser_batch` step too. A client that wants the dialog in a form it can read
+sets `_meta.dialog: true` on a call: while a dialog holds the tab, the result ends with
+`### Dialog`, one JSON line per dialog (`type`, `own`: the tab's own or another page's of its
+family, `url`, and `message` as results show it, or `withheld: true`). `turno-browser do` uses it.
+
 Call `browser_handle_dialog` once a result shows the dialog, not ahead of it. Called when no
 dialog is open it fails at once, but called just as one opens, the browser's own answer to the
 dialog can stay pending, and the call then waits for the 90-second limit below. This is the

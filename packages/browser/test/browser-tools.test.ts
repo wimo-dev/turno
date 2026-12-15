@@ -235,6 +235,11 @@ async function site(): Promise<{
       <a id="file" href="/api/file">Export</a>
       <button id="ask" onclick="if (confirm('Delete it?')) document.title = 'confirmed'">Delete</button>
       <script>new MutationObserver(() => { document.title = "mutated"; }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });</script>`,
+    // A confirm whose message holds an address with a token, and a prompt.
+    "/dialogs": `<title>dialogs</title><button id="confirm" onclick="confirm('Go to http://next.test/a?token=tok_live_9f8e7d6c5b4a now?')">Confirm</button>
+      <button id="prompt" onclick="document.title = 'name:' + prompt('Name?')">Prompt</button>
+      <button id="popup" onclick="window.open('/alert-later')">Popup</button>`,
+    "/alert-later": `<title>later</title><script>setTimeout(() => alert("From the popup"), 500)</script>`,
     // A page whose actions change it in place: a field, a section shown, an item removed.
     "/changes": `<title>changes</title><main><h1>Changes</h1>
       <label>Name <input id="name"></label>
@@ -765,6 +770,56 @@ describe.skipIf(reason !== undefined)(
       expect(await call(client, "browser_click", { target: "#ask" })).toContain('"confirm" dialog');
       expect(performance.now() - t0).toBeLessThan(4000);
       expect(await call(client, "browser_handle_dialog", { accept: true })).toContain("- Page Title: confirmed");
+    }, 90_000);
+
+    it("says which dialog holds the tab or its popup when asked (_meta.dialog), masked, and refuses text for one that takes none", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("dialogs");
+      await call(client, "browser_navigate", { url: `${web.url}/dialogs` });
+      const raw = async (name: string, args: Record<string, unknown>) =>
+        textOf(await client.callTool({ name, arguments: args }));
+      expect(await raw("browser_click", { target: "#confirm" })).not.toContain("### Dialog");
+      const held = await raw("browser_snapshot", { _meta: { dialog: true } });
+      const line = held.split("### Dialog\n")[1]?.split("\n")[0] ?? "";
+      expect(JSON.parse(line)).toMatchObject({ type: "confirm", own: true, url: `${web.url}/dialogs` });
+      expect(JSON.parse(line).message).toMatch(/^Go to http:\/\/next\.test\/a\?token=\[masked:[^\]]+\] now\?$/);
+      expect(held).not.toContain("tok_live_9f8e7d6c5b4a");
+      const text = await client.callTool({
+        name: "browser_handle_dialog",
+        arguments: { accept: true, promptText: "x" },
+      });
+      expect(text.isError).toBe(true);
+      expect(textOf(text)).toContain(
+        'the open dialog is a "confirm", which takes no text: answer it without promptText',
+      );
+      const step = await client.callTool({
+        name: "browser_batch",
+        arguments: { actions: [{ tool: "browser_handle_dialog", arguments: { accept: true, promptText: "x" } }] },
+      });
+      expect(step.isError).toBe(true);
+      expect(textOf(step)).toContain('the open dialog is a "confirm", which takes no text');
+      expect(await call(client, "browser_handle_dialog", { accept: false })).not.toContain("### Dialog");
+      await call(client, "browser_click", { target: "#prompt" });
+      const answered = await raw("browser_handle_dialog", { accept: true, promptText: "Ada", _meta: { dialog: true } });
+      expect(answered).toContain("- Page Title: name:Ada");
+      expect(answered).not.toMatch(/### Dialog|accept\(/);
+      // A dialog in a popup of the tab's family: not the tab's own, at the popup's address.
+      await call(client, "browser_click", { target: "#popup" });
+      let other = "";
+      for (const until = Date.now() + 15_000; !other && Date.now() < until; )
+        other = (await raw("browser_tabs", { action: "list", _meta: { dialog: true } })).split("### Dialog\n")[1] ?? "";
+      expect(JSON.parse(other.split("\n")[0] ?? "")).toEqual({
+        type: "alert",
+        own: false,
+        url: `${web.url}/alert-later`,
+        message: "From the popup",
+      });
+      const alert = await client.callTool({
+        name: "browser_handle_dialog",
+        arguments: { accept: true, promptText: "x" },
+      });
+      expect(textOf(alert)).toContain('the open dialog is an "alert", which takes no text');
     }, 90_000);
 
     it("blocks what identity.json lists and serves cacheable static files from the identity's own disk cache", async () => {
