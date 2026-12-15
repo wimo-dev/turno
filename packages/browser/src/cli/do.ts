@@ -297,21 +297,29 @@ const ACTIONS: Record<string, Action> = {
     }),
   },
   type: {
-    synopsis: "<ref> <text|-> [--submit] [--slowly]",
+    synopsis: "<ref> <text|-> [--submit] [--slowly [--clear]]",
     summary: "fill a field (- reads the text from stdin); --submit presses Enter after",
-    flags: { submit: { type: "boolean" }, slowly: { type: "boolean" } },
+    flags: { submit: { type: "boolean" }, slowly: { type: "boolean" }, clear: { type: "boolean" } },
     min: 2,
     max: 2,
     shape: "page",
-    build: async ([target, text], p, stdin) => ({
-      tool: "browser_type",
-      args: {
+    build: async ([target, text], p, stdin) => {
+      const args = {
         target,
         text: text === "-" ? (await stdin()).replace(/\r?\n$/, "") : text,
         ...(bool(p, "submit") ? { submit: true } : {}),
         ...(bool(p, "slowly") ? { slowly: true } : {}),
-      },
-    }),
+      };
+      if (!bool(p, "clear")) return { tool: "browser_type", args };
+      // Without --slowly, type fills the field, which replaces its text already.
+      if (!args.slowly) fail("--clear goes with --slowly: without it, type already replaces the field's text");
+      // --slowly types key by key after the text the field holds: empty it first, in the same call.
+      const actions = [
+        { tool: "browser_type", arguments: { target, text: "" } },
+        { tool: "browser_type", arguments: args },
+      ];
+      return { tool: "browser_batch", args: { actions } };
+    },
   },
   press: {
     synopsis: "<key>",

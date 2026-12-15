@@ -412,6 +412,30 @@ describe("do call --result-only", () => {
   });
 });
 
+describe("do type --clear", () => {
+  it("with --slowly empties the field and types into it in one batch, and is refused without it", async () => {
+    const { transport, calls } = recording();
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "type", "e5", "new", "--slowly", "--clear", "--submit"], io)).toBe(0);
+    const typed = { target: "e5", text: "new", submit: true, slowly: true };
+    expect(calls).toEqual([
+      {
+        tool: "browser_batch",
+        args: {
+          actions: [
+            { tool: "browser_type", arguments: { target: "e5", text: "" } },
+            { tool: "browser_type", arguments: typed },
+          ],
+        },
+      },
+    ]);
+    const refused = await browserDo(c, ["school", "type", "e5", "new", "--clear"], io).catch((e: Error) => e.message);
+    expect(refused).toMatch(/--clear goes with --slowly: without it, type already replaces the field's text/);
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("do emulate", () => {
   /** An api whose identity runs at humanize `level` (unset: the default). */
   const at = (level?: string) =>

@@ -487,6 +487,12 @@ dialog, a new tab or what the tab governor closed). The code Playwright ran and 
 an action saves on the server are left out; `--snapshot` after an action prints a fresh snapshot.
 A failed action prints `error:` and upstream's message on stderr and exits 1. `--json` prints one object (`schemaVersion`, `page`, `result`, `snapshot`, `error`, ...).
 
+`type <ref> <text>` fills the field, which replaces the text it holds. `--slowly` types key by key
+instead, for a page that reacts to each key, and keeps the text the field holds, before or after
+the new text depending on where the caret lands. `--slowly --clear` empties the field first, in the
+same call (a `browser_batch` of a fill with no text and the slow typing), so the output is the
+batch's. `--clear` without `--slowly` is refused, since the fill already replaces the text.
+
 `open <url> --wait-server <duration>` (`30s`, `2m`) is for a server that is still starting, such as
 a local dev server: while the navigation fails because nothing accepts the connection
 (`ERR_CONNECTION_REFUSED`), `open` tries again, 250 ms after the first try and then twice as long

@@ -320,6 +320,22 @@ describe.skipIf(reason !== undefined)(
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 120_000);
 
+    it("do type --slowly --clear types into an emptied field, where --slowly alone keeps its text", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      const value = () => tb("do", ID, "call", "browser_evaluate", "--arg", "function=() => q.value", "--result-only");
+      tb("do", ID, "open", pages.url("<title>field</title><input id=q aria-label=Query value=old>"));
+      expect(tb("do", ID, "type", "input#q", "new", "--slowly").status).toBe(0);
+      // Before or after the old text, depending on where the click left the caret: it stays.
+      expect(value().stdout.trim()).toMatch(/^"(oldnew|newold)"$/);
+      expect(tb("do", ID, "type", "input#q", "new", "--slowly", "--clear").status).toBe(0);
+      expect(value().stdout.trim()).toBe('"new"');
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
+
     it("do --metrics prints what an action cost its tab: a 180 ms click handler is one long task", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
