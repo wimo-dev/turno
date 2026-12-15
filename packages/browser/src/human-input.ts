@@ -169,7 +169,7 @@ const offKeyboard = (key: string) =>
 
 /**
  * Runs in the page: what has the focus when it does not take text (`div#menu`, `the page`), or
- * null when it does, or when it is in a frame the page cannot read.
+ * null when it does, or when it is in a frame or a closed shadow root the page cannot read.
  */
 function notTakingText(): string | null {
   let el = document.activeElement;
@@ -179,12 +179,15 @@ function notTakingText(): string | null {
     el = inner;
   }
   if (!el || el.tagName === "IFRAME" || (el as HTMLElement).isContentEditable) return null;
-  const text = ["", "text", "search", "url", "tel", "email", "password"];
-  const field =
-    el instanceof HTMLTextAreaElement ||
-    (el instanceof HTMLInputElement && text.includes(el.getAttribute("type")?.toLowerCase() ?? ""));
-  if (field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled) return null;
   if (el === el.ownerDocument.body || el === el.ownerDocument.documentElement) return "the page";
+  // The focus is in a closed shadow root the page cannot read: a custom element may keep one, and
+  // a div or a span with no tabindex takes the focus only through one.
+  const host = /^(DIV|SPAN|P|SECTION|ARTICLE|ASIDE|MAIN|NAV|HEADER|FOOTER|BLOCKQUOTE|H[1-6])$/;
+  if (el.tagName.includes("-") || (host.test(el.tagName) && !el.hasAttribute("tabindex"))) return null;
+  // By tag and `type`, not instanceof: a field in a frame is built by that frame's constructors.
+  const text = ["text", "search", "url", "tel", "email", "password"];
+  const field = el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && text.includes((el as HTMLInputElement).type));
+  if (field && !(el as HTMLInputElement).readOnly && !(el as HTMLInputElement).disabled) return null;
   return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}`;
 }
 

@@ -489,6 +489,19 @@ describe.skipIf(reason !== undefined)(
       const bare = tb("do", ID, "call", "browser_press_key", "--arg", "key=ñ");
       expect(bare.status).not.toBe(0);
       expect(bare.stdout + bare.stderr).toContain("and no element has the focus, which takes no text");
+      // A field in a same-origin frame or in a closed shadow root takes it: each copies its value to p#o.
+      const copy = "oninput='parent.o.textContent=this.value'";
+      for (const [field, focus] of [
+        ["input in a frame", "f.contentDocument.getElementById('fi').focus()"],
+        ["textarea in a frame", "f.contentDocument.getElementById('fta').focus()"],
+        ["input in a closed shadow root", "xc.field.focus()"],
+      ]) {
+        const html = `<title>inner</title><p id='o'>none</p><iframe id='f' srcdoc="<input id='fi' type='foo' ${copy}><textarea id='fta' ${copy}></textarea>"></iframe><x-closed id='xc'></x-closed><script>customElements.define('x-closed', class extends HTMLElement { constructor() { super(); const i = document.createElement('input'); i.oninput = () => (o.textContent = i.value); this.attachShadow({ mode: 'closed' }).append(i); this.field = i; } }); addEventListener("load", () => ${focus});</script>`;
+        tb("do", ID, "open", pages.url(html));
+        const typed = tb("do", ID, "press", "é");
+        expect(typed.status, `${field}: ${typed.stdout}${typed.stderr}`).toBe(0);
+        expect(tb("do", ID, "snapshot").stdout, field).toMatch(/paragraph[^\n]*: é$/m);
+      }
     }, 90_000);
 
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {

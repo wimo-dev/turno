@@ -291,8 +291,9 @@ Playwright's wait.
 such as `é`, `ñ` or `ü`, types it instead of failing: a text field with the focus gets one `input`
 event of type `insertText`, as from an input method, and no key events. With no text field
 focused (a focusable `div`, nothing at all), the call fails and says nothing was typed: the browser
-would drop the text without a sign. A chord with such a character (`Shift+é`) still fails, and
-read mode presses the character as before.
+would drop the text without a sign. A field in a frame or in a shadow root, open or closed, counts
+as a text field. A chord with such a character (`Shift+é`) still fails, and read mode presses the
+character as before.
 
 ### Dialogs and calls that do not finish
 
