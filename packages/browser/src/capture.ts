@@ -1,6 +1,7 @@
 import { getHeapStatistics } from "node:v8";
 import type { BrowserContext, Page, Request, Response } from "patchright-core";
 import { sameSiteFrame } from "./health.js";
+import { credentialName } from "./network-redact.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
 
@@ -26,6 +27,13 @@ export const youngBytes = (execArgv: readonly string[], nodeOptions = "") => {
 const YOUNG = youngBytes(process.execArgv, process.env.NODE_OPTIONS);
 const TEXT = /^text\/|json|xml|x-www-form-urlencoded|javascript/i;
 const ENDS = /[\s"'&;,<>{}[\]()]/;
+
+// A sign-in's request body is withheld whole: one a tab sends once the vault guard held it (browser_login
+// filled it, or a vault value was typed in it) until the tab closes, or one naming a credential field
+// in a form, JSON or multipart body.
+const FIELD = /(?:^|&)([^=&\s]{1,100})=|"((?:[^"\\\n]|\\.){1,100})"\s*:|\bname="([^"]{1,100})"/g;
+const namesCredential = (body: string) =>
+  [...body.matchAll(FIELD)].some((m) => credentialName(m[1] ?? m[2] ?? m[3] ?? ""));
 
 type Body = string | { text: string; size: number };
 type Entry = { method: string; url: string; type: string; end?: string; req?: Body; res?: Body; held?: number };
@@ -53,6 +61,7 @@ export class SessionCapture {
     /** What the server's captures hold of bodies, this one's included. */
     private readonly server = () => 0,
     private readonly heap: () => { used_heap_size: number; heap_size_limit: number } = getHeapStatistics,
+    private readonly signIn?: (page: Page) => boolean,
   ) {
     context.on("request", this.onRequest).on("response", this.onResponse);
     context.on("requestfailed", this.onFailed).on("requestfinished", this.onFinished).on("close", this.onClose);
@@ -80,7 +89,8 @@ export class SessionCapture {
     const entry: Entry = { method: request.method(), url: request.url(), type: request.resourceType() };
     this.byRequest.set(request, entry);
     const data = this.bodies ? request.postDataBuffer() : null;
-    if (data) void this.request(entry, request, frame !== page.mainFrame() ? frame.url() : undefined, page.url(), data);
+    const sender = frame !== page.mainFrame() ? frame.url() : undefined;
+    if (data) void this.request(entry, request, sender, page.url(), data, !!this.signIn?.(page));
     if (this.entries.push(entry) > KEPT) {
       this.held -= this.entries.shift()?.held ?? 0;
       this.dropped++;
@@ -92,7 +102,14 @@ export class SessionCapture {
    * the request's `Origin` (a form a frame posts into the top page or into a child lands there), read with the
    * request's full headers, and a frame's own document.
    */
-  private async request(entry: Entry, request: Request, frameUrl: string | undefined, top: string, data: Buffer) {
+  private async request(
+    entry: Entry,
+    request: Request,
+    frameUrl: string | undefined,
+    top: string,
+    data: Buffer,
+    signIn: boolean,
+  ) {
     entry.req = "(not read yet)";
     const headers = await request.allHeaders().catch(() => undefined);
     if (this.stopped || !this.entries.includes(entry)) return;
@@ -103,6 +120,7 @@ export class SessionCapture {
       (frameUrl !== undefined && (foreign(frameUrl) || foreign(request.url())))
     )
       entry.req = "[withheld: a frame of another site]";
+    else if (signIn || namesCredential(data.subarray(0, 2 * MB).toString())) entry.req = "[withheld: sign-in]";
     else entry.req = this.unread(headers["content-type"], data.length) ?? this.keep(entry, data);
   }
 
@@ -207,6 +225,8 @@ export interface CaptureAccess {
   redact: (text: string) => string;
   /** Writes `text` to the workspace file `filename` (`checkFile`), redacted as now; says where. */
   save: (filename: string, text: string) => Promise<string>;
+  /** Whether the vault guard ever held the tab: a sign-in's body is never kept. */
+  signIn: (page: Page) => boolean;
   refused?: string;
 }
 
@@ -245,7 +265,18 @@ export function captureTool(): TurnoTool {
       if (!live || params.action === "start" || params.action === "stop") endCapture(captures, key);
       const server = () => [...captures.values()].reduce((n, c) => n + c.held, 0);
       if (params.action === "start")
-        captures.set(key, new SessionCapture(context, access.owns, params.frames === "all", !!params.bodies, server));
+        captures.set(
+          key,
+          new SessionCapture(
+            context,
+            access.owns,
+            params.frames === "all",
+            !!params.bodies,
+            server,
+            undefined,
+            access.signIn,
+          ),
+        );
       if (params.action === "clear") live?.clear();
       if (params.action === "get" && live) await access.refresh();
       let lines =

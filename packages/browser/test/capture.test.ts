@@ -103,3 +103,42 @@ it("browser_capture counts V8's young generation as its largest default, or thre
   expect(young(["--max-semi-space-size=16"], "--max_semi_space_size=128")).toBe(192);
   expect(young([], "--max-semi-space-size=16 --max_semi_space_size=128")).toBe(384);
 });
+
+it("browser_capture withholds a body naming a credential field, in a form, JSON or multipart, and one a held tab sends", async () => {
+  const ctx = new EventEmitter();
+  const held = new Set<unknown>();
+  const capture = new SessionCapture(
+    ctx as never,
+    () => true,
+    false,
+    true,
+    () => 0,
+    undefined,
+    (p) => held.has(p),
+  );
+  const page = { mainFrame: () => frame, url: () => "http://a.test/" };
+  const frame = { page: () => page };
+  const post = (body: string) =>
+    ctx.emit("request", {
+      frame: () => frame,
+      url: () => "http://a.test/",
+      method: () => "POST",
+      resourceType: () => "xhr",
+      postDataBuffer: () => Buffer.from(body),
+      allHeaders: async () => ({ "content-type": "text/plain" }),
+    });
+  for (const body of ["user=a&password=x", '{"q":{"otp":"1"}}', 'form-data; name="pwd"', "q=1&page=2", '{"q":"a"}'])
+    post(body);
+  held.add(page); // a tab the vault guard held: every body it sends
+  post("q=1");
+  await new Promise((r) => setImmediate(r)); // their headers read
+  const withheld = "[withheld: sign-in]";
+  expect([1, 2, 3, 4, 5, 6].map((n) => capture.get(n)[2])).toEqual([
+    withheld,
+    withheld,
+    withheld,
+    "q=1&page=2",
+    '{"q":"a"}',
+    withheld,
+  ]);
+});

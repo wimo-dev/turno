@@ -566,3 +566,37 @@ describe.skipIf(reason !== undefined)(
     }, 180_000);
   },
 );
+
+describe.skipIf(reason !== undefined)("browser_capture on a browser_login sign-in", () => {
+  it("withholds the bodies the tab sends from the sign-in on, whatever their fields are named", async () => {
+    // Field names that say nothing: only the vault guard knows this is a sign-in.
+    const form = `<title>Sign in</title><form method="post" action="/in">
+      <input name="who" type="email" autocomplete="username"><input name="w" type="password" autocomplete="current-password">
+      <button>Sign in</button></form>`;
+    const server = createServer((req, res) => {
+      res.writeHead(200, { "content-type": "text/html" });
+      if (req.method !== "POST") return void res.end(form);
+      // The page after the sign-in, another document, posts again: the tab is still the one that signed in.
+      const next = `<script>setTimeout(() => fetch("/after", { method: "POST", body: "after=1" }), 300)</script>`;
+      req.resume().on("end", () => res.end(`<title>Welcome</title><h1>Signed in</h1>${next}`));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    await store("capture", url);
+    const client = await start("capture");
+    await call(client, "browser_capture", { action: "start", bodies: true });
+    await call(client, "browser_navigate", { url: `${url}/login` });
+    const login = await call(client, "browser_login", { site: "local" });
+    expect(login.error, login.text).toBe(false);
+    const list = await until(
+      async () => (await call(client, "browser_capture", { action: "list" })).text,
+      (t) => /\[POST\] \S+\/after => \[200\]/.test(t),
+    );
+    for (const path of ["in", "after"]) {
+      const index = Number(new RegExp(`(\\d+)\\. \\[POST\\] \\S+/${path} `).exec(list)?.[1]);
+      const got = await call(client, "browser_capture", { action: "get", index });
+      expect(got.text).toContain("### Request body\n[withheld: sign-in]");
+    }
+  }, 120_000);
+});

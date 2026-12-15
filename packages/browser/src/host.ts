@@ -3021,7 +3021,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           await writeNoFollow(file, redact(text)); // the request line too: a file skips the result's redaction
           return relative(relativeTo, file);
         };
-        const access = { captures: this.captures, key, context: own, owns, refresh, redact, save };
+        const signIn = (page: Page) => this.host.guard.heldOnce(page);
+        const access = { captures: this.captures, key, context: own, owns, refresh, redact, save, signIn };
         capture = { ...access, ...(refused ? { refused } : {}) };
       }
       if (name === SAVE_TOOL) {

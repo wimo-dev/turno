@@ -531,7 +531,10 @@ export const SCRIPT_TOOLS: ReadonlySet<string> = new Set([
  */
 export class VaultGuard {
   private readonly pages = new Set<Page>();
-  /** Every page that was ever held, with the marks of its filled documents. */
+  /**
+   * Every page that was ever held, with the marks of its filled documents. `heldOnce` reads it (capture
+   * withholds what such a tab sends), so a page leaves it only when it closes, never when it is released.
+   */
   private readonly watched = new Map<Page, { tag(): void; check(): void }>();
   /** Held pages whose document's mark could not be read: read again at the next `settled`. */
   private readonly unsure = new Set<Page>();
@@ -646,6 +649,11 @@ export class VaultGuard {
 
   holds(page: Page | undefined): boolean {
     return !!page && this.pages.has(page);
+  }
+
+  /** Whether `page` was held since it opened, released by another document or not. */
+  heldOnce(page: Page): boolean {
+    return this.watched.has(page);
   }
 
   /** Whether some open page is held now, in any browser context. */
