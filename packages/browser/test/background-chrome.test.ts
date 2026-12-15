@@ -530,9 +530,11 @@ describe.skipIf(reason !== undefined)(
       const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
       expect(tb("add", ID).status).toBe(0);
       expect(tb("background", "start", ID, "--headless").status).toBe(0);
-      const target = (title: string) => pages.url(`<title>${title}</title><p>${title} page</p>`);
+      const target = (title: string, script = "") => pages.url(`<title>${title}</title><p>${title} page</p>${script}`);
+      // The linked tab opens a tab of its own 400 ms after "stay" is clicked in another: not the click's.
+      const stray = `<script>new BroadcastChannel("s").onmessage = () => setTimeout(() => window.open("${target("stray")}"), 400)</script>`;
       const home = pages.url(
-        `<title>home</title><a href="${target("linked")}" target="_blank">link</a><button onclick="window.open('${target("scripted")}')">open</button><button>stay</button>`,
+        `<title>home</title><a href="${target("linked", stray)}" target="_blank">link</a><button onclick="window.open('${target("scripted")}')">open</button><button onclick="new BroadcastChannel('s').postMessage(1)">stay</button>`,
       );
       const ref = (name: string) =>
         new RegExp(`"${name}" \\[ref=(\\w+)\\]`).exec(tb("do", ID, "snapshot").stdout)?.[1] ?? "";
@@ -546,15 +548,17 @@ describe.skipIf(reason !== undefined)(
       expect(tb("do", ID, "call", "browser_tabs", "--args", '{"action":"select","index":0}').status).toBe(0);
       const scripted = tb("do", ID, "click", ref("open"), "--follow", "--close-previous");
       expect(scripted.stdout).toMatch(
-        /Now on tab 2 [^\n]*\nClosed the tab the click came from \(http.*\); the new one is tab 1\./,
+        /Now on tab 2 [^\n]*\nClosed the tab the click came from \(http.*; the new one is tab 1\./,
       );
       expect(tb("do", ID, "read").stdout.trim()).toBe("scripted page");
       expect(tabs()).toHaveLength(2);
-      // No new tab: it says so and stays.
+      // No tab of its own, though another tab opens one meanwhile: it says so, stays, and closes nothing.
       tb("do", ID, "open", home);
-      const stayed = tb("do", ID, "click", ref("stay"), "--follow");
+      const stayed = tb("do", ID, "click", ref("stay"), "--follow", "--close-previous");
       expect(stayed.stdout).toMatch(/No tab opened within 2 s of the click, so this session stays on tab 1 \(http/);
-      expect(tabs()).toHaveLength(2);
+      expect(tabs().filter((t) => t.includes('"stray"'))).toHaveLength(1);
+      expect(tabs()).toHaveLength(3);
+      expect(tb("do", ID, "snapshot").stdout).toContain("title: home");
       expect(tb("do", ID, "click", ref("stay"), "--close-previous").stderr).toContain(
         "closePrevious goes with follow: true",
       );

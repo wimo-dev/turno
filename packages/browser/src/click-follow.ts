@@ -37,7 +37,7 @@ export function clickFollowTools<T extends UpstreamTool>(tools: readonly T[]): T
         await original(context, click, response, signal);
         return;
       }
-      // A tab the click opens, heard from the moment it shows (a link to a new tab has no opener).
+      // A tab this tab opens (a link to a new tab, window.open), not any tab that shows meanwhile.
       let opened: Page | undefined;
       let heard = () => {};
       const shown = new Promise<void>((resolve) => (heard = resolve));
@@ -45,14 +45,14 @@ export function clickFollowTools<T extends UpstreamTool>(tools: readonly T[]): T
         opened ??= page;
         heard();
       };
-      from.context().on("page", listener);
+      from.on("popup", listener);
       try {
         await original(context, click, response, signal);
         let timer: NodeJS.Timeout | undefined;
         const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, FOLLOW_WAIT_MS)));
         await Promise.race([shown, waited]).finally(() => clearTimeout(timer));
       } finally {
-        from.context().off("page", listener);
+        from.off("popup", listener);
       }
       const r = response as { addTextResult(text: string): void };
       const to = opened ? indexOf(c, opened) : -1;
