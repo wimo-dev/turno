@@ -39,12 +39,14 @@ const ENV_KEYS = ["HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", 
 beforeAll(async () => {
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0]!;
+    // /later opens an alert this long after it loads (`?ms=`).
+    const later = Number(new URL(req.url ?? "/", "http://localhost").searchParams.get("ms") ?? 1200);
     const name = path.slice(1) || "home";
     const body =
       path === "/opener"
         ? `<title>opener</title><a href="/popup" target="_blank">Open popup</a>`
         : path === "/later"
-          ? `<title>later</title><script>setTimeout(() => alert("From the other session"), 1200)</script>`
+          ? `<title>later</title><script>setTimeout(() => alert("From the other session"), ${later})</script>`
           : `<title>${name}</title><h1>Page ${name}</h1>`;
     const send = () => {
       res.setHeader("content-type", "text/html");
@@ -285,7 +287,8 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     const client = await start({ waitMs: 10_000, releaseMs: 60_000 });
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
     await ok(client, A, "browser_emulate_media", { colorScheme: "dark" });
-    await ok(client, A, "browser_evaluate", { function: "() => { setTimeout(() => alert('x'), 300); }" });
+    // The page opens the alert, not a script tool: a navigate's result is never withheld.
+    await ok(client, A, "browser_navigate", { url: `${web.url}/later?ms=300` });
     await new Promise((r) => setTimeout(r, 1000)); // the alert is up
     await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
     const taking = as(client, B, "browser_tabs", { action: "select", index: 0 });
