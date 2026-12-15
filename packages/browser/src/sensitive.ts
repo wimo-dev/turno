@@ -1,5 +1,5 @@
 import { type ProbeFrame, unlessSilent } from "./frame-answer.js";
-import type { Frame, Page } from "patchright-core";
+import type { ElementHandle, Frame, Page } from "patchright-core";
 
 /**
  * Sensitive fields: the one classifier for the inputs whose value the model must never read
@@ -237,8 +237,12 @@ function typesCharacter(key: unknown): boolean {
   return last.length === 1 && !/^(Control|Meta|Alt)\+/i.test(key);
 }
 
+function typingLocator(page: Page, target: string) {
+  return page.locator(REF.test(target) ? `aria-ref=${target}` : target);
+}
+
 async function targetInfo(page: Page, target: string): Promise<FieldInfo | undefined> {
-  const locator = page.locator(REF.test(target) ? `aria-ref=${target}` : target);
+  const locator = typingLocator(page, target);
   return await locator
     .evaluate(
       (el: Element) => ({
@@ -269,6 +273,36 @@ function focusedInfo(frame: Frame): Promise<FieldInfo | undefined> {
   });
 }
 
+export type CodeWrite = { value: string; masked: string };
+
+/** Project this write before an input handler can consume and clear the code. */
+function codeBoxes(
+  target: Element | string,
+  args?: { value: string; writes?: [Element, string][] },
+): PageField[] | undefined {
+  let el = typeof target === "string" ? document.activeElement : target;
+  while (typeof target === "string" && el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  if (!(el instanceof HTMLInputElement) || el.maxLength !== 1) return undefined;
+  const value = typeof target === "string" ? target : (args?.value ?? "");
+  const form = el.form;
+  const pending = new Map(args?.writes);
+  const boxes: PageField[] = [];
+  const visit = (field: Element) => {
+    if (field instanceof HTMLInputElement && field.maxLength === 1 && field.form === form)
+      boxes.push({
+        type: field.type,
+        autocomplete: field.getAttribute("autocomplete") ?? "",
+        name: field.name,
+        id: field.id,
+        value: field === el ? value.slice(0, 1) : (pending.get(field)?.slice(0, 1) ?? field.value),
+      });
+    if (!form && field.shadowRoot) field.shadowRoot.querySelectorAll("*").forEach(visit);
+  };
+  if (form) Array.from(form.elements).forEach(visit);
+  else el.ownerDocument.querySelectorAll("*").forEach(visit);
+  return boxes;
+}
+
 /** The stock tools that type text, and the arguments that say where. */
 export const TYPING_TOOLS: ReadonlySet<string> = new Set([
   "browser_type",
@@ -286,13 +320,22 @@ export async function typesIntoSensitive(
   page: Page,
   tool: string,
   args: Record<string, unknown>,
-  onCode?: (value: string) => void,
+  onCode?: (write: CodeWrite) => void,
 ): Promise<"password" | "one-time code" | undefined> {
-  const check = (info: FieldInfo | undefined, value: string) => {
+  const passwordNamed = (info: FieldInfo) => [info.name, info.id].some((name) => nameKind(name) === "password");
+  const check = async (
+    info: FieldInfo | undefined,
+    value: string,
+    readBoxes: () => Promise<PageField[] | undefined>,
+  ) => {
     const kind = info && fieldKind(info);
     if (kind !== "one-time code" || !onCode || !info) return sensitiveKind(kind) ? kind : undefined;
-    if ([info.name, info.id].some((name) => nameKind(name) === "password")) return "password";
-    onCode(value);
+    if (passwordNamed(info)) return "password";
+    const parts = (await readBoxes())
+      ?.filter((box) => fieldKind(box) === "one-time code" && !passwordNamed(box))
+      .map((box) => box.value);
+    const masked = parts ? (parts.every(Boolean) ? parts.join("") : "") : value;
+    onCode({ value, masked });
     return undefined;
   };
   const targets: [string, string][] = [];
@@ -311,16 +354,45 @@ export async function typesIntoSensitive(
     for (const frame of page.frames()) {
       const read = () => focusedInfo(frame).catch(() => undefined);
       const info = frame === main ? await read() : await unlessSilent(frame as unknown as ProbeFrame, read, undefined);
-      const blocked = check(info, (tool === "browser_press_sequentially" ? args.text : args.key) as string);
+      const value = (tool === "browser_press_sequentially" ? args.text : args.key) as string;
+      const input = tool === "browser_press_sequentially" ? value : (value.split("+").at(-1) ?? "");
+      const boxes = () => frame.evaluate(codeBoxes, input).catch(() => undefined);
+      const blocked = await check(info, value, () =>
+        frame === main ? boxes() : unlessSilent(frame as unknown as ProbeFrame, boxes, undefined),
+      );
       if (blocked) return blocked;
     }
     return undefined;
   }
-  for (const [target, value] of targets) {
-    const blocked = check(await targetInfo(page, target), value);
-    if (blocked) return blocked;
+  const batch =
+    onCode && targets.length > 1
+      ? await Promise.all(
+          targets.map(async ([target, value]) => {
+            const handle = await typingLocator(page, target)
+              .elementHandle({ timeout: 2_000 })
+              .catch(() => undefined);
+            return { value, handle, frame: await handle?.ownerFrame().catch(() => null) };
+          }),
+        )
+      : [];
+  try {
+    for (const [index, [target, value]] of targets.entries()) {
+      const entry = batch[index];
+      const writes = batch.flatMap(({ handle, frame, value }) =>
+        handle && frame && frame === entry?.frame ? [[handle, value] satisfies [ElementHandle, string]] : [],
+      );
+      const boxes = () =>
+        (entry?.handle
+          ? entry.handle.evaluate(codeBoxes, { value, writes })
+          : typingLocator(page, target).evaluate(codeBoxes, { value }, { timeout: 2_000 })
+        ).catch(() => undefined);
+      const blocked = await check(await targetInfo(page, target), value, boxes);
+      if (blocked) return blocked;
+    }
+    return undefined;
+  } finally {
+    await Promise.all(batch.map(({ handle }) => handle?.dispose().catch(() => undefined)));
   }
-  return undefined;
 }
 
 /** The error of a typing call into a sensitive field. */

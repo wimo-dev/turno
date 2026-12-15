@@ -7,6 +7,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
 import { flowPath } from "../src/flows.js";
+import { liveLink } from "../src/live-client.js";
 import { readChallenges } from "../src/reputation.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -128,7 +129,10 @@ async function web(): Promise<Web> {
     } else if (path === "/login") res.end(LOGIN);
     else if (path === "/mixed")
       res.end(LOGIN + readFileSync(join(pkg, "test", "fixtures", "mixed-code-fields.html"), "utf8"));
-    else if (path === "/api") res.end(API);
+    else if (path === "/segmented") {
+      const fixture = readFileSync(join(pkg, "test", "fixtures", "segmented-code.html"), "utf8");
+      res.end(fixture.replace("__FIXTURE_CODE__", PERSON_CODE));
+    } else if (path === "/api") res.end(API);
     else if (path === "/challenge") res.end(CHALLENGE);
     else if (path === "/mfa") res.end(MFA);
     else res.end("<title>Plain</title><p>Nothing here</p>");
@@ -159,6 +163,27 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   const res = await client.callTool({ name, arguments: args });
   const text = ((res as { content: { text?: string }[] }).content ?? []).map((c) => c.text ?? "").join("\n");
   return { text, error: Boolean(res.isError) };
+}
+
+async function timeline(id: string): Promise<string> {
+  const link = new URL(await liveLink(id, sb.env));
+  const signedIn = await fetch(link, { redirect: "manual" });
+  expect(signedIn.status).toBe(303);
+  const cookie = signedIn.headers.get("set-cookie")!.split(";")[0]!;
+  const response = await fetch(new URL("/events", link), { headers: { cookie }, signal: AbortSignal.timeout(5_000) });
+  expect(response.status).toBe(200);
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "";
+  try {
+    while (!/event: steps\ndata: .*\n\n/.test(text)) {
+      const chunk = await reader.read();
+      if (chunk.done) throw new Error("Live view closed before sending steps");
+      text += chunk.value;
+    }
+    return /^event: steps\ndata: (.*)$/m.exec(text)![1]!;
+  } finally {
+    await reader.cancel();
+  }
 }
 
 function ref(snapshot: string, role: string, name: string): string {
@@ -229,6 +254,59 @@ describe.skipIf(reason !== undefined)(
       const typed = await call(restricted, "browser_type", { target: "#field-name", text: PERSON_CODE });
       expect(typed.error && typed.text.includes("that field takes a one-time code")).toBe(true);
       expect((await call(restricted, "browser_type", { target: "#field-card", text: PERSON_CODE })).error).toBe(false);
+    });
+
+    it("masks a segmented code in the final key result and live timeline", async () => {
+      const site = await web();
+      onTestFinished(() => site.close());
+      const client = await start("segmented", true);
+      await call(client, "browser_navigate", { url: `${site.url}/segmented` });
+      expect((await call(client, "browser_click", { target: "#first [name=otp-1]" })).error).toBe(false);
+      let final = "";
+      for (const key of PERSON_CODE) {
+        const result = await call(client, "browser_press_key", { key });
+        expect(result.error).toBe(false);
+        final = result.text;
+      }
+      await call(client, "browser_click", { target: "#echo", element: `Entered ${PERSON_CODE}` });
+      const snapshot = await call(client, "browser_snapshot");
+      const steps = await timeline("segmented");
+      expect(steps.match(/"tool":"browser_press_key"/g)).toHaveLength(6);
+      expect(leaks(final + snapshot.text + steps, [PERSON_CODE])).toBe(0);
+      expect(snapshot.text.includes("Entered [sensitive field]") && steps.includes("Entered [sensitive field]")).toBe(
+        true,
+      );
+    });
+
+    it("masks only complete codes in DOM order within the same form", async () => {
+      const site = await web();
+      onTestFinished(() => site.close());
+      const client = await start("segmented", true);
+      await call(client, "browser_navigate", { url: `${site.url}/segmented` });
+      const fill = async (form: string, order: number[]) => {
+        for (const i of order) {
+          const target = `#${form} [name=otp-${i + 1}]`;
+          expect((await call(client, "browser_type", { target, text: PERSON_CODE[i] })).error).toBe(false);
+        }
+      };
+      await fill("first", [0, 1, 2, 3]);
+      const partial = (await call(client, "browser_snapshot")).text;
+      await fill("second", [4, 5]);
+      await call(client, "browser_click", { target: "#replace" });
+      await fill("first", [4, 5]);
+      const separate = (await call(client, "browser_snapshot")).text;
+      await fill("first", [3, 0, 2, 1]);
+      const complete = (await call(client, "browser_snapshot")).text;
+      const digit = { name: "Digit", type: "textbox" };
+      const fields = [...PERSON_CODE].map((value, i) => ({ ...digit, target: `#second [name=otp-${6 - i}]`, value }));
+      const batch = await call(client, "browser_fill_form", { fields });
+      const batchText = batch.text + (await call(client, "browser_snapshot")).text;
+      expect({
+        batchMasked: !batch.error && batchText.includes("Second entry [sensitive field]"),
+        prefixVisible: partial.includes(`Reference ${PERSON_CODE.slice(0, 4)}`),
+        formsKeptSeparate: separate.includes(`Reference ${PERSON_CODE}`),
+        completeMasked: complete.includes("Entered [sensitive field]") && leaks(complete, [PERSON_CODE]) === 0,
+      }).toEqual({ batchMasked: true, prefixVisible: true, formsKeptSeparate: true, completeMasked: true });
     });
 
     it("never shows a password or one-time code the person typed, and refuses the agent's typing into one", async () => {

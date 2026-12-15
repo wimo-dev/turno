@@ -149,6 +149,7 @@ import {
 import { installResources } from "./resources.js";
 import { BandwidthMeter } from "./bandwidth.js";
 import {
+  type CodeWrite,
   type PageField,
   SENSITIVE_MARK,
   TYPING_TOOLS,
@@ -2604,7 +2605,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     page: Page | undefined,
     options: { fromSecretStore?: boolean },
     session: string,
-  ): Promise<string | string[] | undefined> {
+  ): Promise<string | CodeWrite[] | undefined> {
     if (!page) return undefined;
     if (name === "browser_click") return await this.refuseLastClick(args, page);
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
@@ -2614,8 +2615,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await this.host.agentCode.refusal(page, `${name} with a value from the secret store`, session);
     }
     if (!TYPING_TOOLS.has(name)) return undefined;
-    const codes: string[] = [];
-    const onCode = this.host.typeCodes ? (value: string) => codes.push(value) : undefined;
+    const codes: CodeWrite[] = [];
+    const onCode = this.host.typeCodes ? (write: CodeWrite) => codes.push(write) : undefined;
     const kind = await typesIntoSensitive(page, name, args, onCode).catch(() => undefined);
     return kind ? sensitiveRefusal(name, kind) : codes.length ? codes : undefined;
   }
@@ -3440,7 +3441,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     page: Page | undefined,
-    codes?: string[],
+    codes?: CodeWrite[],
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
     // The agent's own trace or video and turno's trace use the same Playwright tracer.
@@ -3457,7 +3458,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       this.pending();
     }
     // The page may consume a code before a snapshot or a later read can see it.
-    for (const code of codes ?? []) this.host.redactor.addField(code, SENSITIVE_MARK, FIELD_CODE_MS);
+    for (const { masked } of codes ?? []) this.host.redactor.addField(masked, SENSITIVE_MARK, FIELD_CODE_MS);
     const recorder = this.recorderFor(session);
     // A recorded flow keeps a URL's credentials masked, as the agent read them: not on disk.
     const pending =
@@ -3469,7 +3470,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const vault = await recorder?.vaultValues();
       const secrets = await secretValues(page, name, args, vault && ((v) => vault.holds(v)));
       if (secrets.length) {
-        for (const v of secrets) if (!codes?.includes(v)) this.host.redactor.add(v, "sensitive value");
+        for (const v of secrets)
+          if (!codes?.some((code) => code.value === v)) this.host.redactor.add(v, "sensitive value");
         if (!codes) await secretHook(page);
       }
     }

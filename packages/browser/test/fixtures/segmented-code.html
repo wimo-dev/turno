@@ -1,0 +1,32 @@
+<!doctype html>
+<title>Enter code</title>
+<form id="first"></form>
+<form id="second"></form>
+<button id="replace">Replace first form</button>
+<p id="reference"></p>
+<output id="echo"></output>
+<script>
+  const code = '__FIXTURE_CODE__';
+  document.querySelector('#reference').textContent = 'Reference ' + code.slice(0, 4);
+  function setup(form) {
+    for (let i = 1; i <= code.length; i++)
+      form.insertAdjacentHTML('beforeend', '<input name="otp-' + i + '" maxlength="1">');
+    const fields = Array.from(form.elements);
+    fields.forEach((field, index) => field.addEventListener('input', () => {
+      if (fields.every(input => input.value)) {
+        document.querySelector('#echo').textContent = (form.id === 'second' ? 'Second entry ' : 'Entered ') + fields.map(input => input.value).join('');
+        fields.forEach(input => { input.value = ''; });
+      } else if (field.value) {
+        fields[index + 1]?.focus();
+      }
+    }));
+  }
+  document.querySelectorAll('form').forEach(setup);
+  document.querySelector('#replace').addEventListener('click', () => {
+    const original = document.querySelector('#first');
+    const replacement = original.cloneNode(false);
+    original.replaceWith(replacement);
+    setup(replacement);
+    document.querySelector('#reference').textContent = 'Reference ' + code;
+  });
+</script>
