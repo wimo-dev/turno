@@ -2036,11 +2036,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       .catch(() => undefined);
     if (!cdp) return undefined;
     const events = cdp as unknown as { on<T>(e: string, f: (x: T) => void): void };
+    // Discovery lists existing targets before it starts reporting new ones.
+    let discovering = true;
     events.on(
       "Target.targetCreated",
       ({ targetInfo: t }: { targetInfo: { targetId: string; type: string; openerId?: string } }) => {
         if (t.type !== "page" || !t.openerId) return;
-        this.created.set(t.targetId, { opener: t.openerId, at: performance.now() });
+        this.created.set(t.targetId, { opener: t.openerId, at: discovering ? -Infinity : performance.now() });
         // A page already told with no opener: the one reported here is the one it had.
         if (this.targets.has(t.targetId) && !this.targets.get(t.targetId)) this.targets.set(t.targetId, t.openerId);
       },
@@ -2050,6 +2052,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (target) target.closed = true;
     });
     await cdp.send("Target.setDiscoverTargets", { discover: true }).catch(() => {});
+    discovering = false;
     return cdp;
   }
 
@@ -2579,7 +2582,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const rebuilt = !seen.complete && SCRIPT_TOOLS.has(name);
       if (rebuilt) {
         const empty = seen.held ? emptyScriptResult(name, result, json) : undefined;
-        if (!empty) return unreadScriptResult(name, result, json, stalledTab(seen, context));
+        if (!empty) return unreadScriptResult(name, result, json, stalledTab(seen, context), seen.opened);
         result = empty;
       }
       const masked = saveTo
@@ -3117,6 +3120,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 result,
                 json,
                 stalledTab(seen, scriptView ? backendContext(scriptView.backend) : undefined),
+                seen.opened,
               );
         }
       } finally {
@@ -4319,10 +4323,23 @@ function withDownloads(
 /**
  * A script's result when the page's web storage could not be read after it: what the script
  * returned is shown only once the read has run, so it waits for the next call. The result's modal
- * state (the dialog the page shows) stays, for the agent to answer it.
+ * state (the dialog the page shows) stays, for the agent to answer it. When a window opened during
+ * the call kept the read from finishing (`opened`), the result says so and what to read next with
+ * another call, the window or, once it closed, the page, instead of running the script again.
  */
-function unreadScriptResult(name: string, result: ToolResult, json: boolean, stalled = ""): ToolResult {
+function unreadScriptResult(
+  name: string,
+  result: ToolResult,
+  json: boolean,
+  stalled = "",
+  opened?: StorageSeen["opened"],
+): ToolResult {
   const modal = modalSection(result);
+  if (opened)
+    return errorResult(
+      `${name} ran, but ${opened === "closed" ? "a window opened and closed during this call; its result is held. Read the page in a separate call." : "a window opened during this call; its result is held. Read the new window in a separate call."}${stalled || (modal ? ` If the page shows a dialog, answer it with browser_handle_dialog first.\n\n${modal}` : " What the script did in the page stays done.")}`,
+      json,
+    );
   return errorResult(
     `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer or dismiss it with browser_handle_dialog first, then read the page with a separate call.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${stalled}${modal ? `\n\n${modal}` : ""}`,
     json,
@@ -4375,8 +4392,10 @@ function stalledTab(seen: StorageSeen, tabs: { tabs(): { page: Page }[] } | unde
   const index = tabs?.tabs().findIndex((tab) => tab.page === stalled.page) ?? -1;
   const tab = index >= 0 ? `Tab ${index} (${stalled.page.url()})` : `The tab at ${stalled.page.url()}`;
   return stalled.dialog
-    ? ` ${tab} shows a dialog: select it with browser_tabs and answer it with browser_handle_dialog, then run the script again.`
-    : ` ${tab} did not answer in time.`;
+    ? ` ${tab} shows a dialog: select it with browser_tabs and answer it with browser_handle_dialog${seen.opened ? "" : ", then run the script again"}.`
+    : seen.opened
+      ? ""
+      : ` ${tab} did not answer in time.`;
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */

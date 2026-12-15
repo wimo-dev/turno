@@ -123,6 +123,7 @@ async function webStorage(
     complete,
     ...(group?.stalled ? { stalled: group.stalled } : {}),
     held: !complete && cut && !missed && !left && (group?.complete ?? true) && !group?.stalled && !scope?.started(),
+    ...(group?.opened ? { opened: group.opened } : {}),
   };
 }
 
@@ -132,7 +133,7 @@ interface Stalled {
   dialog: boolean;
 }
 
-type GroupRead = Pick<StorageSeen, "local" | "session" | "complete" | "stalled">;
+type GroupRead = Pick<StorageSeen, "local" | "session" | "complete" | "stalled" | "opened">;
 
 /** A frame's origin and web storage, read in an isolated world: its own origin, whatever its URL says. */
 async function frameItems(frame: Frame): Promise<{ origin: string; local?: Item[]; session?: Item[] } | undefined> {
@@ -498,7 +499,12 @@ export class ScriptStart {
     const group = this.group ? await this.group.related(page, near) : new Set(near);
     group.add(page);
     // A page of the group with such writes may have held a value the read cannot see.
-    for (const p of untrusted) if (group.has(p)) out.complete = false;
+    const opened: Page[] = [];
+    for (const p of untrusted) {
+      if (!group.has(p)) continue;
+      out.complete = false;
+      if (this.opened(p)) opened.push(p);
+    }
     const reads: Promise<void>[] = [];
     for (const [p, frames] of toRead) {
       if (!group.has(p)) continue;
@@ -538,6 +544,8 @@ export class ScriptStart {
       if (!related || related.size || this.watched.size !== pages.size + added.length) out.complete = false;
     }
     for (const frame of this.history(origin).left) if (group.has(frame.page())) out.complete = false;
+    // Whether a window opened during the call is still there to read, judged once the read is done.
+    if (opened.length) out.opened = opened.every((p) => p.isClosed()) ? "closed" : "open";
     return out;
   }
 
@@ -623,6 +631,11 @@ export interface StorageSeen {
   stalled?: Stalled;
   /** Whether the read is incomplete only because a dialog held the page (`held` ended each read it missed). */
   held: boolean;
+  /**
+   * A window opened during the call kept the read from finishing, as it could write before it was
+   * watched: `open` when one is still open after the read, `closed` when all of them closed.
+   */
+  opened?: "open" | "closed";
 }
 
 export class StorageGuard {

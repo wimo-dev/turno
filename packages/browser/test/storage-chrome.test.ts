@@ -108,6 +108,20 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { name, text, error: Boolean(res.isError) };
 }
 
+/**
+ * In Chrome, a new window can write before turno watches it, leaving the storage read unfinished.
+ * The call holds the result and says what to read in a separate call: the window, or the page once
+ * the window closed.
+ */
+function expectWithheld(result: { text: string; error: boolean }, closed = false) {
+  expect(result.error, result.text).toBe(true);
+  expect(result.text).toContain(
+    closed
+      ? "browser_evaluate ran, but a window opened and closed during this call; its result is held. Read the page in a separate call."
+      : "browser_evaluate ran, but a window opened during this call; its result is held. Read the new window in a separate call.",
+  );
+}
+
 describe.skipIf(reason)("the storage capability with a real Chrome", () => {
   it("lists the storage tools and never shows a session value, from any tool, while writes keep working", async () => {
     const s = await site();
@@ -208,11 +222,21 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
      * `/` is a blank page; `/writer` keeps the fragment in its sessionStorage and goes on to the
      * other site's `/told`, which tells its opener; `/keeper` keeps it, tells its opener and stays.
      * `/host` holds a frame of 127.0.0.1's `/` named `f`; `/nest` holds the other site's `/host`;
-     * `/framed` holds a frame of the other site's `/`; `/cleared` clears its sessionStorage as it loads.
+     * `/framed` holds a frame of the other site's `/`; `/cleared` clears its sessionStorage as it loads;
+     * `/flash` keeps the fragment in its sessionStorage, tells its opener and removes it.
      */
     async function pages() {
+      let release: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const server = createServer((req, res) => {
         res.setHeader("content-type", "text/html");
+        if (req.url === "/pending") {
+          void released.then(() => res.end('<script>opener.postMessage("ready", "*")</script>'));
+          return;
+        }
+        if (req.url === "/release") release();
         const port = (server.address() as { port: number }).port;
         res.end(
           req.url === "/host"
@@ -227,9 +251,11 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
                     ? `<title>Told</title><script>opener.postMessage("kept", "*");</script>`
                     : req.url === "/keeper"
                       ? `<title>Keeper</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*");</script>`
-                      : req.url === "/cleared"
-                        ? "<title>Cleared</title><script>sessionStorage.clear();</script>"
-                        : "<title>Page</title><p>Page</p>",
+                      : req.url === "/flash"
+                        ? `<title>Flash</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*"); sessionStorage.removeItem("session");</script>`
+                        : req.url === "/cleared"
+                          ? "<title>Cleared</title><script>sessionStorage.clear();</script>"
+                          : "<title>Page</title><p>Page</p>",
         );
       });
       servers.push(server);
@@ -299,7 +325,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
         filename: "popped.json",
       });
       expect(popped.text).not.toContain(t);
-      expect(popped.text).toContain("browser_evaluate ran, but its result is not shown");
+      expectWithheld(popped);
       expect(existsSync(join(sb.home, "popped.json"))).toBe(false);
     }, 120_000);
 
@@ -313,7 +339,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
         function: `() => new Promise((done) => { addEventListener("message", () => done("value:" + ${JSON.stringify(t)})); const w = window.open(""); w.sessionStorage.setItem("session", ${JSON.stringify(t)}); w.location.href = "${s.other}/told"; })`,
       });
       expect(sent.text).not.toContain(t);
-      expect(sent.text).toContain("browser_evaluate ran, but its result is not shown");
+      expectWithheld(sent);
     }, 120_000);
 
     it("does not show the result of a script that opens a page of another site, and says how to read it", async () => {
@@ -324,10 +350,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `() => new Promise((done) => { addEventListener("message", () => done("told")); window.open("${s.other}/told"); })`,
       });
-      expect(opened.text).toContain("browser_evaluate ran, but its result is not shown");
-      expect(opened.text).toContain(
-        "has its result withheld each time it runs: open the page with one call, then read it with another",
-      );
+      expectWithheld(opened);
     }, 120_000);
 
     it("does not show the result of a script that writes to a blank popup, then closes it", async () => {
@@ -340,7 +363,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
         function: `() => { const w = window.open(""); w.sessionStorage.setItem("session", ${JSON.stringify(t)}); w.close(); return "value:" + ${JSON.stringify(t)}; }`,
       });
       expect(closed.text).not.toContain(t);
-      expect(closed.text).toContain("browser_evaluate ran, but its result is not shown");
+      expectWithheld(closed, true);
     }, 120_000);
 
     it("masks a value a script keeps in a window an earlier call opened and named", async () => {
@@ -351,7 +374,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const named = await call(client, "browser_evaluate", {
         function: `() => { window.open("/", "keep"); return 1; }`,
       });
-      expect(named.error, named.text).toBe(false);
+      expectWithheld(named);
       const t = token();
       const kept = await call(client, "browser_evaluate", {
         function: `() => { window.open("", "keep").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
@@ -366,7 +389,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const client = await start("script");
       await call(client, "browser_navigate", { url: `${s.url}/` });
       const popup = await call(client, "browser_evaluate", { function: `() => { window.open("/"); return 1; }` });
-      expect(popup.error, popup.text).toBe(false);
+      expectWithheld(popup);
       expect((await call(client, "browser_tabs", { action: "select", index: 1 })).error).toBe(false);
       const t = token();
       const kept = await call(client, "browser_evaluate", {
@@ -471,7 +494,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       await call(client, "browser_navigate", { url: `${s.url}/` });
       for (const opens of [`window.open("", "keep")`, `window.open("/", "other")`]) {
         const opened = await call(client, "browser_evaluate", { function: `() => { ${opens}; return 1; }` });
-        expect(opened.error, opened.text).toBe(false);
+        expectWithheld(opened);
         expect((await call(client, "browser_tabs", { action: "select", index: 0 })).error).toBe(false);
       }
       expect((await call(client, "browser_tabs", { action: "close", index: 0 })).error).toBe(false);
@@ -500,6 +523,41 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       expect(wrote.text).toContain('"value:[masked]"');
     }, 120_000);
 
+    it.each([
+      [
+        "/ framed",
+        `const q = window.open("OTHER/host"); ${loaded("q.frames[0]")}`,
+        `const s = window.open("", "f").sessionStorage; s.setItem("session", T); s.removeItem("session");`,
+      ],
+      ["/ late", "", `sessionStorage.setItem("session", T);`],
+      [
+        "/ opened late",
+        "",
+        `const told = new Promise((r) => addEventListener("message", r, { once: true })); window.open("/flash#" + T); await told;`,
+      ],
+    ])(
+      "masks a value a script wrote that the page no longer holds: %s",
+      async (at, before, writes) => {
+        const s = await pages();
+        addIdentity("script", sb.env);
+        if (at === "/ late") sb.env.TURNO_TEST_UNWATCHED = "?late";
+        const client = await start("script");
+        await call(client, "browser_navigate", { url: `${s.url}/${at === "/ late" ? "?late" : ""}` });
+        if (before)
+          await call(client, "browser_evaluate", {
+            function: `async () => { ${before.replace("OTHER", s.other)} return 1; }`,
+          });
+        const t = token();
+        const wrote = await call(client, "browser_evaluate", {
+          function: `async () => { const T = ${JSON.stringify(t)}; ${writes} return "value:" + T; }`,
+        });
+        expect(wrote.text).not.toContain(t);
+        if (at === "/ opened late") expectWithheld(wrote);
+        else expect(wrote.text).toContain(at === "/ late" ? "its result is not shown" : '"value:[masked]"');
+      },
+      120_000,
+    );
+
     it("masks a value a script keeps in a blank popup whose URL has a fragment", async () => {
       const s = await pages();
       addIdentity("script", sb.env);
@@ -508,7 +566,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `() => { window.q = window.open("about:blank#k"); return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      expectWithheld(opened);
       const t = token();
       const kept = await call(client, "browser_evaluate", {
         function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
@@ -525,7 +583,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `async () => { window.q = window.open("/"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      expectWithheld(opened);
       const t = token();
       const kept = await call(client, "browser_evaluate", {
         function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
@@ -542,7 +600,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `async () => { window.q = window.open("/"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      expectWithheld(opened);
       const t = token();
       const held = await call(client, "browser_evaluate", {
         function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); q.setTimeout(() => q.alert("hold"), 0); return "value:" + ${JSON.stringify(t)}; }`,
@@ -560,7 +618,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `async () => { window.q = window.open("/framed"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/framed" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      expectWithheld(opened);
       const t = token();
       const held = await call(client, "browser_evaluate", {
         function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); q.setTimeout(() => q.alert("hold"), 0); return "value:" + ${JSON.stringify(t)}; }`,
@@ -578,7 +636,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const opened = await call(client, "browser_evaluate", {
         function: `() => { window.open("", "keep"); return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      expectWithheld(opened);
       expect((await call(client, "browser_tabs", { action: "select", index: 1 })).error).toBe(false);
       const t = token();
       const kept = await call(client, "browser_evaluate", {
@@ -602,7 +660,36 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       expect(shown.text).toContain('"value:42"');
     }, 120_000);
 
-    it("shows the result of a script whose popup writes and stays, with the value masked", async () => {
+    it("does not describe a window created before the call as opened during it", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const earlier = await call(client, "browser_evaluate", {
+        function: `() => { window.open("/pending"); return 1; }`,
+      });
+      expect(earlier.error, earlier.text).toBe(false);
+      const passive = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => done(42), { once: true }); void fetch("/release"); })`,
+      });
+      expect(passive.text).not.toContain("a window opened");
+      expect(passive.text).toContain("its result is not shown");
+    }, 120_000);
+
+    it("gives one follow-up instruction when an opened window shows a dialog", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const held = await call(client, "browser_evaluate", {
+        function: `async () => { const q = window.open("/"); ${loaded("q")} q.setTimeout(() => q.alert("hold"), 0); return 42; }`,
+      });
+      expectWithheld(held);
+      expect(held.text).not.toContain("then run the script again");
+      expect(held.text).toMatch(/Tab \d+ .* shows a dialog/);
+    }, 120_000);
+
+    it("does not show the result of a script whose popup writes and stays, and masks the value the next call returns", async () => {
       const s = await pages();
       addIdentity("script", sb.env);
       const client = await start("script");
@@ -611,8 +698,11 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const kept = await call(client, "browser_evaluate", {
         function: `() => new Promise((done) => { addEventListener("message", () => done("value:" + ${JSON.stringify(t)})); window.open("/keeper#${t}"); })`,
       });
-      expect(kept.error, kept.text).toBe(false);
-      expect(kept.text).toContain('"value:[masked]"');
+      expect(kept.text).not.toContain(t);
+      expectWithheld(kept);
+      const read = await call(client, "browser_evaluate", { function: `() => "value:" + ${JSON.stringify(t)}` });
+      expect(read.error, read.text).toBe(false);
+      expect(read.text).toContain('"value:[masked]"');
     }, 120_000);
   });
 });

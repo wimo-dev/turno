@@ -19,7 +19,9 @@ type ItemEvent = { storageId: { isLocalStorage: boolean }; key: string; newValue
  * still known. Chrome tells a write only to a session on the target that made it: a page, or a
  * frame under a frame of another site, which is a target of its own; a frame inside its page's
  * target is watched with the page. A write made before a target's watch answers goes unseen, so
- * `unwatched` holds each target whose watch failed or did not answer within `OPENER_ASK_MS`.
+ * `unwatched` holds each target whose watch failed or did not answer within `OPENER_ASK_MS`, and
+ * each one first watched once the script runs: a page that opens during it, or a frame that
+ * becomes a target of its own then, exists before turno can watch it.
  */
 export class StorageWrites {
   readonly written: Written[] = [];
@@ -35,6 +37,7 @@ export class StorageWrites {
   watch(target: Page | Frame): void {
     if (this.seen.has(target)) return;
     this.seen.add(target);
+    if (this.running) this.unwatched.add(target);
     const page = "mainFrame" in target ? target : target.page();
     const record = (e: ItemEvent) =>
       this.written.push({ name: e.key, value: e.newValue, local: e.storageId.isLocalStorage });
