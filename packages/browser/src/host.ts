@@ -103,6 +103,7 @@ import { PageActivity } from "./page-activity.js";
 import { pageScriptsOn } from "./page-script-tool.js";
 import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
+import { CAPTURE_TOOL, type CaptureAccess, type SessionCapture, endCapture } from "./capture.js";
 import { finishedRequests, missingResponse, unreadableBody } from "./network-response.js";
 import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
 import { skipInjectRoute } from "./patchright.js";
@@ -842,6 +843,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly silentFrames = new Map<Page, Set<string>>();
   /** Each client session's flow recorder: a recording belongs to the session that started it. */
   private readonly recorders = new Map<string, FlowRecorder>();
+  /** Each session's request capture (`capture.ts`), raw until read. */
+  private readonly captures = new Map<string, SessionCapture>();
   /** The agent name each client session's calls came with (mcpd, a shared host), for the cursor. */
   private readonly clients = new Map<string, string>();
   /** Attach mode: the user's tabs the agent chose with `browser_tabs` select, the only ones it may work in. */
@@ -2094,7 +2097,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   ): Promise<ToolResult> {
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
     const page = await this.currentPageOf(session ?? DIRECT_SESSION);
-    if (NETWORK_TOOLS.has(name)) result = redactNetworkResult(result);
+    if (NETWORK_TOOLS.has(name) || name === CAPTURE_TOOL) result = redactNetworkResult(result);
     if (!page) return result;
     if ((this.fieldsRead.get(page) ?? -1) < started) await this.readFields(page);
     const check = this.challenges.get(page);
@@ -2688,6 +2691,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let engine: string | undefined;
     let input: HumanInput | undefined;
     let human: ((params: Record<string, unknown>) => Promise<ToolResult>) | undefined;
+    let capture: CaptureAccess | undefined;
     let devtools: (() => string | undefined) | undefined;
     let authenticators: VaultAuthenticators | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
@@ -2740,6 +2744,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         reports,
       );
       recording = running.recording;
+      if (name === CAPTURE_TOOL) {
+        const key = session ?? DIRECT_SESSION;
+        const { sharing, launched } = running;
+        const off = launched.engine !== "chrome" || launched.userBrowser || this.host.policy;
+        const refused = off ? "browser_capture runs on chrome without attach mode or a policy, for now" : undefined;
+        // Only a tab the session holds or last worked in: a tab nobody holds is nobody's.
+        const owns = (page: Page) => !sharing || sharing.tabInfo(page).session === key;
+        capture = { captures: this.captures, key, context: launched.context, owns, ...(refused ? { refused } : {}) };
+      }
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
         human = (params) => this.requestHuman(running, access, params, json, session, signal, progress);
@@ -2783,6 +2796,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(this.host.providers ? { providers: this.host.providers } : {}),
         ...(this.host.actFallback ? { actFallback: this.host.actFallback } : {}),
         ...(human ? { human } : {}),
+        ...(capture ? { capture } : {}),
         ...(this.host.identity
           ? {
               vault: {
@@ -3740,6 +3754,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A flow the session was recording and never stopped is dropped with it.
     this.recorders.get(session)?.cancel();
     this.recorders.delete(session);
+    endCapture(this.captures, session);
     this.clients.delete(session);
     this.deltas.forget(session);
     this.batchHints.forget(session);

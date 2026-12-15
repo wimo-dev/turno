@@ -407,6 +407,7 @@ describe("turno tool registry", () => {
       "browser_replay",
       "browser_flows",
       "browser_request_human",
+      "browser_capture",
     ];
     expect(TURNO_TOOLS.map((t) => t.schema.name)).toEqual(names);
     const host = createHost({

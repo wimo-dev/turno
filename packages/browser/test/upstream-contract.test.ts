@@ -74,6 +74,7 @@ const TURNO_NAMES = [
   "browser_replay",
   "browser_flows",
   "browser_request_human",
+  "browser_capture",
 ];
 
 let sb: Sandbox;

@@ -47,7 +47,9 @@ beforeAll(async () => {
         ? `<title>opener</title><a href="/popup" target="_blank">Open popup</a>`
         : path === "/later"
           ? `<title>later</title><script>setTimeout(() => alert("From the other session"), ${later})</script>`
-          : `<title>${name}</title><h1>Page ${name}</h1>`;
+          : path === "/poll"
+            ? `<title>poll</title><script>setInterval(() => fetch("/ping?who=b"), 100)</script>`
+            : `<title>${name}</title><h1>Page ${name}</h1>${path === "/framed" ? `<iframe src="/inner"></iframe>` : ""}`;
     const send = () => {
       res.setHeader("content-type", "text/html");
       res.end(body);
@@ -325,6 +327,33 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     expect(list).toMatch(/- 0: \(current\) \[b\]/);
     expect(list).not.toContain("[a]");
     expect(list).not.toContain("[a2]");
+  }, 60_000);
+
+  it("browser_capture keeps its session's own requests across pages and tabs, masked, until it stops or ends", async () => {
+    const client = await start({ waitMs: 400, releaseMs: 500 });
+    const capture = (action: string) => ok(client, A, "browser_capture", { action });
+    await capture("start");
+    // B's polling tab is not its current one: once B's locks lapse, nobody holds it.
+    await ok(client, B, "browser_navigate", { url: `${web.url}/poll` });
+    await ok(client, B, "browser_tabs", { action: "new" });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/a?token=Zq81xVb` });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/framed` });
+    await ok(client, A, "browser_navigate_back");
+    await new Promise((r) => setTimeout(r, 1500));
+    await ok(client, A, "browser_tabs", { action: "new" });
+    await ok(client, A, "browser_navigate", { url: `${web.url}/c` });
+    const list = await capture("list");
+    for (const page of ["a?token=[redacted]", "framed", "c"])
+      expect(list).toContain(`[GET] ${web.url}/${page} => [200] (document)`);
+    expect(list).not.toMatch(/Zq81xVb|inner|who=b/); // nor the frame's document, nor B's tab
+    expect(await capture("stop")).toContain("dropped");
+    expect(await capture("list")).toContain("No capture is running");
+    await capture("start");
+    await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A } } as never);
+    let after = "";
+    for (let i = 0; i < 40 && !after.includes("No capture is running"); i++)
+      after = await new Promise((r) => setTimeout(r, 50)).then(() => capture("list"));
+    expect(after).toContain("No capture is running");
   }, 60_000);
 
   it('closes the tabs of a session that went idle before it ended, with tabLocks.ended "close"', async () => {
