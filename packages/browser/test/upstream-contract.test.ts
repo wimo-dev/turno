@@ -156,6 +156,12 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
       const { filename, ...options } = pdf.inputSchema.properties as Record<string, unknown>;
       expect(Object.keys(options)).toContain("pageRanges");
       pdf.inputSchema.properties = { filename };
+      // browser_click takes `follow` and `closePrevious` besides upstream's (`click-follow.ts`).
+      const click = tools.find((t) => t.name === "browser_click")!;
+      const { follow, closePrevious, ...clickStock } = click.inputSchema.properties as Record<string, unknown>;
+      expect(follow).toBeDefined();
+      expect(closePrevious).toBeDefined();
+      click.inputSchema.properties = clickStock;
       expect(host.slice(0, host.length - TURNO_NAMES.length)).toEqual(stock);
       expect(host.slice(-TURNO_NAMES.length).map((t) => (t as { name: string }).name)).toEqual(TURNO_NAMES);
     }
