@@ -31,7 +31,7 @@ describe("the storage guard's read after a call", () => {
     // No timer runs: only the dialog can end the read.
     await vi.advanceTimersByTimeAsync(0);
     expect(settled, "the read waited for its 750 ms limit").toBe(true);
-    expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false });
+    expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false, held: true });
   });
 
   it("still waits up to its limit when no dialog shows", async () => {
@@ -126,6 +126,7 @@ function fakePage(url: string, main: Own & { opener?: Page } = {}) {
 function readAfter(opts: {
   before?: (open: (p: Page) => void) => void;
   during?: (open: (p: Page) => void, own: Page) => void;
+  whileReading?: (open: (p: Page) => void) => Promise<void>;
   related?: (p: Page) => boolean;
   dialog?: (p: Page) => boolean;
   blankOrigin?: (f: Frame) => string | undefined;
@@ -150,15 +151,42 @@ function readAfter(opts: {
     dialog: (p) => opts.dialog?.(p) ?? false,
     blankOrigin: (f) => opts.blankOrigin?.(f),
   });
-  opts.during?.((p) => {
+  const open = (p: Page) => {
     pages.push(p);
     onPage?.(p);
-  }, own);
-  return new StorageGuard(new Redactor()).refresh(ctx, own, undefined, scope);
+  };
+  opts.during?.(open, own);
+  return new StorageGuard(new Redactor()).refresh(ctx, own, opts.whileReading?.(open), scope);
 }
 
 describe("the read after a page script, in the pages of its group", () => {
   let loading: (() => void) | undefined;
+  it.each(["during", "after", "indirect", "stable"])(
+    "classifies the opener dialog with a %s popup event",
+    async (when) => {
+      vi.useFakeTimers();
+      const own = fakePage(`${A}/`);
+      const popup = fakePage(`${A}/popup`, { opener: own.page });
+      const never = () => new Promise<never>(() => {});
+      own.page.localStorage.items = own.page.sessionStorage.items = never;
+      const evaluate = popup.main.evaluate.bind(popup.main);
+      vi.spyOn(popup.main, "evaluate").mockImplementation(async (...args) => {
+        if (when === "during") popup.go(popup.main, `${B}/next`);
+        return evaluate(...args);
+      });
+      const seen = await readAfter({
+        own,
+        before: (open) => open(popup.page),
+        whileReading: async (open) => {
+          await vi.advanceTimersByTimeAsync(0);
+          if (when === "after") popup.go(popup.main, `${B}/next`);
+          if (when === "indirect") open(fakePage(`${A}/new`, { opener: popup.page }).page);
+        },
+      });
+      expect(seen).toMatchObject({ complete: false, held: when === "stable" });
+    },
+  );
+
   it("reads a popup of the script's origin that stays, with its own items", async () => {
     const seen = await readAfter({
       during: (open, opener) => {

@@ -347,7 +347,7 @@ const WINDOW_OPENS = new WeakMap<object, WindowOpens>();
  * for a page without `context()`; outside Chromium the session fails and no event comes. Either
  * way the wait sees a popup only once Playwright reports its page.
  */
-function windowOpens(page: SettlePage): WindowOpens | undefined {
+export function windowOpens(page: SettlePage): WindowOpens | undefined {
   const opens = WINDOW_OPENS.get(page);
   if (opens) return opens;
   const context = page.context?.();

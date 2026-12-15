@@ -483,6 +483,16 @@ describe.skipIf(reason !== undefined)(
       expect(Date.now() - t1).toBeLessThan(15_000);
     }, 120_000);
 
+    it("answers an empty result when only a dialog interrupts storage reads", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("scripts");
+      await call(client, "browser_navigate", { url: web.url });
+      const ran = await call(client, "browser_evaluate", { function: "() => { setTimeout(() => alert('x'), 0); }" });
+      expect(ran.error, ran.text).toBe(false);
+      expect(ran.text).toMatch(/^### Result\nundefined(\n|$)/);
+    }, 120_000);
+
     it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
       fakeSecretStore(sb);
       const web = await site();

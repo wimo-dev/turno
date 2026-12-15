@@ -2481,15 +2481,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } finally {
         scope?.stop();
       }
-      if (!seen.complete && SCRIPT_TOOLS.has(name))
-        return unreadScriptResult(name, result, json, stalledTab(seen, context));
+      // A result rebuilt from no value (`emptyScriptResult`) carries nothing else, the wait note included.
+      const rebuilt = !seen.complete && SCRIPT_TOOLS.has(name);
+      if (rebuilt) {
+        const empty = seen.held ? emptyScriptResult(name, result, json) : undefined;
+        if (!empty) return unreadScriptResult(name, result, json, stalledTab(seen, context));
+        result = empty;
+      }
       const masked = saveTo
         ? await this.saveScriptResult(context, result, saveTo, args, json)
         : storage.maskResult(name, result, seen);
       const reports = acting ? waits.get(acting) : undefined;
       if (acting) waits.delete(acting);
       // In JSON, how the wait after the action ended: its time, outcome and requests (`action-wait.ts`).
-      if (!json || !reports?.length) return masked;
+      if (!json || !reports?.length || rebuilt) return masked;
       return withNote(masked, waitNote(reports), true, "wait", reports.length === 1 ? reports[0] : reports);
     };
   }
@@ -2997,12 +3002,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           this.scriptReturned();
           const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
           if (!seen.complete)
-            result = unreadScriptResult(
-              name,
-              result,
-              json,
-              stalledTab(seen, scriptView ? backendContext(scriptView.backend) : undefined),
-            );
+            result =
+              (seen.held ? emptyScriptResult(name, result, json) : undefined) ??
+              unreadScriptResult(
+                name,
+                result,
+                json,
+                stalledTab(seen, scriptView ? backendContext(scriptView.backend) : undefined),
+              );
         }
       } finally {
         scope?.stop();
@@ -4175,7 +4182,16 @@ function withDownloads(
  * state (the dialog the page shows) stays, for the agent to answer it.
  */
 function unreadScriptResult(name: string, result: ToolResult, json: boolean, stalled = ""): ToolResult {
-  const modal = result.content
+  const modal = modalSection(result);
+  return errorResult(
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer or dismiss it with browser_handle_dialog first, then read the page with a separate call.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${stalled}${modal ? `\n\n${modal}` : ""}`,
+    json,
+  );
+}
+
+/** The "### Modal state" section of a result, if it has one. */
+function modalSection(result: ToolResult): string | undefined {
+  return result.content
     .map((part) =>
       part.type === "text"
         ? /^### Modal state\n[\s\S]*?(?=^### |$(?![\s\S]))/m.exec((part as { text: string }).text)?.[0]
@@ -4183,10 +4199,37 @@ function unreadScriptResult(name: string, result: ToolResult, json: boolean, sta
     )
     .find((section) => section !== undefined)
     ?.trimEnd();
-  return errorResult(
-    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${stalled}${modal ? `\n\n${modal}` : ""}`,
-    json,
-  );
+}
+
+/**
+ * The result of a script that returned no value (`undefined` or `null`; `browser_run_code_unsafe`
+ * adds no result at all for `undefined`), when a dialog cut the read after it short: rebuilt from
+ * that value and the dialog alone, so nothing else of the call's result shows. A string, even
+ * "undefined", comes quoted and is not one. Undefined for any other result.
+ */
+function emptyScriptResult(name: string, result: ToolResult, json: boolean): ToolResult | undefined {
+  if (result.isError || !result.content.length || result.content.some((part) => part.type !== "text")) return;
+  const text = result.content.map((part) => (part as { text: string }).text).join("\n");
+  const none = name === "browser_run_code_unsafe" ? "undefined" : undefined;
+  // In JSON mode the stock tools answer in JSON; browser_evaluate_page answers in sections.
+  if (json && text.trimStart().startsWith("{")) {
+    let payload: unknown;
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      return;
+    }
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+    const value = "result" in payload ? (payload as { result: unknown }).result : none;
+    if (value !== "undefined" && value !== "null") return;
+    return { content: [{ type: "text", text: JSON.stringify({ result: value }, null, 2) }] };
+  }
+  // The result is the first section; any other section (the code, a snapshot) is not read.
+  const first = /^### ([^\n]*)\n([\s\S]*?)(?=\n### |$(?![\s\S]))/.exec(text);
+  const value = first?.[1] === "Result" ? first[2]!.trim() : first?.[1] === "Ran Playwright code" ? none : undefined;
+  if (value !== "undefined" && value !== "null") return;
+  const modal = modalSection(result);
+  return { content: [{ type: "text", text: `### Result\n${value}${modal ? `\n\n${modal}` : ""}` }] };
 }
 
 /** The sentence that names another tab of the script's group whose read did not finish, if any. */
