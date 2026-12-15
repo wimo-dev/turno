@@ -478,6 +478,17 @@ describe.skipIf(reason !== undefined)(
       // A named key still presses as a key.
       expect(tb("do", ID, "press", "Backspace").status).toBe(0);
       expect(tb("do", ID, "snapshot").stdout).toMatch(/textbox "word"[^\n]*: énñ$/m);
+      // Without a text field in focus the browser would drop it silently: the call says nothing was typed.
+      tb("do", ID, "open", pages.url("<title>box</title><div id='box' tabindex='0' autofocus>box</div>"));
+      const onBox = tb("do", ID, "press", "é");
+      expect(onBox.status).not.toBe(0);
+      expect(onBox.stderr).toContain(
+        'Nothing was typed: "é" has no key on the keyboard, so it goes in as text, and div#box has the focus',
+      );
+      tb("do", ID, "open", pages.url("<title>bare</title><p>text</p>"));
+      const bare = tb("do", ID, "call", "browser_press_key", "--arg", "key=ñ");
+      expect(bare.status).not.toBe(0);
+      expect(bare.stdout + bare.stderr).toContain("and no element has the focus, which takes no text");
     }, 90_000);
 
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {

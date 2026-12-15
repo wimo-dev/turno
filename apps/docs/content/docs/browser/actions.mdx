@@ -288,9 +288,11 @@ not be in the result yet: wait for it with `browser_wait_for`. Camoufox and read
 Playwright's wait.
 
 `browser_press_key` (and `do <id> press`) with one character the keyboard layout has no key for,
-such as `é`, `ñ` or `ü`, types it instead of failing: the page gets one `input` event of type
-`insertText`, as from an input method, and no key events. A chord with such a character
-(`Shift+é`) still fails, and read mode presses the character as before.
+such as `é`, `ñ` or `ü`, types it instead of failing: a text field with the focus gets one `input`
+event of type `insertText`, as from an input method, and no key events. With no text field
+focused (a focusable `div`, nothing at all), the call fails and says nothing was typed: the browser
+would drop the text without a sign. A chord with such a character (`Shift+é`) still fails, and
+read mode presses the character as before.
 
 ### Dialogs and calls that do not finish
 
