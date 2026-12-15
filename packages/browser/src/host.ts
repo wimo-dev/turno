@@ -1114,7 +1114,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (event.vendor || !this.apiBlocks.get(page)?.vendor) this.apiBlocks.set(page, event);
           if (fresh && event.vendor) this.notify("a person may be needed", `${event.site} ${CHALLENGE_SHOWS.block}.`);
           try {
-            if (fresh && identity && profile) recordApiBlock(identity.id, identity.env, event);
+            if (fresh && identity && profile)
+              recordApiBlock(identity.id, identity.env, {
+                ...event,
+                engine: launched.engine,
+                browser: launched.browser,
+              });
           } catch {
             /* a refused fetch's line is best effort; a full disk must not break a tool call */
           }
@@ -4126,7 +4131,7 @@ async function afterIdentityLaunch(
     (event) => {
       onChallenge?.(event);
       try {
-        recordChallenge(id, env, event);
+        recordChallenge(id, env, { ...event, engine: launched.engine, browser: launched.browser });
       } catch {
         /* the log is best effort; a full disk must not break a tool call */
       }

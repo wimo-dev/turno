@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
 import { API_BLOCK_VENDORS } from "./challenge-markers.js";
 import { type ChallengeKind, classifyChallenge } from "./detectors.js";
-import { sameSiteFrame } from "./health.js";
+import { sameSiteFrame, siteKey } from "./health.js";
 import { IdentityError, identityStateDir } from "./ids.js";
 import { identityExists, listIdentities } from "./identities.js";
 
@@ -25,7 +25,16 @@ import { identityExists, listIdentities } from "./identities.js";
  *
  * A refused fetch or XHR of a page's own site is an `api-block` line (`watchApiBlocks`): `site` the page's host.
  * An older turno-browser skips those lines when it reads the log.
+ *
+ * Challenge and api-block lines say which engine and browser saw them (`engine`, and `browser`
+ * for the chrome engine, see `launchedBrowser`); a line from before they were logged has neither.
  */
+
+/** Which engine and browser saw a line; both absent on a line from before they were logged. */
+interface SeenBy {
+  engine?: string;
+  browser?: string;
+}
 
 /** What a page load showed: its host name, the kind and the matched phrases. */
 export interface PageChallenge {
@@ -40,7 +49,7 @@ export interface PageChallenge {
  */
 type LoggedKind = Exclude<ChallengeKind, "signed-out" | "code">;
 
-export interface ChallengeEvent extends PageChallenge {
+export interface ChallengeEvent extends PageChallenge, SeenBy {
   ts: string;
   kind: LoggedKind;
 }
@@ -59,7 +68,7 @@ export interface SolveEvent {
  * A fetch or XHR of the page's own site that the site refused: `high` when a vendor's header says its edge refused it
  * (`API_BLOCK_VENDORS`), with `vendor`; `possible` otherwise, whatever the status: a 401 is often a session that ended.
  */
-export interface ApiBlockEvent {
+export interface ApiBlockEvent extends SeenBy {
   ts: string;
   site: string;
   kind: "api-block";
@@ -86,6 +95,8 @@ export interface SiteSummary {
   prev7d: number;
   trend: "up" | "down" | "flat";
   lastSeen: string;
+  /** How many of `total` each engine and browser saw; null for lines from before they were logged. */
+  seenBy: { engine: string | null; browser: string | null; count: number }[];
 }
 
 export interface IdentityReputation {
@@ -109,7 +120,8 @@ export function recordChallenge(
   event: Omit<ChallengeEvent, "ts">,
   now: Date = new Date(),
 ): void {
-  appendLine(id, env, { ts: now.toISOString(), site: event.site, kind: event.kind, markers: event.markers });
+  const { site, kind, markers, engine, browser } = event;
+  appendLine(id, env, { ts: now.toISOString(), site, kind, markers, engine, browser });
 }
 
 /** Logs one captcha solving attempt. */
@@ -266,10 +278,15 @@ export function summarizeChallenges(
     prev7d: 0,
     trend: "flat",
     lastSeen: ts,
+    seenBy: [],
   });
   for (const e of events) {
     const s = bySite.get(e.site) ?? empty(e.site, e.ts);
     s.total++;
+    const [engine, browser] = [e.engine ?? null, e.browser ?? null];
+    const seen = s.seenBy.find((x) => x.engine === engine && x.browser === browser);
+    if (seen) seen.count++;
+    else s.seenBy.push({ engine, browser, count: 1 });
     s[e.kind === "api-block" ? "apiBlock" : e.kind]++;
     const age = t - Date.parse(e.ts);
     if (age <= 7 * DAY) s.last7d++;
@@ -288,22 +305,27 @@ export function summarizeChallenges(
   return [...bySite.values()].sort((a, b) => b.lastSeen.localeCompare(a.lastSeen) || a.site.localeCompare(b.site));
 }
 
-/** The report of `turno browser reputation`: the identities asked for, or every one. */
+/**
+ * The report of `turno browser reputation`: the identities asked for, or every one; with `site`,
+ * only the lines of that site (`siteKey`: `mail.example.com` and `example.com` are one site).
+ */
 export function reputationReport(
   env: NodeJS.ProcessEnv = process.env,
   ids?: readonly string[],
   now: Date = new Date(),
+  site?: string,
 ): { identities: IdentityReputation[] } {
+  const keep = (e: { site: string }) => site === undefined || siteKey(e.site) === siteKey(site);
   const list = ids?.length ? [...ids] : listIdentities(env).map((i) => i.id);
   for (const id of list) if (!identityExists(id, env)) throw new IdentityError(`identity "${id}" does not exist`);
   return {
     identities: list.map((id) => {
-      const events = [...readChallenges(id, env), ...readApiBlocks(id, env)];
+      const events = [...readChallenges(id, env), ...readApiBlocks(id, env)].filter(keep);
       return {
         id,
         file: reputationPath(id, env),
         total: events.length,
-        sites: summarizeChallenges(events, now, readSolves(id, env)),
+        sites: summarizeChallenges(events, now, readSolves(id, env).filter(keep)),
       };
     }),
   };

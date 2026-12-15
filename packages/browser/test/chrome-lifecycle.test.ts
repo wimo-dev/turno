@@ -404,6 +404,8 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
         site: "127.0.0.1",
         kind: "captcha",
         markers: ["checking your browser", "just a moment"],
+        engine: "chrome",
+        browser: "chrome",
       },
     ]);
     const raw = readFileSync(
@@ -437,6 +439,7 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     const at = (site: string, path: string) => `${site} ${site}/api/limit/${path} 429 possible`;
     const cf = "127.0.0.1 127.0.0.1/api/cf 403 high";
     expect(lines).toEqual([at("127.0.0.1", "worker"), at("127.0.0.1", "*"), cf, at("localhost", "popup")]);
+    expect(readApiBlocks("rep", sb.env).map((e) => `${e.engine} ${e.browser}`)).toEqual(Array(4).fill("chrome chrome"));
   }, 60_000);
 
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {
@@ -477,6 +480,9 @@ describe.skipIf(!cft)(cft ? "Chrome for Testing" : "Chrome for Testing (skipped:
     });
     expect(textOf(res)).toContain("Chromium");
     expect(textOf(res)).not.toContain("Google Chrome");
+    await r.client.callTool({ name: "browser_navigate", arguments: { url: `${local.url}/challenge` } });
+    expect(await waitFor(() => readChallenges("cft", sb.env).length > 0, 10_000)).toBe(true);
+    expect(readChallenges("cft", sb.env)[0]).toMatchObject({ engine: "chrome", browser: "chrome-for-testing" });
     await r.client.close();
     expect(readFileSync(join(profileDir("cft"), "Last Version"), "utf8")).toBe(cft!.version);
   }, 60_000);

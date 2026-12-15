@@ -136,6 +136,26 @@ export function isBrowserId(value: string): value is BrowserId {
   return (BROWSER_IDS as readonly string[]).includes(value);
 }
 
+/**
+ * Which browser a launch runs, by its channel or its executable's path: one of `BROWSER_IDS`, `other`
+ * for any other channel or executable, undefined when the launch names neither.
+ */
+export function launchedBrowser(
+  launch: { channel?: string; executablePath?: string },
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): BrowserId | "other" | undefined {
+  const exe = launch.executablePath;
+  if (!exe) return launch.channel ? (BROWSERS.find((b) => b.channel === launch.channel)?.id ?? "other") : undefined;
+  const os = osOf(platform);
+  const home = paths(env, platform).home;
+  const at = (b: BrowserSpec) =>
+    b.id === "chrome-for-testing"
+      ? MACHINE_PROBE.chromeForTesting() === exe
+      : !!os && (b.paths[os]?.(home, windowsDirs(env, home)) ?? []).includes(exe);
+  return BROWSERS.find(at)?.id ?? "other";
+}
+
 export function browserLabel(choice: BrowserChoice): string {
   return BROWSERS.find((b) => b.id === choice)?.label ?? choice;
 }

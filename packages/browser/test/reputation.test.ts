@@ -95,6 +95,7 @@ describe("reputation log", () => {
         prev7d: 1,
         trend: "up",
         lastSeen: daysAgo(1).toISOString(),
+        seenBy: [{ engine: null, browser: null, count: 4 }],
       },
       {
         site: "b.example",
@@ -109,6 +110,7 @@ describe("reputation log", () => {
         prev7d: 2,
         trend: "down",
         lastSeen: daysAgo(8).toISOString(),
+        seenBy: [{ engine: null, browser: null, count: 2 }],
       },
       {
         site: "c.example",
@@ -123,6 +125,7 @@ describe("reputation log", () => {
         prev7d: 0,
         trend: "flat",
         lastSeen: daysAgo(20).toISOString(),
+        seenBy: [{ engine: null, browser: null, count: 1 }],
       },
     ]);
   });

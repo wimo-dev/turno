@@ -17,6 +17,7 @@ import {
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import type { BrowserFunctions } from "../api.js";
+import type { SiteSummary } from "../reputation.js";
 import {
   type EffectiveSettings,
   SAID_APART,
@@ -1434,13 +1435,32 @@ export async function doctor(c: Ctx, args: string[], io: Io): Promise<number> {
   return exit;
 }
 
+/** Who saw a site's lines: the browser, else the engine; `unknown` for lines from before they were logged. */
+function seenByText(c: Ctx, seen: SiteSummary["seenBy"]): string {
+  const name = ({ engine, browser }: SiteSummary["seenBy"][number]) =>
+    engine === null
+      ? "unknown"
+      : browser === null
+        ? engine
+        : browser === "other"
+          ? "another browser"
+          : c.api.browserLabel(browser);
+  return seen.map((x) => `${name(x)} ${x.count}`).join(", ");
+}
+
 export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string) => string): number {
   const m = c.api;
-  const p = parseFlags(args, JSON_FLAG, 1);
+  const p = parseFlags(args, { ...JSON_FLAG, site: { type: "string" } }, 1);
   const id = p.positionals[0] === undefined ? undefined : checkId(p.positionals[0].replace(/^browser:/, ""));
+  const raw = str(p, "site");
+  let site: string | undefined;
+  try {
+    site = raw === undefined ? undefined : new URL(raw.includes("://") ? raw : `http://${raw}`).hostname || undefined;
+  } catch {}
+  if (raw !== undefined && !site) return fail(`--site takes a host like example.com, not "${raw}"`);
   let report: ReturnType<typeof m.reputationReport>;
   try {
-    report = m.reputationReport(io.env, id ? [id] : undefined);
+    report = m.reputationReport(io.env, id ? [id] : undefined, undefined, site);
   } catch (err) {
     return fail((err as Error).message);
   }
@@ -1468,7 +1488,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
     if (i) io.out("");
     io.out(s.header(`browser:${ident.id}`));
     if (!ident.sites.length) {
-      io.out(`  ${s.muted("no challenges recorded")}`);
+      io.out(`  ${s.muted(`no challenges recorded${site ? ` for ${site}` : ""}`)}`);
       continue;
     }
     // The solved column shows only once a captcha solver answered (identity.json `captcha`).
@@ -1490,6 +1510,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       "prev 7d",
       "trend",
       "last seen",
+      "seen by",
     ].map((h) => s.muted(h));
     const rows = ident.sites.map((x) => [
       x.site,
@@ -1504,6 +1525,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
       String(x.prev7d),
       TREND[x.trend],
       x.lastSeen,
+      seenByText(c, x.seenBy),
     ]);
     const right = { align: "right" as const };
     for (const l of s.table([head, ...rows], {
@@ -1520,6 +1542,7 @@ export function reputation(c: Ctx, args: string[], io: Io, checkId: (id: string)
         right,
         {},
         { drop: 1 },
+        {},
       ],
     }))
       io.out(l);

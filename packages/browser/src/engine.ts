@@ -11,7 +11,7 @@ import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingC
 import { chromeNetwork, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
-import { type ResolvedBrowser, resolveBrowser } from "./browsers.js";
+import { type BrowserId, type ResolvedBrowser, launchedBrowser, resolveBrowser } from "./browsers.js";
 import { acquireRuntimeLock } from "./runtime-lock.js";
 import { applyPermissions, permissionsEngineClash } from "./permissions.js";
 import { replaceStartupTab } from "./startup-tab.js";
@@ -90,6 +90,8 @@ export interface LaunchedBrowser {
   own?(page: Page): void;
   /** The identity's proxy as the launch resolved it, credentials included (the exit check uses it). */
   proxy?: ResolvedProxy;
+  /** The browser the chrome engine launched (`launchedBrowser`), for the reputation log. */
+  browser?: BrowserId | "other";
 }
 
 export interface LaunchRequest {
@@ -705,8 +707,12 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         permissionsEngineClash(engine.id, settings?.permissions) ??
         componentUpdatesEngineClash(engine.id, settings?.componentUpdates);
       if (clash) throw new Error(clash);
-      if (engine.id === "chrome")
-        return await engine.launch({ ...request, config: withIdentityBrowser(request.config, settings, flags) });
+      if (engine.id === "chrome") {
+        const config = withIdentityBrowser(request.config, settings, flags);
+        const launched = await engine.launch({ ...request, config });
+        launched.browser = launchedBrowser(config.browser.launchOptions);
+        return launched;
+      }
       return await engine.launch(request);
     },
     refuse(tool, identity) {
