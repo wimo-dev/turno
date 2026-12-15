@@ -88,7 +88,7 @@ function set(c: Ctx, args: string[], io: Io): number {
   if (browsers !== undefined && browsers !== "none" && !(Number.isInteger(n) && n >= 1))
     return fail(`--max-browsers takes a whole number, 1 or more, or none, not "${browsers}"`);
   const x = Number(load);
-  if (load !== undefined && load !== "none" && !(x > 0))
+  if (load !== undefined && load !== "none" && !(Number.isFinite(x) && x > 0))
     return fail(`--max-load takes a number over 0, or none, not "${load}"`);
   if (load !== undefined && process.platform === "win32")
     return fail("--max-load needs the system's load average, which Windows does not have");

@@ -83,7 +83,11 @@ describe("browserSlot", () => {
     expect(JSON.parse(over.stdout)).toMatchObject({ maxBrowsers: 3, from: "TURNO_BROWSER_MAX_BROWSERS" });
     expect(said).toHaveLength(1);
     expect(tb("host", "set", "--max-load", "0").stderr).toContain('--max-load takes a number over 0, or none, not "0"');
-    expect(tb("host", "set", "--max-load", "2.5").status).toBe(process.platform === "win32" ? 1 : 0);
+    // JSON has no Infinity: it would be written as null, and the file would no longer hold the settings.
+    for (const big of ["Infinity", "1e309"])
+      expect([tb("host", "set", "--max-load", big).status, existsSync(hostSettingsFile(e))]).toEqual([2, true]);
+    expect(tb("host", "--json").status).toBe(0);
+    expect(tb("host", "set", "--max-load", "2.5").status).toBe(process.platform === "win32" ? 2 : 0);
     expect(JSON.parse(tb("host", "--json").stdout)).toMatchObject({
       maxBrowsers: 1,
       maxLoad: process.platform === "win32" ? null : 2.5,
