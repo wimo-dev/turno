@@ -32,6 +32,9 @@ export const DEFAULT_SCRIPT_TIMEOUT_MS = 600_000;
 /** Below the 120 s after which common MCP clients give up on a call themselves. */
 export const DEFAULT_CALL_TIMEOUT_MS = 90_000;
 
+/** A call that is not a script tool's is answered by then however long pace held it, before those clients give up. */
+export const HELD_CALL_ANSWER_BY_MS = 115_000;
+
 /** Tools that wait by design, which the watchdog leaves alone. */
 export const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([
   "browser_act",
@@ -176,7 +179,11 @@ export interface DialogWatch {
  * dialog opened (or showed when the call began) and still shows a grace period later. While
  * `held()` (the person has the browser), neither counts: the watchdog looks again later. A
  * `ScriptLimit` that changes is counted again from the change. Either limit is extended by the time
- * the call's own pace holds (`pace`) ran since it began counting, looked at once a second at most.
+ * the call's own pace holds (`pace`) ran since it began counting, looked at once a second at most,
+ * and by one limit at most over the whole call: the holds of every phase draw on that one limit,
+ * the smallest the call counted under, so back-to-back holds cannot hold the answer off for good.
+ * A call that is not a script tool's is answered by `HELD_CALL_ANSWER_BY_MS` at the latest (a
+ * limit set past it gets no extension); no limit stays none.
  */
 export async function watchCall<T>(
   work: Promise<T>,
@@ -194,13 +201,28 @@ export async function watchCall<T>(
   const over = new Promise<"limit" | "dialog">((resolve) => {
     // When the limit now counts from (the call, a change of phase, the person's pause): holds since extend it.
     let start = Date.now();
+    // The extension the holds before `start` drew already, and the most it may reach.
+    let spent = 0;
+    let most = limitMs();
+    // Whether the person's pause ran at the last look (or as the call began): what it held since extended nothing.
+    let paused = held();
+    const from = (now: number, charge = true) => {
+      if (pace && charge) spent += Math.min(pace.gate.heldMs(pace.session, start), most - spent);
+      start = now;
+    };
     const arm = (ms = limitMs(), restart = false) => {
-      if (restart) start = Date.now();
+      if (restart) from(Date.now(), !paused);
       clearTimeout(timer);
       if (!limitMs()) return;
+      most = Math.min(most || limitMs(), limitMs());
+      // A number never changes; a script tool's limit that drops on a change of phase leaves nothing past it.
+      if (typeof limit === "number") most = Math.min(most, Math.max(0, HELD_CALL_ANSWER_BY_MS - limit));
+      else spent = Math.min(spent, most);
       timer = setTimeout(() => {
-        if (held()) start = Date.now();
-        const left = start + limitMs() + (pace?.gate.heldMs(pace.session, start) ?? 0) - Date.now();
+        if (held()) from(Date.now(), !paused);
+        paused = held();
+        const holds = pace ? Math.min(pace.gate.heldMs(pace.session, start), most - spent) : 0;
+        const left = start + limitMs() + holds - Date.now();
         if (left <= 0) resolve("limit");
         else arm(Math.max(left, pace?.gate.holding(pace.session) ? Math.min(limitMs(), 1_000) : 0));
       }, ms);

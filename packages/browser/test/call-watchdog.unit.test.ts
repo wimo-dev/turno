@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_CALL_TIMEOUT_MS,
   DEFAULT_SCRIPT_TIMEOUT_MS,
+  type DialogWatch,
+  HELD_CALL_ANSWER_BY_MS,
   ScriptLimit,
   callTimeoutMs,
   scriptTimeoutMs,
@@ -101,13 +103,148 @@ describe("call watchdog", () => {
         await vi.advanceTimersByTimeAsync(5_000);
         return await at;
       };
-      expect(await answered(0, 650)).toEqual(["before", 750]);
+      // One limit at most over the whole call: a hold longer than the limit adds the limit.
+      expect(await answered(0, 650)).toEqual(["before", 200]);
       expect(await answered(-50, 30)).toEqual(["before", 130]); // Only its part after the call began.
-      expect(await answered(100, 300, 50)).toEqual(["script", 550]);
-      // Across the script's start, only its part after the start: the script's limit counts from there.
-      expect(await answered(20, 150, 80)).toEqual(["script", 450]);
+      expect(await answered(10, 60)).toEqual(["before", 150]); // A hold shorter than the limit adds its own length.
+      // That one limit is the smallest the call counted under (the call's 100 ms, not the script's 300 ms).
+      expect(await answered(100, 300, 50)).toEqual(["script", 450]);
+      // Across the script's start, its part after the start extends the script's limit, by what the
+      // part before it left of that one limit (100 - 60 ms).
+      expect(await answered(20, 150, 80)).toEqual(["script", 420]);
       // Held while the script ran, which then returned: the call's limit counts from the return, without it.
       expect(await answered(60, 160, 50, 200)).toEqual(["after", 300]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("extends the limit by one limit at most over back-to-back holds, and looks again once a second while one runs", async () => {
+    vi.useFakeTimers();
+    try {
+      const t0 = Date.now();
+      const gate = new PaceGate({}, "unused");
+      const looks = vi.spyOn(gate, "heldMs");
+      const pace = { gate, session: "s" };
+      const never = () => false;
+      // 51 holds of 100 ms, one after another, on a 100 ms limit: answered at limit + one limit.
+      let at = 0;
+      void watchCall(new Promise(() => {}), 100, never, () => "limit", undefined, pace).then(() => {
+        at = Date.now() - t0;
+      });
+      for (let i = 0; i < 51; i++) {
+        const release = gate.hold({ session: "s", agent: true, until: Date.now() + 60_000 });
+        await vi.advanceTimersByTimeAsync(100);
+        release();
+      }
+      expect(at).toBe(200);
+      // A 20 s hold from just before a 30 s limit: looked at once a second, then answered at its end.
+      const t1 = Date.now();
+      looks.mockClear();
+      let end = 0;
+      void watchCall(new Promise(() => {}), 30_000, never, () => "limit", undefined, { gate, session: "t" }).then(
+        () => {
+          end = Date.now() - t1;
+        },
+      );
+      await vi.advanceTimersByTimeAsync(29_999);
+      const release = gate.hold({ session: "t", agent: true, until: Date.now() + 60_000 });
+      await vi.advanceTimersByTimeAsync(20_000);
+      release();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(end).toBe(50_000);
+      expect(looks.mock.calls.length).toBeLessThanOrEqual(22);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("charges the person's pause nothing, refills nothing with it, and answers a call by its cap", async () => {
+    vi.useFakeTimers();
+    try {
+      // `holds` and the person's `pauses` as [from, to) in ms; `events` run at their time; `work` ends then.
+      const run = async (
+        limit: number | ScriptLimit,
+        holds: Array<[number, number]>,
+        pauses: Array<[number, number]> = [],
+        events: Array<[number, () => void]> = [],
+        work?: number,
+      ) => {
+        const [t0, gate] = [Date.now(), new PaceGate({}, "unused")];
+        const now = () => Date.now() - t0;
+        for (const [from, to] of holds)
+          setTimeout(() => {
+            const release = gate.hold({ session: "s", agent: true, until: Date.now() + 3_600_000 });
+            setTimeout(release, to - from);
+          }, from);
+        for (const [at, event] of events) setTimeout(event, at);
+        const held = () => pauses.some(([from, to]) => now() >= from && now() < to);
+        const value = new Promise<string>((resolve) => work !== undefined && setTimeout(() => resolve("done"), work));
+        const dialogs: DialogWatch = { open: () => false, on: () => () => {} };
+        const stuck = () => (typeof limit === "number" ? "limit" : limit.phase);
+        const at = watchCall(value, limit, held, stuck, dialogs, { gate, session: "s" }).then((why) => [why, now()]);
+        await vi.advanceTimersByTimeAsync(400_000);
+        return await at;
+      };
+      // A hold while the person has the browser extends nothing and draws nothing: a hold after it still does.
+      expect(
+        await run(
+          100,
+          [
+            [50, 300],
+            [480, 550],
+          ],
+          [[0, 450]],
+        ),
+      ).toEqual(["limit", 600]);
+      expect(
+        await run(
+          100,
+          [
+            [0, 95],
+            [455, 480],
+          ],
+          [[0, 450]],
+        ),
+      ).toEqual(["limit", 525]);
+      // A hold before the pause drew 90 of the 100 ms: after it, a 25 ms hold adds only the 10 ms left.
+      expect(
+        await run(
+          100,
+          [
+            [0, 90],
+            [355, 380],
+          ],
+          [[150, 350]],
+        ),
+      ).toEqual(["limit", 400]);
+      // Nor does a change of phase in the pause draw on what the pause held.
+      const paused = new ScriptLimit(100, 300);
+      const start = (limit: ScriptLimit, at: number): [number, () => void] => [at, () => limit.scriptStarted()];
+      expect(
+        await run(
+          paused,
+          [
+            [120, 180],
+            [250, 400],
+          ],
+          [[50, 200]],
+          [start(paused, 190)],
+        ),
+      ).toEqual(["script", 590]);
+      // A script limit below the call's: the extension in the script is that smaller one (100 ms)...
+      const script = new ScriptLimit(300, 100);
+      expect(await run(script, [[20, 1_000]], [], [start(script, 10)])).toEqual(["script", 210]);
+      // ...and what the call drew past it before the script leaves none, even through the person's pause.
+      const drawn = new ScriptLimit(300, 100);
+      expect(await run(drawn, [[0, 250]], [[260, 700]], [start(drawn, 350)])).toEqual(["script", 750]);
+      // With the defaults, a call held all along answers by the cap, not at twice its limit.
+      expect(await run(DEFAULT_CALL_TIMEOUT_MS, [[0, 300_000]])).toEqual(["limit", HELD_CALL_ANSWER_BY_MS]);
+      // A limit set past the cap gets no extension, through a pause too...
+      expect(await run(120_000, [[0, 300_000]])).toEqual(["limit", 120_000]);
+      expect(await run(120_000, [[0, 300_000]], [[0, 130_000]])).toEqual(["limit", 240_000]);
+      // ...and no limit stays none, however long the call is held.
+      expect(await run(0, [[0, 300_000]], [], [], 350_000)).toEqual(["done", 350_000]);
     } finally {
       vi.useRealTimers();
     }
