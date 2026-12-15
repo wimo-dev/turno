@@ -50,6 +50,7 @@ const took = async (go: () => Promise<unknown>, t0 = Date.now()) => (await go(),
 describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reason})` : ""}`, () => {
   it("holds a navigation until its slot, and tells for how long and why", async () => {
     const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "8s" }] });
+    const t0 = Date.now();
     await page.goto("http://site.test/a");
     const ms = await took(() => page.goto("http://site.test/b"));
     const held = /^held a navigation to http:\/\/site\.test\/b (\d\.\d)s: budget site\.test allows 1 per 8s$/;
@@ -57,8 +58,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(texts).toEqual([expect.stringMatching(held)]);
     // Held as long as it says, which counts from when /a passed the route, not from when its goto ended.
     const said = Number(texts[0]!.match(held)![1]) * 1_000;
-    const timely = [said >= 2_000, ms >= said - 50, gate.heldMs("s", 0) >= said - 50];
-    expect([...timely, gate.holding()]).toEqual([true, true, true, false]);
+    const timely = [said >= 2_000, ms >= said - 50, gate.heldMs("s", 0) >= said - 50, Date.now() - t0 >= 7_990];
+    expect([...timely, gate.holding()]).toEqual([true, true, true, true, false]);
   });
 
   it("holds what a route added later answers, and stops a slot past the longest hold", async () => {
@@ -69,8 +70,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       r.fulfill({ contentType: "text/html", body: "<title>mock</title>" }),
     );
     await route.install();
-    await page.goto("http://site.test/mock");
-    expect(await took(() => page.goto("http://site.test/mock"))).toBeGreaterThanOrEqual(1_500);
+    const twice = () => page.goto("http://site.test/mock").then(() => page.goto("http://site.test/mock"));
+    expect(await took(twice)).toBeGreaterThanOrEqual(1_990);
     expect(await page.title()).toBe("mock");
     await page.goto("http://site.test/once");
     await expect(page.goto("http://site.test/once")).rejects.toThrow(/ERR_ABORTED/);
