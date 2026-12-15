@@ -54,5 +54,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/background-chrome.test.ts",
+    "name": "background server with a real Chrome > do emulate --cpu slows the session's tab down, through navigations, until default or end",
+    "tracking": "https://github.com/wimo-dev/turno/issues/507",
+    "pr": null,
+    "added": "2026-12-15"
   }
 ]
