@@ -4260,7 +4260,20 @@ function hostTools(options: HostOptions) {
   const refused = new Map<string, string>(offTools);
   for (const name of policy && options.identity ? disabled.keys() : [])
     refused.set(name, policyRefusal({ id: options.identity!.id, policy: policy! }, name, {})!);
-  return { config, given, policy, offTools, refused, stock, turno, schemas, withoutSampling, actFallback, captcha };
+  return {
+    config,
+    given,
+    policy,
+    offTools,
+    refused,
+    stock,
+    turno,
+    schemas,
+    withoutSampling,
+    actFallback,
+    captcha,
+    pace,
+  };
 }
 
 /**
@@ -4280,7 +4293,7 @@ export async function identityTools(
 /** Builds the host for a resolved config: tool list, engine and session factory. */
 export function createHost(options: HostOptions): Host {
   const { cliOptions } = options;
-  const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha } =
+  const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha, pace } =
     hostTools(options);
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
