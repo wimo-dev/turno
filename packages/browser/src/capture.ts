@@ -1,3 +1,4 @@
+import { getHeapStatistics } from "node:v8";
 import type { BrowserContext, Page, Request, Response } from "patchright-core";
 import { sameSiteFrame } from "./health.js";
 import type { TurnoTool } from "./tools.js";
@@ -9,11 +10,20 @@ export const CAPTURE_TOOL = "browser_capture";
 const KEPT = 2000;
 const SHOWN = 200;
 const TYPES = new Set(["fetch", "xhr", "document"]); // static resources left out, as upstream does
-// Text bodies only, up to 2 MB read, 256 KB shown and 32 MB kept in a session.
+// Text bodies only, up to 2 MB read, 256 KB shown, 32 MB kept per session and 128 MB across captures.
 const MB = 1024 * 1024;
 const CUT = MB / 4;
 const PAST = MB / 16;
 export const SESSION_BYTES = 32 * MB;
+export const SERVER_BYTES = 128 * MB;
+// V8's young generation, inside heap_size_limit: 3 semi-spaces, 48, 192 and 96 MB by default on Node 22, 24
+// and 26 (V8 does not report it), so the largest, or three times a semi-space the server is started with. V8 reads
+// NODE_OPTIONS, then the command line, and the last setting wins, in either spelling.
+export const youngBytes = (execArgv: readonly string[], nodeOptions = "") => {
+  const set = [...`${nodeOptions} ${execArgv.join(" ")}`.matchAll(/--max[-_]semi[-_]space[-_]size(?:=|\s+)(\d+)/g)];
+  return Math.max(192, 3 * Number(set.at(-1)?.[1] ?? 0)) * MB;
+};
+const YOUNG = youngBytes(process.execArgv, process.env.NODE_OPTIONS);
 const TEXT = /^text\/|json|xml|x-www-form-urlencoded|javascript/i;
 const ENDS = /[\s"'&;,<>{}[\]()]/;
 
@@ -25,6 +35,7 @@ export class SessionCapture {
   private readonly byRequest = new WeakMap<Request, Entry>();
   private dropped = 0;
   private otherSites = 0;
+  private lowMemory = 0;
   /** What this capture's bodies hold, in bytes. */
   held = 0;
   stopped = false;
@@ -39,6 +50,9 @@ export class SessionCapture {
     private readonly owns: (page: Page) => boolean,
     private readonly allFrames: boolean,
     private readonly bodies = false,
+    /** What the server's captures hold of bodies, this one's included. */
+    private readonly server = () => 0,
+    private readonly heap: () => { used_heap_size: number; heap_size_limit: number } = getHeapStatistics,
   ) {
     context.on("request", this.onRequest).on("response", this.onResponse);
     context.on("requestfailed", this.onFailed).on("requestfinished", this.onFinished).on("close", this.onClose);
@@ -107,7 +121,12 @@ export class SessionCapture {
   private unread(type = "", size: number): string | undefined {
     if (!TEXT.test(type)) return `[not kept: ${type || "no type"}${size >= 0 ? `, ${size} bytes` : ""}]`;
     if (size > 2 * MB) return `[not read: ${size} bytes, over 2 MB]`;
-    return undefined;
+    if (this.server() >= SERVER_BYTES) return "[not read: the server's capture memory is full]";
+    // Bodies live in the server's heap: past 75 % of its old generation, reads stop before anything else.
+    const { used_heap_size, heap_size_limit } = this.heap();
+    if (used_heap_size <= (heap_size_limit - YOUNG) * 0.75) return undefined;
+    this.lowMemory++;
+    return "[not read: the server is low on memory]";
   }
 
   private keep(entry: Entry, body: Buffer): Body {
@@ -159,11 +178,12 @@ export class SessionCapture {
     const left = this.otherSites
       ? `, ${this.otherSites} from other sites' frames left out (frames "all" keeps them)`
       : "";
-    return `${this.entries.length} kept${this.dropped ? `, ${this.dropped} oldest dropped (${KEPT} at most)` : ""}${left}`;
+    const low = this.lowMemory ? `, ${this.lowMemory} bodies not read: the server was low on memory` : "";
+    return `${this.entries.length} kept${this.dropped ? `, ${this.dropped} oldest dropped (${KEPT} at most)` : ""}${left}${low}`;
   }
 
   clear(): void {
-    this.entries.length = this.dropped = this.otherSites = this.held = 0;
+    this.entries.length = this.dropped = this.otherSites = this.held = this.lowMemory = 0;
   }
 
   /** Stops listening and drops every entry at once. */
@@ -185,6 +205,8 @@ export interface CaptureAccess {
   refresh: () => Promise<unknown>;
   /** The network rules and the redactor, as they stand now. */
   redact: (text: string) => string;
+  /** Writes `text` to the workspace file `filename` (`checkFile`), redacted as now; says where. */
+  save: (filename: string, text: string) => Promise<string>;
   refused?: string;
 }
 
@@ -208,6 +230,7 @@ export function captureTool(): TurnoTool {
           frames: z.enum(["top", "all"]).optional().describe('For start: "top" (the default) or "all"'),
           bodies: z.boolean().optional().describe("For start: keep request and response bodies"),
           index: z.number().optional().describe("For get: the request's number in list"),
+          filename: z.string().optional().describe("For get: a file to save the bodies to, masked, instead"),
         }),
         type: "readOnly",
       };
@@ -220,11 +243,12 @@ export function captureTool(): TurnoTool {
       const running = captures.get(key);
       const live = running?.stopped === false ? running : undefined;
       if (!live || params.action === "start" || params.action === "stop") endCapture(captures, key);
+      const server = () => [...captures.values()].reduce((n, c) => n + c.held, 0);
       if (params.action === "start")
-        captures.set(key, new SessionCapture(context, access.owns, params.frames === "all", params.bodies === true));
+        captures.set(key, new SessionCapture(context, access.owns, params.frames === "all", !!params.bodies, server));
       if (params.action === "clear") live?.clear();
       if (params.action === "get" && live) await access.refresh();
-      const lines =
+      let lines =
         params.action === "start"
           ? ["Recording this session's requests; list shows them, stop ends it and drops them."]
           : !live
@@ -236,6 +260,10 @@ export function captureTool(): TurnoTool {
                 : params.action === "get"
                   ? live.get(Number(params.index), access.redact)
                   : live.list();
+      if (params.action === "get" && live && typeof params.filename === "string") {
+        const file = await access.save(params.filename, lines.join("\n"));
+        lines = [`Saved to ${file}, masked as of now. Nothing deletes the file.`];
+      }
       const counts =
         live && (params.action === "list" || params.action === "clear") ? ["### Capture", live.counts()] : [];
       return { content: [{ type: "text", text: ["### Result", ...lines, ...counts].join("\n") }] };

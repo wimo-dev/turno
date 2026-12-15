@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { expect, it } from "vitest";
-import { SESSION_BYTES, SessionCapture } from "../src/capture.js";
+import { SERVER_BYTES, SESSION_BYTES, SessionCapture, youngBytes } from "../src/capture.js";
 
 it("browser_capture's store drops what it kept and stops listening on stop and on a closed context", () => {
   // A relaunch closes the old context too: the close listener is what ends a capture then.
@@ -50,4 +50,55 @@ it("browser_capture keeps 32 MB of bodies a session, the newest whatever its ent
   expect([1, 2, 3].map((n) => capture.get(n)[4]?.slice(0, 5))).toEqual(["aaaaa", "[body", "aaaaa"]);
   capture.stop();
   expect(capture.held).toBe(0);
+});
+
+it("browser_capture reads no body past the server's 128 MB, nor while the heap is past 75 % of its old generation", async () => {
+  const ctx = new EventEmitter();
+  let server = SERVER_BYTES;
+  let used = 0;
+  const heap = () => ({ used_heap_size: used, heap_size_limit: 192 * 1024 * 1024 + 100 }); // an old generation of 100
+  const capture = new SessionCapture(
+    ctx as never,
+    () => true,
+    false,
+    true,
+    () => server,
+    heap,
+  );
+  const frame = { page: () => ({ mainFrame: () => frame, url: () => "http://a.test/" }) };
+  const post = async () => {
+    ctx.emit("request", {
+      frame: () => frame,
+      url: () => "http://a.test/",
+      method: () => "POST",
+      resourceType: () => "xhr",
+      postDataBuffer: () => Buffer.from("q=1"),
+      allHeaders: async () => ({ "content-type": "text/plain" }),
+    });
+    await new Promise((r) => setImmediate(r)); // its headers read, the body is kept or not
+  };
+  await post();
+  server = 0;
+  used = 76;
+  await post();
+  used = 75;
+  await post();
+  expect([1, 2, 3].map((n) => capture.get(n)[2])).toEqual([
+    "[not read: the server's capture memory is full]",
+    "[not read: the server is low on memory]",
+    "q=1",
+  ]);
+  expect(capture.counts()).toBe("3 kept, 1 bodies not read: the server was low on memory");
+});
+
+it("browser_capture counts V8's young generation as its largest default, or three of a larger semi-space", () => {
+  const young = (execArgv: string[], nodeOptions?: string) => youngBytes(execArgv, nodeOptions) / 1024 / 1024;
+  expect(young([])).toBe(192);
+  expect(young(["--max-semi-space-size=100"])).toBe(300);
+  expect(young(["--max-semi-space-size", "8"])).toBe(192);
+  expect(young(["--max-semi-space-size=16", "--max-semi-space-size=128"])).toBe(384);
+  expect(young(["--max_semi_space_size=128"])).toBe(384);
+  expect(young(["--max_semi-space_size", "128"])).toBe(384);
+  expect(young(["--max-semi-space-size=128"], "--max-semi-space-size=16")).toBe(384);
+  expect(young([], "--max-semi-space-size=16 --max_semi_space_size=128")).toBe(384);
 });

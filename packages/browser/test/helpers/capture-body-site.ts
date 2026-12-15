@@ -48,7 +48,7 @@ export async function bodySite() {
         <iframe name="t" src="/blank" onload="if (!window.sent) { window.sent = 1; document.forms[0].submit() }"></iframe>
         <iframe src="http://localhost:${port}/framed"></iframe><iframe src="http://localhost:${port}/framedchild"></iframe>
         <script>fetch("/post",{method:"POST",body:"from the page"});
-        fetch("/postsplit",{method:"POST",body:"${"z".repeat(cut - 8)} Kq4vT9xLm2Wp8Rz5 end"}); fetch("/big"); fetch("/split"); fetch("/splitcookie"); fetch("/png");
+        fetch("/postsplit",{method:"POST",body:"${"z".repeat(cut - 8)} Kq4vT9xLm2Wp8Rz5 end"}); fetch("/big"); fetch("/postq?access_token=Tk7aB3"); fetch("/split"); fetch("/splitcookie"); fetch("/png");
         fetch("/splitwide"); fetch("/shrink");
         fetch("/set").then(() => fetch("/echo"));</script>`,
       );

@@ -3011,7 +3011,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const own = launched.context;
         const refresh = () => this.refreshStorage(own, stock?.currentPage());
         const redact = (text: string) => this.host.redactor.text(redactNetworkText(text));
-        const access = { captures: this.captures, key, context: own, owns, refresh, redact };
+        const { relativeTo, roots } = this.writtenFiles(args);
+        const save = async (filename: string, text: string) => {
+          const files = backendContext(running.backend);
+          if (!files) throw new Error("browser_capture: the browser has no workspace to save the file in");
+          await checkWrite(resolve(relativeTo, filename), [this.info().cwd, ...roots]);
+          const file = await files.workspaceFile(filename, relativeTo);
+          await mkdir(dirname(file), { recursive: true });
+          await writeNoFollow(file, redact(text)); // the request line too: a file skips the result's redaction
+          return relative(relativeTo, file);
+        };
+        const access = { captures: this.captures, key, context: own, owns, refresh, redact, save };
         capture = { ...access, ...(refused ? { refused } : {}) };
       }
       if (name === SAVE_TOOL) {

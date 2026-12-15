@@ -352,6 +352,41 @@ describe.skipIf(reason !== undefined || process.platform === "win32")("files wri
     for (const [name] of writes) expect(existsSync(join(sb.home, "a", "b", `${name}.out`))).toBe(true);
     expect(readdirSync(outside)).toEqual(["alias", "kept.txt"]);
   }, 120_000);
+
+  it("refuses browser_capture get's file through a link that leads outside, as the other tools' files", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "turno-outside-"));
+    onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, "kept.txt"), "kept");
+    symlinkSync(outside, join(sb.home, "folder"));
+    symlinkSync(join(outside, "kept.txt"), join(sb.home, "kept.txt"));
+    symlinkSync(join(outside, "new.txt"), join(sb.home, "new.txt")); // a link to a file that does not exist yet
+    symlinkSync(sb.home, join(outside, "alias")); // another path to the workspace
+    const { url, release } = await bodySite();
+    const client = await start();
+    const capture = async (args: Record<string, unknown>) => call(client, "browser_capture", args);
+    const until = async (done: (text: string) => boolean) => {
+      let text = (await capture({ action: "list" })).text;
+      for (let i = 0; i < 50 && !done(text); i++)
+        text = await new Promise((r) => setTimeout(r, 200)).then(async () => (await capture({ action: "list" })).text);
+      return text;
+    };
+    await capture({ action: "start", bodies: true });
+    await call(client, "browser_navigate", { url });
+    await until((t) => t.includes("/set =>"));
+    release();
+    const list = await until((t) => /\/echo => \[200\]/.test(t));
+    const index = Number(/(\d+)\. \[\w+\] http:\/\/127\.0\.0\.1:\d+\/echo /.exec(list)?.[1]);
+    let seen = "";
+    for (const f of [join(outside, "alias", "new.txt"), "folder/out.txt", "kept.txt", "new.txt", "a/b/echo.out"]) {
+      const got = await capture({ action: "get", index, filename: f });
+      seen += got.isError ? "refused " : "written ";
+      if (got.isError) expect(got.text).toContain("outside the workspace through a link");
+    }
+    expect(seen).toBe("refused refused refused refused written ");
+    expect(existsSync(join(sb.home, "a", "b", "echo.out"))).toBe(true);
+    expect(readdirSync(outside)).toEqual(["alias", "kept.txt"]);
+    expect(readFileSync(join(outside, "kept.txt"), "utf-8")).toBe("kept");
+  }, 120_000);
 });
 
 describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome", () => {
@@ -367,13 +402,13 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
     };
     await capture({ action: "start", bodies: true, frames: "all" });
     await call(client, "browser_navigate", { url });
-    const posts = ["/set =>", "/postframe =>", "/postto =>", "/postchild =>"];
+    const posts = ["/set =>", "/postframe =>", "/postto =>", "/postchild =>", "/postq?"];
     await until({ action: "list" }, (t) => posts.every((p) => t.includes(p)));
     release(); // the cookie comes after the navigation's storage read: only get's own read knows it
     let list = await until({ action: "list" }, (t) => /\/echo => \[200\]/.test(t));
-    const get = (path: string, host = "127.0.0.1") => {
+    const get = (path: string, host = "127.0.0.1", more = {}) => {
       const index = Number(new RegExp(`(\\d+)\\. \\[\\w+\\] http://${host}:\\d+${path} `).exec(list)?.[1]);
-      return until({ action: "get", index }, (t) => !/\((not read|no answer) yet\)/.test(t));
+      return until({ action: "get", index, ...more }, (t) => !/\((not read|no answer) yet\)/.test(t));
     };
     expect(await get("/set")).toContain('{"access_token":"[redacted]","note":"kept"}');
     expect(await get("/echo")).toContain("### Response body\nseen [masked]");
@@ -401,6 +436,20 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
         ({ "/splitwide": 262_137, "/shrink": 190_133 } as Record<string, number>)[path] ?? 262_144,
       );
     }
+    // Saved to a file: redacted as read now, the cookie learned after the capture started included.
+    for (const [path, seen] of [
+      ["set", '"access_token":"[redacted]"'],
+      ["echo", "seen [masked]"],
+      ["split", "[truncated at 256 KB of "],
+    ]) {
+      const saved = await get(`/${path}`, undefined, { filename: `${path}.txt` });
+      expect(saved).toMatch(new RegExp(`Saved to \\S*${path}\\.txt, masked as of now\\. Nothing deletes the file\\.`));
+      const text = readFileSync(written(`${path}.txt`)[0] ?? "", "utf-8");
+      expect(text).toContain(seen);
+      expect(text).not.toMatch(/Tk7a|Kq4v/);
+    }
+    await get("/postq\\?\\S+", undefined, { filename: "q.txt" }); // a file skips the result's own redaction
+    expect(readFileSync(written("q.txt")[0] ?? "", "utf-8")).toMatch(/\/postq\?access_token=\[redacted\]\n/);
     await call(client, "browser_navigate", { url: `${url}top` }); // its frame of another site posts into the top page
     list = await until({ action: "list" }, (t) => /\/posttop => \[200\]/.test(t));
     expect(await get("/posttop")).toContain("### Request body\n[withheld: a frame of another site]");
