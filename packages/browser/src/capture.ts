@@ -1,5 +1,5 @@
 import { getHeapStatistics } from "node:v8";
-import type { BrowserContext, Page, Request, Response } from "patchright-core";
+import type { BrowserContext, Frame, Page, Request, Response } from "patchright-core";
 import { sameSiteFrame } from "./health.js";
 import { credentialName } from "./network-redact.js";
 import type { TurnoTool } from "./tools.js";
@@ -28,6 +28,15 @@ const YOUNG = youngBytes(process.execArgv, process.env.NODE_OPTIONS);
 const TEXT = /^text\/|json|xml|x-www-form-urlencoded|javascript/i;
 const ENDS = /[\s"'&;,<>{}[\]()]/;
 
+/**
+ * A frame's site: its URL's, or for a `srcdoc` or `about:blank` frame, which has no host, its document's origin as
+ * the frame reports it (whoever made or navigated it decides it). An opaque or unreadable one counts as no site.
+ */
+const siteOf = (frame: Frame): string | Promise<string> =>
+  /^about:(blank|srcdoc)([?#]|$)/.test(frame.url())
+    ? frame.evaluate(() => self.origin, undefined, undefined, true).then(String, () => "null")
+    : frame.url();
+
 // A sign-in's request body is withheld whole: one a tab sends once the vault guard held it (browser_login
 // filled it, or a vault value was typed in it) until the tab closes, or one naming a credential field
 // in a form, JSON or multipart body.
@@ -37,6 +46,7 @@ const namesCredential = (body: string) =>
 
 type Body = string | { text: string; size: number };
 type Entry = { method: string; url: string; type: string; end?: string; req?: Body; res?: Body; held?: number };
+type Sent = { request: Request; page: Page; sub: boolean; data: Buffer | null };
 
 export class SessionCapture {
   private readonly entries: Entry[] = [];
@@ -44,6 +54,8 @@ export class SessionCapture {
   private dropped = 0;
   private otherSites = 0;
   private lowMemory = 0;
+  /** Requests of a frame without a host, until its origin is read. */
+  private readonly reading = new Map<Entry, Promise<unknown>>();
   /** What this capture's bodies hold, in bytes. */
   held = 0;
   stopped = false;
@@ -80,17 +92,29 @@ export class SessionCapture {
     }
     const page = frame.page();
     if (!this.owns(page) || !TYPES.has(request.resourceType())) return;
+    const entry: Entry = { method: request.method(), url: request.url(), type: request.resourceType() };
+    this.byRequest.set(request, entry);
+    const sub = frame !== page.mainFrame();
+    const sent: Sent = { request, page, sub, data: this.bodies ? request.postDataBuffer() : null };
+    const site = sub ? siteOf(frame) : "";
+    // A frame without a host is recorded once its origin is read, so its requests can come after later ones.
+    const admit = (origin: string) => this.admit(entry, sent, origin);
+    if (typeof site === "string") admit(site);
+    else
+      this.reading.set(
+        entry,
+        site.then((origin) => this.reading.delete(entry) && admit(origin)),
+      );
+  }
+
+  private admit(entry: Entry, { request, page, sub, data }: Sent, site: string): void {
     // A frame of another site (a sign-in provider's, an ad) is not the page's, unless frames is "all".
-    const at = () => (request.isNavigationRequest() ? request.url() : frame.url());
-    if (!this.allFrames && frame !== page.mainFrame() && !sameSiteFrame(at(), page.url())) {
+    const at = () => (request.isNavigationRequest() ? request.url() : site);
+    if (!this.allFrames && sub && !sameSiteFrame(at(), page.url())) {
       this.otherSites++;
       return;
     }
-    const entry: Entry = { method: request.method(), url: request.url(), type: request.resourceType() };
-    this.byRequest.set(request, entry);
-    const data = this.bodies ? request.postDataBuffer() : null;
-    const sender = frame !== page.mainFrame() ? frame.url() : undefined;
-    if (data) void this.request(entry, request, sender, page.url(), data, !!this.signIn?.(page));
+    if (data) void this.request(entry, request, sub ? site : undefined, page.url(), data, !!this.signIn?.(page));
     if (this.entries.push(entry) > KEPT) {
       this.held -= this.entries.shift()?.held ?? 0;
       this.dropped++;
@@ -126,7 +150,9 @@ export class SessionCapture {
 
   private async response(request: Request): Promise<void> {
     const entry = this.byRequest.get(request);
-    const response = entry && this.bodies ? await request.response().catch(() => null) : null;
+    if (entry) await this.reading.get(entry);
+    const live = entry && this.bodies && this.entries.includes(entry);
+    const response = live ? await request.response().catch(() => null) : null;
     if (!entry || !response) return;
     const headers = response.headers();
     const unread = this.unread(headers["content-type"], Number(headers["content-length"]));
@@ -202,6 +228,7 @@ export class SessionCapture {
 
   clear(): void {
     this.entries.length = this.dropped = this.otherSites = this.held = this.lowMemory = 0;
+    this.reading.clear(); // a request still being read belongs to what is cleared
   }
 
   /** Stops listening and drops every entry at once. */

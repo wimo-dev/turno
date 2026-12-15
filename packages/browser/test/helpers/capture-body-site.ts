@@ -25,14 +25,31 @@ export async function bodySite() {
         `${"Kq4vT9xLm2Wp8Rz5 ".repeat(9000)}${"y".repeat(cut - 87_500)} {"password":"part value&${"z".repeat(80)}"}`,
       );
     else if (req.url === "/png") send("image/png", Buffer.alloc(8));
-    else if (req.url?.startsWith("/post") || req.url === "/blank") send("text/plain", "ok");
+    else if (/^\/(post.*|psrcdoc|pblank|pframedoc|pdet|pnav|navdone|blank)$/.test(req.url ?? ""))
+      send("text/plain", "ok");
+    else if (req.url === "/nav")
+      // a frame of another site navigates its sibling, of its own site, to about:blank and posts from it
+      send(
+        "text/html",
+        `<iframe name="c1" src="http://localhost:${port}/blank"></iframe><iframe src="http://localhost:${port}/cdrive"></iframe>
+        <script>onmessage = () => fetch("/navdone")</script>`,
+      );
+    else if (req.url === "/cdrive")
+      send(
+        "text/html",
+        `<script>const w = parent.frames.c1; const step = () => { let at; try { at = w.location.href } catch { return setTimeout(step, 50) }
+        if (at.endsWith("/blank")) w.location = "about:blank";
+        if (at !== "about:blank" || w.document.readyState !== "complete") return setTimeout(step, 50);
+        w.fetch("http://127.0.0.1:${port}/pnav",{method:"POST",body:"from-c-navblank"}).finally(() => parent.postMessage(1, "*")) }; step()</script>`,
+      );
     else if (req.url === "/top") send("text/html", `<iframe src="http://localhost:${port}/framedtop"></iframe>`);
     else if (req.url === "/framedtop" || req.url === "/framedchild")
-      // a frame of another site posts into the top page, or into its own child of the top page's site
+      // a frame of another site posts into the top page, or into its own child of the top page's site, as does its srcdoc frame
       send(
         "text/html",
         `<form method="post" target="${req.url === "/framedtop" ? "_top" : "c"}" action="http://127.0.0.1:${port}/post${req.url.slice(7)}"><input name="n" value="sent"></form>
-        <iframe name="c" src="http://127.0.0.1:${port}/blank" onload="if (!window.sent) { window.sent = 1; document.forms[0].submit() }"></iframe>`,
+        <iframe name="c" src="http://127.0.0.1:${port}/blank" onload="if (!window.sent) { window.sent = 1; document.forms[0].submit() }"></iframe>
+        <iframe srcdoc="<script>fetch('http://127.0.0.1:${port}/pframedoc',{method:'POST',body:'from its srcdoc'})</script>"></iframe>`,
       );
     else if (req.url === "/framed")
       // a frame of another site posts to its own, then to the top page's
@@ -47,7 +64,10 @@ export async function bodySite() {
         `<form target="t" method="post" action="http://localhost:${port}/postto"><input name="n" value="to a frame"></form>
         <iframe name="t" src="/blank" onload="if (!window.sent) { window.sent = 1; document.forms[0].submit() }"></iframe>
         <iframe src="http://localhost:${port}/framed"></iframe><iframe src="http://localhost:${port}/framedchild"></iframe>
+        <iframe srcdoc="<script>fetch('/psrcdoc',{method:'POST',body:'from srcdoc'}); for (const t = Date.now(); Date.now() - t < 500; );</script>"></iframe>
         <script>fetch("/post",{method:"POST",body:"from the page"});
+        document.body.appendChild(document.createElement("iframe")).contentWindow.fetch("/pblank",{method:"POST",body:"from blank"});
+        const d = document.body.appendChild(document.createElement("iframe")); d.contentWindow.fetch("/pdet",{method:"POST",body:"from-detached"}); d.remove();
         fetch("/postsplit",{method:"POST",body:"${"z".repeat(cut - 8)} Kq4vT9xLm2Wp8Rz5 end"}); fetch("/big"); fetch("/postq?access_token=Tk7aB3"); fetch("/split"); fetch("/splitcookie"); fetch("/png");
         fetch("/splitwide"); fetch("/shrink");
         fetch("/set").then(() => fetch("/echo"));</script>`,

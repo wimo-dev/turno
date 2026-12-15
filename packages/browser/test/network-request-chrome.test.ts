@@ -280,8 +280,12 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
 async function pages(): Promise<string> {
   const server = createServer((req, res) => {
     const page = req.url?.slice(1) || "one";
-    const frames = `<iframe src="/own"></iframe><iframe src="http://localhost:${port}/frame"></iframe>`;
-    const html = `<title>${page}</title>${page === "mixed" ? frames : ""}<script>fetch("/api?page=${page}&token=Zq81xVb")</script>`;
+    // Frames with no site of their own (srcdoc, about:blank) count as the site of the page that wrote them.
+    const doc = (name: string) => `<iframe srcdoc="<script>fetch('/api?page=${name}')</script>"></iframe>`;
+    const blank = `<script>const f = document.body.appendChild(document.createElement("iframe")); f.contentWindow.fetch("/api?page=blank")</script>`;
+    const hash = `<script>const h = document.body.appendChild(document.createElement("iframe")); h.src = "about:blank#x"; const go = () => (h.contentWindow.location.hash ? h.contentWindow.fetch("/api?page=hash") : setTimeout(go, 20)); go()</script>`;
+    const frames = `<iframe src="/own"></iframe><iframe src="http://localhost:${port}/frame"></iframe>${doc("srcdoc")}${blank}${hash}`;
+    const html = `<title>${page}</title>${page === "mixed" ? frames : page === "frame" ? doc("framedoc") : ""}<script>fetch("/api?page=${page}&token=Zq81xVb")</script>`;
     res.setHeader("content-type", "text/html");
     res.end(page.startsWith("api") ? "ok" : html);
   });
@@ -300,10 +304,17 @@ describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => 
     await capture("start");
     await call(client, "browser_navigate", { url: `${url}/mixed` });
     let text = await capture("list");
-    for (let i = 0; i < 50 && !text.includes("page=own"); i++)
+    for (
+      let i = 0;
+      i < 50 && !["page=own", "page=srcdoc", "page=blank", "page=hash"].every((p) => text.includes(p));
+      i++
+    )
       text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
     expect(text).toContain(`[GET] ${url}/api?page=own&token=[redacted] => [200] (fetch)`);
-    expect(text).not.toContain("page=frame");
+    expect(text).toContain(`[GET] ${url}/api?page=srcdoc => [200] (fetch)`);
+    expect(text).toContain(`[GET] ${url}/api?page=blank => [200] (fetch)`);
+    expect(text).toContain(`[GET] ${url}/api?page=hash => [200] (fetch)`); // about:blank#x has no host either
+    expect(text).not.toContain("page=frame"); // the other site's frame, and its own srcdoc frame
     expect(text).toMatch(
       /### Capture\n\d+ kept, [1-9]\d* from other sites' frames left out \(frames "all" keeps them\)/,
     );
@@ -312,9 +323,10 @@ describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => 
     await capture("start", "all");
     await call(client, "browser_navigate", { url: `${url}/mixed` });
     text = await capture("list");
-    for (let i = 0; i < 50 && !text.includes("page=frame"); i++)
+    for (let i = 0; i < 50 && !(text.includes("page=frame&") && text.includes("page=framedoc")); i++)
       text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
     expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=frame&token=\[redacted\] => \[200\] \(fetch\)/);
+    expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=framedoc => \[200\] \(fetch\)/);
   }, 90_000);
 });
 
@@ -402,7 +414,17 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
     };
     await capture({ action: "start", bodies: true, frames: "all" });
     await call(client, "browser_navigate", { url });
-    const posts = ["/set =>", "/postframe =>", "/postto =>", "/postchild =>", "/postq?"];
+    const posts = [
+      "/set =>",
+      "/postframe =>",
+      "/postto =>",
+      "/postchild =>",
+      "/postq?",
+      "/psrcdoc =>",
+      "/pblank =>",
+      "/pdet =>",
+      "/pframedoc =>",
+    ];
     await until({ action: "list" }, (t) => posts.every((p) => t.includes(p)));
     release(); // the cookie comes after the navigation's storage read: only get's own read knows it
     let list = await until({ action: "list" }, (t) => /\/echo => \[200\]/.test(t));
@@ -413,11 +435,17 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
     expect(await get("/set")).toContain('{"access_token":"[redacted]","note":"kept"}');
     expect(await get("/echo")).toContain("### Response body\nseen [masked]");
     expect(await get("/post")).toContain("### Request body\nfrom the page\n");
+    // The page's own srcdoc and about:blank frames send as the page; a srcdoc in a frame of another site does not.
+    // The srcdoc frame keeps busy after its post, so the responses come before the frames' origins are read.
+    expect(await get("/psrcdoc")).toContain("### Request body\nfrom srcdoc\n### Response body\nok");
+    expect(await get("/pblank")).toContain("### Request body\nfrom blank\n### Response body\nok");
     for (const [path, host] of [
       ["/post", "localhost"],
       ["/postframe", "127.0.0.1"],
       ["/postto", "localhost"],
       ["/postchild", "127.0.0.1"],
+      ["/pframedoc", "127.0.0.1"],
+      ["/pdet", "127.0.0.1"], // its frame went before its origin was read
     ] as const)
       expect(await get(path, host)).toContain("### Request body\n[withheld: a frame of another site]");
     expect(await get("/big")).toContain("[not read: 3145728 bytes, over 2 MB]");
@@ -453,5 +481,13 @@ describe.skipIf(reason !== undefined)("browser_capture bodies on a real Chrome",
     await call(client, "browser_navigate", { url: `${url}top` }); // its frame of another site posts into the top page
     list = await until({ action: "list" }, (t) => /\/posttop => \[200\]/.test(t));
     expect(await get("/posttop")).toContain("### Request body\n[withheld: a frame of another site]");
+    // Another site navigates its own frame of the page to about:blank and posts from it: that document is its own.
+    await call(client, "browser_navigate", { url: `${url}nav` });
+    list = await until({ action: "list" }, (t) => t.includes("/pnav =>") && t.includes("/navdone => [200]"));
+    expect(await get("/pnav")).toContain("### Request body\n[withheld: a frame of another site]");
+    await capture({ action: "start", bodies: true }); // frames "top" leaves that frame out, its post included
+    await call(client, "browser_navigate", { url: `${url}nav` });
+    const left = /\/navdone => \[200\][\s\S]*\n\d+ kept, 3 from other sites' frames left out/;
+    expect(await until({ action: "list" }, (t) => left.test(t))).not.toContain("/pnav");
   }, 90_000);
 });
