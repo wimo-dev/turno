@@ -116,7 +116,7 @@ import {
 } from "./policy.js";
 import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
-import { PaceRoute, tagSource, untag } from "./pace-route.js";
+import { type PaceEvent, PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { Recording, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -1277,6 +1277,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // Registered only while something is paced or cools down, or with the guard: a route turns
         // the browser's HTTP cache off (`PaceRoute.sync`).
         const gate = this.host.pace;
+        // On the identity's own profile its cool-downs refuse in the route too, registered while one lasts; never
+        // in attach mode, whose tabs are the person's. Each change syncs the current browser's route.
+        if (gate && identity && profile) {
+          const cooldowns = this.cooldowns;
+          gate.refuse = (url) => cooldowns.refusal(url);
+          gate.cooling = () => cooldowns.lastEnd();
+          // Not awaited by a call: registering waits while a page shows a dialog, which a call may need to answer.
+          cooldowns.onChange = () => void this.current?.then((r) => r.pace?.sync()).catch(() => {});
+        } else if (gate) {
+          // The gate lasts the session: a relaunch into attach mode (identity.json changed) must not keep them.
+          [gate.refuse, gate.cooling] = [undefined, undefined];
+          if (this.cooldownTable) this.cooldownTable.onChange = undefined;
+        }
         if (gate) {
           const exempt = (page: Page, url: string) => guard?.reverting(page, url) ?? false;
           // With sessions sharing the browser, a tab's request is the acting call's of the session holding it.
@@ -2031,9 +2044,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...result,
         content: result.content.map((c) => (c.type === "text" ? { ...c, text: untag(String(c.text)) } : c)),
       };
-    if (name === "browser_route" && !running?.guard) await running?.pace?.install();
+    // Not after a failed one, which added no route: re-registering would wait while a page shows a dialog.
+    if (name === "browser_route" && !result.isError && !running?.guard) await running?.pace?.install();
     const events = running?.pace?.take(key) ?? [];
-    const stopped = this.acts(name) ? events.filter((e) => e.error && e.at >= started) : [];
+    // A cool-down's stop in another tab (one that polls) is told below, not as this call's error.
+    const cooled = (e: PaceEvent) => !!e.page && !!e.error?.startsWith("SITE_COOLDOWN");
+    const here = events.some(cooled) ? await this.currentPageOf(key).catch(() => undefined) : undefined;
+    const other = (e: PaceEvent) => cooled(e) && e.page !== here;
+    const stopped = this.acts(name) ? events.filter((e) => e.error && e.at >= started && !other(e)) : [];
     if (stopped.length) {
       const more = stopped.length > 1 ? ` (${stopped.length - 1} more stopped as well)` : "";
       const error = errorResult(`${stopped[0]!.error}${more}`, json);

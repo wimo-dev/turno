@@ -81,8 +81,8 @@ fetch/XHR request there is the page's own at once; the lightpanda engine refuses
 
 What a pace costs:
 
-- the browser's HTTP cache is off while a pace is set, as with any route (above); an identity with
-  no pace leaves it as it was;
+- the browser's HTTP cache is off while a pace is set, or while a site [cools down](/docs/browser/identities#reputation-log),
+  as with any route (above); an identity with neither leaves it as it was;
 - a fetch/XHR request waits up to 1.5 s for Chrome's report of who began it, and a page's own
   request that Chrome never reports is held that long, unless a later request to the same URL is
   reported first;

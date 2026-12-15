@@ -30,7 +30,7 @@ import { isMainFrameNavigation } from "./policy-guard.js";
  * A request the pace held or stopped (`at`: `performance.now()` as a hold ended, or as the route saw a stopped
  * one), told in the result of the call it happened in, or the next; `error` is the error of that call.
  */
-export type PaceEvent = { at: number; text: string; error?: string; session?: string };
+export type PaceEvent = { at: number; text: string; error?: string; session?: string; page?: Page };
 
 /** The URL the agent's evaluated code runs under, one per server. */
 const TAG = randomUUID();
@@ -119,7 +119,8 @@ function pageOf(request: Request): Page | undefined {
 export class PaceRoute {
   private events: PaceEvent[] = [];
 
-  private readonly handler = (route: Route) => this.route(route);
+  /** The handler registered now: one per registration, so the old one stays until the new one is on. */
+  private handler?: (route: Route) => Promise<void>;
   /** Per URL, oldest first: the fetch/XHR requests Chrome told of, whether an agent's script began each. */
   private readonly told = new Map<string, { at: number; scripted: boolean }[]>();
   /** Per URL, oldest first: the requests the route waits for Chrome to tell of. */
@@ -193,8 +194,14 @@ export class PaceRoute {
       for (const page of this.context.pages()) await this.watch(page);
       this.context.on("page", (page) => void this.watch(page));
     }
-    await this.context.unroute("**", this.handler);
-    if (on) await this.context.route("**", this.handler);
+    // The new one first: registering waits while a page shows a dialog, and the old one runs meanwhile.
+    const old = this.handler;
+    if (on) {
+      const next = (route: Route) => (this.handler === next ? this.route(route) : route.fallback().catch(() => {}));
+      await this.context.route("**", next);
+      this.handler = next;
+    } else this.handler = undefined;
+    if (old) await this.context.unroute("**", old);
     this.registered = on;
   }
 
@@ -421,7 +428,7 @@ export class PaceRoute {
   }
 
   private async stop(route: Route, error: string, session: string | undefined, at: number): Promise<void> {
-    this.events.push({ at, text: `stopped: ${error}`, error, session });
+    this.events.push({ at, text: `stopped: ${error}`, error, session, page: pageOf(route.request()) });
     await route.abort("aborted").catch(() => {});
   }
 }

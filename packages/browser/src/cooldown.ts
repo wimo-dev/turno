@@ -42,6 +42,10 @@ export class CooldownTable {
   private readonly sites: Map<string, Cooldown>;
   /** `cooldown-clears.json`, written by `reputation --clear-cooldown` only: a clear names the `since` it ends. */
   private readonly clears: string | undefined;
+  /** Called when a cool-down starts, or a check finds one cleared or back (a clears file removed): `lastEnd` moved. */
+  onChange?: () => void;
+  /** The sites whose cool-down a clear ended, as last checked. */
+  private readonly ended = new Set<string>();
   /** That the file could not be written, said once in a refusal (then ""); the cool-down holds in memory. */
   private unsaved: string | undefined;
 
@@ -72,6 +76,7 @@ export class CooldownTable {
     const until = new Date(Math.max(t + this.durationMs, prev ? Date.parse(prev.until) : 0)).toISOString();
     this.sites.set(siteKey(site), { since: new Date(t).toISOString(), until, by });
     this.save();
+    this.onChange?.();
   }
 
   /** Ends `site`'s cool-down, for a server already running too; false when it was not cooling down. */
@@ -93,7 +98,21 @@ export class CooldownTable {
   private active(key: string): Cooldown | undefined {
     const c = this.sites.get(key);
     if (!c || Date.parse(c.until) <= this.now()) return undefined;
-    return this.clears && read<string>(this.clears, "clears", at)[key] === c.since ? undefined : c;
+    const ended = !!this.clears && read<string>(this.clears, "clears", at)[key] === c.since;
+    if (ended !== this.ended.has(key)) {
+      if (ended) this.ended.add(key);
+      else this.ended.delete(key);
+      this.onChange?.();
+    }
+    return ended ? undefined : c;
+  }
+
+  /** When the last cool-down `refusal` applies ends (epoch ms; `gate.cooling`): clears read, far ends capped. */
+  lastEnd(): number | undefined {
+    const last = Math.max(
+      ...[...this.sites.keys()].map((key) => Date.parse(this.until(key) ?? "")).filter((t) => t > 0),
+    );
+    return last > 0 ? last : undefined;
   }
 
   /** The SITE_COOLDOWN message for a request to `url`, or undefined when its site is not cooling down. */

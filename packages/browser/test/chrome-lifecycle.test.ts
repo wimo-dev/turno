@@ -467,6 +467,55 @@ describe.skipIf(reason !== undefined)(reason ? `real Chrome (skipped: ${reason})
     expect(back.isError ?? false, textOf(back)).toBe(false);
   }, 60_000);
 
+  /** A cool-down of 127.0.0.1 for identity "cool", from now, written before its server starts. */
+  const cool = () => {
+    const [since, until] = [Date.now(), Date.now() + 600_000].map((t) => new Date(t).toISOString());
+    const json = `{"sites":{"127.0.0.1":{"since":"${since}","until":"${until}","by":"x"}}}`;
+    sb.write(cooldownPath("cool", sb.env).slice(sb.home.length + 1), json);
+  };
+
+  it("stops a page's fetch to a site cooling down from before its start, until the person ends it", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    cool();
+    const r = await start("cool");
+    await r.client.callTool({
+      name: "browser_navigate",
+      arguments: { url: `${web.url.replace("127.0.0.1", "localhost")}/blank` },
+    });
+    const fn = `() => fetch("${web.url}/api/limit/1").then(() => "went", () => "stopped")`;
+    const get = async () => textOf(await r.client.callTool({ name: "browser_evaluate", arguments: { function: fn } }));
+    expect(await get()).toMatch(/SITE_COOLDOWN: 127\.0\.0\.1 refused/);
+    expect(await cli(api).run("reputation", ["cool", "--clear-cooldown", "127.0.0.1"], fakeIo(sb.env))).toBe(0);
+    expect(await get()).toContain('"went"');
+  }, 60_000);
+
+  it("keeps stopping a cooling site while a dialog is up, and tells another tab's stops from the call's", async () => {
+    const web = await site();
+    onTestFinished(() => web.close());
+    cool();
+    const r = await start("cool");
+    const call = (name: string, args: Record<string, unknown>) => r.client.callTool({ name, arguments: args });
+    const other = `${web.url.replace("127.0.0.1", "localhost")}/blank`;
+    await call("browser_navigate", { url: other });
+    // A tab that polls the cooling site, as a page's own script does.
+    const poll = `() => { window.went = 0; setInterval(() => fetch("${web.url}/api/limit/1").then(() => window.went++, () => {}), 20); }`;
+    await call("browser_evaluate", { function: poll });
+    await call("browser_tabs", { action: "new", url: other });
+    const list = await call("browser_tabs", { action: "list" });
+    expect([list.isError ?? false, textOf(list)]).toEqual([
+      false,
+      expect.stringMatching(/### Pace[\s\S]*SITE_COOLDOWN/),
+    ]);
+    await call("browser_evaluate", { function: "() => { setTimeout(() => alert('x')); }" });
+    // A route that fails while the dialog is up leaves the pace's route as it was.
+    expect((await call("browser_route", { pattern: 123 })).isError).toBe(true);
+    await new Promise((r) => setTimeout(r, 2_000));
+    await call("browser_handle_dialog", { accept: true });
+    await call("browser_tabs", { action: "select", index: 0 });
+    expect(textOf(await call("browser_evaluate", { function: "() => window.went" }))).toMatch(/### Result\n0\n/);
+  }, 60_000);
+
   it("doctor: finds Chrome and starts it on a temporary profile", async () => {
     const report = await runDoctor({ env: sb.env });
     expect(report.checks.find((c) => c.area === "chrome" && c.text.startsWith("Google Chrome"))?.level).toBe("ok");

@@ -1,5 +1,6 @@
 import { type Browser, type BrowserContext, type Frame, type Page, chromium } from "patchright-core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { COOLDOWN_MS, CooldownTable } from "../src/cooldown.js";
 import { PaceGate } from "../src/pace-gate.js";
 import { type PaceEvent, PaceRoute, untag } from "../src/pace-route.js";
 import { type HostPattern, parseHostPattern } from "../src/policy.js";
@@ -122,6 +123,30 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     await route.install(true);
     await route.sync();
     expect([route.on, await cool()]).toEqual([true, "stopped"]);
+  });
+
+  it("follows an identity's cool-downs, and lets go the request in flight that finds one cleared elsewhere", async () => {
+    const { gate, route } = await paced({});
+    const file = `${home.home}/state/cool-${Math.random()}/cooldown.json`;
+    const cooldowns = new CooldownTable(file, COOLDOWN_MS);
+    [gate.refuse, gate.cooling] = [(url) => cooldowns.refusal(url), () => cooldowns.lastEnd()];
+    cooldowns.onChange = () => void route.sync();
+    const fn = `fetch("http://cool.test/api").then(() => "went", () => "stopped")`;
+    const get = () => page.evaluate(fn);
+    await page.goto("http://site.test/");
+    expect([route.on, await get()]).toEqual([false, "went"]);
+    const block = { site: "cool.test", host: "cool.test", path: "/api", status: 403, vendor: "x" };
+    cooldowns.note({ ...block, kind: "api-block", confidence: "high" });
+    await expect.poll(() => route.on).toBe(true);
+    expect([await get(), route.take("s")[0]?.error]).toEqual([
+      "stopped",
+      expect.stringMatching(/^SITE_COOLDOWN: cool/),
+    ]);
+    // Cleared by the command: the next request's check finds it, goes, and the route goes while it is in flight.
+    expect(new CooldownTable(file, COOLDOWN_MS).clear("cool.test")).toBe(true);
+    expect(await get()).toBe("went");
+    await expect.poll(() => route.on).toBe(false);
+    expect(await get()).toBe("went");
   });
 
   it("registers its route once however syncs race, and ends with a closed context", async () => {

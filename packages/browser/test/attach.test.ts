@@ -12,6 +12,7 @@ import { resolveAttachEndpoint } from "../src/engine-attach.js";
 import { cooldownPath } from "../src/cooldown.js";
 import { writeFlow } from "../src/flows.js";
 import { reputationPath } from "../src/reputation.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { playwright } from "../src/upstream.js";
 import {
   alive,
@@ -491,6 +492,31 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     const index = Number(/^- (\d+):.*\/mine/m.exec(await call(client, "browser_tabs", { action: "list" }))![1]);
     expect(await call(client, "browser_tabs", { action: "select", index })).not.toContain("### Challenge");
     expect([reputationPath, cooldownPath].some((path) => existsSync(path("own", sandboxEnv())))).toBe(false);
+  }, 60_000);
+
+  it("takes the cool-down's route off when the identity's Chrome gives way to attach mode", async () => {
+    const server = createServer((_req, res) => res.writeHead(200, { "access-control-allow-origin": "*" }).end("ok"));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const [file, since, until] = [cooldownPath("own", sandboxEnv()), new Date(), new Date(Date.now() + 600_000)];
+    mkdirSync(join(file, ".."), { recursive: true });
+    writeFileSync(file, JSON.stringify({ sites: { "127.0.0.1": { since, until, by: "x" } } }));
+    const client = await start(["--identity", "own", "--headless", "--caps", "storage"]);
+    const other = base.replace("127.0.0.1", "localhost");
+    const fetched = `() => fetch("${base}").then(() => "went", () => "stopped")`;
+    await call(client, "browser_navigate", { url: other });
+    expect(textOf(await client.callTool({ name: "browser_evaluate", arguments: { function: fetched } }))).toMatch(
+      /SITE_COOLDOWN/,
+    );
+    await stopSandboxProcesses(sb.home); // the identity's Chrome dies
+    writeIdentitySettings("own", { attach: await startUserChrome() }, sandboxEnv());
+    await call(client, "browser_navigate", { url: other });
+    // Only the agent's calls are refused there: its tab's own requests, as the person's, go.
+    expect(await call(client, "browser_evaluate", { function: fetched })).toContain('"went"');
+    const user = await (await watch(join(sb.home, "user-chrome"))).contexts()[0]!.newPage();
+    await user.goto(other);
+    expect(await user.evaluate(`fetch("${base}").then(() => "went", () => "stopped")`)).toBe("went");
   }, 60_000);
 
   it("refuses browser_run_code_unsafe in the user's browser", async () => {

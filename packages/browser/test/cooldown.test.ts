@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ATTACH_COOLDOWN_MS,
@@ -94,6 +94,29 @@ describe("site cool-down", () => {
     expect(() => new CooldownTable(file, COOLDOWN_MS)).toThrow(
       /cooldown\.json cannot be read as a cool-down file; remove it and restart the server$/,
     );
+  });
+
+  it("says when the last cool-down it applies ends, and when that moved", () => {
+    const file = cooldownPath("school", sb.env);
+    let now = T0;
+    const table = new CooldownTable(file, COOLDOWN_MS, () => now);
+    let changes = 0;
+    table.onChange = () => changes++;
+    expect(table.lastEnd()).toBeUndefined();
+    table.note(high);
+    now += 60_000;
+    table.note({ ...high, site: "a.example" });
+    expect([table.lastEnd(), changes]).toEqual([T0 + 16 * 60_000, 2]);
+    new CooldownTable(file, COOLDOWN_MS, () => now).clear("a.example");
+    expect([table.lastEnd(), changes]).toEqual([T0 + 15 * 60_000, 3]); // a clear made elsewhere, found once
+    expect([table.lastEnd(), changes]).toEqual([T0 + 15 * 60_000, 3]);
+    rmSync(file.replace("cooldown.json", "cooldown-clears.json")); // its cool-down holds again
+    expect([table.lastEnd(), changes]).toEqual([T0 + 16 * 60_000, 4]);
+    writeFileSync(
+      file,
+      `{"sites":{"b.example":{"since":"2026-12-14T09:00:00Z","until":"2026-12-15T09:00:00Z","by":"x"}}}`,
+    );
+    expect(new CooldownTable(file, COOLDOWN_MS, () => now).lastEnd()).toBe(now + COOLDOWN_MS); // a far end, capped
   });
 
   it("cools a site down on a vendor's block page of its own, never on a captcha page with the same mark", () => {
