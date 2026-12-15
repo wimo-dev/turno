@@ -44,6 +44,7 @@ const POLICY_FEATURES = {
   login: { tools: ["browser_login"] },
   /** One-time codes from the vault: browser_login fills the username and password only. */
   totp: { tools: [] },
+  type_codes: { tools: [], setting: "typeCodes" },
   /** Passkeys from the vault: browser_login signs in with a password only, and none is registered. */
   passkey: { tools: ["browser_passkey_register"] },
   /** Attach mode: the user's own Chrome. */

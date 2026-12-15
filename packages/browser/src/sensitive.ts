@@ -10,7 +10,7 @@ import type { Frame, Page } from "patchright-core";
  *   `autocomplete` of `current-password`, `new-password` or `one-time-code`, or a name or id
  *   that reads like one (`password`, `passcode`, `otp`, `totp`, `2fa`, `mfa`, `oneTimeCode`). The
  *   host masks their values in every snapshot, hides them in every result, and refuses an agent
- *   that types into them: the person types those, or `browser_login` fills them from the vault.
+ *   that types into them by default.
  * - `card` and `secret` (a card number, a PIN, a field named like a token or a secret) are
  *   never kept in a flow and never sent to a natural language model, but the agent may fill them.
  *   A card field is one with a `cc-` `autocomplete`, or one named like it (`cardnumber`,
@@ -89,7 +89,6 @@ export function secretField(info: FieldInfo): boolean {
   return fieldKind(info) !== undefined;
 }
 
-/** A field only the person or the vault fills, whose value no result shows. */
 function sensitiveKind(kind: FieldKind | undefined): kind is "password" | "one-time code" {
   return kind === "password" || kind === "one-time code";
 }
@@ -280,22 +279,31 @@ export const TYPING_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The kind of sensitive field a typing call would put text into, or undefined. A target the
- * page cannot resolve counts as not sensitive: the call then fails the same way.
+ * The field kind that blocks a typing call, or undefined. When given, `onCode` collects values
+ * going into one-time code fields and the check continues to look for password fields.
  */
 export async function typesIntoSensitive(
   page: Page,
   tool: string,
   args: Record<string, unknown>,
+  onCode?: (value: string) => void,
 ): Promise<"password" | "one-time code" | undefined> {
-  const targets: string[] = [];
+  const check = (info: FieldInfo | undefined, value: string) => {
+    const kind = info && fieldKind(info);
+    if (kind !== "one-time code" || !onCode || !info) return sensitiveKind(kind) ? kind : undefined;
+    if ([info.name, info.id].some((name) => nameKind(name) === "password")) return "password";
+    onCode(value);
+    return undefined;
+  };
+  const targets: [string, string][] = [];
   if (tool === "browser_type") {
-    if (typeof args.target === "string" && typeof args.text === "string" && args.text) targets.push(args.target);
+    if (typeof args.target === "string" && typeof args.text === "string" && args.text)
+      targets.push([args.target, args.text]);
   } else if (tool === "browser_fill_form") {
     if (Array.isArray(args.fields))
       for (const f of args.fields as { target?: unknown; value?: unknown; type?: unknown }[])
         if (f.type === "textbox" && typeof f.target === "string" && typeof f.value === "string" && f.value)
-          targets.push(f.target);
+          targets.push([f.target, f.value]);
   } else if (
     tool === "browser_press_sequentially" ? typeof args.text === "string" && args.text : typesCharacter(args.key)
   ) {
@@ -303,15 +311,14 @@ export async function typesIntoSensitive(
     for (const frame of page.frames()) {
       const read = () => focusedInfo(frame).catch(() => undefined);
       const info = frame === main ? await read() : await unlessSilent(frame as unknown as ProbeFrame, read, undefined);
-      const kind = fieldKind(info ?? { type: "", autocomplete: "", name: "", id: "" });
-      if (sensitiveKind(kind)) return kind;
+      const blocked = check(info, (tool === "browser_press_sequentially" ? args.text : args.key) as string);
+      if (blocked) return blocked;
     }
     return undefined;
   }
-  for (const target of targets) {
-    const info = await targetInfo(page, target);
-    const kind = info ? fieldKind(info) : undefined;
-    if (sensitiveKind(kind)) return kind;
+  for (const [target, value] of targets) {
+    const blocked = check(await targetInfo(page, target), value);
+    if (blocked) return blocked;
   }
   return undefined;
 }

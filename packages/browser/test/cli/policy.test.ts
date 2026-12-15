@@ -23,6 +23,17 @@ async function json(cmd: string, args: string[]) {
 }
 
 describe("the policy on the command line", () => {
+  it("toggles code typing and refuses to enable it under policy", async () => {
+    api.addIdentity("work", sb.env);
+    expect((await json("set", ["work", "--type-codes"])).settings.typeCodes).toBe(true);
+    expect((await json("set", ["work", "--no-type-codes"])).settings.typeCodes).toBeUndefined();
+    expect((await json("set", ["work", "--disable", "type_codes"])).settings.version).toBe(17);
+    await expect(cli(api).run("set", ["work", "--type-codes"], fakeIo(sb.env))).rejects.toThrow(
+      /policy.disabled has "type_codes"/,
+    );
+    expect((await json("set", ["work", "--no-policy"])).settings.version).toBeLessThan(17);
+  });
+
   it("init applies a policy file without a terminal, and checks it before creating anything", async () => {
     const bad = sb.write("bad.json", JSON.stringify({ disabled: ["nothing"] }));
     const args = (file: string) => ["--identity", "shop", "--agent", "none", "--policy-file", file, "--json"];

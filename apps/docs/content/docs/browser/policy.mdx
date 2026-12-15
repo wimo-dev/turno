@@ -76,6 +76,7 @@ How it is enforced, and where it stops:
 | `captcha` | `browser_solve_captcha`; the `captcha` setting |
 | `login` | `browser_login`; `vault add` |
 | `totp` | one-time codes: `browser_login` fills the username and password only; `vault add --totp` |
+| `type_codes` | typing into one-time code fields; the `--type-codes` setting |
 | `passkey` | passkeys from the vault: `browser_login` signs in with the password only, and `browser_passkey_register` is not listed |
 | `attach` | attach mode: the `attach` setting, and a server started with `--attach` |
 | `evaluate` | `browser_evaluate`, and `browser_evaluate_page` when `TURNO_BROWSER_PAGE_SCRIPTS=on` lists it |
@@ -115,4 +116,5 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
   - turno's config folder, whose `mcp.toml` starts the server when turno runs it (`~/.config/turno/`, on Windows `%APPDATA%\turno\`);
   - the agent's own MCP config, whose entry starts the server and can set `TURNO_DATA_DIR` to another data folder.
 - **Signing in by hand** (`turno-browser login`) opens the profile for you, without the policy.
+- **One-time code masking** applies to text. Images and screenshots are outside its coverage. The server checks the destination field before typing. If the page moves focus during typing, the server does not repeat that check.
 - **An older turno-browser** refuses an `identity.json` with a policy (format 13) instead of ignoring it.

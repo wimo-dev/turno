@@ -112,6 +112,8 @@ export const SETTINGS_FLAGS: FlagSpec = {
   "no-cache": { type: "boolean" },
   // Human-like input (format 4): off, light, full or adaptive.
   humanize: { type: "string" },
+  "type-codes": { type: "boolean" },
+  "no-type-codes": { type: "boolean" },
   // How many agent sessions use the identity's browser at once (format 5), and with tabs how
   // long a call waits for a held tab and when an idle session lets go (format 8).
   sharing: { type: "string" },
@@ -538,6 +540,9 @@ function tuningPatch(
   const humanize = value("humanize");
   if (humanize !== undefined)
     patch.humanize = humanize === null ? null : ({ ...current?.humanize, level: humanize } as HumanizeSettings);
+  if (bool(p, "type-codes") && bool(p, "no-type-codes")) fail("--type-codes does not go with --no-type-codes");
+  if (bool(p, "type-codes")) patch.typeCodes = true;
+  if (bool(p, "no-type-codes")) patch.typeCodes = null;
   // Checked by the package: an unknown value comes back as `--sharing must be ...`.
   const sharing = value("sharing");
   if (sharing !== undefined) patch.sharing = sharing as IdentitySettings["sharing"] | null;
@@ -1026,6 +1031,7 @@ How the host runs this identity's Chrome (read at every Chrome start):
 Blocking alone keeps Chrome's own HTTP cache; the disk cache stands in for it when on.
 
 Input:
+  --type-codes, --no-type-codes   allow code entry after server restart (default off)
   --humanize <level>              auto (default): off on localhost and for read-only steps,
                                   light for other actions, full on sign-in, payment and support
                                   pages and on a site after a challenge page there; off, light
@@ -1154,7 +1160,8 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
   --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  passkey, attach, evaluate, run_code, storage, network, save
+                                  type_codes, passkey, attach, evaluate, run_code, storage, network,
+                                  save
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server

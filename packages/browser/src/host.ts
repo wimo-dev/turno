@@ -948,6 +948,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       live?: LiveServer;
       /** identity.json `policy` as the server started (`policy.ts`). */
       policy?: IdentityPolicy;
+      typeCodes: boolean;
       /** The identity's pace as the server started (`pace-gate.ts`). */
       pace?: PaceGate;
       /** `--engine` and `--attach`, for the engine the defaults resolve against. */
@@ -2596,17 +2597,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
   }
 
-  /**
-   * Typing into a password or one-time code field is the person's or the vault's: the call is
-   * refused, unless the text was read from the secret store (a flow replay's `keychain:` value).
-   */
+  /** Refuses sensitive typing or returns the one-time codes the identity allows. */
   private async refuseSensitive(
     name: string,
     args: Record<string, unknown>,
     page: Page | undefined,
     options: { fromSecretStore?: boolean },
     session: string,
-  ): Promise<string | undefined> {
+  ): Promise<string | string[] | undefined> {
     if (!page) return undefined;
     if (name === "browser_click") return await this.refuseLastClick(args, page);
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
@@ -2616,8 +2614,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return await this.host.agentCode.refusal(page, `${name} with a value from the secret store`, session);
     }
     if (!TYPING_TOOLS.has(name)) return undefined;
-    const kind = await typesIntoSensitive(page, name, args).catch(() => undefined);
-    return kind ? sensitiveRefusal(name, kind) : undefined;
+    const codes: string[] = [];
+    const onCode = this.host.typeCodes ? (value: string) => codes.push(value) : undefined;
+    const kind = await typesIntoSensitive(page, name, args, onCode).catch(() => undefined);
+    return kind ? sensitiveRefusal(name, kind) : codes.length ? codes : undefined;
   }
 
   /** A click that buys, sends, publishes or deletes is left to the person (`last-click.ts`). */
@@ -3241,9 +3241,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refusedField =
         refuseDuringCeremony(running, name) ??
         (await this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION));
-      if (refusedField) result = errorResult(refusedField, json);
+      if (typeof refusedField === "string") result = errorResult(refusedField, json);
       else {
-        const pending = await this.beforeStock(running, session, name, args, acting());
+        const pending = await this.beforeStock(running, session, name, args, acting(), refusedField);
         if (tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs")
           await acting()
             ?.bringToFront()
@@ -3364,9 +3364,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           await governor.prepare(name, args, tabs);
           const refusedField =
             refuseDuringCeremony(running, name) ?? (await this.refuseSensitive(name, args, acting(), options, key));
-          if (refusedField) result = errorResult(refusedField, json);
+          if (typeof refusedField === "string") result = errorResult(refusedField, json);
           else {
-            const pending = await this.beforeStock(running, key, name, args, acting());
+            const pending = await this.beforeStock(running, key, name, args, acting(), refusedField);
             if (tuning.backgroundThrottling && name !== "browser_tabs")
               await acting()
                 ?.bringToFront()
@@ -3440,6 +3440,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     page: Page | undefined,
+    codes?: string[],
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
     // The agent's own trace or video and turno's trace use the same Playwright tracer.
@@ -3455,20 +3456,24 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await this.readFields(page, true);
       this.pending();
     }
+    // The page may consume a code before a snapshot or a later read can see it.
+    for (const code of codes ?? []) this.host.redactor.addField(code, SENSITIVE_MARK, FIELD_CODE_MS);
     const recorder = this.recorderFor(session);
     // A recorded flow keeps a URL's credentials masked, as the agent read them: not on disk.
-    const pending = recorder?.active
-      ? await recorder.capture(name, withUrlsMasked(args, this.host.redactor), page).catch(() => undefined)
-      : undefined;
+    const pending =
+      recorder?.active && !codes
+        ? await recorder.capture(name, withUrlsMasked(args, this.host.redactor), page).catch(() => undefined)
+        : undefined;
     const secretHook = this.secretHook(recording);
     if (secretHook && page && (name === "browser_type" || name === "browser_fill_form")) {
       const vault = await recorder?.vaultValues();
       const secrets = await secretValues(page, name, args, vault && ((v) => vault.holds(v)));
       if (secrets.length) {
-        for (const v of secrets) this.host.redactor.add(v, "sensitive value");
-        await secretHook(page);
+        for (const v of secrets) if (!codes?.includes(v)) this.host.redactor.add(v, "sensitive value");
+        if (!codes) await secretHook(page);
       }
     }
+    if (codes) await secretHook?.(page);
     return pending;
   }
 
@@ -4705,6 +4710,7 @@ function hostTools(options: HostOptions) {
     config,
     given,
     policy,
+    typeCodes: atStart?.typeCodes === true && !policy?.disabled?.includes("type_codes"),
     offTools,
     refused,
     stock,
@@ -4734,8 +4740,8 @@ export async function identityTools(
 /** Builds the host for a resolved config: tool list, engine and session factory. */
 export function createHost(options: HostOptions): Host {
   const { cliOptions } = options;
-  const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha, pace } =
-    hostTools(options);
+  const tools = hostTools(options);
+  const { config, given, policy, offTools, stock, turno, schemas, withoutSampling, actFallback, captcha, pace } = tools;
   const stockSchemas = new Map(stock.map((t) => [t.schema.name, t.schema.inputSchema]));
   const stockTypes = new Map(stock.map((t) => [t.schema.name, t.schema.type]));
   const engine = options.engine ?? createEngine(config, options.engineFlags);
@@ -4775,6 +4781,7 @@ export function createHost(options: HostOptions): Host {
     redactor,
     guard,
     agentCode,
+    typeCodes: tools.typeCodes,
     storage: new StorageGuard(redactor),
     ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},

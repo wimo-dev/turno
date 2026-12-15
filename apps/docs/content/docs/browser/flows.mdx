@@ -80,9 +80,9 @@ an older turno-browser refuses instead of signing in with the password. A `brows
 can carry tokens), and every page address a recorded or taught flow saves keeps a credential-like
 value as its mark, not the value (see [tokens in URLs](/docs/browser/vault#tokens-in-urls)).
 Replay needs the sensitive values again; a value written `keychain:<item>` is read from the secret
-store (`turno-browser secret set <item>`), so the agent never sees it. Into a password or
-one-time code field an agent's `browser_replay` types only such a value; a plain one is refused
-there, as the agent's own typing is ([password fields](/docs/browser/vault#password-fields-and-credentials)).
+store (`turno-browser secret set <item>`), so the agent never sees it. Passwords require that
+parameter. With [code typing](/docs/browser/vault#password-fields-and-credentials) enabled, replay also accepts plain values for one-time codes.
+When a plain code is passed as an ordinary parameter, replay holds the page only if trace recording or the live view is on at entry.
 A page a replay types a sensitive or secret-store value into is held like a page `browser_login`
 filled, whether or not a recording or the live view is on: the script tools are refused there
 until it shows another document. The replay types such a value only into the page it holds, and

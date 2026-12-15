@@ -6,7 +6,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
+import { flowPath } from "../src/flows.js";
 import { readChallenges } from "../src/reputation.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -55,6 +57,7 @@ const LOGIN = `<title>Sign in</title><h1>Sign in</h1>
     <label>User <input name="user" autocomplete="username"></label>
     <label>Password <input id="pw" name="password" type="password" autocomplete="current-password"></label>
     <label>Code <input id="code" name="code" autocomplete="one-time-code"></label>
+    <label>Named code <input name="otp"></label>
     <label>Digit 1 <input name="otp-1" maxlength="1"></label>
     <label>Digit 2 <input name="otp-2" maxlength="1"></label>
     <label>Digit 3 <input name="otp-3" maxlength="1"></label>
@@ -119,8 +122,12 @@ async function web(): Promise<Web> {
       return;
     }
     res.setHeader("content-type", "text/html; charset=utf-8");
-    if (path === "/session") res.end("<title>Welcome</title><h1>Signed in</h1>");
-    else if (path === "/login") res.end(LOGIN);
+    if (path === "/session") {
+      const code = new URLSearchParams(posted.at(-1)).get("code")?.replace(/\D/g, "");
+      res.end(`<title>Welcome</title><h1>Signed in</h1><output>${code ?? ""}</output>`);
+    } else if (path === "/login") res.end(LOGIN);
+    else if (path === "/mixed")
+      res.end(LOGIN + readFileSync(join(pkg, "test", "fixtures", "mixed-code-fields.html"), "utf8"));
     else if (path === "/api") res.end(API);
     else if (path === "/challenge") res.end(CHALLENGE);
     else if (path === "/mfa") res.end(MFA);
@@ -131,8 +138,10 @@ async function web(): Promise<Web> {
   return { url: `http://127.0.0.1:${port}`, posted, close: () => new Promise((r) => server.close(() => r())) };
 }
 
-async function start(id: string): Promise<Client> {
+async function start(id: string, typeCodes = false, blocked = false): Promise<Client> {
   addIdentity(id, sb.env);
+  if (typeCodes) writeIdentitySettings(id, { typeCodes }, sb.env);
+  if (blocked) writeIdentitySettings(id, { policy: { disabled: ["type_codes"] } }, sb.env);
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [bin, "--identity", id, "--headless"],
@@ -182,6 +191,46 @@ function workspaceText(dir: string): string {
 describe.skipIf(reason !== undefined)(
   reason ? `sensitive fields on real Chrome (skipped: ${reason})` : "sensitive fields on real Chrome",
   () => {
+    it("masks a four-character code typed in one call and keeps code values out of flows", async () => {
+      const site = await web();
+      onTestFinished(() => site.close());
+      const client = await start("work", true);
+      await call(client, "browser_navigate", { url: `${site.url}/mixed` });
+      const code = { name: "Named code", type: "textbox", target: "[name=otp]", value: DIGITS };
+      const fullCode = "6409";
+      for (const target of ["#pw", "#field-name", "#password", "#field-autocomplete"]) {
+        const fields = [code, { name: "Password", type: "textbox", target, value: PERSON_PASSWORD }];
+        const mixed = await call(client, "browser_fill_form", { fields });
+        expect(mixed.error && mixed.text.includes("that field takes a password")).toBe(true);
+      }
+      expect((await call(client, "browser_record", { action: "start", name: "codes" })).error).toBe(false);
+      expect((await call(client, "browser_type", { target: "#code", text: fullCode })).error).toBe(false);
+      expect((await call(client, "browser_fill_form", { fields: [code] })).error).toBe(false);
+      await call(client, "browser_click", { target: code.target });
+      expect((await call(client, "browser_press_key", { key: "8" })).error).toBe(false);
+      const snap = await call(client, "browser_snapshot");
+      expect(snap.text.match(/textbox "(?:Code|Named code)" .*: \[sensitive field\]/g)).toHaveLength(2);
+      expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
+      const flow = readFileSync(flowPath("work", "codes", sb.env), "utf8");
+      expect(leaks(flow, [fullCode, DIGITS])).toBe(0);
+      expect(JSON.parse(flow).steps.map((step: { tool: string }) => step.tool)).toEqual(["browser_click"]);
+      await call(client, "browser_click", { target: ref(snap.text, "button", "Sign in") });
+      const posted = new URLSearchParams(site.posted[0]);
+      expect(
+        posted.get("code") === fullCode && posted.get("otp") === `${DIGITS}8` && posted.get("password") === "",
+      ).toBe(true);
+      const read = await call(client, "browser_evaluate", {
+        function: "() => document.querySelector('output').textContent",
+      });
+      expect(!read.error && read.text.includes("[sensitive field]")).toBe(true);
+      expect(leaks(snap.text + read.text, [fullCode, `${DIGITS}8`])).toBe(0);
+      const restricted = await start("restricted", true, true);
+      await call(restricted, "browser_navigate", { url: `${site.url}/mixed` });
+      const typed = await call(restricted, "browser_type", { target: "#field-name", text: PERSON_CODE });
+      expect(typed.error && typed.text.includes("that field takes a one-time code")).toBe(true);
+      expect((await call(restricted, "browser_type", { target: "#field-card", text: PERSON_CODE })).error).toBe(false);
+    });
+
     it("never shows a password or one-time code the person typed, and refuses the agent's typing into one", async () => {
       const site = await web();
       onTestFinished(() => site.close());
