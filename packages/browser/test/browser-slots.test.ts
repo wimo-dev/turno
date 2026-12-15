@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { browserSlot, hostSettingsFile, writeHostSettings } from "../src/browser-slots.js";
+import { RuntimeReport } from "../src/runtime-stats.js";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -77,6 +78,33 @@ describe("browserSlot", () => {
     expect(said).toHaveLength(1);
     expect(tb("host", "set", "--max-browsers", "none").status).toBe(0);
     expect(tb("host").stdout).toContain("max browsers: no limit");
+  });
+
+  it("host leaves attach mode's browser out of the count, and names the ones started before the limit", async () => {
+    const e = env();
+    const tb = cliIn(e);
+    const launched = (engine: string) => ({
+      engine,
+      pid: null,
+      launchedAt: new Date().toISOString(),
+      launchMs: 1000,
+      pages: { open: 1, parked: 0 },
+      lastNavigationAt: null,
+    });
+    // alpha started with no cap; then the cap, a slot for gamma, and the person's Chrome for beta.
+    const reports = ["alpha", "beta", "gamma"].map((id) => (tb("add", id), new RuntimeReport(id, e)));
+    reports[0]!.set({}, launched("chrome"));
+    expect(tb("host", "set", "--max-browsers", "2").status).toBe(0);
+    const give = await browserSlot("gamma", e, () => {});
+    reports[2]!.set({}, launched("chrome"));
+    reports[1]!.set({}, launched("attach"));
+    const shown = JSON.parse(tb("host", "--json").stdout);
+    expect([shown.running, shown.attached, shown.beforeLimit]).toEqual([2, 1, 1]);
+    expect(tb("host").stdout).toContain(
+      "browsers running: 2, 1 started before the limit and holds no slot, 1 attached (your own Chrome, not counted)",
+    );
+    give();
+    for (const r of reports) r.remove();
   });
 
   it("a launch already waiting takes a change host set makes to the cap", async () => {

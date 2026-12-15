@@ -74,7 +74,10 @@ yours. Neither do the windows that `login` and a session export open for a perso
 
 `turno-browser host` shows the cap and where it comes from, how many launches wait for a slot, and
 every browser running on the machine with its identity, pid, pages and memory, as `status` shows
-them (`--json` for a script).
+them (`--json` for a script). Its count of browsers running is the one the cap counts: an
+attach-mode browser is shown apart, as attached and not counted. A browser that started while no
+cap was set holds no slot, so the cap does not see it and more can run than the cap says;
+`host` names how many started before the limit. A cap set later does not stop them.
 
 ## Low-resource mode
 

@@ -11,8 +11,20 @@ import { serverViews } from "../runtime-stats.js";
 import type { Ctx } from "./context.js";
 import { serverLine } from "./identity.js";
 
-/** `host --json`: the cap, where it comes from, the launches waiting, and each running server. */
-export const HOST_JSON = jsonOutput(["maxBrowsers", "from", "running", "waiting", "servers"]);
+/**
+ * `host --json`: the cap, where it comes from, the browsers it counts (`running`: attach mode's are
+ * the person's and apart, `attached`; `beforeLimit` started with no cap and hold no slot), the
+ * launches waiting, and each running server.
+ */
+export const HOST_JSON = jsonOutput([
+  "maxBrowsers",
+  "from",
+  "running",
+  "attached",
+  "beforeLimit",
+  "waiting",
+  "servers",
+]);
 
 /** A broken host.json is a one-line error, not a stack trace. */
 function settled<T>(read: () => T): T {
@@ -29,14 +41,27 @@ function show(c: Ctx, args: string[], io: Io): number {
   const servers = c.api
     .listIdentities(io.env)
     .flatMap((i) => serverViews(i.id, io.env).map((v) => ({ ...v, identity: i.id })));
-  const running = servers.reduce((n, s) => n + s.browsers.length, 0);
-  const { waiting } = slotCounts(io.env);
+  const all = servers.flatMap((s) => s.browsers.map((b) => ({ id: s.identity, attached: b.engine === "attach" })));
+  const running = all.filter((b) => !b.attached).length;
+  const attached = all.length - running;
+  const { holders, waiting } = slotCounts(io.env);
+  // A browser launched while no cap was set holds no slot: the cap does not see it.
+  const ids = new Set(all.filter((b) => !b.attached).map((b) => b.id));
+  const held = (id: string) => holders.filter((h) => h === id).length;
+  const counted = (id: string) => all.filter((b) => !b.attached && b.id === id).length;
+  const beforeLimit = cap ? [...ids].reduce((n, id) => n + Math.max(0, counted(id) - held(id)), 0) : 0;
   if (bool(p, "json")) {
-    emit(io, p, HOST_JSON, { maxBrowsers: cap?.max ?? null, from: cap?.from ?? null, running, waiting, servers });
+    const out = { maxBrowsers: cap?.max ?? null, from: cap?.from ?? null, running, attached, beforeLimit, waiting };
+    emit(io, p, HOST_JSON, { ...out, servers });
     return 0;
   }
   io.out(`max browsers: ${cap ? `${cap.max} (${cap.from}); a launch over it waits for a slot` : "no limit"}`);
-  io.out(`browsers running: ${running}${waiting ? `, ${waiting} launch${waiting === 1 ? "" : "es"} waiting` : ""}`);
+  const notes = [
+    beforeLimit ? `${beforeLimit} started before the limit and hold${beforeLimit === 1 ? "s" : ""} no slot` : "",
+    attached ? `${attached} attached (your own Chrome, not counted)` : "",
+    waiting ? `${waiting} launch${waiting === 1 ? "" : "es"} waiting` : "",
+  ].filter(Boolean);
+  io.out(`browsers running: ${running}${notes.length ? `, ${notes.join(", ")}` : ""}`);
   const width = Math.max(0, ...servers.map((s) => s.identity.length));
   for (const s of servers) io.out(`${s.identity.padEnd(width)}  ${serverLine(s)}`);
   return 0;

@@ -74,11 +74,11 @@ export function maxBrowsers(env: NodeJS.ProcessEnv): { max: number; from: string
   return { max: n, from: "TURNO_BROWSER_MAX_BROWSERS" };
 }
 
-/** How many browsers hold a slot and how many launches wait for one; zero without a cap. */
-export function slotCounts(env: NodeJS.ProcessEnv): { running: number; waiting: number } {
+/** The identity of each browser holding a slot, and how many launches wait for one; none without a cap. */
+export function slotCounts(env: NodeJS.ProcessEnv): { holders: string[]; waiting: number } {
   const dir = join(browserPaths(env).state, "browser", "slots");
   const all = existsSync(dir) ? entries(dir) : [];
-  return { running: all.filter((e) => e.slot).length, waiting: all.filter((e) => !e.slot).length };
+  return { holders: all.filter((e) => e.slot).map((e) => e.label), waiting: all.filter((e) => !e.slot).length };
 }
 
 /** The live slots and tickets, oldest first; a dead process's files are removed. */
