@@ -56,16 +56,25 @@ false`, or the server's `--background-throttling`) decides it for good.
 
 ## Browsers at once
 
-`TURNO_BROWSER_MAX_BROWSERS=<n>` caps how many browsers turno-browser runs at once on the machine,
-across its MCP servers and background servers, so several agents do not start one Chrome each. A
+`turno-browser host set --max-browsers <n>` caps how many browsers turno-browser runs at once on the
+machine, across its MCP servers and background servers, so several agents do not start one Chrome
+each. It is kept in `host.json` next to the identities, so it lasts across restarts; `--max-browsers
+none` drops it. `TURNO_BROWSER_MAX_BROWSERS=<n>`, where it is set, wins over it. A launch that
+waits reads the cap again each time it checks, so a change applies to it too. A `host.json` that
+does not hold the settings fails each launch with an error that names it; `host set` replaces it
+and says so. A
 launch past the cap waits its turn, first come first served, until a browser closes (its idle limit,
 `background stop`, its server exiting) or the process that held it is gone. While it waits, the
-server logs `N of n browsers run (TURNO_BROWSER_MAX_BROWSERS): <identities>; this launch waits for
+server logs `N of n browsers run (<where the cap comes from>): <identities>; this launch waits for
 one to close`, and an MCP client gets the same line as the call's progress. A server that closes
 while its launch waits gives up its place, and so does one that exits. A process holds a slot while
 it runs; a pid the system gave to another process since does not (Linux and macOS compare the
 process's start; on Windows a live pid holds it). Attach mode does not count: the browser there is
 yours. Neither do the windows that `login` and a session export open for a person.
+
+`turno-browser host` shows the cap and where it comes from, how many launches wait for a slot, and
+every browser running on the machine with its identity, pid, pages and memory, as `status` shows
+them (`--json` for a script).
 
 ## Low-resource mode
 

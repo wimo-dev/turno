@@ -1,5 +1,14 @@
 import { randomBytes } from "node:crypto";
-import { type FSWatcher, readFileSync, readdirSync, rmSync, watch, writeFileSync } from "node:fs";
+import {
+  type FSWatcher,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { browserPaths, ensurePrivateDir } from "turno-core/paths";
 import { serverAlive } from "./runtime-stats.js";
@@ -13,13 +22,63 @@ import { serverAlive } from "./runtime-stats.js";
  * gave to another process since does not hold a slot (Linux, macOS; on Windows a live pid does).
  */
 
-function maxBrowsers(env: NodeJS.ProcessEnv): number | undefined {
+/** This machine's settings for turno-browser (`host set`): the cap on browsers at once. */
+export interface HostSettings {
+  maxBrowsers?: number;
+}
+
+/** host.json, next to the identities: `host set` writes it, every launch reads it. */
+export function hostSettingsFile(env: NodeJS.ProcessEnv): string {
+  return join(browserPaths(env).browserDir, "host.json");
+}
+
+/** What `host set` saved; none when it never ran. A file that is not settings is an error that names it. */
+export function readHostSettings(env: NodeJS.ProcessEnv): HostSettings {
+  const file = hostSettingsFile(env);
+  if (!existsSync(file)) return {};
+  let s: HostSettings | undefined;
+  try {
+    s = JSON.parse(readFileSync(file, "utf8")) as HostSettings;
+  } catch {}
+  const max = s?.maxBrowsers;
+  if (
+    typeof s !== "object" ||
+    s === null ||
+    Array.isArray(s) ||
+    (max !== undefined && !(Number.isInteger(max) && max >= 1))
+  )
+    throw new Error(
+      `${file} does not hold turno-browser's host settings: fix it, or replace it with turno-browser host set`,
+    );
+  return s;
+}
+
+export function writeHostSettings(s: HostSettings, env: NodeJS.ProcessEnv): void {
+  ensurePrivateDir(browserPaths(env).browserDir, env);
+  // Whole or not at all: a launch reading it meanwhile never sees half a file.
+  const tmp = `${hostSettingsFile(env)}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(s, null, 2)}\n`, { mode: 0o600 });
+  renameSync(tmp, hostSettingsFile(env));
+}
+
+/** The cap and where it comes from: TURNO_BROWSER_MAX_BROWSERS wins over `host set`. */
+export function maxBrowsers(env: NodeJS.ProcessEnv): { max: number; from: string } | undefined {
   const v = env.TURNO_BROWSER_MAX_BROWSERS;
-  if (!v) return undefined;
+  if (!v) {
+    const max = readHostSettings(env).maxBrowsers;
+    return max === undefined ? undefined : { max, from: "host set --max-browsers" };
+  }
   const n = Number(v);
   if (!Number.isInteger(n) || n < 1)
     throw new Error(`TURNO_BROWSER_MAX_BROWSERS must be a whole number, 1 or more, not "${v}"`);
-  return n;
+  return { max: n, from: "TURNO_BROWSER_MAX_BROWSERS" };
+}
+
+/** How many browsers hold a slot and how many launches wait for one; zero without a cap. */
+export function slotCounts(env: NodeJS.ProcessEnv): { running: number; waiting: number } {
+  const dir = join(browserPaths(env).state, "browser", "slots");
+  const all = existsSync(dir) ? entries(dir) : [];
+  return { running: all.filter((e) => e.slot).length, waiting: all.filter((e) => !e.slot).length };
 }
 
 /** The live slots and tickets, oldest first; a dead process's files are removed. */
@@ -55,8 +114,7 @@ export async function browserSlot(
   onWait: (message: string, first: boolean) => void,
   signal?: AbortSignal,
 ): Promise<() => void> {
-  const max = maxBrowsers(env);
-  if (max === undefined) return () => {};
+  if (maxBrowsers(env) === undefined) return () => {};
   const dir = ensurePrivateDir(join(browserPaths(env).state, "browser", "slots"), env);
   const id = `${Date.now()}-${process.pid}-${randomBytes(4).toString("hex")}`;
   const ticket = join(dir, `wait-${id}`);
@@ -81,10 +139,13 @@ export async function browserSlot(
       const now = entries(dir);
       const running = now.filter((e) => e.slot);
       const ahead = now.filter((e) => !e.slot).findIndex((e) => e.name === `wait-${id}`);
-      if (running.length + ahead < max) break;
+      // Read again on each pass: host set can change the cap or drop it while a launch waits.
+      const cap = maxBrowsers(env);
+      if (!cap || running.length + ahead < cap.max) break;
+      const { max, from } = cap;
       const who = running.map((e) => e.label || "a browser").join(", ");
       const queue = ahead > 0 ? `, ${ahead} ahead of it` : "";
-      const message = `${running.length} of ${max} browsers run (TURNO_BROWSER_MAX_BROWSERS): ${who}; this launch waits for one to close${queue}`;
+      const message = `${running.length} of ${max} browsers run (${from}): ${who}; this launch waits for one to close${queue}`;
       onWait(message, first);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, delay);

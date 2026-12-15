@@ -54,6 +54,10 @@ Usage:
                                         empty value removes a setting)
   turno browser status [<id>] [--json]  each identity at a glance: settings,
                                         sign-ins, last use, which agents have it
+  turno browser host [show|set] [--max-browsers <n|none>] [--json]
+                                        this machine's limit on browsers at
+                                        once, and the browsers running: show,
+                                        set
   turno browser doctor [--fix] [--no-launch] [--json]
                                         check the browsers, a test launch and
                                         every identity (browser, settings, lock,
@@ -489,6 +493,21 @@ agents whose config has it.
 
 Examples:
   $ turno browser status --json
+```
+
+### turno browser host
+
+```text
+Usage:
+  turno browser host show [--json]  the limit on browsers at once, and every
+                                    running browser with its identity
+  turno browser host set --max-browsers <n|none>
+                                    keep a limit on browsers at once for this
+                                    machine, across restarts (none drops it)
+
+Examples:
+  $ turno browser host
+  $ turno browser host set --max-browsers 2
 ```
 
 ### turno browser doctor

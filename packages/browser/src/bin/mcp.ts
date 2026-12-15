@@ -52,6 +52,7 @@ Playwright MCP flags --browser and --executable-path win over identity.json for 
                            run at most n browsers at once on this machine, across servers; a
                            launch past it waits until one closes, first come first served, and
                            says which browsers run (on stderr and as the call's progress).
+                           It wins over turno-browser host set --max-browsers.
   TURNO_BROWSER_CALL_TIMEOUT=90s
                            answer a tool call that has not finished after this long with what
                            is still pending (a dialog the page shows, say), and go on serving.

@@ -37,6 +37,7 @@ import * as teachCmd from "./teach.js";
 import * as session from "./session.js";
 import { vaultCommand } from "./vault.js";
 import { BACKGROUND_JSON, backgroundCommand } from "./background.js";
+import { HOST_JSON, hostCommand } from "./host.js";
 import { SESSIONS_JSON, TABS_JSON, tabsCommand } from "./tabs.js";
 import { secretCommand } from "./secret.js";
 import { SETUP_DETAILS, SETUP_JSON, setup } from "./setup.js";
@@ -710,6 +711,13 @@ agents whose config has it.`,
       flags: ["--json"],
       json: STATUS_JSON,
       run: run("status"),
+    },
+    host: {
+      summary: "this machine's limit on browsers at once, and the browsers running: show, set",
+      synopsis: "[show|set] [--max-browsers <n|none>] [--json]",
+      ownHelp: true,
+      json: HOST_JSON,
+      run: (args, io) => hostCommand(c).run(args, io),
     },
     doctor: {
       summary: "check the browsers, a test launch and every identity (browser, settings, lock, sign-in), with fixes",

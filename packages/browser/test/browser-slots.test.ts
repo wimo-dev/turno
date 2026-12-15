@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { browserSlot } from "../src/browser-slots.js";
+import { browserSlot, hostSettingsFile, writeHostSettings } from "../src/browser-slots.js";
 
 const homes: string[] = [];
 afterEach(() => {
@@ -14,8 +14,20 @@ afterEach(() => {
 function env(max?: string): NodeJS.ProcessEnv {
   const home = mkdtempSync(join(tmpdir(), "turno-slots-"));
   homes.push(home);
-  return { HOME: home, TURNO_STATE_DIR: join(home, "state"), ...(max ? { TURNO_BROWSER_MAX_BROWSERS: max } : {}) };
+  // Every root turno reads, so no child writes outside it (on Windows HOME alone does not move them).
+  const roots = {
+    TURNO_STATE_DIR: join(home, "state"),
+    TURNO_DATA_DIR: join(home, "data"),
+    TURNO_CONFIG_DIR: join(home, "config"),
+  };
+  return { HOME: home, ...roots, ...(max ? { TURNO_BROWSER_MAX_BROWSERS: max } : {}) };
 }
+
+const cli = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
+const cliIn =
+  (e: NodeJS.ProcessEnv) =>
+  (...args: string[]) =>
+    spawnSync(process.execPath, [cli, ...args], { env: e, encoding: "utf8" });
 
 describe("browserSlot", () => {
   it("over the cap, waits first come first served and says for what; a release lets the next one in", async () => {
@@ -37,6 +49,67 @@ describe("browserSlot", () => {
     (await c)();
     expect(order).toEqual(["beta", "gamma"]);
     expect(readdirSync(join(e.TURNO_STATE_DIR!, "browser", "slots"))).toEqual([]);
+  });
+
+  it("takes the cap host set kept, in a process started after it, below TURNO_BROWSER_MAX_BROWSERS", async () => {
+    const e = env();
+    const tb = cliIn(e);
+    expect(tb("host", "set", "--max-browsers", "0").stderr).toContain(
+      'takes a whole number, 1 or more, or none, not "0"',
+    );
+    expect(tb("host", "set", "--max-browsers", "1").status).toBe(0);
+    const shown = JSON.parse(tb("host", "--json").stdout);
+    expect([shown.maxBrowsers, shown.from, shown.running]).toEqual([1, "host set --max-browsers", 0]);
+    const said: string[] = [];
+    const a = await browserSlot("alpha", e, () => {});
+    const b = browserSlot("beta", e, (m, first) => first && said.push(m));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(said).toEqual(["1 of 1 browsers run (host set --max-browsers): alpha; this launch waits for one to close"]);
+    expect(JSON.parse(tb("host", "--json").stdout).waiting).toBe(1);
+    a();
+    (await b)();
+    // The variable wins over it.
+    const over = spawnSync(process.execPath, [cli, "host", "--json"], {
+      env: { ...e, TURNO_BROWSER_MAX_BROWSERS: "3" },
+      encoding: "utf8",
+    });
+    expect(JSON.parse(over.stdout)).toMatchObject({ maxBrowsers: 3, from: "TURNO_BROWSER_MAX_BROWSERS" });
+    expect(said).toHaveLength(1);
+    expect(tb("host", "set", "--max-browsers", "none").status).toBe(0);
+    expect(tb("host").stdout).toContain("max browsers: no limit");
+  });
+
+  it("a launch already waiting takes a change host set makes to the cap", async () => {
+    const e = env();
+    writeHostSettings({ maxBrowsers: 1 }, e);
+    const a = await browserSlot("alpha", e, () => {});
+    const waits: string[] = [];
+    const b = browserSlot("beta", e, (m) => waits.push(m));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(waits.length).toBeGreaterThan(0);
+    writeHostSettings({}, e);
+    const later = new Promise((r) => setTimeout(() => r("still waiting"), 5_000));
+    expect(await Promise.race([b.then((give) => (give(), "launched")), later])).toBe("launched");
+    a();
+  });
+
+  it("a host.json that is not the settings is a one-line error, and host set replaces it, saying so", async () => {
+    const e = env();
+    const tb = cliIn(e);
+    const file = hostSettingsFile(e);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "{");
+    const broken = tb("host");
+    expect(broken.status).toBe(2);
+    expect(broken.stderr).toContain(`${file} does not hold turno-browser's host settings: fix it, or replace it with`);
+    expect(broken.stderr).not.toMatch(/\n\s+at /);
+    await expect(browserSlot("alpha", e, () => {})).rejects.toThrow("does not hold turno-browser's host settings");
+    const fixed = tb("host", "set", "--max-browsers", "2");
+    expect([fixed.status, fixed.stderr]).toEqual([
+      0,
+      `replaced ${file}, which did not hold turno-browser's host settings\n`,
+    ]);
+    expect(JSON.parse(tb("host", "--json").stdout).maxBrowsers).toBe(2);
   });
 
   it("a server that closes while it waits gives up its place", async () => {

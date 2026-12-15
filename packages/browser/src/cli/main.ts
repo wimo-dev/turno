@@ -42,7 +42,7 @@ const SECTIONS: readonly { title: string; commands: readonly string[] }[] = [
   { title: "Flows and recordings", commands: ["record", "teach", "flows", "replay", "traces"] },
   { title: "Watch and take over", commands: ["live", "pause", "resume"] },
   { title: "From the shell", commands: ["do", "tabs", "sessions", "background"] },
-  { title: "Checks", commands: ["status", "doctor", "reputation", "bandwidth", "bench"] },
+  { title: "Checks", commands: ["status", "host", "doctor", "reputation", "bandwidth", "bench"] },
 ];
 
 export function version(): string {

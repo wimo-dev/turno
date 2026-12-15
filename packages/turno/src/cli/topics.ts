@@ -61,7 +61,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "system (default): the Keychain, the Secret Service or DPAPI; command:<absolute path>: a secret helper of yours keeps the keychain: items and the browser vault instead (servers and containers); turno mcp daemon start writes it into the gateway's service, so run it again after a change",
       ],
       ["TURNO_BROWSER_IDLE", "turno-browser closes Chrome after this long without a tool call (default: 15m)"],
-      ["TURNO_BROWSER_MAX_BROWSERS", "most browsers turno-browser runs at once; more wait in turn (default: no limit)"],
+      [
+        "TURNO_BROWSER_MAX_BROWSERS",
+        "most browsers turno-browser runs at once; more wait in turn (default: `turno browser host set`, or no limit)",
+      ],
       [
         "TURNO_BROWSER_CALL_TIMEOUT",
         "turno-browser answers a tool call still running after this long with what is pending, and keeps serving (default: 90s; 0: no limit; tools that wait for a person or a model are not limited)",
