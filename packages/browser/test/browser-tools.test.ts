@@ -180,10 +180,15 @@ async function site(): Promise<{
   url: string;
   requested: Map<string, number>;
   count: Map<string, number>;
+  releasePopupAlert(): void;
   close(): Promise<void>;
 }> {
   const requested = new Map<string, number>();
   const count = new Map<string, number>();
+  let releasePopupAlert!: () => void;
+  const popupAlert = new Promise<void>((resolve) => {
+    releasePopupAlert = resolve;
+  });
   const pages: Record<string, string> = {
     "/plain": "<title>plain</title><p>plain page</p>",
     "/workers": `<title>workers</title><script>new Worker("/static/worker.js"); new SharedWorker("/static/shared.js");</script>`,
@@ -239,7 +244,7 @@ async function site(): Promise<{
     "/dialogs": `<title>dialogs</title><button id="confirm" onclick="confirm('Go to http://next.test/a?token=tok_live_9f8e7d6c5b4a now?')">Confirm</button>
       <button id="prompt" onclick="document.title = 'name:' + prompt('Name?')">Prompt</button>
       <button id="popup" onclick="window.open('/alert-later')">Popup</button>`,
-    "/alert-later": `<title>later</title><script>setTimeout(() => alert("From the popup"), 500)</script>`,
+    "/alert-later": `<title>later</title><script>fetch('/api/popup-alert').then(() => alert("From the popup"))</script>`,
     // A page whose actions change it in place: a field, a section shown, an item removed.
     "/changes": `<title>changes</title><main><h1>Changes</h1>
       <label>Name <input id="name"></label>
@@ -284,6 +289,10 @@ async function site(): Promise<{
   const server: Server = createServer((req, res) => {
     requested.set(req.url ?? "/", Date.now());
     count.set(req.url ?? "/", (count.get(req.url ?? "/") ?? 0) + 1);
+    if (req.url === "/api/popup-alert") {
+      void popupAlert.then(() => res.end());
+      return;
+    }
     if (req.url === "/api/file") {
       res.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="export.csv"' });
       res.end("a,b\n");
@@ -327,7 +336,11 @@ async function site(): Promise<{
     url: `http://127.0.0.1:${port}`,
     requested,
     count,
-    close: () => new Promise((r) => server.close(() => r())),
+    releasePopupAlert,
+    close: () => {
+      releasePopupAlert();
+      return new Promise((r) => server.close(() => r()));
+    },
   };
 }
 
@@ -806,6 +819,8 @@ describe.skipIf(reason !== undefined)(
       expect(answered).not.toMatch(/### Dialog|accept\(/);
       // A dialog in a popup of the tab's family: not the tab's own, at the popup's address.
       await call(client, "browser_click", { target: "#popup" });
+      // Let the opening click finish before the alert can hold the opener's renderer.
+      web.releasePopupAlert();
       let other = "";
       for (const until = Date.now() + 15_000; !other && Date.now() < until; )
         other = (await raw("browser_tabs", { action: "list", _meta: { dialog: true } })).split("### Dialog\n")[1] ?? "";

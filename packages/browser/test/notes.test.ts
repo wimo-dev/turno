@@ -18,6 +18,7 @@ const RESULTS = [
   "Capture",
   "CPU",
   "Data",
+  "Dialog",
   "Extract",
   "Flow",
   "Flows",
