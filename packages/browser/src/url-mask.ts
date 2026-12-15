@@ -34,14 +34,17 @@ import { credentialKey, randomSegment, tokenLike } from "./storage-mask.js";
  *   rest of the text too only when a segment before it names a credential or a link that carries
  *   a secret (`/reset/<uid>/<token>`, `/files/<id>`: `secretBefore`), so a page title that
  *   repeats a segment of a plain path stays readable;
- * - the password of the user info always goes.
+ * - the user info always goes whole, user and password alike (`https://[masked]@host/`), and never
+ *   comes back: a key alone as the user (`https://<key>@host`) is a credential as much as a
+ *   password is. Its password is hidden in the rest of the text too, as a secret's value is, and
+ *   so is a part of it that looks random.
  *
  * Each value gets a mark, `[masked:k3Xq9ZpL2w]`, the same every time it shows up; marks are
  * random, so a page cannot write one it was never shown. A masked URL the agent passes back as a
  * call's `url` gets its values again (`restore`), so it can open a link it read; the values never
  * reach the model. A value goes back only where turno itself showed it: the same site (scheme,
  * host and port, as the URL it was shown in names them) and the same place in the URL (the same
- * parameter name, inside the same parameter when nested, the same path segment, or the user
+ * parameter name, inside the same parameter when nested, or the same path segment; never the user
  * info). The site is bound when turno first masks the value, never learned later: not from a mark
  * a page wrote into its own text, and not from a page the value reached. A link without a host
  * (`/next?sig=...`, `dl?token=...`) binds no site, so its value never goes back: which site's text
@@ -294,8 +297,14 @@ const BASE64_DATA = /^data:[^,]{0,200};base64,[\w+/-]*(?:=|%3D){0,2}$/i;
 const IS_MARK = /^(\[masked:[\w-]+\]|%5Bmasked%3A[\w-]+%5D)$/i;
 /** A UUID as written (8-4-4-4-12 hex): it names a record, it does not sign anyone in. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** `scheme://` and an authority with user info. */
-const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#@\s:]*):([^/?#@\s]*)@/i;
+/**
+ * `scheme://` and the user info of its authority, to the authority's last `@`, as a browser reads
+ * it (`https://u:p@ss@host` is the user `u` and the password `p@ss`). An `@` in the path, the query
+ * or the fragment is not the authority's.
+ */
+const USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#\\\s]*)@/i;
+/** The user info as `UrlMask` shows it, as written or encoded (`%5Bmasked%5D`). */
+const MASKED_USERINFO = /^([a-z][a-z0-9+.-]*:\/\/)(?:\[masked\]|%5Bmasked%5D)@/i;
 
 /** Last words of names about a credential that do not hold one (`token_type`, `redirect_uri`). */
 const ABOUT = new Set(["endpoint", "uri", "url", "type", "expires", "expiry", "expiration", "in", "name", "hint"]);
@@ -544,7 +553,6 @@ function originOf(url: string): string | undefined {
 
 /** A place of `Marked`, as an error names it. */
 function described(place: string): string {
-  if (place === "userinfo") return "the password of the user info";
   if (place.startsWith("path:")) return `path segment ${place.slice(5)}`;
   return `parameter ${place.slice(6).split(">").reverse().join(" inside ")}`;
 }
@@ -583,7 +591,7 @@ function normalizedTail(tail: string): string {
 
 /**
  * A mark's value, the site it was first masked on, and the places on that site where turno showed
- * it (`param:token`, `param:next>token`, `path:2`, `userinfo`).
+ * it (`param:token`, `param:next>token`, `path:2`).
  */
 interface Marked {
   value: string;
@@ -743,10 +751,8 @@ export class UrlMask {
     const cut = url.search(/[?#]/);
     let head = cut < 0 ? url : url.slice(0, cut);
     const rest = cut < 0 ? "" : url.slice(cut);
-    head = head.replace(USERINFO, (all, scheme: string, user: string, password: string) =>
-      hidden(password)
-        ? all
-        : `${scheme}${user}:${this.markOf(password, site, "userinfo", nameLike(password, user) ? "random" : "any")}@`,
+    head = head.replace(USERINFO, (all, scheme: string, info: string) =>
+      hidden(info) ? all : `${scheme}${this.userinfo(info)}@`,
     );
     // Path segments, after the authority of an absolute URL.
     const pathAt = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(head)?.[0].length ?? 0;
@@ -849,23 +855,45 @@ export class UrlMask {
   }
 
   /**
+   * The mark of a URL's user info, whole: `[masked]`, which never goes back. Its password is
+   * hidden in the rest of the text as a secret's value is (`learnedAsWord`), unless it reads as the
+   * user's name; a user or a password that looks random is hidden there too.
+   */
+  private userinfo(info: string): string {
+    const colon = info.indexOf(":");
+    const user = colon < 0 ? info : info.slice(0, colon);
+    const password = colon < 0 ? undefined : info.slice(colon + 1);
+    const learn = (value: string, asWord: boolean) => {
+      if (hidden(value)) return;
+      const plain = percentDecoded(value);
+      const random = tokenLike(plain);
+      if (!random && !(asWord && learnedAsWord(plain))) return;
+      this.seen?.(plain, UNNUMBERED_MARK, !random);
+      if (value !== plain) this.seen?.(value, UNNUMBERED_MARK, !random);
+    };
+    learn(user, false);
+    if (password !== undefined) learn(password, !nameLike(password, user));
+    return UNNUMBERED_MARK;
+  }
+
+  /**
    * `url` with the marks this mask gave put back to their values, each only into the place it was
    * shown in (`Marked`). Throws, naming the mark, for a mark never given, shown on another site,
-   * or found anywhere else in `url`.
+   * or found anywhere else in `url`, and for a user info shown masked, which never goes back.
    */
   restore(url: string): string {
+    if (MASKED_USERINFO.test(url))
+      throw new Error(
+        `${JSON.stringify(url)} has its user info masked, and turno never puts a user info back into a URL: click the link by its ref instead.`,
+      );
     if (url.search(MARK) < 0) return url;
     const target = originOf(url);
     this.nestedTargets(url);
     const cut = url.search(/[?#]/);
-    let head = cut < 0 ? url : url.slice(0, cut);
+    const head = cut < 0 ? url : url.slice(0, cut);
     const rest = cut < 0 ? "" : url.slice(cut);
     const put = (value: string, place: string) =>
       IS_MARK.test(value) ? this.valueAt(value, place, target, url) : value;
-    head = head.replace(
-      USERINFO,
-      (_, scheme: string, user: string, password: string) => `${scheme}${user}:${put(password, "userinfo")}@`,
-    );
     const pathAt = /^[a-z][a-z0-9+.-]*:\/\/[^/]*/i.exec(head)?.[0].length ?? 0;
     const path = head
       .slice(pathAt)
@@ -958,7 +986,7 @@ export class UrlMask {
    * The mark of `value`, shown in `place` of a URL of `site`. `learn`: whether it is hidden in the
    * rest of the text too, never (`no`), when it looks random (`random`: a credential's name, a
    * segment after a secret's), or also as a whole word when it does not (`any`: a secret's name,
-   * the user info's password, `learnedAsWord`).
+   * `learnedAsWord`).
    */
   private markOf(value: string, site: string | undefined, place: string, learn: Learn, enc = false): string {
     let mark = this.marks.get(value);

@@ -118,19 +118,19 @@ describe("URL credentials in what the model reads", () => {
     expect(r.text("https://app.example.com/x?client_secret=kettle7&otp=4821 kettle7 4821 48210")).toBe(
       "https://app.example.com/x?client_secret=[masked:2]&otp=[masked:3] [masked:2] [masked:3] 48210",
     );
-    // The user info's password is one too.
+    // The user info's password is one too, hidden by the mark the user info reads.
     expect(r.text("https://ana:lantern9@app.example.com/ then lantern9")).toBe(
-      "https://ana:[masked:4]@app.example.com/ then [masked:4]",
+      "https://[masked]@app.example.com/ then [masked]",
     );
     // A value such a name holds that is not a secret, or one too short to hide in a text.
     expect(r.text("https://app.example.com/x?auth=basic&remember_token=null&pwd=abc basic null abc")).toBe(
-      "https://app.example.com/x?auth=[masked:5]&remember_token=[masked:6]&pwd=[masked:7] basic null abc",
+      "https://app.example.com/x?auth=[masked:4]&remember_token=[masked:5]&pwd=[masked:6] basic null abc",
     );
     // Credential names that also hold everyday words: masked in the URL, never hidden in the text.
     expect(
       r.text("https://app.example.com/x?code=home&key=layout&sig=73920184&state=open home layout 73920184 open"),
     ).toBe(
-      "https://app.example.com/x?code=[masked:8]&key=[masked:9]&sig=[masked:10]&state=open home layout 73920184 open",
+      "https://app.example.com/x?code=[masked:7]&key=[masked:8]&sig=[masked:9]&state=open home layout 73920184 open",
     );
   });
 
@@ -344,18 +344,46 @@ describe("URL credentials in what the model reads", () => {
       expect(() => r.restoreUrl(url), url).toThrow(/only put back into a URL of a site it came from/);
   });
 
-  it("masks the password of the user info and random path segments, and keeps a record's UUID", () => {
+  it("masks the user info whole, user and password alike, and never puts it back", () => {
     const r = counted();
-    expect(r.text("Page URL: http://alice:hunterPw42@127.0.0.1:8080/ui")).toBe(
-      "Page URL: http://alice:[masked:1]@127.0.0.1:8080/ui",
+    // A user and a password: both go, and the password is hidden in the rest of the text too.
+    expect(r.text("Page URL: http://alice:hunterPw42@127.0.0.1:8080/ui, hunterPw42, alice")).toBe(
+      "Page URL: http://[masked]@127.0.0.1:8080/ui, [masked], alice",
     );
-    expect(r.restoreUrl("http://alice:[masked:1]@127.0.0.1:8080/ui")).toBe("http://alice:hunterPw42@127.0.0.1:8080/ui");
+    // A key alone as the user: it goes, and so does the key in the rest of the text.
+    expect(r.text(`fetch("https://${T4}@api.example.com/v1/items?page=2") with ${T4}`)).toBe(
+      'fetch("https://[masked]@api.example.com/v1/items?page=2") with [masked]',
+    );
+    // To the authority's last `@`, as a browser reads it; encoded and escaped as in JSON.
+    expect(r.text("https://ana:p@ss@app.example.com/x")).toBe("https://[masked]@app.example.com/x");
+    expect(r.text("https://ana%40example.com:s3cr3t%21@app.example.com/x")).toBe("https://[masked]@app.example.com/x");
+    expect(r.text('{"url":"https:\\/\\/ana:s3cr3t9@app.example.com\\/x"}')).toBe(
+      '{"url":"https://[masked]@app.example.com/x"}',
+    );
+    // An `@` in the path, the query or the fragment is not a user info: it stays as written.
+    for (const url of [
+      "https://app.example.com/@ana/posts",
+      "https://app.example.com/u/ana@example.com?page=2",
+      "https://app.example.com/share?to=ana@example.com&page=2",
+      "https://app.example.com/x#ana@example.com",
+      "mailto:ana@example.com",
+      "https://@app.example.com/x",
+    ])
+      expect(r.text(`see ${url} now`), url).toBe(`see ${url} now`);
+    // It never goes back: the agent clicks such a link by its ref.
+    for (const url of ["http://[masked]@127.0.0.1:8080/ui", "http://%5Bmasked%5D@127.0.0.1:8080/ui"])
+      expect(() => r.restoreUrl(url), url).toThrow(/never puts a user info back into a URL/);
+    expect(() => r.restoreUrl("http://alice:[masked:1]@127.0.0.1:8080/ui")).toThrow(/never showed it/);
+  });
+
+  it("masks random path segments, and keeps a record's UUID", () => {
+    const r = counted();
     const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
-    expect(r.text(`https://a.example/magic/${jwt}`)).toBe("https://a.example/magic/[masked:2]");
+    expect(r.text(`https://a.example/magic/${jwt}`)).toBe("https://a.example/magic/[masked:1]");
     expect(r.text("https://a.example/reset/k9Xq2LmZ0pR7vT4wYb6Nc8Ve1Df3Gh5Jk7Lp9Qs")).toBe(
-      "https://a.example/reset/[masked:3]",
+      "https://a.example/reset/[masked:2]",
     );
-    expect(r.text("- /url: /doc/Qa1Zs2Xd3Cf4Vg5Bh6NjMk7Lo8Pi9Uy0Tr")).toBe("- /url: /doc/[masked:4]");
+    expect(r.text("- /url: /doc/Qa1Zs2Xd3Cf4Vg5Bh6NjMk7Lo8Pi9Uy0Tr")).toBe("- /url: /doc/[masked:3]");
     // A UUID names a record, a hashed file name is a build's: both stay.
     const uuid = "550e8400-e29b-41d4-a716-446655440000";
     expect(r.text(`https://a.example/orders/${uuid}?id=${uuid}`)).toBe(`https://a.example/orders/${uuid}?id=${uuid}`);
@@ -662,7 +690,8 @@ describe("URL credentials in what the model reads", () => {
     ]) {
       const out = counted().text(text);
       expect(out, text).not.toContain(T1);
-      expect(out, text).toMatch(/\[masked:\d+\]/);
+      // A user info reads `[masked]`, the rest a numbered mark.
+      expect(out, text).toMatch(/\[masked(?::\d+)?\]/);
     }
     // What ends a URL in prose stays outside it, however much of it there is.
     expect(counted().text(`(/p?token=${T1}...)`)).toBe("(/p?token=[masked:1]...)");

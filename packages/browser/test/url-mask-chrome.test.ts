@@ -184,6 +184,64 @@ describe.skipIf(reason !== undefined)(
       expect(other.asked.some((u) => u.includes(NEXT_SIG))).toBe(false);
     }, 90_000);
 
+    it("shows a link's user info as [masked] in a snapshot, an evaluate and a response body, and never opens it", async () => {
+      const PW = "Lq7-Rz2pXk9Wm4Tb";
+      const KEY = "Kd8Fq2Lz7Xm4Pw9Rt3Vb";
+      const asked: string[] = [];
+      let port = 0;
+      const server = createServer((req, res) => {
+        asked.push(req.url ?? "");
+        if (req.url === "/data.json") {
+          res.setHeader("content-type", "application/json");
+          res.end(JSON.stringify({ api: `https://${KEY}@api.example.test/v1` }));
+          return;
+        }
+        res.setHeader("content-type", "text/html; charset=utf-8");
+        res.end(
+          `<title>Links</title><a href="http://admin:${PW}@127.0.0.1:${port}/x">Admin</a><a href="https://${KEY}@api.example.test/v1">API</a><a href="/u/ana@example.com?to=ana@example.com">Profile</a><p id="s"></p><script>fetch("/data.json").then(() => (document.getElementById("s").textContent = "Data loaded"))</script>`,
+        );
+      });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      port = (server.address() as { port: number }).port;
+      onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+      addIdentity("app", sb.env);
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [bin, "--identity", "app", "--headless"],
+        // The snapshot as upstream writes it, with each link's `/url:`.
+        env: { ...(sb.env as Record<string, string>), TURNO_BROWSER_SNAPSHOT: "full" },
+        cwd: sb.home,
+        stderr: "pipe",
+      });
+      running.push(transport);
+      const client = new Client({ name: "url-mask", version: "0.0.0" });
+      await client.connect(transport);
+
+      expect((await call(client, "browser_navigate", { url: `http://127.0.0.1:${port}/` })).error).toBe(false);
+      await call(client, "browser_wait_for", { text: "Data loaded" });
+      const snapshot = await call(client, "browser_snapshot");
+      const hrefs = await call(client, "browser_evaluate", {
+        function: "() => [...document.links].map((a) => a.getAttribute('href')).join(' ')",
+      });
+      const list = (await call(client, "browser_network_requests", { static: true })).text;
+      const index = Number(/(\d+)\. \[GET\] [^\n]*\/data\.json/.exec(list)?.[1]);
+      const body = await call(client, "browser_network_request", { index, part: "response-body" });
+      for (const [what, r] of Object.entries({ snapshot, hrefs, body })) {
+        expect(r.text.includes(PW) || r.text.includes(KEY) || r.text.includes("admin:"), `user info in ${what}`).toBe(
+          false,
+        );
+        expect(r.text, what).toContain("https://[masked]@api.example.test/v1");
+      }
+      expect(snapshot.text).toContain(`http://[masked]@127.0.0.1:${port}/x`);
+      // An `@` in the path or the query is not a user info: it stays as the page wrote it.
+      expect(hrefs.text).toContain("/u/ana@example.com?to=ana@example.com");
+      // The user info never goes back: typing the link is an error, and the site is not asked.
+      const typed = await call(client, "browser_navigate", { url: `http://[masked]@127.0.0.1:${port}/x` });
+      expect(typed.error, typed.text).toBe(true);
+      expect(typed.text).toContain("click the link by its ref");
+      expect(asked).not.toContain("/x");
+    }, 90_000);
+
     it("keeps relative URL tokens out of the HTML and attributes an evaluate reads, links or not", async () => {
       // Each place holds its own value, so one the mask saw elsewhere cannot hide another.
       const v = (i: number) => `Zq${i}xW8vR3nT6yU1oP4s${i}`;
