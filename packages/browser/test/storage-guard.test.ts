@@ -1,5 +1,6 @@
 import type { BrowserContext, Frame, Page } from "patchright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { watchCall } from "../src/call-watchdog.js";
 import { Redactor } from "../src/redact.js";
 import { ScriptStart, StorageGuard } from "../src/storage-guard.js";
 
@@ -126,11 +127,12 @@ function fakePage(url: string, main: Own & { opener?: Page } = {}) {
 function readAfter(opts: {
   before?: (open: (p: Page) => void) => void;
   during?: (open: (p: Page) => void, own: Page) => void;
-  whileReading?: (open: (p: Page) => void) => Promise<void>;
   related?: (p: Page) => boolean;
   dialog?: (p: Page) => boolean;
   blankOrigin?: (f: Frame) => string | undefined;
   own?: ReturnType<typeof fakePage>;
+  known?: (pages: readonly Page[], open: (page: Page) => void) => Promise<void>;
+  cutoff?: Promise<void>;
 }) {
   const pages: Page[] = [];
   let onPage: ((p: Page) => void) | undefined;
@@ -145,47 +147,41 @@ function readAfter(opts: {
   const own = (opts.own ?? fakePage(`${A}/`)).page;
   pages.push(own);
   opts.before?.((p) => pages.push(p));
-  const scope = new ScriptStart(ctx, own, {
-    known: async () => {},
-    related: async (_, near) => new Set(near.filter((p) => opts.related?.(p) ?? true)),
-    dialog: (p) => opts.dialog?.(p) ?? false,
-    blankOrigin: (f) => opts.blankOrigin?.(f),
-  });
   const open = (p: Page) => {
     pages.push(p);
     onPage?.(p);
   };
+  const scope = new ScriptStart(ctx, own, {
+    known: async (pages) => opts.known?.(pages, open),
+    recheckCutoff: () => opts.cutoff,
+    related: async (_, near) => new Set(near.filter((p) => opts.related?.(p) ?? true)),
+    dialog: (p) => opts.dialog?.(p) ?? false,
+    blankOrigin: (f) => opts.blankOrigin?.(f),
+  });
   opts.during?.(open, own);
-  return new StorageGuard(new Redactor()).refresh(ctx, own, opts.whileReading?.(open), scope);
+  return new StorageGuard(new Redactor()).refresh(ctx, own, undefined, scope);
 }
 
 describe("the read after a page script, in the pages of its group", () => {
   let loading: (() => void) | undefined;
-  it.each(["during", "after", "indirect", "stable"])(
-    "classifies the opener dialog with a %s popup event",
-    async (when) => {
-      vi.useFakeTimers();
-      const own = fakePage(`${A}/`);
-      const popup = fakePage(`${A}/popup`, { opener: own.page });
-      const never = () => new Promise<never>(() => {});
-      own.page.localStorage.items = own.page.sessionStorage.items = never;
-      const evaluate = popup.main.evaluate.bind(popup.main);
-      vi.spyOn(popup.main, "evaluate").mockImplementation(async (...args) => {
-        if (when === "during") popup.go(popup.main, `${B}/next`);
-        return evaluate(...args);
-      });
-      const seen = await readAfter({
-        own,
-        before: (open) => open(popup.page),
-        whileReading: async (open) => {
-          await vi.advanceTimersByTimeAsync(0);
-          if (when === "after") popup.go(popup.main, `${B}/next`);
-          if (when === "indirect") open(fakePage(`${A}/new`, { opener: popup.page }).page);
-        },
-      });
-      expect(seen).toMatchObject({ complete: false, held: when === "stable" });
-    },
-  );
+  it("marks a late page unread when the dialog leaves no time to identify it", async () => {
+    vi.useFakeTimers();
+    let cut!: () => void;
+    const read = readAfter({
+      cutoff: new Promise((resolve) => (cut = resolve)),
+      known: async (pages, open) => {
+        if (pages[0]?.url() === `${A}/`) open(fakePage(`${B}/`).page);
+        else await new Promise((resolve) => setTimeout(resolve, 1_200));
+      },
+      related: () => false,
+    }).then(({ complete }) => (complete ? "complete" : "withheld"));
+    const dialogs = { open: () => true, on: () => () => {}, beforeDeadline: cut };
+    const paused = () => false;
+    const stuck = (reason: string) => reason;
+    const answer = watchCall(read, 5_000, paused, stuck, dialogs);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await answer).toBe("withheld");
+  });
 
   it("reads a popup of the script's origin that stays, with its own items", async () => {
     const seen = await readAfter({

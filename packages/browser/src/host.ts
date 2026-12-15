@@ -420,7 +420,7 @@ const FIELDS_BEFORE = "the read of the page's fields before the call";
  * ends, and the part of the call it is in, for the watchdog's answer. One per call, so a call the
  * watchdog answered, still running, does not write over the next call's part.
  */
-const calls = new AsyncLocalStorage<{ limit?: ScriptLimit; part?: string }>();
+const calls = new AsyncLocalStorage<{ limit?: ScriptLimit; part?: string; dialogCutoff?: Promise<void> }>();
 
 /** A tool call's script tool, once let run (`refuseScript`): the page it runs on, and its call. */
 interface ScriptScope {
@@ -1666,7 +1666,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return errorResult((error as Error).message, json);
     }
     const key = session ?? DIRECT_SESSION;
-    const state = typeof limit === "number" ? {} : { limit };
+    let cutRecheck: (() => void) | undefined;
+    const state =
+      typeof limit === "number" ? {} : { limit, dialogCutoff: new Promise<void>((resolve) => (cutRecheck = resolve)) };
     // The tab the call works on: a dialog there holds the call, one in another tab (another
     // session's, or one this session left) is not this call's to answer.
     let callPage: Page | undefined;
@@ -1722,6 +1724,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? undefined
         : {
             open: () => shows(callPage),
+            beforeDeadline: cutRecheck,
             // browser_tabs select and close can leave the tab they began on: a dialog there no
             // longer holds them, only one in the tab they are on now.
             ...(name === "browser_tabs"
@@ -1905,6 +1908,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
 
   /** A page script's group, for the read after it (`ScriptStart`): the pages linked by opener. */
   private readonly scriptGroup: ScriptGroup = {
+    recheckCutoff: () => calls.getStore()?.dialogCutoff,
     known: async (pages) => {
       await Promise.all(pages.map((p) => this.openerKnown.get(p)));
       // Asked again, with more time, about each page the browser did not tell (a busy machine).
@@ -2481,7 +2485,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } finally {
         scope?.stop();
       }
-      // A result rebuilt from no value (`emptyScriptResult`) carries nothing else, the wait note included.
       const rebuilt = !seen.complete && SCRIPT_TOOLS.has(name);
       if (rebuilt) {
         const empty = seen.held ? emptyScriptResult(name, result, json) : undefined;
@@ -4201,12 +4204,7 @@ function modalSection(result: ToolResult): string | undefined {
     ?.trimEnd();
 }
 
-/**
- * The result of a script that returned no value (`undefined` or `null`; `browser_run_code_unsafe`
- * adds no result at all for `undefined`), when a dialog cut the read after it short: rebuilt from
- * that value and the dialog alone, so nothing else of the call's result shows. A string, even
- * "undefined", comes quoted and is not one. Undefined for any other result.
- */
+/** Rebuilds only literal `undefined` or `null` and the dialog. Unsafe code can omit `undefined`. */
 function emptyScriptResult(name: string, result: ToolResult, json: boolean): ToolResult | undefined {
   if (result.isError || !result.content.length || result.content.some((part) => part.type !== "text")) return;
   const text = result.content.map((part) => (part as { text: string }).text).join("\n");

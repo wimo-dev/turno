@@ -40,9 +40,8 @@ const STORAGE_READ_MS = 750;
  * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
  * `held` resolves first: a dialog that holds the page's scripts holds the read with them, so the
  * read would only run out its time. `complete` says whether both were read; the next call reads
- * them again, and `held` whether it missed only what such a dialog held. After a page script
- * (`scope`), the frames of the script's origin in the other pages of its group are read too
- * (`ScriptStart`), all at once.
+ * them again. After a page script (`scope`), the frames of the script's origin in the other pages
+ * of its group are read too (`ScriptStart`), all at once.
  */
 async function webStorage(
   page: Page | undefined,
@@ -50,7 +49,6 @@ async function webStorage(
   scope?: ScriptStart,
 ): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled; held: boolean }> {
   if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page), held: false };
-  // Why reads came back without their items: a dialog that holds the page, or anything else.
   let cut = false;
   let missed = false;
   // A read of a page that is navigating waits for its next document: when the script's page
@@ -119,8 +117,6 @@ async function webStorage(
     session: [...(session ?? []), ...(group?.session ?? [])],
     complete,
     ...(group?.stalled ? { stalled: group.stalled } : {}),
-    // Only the dialog: not when another page of the group did not finish, nor after a script that
-    // moved its page or asked for a new one, which may show only after the read.
     held: !complete && cut && !missed && !left && (group?.complete ?? true) && !group?.stalled && !scope?.started(),
   };
 }
@@ -180,6 +176,8 @@ const SCRIPT = Symbol("script");
 
 /** How a page script's read meets the script page's group (`host.ts` keeps the opener links). */
 export interface ScriptGroup {
+  /** Resolves shortly before the dialog watchdog answers, if it is armed. */
+  recheckCutoff?(): Promise<void> | undefined;
   /** Resolves once the opener of each of `pages` is known. */
   known(pages: readonly Page[]): Promise<void>;
   /**
@@ -266,7 +264,7 @@ export class ScriptStart {
     this.settled?.();
   };
 
-  /** Whether the page's main frame started a navigation, or the page asked for a new one, since the script started. */
+  /** Whether the script's page started a navigation or asked for a new page. */
   started(): boolean {
     return this.navigating !== undefined || this.committed || this.asked;
   }
@@ -498,9 +496,11 @@ export class ScriptStart {
     // Keep watching until the opener's reads finish too. A late group page had no read.
     const added = [...this.watched].filter((p) => !pages.has(p));
     if (added.length) {
-      await this.group?.known(added);
-      const related = this.group ? await this.group.related(page, added) : new Set(added);
-      if (related.size || this.watched.size !== pages.size + added.length) out.complete = false;
+      const group = this.group;
+      const cutoff = group?.recheckCutoff?.();
+      const checked = group?.known(added).then(() => group.related(page, added));
+      const related = checked && (await (cutoff ? Promise.race([checked, cutoff]) : checked));
+      if (!related || related.size || this.watched.size !== pages.size + added.length) out.complete = false;
     }
     for (const frame of this.history(origin).left) if (group.has(frame.page())) out.complete = false;
     return out;
