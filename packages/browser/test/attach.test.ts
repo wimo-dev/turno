@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -497,6 +498,129 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(res.isError).toBe(true);
     expect(textOf(res)).toMatch(/refused in attach mode/);
   }, 60_000);
+
+  // The user's tab opens a page of its origin and a blank window before turno attaches, and a
+  // script in `tab` writes into `into`. With `chain` that page opens the window, and with `closed`
+  // it then closes once turno attached; with `page` the window is a page of the origin, Keep.
+  const blankWindow = async (
+    env: Record<string, string>,
+    tab = "Other",
+    into = 'window.open("", "keep")',
+    layout: "sibling" | "chain" | "closed" | "page" | "orphaned" = "sibling",
+  ) => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const opener = await user.contexts()[0]!.newPage();
+    await opener.goto(pages.url("<title>Opener</title>"));
+    if (layout === "sibling" || layout === "orphaned") await opener.evaluate(() => void window.open("", "keep"));
+    if (layout === "page")
+      await opener.evaluate((url) => void window.open(url, "keep"), pages.url("<title>Keep</title>"));
+    await opener.evaluate((url) => void window.open(url, "other"), pages.url("<title>Other</title>"));
+    expect(await waitFor(() => urls(user).some((u) => u.includes("Other")), 10_000)).toBe(true);
+    const other = user
+      .contexts()[0]!
+      .pages()
+      .find((p) => p.url().includes("Other"))!;
+    if (layout === "chain" || layout === "closed") await other.evaluate(() => void window.open("", "keep"));
+    if (layout === "page") expect(await waitFor(() => urls(user).some((u) => u.includes("Keep")), 10_000)).toBe(true);
+    if (layout === "orphaned") await opener.close();
+    const client = await start(["--attach", dir], env);
+    if (layout === "closed") {
+      await call(client, "browser_tabs", { action: "list" });
+      await other.close();
+    }
+    const list = await call(client, "browser_tabs", { action: "list" });
+    await call(client, "browser_tabs", {
+      action: "select",
+      index: Number(new RegExp(`^- (\\d+):.*${tab}`, "m").exec(list)![1]),
+    });
+    const token = randomBytes(24).toString("base64url");
+    const kept = await call(client, "browser_evaluate", {
+      function: `() => { ${into}.sessionStorage.setItem("session", ${JSON.stringify(token)}); return "value:" + ${JSON.stringify(token)}; }`,
+    });
+    expect(kept).not.toContain(token);
+    expect(kept).toContain("value:[masked]");
+  };
+  it(
+    "reads, after a script, a blank window of the user's that shares an opener with the tab it runs in",
+    () => blankWindow({}),
+    90_000,
+  );
+  it(
+    "reads, after a script, a blank window of the user's whose opener closed before turno attached",
+    () => blankWindow({}, "Other", 'window.open("", "keep")', "orphaned"),
+    90_000,
+  );
+  // After turno attached, a tab of the person's (one history entry, so its script may close it)
+  // opens a window and closes at once: Chrome reports the window's opener only as it creates it.
+  it("reads, after a script, a window of the user's whose opener closed as it opened it", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    await (await user.newBrowserCDPSession()).send("Target.createTarget", { url: pages.url("<title>Root</title>") });
+    await waitFor(() => urls(user).some((u) => u.includes("Root")), 10_000);
+    const root = user
+      .contexts()[0]!
+      .pages()
+      .find((p) => p.url().includes("Root"))!;
+    await root.waitForLoadState();
+    await root.evaluate((url) => void window.open(url, "other"), pages.url("<title>Other</title>"));
+    await waitFor(() => urls(user).some((u) => u.includes("Other")), 10_000);
+    const client = await start(["--attach", dir]);
+    await call(client, "browser_tabs", { action: "list" });
+    await root
+      .evaluate((url) => {
+        window.open(url, "keep");
+        window.close();
+      }, pages.url("<title>Keep</title>"))
+      .catch(() => {});
+    expect(await waitFor(() => urls(user).some((u) => u.includes("Keep")), 10_000)).toBe(true);
+    const token = randomBytes(24).toString("base64url");
+    const keep = user
+      .contexts()[0]!
+      .pages()
+      .find((p) => p.url().includes("Keep"))!;
+    await keep.evaluate((v) => sessionStorage.setItem("kept", v), token);
+    const list = await call(client, "browser_tabs", { action: "list" });
+    await call(client, "browser_tabs", { action: "select", index: Number(/^- (\d+):.*Other/m.exec(list)![1]) });
+    const read = await call(client, "browser_evaluate", {
+      function: `() => window.open("", "keep").sessionStorage.getItem("kept")`,
+    });
+    expect(read).not.toContain(token);
+    expect(read).toContain("[masked]");
+  }, 90_000);
+  // A page whose target the browser does not tell (a busy machine) counts as linked, and so does one
+  // whose chain of openers passes through such a page, also once that page closed.
+  it.each([
+    ["every page's", { TURNO_TEST_UNTOLD: "*" }, "Other", 'window.open("", "keep")', "sibling"],
+    ["the script page's alone, writing into its opener,", { TURNO_TEST_UNTOLD: "Other" }, "Other", "opener", "sibling"],
+    [
+      "the window's alone, a page of the origin,",
+      { TURNO_TEST_UNTOLD: "Keep" },
+      "Other",
+      'window.open("", "keep")',
+      "page",
+    ],
+    [
+      "the middle page's, of the opener, the page and the window it opened,",
+      { TURNO_TEST_UNTOLD: "Other" },
+      "Opener",
+      'window.open("", "keep")',
+      "chain",
+    ],
+    [
+      "the middle page's, which closed, of the opener, the page and the window it opened,",
+      { TURNO_TEST_UNTOLD: "Other" },
+      "Opener",
+      'window.open("", "keep")',
+      "closed",
+    ],
+  ] as const)(
+    "reads the window also when the browser does not tell %s target",
+    (_, env, tab, into, layout) => blankWindow(env, tab, into, layout),
+    90_000,
+  );
 
   it("plays human-like input in its own tab", async () => {
     const dir = await startUserChrome();

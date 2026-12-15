@@ -33,7 +33,7 @@ import { captchaKeyOf, captchaSourceLabel, resolveCaptchaSource } from "./captch
 import { refuseWhileBackground } from "./background-state.js";
 import { heldLines } from "./batch.js";
 import { coveredBeforeCall, resolveFailure } from "./diagnose.js";
-import { allFramesOf, originOf, reachesOpener } from "./page-origin.js";
+import { allFramesOf, originOf, pageOpener, reachesOpener, targetInfo } from "./page-origin.js";
 import {
   type Engine,
   type EngineFlags,
@@ -125,7 +125,7 @@ import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
 import { AgentCode, type ScriptCall, codeUrlRefusal, ownBody, scriptOriginsFile } from "./agent-code.js";
 import { UrlMask } from "./url-mask.js";
-import { ScriptStart, StorageGuard, type StorageSeen } from "./storage-guard.js";
+import { type ScriptGroup, ScriptStart, StorageGuard, type StorageSeen } from "./storage-guard.js";
 import { StepReports } from "./step-reports.js";
 import { type SystemProxy, systemProxy } from "./system-proxy.js";
 import { type ExitProxy, checkExit } from "./exit-geo.js";
@@ -784,6 +784,8 @@ interface Running {
 
 /** Input the agent's own action can still cause after its call ends (a focus moving, a scroll easing out). */
 const ACTIVITY_GRACE_MS = 400;
+/** How long the read after a script asks the browser again about a page's target it did not tell. */
+const UNTOLD_ASK_MS = 1_500;
 
 /** How a call went through the pause gate, for the live view's timeline. */
 interface GateTrace {
@@ -863,6 +865,26 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly dialogPages = new Set<Page>();
   /** Each popup's opener, once known (`page.opener()`). */
   private readonly openerOf = new WeakMap<Page, Page>();
+  /** Resolves once a page's opener is in `openerOf` and its target in `targets`. */
+  private readonly openerKnown = new WeakMap<Page, Promise<void>>();
+  /** Each page's Chrome target id (`Target.getTargetInfo`). */
+  private readonly targetOf = new WeakMap<Page, string>();
+  /** The open pages of Chrome whose target the browser did not tell (`targetInfo` timed out or failed). */
+  private readonly untold = new Set<Page>();
+  /**
+   * Each target's opener as Chrome told it when turno first saw the page. Kept after the page
+   * closes, so the pages it opened stay linked through it.
+   */
+  private readonly targets = new Map<string, string | undefined>();
+  /** Attach mode: the pages open when turno attached. */
+  private readonly preexisting = new WeakSet<Page>();
+  /** The targets of those whose opener Chrome did not report, linked to one another (`related`). */
+  private readonly unopened = new Set<string>();
+  /**
+   * Each page target's opener as Chrome reported it when the target was created: once that opener
+   * closes, Chrome reports none for the page (a tab that opens a window and closes at once).
+   */
+  private readonly created = new Map<string, string>();
   /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
   private readonly chromiumPages = new WeakSet<Page>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
@@ -1177,12 +1199,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // Every backend of this browser (each session's too, with "sharing": "tabs") runs these tools.
       const pathsOn = () => (currentCallLevel() ?? tuning.humanize.level) !== "off";
       const tools = cursor ? cursorTools(humanized, new CursorInput(cursor, pathsOn)) : humanized;
+      let openers: CDPSession | undefined;
       const backend = new BrowserBackend(sessionConfig, launched.context, tools, {
         ...(idle ? { idleTimer: idle } : {}),
         dispose: async () => {
           gone();
           meter?.close();
           await recording?.close().catch(() => {});
+          await openers?.detach().catch(() => {});
           await launched.close();
         },
       });
@@ -1190,6 +1214,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         launched.engine === "chrome" ||
         launched.engine === "attach" ||
         (launched.engine === "upstream" && launched.context.browser()?.browserType().name() === "chromium");
+      openers = chromium ? await this.discoverOpeners(launched.context) : undefined;
       // Every snapshot of every page masks its password and one-time code fields.
       const masked = new WeakSet<Page>();
       const mask = (page: Page) => {
@@ -1205,11 +1230,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // A popup's opener: a dialog in the popup holds the opener's calls too (they share a
         // renderer), so the opener is known before the dialog is told about.
         const opener = Promise.resolve()
-          .then(() => page.opener())
+          .then(() => pageOpener(page))
           .then((o) => {
             if (o) this.openerOf.set(page, o);
           })
           .catch(() => {});
+        // Its target and opener as the browser process says, read once: the raw opener id links
+        // pages whose opener turno never saw (attach mode) or that closed since.
+        const target = chromium ? targetInfo(page).then((info) => this.told(page, info)) : undefined;
+        this.openerKnown.set(
+          page,
+          Promise.all([opener, target]).then(() => {}),
+        );
         page.on("dialog", (dialog) => {
           // A dialog of a page that holds filled values, or of one whose scripts may reach such
           // a page (its popup or opener, a page or frame of its origin, a frame with a blank or
@@ -1234,9 +1266,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           this.openDialogs.set(page, left);
           if (!left.length) this.dialogPages.delete(page);
         });
-        page.once("close", () => this.dialogPages.delete(page));
+        page.once("close", () => {
+          this.dialogPages.delete(page);
+          this.untold.delete(page);
+        });
       };
-      for (const page of launched.context.pages()) mask(page);
+      for (const page of launched.context.pages()) {
+        if (launched.engine === "attach") this.preexisting.add(page);
+        mask(page);
+      }
       launched.context.on("page", mask);
       this.host.agentCode.userBrowser = launched.userBrowser === true;
       // An identity's own Chrome profile keeps what a script left for a site across restarts, so
@@ -1778,6 +1816,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     page: Page | undefined,
     scope?: ScriptStart,
   ): Promise<StorageSeen> {
+    try {
+      return await this.readStorage(context, page, scope);
+    } finally {
+      // The read stops watching pages and frames itself; this covers a read that threw.
+      scope?.stop();
+    }
+  }
+
+  private async readStorage(
+    context: BrowserContext,
+    page: Page | undefined,
+    scope?: ScriptStart,
+  ): Promise<StorageSeen> {
     if (!page || page.isClosed()) return await this.host.storage.refresh(context, page, undefined, scope);
     let listener: ((p: Page) => void) | undefined;
     const held = new Promise<void>((resolve) => {
@@ -1835,11 +1886,83 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       for (let i = 0; i < 16; i++) {
         const up = this.openerOf.get(at);
         if (!up) break;
-        if (!(await reachesOpener(at))) return false;
+        if ((await reachesOpener(at)) !== true) return false;
         at = up;
       }
     }
     return true;
+  }
+
+  /** A page script's group, for the read after it (`ScriptStart`): the pages linked by opener. */
+  private readonly scriptGroup: ScriptGroup = {
+    known: async (pages) => {
+      await Promise.all(pages.map((p) => this.openerKnown.get(p)));
+      // Asked again, with more time, about each page the browser did not tell (a busy machine).
+      await Promise.all([...this.untold].map(async (p) => this.told(p, await targetInfo(p, UNTOLD_ASK_MS))));
+    },
+    related: async (page, pages) => {
+      // The targets linked by opener as Chrome reported it, joined.
+      const root = new Map<string, string>();
+      const find = (id: string): string => {
+        let at = id;
+        while (root.get(at) && root.get(at) !== at) at = root.get(at) as string;
+        return at;
+      };
+      for (const [id, openerId] of this.targets) if (openerId) root.set(find(id), find(openerId));
+      // In attach mode, the pages open before it whose opener Chrome did not report are one group.
+      const [first, ...rest] = this.unopened;
+      for (const id of rest) if (first && find(id) !== find(first)) root.set(find(id), find(first));
+      const target = this.targetOf.get(page);
+      // A chain of openers that ends at a target never recorded may pass through a page whose target
+      // was untold, which may have closed since.
+      const dangles = (id: string | undefined) => !!id && !this.targets.has(find(id));
+      return new Set(
+        pages.filter((p) => {
+          const other = this.targetOf.get(p);
+          if (target && other && find(target) === find(other)) return true;
+          // Otherwise a page counts when its target or the script page's is untold or dangles, or
+          // as Playwright tells its opener (another engine's pages, an opener turno saw).
+          const untold = this.untold.has(p) || this.untold.has(page) || dangles(other) || dangles(target);
+          return untold || this.family(p, page);
+        }),
+      );
+    },
+    blankOrigin: (frame) => this.host.guard.blankOrigin(frame),
+    dialog: (page) => (this.openDialogs.get(page) ?? []).length > 0,
+  };
+
+  /** Records what the browser told of `page`'s target, or that it told nothing. */
+  private told(page: Page, info: Awaited<ReturnType<typeof targetInfo>>): void {
+    if (!info) {
+      if (!page.isClosed()) this.untold.add(page);
+      return;
+    }
+    this.untold.delete(page);
+    this.targetOf.set(page, info.targetId);
+    const openerId = info.openerId ?? this.created.get(info.targetId);
+    this.targets.set(info.targetId, openerId);
+    if (this.preexisting.has(page) && !openerId) this.unopened.add(info.targetId);
+  }
+
+  /** Records each page target's opener as Chrome reports it at creation (`created`), on a session it returns. */
+  private async discoverOpeners(context: BrowserContext): Promise<CDPSession | undefined> {
+    const cdp = await context
+      .browser()
+      ?.newBrowserCDPSession()
+      .catch(() => undefined);
+    if (!cdp) return undefined;
+    const events = cdp as unknown as { on<T>(e: string, f: (x: T) => void): void };
+    events.on(
+      "Target.targetCreated",
+      ({ targetInfo: t }: { targetInfo: { targetId: string; type: string; openerId?: string } }) => {
+        if (t.type !== "page" || !t.openerId) return;
+        this.created.set(t.targetId, t.openerId);
+        // A page already told with no opener: the one reported here is the one it had.
+        if (this.targets.has(t.targetId) && !this.targets.get(t.targetId)) this.targets.set(t.targetId, t.openerId);
+      },
+    );
+    await cdp.send("Target.setDiscoverTargets", { discover: true }).catch(() => {});
+    return cdp;
   }
 
   /** Whether two pages share a first opener: a tab and the popups opened from it, at any depth. */
@@ -2306,7 +2429,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const { filename: _, ...rest } = callArgs;
         callArgs = rest;
       }
-      const scope = name === "browser_evaluate" ? new ScriptStart(browserContext, page()) : undefined;
+      const scope = name === "browser_evaluate" ? new ScriptStart(browserContext, page(), this.scriptGroup) : undefined;
       if (counted) network++;
       if (saving) state++;
       let result: ToolResult;
@@ -2325,7 +2448,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } finally {
         scope?.stop();
       }
-      if (!seen.complete && SCRIPT_TOOLS.has(name)) return unreadScriptResult(name, result, json);
+      if (!seen.complete && SCRIPT_TOOLS.has(name))
+        return unreadScriptResult(name, result, json, stalledTab(seen, context));
       const masked = saveTo
         ? await this.saveScriptResult(context, result, saveTo, args, json)
         : storage.maskResult(name, result, seen);
@@ -2809,7 +2933,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.pending();
       }
       const scope =
-        name === "browser_evaluate_page" && browserContext ? new ScriptStart(browserContext, scriptPage()) : undefined;
+        name === "browser_evaluate_page" && browserContext
+          ? new ScriptStart(browserContext, scriptPage(), this.scriptGroup)
+          : undefined;
       let result: ToolResult;
       // The watcher stops on every way out, a throw before the call's promise exists included.
       try {
@@ -2823,7 +2949,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (SCRIPT_TOOLS.has(name) && browserContext) {
           this.scriptReturned();
           const seen = await this.refreshStorage(browserContext, scriptPage(), scope);
-          if (!seen.complete) result = unreadScriptResult(name, result, json);
+          if (!seen.complete)
+            result = unreadScriptResult(
+              name,
+              result,
+              json,
+              stalledTab(seen, scriptView ? backendContext(scriptView.backend) : undefined),
+            );
         }
       } finally {
         scope?.stop();
@@ -3990,7 +4122,7 @@ function withDownloads(
  * returned is shown only once the read has run, so it waits for the next call. The result's modal
  * state (the dialog the page shows) stays, for the agent to answer it.
  */
-function unreadScriptResult(name: string, result: ToolResult, json: boolean): ToolResult {
+function unreadScriptResult(name: string, result: ToolResult, json: boolean, stalled = ""): ToolResult {
   const modal = result.content
     .map((part) =>
       part.type === "text"
@@ -4000,9 +4132,21 @@ function unreadScriptResult(name: string, result: ToolResult, json: boolean): To
     .find((section) => section !== undefined)
     ?.trimEnd();
   return errorResult(
-    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${modal ? `\n\n${modal}` : ""}`,
+    `${name} ran, but its result is not shown: this page's web storage could not be read after it, or the script left the page's origin, or a page it opened closed or moved to another site, and a script's result is shown only once it has been. What the script did in the page stays done. If the page shows a dialog, answer it with browser_handle_dialog first, then run the script again.${name === "browser_run_code_unsafe" ? "" : " A script that opens a page of another site, or sends a page it opened to another site, has its result withheld each time it runs: open the page with one call, then read it with another."}${stalled}${modal ? `\n\n${modal}` : ""}`,
     json,
   );
+}
+
+/** The sentence that names another tab of the script's group whose read did not finish, if any. */
+function stalledTab(seen: StorageSeen, tabs: { tabs(): { page: Page }[] } | undefined): string {
+  const stalled = seen.stalled;
+  if (!stalled || stalled.page.isClosed()) return "";
+  // Numbered as browser_tabs lists them.
+  const index = tabs?.tabs().findIndex((tab) => tab.page === stalled.page) ?? -1;
+  const tab = index >= 0 ? `Tab ${index} (${stalled.page.url()})` : `The tab at ${stalled.page.url()}`;
+  return stalled.dialog
+    ? ` ${tab} shows a dialog: select it with browser_tabs and answer it with browser_handle_dialog, then run the script again.`
+    : ` ${tab} did not answer in time.`;
 }
 
 /** Attach mode: a `browser_tabs` select that made one of the user's tabs current says so. */

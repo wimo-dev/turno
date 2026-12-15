@@ -118,6 +118,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "TURNO_BROWSER_CODE_HELPER",
         "command:<absolute path>: the program browser_login asks for a one-time code a site sends by email or SMS, when the vault holds no TOTP secret for it",
       ],
+      [
+        "TURNO_TEST_UNTOLD",
+        "for turno-browser's own tests only: the browser is taken not to tell a page's Chrome target or opener when its URL holds this text (*: every page), and has 10 s to tell every other page's",
+      ],
     ],
   },
   {

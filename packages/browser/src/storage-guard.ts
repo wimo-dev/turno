@@ -40,33 +40,36 @@ const STORAGE_READ_MS = 750;
  * The page's localStorage and sessionStorage items, or none when they cannot be read in time or
  * `held` resolves first: a dialog that holds the page's scripts holds the read with them, so the
  * read would only run out its time. `complete` says whether both were read; the next call reads
- * them again. After a page script (`scope`), the pages it opened are read too, each of its own
- * origin.
+ * them again. After a page script (`scope`), the frames of the script's origin in the other pages
+ * of its group are read too (`ScriptStart`), all at once.
  */
 async function webStorage(
   page: Page | undefined,
   held?: Promise<void>,
   scope?: ScriptStart,
-): Promise<{ local: Item[]; session: Item[]; complete: boolean }> {
-  if (!page || page.isClosed())
-    return { local: [], session: [], complete: !scope?.left(page) && !scope?.opened.length };
+): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled }> {
+  if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page) };
   // A read of a page that is navigating waits for its next document: when the script's page
-  // started a navigation, the read that runs out its time waits for that navigation to load
-  // (`ScriptStart.loaded`), once, and has its time again, so the limit holds for the read alone.
-  const read = async (target: Page, kind: "localStorage" | "sessionStorage", from: string | undefined) => {
+  // started a navigation, a read of that page (`own`) that runs out its time waits for that
+  // navigation to load (`ScriptStart.loaded`), once, and has its time again, so the limit holds
+  // for the read alone. A read of another page of the group does not wait.
+  const timed = async <T>(
+    work: (over: () => boolean) => Promise<T | undefined>,
+    own = false,
+  ): Promise<T | undefined> => {
     let timer: NodeJS.Timeout | undefined;
     let over = false;
-    const items = itemsOf(target, kind, from, () => over);
+    const result = work(() => over);
     const late = Symbol("late");
     // The wait for a navigation also ends when the read itself answers.
-    const answered = items.then(
+    const answered = result.then(
       () => true,
       () => true,
     );
     try {
       for (let waited = false; ; waited = true) {
         const found = await Promise.race([
-          items,
+          result,
           new Promise<typeof late>((resolve) => {
             timer = setTimeout(() => resolve(late), STORAGE_READ_MS);
           }),
@@ -74,59 +77,156 @@ async function webStorage(
         ]);
         clearTimeout(timer);
         if (found !== late) return found;
-        if (waited || target !== scope?.page || !(await Promise.race([scope.loaded(held), answered]))) return undefined;
+        if (waited || !own || !scope || !(await Promise.race([scope.loaded(held), answered]))) return undefined;
       }
     } finally {
       over = true;
       clearTimeout(timer);
     }
   };
-  const both = (target: Page, from: string | undefined) =>
-    Promise.all([read(target, "localStorage", from), read(target, "sessionStorage", from)]);
-  const own = await both(page, scope ? scope.origin : originOf(page.url()));
+  const origin = scope ? await scope.ready : originOf(page.url());
+  // A script page whose URL gives no origin (a blank page of its opener's) is read by the origin its
+  // document reports; one whose origin could not be read is not finished.
+  const byDocument = !!scope && originOf(page.url()) === undefined && origin !== OPAQUE;
+  const own = page === scope?.page;
+  const ownRead = byDocument
+    ? timed(() => frameItems(page.mainFrame()), own).then((got) =>
+        origin !== undefined && got?.origin === origin ? [got.local, got.session] : [undefined, undefined],
+      )
+    : Promise.all(
+        (["localStorage", "sessionStorage"] as const).map((kind) =>
+          timed((over) => itemsOf(page, kind, origin === OPAQUE ? undefined : origin, over), own),
+        ),
+      );
+  const [[local, session], group] = await Promise.all([
+    ownRead,
+    scope ? scope.readGroup(page, (frame) => timed(() => frameItems(frame))) : undefined,
+  ]);
   const left = scope?.left(page) ?? false;
-  const opened = await Promise.all(
-    (scope?.opened ?? []).map(async (p) =>
-      p.isClosed() || (await scope?.moved(p)) ? [undefined, undefined] : both(p, originOf(p.url())),
-    ),
-  );
-  const reads = [own, ...opened];
   return {
-    local: reads.flatMap(([local]) => local ?? []),
-    session: reads.flatMap(([, session]) => session ?? []),
-    complete: !left && reads.every(([local, session]) => local !== undefined && session !== undefined),
+    local: [...(local ?? []), ...(group?.local ?? [])],
+    session: [...(session ?? []), ...(group?.session ?? [])],
+    complete: !left && local !== undefined && session !== undefined && (group?.complete ?? true),
+    ...(group?.stalled ? { stalled: group.stalled } : {}),
   };
 }
 
+/** A page of the script's group whose read did not finish: it shows a dialog, or did not answer. */
+export interface Stalled {
+  page: Page;
+  dialog: boolean;
+}
+
+/** A frame's origin and web storage, read in an isolated world: its own origin, whatever its URL says. */
+async function frameItems(frame: Frame): Promise<{ origin: string; local?: Item[]; session?: Item[] } | undefined> {
+  return await frame
+    .evaluate(
+      () => {
+        const all = (s: Storage) =>
+          Array.from({ length: s.length }, (_, i) => {
+            const name = s.key(i) ?? "";
+            return { name, value: s.getItem(name) ?? "" };
+          });
+        try {
+          return { origin: self.origin, local: all(localStorage), session: all(sessionStorage) };
+        } catch {
+          return { origin: self.origin };
+        }
+      },
+      undefined,
+      undefined,
+      true,
+    )
+    .catch(() => undefined);
+}
+
+/** Whether `url` is a blank or srcdoc document's, whose origin is its creator's. */
+function isBlank(url: string): boolean {
+  return url === "" || /^about:(blank|srcdoc)([?#]|$)/.test(url);
+}
+
+/** The origin a document reports when it has none of its own (`data:`, a sandboxed frame). */
+const OPAQUE = "null";
+
+/** A document a watched frame showed during the script, as it was recorded: see `ScriptStart`. */
+interface Shown {
+  frame: Frame;
+  /** The URLs of the frame and its ancestors, the top last, when it showed the document. */
+  chain: string[];
+  /** The origin of the page that opened the frame's page: its first, blank document's. */
+  seed?: string | typeof SCRIPT;
+  /** Whether it is the first document of a page that opened, before any other it showed. */
+  first?: boolean;
+  /** Whether the frame moved during the script (not a document seen as the script started). */
+  moved: boolean;
+}
+
+/** The seed of a page the script's own page opened: of the script's origin, however it is read. */
+const SCRIPT = Symbol("script");
+
+/** How a page script's read meets the script page's group (`host.ts` keeps the opener links). */
+export interface ScriptGroup {
+  /** Resolves once the opener of each of `pages` is known. */
+  known(pages: readonly Page[]): Promise<void>;
+  /**
+   * Those of `pages` linked to `page` by opener as Chrome reported it, either way and at any
+   * depth, also once the opener closed or the page no longer reaches it.
+   */
+  related(page: Page, pages: readonly Page[]): Promise<Set<Page>>;
+  /** Whether `page` shows a dialog now. */
+  dialog(page: Page): boolean;
+  /** The origin a blank or srcdoc frame reported last, when known. */
+  blankOrigin?(frame: Frame): string | undefined;
+}
+
 /**
- * Where a page script started, for the read after it: that read is complete only on the same
- * page, still open and of the origin the script started on, and on each page that opened before
- * the read ends, still open and of one origin all along (a popup keeps its own sessionStorage,
- * and it can close or move to another site before the read). A page with an opener starts with a
- * blank document of its opener's origin that the opener can write to, and a blank document is of
- * the origin of the page that opened it, so a popup that shows another site counts as moved.
- * The watcher listens to the whole browser context, not to the `popup` event of the script's tab:
- * a page that a page the script opened opens in turn is a popup of that page, not of the
- * script's. So a page another session opens meanwhile counts too, and can withhold this result.
- * A navigation of the script's page's main frame (a form the script submits) is watched as well,
- * for the read to wait for its document (`loaded`).
+ * Where a page script started, for the read after it: that read is complete only on the same page,
+ * still open and of the origin the script started on, and on the script page's group: the pages
+ * linked to it by opener, either way and at any depth, the only windows its scripts can reach
+ * (`window.open("", name)` looks in the group only). `host.ts` records the opener Chrome reports
+ * for each page as the page is created, so a link stays once the opener closes or the page no
+ * longer reaches it (`noopener`, COOP, `opener = null`). The script's origin is its page's, read
+ * from the document when the URL does not say (a blank page): a read that cannot tell it is not
+ * finished. In the group, the top document of each other page is read unless its URL gives another
+ * origin, and each frame whose storage is apart from its page's top document (under a document of
+ * another origin, or under a blank top document), in the isolated world, which reports the frame's
+ * own origin; its items are kept when that is the script's. The read counts as not finished when a
+ * frame to read does not answer in time (a dialog that holds it), when a page of the group whose
+ * frames are all of the script's origin shows a dialog (it holds them all), or when a frame that
+ * showed a document of the script's origin with storage of its own then showed another origin,
+ * detached, or closed with its page. A popup starts with a blank document of its opener's origin,
+ * so one that shows another site counts as that. A navigation of the script's page's main frame (a
+ * form the script submits) is watched as well, for the read to wait for its document (`loaded`).
  */
 export class ScriptStart {
-  readonly origin: string | undefined;
-  /** The pages that opened since the script started, until the read stops watching. */
-  readonly opened: Page[] = [];
-  /** The URLs each opened page's main frame showed while watched. */
-  private readonly shown = new Map<Page, string[]>();
+  /** The script's origin; undefined when it could not be read, `OPAQUE` when it has none. */
+  readonly ready: Promise<string | undefined>;
+  private readonly watched = new Set<Page>();
+  private readonly shown: Shown[] = [];
+  private readonly detached = new Set<Frame>();
   private readonly unwatch: (() => void)[] = [];
+  private readonly seeds: Promise<void>[] = [];
   private readonly onPage = (page: Page) => {
-    this.opened.push(page);
-    const urls = [page.url()];
-    this.shown.set(page, urls);
-    const onNavigated = (frame: Frame) => {
-      if (frame === page.mainFrame()) urls.push(frame.url());
-    };
-    page.on("framenavigated", onNavigated);
-    this.unwatch.push(() => page.off("framenavigated", onNavigated));
+    this.watch(page);
+    const main = page.mainFrame();
+    // A page that opens starts with a blank document of its opener's origin (a tab nobody opened
+    // has none to keep), which the event may already have left behind.
+    this.seeds.push(
+      page
+        .opener()
+        .then((opener) => {
+          if (opener)
+            this.shown.push({
+              frame: main,
+              chain: [],
+              seed: opener === this.page ? SCRIPT : originOf(opener.url()),
+              first: true,
+              moved: true,
+            });
+        })
+        .catch(() => {}),
+    );
+    if (!isBlank(page.url())) this.note(main, true);
   };
   /** The request of a navigation of the page's main frame that has no document yet. */
   private navigating: Request | undefined;
@@ -151,16 +251,6 @@ export class ScriptStart {
     this.settled?.();
   };
 
-  /** Whether opened `page` showed documents of more than one origin: see the class. */
-  async moved(page: Page): Promise<boolean> {
-    const opener = await page.opener().catch(() => null);
-    const from = opener === this.page ? this.origin : opener ? originOf(opener.url()) : undefined;
-    const of = (url: string) =>
-      url === "" || url === "about:blank" || url === "about:srcdoc" ? from : (originOf(url) ?? `opaque ${url}`);
-    const urls = [...(this.shown.get(page) ?? []), page.url()];
-    return new Set([...(opener ? [from] : []), ...urls.map(of)]).size > 1;
-  }
-
   /**
    * Waits until a navigation of the page's main frame since the script started has brought its
    * document to `domcontentloaded` or ended without one, for up to `NAVIGATION_CAP_MS` or until
@@ -182,7 +272,7 @@ export class ScriptStart {
       ]);
       try {
         if (this.navigating) await Promise.race([new Promise<void>((resolve) => (this.settled = resolve)), cut]);
-        if (this.committed && !this.navigating && originOf(page.url()) === this.origin) {
+        if (this.committed && !this.navigating && originOf(page.url()) === (await this.ready)) {
           const timeout = Math.max(1, deadline - performance.now());
           await Promise.race([page.waitForLoadState("domcontentloaded", { timeout }).catch(() => {}), cut]);
         }
@@ -197,8 +287,25 @@ export class ScriptStart {
   constructor(
     private readonly context: BrowserContext,
     readonly page: Page | undefined,
+    private readonly group?: ScriptGroup,
   ) {
-    this.origin = page ? originOf(page.url()) : undefined;
+    const byUrl = page ? originOf(page.url()) : undefined;
+    this.ready =
+      !page || byUrl !== undefined
+        ? Promise.resolve(byUrl)
+        : bounded(
+            page
+              .mainFrame()
+              .evaluate(() => self.origin, undefined, undefined, true)
+              .catch(() => undefined),
+          );
+    for (const p of context.pages()) {
+      if (p === page) continue;
+      this.watch(p);
+      for (const frame of p.frames()) this.note(frame, false);
+    }
+    for (const frame of page?.frames() ?? []) if (frame !== page?.mainFrame()) this.note(frame, false);
+    if (page) this.watch(page);
     context.on("page", this.onPage);
     if (!page) return;
     page.on("request", this.onRequest);
@@ -208,7 +315,163 @@ export class ScriptStart {
     page.on("close", this.end);
   }
 
-  /** Stops watching for pages that open and for navigations: the read calls it, and the caller when none follows. */
+  private watch(page: Page): void {
+    this.watched.add(page);
+    const navigated = (frame: Frame) => {
+      if (frame !== this.page?.mainFrame()) this.note(frame, true);
+    };
+    const detached = (frame: Frame) => {
+      this.detached.add(frame);
+    };
+    page.on("frameattached", navigated);
+    page.on("framenavigated", navigated);
+    page.on("framedetached", detached);
+    this.unwatch.push(() => {
+      page.off("frameattached", navigated);
+      page.off("framenavigated", navigated);
+      page.off("framedetached", detached);
+    });
+  }
+
+  /** Records the document `frame` shows now; its origin is told once the script's is known. */
+  private note(frame: Frame, moved: boolean): void {
+    const chain: string[] = [];
+    for (let at: Frame | null = frame; at; at = at.parentFrame()) chain.push(at.url());
+    this.shown.push({ frame, chain, moved });
+  }
+
+  /**
+   * The origin of a document `frame` showed, by its URLs: a blank or srcdoc frame's is its
+   * nearest ancestor's that has one; a blank top document of a page that was open already counts
+   * as the script's.
+   */
+  private from(shown: Shown, origin: string): string | undefined {
+    if (shown.seed !== undefined) return shown.seed === SCRIPT ? origin : shown.seed;
+    for (const url of shown.chain) if (!isBlank(url)) return originOf(url) ?? `opaque ${url}`;
+    return origin;
+  }
+
+  /**
+   * Whether a document of the script's origin, in a frame whose chain of URLs is `chain` (the frame
+   * first, the top last), keeps storage apart from its page's top document: it is the top
+   * document, or a frame up its chain is of another origin, or the top one is blank.
+   */
+  private own(chain: readonly string[], origin: string): boolean {
+    return (
+      chain.length < 2 || chain.some((url, i) => (isBlank(url) ? i === chain.length - 1 : originOf(url) !== origin))
+    );
+  }
+
+  /**
+   * The frames that showed a document of the script's origin with storage of its own (`ours`),
+   * and those of them that then showed another, detached, or closed with their page (`left`).
+   */
+  private history(origin: string): { ours: Set<Frame>; left: Set<Frame> } {
+    const state = new Map<Frame, { ours: boolean; foreign: boolean; left: boolean }>();
+    const ordered = [...this.shown.filter((s) => s.first), ...this.shown.filter((s) => !s.first)];
+    for (const shown of ordered) {
+      const seen = state.get(shown.frame) ?? { ours: false, foreign: false, left: false };
+      const chain = shown.seed !== undefined ? [""] : shown.chain;
+      if (this.from(shown, origin) === origin && this.own(chain, origin)) seen.ours = true;
+      else {
+        seen.foreign = true;
+        if (seen.ours) seen.left = true;
+      }
+      state.set(shown.frame, seen);
+    }
+    const ours = new Set<Frame>();
+    const left = new Set<Frame>();
+    for (const [frame, seen] of state) {
+      if (!seen.ours) continue;
+      ours.add(frame);
+      if (seen.left || this.detached.has(frame) || frame.page().isClosed()) left.add(frame);
+    }
+    return { ours, left };
+  }
+
+  /**
+   * Reads the frames of the script's origin in the other pages of `page`'s group, each with
+   * `read` (bounded by the caller): see the class.
+   */
+  async readGroup(
+    page: Page,
+    read: (frame: Frame) => Promise<Awaited<ReturnType<typeof frameItems>>>,
+  ): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled }> {
+    const out = { local: [] as Item[], session: [] as Item[], complete: true } as {
+      local: Item[];
+      session: Item[];
+      complete: boolean;
+      stalled?: Stalled;
+    };
+    const origin = await this.ready;
+    if (origin === undefined) {
+      out.complete = false;
+      return out;
+    }
+    // A document with no origin of its own has no storage, and no other document is of its origin.
+    if (origin === OPAQUE) return out;
+    await Promise.all([this.group?.known([...this.watched]), ...this.seeds]);
+    const { ours, left } = this.history(origin);
+    const moved = new Set(this.shown.filter((s) => s.moved).map((s) => s.frame));
+    // The frames to read now, by page: the top document of each other page (unless its URL gives
+    // another origin), and each frame whose storage is apart from its top document's, unless its
+    // origin is known to be another one.
+    const toRead = new Map<Page, Frame[]>();
+    for (const p of this.watched) {
+      if (p.isClosed()) continue;
+      const frames = p.frames().filter((frame) => {
+        if (frame === page.mainFrame()) return false;
+        const url = frame.url();
+        // A top document is read unless its URL says it is of another origin.
+        if (!frame.parentFrame()) return originOf(url) === undefined || originOf(url) === origin;
+        const blank = isBlank(url);
+        if (!blank && originOf(url) !== origin) return false;
+        const known = blank && !moved.has(frame) ? this.group?.blankOrigin?.(frame) : undefined;
+        if (known !== undefined && known !== origin) return false;
+        const chain: string[] = [];
+        for (let at: Frame | null = frame; at; at = at.parentFrame()) chain.push(at.url());
+        return this.own(chain, origin);
+      });
+      if (frames.length) toRead.set(p, frames);
+    }
+    const watched = new Set([...ours].map((frame) => frame.page()));
+    const near = [...new Set([...toRead.keys(), ...watched])].filter((p) => p !== page);
+    const group = this.group ? await this.group.related(page, near) : new Set(near);
+    group.add(page);
+    for (const frame of left) if (group.has(frame.page())) out.complete = false;
+    const reads: Promise<void>[] = [];
+    for (const [p, frames] of toRead) {
+      if (!group.has(p)) continue;
+      const dialog = p !== page && !!this.group?.dialog(p);
+      // A dialog of a page whose every frame is of the script's origin holds them all: not
+      // finished at once. Any other page with a dialog is read too, its top document included when
+      // of the script's origin or blank, and a frame the dialog holds runs out its time. "Of the
+      // script's origin" is judged by each frame's URL, so a blank frame (no origin in its URL)
+      // sends its page down that path: safe, only slower (up to STORAGE_READ_MS).
+      if (dialog && p.frames().every((frame) => originOf(frame.url()) === origin)) {
+        out.complete = false;
+        out.stalled ??= { page: p, dialog };
+        continue;
+      }
+      for (const frame of frames)
+        reads.push(
+          read(frame).then((got) => {
+            if (!got) {
+              out.complete = false;
+              if (p !== page) out.stalled ??= { page: p, dialog: !!this.group?.dialog(p) };
+            } else if (got.origin === origin) {
+              if (!got.local || !got.session) out.complete = false;
+              out.local.push(...(got.local ?? []));
+              out.session.push(...(got.session ?? []));
+            }
+          }),
+        );
+    }
+    await Promise.all(reads);
+    return out;
+  }
+
+  /** Stops watching pages, frames and navigations: the read calls it, and the caller when none follows. */
   stop(): void {
     this.context.off("page", this.onPage);
     this.page?.off("request", this.onRequest);
@@ -223,6 +486,21 @@ export class ScriptStart {
   left(page: Page | undefined): boolean {
     this.stop();
     return page !== this.page || !!page?.isClosed();
+  }
+}
+
+/** `work`, or undefined once the storage read's limit has passed. */
+async function bounded<T>(work: Promise<T>): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => resolve(undefined), STORAGE_READ_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -270,6 +548,8 @@ export interface StorageSeen {
    * page script it follows left its page (`ScriptStart`).
    */
   complete: boolean;
+  /** Another page of the script's group whose read did not finish. */
+  stalled?: Stalled;
 }
 
 export class StorageGuard {

@@ -171,8 +171,11 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
       res.end(`<title>coop</title><script>alert("Session about to end")</script>`);
       return;
     }
-    if (req.url === "/coop-opener") {
-      res.end(`<title>opener</title><button id="open" onclick="window.open('/coop-popup')">Open</button>`);
+    if (req.url === "/coop-opener" || req.url === "/coop-other-opener") {
+      // The same page of the tab's origin, or of another site (the same server under another host name).
+      const other = `http://${String(req.headers.host).replace("127.0.0.1", "localhost")}`;
+      const popup = req.url === "/coop-opener" ? "/coop-popup" : `${other}/coop-popup`;
+      res.end(`<title>opener</title><button id="open" onclick="window.open('${popup}')">Open</button>`);
       return;
     }
     if (req.url === "/frame-alert-on-message") {
@@ -573,20 +576,22 @@ describe.skipIf(reason !== undefined)(
       120_000,
     );
 
-    // A popup of another site, one of the tab's origin that COOP cut off from it, and a frame of
-    // another site (in the tab, or in a popup of the tab's origin) run in a renderer of their own:
-    // their alert holds nothing of the tab, so the tab's web storage is read after the call as with
-    // no dialog. `then` runs in the tab once the value is kept: it has the frame alert, or keeps the
-    // tab's renderer at work a moment so that the read takes a while.
+    // A popup of another site (COOP or not) and a frame of another site (in the tab, or in a popup
+    // of the tab's origin) run in a renderer of their own: their alert holds nothing of the tab,
+    // so the tab's web storage is read after the call as with no dialog. `then` runs in the tab once
+    // the value is kept: it has the frame alert, or keeps the tab's renderer at work a moment so
+    // that the read takes a while. A popup of the tab's origin stays in the tab's group, COOP or
+    // not, so its alert holds the read of it: the result waits, and the call names its tab.
     const busy = "setTimeout(() => { const t = Date.now(); while (Date.now() - t < 400); })";
     it.each([
-      ["a popup of another site", "/other-site-opener", ""],
-      ["a popup of the tab's origin that COOP cut off", "/coop-opener", ""],
-      ["a frame of another site in the tab", "/other-site-frame", "frames[0].postMessage('go', '*')"],
-      ["a frame of another site in a popup of the tab's origin", "/frame-popup-opener", busy],
+      ["a popup of another site", "/other-site-opener", "", true],
+      ["a popup of another site that COOP cut off", "/coop-other-opener", "", true],
+      ["a frame of another site in the tab", "/other-site-frame", "frames[0].postMessage('go', '*')", true],
+      ["a frame of another site in a popup of the tab's origin", "/frame-popup-opener", busy, true],
+      ["a popup of the tab's origin that COOP cut off", "/coop-opener", "", false],
     ])(
       "reads the value a tab keeps in web storage while %s shows an alert",
-      async (_, path, then) => {
+      async (_, path, then, shown) => {
         const web = await site();
         onTestFinished(() => web.close());
         const client = await start();
@@ -608,9 +613,14 @@ describe.skipIf(reason !== undefined)(
         const kept = await timed(client, "browser_evaluate", {
           function: `() => { localStorage.setItem("session", ${JSON.stringify(token)}); ${then}; return "value:" + ${JSON.stringify(token)}; }`,
         });
-        expect(kept.isError, kept.text).toBe(false);
         expect(kept.text).not.toContain(token);
-        expect(kept.text).toContain("value:[masked]");
+        if (shown) {
+          expect(kept.isError, kept.text).toBe(false);
+          expect(kept.text).toContain("value:[masked]");
+        } else {
+          expect(kept.isError, kept.text).toBe(true);
+          expect(kept.text).toMatch(/Tab 1 \(http:\/\/127\.0\.0\.1:\d+\/coop-popup\) shows a dialog/);
+        }
       },
       120_000,
     );

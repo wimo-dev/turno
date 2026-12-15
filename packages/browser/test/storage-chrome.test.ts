@@ -207,18 +207,27 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     /**
      * `/` is a blank page; `/writer` keeps the fragment in its sessionStorage and goes on to the
      * other site's `/told`, which tells its opener; `/keeper` keeps it, tells its opener and stays.
+     * `/host` holds a frame of 127.0.0.1's `/` named `f`; `/nest` holds the other site's `/host`;
+     * `/framed` holds a frame of the other site's `/`.
      */
     async function pages() {
       const server = createServer((req, res) => {
         res.setHeader("content-type", "text/html");
+        const port = (server.address() as { port: number }).port;
         res.end(
-          req.url === "/writer"
-            ? `<title>Writer</title><script>sessionStorage.setItem("session", location.hash.slice(1)); location.replace(location.href.replace("127.0.0.1", "localhost").replace(/writer.*/, "told"));</script>`
-            : req.url === "/told"
-              ? `<title>Told</title><script>opener.postMessage("kept", "*");</script>`
-              : req.url === "/keeper"
-                ? `<title>Keeper</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*");</script>`
-                : "<title>Page</title><p>Page</p>",
+          req.url === "/host"
+            ? `<title>Host</title><iframe name="f" src="http://127.0.0.1:${port}/"></iframe>`
+            : req.url === "/nest"
+              ? `<title>Nest</title><iframe src="http://localhost:${port}/host"></iframe>`
+              : req.url === "/framed"
+                ? `<title>Framed</title><iframe src="http://localhost:${port}/"></iframe>`
+                : req.url === "/writer"
+                  ? `<title>Writer</title><script>sessionStorage.setItem("session", location.hash.slice(1)); location.replace(location.href.replace("127.0.0.1", "localhost").replace(/writer.*/, "told"));</script>`
+                  : req.url === "/told"
+                    ? `<title>Told</title><script>opener.postMessage("kept", "*");</script>`
+                    : req.url === "/keeper"
+                      ? `<title>Keeper</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*");</script>`
+                      : "<title>Page</title><p>Page</p>",
         );
       });
       servers.push(server);
@@ -330,6 +339,252 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       });
       expect(closed.text).not.toContain(t);
       expect(closed.text).toContain("browser_evaluate ran, but its result is not shown");
+    }, 120_000);
+
+    it("masks a value a script keeps in a window an earlier call opened and named", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const named = await call(client, "browser_evaluate", {
+        function: `() => { window.open("/", "keep"); return 1; }`,
+      });
+      expect(named.error, named.text).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { window.open("", "keep").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script in a popup keeps in its opener's sessionStorage", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const popup = await call(client, "browser_evaluate", { function: `() => { window.open("/"); return 1; }` });
+      expect(popup.error, popup.text).toBe(false);
+      expect((await call(client, "browser_tabs", { action: "select", index: 1 })).error).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { opener.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    /** Waits, in the page the script runs on, until `frame` shows 127.0.0.1's `/` and has loaded. */
+    const loaded = (frame: string) =>
+      `await new Promise((done) => { const at = setInterval(() => { try { const f = ${frame}; if (f.location.pathname === "/" && f.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); });`;
+
+    it.each(["sessionStorage", "localStorage"])(
+      "masks a value a script keeps in the %s of a frame of its origin, in a page of another site it opened",
+      async (kind) => {
+        const s = await pages();
+        addIdentity("script", sb.env);
+        const client = await start("script");
+        await call(client, "browser_navigate", { url: `${s.url}/` });
+        // Its result is not shown: the page it opened moved to another site.
+        await call(client, "browser_evaluate", {
+          function: `async () => { window.q = window.open("${s.other}/host"); ${loaded("q.frames[0]")} return 1; }`,
+        });
+        const t = token();
+        const kept = await call(client, "browser_evaluate", {
+          function: `() => { q.frames[0].${kind}.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+        });
+        expect(kept.error, kept.text).toBe(false);
+        expect(kept.text).toContain('"value:[masked]"');
+      },
+      120_000,
+    );
+
+    it("masks a value a script in a popup keeps in a frame of its origin in its opener", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.other}/host` });
+      // Its result is not shown: the popup moved from the opener's blank page to another site.
+      await call(client, "browser_evaluate", { function: `() => { window.open("${s.url}/"); return 1; }` });
+      expect((await call(client, "browser_tabs", { action: "select", index: 1 })).error).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { opener.frames[0].sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps in a frame it finds by name, in a page of another site it opened", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      await call(client, "browser_evaluate", {
+        function: `async () => { const q = window.open("${s.other}/host"); ${loaded("q.frames[0]")} return 1; }`,
+      });
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { window.open("", "f").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps in a frame of its origin inside a frame of another site on its page", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/nest` });
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `async () => { ${loaded("frames[0].frames[0]")} frames[0].frames[0].sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps in a window a page it opened opened, whose target the browser did not tell", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      sb.env.TURNO_TEST_UNTOLD = "?mid";
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      await call(client, "browser_evaluate", { function: `() => { window.open("/?mid"); return 1; }` });
+      await call(client, "browser_tabs", { action: "select", index: 1 });
+      await call(client, "browser_evaluate", { function: `() => { window.open("", "keep"); return 1; }` });
+      await call(client, "browser_tabs", { action: "select", index: 0 });
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { window.open("", "keep").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.text).not.toContain(t);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps in a blank window of its origin whose opener has closed", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      for (const opens of [`window.open("", "keep")`, `window.open("/", "other")`]) {
+        const opened = await call(client, "browser_evaluate", { function: `() => { ${opens}; return 1; }` });
+        expect(opened.error, opened.text).toBe(false);
+        expect((await call(client, "browser_tabs", { action: "select", index: 0 })).error).toBe(false);
+      }
+      expect((await call(client, "browser_tabs", { action: "close", index: 0 })).error).toBe(false);
+      const listed = await call(client, "browser_tabs", { action: "list" });
+      const other = listed.text.split("\n").find((line) => line.includes(`${s.url}/`) && !line.includes("about:blank"));
+      const index = Number(/(\d+)/.exec(other ?? "")?.[1]);
+      expect((await call(client, "browser_tabs", { action: "select", index })).error, listed.text).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { window.open("", "keep").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps in a blank popup whose URL has a fragment", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `() => { window.q = window.open("about:blank#k"); return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script keeps, through its handle, in a popup that dropped its opener", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `async () => { window.q = window.open("/"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("does not show the result of a script whose popup, cut off from its opener, shows a dialog, and names its tab", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `async () => { window.q = window.open("/"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      const t = token();
+      const held = await call(client, "browser_evaluate", {
+        function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); q.setTimeout(() => q.alert("hold"), 0); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(held.text).not.toContain(t);
+      expect(held.error, held.text).toBe(true);
+      expect(held.text).toContain(`Tab 1 (${s.url}/) shows a dialog`);
+    }, 120_000);
+
+    it("does not show the result of a script whose popup, with a frame of another site and cut off from its opener, shows a dialog, and names its tab", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `async () => { window.q = window.open("/framed"); await new Promise((done) => { const at = setInterval(() => { try { if (q.location.pathname === "/framed" && q.document.readyState === "complete") { clearInterval(at); done(); } } catch {} }, 20); }); q.opener = null; return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      const t = token();
+      const held = await call(client, "browser_evaluate", {
+        function: `() => { q.sessionStorage.setItem("session", ${JSON.stringify(t)}); q.setTimeout(() => q.alert("hold"), 0); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(held.text).not.toContain(t);
+      expect(held.error, held.text).toBe(true);
+      expect(held.text).toContain(`Tab 1 (${s.url}/framed) shows a dialog`);
+    }, 120_000);
+
+    it("masks a value a script on a blank page of its origin keeps in its opener", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const opened = await call(client, "browser_evaluate", {
+        function: `() => { window.open("", "keep"); return 1; }`,
+      });
+      expect(opened.error, opened.text).toBe(false);
+      expect((await call(client, "browser_tabs", { action: "select", index: 1 })).error).toBe(false);
+      const t = token();
+      const kept = await call(client, "browser_evaluate", {
+        function: `() => { opener.sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(kept.error, kept.text).toBe(false);
+      expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("shows a script's result while a tab it cannot reach shows a dialog", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      expect((await call(client, "browser_tabs", { action: "new" })).error).toBe(false);
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      await call(client, "browser_evaluate", { function: `() => { setTimeout(() => alert("hi"), 0); return 1; }` });
+      expect((await call(client, "browser_tabs", { action: "select", index: 0 })).error).toBe(false);
+      const shown = await call(client, "browser_evaluate", { function: `() => "value:" + (20 + 22)` });
+      expect(shown.error, shown.text).toBe(false);
+      expect(shown.text).toContain('"value:42"');
     }, 120_000);
 
     it("shows the result of a script whose popup writes and stays, with the value masked", async () => {

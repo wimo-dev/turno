@@ -717,6 +717,11 @@ export class VaultGuard {
     page.on("framenavigated", read);
   }
 
+  /** The origin a blank or srcdoc frame of an observed page reported last (`observe`), when known. */
+  blankOrigin(frame: OriginFrame): string | undefined {
+    return blankOrigins.get(frame);
+  }
+
   /** Whether `page` is held only because its document's mark could not be read (a busy page). */
   unconfirmed(page: Page | undefined): boolean {
     return !!page && this.unsure.has(page);
