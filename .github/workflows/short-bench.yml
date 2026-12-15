@@ -7,6 +7,9 @@ name: short bench
 # limits and writes the summary.
 on:
   pull_request:
+  # A required check reports on a merge group too. The job's condition skips it there (no
+  # head_ref), which counts as passing: it builds nothing and asks npm for nothing.
+  merge_group:
   workflow_dispatch:
     inputs:
       rounds:

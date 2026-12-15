@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue runs the required checks on the queued group, as on a pull request: its base
+  # is merge_group.base_sha and its head (what is checked out) merge_group.head_sha.
+  merge_group:
 
 permissions: {}
 
@@ -18,9 +21,14 @@ jobs:
   # workflow; or when it carries the `macos` label (read at the next push: adding a label does not
   # start a run). Otherwise the check is skipped, which counts as passing. Pushes to main always run
   # every Node line on macOS.
+  # A merge group is scoped the same way, but against main's tip (merge_group.base_ref, fetched),
+  # not merge_group.base_sha: when groups queue one after another, a group's base_sha is the head of
+  # the group before it, so a diff against it would see only this group's pull request while its
+  # tree also carries the earlier groups' code. A main that moved since can only add to the diff.
+  # A merge group has no labels, so the `macos` label is not read there.
   macos-scope:
     name: macos scope
-    if: github.event_name == 'pull_request'
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     permissions:
       contents: read # check out the code and diff it against the base
@@ -37,8 +45,13 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUED_ON: ${{ github.event.merge_group.base_ref }}
           LABELED: ${{ contains(github.event.pull_request.labels.*.name, 'macos') }}
         run: |
+          # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
+          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
+          # Fails closed: without a base to compare with, the check runs.
+          if [ -z "$BASE" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "macOS check runs: no base."; exit 0; fi
           git fetch --no-tags --depth=1 origin "$BASE"
           # Written to a file first so that a failing diff stops the job, and the check then runs.
           git diff -z --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
@@ -72,9 +85,9 @@ jobs:
         os: [macos-latest, ubuntu-latest]
         # Every Node line that is LTS (active or maintenance) at release time.
         node: [22, 24, 26]
-        # A pull request runs macOS in the job below, only when macos-scope says so; main runs
-        # every line on both systems.
-        exclude: ${{ github.event_name == 'pull_request' && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":24},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
+        # A pull request or a merge group runs macOS in the job below, only when macos-scope says
+        # so; main runs every line on both systems.
+        exclude: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && fromJSON('[{"os":"macos-latest","node":22},{"os":"macos-latest","node":24},{"os":"macos-latest","node":26}]') || fromJSON('[]') }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read # check out the code
@@ -95,12 +108,19 @@ jobs:
       # as both paths, so moving code into the docs is never docs-only.
       - name: Scope of the change
         id: scope
-        if: github.event_name == 'pull_request'
+        if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUED_ON: ${{ github.event.merge_group.base_ref }}
         run: |
-          git fetch --no-tags --depth=1 origin "$BASE"
-          changed=$(git diff --no-renames --name-only "$BASE" HEAD)
+          # A merge group compares with main's tip, fetched now (see macos-scope); no tip, no base.
+          if [ -n "$QUEUED_ON" ]; then BASE=$(git fetch --no-tags --depth=1 origin "$QUEUED_ON" && git rev-parse FETCH_HEAD) || BASE=""; fi
+          # Fails closed: a base that cannot be read runs the full check.
+          if [ -z "$BASE" ] || ! git fetch --no-tags --depth=1 origin "$BASE" ||
+            ! changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
+            echo "The base could not be read: the full check runs."
+            exit 0
+          fi
           if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(apps/docs/content/|\.changeset/[^/]+\.md$)'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "Only docs content and changesets change: build, tests and pack are skipped."
@@ -139,8 +159,10 @@ jobs:
     name: check (macos-latest, node 24)
     needs: macos-scope
     # Fails closed: when the scope job did not succeed, the check runs.
-    if: ${{ github.event_name == 'pull_request' && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
+    if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
     runs-on: macos-latest
+    # Within the merge queue's wait for a required check.
+    timeout-minutes: 90
     env:
       NODE_LINE: "24"
     permissions:
@@ -149,8 +171,10 @@ jobs:
 
   windows:
     # turno-browser and the turno-core parts it uses on Windows. turno-cli (mcpd, launchd) is
-    # not supported there, so only these two packages build and test here.
+    # not supported there, so only these two packages build and test here. Not a required check:
+    # it runs on the pull request and on main, not again on a merge group.
     name: browser on windows (node ${{ matrix.node }})
+    if: github.event_name != 'merge_group'
     strategy:
       fail-fast: false
       matrix:
@@ -223,6 +247,9 @@ jobs:
           cmd /c "turno-browser remove smoke --yes"
           if ($LASTEXITCODE) { exit 1 }
 
+  # Title, changeset and dependency review are about the pull request, and a merge group has
+  # none: there the job is skipped, which counts as passing, as short bench does on every pull
+  # request but the release one.
   pull-request:
     name: pull request rules
     if: github.event_name == 'pull_request'
