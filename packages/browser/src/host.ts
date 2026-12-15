@@ -215,6 +215,7 @@ import {
 import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
 import { pdfOptionTools } from "./pdf-tool.js";
+import { CLOSE_PREVIOUS_ATTACH, CLOSE_PREVIOUS_SHARED, clickFollowTools } from "./click-follow.js";
 import { CpuMeter } from "./cpu-metrics.js";
 import type { TurnoNote } from "./notes.js";
 
@@ -3064,6 +3065,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).
     if (running.pace && name === "browser_evaluate" && typeof args.function === "string")
       args = { ...args, function: tagSource(args.function) };
+    if (launched.userBrowser && name === "browser_click" && args.closePrevious === true)
+      return errorResult(CLOSE_PREVIOUS_ATTACH, json);
     if (sharing) return await this.callShared(running, sharing, session ?? DIRECT_SESSION, name, args, signal, options);
     const endCall = idle?.begin();
     const { backend, config } = running;
@@ -3204,6 +3207,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
         if (options.outerCall !== undefined) sharing.stepStarted(call);
         let why = await this.refuseScript(name, backend, script, signal);
+        const from = sharing.tabView(view).current();
+        if (name === "browser_click" && args.closePrevious === true && !(from && sharing.openedBySession(key, from)))
+          why ??= CLOSE_PREVIOUS_SHARED;
         // The page this call acts on: its script's, or the one a replay step holds to type into.
         const pin = script.pin ?? activePin();
         // Which pages hold a fill is current once their last navigations are checked.
@@ -4479,7 +4485,9 @@ function hostTools(options: HostOptions) {
     throw new Error(
       `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
     );
-  const stock = pdfOptionTools(tools.filteredTools(config)).filter((t) => !disabled.has(t.schema.name));
+  const stock = clickFollowTools(pdfOptionTools(tools.filteredTools(config))).filter(
+    (t) => !disabled.has(t.schema.name),
+  );
   // The model for natural language actions and the captcha solver, from identity.json and the
   // server's environment; the client's sampling is added per connection in `listTools`.
   const identityEnv = options.identity?.env;

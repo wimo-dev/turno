@@ -228,6 +228,12 @@ Two timeouts are not failures, and are answered as done:
   went away first) is reported as not made, even when the page navigates by itself meanwhile (a
   timer, a meta refresh).
 
+`browser_click` with `follow: true` (`do <id> click <ref> --follow`) moves the session to the tab
+the click opens, a link to a new tab or a script's `window.open`. With no new tab within 2 seconds
+it says so and stays. `closePrevious: true` (`--close-previous`) then closes the tab the click came
+from: refused in attach mode, and with `"sharing": "tabs"` (the background server's) from a tab
+the session did not open itself, so a tab of the person's or another session's stays.
+
 A page can close its own tab during an action or right after it, as an authorization popup
 does when it calls `window.close()` once you allow access. The action ran, so it is reported as
 done, not as failed, on every system: the result is the snapshot of the tab now current, under

@@ -955,7 +955,10 @@ Actions:
                                           --max-chars 0 for all)
   find <text>                             elements whose text matches, with
                                           their refs
-  click <ref> [--double] [--right]        click an element
+  click <ref> [--double] [--right] [--follow [--close-previous]]
+                                          click an element; --follow moves to
+                                          the tab it opens, --close-previous
+                                          closes the one it left
   type <ref> <text|-> [--submit] [--slowly [--clear]]
                                           fill a field (- reads the text from
                                           stdin); --submit presses Enter after

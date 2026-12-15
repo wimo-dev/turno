@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Request } from "patchright-core";
+import { followedTabs } from "./click-follow.js";
 import type { TabView } from "./governor.js";
 import { DIRECT_SESSION, type TabLockPolicy, TabLockedError, TabLocks, sessionLabel } from "./tab-locks.js";
 import {
@@ -222,6 +223,11 @@ export class TabSharing {
     return false;
   }
 
+  /** Whether `session` opened `page` (a new tab, a popup of its own, a tab it followed): not the person's. */
+  openedBySession(session: string, page: Page): boolean {
+    return this.openedBy.get(page) === session;
+  }
+
   /** Who holds a page, for the tab governor's cap. */
   owner(page: Page): string | undefined {
     return this.locks.holder(page);
@@ -316,7 +322,7 @@ export class TabSharing {
     const page = ctx.currentTab()?.page;
     const opening = this.opening.delete(session);
     if (page && !page.isClosed() && this.claim(session, page)) {
-      if (opening && !this.openedBy.has(page)) this.noteOpened(session, page, true);
+      if ((opening || followedTabs.has(page)) && !this.openedBy.has(page)) this.noteOpened(session, page, opening);
       this.working.set(session, page);
       return;
     }

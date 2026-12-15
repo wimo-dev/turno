@@ -241,6 +241,26 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
     expect(urls(user)).toContain(USER_PAGE);
   }, 90_000);
 
+  it("refuses closePrevious on a click: the tab it comes from can be the person's", async () => {
+    const dir = await startUserChrome();
+    const user = await watch(dir);
+    await waitFor(() => urls(user).includes(USER_PAGE), 10_000);
+    const client = await start(["--attach", dir]);
+    const page = pages.url(`<title>Agent</title><button onclick="window.open('about:blank')">Open</button>`);
+    await call(client, "browser_navigate", { url: page });
+    const target = /button "Open" \[ref=(\w+)\]/.exec(await call(client, "browser_snapshot"))![1]!;
+    const before = urls(user).length;
+    const res = await client.callTool({
+      name: "browser_click",
+      arguments: { target, follow: true, closePrevious: true },
+    });
+    expect(res.isError).toBe(true);
+    expect(textOf(res)).toMatch(/closePrevious is refused in attach mode: .* turno never closes those/);
+    // Refused before the click: nothing opened, and the person's tab is there.
+    expect(urls(user)).toHaveLength(before);
+    expect(urls(user)).toContain(USER_PAGE);
+  }, 90_000);
+
   it("does not work in the person's tab that became current when its own tab closed, until it selects it", async () => {
     const dir = await startUserChrome();
     const user = await watch(dir);

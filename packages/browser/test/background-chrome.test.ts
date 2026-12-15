@@ -524,6 +524,42 @@ describe.skipIf(reason !== undefined)(
       }
     }, 90_000);
 
+    it("do click --follow moves the session to the tab the click opened, and --close-previous closes the one it left", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      const target = (title: string) => pages.url(`<title>${title}</title><p>${title} page</p>`);
+      const home = pages.url(
+        `<title>home</title><a href="${target("linked")}" target="_blank">link</a><button onclick="window.open('${target("scripted")}')">open</button><button>stay</button>`,
+      );
+      const ref = (name: string) =>
+        new RegExp(`"${name}" \\[ref=(\\w+)\\]`).exec(tb("do", ID, "snapshot").stdout)?.[1] ?? "";
+      const tabs = () => tb("tabs", ID).stdout.trim().split("\n");
+      tb("do", ID, "open", home);
+      // A link to a new tab: the session works there from then on.
+      const linked = tb("do", ID, "click", ref("link"), "--follow");
+      expect(linked.stdout).toMatch(/Now on tab 1 \(http[^)]+\), the tab the click opened/);
+      expect(tb("do", ID, "read").stdout.trim()).toBe("linked page");
+      // A script's window.open, leaving its opener closed behind it.
+      expect(tb("do", ID, "call", "browser_tabs", "--args", '{"action":"select","index":0}').status).toBe(0);
+      const scripted = tb("do", ID, "click", ref("open"), "--follow", "--close-previous");
+      expect(scripted.stdout).toMatch(
+        /Now on tab 2 [^\n]*\nClosed the tab the click came from \(http.*\); the new one is tab 1\./,
+      );
+      expect(tb("do", ID, "read").stdout.trim()).toBe("scripted page");
+      expect(tabs()).toHaveLength(2);
+      // No new tab: it says so and stays.
+      tb("do", ID, "open", home);
+      const stayed = tb("do", ID, "click", ref("stay"), "--follow");
+      expect(stayed.stdout).toMatch(/No tab opened within 2 s of the click, so this session stays on tab 1 \(http/);
+      expect(tabs()).toHaveLength(2);
+      expect(tb("do", ID, "click", ref("stay"), "--close-previous").stderr).toContain(
+        "closePrevious goes with follow: true",
+      );
+    }, 120_000);
+
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const tb = (...args: string[]) =>
