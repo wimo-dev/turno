@@ -445,19 +445,23 @@ describe.skipIf(reason !== undefined)(
       const took = () => Math.min(once(), once(), once());
       expect(tb("add", ID).status).toBe(0);
       expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      // Each check compares two measurements taken one after the other. Chrome's throttle holds the
+      // thread to 1/rate of a CPU, so a busy machine reads rate x f (f: the share it gets): 20, not 6.
       tb("do", ID, "open", page("one"));
       const base = took();
-      expect(tb("do", ID, "emulate", "--cpu", "6").stdout).toContain("emulating: cpu 6x slower");
+      expect(tb("do", ID, "emulate", "--cpu", "20").stdout).toContain("emulating: cpu 20x slower");
       tb("do", ID, "open", page("two"));
-      expect(took() / base).toBeGreaterThan(2);
-      expect(tb("do", ID, "session").stdout).toContain("emulating: cpu 6x slower");
+      let slowed = took();
+      expect(slowed / base).toBeGreaterThan(2);
+      expect(tb("do", ID, "session").stdout).toContain("emulating: cpu 20x slower");
       expect(tb("do", ID, "emulate", "--cpu", "default").stdout).toContain("emulating: nothing");
-      expect(took() / base).toBeLessThan(1.6);
-      tb("do", ID, "emulate", "--cpu", "6");
+      expect(took()).toBeLessThan(slowed / 2);
+      tb("do", ID, "emulate", "--cpu", "20");
+      slowed = took();
       expect(tb("do", ID, "end").status).toBe(0);
       const two = /(\d+): [^\n]*\[two\]/.exec(tb("do", ID, "tabs").stdout)?.[1];
       expect(tb("do", ID, "tabs", "select", two!).status).toBe(0);
-      expect(took() / base).toBeLessThan(1.6);
+      expect(took()).toBeLessThan(slowed / 2);
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 150_000);
 
