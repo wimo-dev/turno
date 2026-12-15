@@ -362,6 +362,19 @@ const ACTIONS: Record<string, Action> = {
       };
     },
   },
+  resize: {
+    synopsis: "<width>x<height>",
+    summary: "set the tab's viewport to a size in CSS pixels, like 1280x800",
+    min: 1,
+    max: 1,
+    shape: "page",
+    build: ([size]) => {
+      const [, w, h] = /^(\d+)x(\d+)$/.exec(size ?? "") ?? [];
+      if (!(Number(w) >= 1 && Number(h) >= 1))
+        fail(`resize takes <width>x<height> in pixels, 1 or more each, like 1280x800, not "${size}"`);
+      return { tool: "browser_resize", args: { width: Number(w), height: Number(h) } };
+    },
+  },
   screenshot: {
     synopsis: "[--out <file.png>] [--full]",
     summary: "save a PNG of the tab (default: a file in the temporary folder) and print its path",

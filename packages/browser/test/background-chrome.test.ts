@@ -288,6 +288,22 @@ describe.skipIf(reason !== undefined)(
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 120_000);
 
+    it("do resize sets the session's tab's viewport, and the page reports the new size", () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const tb = (...args: string[]) =>
+        spawnSync(process.execPath, [cli, ...args], { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" });
+      const size = () =>
+        tb("do", ID, "call", "browser_evaluate", "--arg", "function=() => innerWidth + 'x' + innerHeight");
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      tb("do", ID, "open", page("one"));
+      expect(size().stdout).not.toContain('"900x700"');
+      const resized = tb("do", ID, "resize", "900x700");
+      expect(resized.status, resized.stderr).toBe(0);
+      expect(size().stdout).toContain('"900x700"');
+      expect(tb("background", "stop", ID).status).toBe(0);
+    }, 120_000);
+
     it("tabs new and select keep the media features of the launch that the session does not emulate", async () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
