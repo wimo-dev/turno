@@ -6,8 +6,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { chromium } from "patchright-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addIdentity } from "../src/identities.js";
+import { Redactor } from "../src/redact.js";
+import { chromeEnv } from "../src/settings.js";
+import { ScriptStart, StorageGuard } from "../src/storage-guard.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -312,6 +316,87 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       });
       expect(sent.text).not.toContain(t);
       expect(sent.text).toContain("browser_evaluate ran, but its result is not shown");
+    }, 120_000);
+
+    it("counts a popup that changes origin after its Chrome storage read while the opener is still pending", async () => {
+      const s = await pages();
+      const browser = await chromium.launch({ channel: "chrome", env: chromeEnv(sb.env), headless: true });
+      try {
+        const context = await browser.newContext();
+        const own = await context.newPage();
+        await own.goto(s.url);
+        const opening = own.waitForEvent("popup");
+        await own.evaluate(() => void window.open("/"));
+        const popup = await opening;
+        await popup.waitForLoadState();
+        const frame = popup.mainFrame();
+        const evaluate = frame.evaluate.bind(frame);
+        const popupRead = new Promise<void>((resolve) => {
+          vi.spyOn(frame, "evaluate").mockImplementationOnce(async (...args) => {
+            const items = await evaluate(...args);
+            resolve();
+            return items;
+          });
+        });
+        // Keep the opener's reads pending while the real popup navigates and the opener shows a dialog.
+        const pending = new Promise<never>(() => {});
+        vi.spyOn(own.localStorage, "items").mockReturnValueOnce(pending);
+        vi.spyOn(own.sessionStorage, "items").mockReturnValueOnce(pending);
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        const dialog = own.waitForEvent("dialog");
+        const scope = new ScriptStart(context, own);
+        const seen = new StorageGuard(new Redactor()).refresh(
+          context,
+          own,
+          dialog.then(() => {}),
+          scope,
+        );
+        await popupRead;
+        await popup.goto(s.other, { waitUntil: "commit" });
+        await own.evaluate(() => void setTimeout(() => alert("x"), 0));
+        await dialog;
+        expect(await seen).toMatchObject({ complete: false, held: false });
+      } finally {
+        vi.useRealTimers();
+        await browser.close();
+      }
+    }, 30_000);
+
+    it("does not show even no value of a script when a page of its group was not read, though a dialog came after it", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      // A popup of the same site, opened by an earlier call: the opener's dialog holds its read too.
+      await call(client, "browser_evaluate", { function: `() => void window.open("/?b")` });
+      const held = await call(client, "browser_evaluate", { function: `() => { setTimeout(() => alert("x"), 0); }` });
+      expect(held.text).toContain("browser_evaluate ran, but its result is not shown");
+      await call(client, "browser_handle_dialog", { accept: true });
+    }, 120_000);
+
+    it("does not show even no value of a script that leaves the page's origin, or opens a page of another site before a dialog", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      // The popup shows the other site, then the opener shows a dialog: the read is not cut by the dialog alone.
+      const popped = await call(client, "browser_evaluate", {
+        function: `() => new Promise((done) => { addEventListener("message", () => { setTimeout(() => alert("x"), 0); done(); }); window.open("${s.other}/told"); })`,
+      });
+      expect(popped.text).toContain("browser_evaluate ran, but its result is not shown");
+      await call(client, "browser_handle_dialog", { accept: true });
+      // A move to the other site without a dialog, then a move or a page of it with the dialog at once.
+      const alert = `setTimeout(() => alert("x"), 0)`;
+      for (const go of [
+        `location.href = "${s.other}/"`,
+        `location.href = "${s.other}/"; ${alert}`,
+        `window.open("${s.other}/told"); ${alert}`,
+      ]) {
+        await call(client, "browser_navigate", { url: `${s.url}/` });
+        const at = await call(client, "browser_evaluate", { function: `() => { ${go}; }` });
+        expect(at.text, go).toContain("browser_evaluate ran, but its result is not shown");
+        await call(client, "browser_handle_dialog", { accept: true });
+      }
     }, 120_000);
 
     it("does not show the result of a script that opens a page of another site, and says how to read it", async () => {
