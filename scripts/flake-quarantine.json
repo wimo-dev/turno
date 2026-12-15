@@ -54,5 +54,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/tab-sharing.test.ts",
+    "name": "tab sharing > ends a session whose tab a dialog holds without waiting on it: a session already waiting gets it",
+    "tracking": "https://github.com/wimo-dev/turno/issues/489",
+    "pr": null,
+    "added": "2026-12-14"
   }
 ]
