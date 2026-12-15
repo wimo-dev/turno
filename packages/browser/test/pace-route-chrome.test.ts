@@ -91,6 +91,35 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(route.take("s").map((e) => e.error)).toEqual([undefined, expect.stringMatching(limit)]);
   });
 
+  it("registers the replacement pace route before removing the previous one", async () => {
+    const { route } = await paced({ default: { interval: "1s" } });
+    const add = vi.spyOn(context!, "route");
+    const remove = vi.spyOn(context!, "unroute");
+
+    await route.install();
+
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(add.mock.invocationCallOrder[0]).toBeLessThan(remove.mock.invocationCallOrder[0]!);
+    expect(add.mock.calls[0]![1]).not.toBe(remove.mock.calls[0]![1]);
+  });
+
+  it("counts a navigation once while both pace registrations are present", async () => {
+    const { gate, route } = await paced({ budgets: [{ match: "site.test", limit: 1, window: "1h" }] });
+    const add = context!.route.bind(context);
+    const reserve = vi.spyOn(gate, "reserve");
+    vi.spyOn(context!, "route").mockImplementationOnce(async (...args) => {
+      const registration = await add(...args);
+      await page.goto("http://site.test/");
+      return registration;
+    });
+
+    await route.install();
+
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(await page.title()).toBe("site");
+  });
+
   it("keeps its route only while something is paced or cools down, or with the guard", async () => {
     // Chrome's reports 2.5 s late: with nothing paced, no request waits for one.
     const { gate, route } = await paced({}, undefined, () => 2_500);
@@ -127,8 +156,8 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
 
   it("registers its route once however syncs race, and ends with a closed context", async () => {
     const { gate, route } = await paced({});
-    const routes = () => (context as unknown as { _routes: { handler: unknown }[] })._routes;
-    const mine = () => routes().filter((r) => r.handler === (route as unknown as { handler: unknown }).handler);
+    const paceRoutes = () =>
+      (context as unknown as { _routes: { url: unknown }[] })._routes.filter((r) => r.url === "**");
     // Rounds of 10 syncs at once, each after a cool-down starts or is cleared: one route, as the last says.
     for (let round = 0; round < 20; round++) {
       const syncs: Promise<unknown>[] = [];
@@ -140,7 +169,7 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
       }
       await Promise.all(syncs);
       const on = gate.cooling?.() !== undefined;
-      expect([route.on, mine().length]).toEqual([on, Number(on)]);
+      expect([route.on, paceRoutes().length]).toEqual([on, Number(on)]);
     }
     // A cool-down's timer goes with its context, and a sync after it keeps the route off.
     gate.cooling = () => Date.now() + 60_000;

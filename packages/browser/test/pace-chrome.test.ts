@@ -238,6 +238,21 @@ describe.skipIf(reason)(`the pace in Chrome${reason ? ` (skipped: ${reason})` : 
     expect([(text.match(/stopped: /g)?.length ?? 0) <= 2, text]).toEqual([true, once]);
   }, 90_000);
 
+  it("answers a browser_route with bad arguments at once while a dialog is up, without setting the route again", async () => {
+    const { go, client } = await start({ default: { interval: "1s" } });
+    await go("/");
+    await call(client, "browser_evaluate", { function: "() => { setTimeout(() => alert('x'), 100); return 1; }" });
+    const up = async () => /modal state/i.test((await call(client, "browser_snapshot")).text);
+    await vi.waitUntil(up, { timeout: 10_000, interval: 50 });
+    const [bad, ms] = await timed(() => call(client, "browser_route", { pattern: 123 }));
+    expect([bad.error, bad.text]).toEqual([
+      true,
+      expect.stringContaining('Invalid arguments for tool "browser_route"'),
+    ]);
+    // The dialog's answer comes after about 1 s (the call watchdog); this one comes before.
+    expect(ms).toBeLessThan(700);
+  }, 60_000);
+
   it("leaves the browser's HTTP cache on when nothing is paced", async () => {
     const { go } = await start({});
     for (const path of ["/cached", "/other", "/cached"]) await go(path);

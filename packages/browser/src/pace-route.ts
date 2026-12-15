@@ -119,7 +119,10 @@ function pageOf(request: Request): Page | undefined {
 export class PaceRoute {
   private events: PaceEvent[] = [];
 
-  private readonly handler = (route: Route) => this.route(route);
+  /** The handler registered now: one per registration, so the old one stays until the new one is on. */
+  private handler?: (route: Route) => Promise<void>;
+  /** Both handlers can see a request while registrations overlap. It takes only one pace slot. */
+  private readonly seen = new WeakSet<Route>();
   /** Per URL, oldest first: the fetch/XHR requests Chrome told of, whether an agent's script began each. */
   private readonly told = new Map<string, { at: number; scripted: boolean }[]>();
   /** Per URL, oldest first: the requests the route waits for Chrome to tell of. */
@@ -129,8 +132,7 @@ export class PaceRoute {
   private watching = false;
   /** Pages Chrome tells of (`watch` done); every request of another is the page's own at once. */
   private readonly watched = new WeakSet<Page>();
-  /** Registered on the context now; `pinned`: with the policy's guard, which turns the cache off anyway. */
-  private registered = false;
+  /** With the policy's guard, which turns the cache off anyway. */
   private pinned = false;
   private ends?: NodeJS.Timeout;
   private closed = false;
@@ -152,13 +154,13 @@ export class PaceRoute {
     context.once("close", () => {
       this.closed = true;
       clearTimeout(this.ends);
-      this.registered = false;
+      this.handler = undefined;
     });
   }
 
   /** True while the route is registered: a request to the agent's code URL then counts (`tagSource`). */
   get on(): boolean {
-    return this.registered;
+    return this.handler !== undefined;
   }
 
   /** Registers the route while it is needed, or registers it again: it then runs before every route added since. */
@@ -186,16 +188,31 @@ export class PaceRoute {
     const on = this.pinned || this.gate.paces || (until !== undefined && until > Date.now());
     if (on && until !== undefined)
       this.ends = setTimeout(() => void this.sync().catch(() => {}), Math.min(until - Date.now(), 2 ** 31 - 1)).unref();
-    if (on === this.registered && !(on && again)) return;
+    if (on === this.on && !(on && again)) return;
     if (on && !this.watching) {
       this.watching = true;
       tagEvaluations(this.context);
       for (const page of this.context.pages()) await this.watch(page);
       this.context.on("page", (page) => void this.watch(page));
     }
-    await this.context.unroute("**", this.handler);
-    if (on) await this.context.route("**", this.handler);
-    this.registered = on;
+    const old = this.handler;
+    if (on) {
+      const next = (route: Route) => {
+        if (this.seen.has(route)) return route.fallback().catch(() => {});
+        this.seen.add(route);
+        return this.route(route);
+      };
+      // Keep the old registration while the new one finishes, even if Chrome is waiting on a dialog.
+      try {
+        await this.context.route("**", next);
+      } catch (error) {
+        if (!this.closed) await this.context.unroute("**", next).catch(() => {});
+        throw error;
+      }
+      if (this.closed) return;
+      this.handler = next;
+    } else this.handler = undefined;
+    if (old) await this.context.unroute("**", old);
   }
 
   /** What the pace held or stopped for `session`'s call or between calls, oldest first, as the call ends. */

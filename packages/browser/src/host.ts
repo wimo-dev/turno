@@ -2244,8 +2244,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   /**
    * After a browser call: a request the pace stopped during a call that acts makes the call an error
    * with its reason and how many more it stopped, which keeps what the call returned (a script's own
-   * result); what it held, or stopped otherwise, is told in a last section. After browser_route,
-   * the pace's route runs first again (never with the guard, which must: browser_route is off with it).
+   * result); what it held, or stopped otherwise, is told in a last section. After a browser_route
+   * that added a route, the pace's route runs first again (never with the guard, which must:
+   * browser_route is off with it).
    */
   private async afterPace(name: string, result: ToolResult, key: string, started: number, json: boolean) {
     const running = await this.current?.catch(() => undefined);
@@ -2254,7 +2255,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...result,
         content: result.content.map((c) => (c.type === "text" ? { ...c, text: untag(String(c.text)) } : c)),
       };
-    if (name === "browser_route" && !running?.guard) await running?.pace?.install();
+    // Only after a route was added: a call that failed (its arguments) added none to run before.
+    if (name === "browser_route" && !result.isError && !running?.guard) await running?.pace?.install();
     const events = running?.pace?.take(key) ?? [];
     const stopped = this.acts(name) ? events.filter((e) => e.error && e.at >= started) : [];
     if (stopped.length) {
