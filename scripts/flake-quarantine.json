@@ -54,5 +54,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/454",
     "pr": null,
     "added": "2026-12-14"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > returns a batch whose click opens a popup that shows an alert, with the alert (popup answered after 0 ms, snapshot false)",
+    "tracking": "https://github.com/wimo-dev/turno/issues/494",
+    "pr": null,
+    "added": "2026-12-15"
   }
 ]
