@@ -2,4 +2,4 @@
 "turno-browser": patch
 ---
 
-The read after `browser_evaluate` and `browser_evaluate_page` no longer reads a page of the script's group whose URL is `data:`: such a document has no origin of its own, so no web storage of the script's, and a `data:` tab that is slow or shows a dialog no longer holds the script's result.
+After `browser_evaluate` and `browser_evaluate_page`, the storage check skips top-level `data:` documents in other tabs in the script's group, and a dialog can still cause the result to be withheld if it blocks a required read of a frame from the script's origin.
