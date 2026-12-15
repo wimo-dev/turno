@@ -406,8 +406,15 @@ function activePin(): PagePin | undefined {
  */
 const answeredCalls = new AsyncLocalStorage<Set<ScriptCall>>();
 
-/** A script tool call's limit (`ScriptLimit`) and session key: told when the script returned. */
-const scriptLimits = new AsyncLocalStorage<{ limit: ScriptLimit; key: string } | undefined>();
+/** The pending part of a call held by the read of the page's fields before it. */
+const FIELDS_BEFORE = "the read of the page's fields before the call";
+
+/**
+ * The tool call that runs: a script tool's limit (`ScriptLimit`), told when its script starts and
+ * ends, and the part of the call it is in, for the watchdog's answer. One per call, so a call the
+ * watchdog answered, still running, does not write over the next call's part.
+ */
+const calls = new AsyncLocalStorage<{ limit?: ScriptLimit; part?: string }>();
 
 /** A tool call's script tool, once let run (`refuseScript`): the page it runs on, and its call. */
 interface ScriptScope {
@@ -841,8 +848,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly openerOf = new WeakMap<Page, Page>();
   /** Pages of a Chromium browser, whose protocol says whether a popup still reaches its opener. */
   private readonly chromiumPages = new WeakSet<Page>();
-  /** Per session: the part of its running call that has not finished, for the call watchdog. */
-  private readonly pendingPart = new Map<string, string>();
   /** Called each time a page opens a dialog (the call watchdog listens while a call runs). */
   private readonly dialogListeners = new Set<(page: Page) => void>();
   /** Where each page last showed a captcha or a check for a person: a person step there is for it. */
@@ -1524,18 +1529,18 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let limit: number | ScriptLimit;
     try {
       // A script may take long on purpose (a bulk fetch, a download): it has a limit of its own,
-      // and the checks after it have the call limit.
+      // and the checks before and after it have the call limit.
       const env = this.host.identity?.env ?? process.env;
       limit = UNWATCHED_TOOLS.has(name)
         ? 0
         : SCRIPT_TOOLS.has(name)
-          ? new ScriptLimit(scriptTimeoutMs(env), callTimeoutMs(env))
+          ? new ScriptLimit(callTimeoutMs(env), scriptTimeoutMs(env))
           : callTimeoutMs(env);
     } catch (error) {
       return errorResult((error as Error).message, json);
     }
     const key = session ?? DIRECT_SESSION;
-    this.pendingPart.delete(key);
+    const state = typeof limit === "number" ? {} : { limit };
     // The tab the call works on: a dialog there holds the call, one in another tab (another
     // session's, or one this session left) is not this call's to answer.
     let callPage: Page | undefined;
@@ -1555,9 +1560,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const scriptCalls = new Set<ScriptCall>();
     const answered = await watchCall(
       answeredCalls.run(scriptCalls, () =>
-        scriptLimits.run(typeof limit === "number" ? undefined : { limit, key }, () =>
-          this.callUnwatched(name, args, signal, session, sample, client, progress),
-        ),
+        calls.run(state, () => this.callUnwatched(name, args, signal, session, sample, client, progress)),
       ),
       limit,
       // The person has the browser: the call waits for them by design.
@@ -1570,6 +1573,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             await this.stuck(
               name,
               key,
+              state,
               limit,
               reason,
               name === "browser_tabs" ? shown(await this.currentPageOf(key).catch(() => undefined)) : shown(callPage),
@@ -1655,15 +1659,27 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return undefined;
   }
 
+  /** The part the call that runs is in, for the watchdog's answer; undefined: the tool itself. */
+  private pending(part?: string): void {
+    const call = calls.getStore();
+    if (call) call.part = part;
+  }
+
+  /** The script of the call that runs starts: it has the script limit (`ScriptLimit`). */
+  private scriptStarted(): void {
+    this.pending();
+    calls.getStore()?.limit?.scriptStarted();
+  }
+
   /**
    * The script of the call that runs returned: what follows (a page that never loads holds it)
    * has the call limit (`ScriptLimit`), and is named if it runs over.
    */
   private scriptReturned(): void {
-    const script = scriptLimits.getStore();
-    if (!script || script.limit.returned) return;
-    this.pendingPart.set(script.key, "the read of the page's cookies and storage after the script");
-    script.limit.scriptReturned();
+    const limit = calls.getStore()?.limit;
+    if (!limit || limit.phase === "after") return;
+    this.pending("the read of the page's cookies and storage after the script");
+    limit.scriptReturned();
   }
 
   /**
@@ -1759,6 +1775,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async stuck(
     name: string,
     key: string,
+    call: { limit?: ScriptLimit; part?: string },
     limit: number | ScriptLimit,
     reason: "limit" | "dialog",
     shown: Page | undefined,
@@ -1782,8 +1799,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return stuckMessage({
       tool: name,
       limitMs: typeof limit === "number" ? limit : limit.ms,
-      ...(typeof limit !== "number" && limit.returned ? { afterScript: true } : {}),
-      pending: this.pendingPart.get(key) ?? `${name} itself`,
+      ...(typeof limit === "number" ? {} : { phase: limit.phase }),
+      pending:
+        call.part ??
+        (call.limit?.phase === "before" ? "the checks turno runs on the page before the script" : `${name} itself`),
       ...(url ? { url } : {}),
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
       reason,
@@ -1825,8 +1844,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
-    this.pendingPart.set(session ?? DIRECT_SESSION, "the checks turno runs on the page after the call");
-    scriptLimits.getStore()?.limit.scriptReturned();
+    this.pending("the checks turno runs on the page after the call");
+    calls.getStore()?.limit?.scriptReturned();
     // Every page snapshot leaves compact; browser_read returns its part as it was asked for.
     if (this.host.snapshotForm !== "full" && name !== "browser_read") result = compactResult(result);
     if (this.host.snapshotForm === "delta") {
@@ -2185,6 +2204,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // The watcher stops on every way out, as in browser_evaluate_page.
       try {
         try {
+          if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
           result = await call(name, callArgs, signal);
         } finally {
           if (counted) network--;
@@ -2303,10 +2323,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The person typing, clicking or scrolling in the agent's window since its last call takes
     // the controls: this call waits until they stop (`page-activity.ts`).
     if (!step) {
-      this.pendingPart.set(key, "the check for the person's own input in the window, before the call");
+      this.pending("the check for the person's own input in the window, before the call");
       await this.collision(key);
     }
-    this.pendingPart.delete(key);
+    this.pending();
     const outcome = await watch.gate.wait(watch.waitMs, signal);
     if (outcome.kind === "timeout")
       return errorResult(
@@ -2326,14 +2346,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
     try {
       if (outcome.kind === "open") {
+        this.pending("the passkey watch turno sets on the page, before the call");
         const disarm = step ? undefined : await this.armPasskeys(name, key);
+        this.pending();
         let result: ToolResult;
         try {
           result = await this.callAny(name, args, signal, session, sample, progress);
         } finally {
           disarm?.();
         }
-        this.pendingPart.set(key, "the checks turno runs on the page after the call");
+        this.pending("the checks turno runs on the page after the call");
         const passkey = step ? undefined : (await this.current?.catch(() => undefined))?.passkeys?.running;
         const open = passkey ? this.steps.running : undefined;
         if (open) {
@@ -2391,7 +2413,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     } finally {
       end();
       if (!step) {
-        this.pendingPart.set(key, "the check for the person's own input in the window, after the call");
+        this.pending("the check for the person's own input in the window, after the call");
         await this.armActivity(key);
       }
     }
@@ -2667,13 +2689,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // A script tool of turno's own runs outside beforeStock: the read before it, the same.
       if (SCRIPT_TOOLS.has(name)) {
         const page = scriptPage();
+        this.pending(FIELDS_BEFORE);
         if (page) await this.readFields(page, true);
+        this.pending();
       }
       const scope =
         name === "browser_evaluate_page" && browserContext ? new ScriptStart(browserContext, scriptPage()) : undefined;
       let result: ToolResult;
       // The watcher stops on every way out, a throw before the call's promise exists included.
       try {
+        if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
         const handled = await (pin && scriptView
           ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
           : tool.handle(context, parsed.params));
@@ -2990,8 +3015,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // typed since the last call, before it is traced; and before a script or the console, which
     // may return a field's value as the page opens a dialog that skips the read after the call.
     // A batch step comes here too.
-    if (page && (recording || SCRIPT_TOOLS.has(name) || name === "browser_console_messages"))
+    if (page && (recording || SCRIPT_TOOLS.has(name) || name === "browser_console_messages")) {
+      this.pending(FIELDS_BEFORE);
       await this.readFields(page, true);
+      this.pending();
+    }
     const recorder = this.recorderFor(session);
     // A recorded flow keeps a URL's credentials masked, as the agent read them: not on disk.
     const pending = recorder?.active

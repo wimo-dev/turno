@@ -16,10 +16,10 @@ import { parseDuration } from "./units.js";
  * waiting for approval), for a model (act, extract, observe), for a condition the agent named
  * (`browser_wait_for`), for a solver, or for many steps (batch, replay). The tools that run a
  * script (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`) have a longer limit of their own
- * (`TURNO_BROWSER_SCRIPT_TIMEOUT`, 10 minutes), since a bulk fetch or a download can take long;
- * once the script returned, the checks the server runs after it have the call limit, counted from
- * then (`ScriptLimit`). A dialog still answers them at once. A call held while the person has the
- * browser (the live view's pause) is not counted against the limit either.
+ * (`TURNO_BROWSER_SCRIPT_TIMEOUT`, 10 minutes) while their script runs, since a bulk fetch or a
+ * download can take long; before and after it they have the call limit (`ScriptLimit`). A dialog
+ * still answers them at once. A call held while the person has the browser (the live view's
+ * pause) is not counted against the limit either.
  */
 
 const CALL_TIMEOUT_VAR = "TURNO_BROWSER_CALL_TIMEOUT";
@@ -89,8 +89,8 @@ export interface Stuck {
   dialogs: readonly OpenDialog[];
   /** `"dialog"`: answered because a dialog opened during the call, before the limit. */
   reason?: "limit" | "dialog";
-  /** The limit ran from the end of the call's script (`ScriptLimit`). */
-  afterScript?: boolean;
+  /** Where a `ScriptLimit` was: its limit ran from the start or the end of the call's script. */
+  phase?: ScriptPhase;
 }
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10} s`;
@@ -100,7 +100,7 @@ export function stuckMessage(s: Stuck): string {
   const why =
     s.reason === "dialog"
       ? `${s.tool} did not finish once the page${where} opened a dialog`
-      : `${s.tool} did not finish within ${seconds(s.limitMs)}${s.afterScript ? " of its script's return" : ""}${where}`;
+      : `${s.tool} did not finish within ${seconds(s.limitMs)}${s.phase ? PHASE_FROM[s.phase] : ""}${where}`;
   const lines = [
     `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
   ];
@@ -115,23 +115,41 @@ export function stuckMessage(s: Stuck): string {
   return lines.join("\n");
 }
 
+type ScriptPhase = "before" | "script" | "after";
+
+const PHASE_FROM: Record<ScriptPhase, string> = {
+  before: "",
+  script: " of the start of its script",
+  after: " of the end of its script and of any wait of the tool after it",
+};
+
 /**
- * A script tool's limit: the script's own until it returns, then the call limit for the checks
- * the server runs after it (a page that never loads holds them), counted from `scriptReturned`.
+ * A script tool's limit in three phases: the call limit until its script starts (the checks
+ * before it, which a page that never finishes loading holds), the script's own limit while it
+ * runs, and the call limit again after it. Each is counted from the change.
  */
 export class ScriptLimit {
-  returned = false;
+  phase: ScriptPhase = "before";
   /** Set by `watchCall`: counts the new limit from now. */
   onChange: (() => void) | undefined;
   constructor(
-    public ms: number,
-    private readonly afterMs: number,
+    private readonly callMs: number,
+    private readonly scriptMs: number,
   ) {}
 
+  get ms(): number {
+    return this.phase === "script" ? this.scriptMs : this.callMs;
+  }
+
+  scriptStarted(): void {
+    if (this.phase !== "before") return;
+    this.phase = "script";
+    this.onChange?.();
+  }
+
   scriptReturned(): void {
-    if (this.returned) return;
-    this.returned = true;
-    this.ms = this.afterMs;
+    if (this.phase === "after") return;
+    this.phase = "after";
     this.onChange?.();
   }
 }

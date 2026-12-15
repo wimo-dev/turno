@@ -446,22 +446,42 @@ describe.skipIf(reason !== undefined)(
       expect(web.posted).toEqual(["__EVENTTARGET=save"]);
     }, 120_000);
 
-    it("answers a script whose post-back never loads within the call limit, with what is pending", async () => {
+    it("answers a script whose post-back never loads, and the calls after it, within the call limit, with what is pending", async () => {
       sb.env.TURNO_BROWSER_CALL_TIMEOUT = "5s";
+      // Longer than the call limit, so a call held before its script under it shows.
+      sb.env.TURNO_BROWSER_SCRIPT_TIMEOUT = "20s";
       const web = await site();
       onTestFinished(() => web.close());
       const client = await start("scripts");
-      const opened = await call(client, "browser_navigate", { url: `${web.url}/` });
+      // The first call starts the browser, which can take longer than the call limit on a slow
+      // runner: a batch has no call limit, so the setup navigate runs in one.
+      const opened = await call(client, "browser_batch", {
+        actions: [{ tool: "browser_navigate", arguments: { url: `${web.url}/` } }],
+      });
       expect(opened.error, opened.text).toBe(false);
       const t0 = Date.now();
       const posted = await call(client, "browser_evaluate_page", {
         function: "() => { document.forms[0].action = '/stalled'; __doPostBack('save'); return 'sent' }",
       });
       expect(posted.error, posted.text).toBe(true);
-      expect(posted.text).toContain("did not finish within 5 s of its script's return");
-      expect(posted.text).toContain("Still pending: the read of the page's cookies and storage after the script");
-      expect(Date.now() - t0).toBeLessThan(20_000);
-    }, 90_000);
+      expect(posted.text).toContain("did not finish within 5 s of the end of its script");
+      // Held by the read of web storage after the script, or, when that read answered before the
+      // post-back held the page, by the read of the page's fields after the call (`afterCall`).
+      expect(posted.text).toMatch(
+        /Still pending: the (read of the page's cookies and storage after the script|checks turno runs on the page after the call)\./,
+      );
+      expect(Date.now() - t0).toBeLessThan(15_000);
+      // The page runs no script until its navigation ends: the calls after it are held there too,
+      // each answered at the call limit with its own pending part, while the call above still runs.
+      const tabs = await call(client, "browser_tabs", { action: "list" });
+      expect(tabs.text).toContain("Still pending: the read of the page's fields before the call");
+      const t1 = Date.now();
+      const next = await call(client, "browser_evaluate", { function: "() => document.title" });
+      expect(next.error, next.text).toBe(true);
+      expect(next.text).toContain("did not finish within 5 s on");
+      expect(next.text).toContain("Still pending: the passkey watch turno sets on the page, before the call");
+      expect(Date.now() - t1).toBeLessThan(15_000);
+    }, 120_000);
 
     it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
       fakeSecretStore(sb);
