@@ -461,6 +461,25 @@ describe.skipIf(reason !== undefined)(
       expect(tb("background", "stop", ID).status).toBe(0);
     }, 150_000);
 
+    it("types a character the keyboard has no key for (é, ñ, ü) with do press and browser_press_key", async () => {
+      const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
+      const run = { env: { ...env, TURNO_NO_INPUT: "1" }, encoding: "utf8" as const, timeout: 60_000 };
+      const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
+      expect(tb("add", ID).status).toBe(0);
+      expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      expect(tb("do", ID, "open", pages.url("<title>keys</title><input aria-label='word' autofocus>")).status).toBe(0);
+      for (const key of ["é", "n", "ñ"]) {
+        const pressed = tb("do", ID, "press", key);
+        expect(pressed.status, pressed.stdout + pressed.stderr).toBe(0);
+      }
+      const tool = tb("do", ID, "call", "browser_press_key", "--arg", "key=ü");
+      expect(tool.status, tool.stdout + tool.stderr).toBe(0);
+      expect(tb("do", ID, "snapshot").stdout).toMatch(/textbox "word"[^\n]*: énñü$/m);
+      // A named key still presses as a key.
+      expect(tb("do", ID, "press", "Backspace").status).toBe(0);
+      expect(tb("do", ID, "snapshot").stdout).toMatch(/textbox "word"[^\n]*: énñ$/m);
+    }, 90_000);
+
     it("serves turno-browser do from the shell: one session keeps its tab across commands", () => {
       const cli = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli", "main.js");
       const tb = (...args: string[]) =>

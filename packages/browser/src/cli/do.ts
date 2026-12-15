@@ -315,7 +315,7 @@ const ACTIONS: Record<string, Action> = {
   },
   press: {
     synopsis: "<key>",
-    summary: "press a key (Enter, Escape, ArrowDown, Control+a)",
+    summary: "press a key (Enter, Escape, ArrowDown, Control+a); a character with no key (é) is typed",
     min: 1,
     max: 1,
     shape: "page",

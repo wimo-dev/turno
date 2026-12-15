@@ -161,6 +161,12 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
 /** True for a character Playwright's keyboard layout has a key for: printable ASCII. */
 const onKeyboard = (ch: string) => ch.length === 1 && ch >= " " && ch <= "~";
 
+/** One printable character the layout has no key for (é, ñ, ü): pressed, it is typed as text. */
+const offKeyboard = (key: string) =>
+  [...key].some((ch) => ch.codePointAt(0)! > 0x7e) &&
+  !/\p{Cc}/u.test(key) &&
+  [...new Intl.Segmenter().segment(key)].length === 1;
+
 /**
  * What a type action needs to know about its element, and the hints the typing budget decides
  * on (`isSearchField`). Runs in the page's isolated world and only reads.
@@ -787,6 +793,8 @@ export class HumanInput {
     const keyboard = page.keyboard;
     return overlay(keyboard, {
       press: async (key: string, options?: { delay?: number }) => {
+        // As typing does: no key to press for it, so it goes in like an IME commit.
+        if (offKeyboard(key)) return await keyboard.insertText(key);
         const l = this.levelFor(page);
         if (l === "off") return await keyboard.press(key, options);
         await keyboard.press(key, { ...options, delay: options?.delay ?? keyHold(l, this.rng) });
