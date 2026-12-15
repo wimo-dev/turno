@@ -74,6 +74,12 @@ describe("failureMessage", () => {
       /^ELEMENT_READONLY: .*it is read-only\./,
     );
     expect(failureMessage("browser_click", "e2", { state: "ok", target }, TIMEOUT)).toMatch(/^ELEMENT_NOT_STABLE: /);
+    // Playwright never saw it hold still: it kept moving, and a link says where it goes.
+    expect(
+      failureMessage("browser_click", "e2", { state: "ok", target }, MOVING, " (a link to https://x.test/n)"),
+    ).toMatch(
+      /^ELEMENT_NOT_STABLE: Could not click button "Save" \(button#save\), e2 \(a link to https:\/\/x\.test\/n\) in time: it kept moving/,
+    );
     expect(failureMessage("browser_hover", "e2", undefined, TIMEOUT)).toMatch(
       /^ELEMENT_GONE: Could not hover over e2: the element is no longer on the page\.\nNext: take a new snapshot/,
     );
@@ -178,6 +184,7 @@ describe("resolveFailure", () => {
         count: async () => (look ? 1 : 0),
         // As in Playwright, the timeout bounds finding the element only, never the evaluation.
         evaluate: async (fn: { name: string }, _arg?: unknown, options?: { timeout?: number }) => {
+          if (fn.name === "linkOf") return null;
           const ms = answers.findMs?.[fn.name] ?? 0;
           if (options?.timeout !== undefined && ms > options.timeout)
             throw new Error(`locator.evaluate: Timeout ${options.timeout}ms exceeded.`);

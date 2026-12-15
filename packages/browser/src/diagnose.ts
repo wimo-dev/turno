@@ -282,11 +282,17 @@ function named(e: ElementInfo): string {
 }
 
 /** The agent-facing message for a diagnosed failure: its code, what is wrong, and the next step. */
-export function failureMessage(tool: string, target: string, d: Diagnosis | undefined, original: string): string {
-  return `${failureCode(d)}: ${explanation(tool, target, d, original)}`;
+export function failureMessage(
+  tool: string,
+  target: string,
+  d: Diagnosis | undefined,
+  original: string,
+  link = "",
+): string {
+  return `${failureCode(d)}: ${explanation(tool, target, d, original, link)}`;
 }
 
-function explanation(tool: string, target: string, d: Diagnosis | undefined, original: string): string {
+function explanation(tool: string, target: string, d: Diagnosis | undefined, original: string, link: string): string {
   const verb = DIAGNOSED_TOOLS[tool] ?? "act on";
   const first = original.split("\n").find((l) => l.trim()) ?? original;
   const detail = original.startsWith("the call did not run") ? `turno: ${first.trim()}` : `Playwright: ${first.trim()}`;
@@ -327,7 +333,9 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
       ].join("\n");
     case "ok":
       return [
-        `Could not ${verb} ${what} in time, although it is visible, enabled and not covered now: it was probably moving or covered for a moment.`,
+        neverStable(original)
+          ? `Could not ${verb} ${what}${link} in time: it kept moving, and Playwright never saw it hold still (it is visible, enabled and not covered now).`
+          : `Could not ${verb} ${what}${link} in time, although it is visible, enabled and not covered now: it was probably moving or covered for a moment.`,
         "Next: try again once; if it fails again, take a new snapshot.",
         detail,
       ].join("\n");
@@ -512,6 +520,23 @@ function movesOnScreen(el: Element, ms: number): Promise<Motion> {
     };
     requestAnimationFrame(look);
   });
+}
+
+/** Runs in the page: where the link the target is, or sits in, goes. */
+function linkOf(el: Element): string | null {
+  return (el.closest("a[href], area[href]") as HTMLAnchorElement | null)?.href ?? null;
+}
+
+/**
+ * " (a link to <address>)" for a target that is a link, else "". The host's URL mask hides the
+ * secrets of the address on the way out, as in a snapshot.
+ */
+async function linkNote(page: Page, target: string): Promise<string> {
+  const href = await locatorOf(page, target)
+    .first()
+    .evaluate(linkOf, undefined, { timeout: 1_000 })
+    .catch(() => null);
+  return href ? ` (a link to ${href})` : "";
 }
 
 /** Runs in the page: true when the target, or an element inside it, is the topmost at its center. */
@@ -842,7 +867,7 @@ export async function resolveFailure(
     const clicked = await clickMoving(page, target, args, unanswered);
     if (clicked?.outcome === "unseen") {
       const message = [
-        `ELEMENT_NOT_STABLE: Could not click ${named(clicked.d.target)}, ${target} in time: Playwright gave no verdict on whether it holds still, and turno could not see whether it moves, because the page drew no animation frames for ${MOTION_MS / 1000} s (a hidden, minimized or covered window draws none). turno did not click it.`,
+        `ELEMENT_NOT_STABLE: Could not click ${named(clicked.d.target)}, ${target}${await linkNote(page, target)} in time: Playwright gave no verdict on whether it holds still, and turno could not see whether it moves, because the page drew no animation frames for ${MOTION_MS / 1000} s (a hidden, minimized or covered window draws none). turno did not click it.`,
         "Next: bring the page's window to the front, then try again.",
       ].join("\n");
       return {
@@ -866,7 +891,7 @@ export async function resolveFailure(
       "had not answered when the click's time ran out: it keeps loading in this tab, and until it does, the tab shows the page from before the click.";
     const waitNext = `Next: wait for that page to load (browser_wait_for) before a snapshot; do not click ${target} again.`;
     if (clicked?.outcome === "cancelled" || clicked?.outcome === "unconfirmed") {
-      const what = `${named(clicked.d.target)}, ${target}`;
+      const what = `${named(clicked.d.target)}, ${target}${await linkNote(page, target)}`;
       const message =
         clicked.outcome === "cancelled"
           ? [
@@ -963,6 +988,7 @@ export async function explainFailure(
   const target = targetOf(args);
   if (!target) return result;
   const d = await diagnoseTarget(page, tool, target);
-  const message = failureMessage(tool, target, d, original);
+  const link = d?.state === "ok" && tool === "browser_click" ? await linkNote(page, target) : "";
+  const message = failureMessage(tool, target, d, original, link);
   return { ...result, content: [{ type: "text", text: errorText(message, d, json) }, ...result.content.slice(1)] };
 }
