@@ -156,6 +156,12 @@ describe("runHealthCheck", () => {
     expect(sameSiteFrame("https://a.example.co.uk/", "https://b.example.co.uk/")).toBe(true);
     expect(sameSiteFrame("https://evil.co.uk/", "https://bank.co.uk/")).toBe(false);
     expect(sameSiteFrame("https://evil.github.io/", "https://me.github.io/")).toBe(false);
+    // Shared hosting the public suffix list names: each tenant is its own site.
+    expect(sameSiteFrame("https://evil.onrender.com/", "https://me.onrender.com/")).toBe(false);
+    expect(sameSiteFrame("https://evil.fly.dev/", "https://me.fly.dev/")).toBe(false);
+    expect(sameSiteFrame("https://shop.example.com.br/", "https://www.example.com.br/")).toBe(true);
+    expect(sameSiteFrame("http://[::1]:8080/", "http://[::1]:8080/x")).toBe(true);
+    expect(sameSiteFrame("http://localhost.:8080/", "http://localhost:8080/")).toBe(true); // the host as written, less its dot
     expect(sameSiteFrame("http://localhost:8080/", "http://127.0.0.1:8080/")).toBe(false);
     expect(sameSiteFrame("https://example.com/x", "https://app.example.com/")).toBe(true);
     expect(sameSiteFrame("https://app.example.com/x", "https://app.example.com/")).toBe(true);

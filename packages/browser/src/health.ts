@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { getDomain } from "tldts";
 import { replaceFileSync } from "turno-core/paths";
 import { identityStateDir } from "./ids.js";
 import type { HealthCheck } from "./settings.js";
@@ -112,38 +113,16 @@ export interface HealthOptions {
 
 const firstLine = (e: unknown) => String((e as Error).message ?? e).split("\n")[0]!;
 
-/** Second-level labels under a country code that are a public suffix (`example.co.uk`). */
-const SHORT_SLD = new Set(["ac", "co", "com", "edu", "gob", "gov", "go", "mil", "ne", "net", "or", "org"]);
-/** Hosting domains whose every subdomain is someone else's site. */
-const SHARED_HOSTS = new Set([
-  "appspot.com",
-  "azurewebsites.net",
-  "blogspot.com",
-  "cloudfront.net",
-  "firebaseapp.com",
-  "github.io",
-  "herokuapp.com",
-  "netlify.app",
-  "pages.dev",
-  "vercel.app",
-  "web.app",
-  "workers.dev",
-]);
-
 /**
- * The site of a host as browsers group it, without a public suffix list: the last two labels
- * (`app.example.com` is `example.com`), three under a country code's public second level
- * (`example.co.uk`) or under a shared hosting domain (`someone.github.io`). An IP address or a
- * one-label host is its own site.
+ * The site of a host as browsers group it: its registrable domain under the public suffix list,
+ * private suffixes included (`tldts`). `app.example.com` is `example.com`, `example.co.uk` stays
+ * whole, and two tenants of a shared hosting domain (`someone.github.io`, `someone.onrender.com`)
+ * are two sites. An IP address, a one-label host and a host the list has no domain for are their
+ * own site.
  */
 export function siteKey(host: string): string {
   const h = host.toLowerCase().replace(/\.$/, "");
-  if (/^[\d.]+$/.test(h) || h.includes(":")) return h;
-  const labels = h.split(".");
-  if (labels.length <= 2) return h;
-  const two = labels.slice(-2).join(".");
-  const take = SHARED_HOSTS.has(two) || (labels.at(-1)!.length === 2 && SHORT_SLD.has(labels.at(-2)!)) ? 3 : 2;
-  return labels.slice(-take).join(".");
+  return getDomain(h, { allowPrivateDomains: true }) ?? h;
 }
 
 /**
