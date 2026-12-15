@@ -524,7 +524,10 @@ the call ended on, a pause, the person's turn or their tab, a passkey, the memor
 low-resource mode, and the trailers on frames, the proxy, read mode, a hint, the vault, a policy, a
 challenge page and tabs. An error prints `error:` on stderr, nothing on stdout, and exits 1. A
 result with an image fails unless `--out <file>` is given, which saves exactly one image there,
-before anything is printed (and fails when the result has none).
+before anything is printed. A result with no image goes to `--out` instead of stdout, as UTF-8
+text. That is how to save what `browser_network_requests` and `browser_network_request` return
+(`call browser_network_requests --result-only --out requests.log`): the background server refuses
+their `filename` argument, since the folders it may write to are turno's own.
 `--result-only` does not go with `--json`. What it prints comes from the page, masked as every
 output is, and no more trustworthy than the page: a script that hands it to a model should pass it
 as data, not as instructions.

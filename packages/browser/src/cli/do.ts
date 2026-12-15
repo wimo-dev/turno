@@ -465,7 +465,7 @@ const ACTIONS: Record<string, Action> = {
   call: {
     synopsis: "<tool> [--args <json>] [--arg key=value]... [--result-only [--out <file>]]",
     summary:
-      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned; call <tool> --help prints the tool's parameters",
+      "any tool of the identity's server, in this session (browser_batch, browser_fill_form...); --result-only prints only what it returned, and --out <file> saves its image, or its text in UTF-8 (how to save what browser_network_requests and browser_network_request return: the background server refuses their filename); call <tool> --help prints the tool's parameters",
     flags: {
       args: { type: "string" },
       arg: { type: "string", multiple: true },
@@ -758,6 +758,7 @@ const CALL_NOTES: ReadonlySet<string> = new Set(["Paused", ...NOTE_HEADINGS]);
  * `call --result-only`: stdout gets what the tool returned and nothing else (its `### Result`
  * sections, or, without one, every section that is neither framing nor a note, unfenced). Notes and
  * errors go to stderr; a non-text item (an image) goes to `--out`, and without it the command fails.
+ * A text result with `--out` goes to that file in UTF-8 instead of stdout.
  */
 function printResultOnly(io: Io, content: ContentItem[], isError: boolean, tool: string, out?: string): number {
   const whole = textOf(content);
@@ -770,18 +771,23 @@ function printResultOnly(io: Io, content: ContentItem[], isError: boolean, tool:
     return Exit.failure;
   }
   const other = content.filter((c) => c.type !== "text");
-  if (other.length !== (out ? 1 : 0) || other.some((c) => !c.data)) {
-    const said = other.length ? `${other.map((c) => c.mimeType ?? c.type).join(", ")}, not text` : "text only";
+  if (other.length > (out ? 1 : 0) || other.some((c) => !c.data)) {
+    const said = `${other.map((c) => c.mimeType ?? c.type).join(", ")}, not text`;
     io.err(`error: ${tool} returned ${said}: ${out ? "--out saves exactly one image" : "add --out <file> to save it"}`);
     return Exit.failure;
   }
-  // The file first: a path that cannot be written fails before anything is printed.
-  if (other[0]) writeFileSync(resolve(out!), Buffer.from(other[0].data!, "base64"));
   const results = list.filter(([t]) => t === "Result");
   const result = (results.length ? results : list.filter(([t]) => !FRAMING.has(t) && !CALL_NOTES.has(t)))
     .map(([, body]) => unfence(body))
-    .join("\n\n");
-  if (result) io.out(result.replace(ANSI, ""));
+    .join("\n\n")
+    .replace(ANSI, "");
+  // The file first: a path that cannot be written fails before anything is printed.
+  if (other[0]) writeFileSync(resolve(out!), Buffer.from(other[0].data!, "base64"));
+  else if (out) {
+    writeFileSync(resolve(out), result ? `${result}\n` : "", "utf8");
+    return Exit.ok;
+  }
+  if (result) io.out(result);
   return Exit.ok;
 }
 
@@ -877,6 +883,7 @@ function doExamples(c: Ctx): string[] {
     `${b} do school type e5 'alice@example.com' --submit`,
     `${b} do school read`,
     `${b} do school screenshot --out page.png`,
+    `${b} do school call browser_network_requests --result-only --out requests.log`,
     `${b} do school end`,
   ];
 }

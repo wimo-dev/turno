@@ -382,6 +382,20 @@ describe("do call --result-only", () => {
     expect(r).toEqual({ code: 1, out: [], err: ["error: Ref e9 not found"] });
   });
 
+  it("--out saves a result with no image as UTF-8 text instead of printing it; notes still go to stderr", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "tb-result-")), "requests.log");
+    const words = await run(
+      { content: [text(`### Result\n"é ñ ü"\n${page}\n### Events\n- New tab opened`)] },
+      "--out",
+      file,
+    );
+    expect(words).toEqual({ code: 0, out: [], err: ["note: New tab opened"] });
+    expect(readFileSync(file)).toEqual(Buffer.from('"é ñ ü"\n', "utf8"));
+    expect(await run({ content: [text(page)] }, "--out", file)).toEqual({ code: 0, out: [], err: [] });
+    expect(readFileSync(file, "utf8")).toBe("");
+    rmSync(dirname(file), { recursive: true, force: true });
+  });
+
   it("an image needs --out, which saves exactly one; --out and --json are refused where they do not fit", async () => {
     const image = { type: "image", mimeType: "image/png", data: Buffer.from("png-bytes").toString("base64") };
     expect(await run({ content: [image] })).toEqual({
@@ -396,7 +410,9 @@ describe("do call --result-only", () => {
       err: [],
     });
     expect(readFileSync(file, "utf8")).toBe("png-bytes");
-    expect((await run({ content: [text("### Result\n1")] }, "--out", file)).code).toBe(1);
+    expect((await run({ content: [image, image] }, "--out", file)).err).toEqual([
+      "error: browser_evaluate returned image/png, image/png, not text: --out saves exactly one image",
+    ]);
     // A file that cannot be written fails before anything is printed.
     const missing = await run(
       { content: [text("### Result\nsaved"), image] },

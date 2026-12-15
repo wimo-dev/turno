@@ -990,9 +990,14 @@ Actions:
                                           any tool of the identity's server, in
                                           this session (browser_batch,
                                           browser_fill_form...); --result-only
-                                          prints only what it returned; call
-                                          <tool> --help prints the tool's
-                                          parameters
+                                          prints only what it returned, and
+                                          --out <file> saves its image, or its
+                                          text in UTF-8 (how to save what
+                                          browser_network_requests and
+                                          browser_network_request return: the
+                                          background server refuses their
+                                          filename); call <tool> --help prints
+                                          the tool's parameters
   close                                   close the session's tabs (the whole
                                           browser when it serves one session)
                                           and end the session
@@ -1033,6 +1038,7 @@ Examples:
   $ turno-browser do school type e5 'alice@example.com' --submit
   $ turno-browser do school read
   $ turno-browser do school screenshot --out page.png
+  $ turno-browser do school call browser_network_requests --result-only --out requests.log
   $ turno-browser do school end
 ```
 
