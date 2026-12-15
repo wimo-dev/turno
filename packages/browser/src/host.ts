@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -216,6 +216,7 @@ import { type BrowserWatch, PlainWatch } from "./watch.js";
 import { BatchHints } from "./batch-hint.js";
 import { pdfOptionTools } from "./pdf-tool.js";
 import { CLOSE_PREVIOUS_ATTACH, CLOSE_PREVIOUS_SHARED, clickFollowTools } from "./click-follow.js";
+import { checkWrite, guardedWrites, writeNoFollow } from "./workspace-files.js";
 import { CpuMeter } from "./cpu-metrics.js";
 import type { TurnoNote } from "./notes.js";
 
@@ -2501,7 +2502,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       let saveTo: string | undefined;
       if (name === "browser_evaluate" && typeof args.filename === "string") {
         try {
-          saveTo = await context.workspaceFile(args.filename, this.writtenFiles(args).relativeTo);
+          const { relativeTo, roots } = this.writtenFiles(args);
+          await checkWrite(resolve(relativeTo, args.filename), [this.info().cwd, ...roots]);
+          saveTo = await context.workspaceFile(args.filename, relativeTo);
         } catch (error) {
           return errorResult(error instanceof Error ? error.message : String(error), json);
         }
@@ -3802,7 +3805,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return errorResult(`browser_evaluate ran, but it returned no result to save to ${shown}.`, json);
     await mkdir(dirname(file), { recursive: true });
     // Without the pace's tag, as in the result (`afterPace`).
-    await writeFile(file, this.host.redactor.text(untag(body)), "utf-8");
+    await writeNoFollow(file, this.host.redactor.text(untag(body)));
     return { ...result, content: [{ ...part, text: out }, ...result.content.slice(1)] };
   }
 
@@ -4543,7 +4546,7 @@ function hostTools(options: HostOptions) {
     throw new Error(
       `engine "lightpanda" does not go with the identity's pace: read mode is not paced. Drop --engine lightpanda, or the pace (turno-browser set ${options.identity?.id} --no-pace)`,
     );
-  const stock = clickFollowTools(pdfOptionTools(tools.filteredTools(config))).filter(
+  const stock = guardedWrites(clickFollowTools(pdfOptionTools(tools.filteredTools(config)))).filter(
     (t) => !disabled.has(t.schema.name),
   );
   // The model for natural language actions and the captcha solver, from identity.json and the

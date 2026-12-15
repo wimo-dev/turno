@@ -370,6 +370,19 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
     expect(bundleSource).toContain("lines.push(`    ${k}: ${v}`);");
   });
 
+  it("resolves and writes the files a tool writes where workspace-files.ts takes them over", () => {
+    expect(bundleSource).toContain("async resolveClientOutputFile(template, title) {");
+    expect(bundleSource).toContain("fileName = await this.resolveClientFilename(template.suggestedFilename);");
+    expect(bundleSource).toContain("this._clientWorkspace = options?.relativeTo ?? context.options.cwd;");
+    // `guardedWrites` replaces this write, line for line but for the open.
+    expect(bundleSource).toMatch(
+      /async _writeFile\(resolvedFile, data\) \{\n\s+if \(typeof data === "string"\)\n\s+await import_fs\d+\.default\.promises\.writeFile\(resolvedFile\.fileName, this\._context\.redactSecrets\(data\), "utf-8"\);\n\s+else if \(data\)\n\s+await import_fs\d+\.default\.promises\.writeFile\(resolvedFile\.fileName, data\);\n\s+this\._writtenFiles\.add\(import_path\d+\.default\.resolve\(resolvedFile\.fileName\)\);\n\s+\}/,
+    );
+    expect(bundleSource).toContain(
+      "handle = (params2, response3) => tool.handle(context, params2, response3, signal);",
+    );
+  });
+
   it("launches Chromium with the anti-throttling switches and focus emulation that backgroundThrottling turns off", () => {
     const switches = bundleSource.slice(
       bundleSource.indexOf("chromiumSwitches = (options) => ["),

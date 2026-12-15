@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { type Server, type ServerResponse, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -314,4 +315,40 @@ describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => 
       text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
     expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=frame&token=\[redacted\] => \[200\] \(fetch\)/);
   }, 90_000);
+});
+
+// A file a tool writes where the agent names it: upstream's (a screenshot, a PDF) and turno's (browser_evaluate).
+describe.skipIf(reason !== undefined || process.platform === "win32")("files written through a link", () => {
+  it("refuses a linked folder or file that leads outside, whatever path names it, and writes a nested folder", async () => {
+    const outside = mkdtempSync(join(tmpdir(), "turno-outside-"));
+    onTestFinished(() => rmSync(outside, { recursive: true, force: true }));
+    writeFileSync(join(outside, "kept.txt"), "kept");
+    symlinkSync(outside, join(sb.home, "folder"));
+    symlinkSync(join(outside, "kept.txt"), join(sb.home, "kept.txt"));
+    symlinkSync(sb.home, join(outside, "alias")); // another path to the workspace
+    const client = await start();
+    const writes: [string, Record<string, unknown>][] = [
+      ["browser_take_screenshot", { type: "png" }],
+      ["browser_pdf_save", {}],
+      ["browser_evaluate", { function: "() => 'from the page'" }],
+    ];
+    const seen: Record<string, string> = {};
+    for (const [name, args] of writes) {
+      // A link to a file that does not exist yet, named also through the alias: the write would create it outside.
+      symlinkSync(join(outside, `${name}.txt`), join(sb.home, `${name}.txt`));
+      const alias = join(outside, "alias", `${name}.txt`);
+      seen[name] = "";
+      for (const f of [alias, "folder/out.txt", "kept.txt", `${name}.txt`, `a/b/${name}.out`, "../plain.txt"]) {
+        const got = await call(client, name, { ...args, filename: f });
+        seen[name] += got.isError ? "refused " : "written ";
+        if (f === "../plain.txt")
+          expect(got.text).toContain("outside allowed roots"); // upstream's own check
+        else if (got.isError) expect(got.text).toContain("outside the workspace through a link"); // turno's
+      }
+    }
+    const each = "refused refused refused refused written refused ";
+    expect(seen).toEqual(Object.fromEntries(writes.map(([name]) => [name, each])));
+    for (const [name] of writes) expect(existsSync(join(sb.home, "a", "b", `${name}.out`))).toBe(true);
+    expect(readdirSync(outside)).toEqual(["alias", "kept.txt"]);
+  }, 120_000);
 });

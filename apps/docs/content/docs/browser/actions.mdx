@@ -106,6 +106,9 @@ snapshot after an action, the console and network logs, and a screenshot or PDF 
 hour, so a console log a session still writes to stays; the others are removed. A folder is
 checked after a call, at most once a minute. A file the agent named, a download, the `traces`
 folder and any other file stay. An agent that needs an older snapshot takes a new one.
+A file the agent names is written in the agent's folder or the output folder: a name that is a link,
+or whose folder leads elsewhere through one, is refused. On Windows the check runs, but opening the
+file follows links.
 
 ## Actions
 
