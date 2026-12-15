@@ -177,8 +177,9 @@ export interface DialogWatch {
 /**
  * `work`'s value, or `stuck()`'s once `limit` passed (0: no limit) or, with `dialogs`, once a
  * dialog opened (or showed when the call began) and still shows a grace period later. While
- * `held()` (the person has the browser), neither counts: the watchdog looks once a second at most,
- * and the limit counts again in full from the first look after the pause. A
+ * `held()` (the person has the browser), neither counts: the limit counts again in full from the end
+ * of the pause (`pauseEnded`, also one that began and ended between two looks), or, for a pause
+ * with no end time, from the first look after it, which comes a second after it at most. A
  * `ScriptLimit` that changes is counted again from the change. Either limit is extended by the time
  * the call's own pace holds (`pace`) ran since it began counting, looked at once a second at most,
  * and by one limit at most over the whole call: the holds of every phase draw on that one limit,
@@ -193,6 +194,7 @@ export async function watchCall<T>(
   stuck: (reason: "limit" | "dialog") => T | Promise<T>,
   dialogs?: DialogWatch,
   pace?: { gate: PaceGate; session: string },
+  pauseEnded?: () => number | undefined,
 ): Promise<T> {
   const limitMs = () => (typeof limit === "number" ? limit : limit.ms);
   if (typeof limit === "number" && !limit && !dialogs) return await work;
@@ -222,9 +224,12 @@ export async function watchCall<T>(
       // In the pause a look comes once a second at most, so the count restarts at most 1 s after it ends.
       const wait = held() ? Math.min(ms, 1_000) : ms;
       timer = setTimeout(() => {
-        // The pause's end shows only at the first look after it: the limit counts again from that look.
+        // A pause that ended since the count began, even between two looks: it counts again from
+        // its end. A pause with no end time (a person step) shows only at the first look after it.
         const inPause = held();
-        if (inPause || paused) from(Date.now(), !paused);
+        const ended = pauseEnded?.();
+        if (!inPause && ended !== undefined && ended > start) from(ended, false);
+        else if (inPause || paused) from(Date.now(), !paused);
         paused = inPause;
         const holds = pace ? Math.min(pace.gate.heldMs(pace.session, start), most - spent) : 0;
         const left = start + limitMs() + holds - Date.now();

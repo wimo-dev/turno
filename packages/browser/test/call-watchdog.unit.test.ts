@@ -163,12 +163,14 @@ describe("call watchdog", () => {
     vi.useFakeTimers();
     try {
       // `holds` and the person's `pauses` as [from, to) in ms; `events` run at their time; `work` ends then.
+      // `ends`: the pause gate tells when the last pause ended (a person step does not).
       const run = async (
         limit: number | ScriptLimit,
         holds: Array<[number, number]>,
         pauses: Array<[number, number]> = [],
         events: Array<[number, () => void]> = [],
         work?: number,
+        ends = true,
       ) => {
         const [t0, gate] = [Date.now(), new PaceGate({}, "unused")];
         const now = () => Date.now() - t0;
@@ -182,14 +184,31 @@ describe("call watchdog", () => {
         const value = new Promise<string>((resolve) => work !== undefined && setTimeout(() => resolve("done"), work));
         const dialogs: DialogWatch = { open: () => false, on: () => () => {} };
         const stuck = () => (typeof limit === "number" ? "limit" : limit.phase);
-        const at = watchCall(value, limit, held, stuck, dialogs, { gate, session: "s" }).then((why) => [why, now()]);
+        const ended = () => {
+          const past = pauses.filter(([, to]) => to <= now()).map(([, to]) => t0 + to);
+          return ends && past.length ? Math.max(...past) : undefined;
+        };
+        const at = watchCall(value, limit, held, stuck, dialogs, { gate, session: "s" }, ended).then((why) => [
+          why,
+          now(),
+        ]);
         await vi.advanceTimersByTimeAsync(400_000);
         return await at;
       };
       // The limit counts again from the pause's end (seen at the next look), with a hold running across it...
       expect(await run(100, [[0, 5_000]], [[0, 1_000]])).toEqual(["limit", 1_200]);
-      // ...and a look comes once a second in the pause: a 5 s limit counts from the look 2 s in, not 5 s.
-      expect(await run(5_000, [], [[0, 1_500]])).toEqual(["limit", 7_000]);
+      // A pause between two looks counts too, from its end: 90 s after a pause from 30 to 80 s...
+      expect(await run(90_000, [], [[30_000, 80_000]])).toEqual(["limit", 170_000]);
+      expect(await run(5_000, [], [[1_000, 4_000]])).toEqual(["limit", 9_000]);
+      // ...and so does each of several short ones, the last one last.
+      const short: Array<[number, number]> = [
+        [1_000, 1_500],
+        [3_000, 3_500],
+        [6_000, 6_200],
+      ];
+      expect(await run(5_000, [], short)).toEqual(["limit", 11_200]);
+      // A pause with no end time counts from the first look after it, once a second in the pause.
+      expect(await run(5_000, [], [[0, 2_100]], [], undefined, false)).toEqual(["limit", 8_000]);
       // A hold while the person has the browser extends nothing and draws nothing: a hold after it still does.
       expect(
         await run(

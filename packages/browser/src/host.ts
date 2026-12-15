@@ -1703,6 +1703,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           },
       // The call's own pace holds are the site's time, not the call's: they never count toward the limit.
       this.host.pace && { gate: this.host.pace, session: key },
+      // When the person last gave the browser back: the limit counts again from then.
+      () => this.watch.gate.endedAt,
     );
     return answered;
   }
