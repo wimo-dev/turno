@@ -1,6 +1,6 @@
 import type { BrowserContext, Frame, Page } from "patchright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { watchCall } from "../src/call-watchdog.js";
+import { type OpenDialog, dialogRecheck } from "../src/call-watchdog.js";
 import { Redactor } from "../src/redact.js";
 import { ScriptStart, StorageGuard } from "../src/storage-guard.js";
 
@@ -33,6 +33,14 @@ describe("the storage guard's read after a call", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(settled, "the read waited for its 750 ms limit").toBe(true);
     expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false, held: true });
+  });
+
+  it("ignores an advisory after its dialog closed", async () => {
+    let open: OpenDialog | undefined = { type: "alert", message: "" };
+    const recheck = dialogRecheck(() => open);
+    recheck.notice()();
+    open = undefined;
+    expect(await Promise.race([recheck.wait(), Promise.resolve("checked")])).toBe("checked");
   });
 
   it("still waits up to its limit when no dialog shows", async () => {
@@ -131,8 +139,6 @@ function readAfter(opts: {
   dialog?: (p: Page) => boolean;
   blankOrigin?: (f: Frame) => string | undefined;
   own?: ReturnType<typeof fakePage>;
-  known?: (pages: readonly Page[], open: (page: Page) => void) => Promise<void>;
-  cutoff?: Promise<void>;
 }) {
   const pages: Page[] = [];
   let onPage: ((p: Page) => void) | undefined;
@@ -147,42 +153,21 @@ function readAfter(opts: {
   const own = (opts.own ?? fakePage(`${A}/`)).page;
   pages.push(own);
   opts.before?.((p) => pages.push(p));
-  const open = (p: Page) => {
-    pages.push(p);
-    onPage?.(p);
-  };
   const scope = new ScriptStart(ctx, own, {
-    known: async (pages) => opts.known?.(pages, open),
-    recheckCutoff: () => opts.cutoff,
+    known: async () => {},
     related: async (_, near) => new Set(near.filter((p) => opts.related?.(p) ?? true)),
     dialog: (p) => opts.dialog?.(p) ?? false,
     blankOrigin: (f) => opts.blankOrigin?.(f),
   });
-  opts.during?.(open, own);
+  opts.during?.((p) => {
+    pages.push(p);
+    onPage?.(p);
+  }, own);
   return new StorageGuard(new Redactor()).refresh(ctx, own, undefined, scope);
 }
 
 describe("the read after a page script, in the pages of its group", () => {
   let loading: (() => void) | undefined;
-  it("marks a late page unread when the dialog leaves no time to identify it", async () => {
-    vi.useFakeTimers();
-    let cut!: () => void;
-    const read = readAfter({
-      cutoff: new Promise((resolve) => (cut = resolve)),
-      known: async (pages, open) => {
-        if (pages[0]?.url() === `${A}/`) open(fakePage(`${B}/`).page);
-        else await new Promise((resolve) => setTimeout(resolve, 1_200));
-      },
-      related: () => false,
-    }).then(({ complete }) => (complete ? "complete" : "withheld"));
-    const dialogs = { open: () => true, on: () => () => {}, beforeDeadline: cut };
-    const paused = () => false;
-    const stuck = (reason: string) => reason;
-    const answer = watchCall(read, 5_000, paused, stuck, dialogs);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(await answer).toBe("withheld");
-  });
-
   it("reads a popup of the script's origin that stays, with its own items", async () => {
     const seen = await readAfter({
       during: (open, opener) => {

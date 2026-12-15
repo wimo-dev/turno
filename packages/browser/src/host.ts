@@ -24,6 +24,7 @@ import {
   ScriptLimit,
   UNWATCHED_TOOLS,
   callTimeoutMs,
+  dialogRecheck,
   scriptTimeoutMs,
   stuckMessage,
   watchCall,
@@ -420,7 +421,11 @@ const FIELDS_BEFORE = "the read of the page's fields before the call";
  * ends, and the part of the call it is in, for the watchdog's answer. One per call, so a call the
  * watchdog answered, still running, does not write over the next call's part.
  */
-const calls = new AsyncLocalStorage<{ limit?: ScriptLimit; part?: string; dialogCutoff?: Promise<void> }>();
+const calls = new AsyncLocalStorage<{
+  limit?: ScriptLimit;
+  part?: string;
+  dialogCutoff?: ReturnType<typeof dialogRecheck>;
+}>();
 
 /** A tool call's script tool, once let run (`refuseScript`): the page it runs on, and its call. */
 interface ScriptScope {
@@ -1666,9 +1671,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       return errorResult((error as Error).message, json);
     }
     const key = session ?? DIRECT_SESSION;
-    let cutRecheck: (() => void) | undefined;
-    const state =
-      typeof limit === "number" ? {} : { limit, dialogCutoff: new Promise<void>((resolve) => (cutRecheck = resolve)) };
     // The tab the call works on: a dialog there holds the call, one in another tab (another
     // session's, or one this session left) is not this call's to answer.
     let callPage: Page | undefined;
@@ -1678,6 +1680,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // that shows a dialog: a popup's alert blocks its opener's scripts as well.
     const shown = (page: Page | undefined) => (page ? this.dialogIn(page) : undefined);
     const shows = (page: Page | undefined) => shown(page) !== undefined;
+    const dialog = () => callPage && this.openDialogs.get(shown(callPage) ?? callPage)?.[0];
+    const state = typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialog) };
     void this.currentPageOf(key)
       .then((page) => {
         callPage = page;
@@ -1724,7 +1728,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ? undefined
         : {
             open: () => shows(callPage),
-            beforeDeadline: cutRecheck,
+            recheckNotice: state.dialogCutoff?.notice,
             // browser_tabs select and close can leave the tab they began on: a dialog there no
             // longer holds them, only one in the tab they are on now.
             ...(name === "browser_tabs"
@@ -1908,7 +1912,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
 
   /** A page script's group, for the read after it (`ScriptStart`): the pages linked by opener. */
   private readonly scriptGroup: ScriptGroup = {
-    recheckCutoff: () => calls.getStore()?.dialogCutoff,
+    recheckCutoff: () => calls.getStore()?.dialogCutoff?.wait(),
     known: async (pages) => {
       await Promise.all(pages.map((p) => this.openerKnown.get(p)));
       // Asked again, with more time, about each page the browser did not tell (a busy machine).

@@ -158,6 +158,31 @@ export class ScriptLimit {
   }
 }
 
+/** A late storage recheck can use an advisory only while its dialog still shows. */
+export function dialogRecheck(open: () => OpenDialog | undefined) {
+  let cut!: () => void;
+  const pending = () => new Promise<void>((resolve) => (cut = resolve));
+  let signal = pending();
+  let warned: OpenDialog | undefined;
+  return {
+    notice() {
+      const dialog = open();
+      return () => {
+        if (!dialog || open() !== dialog) return;
+        warned = dialog;
+        cut();
+      };
+    },
+    wait() {
+      if (warned && warned !== open()) {
+        warned = undefined;
+        signal = pending();
+      }
+      return signal;
+    },
+  };
+}
+
 /** The dialogs of the call's browser, for the watchdog. */
 export interface DialogWatch {
   /** True while a page shows a dialog. */
@@ -166,8 +191,8 @@ export interface DialogWatch {
   on(listener: () => void): () => void;
   /** How long the call may go on once a dialog opened; default `DIALOG_GRACE_MS`. */
   graceMs?: number;
-  /** Signals that a pending group recheck must finish, leaving time to answer the call. */
-  beforeDeadline?(): void;
+  /** Captures a group recheck advisory when the dialog grace period starts. */
+  recheckNotice?(): () => void;
   /**
    * Asked once the grace ran out with a dialog still open: whether that dialog still holds the
    * call. A call that moved to another tab (a new one) is not held by the dialog of the one it
@@ -248,14 +273,8 @@ export async function watchCall<T>(
       const look = () => {
         clearTimeout(graceTimer);
         clearTimeout(recheckTimer);
-        recheckTimer =
-          dialogs.beforeDeadline &&
-          setTimeout(
-            () => {
-              if (dialogs.open()) dialogs.beforeDeadline?.();
-            },
-            Math.max(0, grace - 100),
-          );
+        const notice = dialogs.recheckNotice?.();
+        recheckTimer = notice && setTimeout(notice, Math.max(0, grace - 100));
         recheckTimer?.unref?.();
         graceTimer = setTimeout(() => {
           if (!dialogs.open() || held()) return;
