@@ -188,9 +188,9 @@ export interface ScriptGroup {
  * longer reaches it (`noopener`, COOP, `opener = null`). The script's origin is its page's, read
  * from the document when the URL does not say (a blank page): a read that cannot tell it is not
  * finished. In the group, the top document of each other page is read unless its URL gives another
- * origin, and each frame whose storage is apart from its page's top document (under a document of
- * another origin, or under a blank top document), in the isolated world, which reports the frame's
- * own origin; its items are kept when that is the script's. The read counts as not finished when a
+ * origin or none (`data:`), and each frame whose storage is apart from its page's top document
+ * (under a document of another origin, or under a blank top document), in the isolated world,
+ * which reports the frame's own origin; its items are kept when that is the script's. The read counts as not finished when a
  * frame to read does not answer in time (a dialog that holds it), when a page of the group whose
  * frames are all of the script's origin shows a dialog (it holds them all), or when a frame that
  * showed a document of the script's origin with storage of its own then showed another origin,
@@ -422,8 +422,9 @@ export class ScriptStart {
       const frames = p.frames().filter((frame) => {
         if (frame === page.mainFrame()) return false;
         const url = frame.url();
-        // A top document is read unless its URL says it is of another origin.
-        if (!frame.parentFrame()) return originOf(url) === undefined || originOf(url) === origin;
+        // A top document is read unless its URL says it is of another origin, or of none (`data:`).
+        if (!frame.parentFrame())
+          return !/^data:/i.test(url) && (originOf(url) === undefined || originOf(url) === origin);
         const blank = isBlank(url);
         if (!blank && originOf(url) !== origin) return false;
         const known = blank && !moved.has(frame) ? this.group?.blankOrigin?.(frame) : undefined;

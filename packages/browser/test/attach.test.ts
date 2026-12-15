@@ -501,12 +501,14 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
 
   // The user's tab opens a page of its origin and a blank window before turno attaches, and a
   // script in `tab` writes into `into`. With `chain` that page opens the window, and with `closed`
-  // it then closes once turno attached; with `page` the window is a page of the origin, Keep.
+  // it then closes once turno attached; with `page` the window is a page of the origin, Keep. With
+  // `held`, the user's own tab, of no origin (`data:`), shows a dialog as the script runs.
   const blankWindow = async (
     env: Record<string, string>,
     tab = "Other",
     into = 'window.open("", "keep")',
     layout: "sibling" | "chain" | "closed" | "page" | "orphaned" = "sibling",
+    held = false,
   ) => {
     const dir = await startUserChrome();
     const user = await watch(dir);
@@ -536,6 +538,16 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
       index: Number(new RegExp(`^- (\\d+):.*${tab}`, "m").exec(list)![1]),
     });
     const token = randomBytes(24).toString("base64url");
+    if (held) {
+      const own = user
+        .contexts()[0]!
+        .pages()
+        .find((p) => p.url() === USER_PAGE)!;
+      let shown = false;
+      own.on("dialog", () => void (shown = true));
+      await own.evaluate(() => void setTimeout(() => alert("hold"), 0));
+      expect(await waitFor(() => shown, 10_000)).toBe(true);
+    }
     const kept = await call(client, "browser_evaluate", {
       function: `() => { ${into}.sessionStorage.setItem("session", ${JSON.stringify(token)}); return "value:" + ${JSON.stringify(token)}; }`,
     });
@@ -545,6 +557,11 @@ describe.skipIf(reason)(`attach mode with a real Chrome${reason ? ` (skipped: ${
   it(
     "reads, after a script, a blank window of the user's that shares an opener with the tab it runs in",
     () => blankWindow({}),
+    90_000,
+  );
+  it(
+    "reads, after a script, a blank window of the user's while the user's own tab, of no origin, shows a dialog",
+    () => blankWindow({}, "Other", 'window.open("", "keep")', "sibling", true),
     90_000,
   );
   it(
