@@ -9,6 +9,7 @@ import {
   watch,
   writeFileSync,
 } from "node:fs";
+import { loadavg } from "node:os";
 import { join } from "node:path";
 import { browserPaths, ensurePrivateDir } from "turno-core/paths";
 import { serverAlive } from "./runtime-stats.js";
@@ -22,9 +23,11 @@ import { serverAlive } from "./runtime-stats.js";
  * gave to another process since does not hold a slot (Linux, macOS; on Windows a live pid does).
  */
 
-/** This machine's settings for turno-browser (`host set`): the cap on browsers at once. */
+/** This machine's settings for turno-browser (`host set`): the cap on browsers at once, the load. */
 export interface HostSettings {
   maxBrowsers?: number;
+  /** A launch is refused while the 1-minute load average is over this. */
+  maxLoad?: number;
 }
 
 /** host.json, next to the identities: `host set` writes it, every launch reads it. */
@@ -41,11 +44,13 @@ export function readHostSettings(env: NodeJS.ProcessEnv): HostSettings {
     s = JSON.parse(readFileSync(file, "utf8")) as HostSettings;
   } catch {}
   const max = s?.maxBrowsers;
+  const load = s?.maxLoad;
   if (
     typeof s !== "object" ||
     s === null ||
     Array.isArray(s) ||
-    (max !== undefined && !(Number.isInteger(max) && max >= 1))
+    (max !== undefined && !(Number.isInteger(max) && max >= 1)) ||
+    (load !== undefined && !(typeof load === "number" && load > 0))
   )
     throw new Error(
       `${file} does not hold turno-browser's host settings: fix it, or replace it with turno-browser host set`,
@@ -114,6 +119,12 @@ export async function browserSlot(
   onWait: (message: string, first: boolean) => void,
   signal?: AbortSignal,
 ): Promise<() => void> {
+  const { maxLoad } = readHostSettings(env);
+  const load = loadavg()[0] ?? 0;
+  if (maxLoad !== undefined && load > maxLoad)
+    throw new Error(
+      `BROWSER_LOAD: this machine's 1-minute load is ${load.toFixed(2)}, over the ${maxLoad} that host set --max-load keeps, so the browser does not launch; try again when it is lower, or drop the limit with turno-browser host set --max-load none`,
+    );
   if (maxBrowsers(env) === undefined) return () => {};
   const dir = ensurePrivateDir(join(browserPaths(env).state, "browser", "slots"), env);
   const id = `${Date.now()}-${process.pid}-${randomBytes(4).toString("hex")}`;

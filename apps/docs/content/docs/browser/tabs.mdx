@@ -72,12 +72,18 @@ it runs; a pid the system gave to another process since does not (Linux and macO
 process's start; on Windows a live pid holds it). Attach mode does not count: the browser there is
 yours. Neither do the windows that `login` and a session export open for a person.
 
-`turno-browser host` shows the cap and where it comes from, how many launches wait for a slot, and
-every browser running on the machine with its identity, pid, pages and memory, as `status` shows
-them (`--json` for a script). Its count of browsers running is the one the cap counts: an
-attach-mode browser is shown apart, as attached and not counted. A browser that started while no
-cap was set holds no slot, so the cap does not see it and more can run than the cap says;
-`host` names how many started before the limit. A cap set later does not stop them.
+`turno-browser host set --max-load <x>` keeps a second limit in the same file: while the machine's
+1-minute load average is over `x`, a launch does not wait but fails at once with an error that starts
+with `BROWSER_LOAD` and gives the load measured, the limit, and `turno-browser host set --max-load
+none` to drop it. The browsers already running are left alone. Windows has no load average, so
+`host set --max-load` is refused there.
+
+`turno-browser host` shows the cap and where it comes from, the 1-minute load and its limit, how many
+launches wait for a slot, and every browser running on the machine with its identity, pid, pages and
+memory, as `status` shows them (`--json` for a script). Its count of browsers running is the one the
+cap counts: an attach-mode browser is shown apart, as attached and not counted. A browser that
+started while no cap was set holds no slot, so the cap does not see it and more can run than the cap
+says; `host` names how many started before the limit. A cap set later does not stop them.
 
 ## Low-resource mode
 

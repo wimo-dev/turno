@@ -1,11 +1,17 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { browserSlot, hostSettingsFile, writeHostSettings } from "../src/browser-slots.js";
 import { RuntimeReport } from "../src/runtime-stats.js";
+
+const machine = vi.hoisted(() => ({ load: 0.5 }));
+vi.mock("node:os", async (actual) => ({
+  ...(await actual<typeof import("node:os")>()),
+  loadavg: () => [machine.load, 0, 0],
+}));
 
 const homes: string[] = [];
 afterEach(() => {
@@ -76,6 +82,13 @@ describe("browserSlot", () => {
     });
     expect(JSON.parse(over.stdout)).toMatchObject({ maxBrowsers: 3, from: "TURNO_BROWSER_MAX_BROWSERS" });
     expect(said).toHaveLength(1);
+    expect(tb("host", "set", "--max-load", "0").stderr).toContain('--max-load takes a number over 0, or none, not "0"');
+    expect(tb("host", "set", "--max-load", "2.5").status).toBe(process.platform === "win32" ? 1 : 0);
+    expect(JSON.parse(tb("host", "--json").stdout)).toMatchObject({
+      maxBrowsers: 1,
+      maxLoad: process.platform === "win32" ? null : 2.5,
+    });
+    expect(tb("host", "set", "--max-load", "none").status).toBe(0);
     expect(tb("host", "set", "--max-browsers", "none").status).toBe(0);
     expect(tb("host").stdout).toContain("max browsers: no limit");
   });
@@ -138,6 +151,19 @@ describe("browserSlot", () => {
       `replaced ${file}, which did not hold turno-browser's host settings\n`,
     ]);
     expect(JSON.parse(tb("host", "--json").stdout).maxBrowsers).toBe(2);
+  });
+
+  it("refuses a launch while the 1-minute load is over host set --max-load, and names how to drop it", async () => {
+    const e = env("1");
+    writeHostSettings({ maxLoad: 4 }, e);
+    machine.load = 6.5;
+    await expect(browserSlot("alpha", e, () => {})).rejects.toThrow(
+      "BROWSER_LOAD: this machine's 1-minute load is 6.50, over the 4 that host set --max-load keeps, so the browser does not launch; try again when it is lower, or drop the limit with turno-browser host set --max-load none",
+    );
+    expect(existsSync(join(e.TURNO_STATE_DIR!, "browser", "slots"))).toBe(false);
+    machine.load = 3.9;
+    (await browserSlot("alpha", e, () => {}))();
+    machine.load = 0.5;
   });
 
   it("a server that closes while it waits gives up its place", async () => {

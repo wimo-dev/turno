@@ -87,8 +87,8 @@ From the shell
 Checks
   status      each identity at a glance: settings, sign-ins, last use, which
               agents have it
-  host        this machine's limit on browsers at once, and the browsers
-              running: show, set
+  host        this machine's limits on browsers at once and load, and the
+              browsers running: show, set
   doctor      check the browsers, a test launch and every identity (browser,
               settings, lock, sign-in), with fixes
   reputation  challenges each identity met per site (captcha, verify it's you,
@@ -1153,11 +1153,12 @@ Examples:
 
 ```text
 Usage:
-  turno-browser host show [--json]  the limit on browsers at once, and every
-                                    running browser with its identity
-  turno-browser host set --max-browsers <n|none>
-                                    keep a limit on browsers at once for this
-                                    machine, across restarts (none drops it)
+  turno-browser host show [--json]  the limits on browsers at once and on load,
+                                    and every running browser with its identity
+  turno-browser host set [--max-browsers <n|none>] [--max-load <x|none>]
+                                    keep this machine's limits across restarts:
+                                    browsers at once, and the load a launch is
+                                    refused over
 
 Examples:
   $ turno-browser host
@@ -1168,17 +1169,17 @@ Examples:
 
 ```text
 Usage:
-  turno-browser host show [--json]  the limit on browsers at once, and every
-                                    running browser with its identity
+  turno-browser host show [--json]  the limits on browsers at once and on load,
+                                    and every running browser with its identity
 ```
 
 ### turno-browser host set
 
 ```text
 Usage:
-  turno-browser host set --max-browsers <n|none>
-    keep a limit on browsers at once for this machine, across restarts (none
-    drops it)
+  turno-browser host set [--max-browsers <n|none>] [--max-load <x|none>]
+    keep this machine's limits across restarts: browsers at once, and the load a
+    launch is refused over
 
 Examples:
   $ turno-browser host set --max-browsers 2
