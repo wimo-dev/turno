@@ -15,6 +15,7 @@ const RESULTS = [
   "Batch",
   "Budget",
   "Captcha",
+  "Capture",
   "CPU",
   "Data",
   "Extract",

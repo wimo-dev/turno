@@ -270,3 +270,48 @@ describe.skipIf(reason !== undefined)("browser_network_request on a real Chrome"
     expect(done.text).toContain("first chunk\nlast chunk");
   }, 60_000);
 });
+
+/**
+ * Pages on 127.0.0.1 that each fetch `/api` once; "mixed" holds a frame of its own site and one of
+ * another (localhost), and each frame fetches too.
+ */
+async function pages(): Promise<string> {
+  const server = createServer((req, res) => {
+    const page = req.url?.slice(1) || "one";
+    const frames = `<iframe src="/own"></iframe><iframe src="http://localhost:${port}/frame"></iframe>`;
+    const html = `<title>${page}</title>${page === "mixed" ? frames : ""}<script>fetch("/api?page=${page}&token=Zq81xVb")</script>`;
+    res.setHeader("content-type", "text/html");
+    res.end(page.startsWith("api") ? "ok" : html);
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+  const port = (server.address() as { port: number }).port;
+  return `http://127.0.0.1:${port}`;
+}
+
+describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => {
+  it("keeps frames of the page's own site, others only with frames all, and clears", async () => {
+    const url = await pages();
+    const client = await start();
+    const capture = async (action: string, frames?: string) =>
+      (await call(client, "browser_capture", { action, ...(frames ? { frames } : {}) })).text;
+    await capture("start");
+    await call(client, "browser_navigate", { url: `${url}/mixed` });
+    let text = await capture("list");
+    for (let i = 0; i < 50 && !text.includes("page=own"); i++)
+      text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
+    expect(text).toContain(`[GET] ${url}/api?page=own&token=[redacted] => [200] (fetch)`);
+    expect(text).not.toContain("page=frame");
+    expect(text).toMatch(
+      /### Capture\n\d+ kept, [1-9]\d* from other sites' frames left out \(frames "all" keeps them\)/,
+    );
+    expect(await capture("clear")).toContain("### Capture\n0 kept");
+    expect(await capture("list")).toContain("No request recorded yet.");
+    await capture("start", "all");
+    await call(client, "browser_navigate", { url: `${url}/mixed` });
+    text = await capture("list");
+    for (let i = 0; i < 50 && !text.includes("page=frame"); i++)
+      text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
+    expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=frame&token=\[redacted\] => \[200\] \(fetch\)/);
+  }, 90_000);
+});

@@ -6,7 +6,7 @@ it("browser_capture's store drops what it kept and stops listening on stop and o
   // A relaunch closes the old context too: the close listener is what ends a capture then.
   for (const end of ["stop", "close"]) {
     const ctx = new EventEmitter();
-    const capture = new SessionCapture(ctx as never, () => true);
+    const capture = new SessionCapture(ctx as never, () => true, false);
     const frame = { page: () => ({ mainFrame: () => frame }) };
     ctx.emit("request", {
       frame: () => frame,

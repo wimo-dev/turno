@@ -49,7 +49,7 @@ beforeAll(async () => {
           ? `<title>later</title><script>setTimeout(() => alert("From the other session"), ${later})</script>`
           : path === "/poll"
             ? `<title>poll</title><script>setInterval(() => fetch("/ping?who=b"), 100)</script>`
-            : `<title>${name}</title><h1>Page ${name}</h1>${path === "/framed" ? `<iframe src="/inner"></iframe>` : ""}`;
+            : `<title>${name}</title><h1>Page ${name}</h1>${path === "/framed" ? `<iframe src="http://localhost:${req.socket.localPort}/inner"></iframe>` : ""}`;
     const send = () => {
       res.setHeader("content-type", "text/html");
       res.end(body);
@@ -345,7 +345,7 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
     const list = await capture("list");
     for (const page of ["a?token=[redacted]", "framed", "c"])
       expect(list).toContain(`[GET] ${web.url}/${page} => [200] (document)`);
-    expect(list).not.toMatch(/Zq81xVb|inner|who=b/); // nor the frame's document, nor B's tab
+    expect(list).not.toMatch(/Zq81xVb|inner|who=b/); // nor the other site's frame, nor B's tab
     expect(await capture("stop")).toContain("dropped");
     expect(await capture("list")).toContain("No capture is running");
     await capture("start");
