@@ -79,4 +79,18 @@ describe("set --proxy", () => {
       await expect(set(args, shaped)).rejects.toThrow(/^(?!.*S3cret).*reads another way/);
     expect(store.services()).toEqual([]);
   });
+
+  it("refuses every proxy flag in an agent session, the password unasked and nothing written", async () => {
+    const before = readFileSync(api.identitySettingsPath("net", sb.env), "utf8");
+    sb.env.CLAUDECODE = "1";
+    for (const args of [
+      ["--proxy", "alice@proxy.example.com:8080"],
+      ["--proxy-server", "http://proxy.example.com:8080"],
+      ["--proxy-username", "alice"],
+      ["--proxy-password", "keychain:other"],
+      ["--no-proxy"],
+    ])
+      await expect(set(args, PASS)).rejects.toThrow(/--proxy, --proxy-server, .* only in your own terminal/);
+    expect([readFileSync(api.identitySettingsPath("net", sb.env), "utf8"), store.services()]).toEqual([before, []]);
+  });
 });

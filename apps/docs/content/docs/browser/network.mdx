@@ -106,6 +106,9 @@ the choice is yours. Each one has a cost to weigh:
 - a proxy's operator sees which sites the identity visits, and the full content of plain `http://`
   pages.
 
+Since the proxy decides who sees that, `set` refuses every proxy flag (`--proxy`, `--proxy-server`,
+`--proxy-username`, `--proxy-password`, `--no-proxy`) in an agent session: you set it in your own terminal.
+
 ```sh
 turno-browser set school --user-agent coherent
 turno-browser set school --proxy-server http://proxy.example.com:8080 \

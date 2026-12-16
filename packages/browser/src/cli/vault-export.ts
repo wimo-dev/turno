@@ -30,7 +30,7 @@ import { ids } from "./vault.js";
 const on = (v: string | undefined): boolean => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
 
 /** True when a coding agent's own variable is set (AGENT_SESSION_VARIABLES); TURNO_NO_INPUT has no say. */
-function inAgentSession(env: NodeJS.ProcessEnv): boolean {
+export function inAgentSession(env: NodeJS.ProcessEnv): boolean {
   return AGENT_SESSION_VARIABLES.some((name) => on(env[name]));
 }
 

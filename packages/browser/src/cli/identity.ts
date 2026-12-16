@@ -36,6 +36,7 @@ import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
 import { proxyLine } from "./proxy-line.js";
+import { inAgentSession } from "./vault-export.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
@@ -1308,11 +1309,18 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
   return notes;
 }
 
+const PROXY_FLAGS = ["proxy", "proxy-server", "proxy-username", "proxy-password", "no-proxy"];
+
 export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<number> {
   const m = c.api;
   const p = parseFlags(args, SET_FLAGS, 1);
   if (!m.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${c.names.identity("add", id)})`);
   const current = m.checkIdentitySettings(id, io.env).settings;
+  // A proxy sees where the identity goes: only the person chooses it, from their own terminal.
+  if (PROXY_FLAGS.some((f) => p.values[f] !== undefined) && inAgentSession(io.env))
+    return fail(
+      `${PROXY_FLAGS.map((f) => `--${f}`).join(", ")} run only in your own terminal, not in an agent session`,
+    );
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
   if (!hasSettings(patch))
