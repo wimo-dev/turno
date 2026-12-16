@@ -83,6 +83,8 @@ export interface DefaultsContext {
   systemProxy?: SystemProxy | null;
   /** `TURNO_BROWSER_NOTIFY` turns the system's notifications off (`notify.ts`). */
   notifyOff?: boolean;
+  /** The identity's consent as the server started (`consent.ts`); undefined: read from identity.json. */
+  consent?: boolean;
 }
 
 /** turno-browser-mcp's flags that win over identity.json. */
@@ -123,6 +125,7 @@ export interface EffectiveSettings {
   lastClick: Effective<boolean>;
   sidePanel: Effective<boolean>;
   consent: Effective<"full" | "off">;
+  typeCodes: Effective<boolean>;
 }
 
 const file = <T>(value: T): Effective<T> => ({ value, origin: { from: "file" } });
@@ -364,11 +367,18 @@ function notify(s: IdentitySettings | undefined, ctx: DefaultsContext): Effectiv
   return byDefault(true);
 }
 
-/** A click that buys, sends, publishes or deletes is the person's (`last-click.ts`). */
-function lastClick(s: IdentitySettings | undefined, ctx: DefaultsContext): Effective<boolean> {
+/** A click that buys, sends, publishes or deletes is the person's (`last-click.ts`), unless they consented. */
+function lastClick(s: IdentitySettings | undefined, ctx: DefaultsContext, consent: boolean): Effective<boolean> {
   if (s?.lastClick !== undefined) return file(s.lastClick);
   if (ctx.engine === "lightpanda") return auto(false, "read mode has no person to hand a click to");
-  return byDefault(true);
+  return consent ? auto(false, "consent full") : byDefault(true);
+}
+
+/** Typing into one-time code fields: identity.json's or consent's, unless the policy turns it off. */
+function typeCodes(s: IdentitySettings | undefined, ctx: DefaultsContext, consent: boolean): Effective<boolean> {
+  if (policyOff(ctx.policy, "type_codes")) return auto(false, "the policy turns it off");
+  if (s?.typeCodes) return file(true);
+  return consent ? auto(true, "consent full") : byDefault(false);
 }
 
 /** Consent (`consent.ts`): identity.json's, unless the policy forbids it. */
@@ -404,6 +414,7 @@ export function resolveDefaults(
 ): EffectiveSettings {
   const liveOn = live(settings, ctx, flags);
   const consent = consentOf(settings, ctx);
+  const consentOn = ctx.consent ?? consent.value === "full";
   return {
     live: liveOn,
     resources: resources(settings, ctx, flags),
@@ -423,9 +434,10 @@ export function resolveDefaults(
     captcha: captcha(settings, ctx),
     proxy: proxy(settings, ctx),
     notify: notify(settings, ctx),
-    lastClick: lastClick(settings, ctx),
+    lastClick: lastClick(settings, ctx, consentOn),
     sidePanel: sidePanel(settings, ctx, liveOn.value),
     consent,
+    typeCodes: typeCodes(settings, ctx, consentOn),
   };
 }
 
@@ -488,6 +500,7 @@ export function effectiveEntries(e: EffectiveSettings): [string, Effective<unkno
     ["lastClick", e.lastClick],
     ["sidePanel", e.sidePanel],
     ["consent", e.consent],
+    ["typeCodes", e.typeCodes],
   ];
 }
 

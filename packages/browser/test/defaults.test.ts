@@ -178,6 +178,26 @@ describe("identity.json wins over a default", () => {
   });
 });
 
+describe("consent", () => {
+  it("turns the last click off and code typing on, below a key of the file and the policy", () => {
+    const lifted = (settings: object, ctx: Partial<DefaultsContext> = {}) => {
+      const e = resolveDefaults({ ...FILE, consent: "full", ...settings }, { ...HEADLESS, ...ctx });
+      return [describeEffective("lastClick", e.lastClick), describeEffective("typeCodes", e.typeCodes)];
+    };
+    expect(lifted({})).toEqual(["lastClick: off (auto: consent full)", "typeCodes: on (auto: consent full)"]);
+    expect(lifted({ lastClick: true })[0]).toBe("lastClick: on (identity.json)");
+    expect(lifted({}, { policy: { disabled: ["type_codes"] } })[1]).toBe(
+      "typeCodes: off (auto: the policy turns it off)",
+    );
+    expect(lifted({}, { policy: { disabled: ["consent"] } })).toEqual([
+      "lastClick: on (default)",
+      "typeCodes: off (default)",
+    ]);
+    // The server's consent as it started wins over a file changed since.
+    expect(lifted({}, { consent: false })[0]).toBe("lastClick: on (default)");
+  });
+});
+
 describe("the resolver", () => {
   it("never writes identity.json, with or without one", () => {
     const path = identitySettingsPath("work", sb.env);

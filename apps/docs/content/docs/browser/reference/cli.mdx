@@ -387,8 +387,9 @@ Any policy turns browser_run_code_unsafe off, and allowedDomains the network too
 reads the policy when it starts.
 
 Consent (from your own terminal only; read when the server starts):
-  --consent full|off              full: the agent types one-time codes itself; vault values,
-                                  cookies and tokens stay masked. off (the default) removes it
+  --consent full|off              full: the agent types one-time codes and makes the last click
+                                  itself; vault values, cookies and tokens stay masked. off (the
+                                  default) removes it
 
 Which browser opens the profile (read at every browser start; turno-browser doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing

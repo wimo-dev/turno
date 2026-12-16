@@ -1578,6 +1578,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         config.browser.launchOptions.proxy !== undefined || userArgs.some((a) => a.startsWith("--proxy-server")),
       ...(identity && settings?.proxy === undefined ? { systemProxy: cachedSystemProxy() ?? null } : {}),
       notifyOff: notifyOffByEnv(identity?.env ?? process.env),
+      consent: this.host.consent,
     };
     return resolveDefaults(settings, ctx, {
       ...(live ? { live: true } : { live: false }),

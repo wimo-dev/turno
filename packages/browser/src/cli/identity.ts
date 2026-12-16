@@ -1173,8 +1173,9 @@ Any policy turns browser_run_code_unsafe off, and allowedDomains the network too
 reads the policy when it starts.
 
 Consent (from your own terminal only; read when the server starts):
-  --consent full|off              full: the agent types one-time codes itself; vault values,
-                                  cookies and tokens stay masked. off (the default) removes it
+  --consent full|off              full: the agent types one-time codes and makes the last click
+                                  itself; vault values, cookies and tokens stay masked. off (the
+                                  default) removes it
 
 Which browser opens the profile (read at every browser start; ${b} doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing
@@ -1306,7 +1307,7 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
     );
   if (patch.consent)
     notes.push(
-      `consent full: the agent types one-time codes itself; masking of vault values, cookies and tokens stays. Meant for your own accounts. It applies from the next start of browser-${id} (${c.host.restart}); undo with --consent off.`,
+      `consent full: the agent types one-time codes and makes the last click itself; masking of vault values, cookies and tokens stays. Meant for your own accounts. It applies from the next start of browser-${id} (${c.host.restart}); undo with --consent off.`,
     );
   if (patch.policy !== undefined)
     notes.push(
