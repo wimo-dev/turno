@@ -94,6 +94,8 @@ The fonts in `packages/fonts` are bundled; their licenses and attributions are i
 | side-channel-weakmap | 1.0.2 | MIT | https://github.com/ljharb/side-channel-weakmap#readme |
 | smol-toml | 1.9.1 | BSD-3-Clause | https://github.com/squirrelchat/smol-toml#readme |
 | statuses | 2.0.2 | MIT | https://github.com/jshttp/statuses#readme |
+| tldts | 7.6.7 | MIT | https://github.com/remusao/tldts#readme |
+| tldts-core | 7.6.7 | MIT | https://github.com/remusao/tldts#readme |
 | toidentifier | 1.0.1 | MIT | https://github.com/component/toidentifier#readme |
 | type-is | 2.1.0 | MIT | https://github.com/jshttp/type-is#readme |
 | unpipe | 1.0.0 | MIT | https://github.com/stream-utils/unpipe#readme |
