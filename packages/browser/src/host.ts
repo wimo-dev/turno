@@ -3007,7 +3007,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const refused = off ? "browser_capture runs on chrome without attach mode or a policy, for now" : undefined;
         // Only a tab the session holds or last worked in: a tab nobody holds is nobody's.
         const owns = (page: Page) => !sharing || sharing.tabInfo(page).session === key;
-        capture = { captures: this.captures, key, context: launched.context, owns, ...(refused ? { refused } : {}) };
+        const own = launched.context;
+        const refresh = () => this.refreshStorage(own, stock?.currentPage());
+        const redact = (text: string) => this.host.redactor.text(redactNetworkText(text));
+        const access = { captures: this.captures, key, context: own, owns, refresh, redact };
+        capture = { ...access, ...(refused ? { refused } : {}) };
       }
       if (name === SAVE_TOOL) {
         const [context, access] = [running.launched.context, stock];

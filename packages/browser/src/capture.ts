@@ -9,27 +9,39 @@ export const CAPTURE_TOOL = "browser_capture";
 const KEPT = 2000;
 const SHOWN = 200;
 const TYPES = new Set(["fetch", "xhr", "document"]); // static resources left out, as upstream does
+// Text bodies only, up to 2 MB read, 256 KB shown and 32 MB kept in a session.
+const MB = 1024 * 1024;
+const CUT = MB / 4;
+const PAST = MB / 16;
+export const SESSION_BYTES = 32 * MB;
+const TEXT = /^text\/|json|xml|x-www-form-urlencoded|javascript/i;
+const ENDS = /[\s"'&;,<>{}[\]()]/;
 
-type Entry = { method: string; url: string; type: string; end?: string };
+type Body = string | { text: string; size: number };
+type Entry = { method: string; url: string; type: string; end?: string; res?: Body; held?: number };
 
 export class SessionCapture {
   private readonly entries: Entry[] = [];
   private readonly byRequest = new WeakMap<Request, Entry>();
   private dropped = 0;
   private otherSites = 0;
+  /** What this capture's bodies hold, in bytes. */
+  held = 0;
   stopped = false;
   private readonly onRequest = (request: Request) => this.add(request);
   private readonly onResponse = (response: Response) => this.end(response.request(), `[${response.status()}]`);
   private readonly onFailed = (request: Request) => this.end(request, `failed: ${request.failure()?.errorText}`);
+  private readonly onFinished = (request: Request) => void this.response(request);
   private readonly onClose = () => this.stop();
 
   constructor(
     readonly context: BrowserContext,
     private readonly owns: (page: Page) => boolean,
     private readonly allFrames: boolean,
+    private readonly bodies = false,
   ) {
     context.on("request", this.onRequest).on("response", this.onResponse);
-    context.on("requestfailed", this.onFailed).on("close", this.onClose);
+    context.on("requestfailed", this.onFailed).on("requestfinished", this.onFinished).on("close", this.onClose);
   }
 
   private end(request: Request, end: string): void {
@@ -53,7 +65,46 @@ export class SessionCapture {
     }
     const entry: Entry = { method: request.method(), url: request.url(), type: request.resourceType() };
     this.byRequest.set(request, entry);
-    if (this.entries.push(entry) > KEPT) this.dropped += this.entries.splice(0, 1).length;
+    if (this.entries.push(entry) > KEPT) {
+      this.held -= this.entries.shift()?.held ?? 0;
+      this.dropped++;
+    }
+  }
+
+  private async response(request: Request): Promise<void> {
+    const entry = this.byRequest.get(request);
+    const response = entry && this.bodies ? await request.response().catch(() => null) : null;
+    if (!entry || !response) return;
+    const headers = response.headers();
+    const unread = this.unread(headers["content-type"], Number(headers["content-length"]));
+    const body = unread ? null : await response.body().catch(() => null);
+    if (this.stopped || !this.entries.includes(entry)) return;
+    entry.res = unread ?? (body ? this.keep(entry, body) : "[not read: the browser no longer holds it]");
+  }
+
+  /** Why a body is not read, known before reading it. */
+  private unread(type = "", size: number): string | undefined {
+    if (!TEXT.test(type)) return `[not kept: ${type || "no type"}${size >= 0 ? `, ${size} bytes` : ""}]`;
+    if (size > 2 * MB) return `[not read: ${size} bytes, over 2 MB]`;
+    return undefined;
+  }
+
+  private keep(entry: Entry, body: Buffer): Body {
+    let text = body.subarray(0, CUT + PAST).toString();
+    let end = text.length;
+    if (body.length > CUT + PAST) while (end > 0 && !ENDS.test(text[end - 1]!)) end--;
+    text = text.slice(0, end);
+    entry.held = (entry.held ?? 0) + Buffer.byteLength(text);
+    this.held += Buffer.byteLength(text);
+    // Past the session's share the oldest bodies go; their requests stay listed.
+    for (const e of this.entries) {
+      if (this.held <= SESSION_BYTES) break;
+      if (!e.held || e === entry) continue; // the body being kept is the newest, whatever its entry's age
+      this.held -= e.held;
+      e.held = 0;
+      e.res = "[body dropped]";
+    }
+    return body.length > CUT ? { text, size: body.length } : text;
   }
 
   list(): string[] {
@@ -64,6 +115,23 @@ export class SessionCapture {
     return lines.length ? lines : ["No request recorded yet."];
   }
 
+  /** A request's bodies, masked before cutting each preview. */
+  get(index: number, redact = (text: string) => text): string[] {
+    const e = this.entries[index - 1 - this.dropped];
+    if (!e) throw new Error(`browser_capture: no request ${index} in the capture; list shows the numbers`);
+    if (!this.bodies) return ["This capture keeps no bodies: start it with bodies true."];
+    const shown = (body: Body) => {
+      if (typeof body === "string") return redact(body);
+      const bytes = Buffer.from(redact(body.text));
+      // Masking can shrink the text: leave out the last 64 KB, where a value may be cut (a longer one shows its start).
+      const limit = body.size > CUT + PAST ? Math.max(0, bytes.length - PAST) : CUT;
+      const preview = new TextDecoder().decode(bytes.subarray(0, Math.min(CUT, limit)), { stream: true });
+      return `${preview}\n[truncated at 256 KB of ${body.size} bytes]`;
+    };
+    const res = e.res === undefined ? (e.end ? "(not read yet)" : "(no answer yet)") : shown(e.res);
+    return [`${index}. [${e.method}] ${e.url}`, "### Response body", res];
+  }
+
   counts(): string {
     const left = this.otherSites
       ? `, ${this.otherSites} from other sites' frames left out (frames "all" keeps them)`
@@ -72,7 +140,7 @@ export class SessionCapture {
   }
 
   clear(): void {
-    this.entries.length = this.dropped = this.otherSites = 0;
+    this.entries.length = this.dropped = this.otherSites = this.held = 0;
   }
 
   /** Stops listening and drops every entry at once. */
@@ -80,7 +148,7 @@ export class SessionCapture {
     this.stopped = true;
     this.clear();
     this.context.off("request", this.onRequest).off("response", this.onResponse);
-    this.context.off("requestfailed", this.onFailed).off("close", this.onClose);
+    this.context.off("requestfailed", this.onFailed).off("requestfinished", this.onFinished).off("close", this.onClose);
   }
 }
 
@@ -90,6 +158,10 @@ export interface CaptureAccess {
   key: string;
   context: BrowserContext;
   owns: (page: Page) => boolean;
+  /** Reads the session cookies and storage, so a value of theirs in a body is masked. */
+  refresh: () => Promise<unknown>;
+  /** The network rules and the redactor, as they stand now. */
+  redact: (text: string) => string;
   refused?: string;
 }
 
@@ -107,10 +179,12 @@ export function captureTool(): TurnoTool {
         name: CAPTURE_TOOL,
         title: "Record the session's requests",
         description:
-          "A read-only record of the fetch, XHR and document requests of this session's own tabs, kept across navigations, back and new tabs. action start begins (replacing a running one); list shows them, credentials masked; clear empties it; stop ends it and drops what it kept. Frames of other sites than the top page's are left out unless start has frames \"all\".",
+          "A read-only record of the fetch, XHR and document requests of this session's own tabs, kept across navigations, back and new tabs. action start begins (replacing a running one); list shows them, credentials masked; get shows one's bodies; clear empties it; stop ends it and drops what it kept. Frames of other sites than the top page's are left out unless start has frames \"all\". Bodies are kept only when start has bodies true: text ones, 256 KB each.",
         inputSchema: z.object({
-          action: z.enum(["start", "stop", "list", "clear"]),
+          action: z.enum(["start", "stop", "list", "clear", "get"]),
           frames: z.enum(["top", "all"]).optional().describe('For start: "top" (the default) or "all"'),
+          bodies: z.boolean().optional().describe("For start: keep response bodies"),
+          index: z.number().optional().describe("For get: the request's number in list"),
         }),
         type: "readOnly",
       };
@@ -124,8 +198,9 @@ export function captureTool(): TurnoTool {
       const live = running?.stopped === false ? running : undefined;
       if (!live || params.action === "start" || params.action === "stop") endCapture(captures, key);
       if (params.action === "start")
-        captures.set(key, new SessionCapture(context, access.owns, params.frames === "all"));
+        captures.set(key, new SessionCapture(context, access.owns, params.frames === "all", params.bodies === true));
       if (params.action === "clear") live?.clear();
+      if (params.action === "get" && live) await access.refresh();
       const lines =
         params.action === "start"
           ? ["Recording this session's requests; list shows them, stop ends it and drops them."]
@@ -135,7 +210,9 @@ export function captureTool(): TurnoTool {
               ? ["Stopped; what the capture kept is dropped."]
               : params.action === "clear"
                 ? ["Cleared; the capture goes on."]
-                : live.list();
+                : params.action === "get"
+                  ? live.get(Number(params.index), access.redact)
+                  : live.list();
       const counts =
         live && (params.action === "list" || params.action === "clear") ? ["### Capture", live.counts()] : [];
       return { content: [{ type: "text", text: ["### Result", ...lines, ...counts].join("\n") }] };
