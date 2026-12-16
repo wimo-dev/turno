@@ -3076,6 +3076,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           ...(refused ? { refused } : {}),
           context: launched.context,
           rules,
+          carries: (text) => this.host.redactor.covers(text),
           admit: (pattern) =>
             this.host.guard
               .settled()

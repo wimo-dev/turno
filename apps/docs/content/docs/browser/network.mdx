@@ -44,6 +44,13 @@ cache stands in for it. Camoufox blocks through a route too.
 inside Chrome; a request it would take to another site or from https to http goes on unchanged. A rule is a route with a body of its own for
 [the vault's guards](/docs/browser/vault), the pace holds its requests by their original URL, and `browser_unroute` removes it, as does the end of its session. Chrome only, not in attach mode, and left out with the `network` capability or policy feature.
 
+It can also set or remove request headers (`null` removes one; never `Cookie`, `Authorization`,
+`Proxy-Authorization` or `Host`; a name must be a header name and a value holds no line break) and change
+the POST body, whole or with `find`/`with` replacements in a UTF-8 body that holds one of them (a binary body
+is never edited). Headers set this way also go with the redirects the site answers, to wherever they lead.
+A request that carries a value of the vault, or one `browser_login` filled, goes on unchanged, in the forms
+the redactor reads: not the value base64- or hex-encoded, or split across fields.
+
 ## A pace for your own sessions on a site
 
 None by default. A budget caps the requests to a host and path in any window, and the default

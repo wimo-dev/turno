@@ -5,12 +5,18 @@ import { type ToolSchema, upstream } from "./upstream.js";
 
 export const REWRITE_TOOL = "browser_route_rewrite";
 export type RewriteHandler = (route: Route) => Promise<void>;
+/** Request headers a rule never sets or removes. */
+const KEPT_HEADERS = new Set(["cookie", "authorization", "proxy-authorization", "host"]);
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/; // a header name (RFC 9110)
+type Rule = { url?: string; headers?: Record<string, string | null>; body?: string | { find: string; with: string }[] };
 
 /** From the host: why no rule (engine, attach mode), the session's rules, the route guards, then the pace first again. */
 export interface RewriteAccess {
   refused?: string;
   context: BrowserContext;
   rules: Map<string, RewriteHandler>;
+  /** True when `text` holds a value of the vault, or one browser_login filled, in a form the redactor reads. */
+  carries(text: string): boolean;
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
 }
@@ -23,8 +29,22 @@ function urlProblem(from: string, to: string): string | undefined {
   return a.protocol === "https:" && b.protocol !== "https:" ? "https dropped" : undefined;
 }
 
-/** Why `url` is refused before the rule is added: not an http(s) address, a user or password in it (Chrome would keep sending them), or, for a pattern with a fixed origin, another site. */
-function ruleProblem(pattern: string, url: string): string | undefined {
+/** Why a rule is refused before it is added: a header Chrome would not send or a kept one, nothing to change, or a URL refused as below. */
+function ruleProblem(pattern: string, { url, headers = {}, body }: Rule): string | undefined {
+  const names = Object.keys(headers);
+  const name = names.find((h) => !TOKEN.test(h));
+  if (name !== undefined) return `request.headers: ${JSON.stringify(name)} is not a header name`;
+  if (Object.values(headers).some((v) => v !== null && /[\r\n\0]/.test(v)))
+    return "request.headers: a value holds a line break or NUL";
+  if (new Set(names.map((h) => h.toLowerCase())).size < names.length) return "request.headers names a header twice";
+  const kept = names.filter((h) => KEPT_HEADERS.has(h.toLowerCase()));
+  if (kept.length) return `browser_route_rewrite never sets or removes ${kept.join(", ")}`;
+  if (url === undefined) return names.length || body !== undefined ? undefined : "request needs url, headers or body";
+  return urlRuleProblem(pattern, url);
+}
+
+/** Why `url` is refused: not an http(s) address, a user or password in it (Chrome would keep sending them), or, for a pattern with a fixed origin, another site. */
+function urlRuleProblem(pattern: string, url: string): string | undefined {
   const to = URL.parse(url);
   if (!to || !/^https?:$/.test(to.protocol)) return "request.url must be an http(s) address";
   if (to.username || to.password) return "request.url takes no user name or password";
@@ -33,16 +53,35 @@ function ruleProblem(pattern: string, url: string): string | undefined {
   return cross ? `request.url is refused: ${cross} (from ${origin})` : undefined;
 }
 
+/** The body as UTF-8 text, or undefined when it is not (a binary body is never edited). */
+function textOf(raw: Buffer): string | undefined {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch {
+    return undefined;
+  }
+}
+
 function rewriteSchema(): ToolSchema {
   const z = upstream().utils.z;
   return {
     name: REWRITE_TOOL,
     title: "Rewrite matching requests",
     description:
-      "Send the requests a URL pattern matches to another URL, inside the browser: same site only, never from https to http. browser_unroute removes a rule.",
+      "Change the requests a URL pattern matches, inside the browser: the URL (same site only, never from https to http), request headers (null removes one; never Cookie, Authorization, Proxy-Authorization or Host) and the POST body (whole, or find/with replacements in a text body). A request that carries a vault value goes on unchanged. browser_unroute removes a rule.",
     inputSchema: z.object({
       pattern: z.string().min(1, "pattern is empty").describe('URL pattern, as browser_route takes it ("**/api/**")'),
-      request: z.object({ url: z.string().describe("The address to send it to instead, on the same site") }),
+      request: z.object({
+        url: z.string().optional().describe("The address to send it to instead, on the same site"),
+        headers: z
+          .record(z.string(), z.union([z.string(), z.null()]))
+          .optional()
+          .describe("Headers to set (null removes)"),
+        body: z
+          .union([z.string(), z.array(z.object({ find: z.string().min(1, "find is empty"), with: z.string() })).min(1)])
+          .optional()
+          .describe("The new body, or replacements in it"),
+      }),
     }),
     type: "action",
   };
@@ -57,16 +96,38 @@ export function routeRewriteTool(): TurnoTool {
       return schema;
     },
     async handle(context, params) {
-      const [a, pattern, { url }] = [context.rewrite, String(params.pattern), params.request as { url: string }];
+      const [a, pattern, rule] = [context.rewrite, String(params.pattern), params.request as Rule];
       const problem =
-        !a || a.refused ? (a?.refused ?? "no browser") : (ruleProblem(pattern, url) ?? (await a.admit(pattern)));
+        !a || a.refused ? (a?.refused ?? "no browser") : (ruleProblem(pattern, rule) ?? (await a.admit(pattern)));
       const said = /Nothing was added\./.test(String(problem)) ? problem : `${problem}. Nothing was added.`;
       if (problem || !a) return { content: [{ type: "text", text: `### Error\n${said}` }], isError: true };
-      const rule: RewriteHandler = (route) => route.fallback(urlProblem(route.request().url(), url) ? {} : { url });
+      // A request that carries a vault value, or whose new URL would leave its site or https, goes on unchanged,
+      // as does one the rule fails on; a body edit applies only to a text body it finds something in.
+      const handler: RewriteHandler = async (route) => {
+        try {
+          const request = route.request();
+          const [headers, raw, url] = [await request.allHeaders(), request.postDataBuffer(), rule.url ?? request.url()];
+          const carried = [request.url(), raw?.toString() ?? "", ...Object.values(headers)].some((v) => a.carries(v));
+          if (carried || urlProblem(request.url(), url)) return await route.fallback();
+          for (const [name, value] of Object.entries(rule.headers ?? {}))
+            if (value === null) delete headers[name.toLowerCase()];
+            else headers[name.toLowerCase()] = value;
+          const text = raw && textOf(raw);
+          const edits = typeof rule.body === "object" && text?.length ? rule.body : [];
+          const postData = edits.some((e) => text!.includes(e.find))
+            ? edits.reduce((t, e) => t.split(e.find).join(e.with), text!)
+            : typeof rule.body === "string"
+              ? rule.body
+              : undefined;
+          await route.fallback({ url, headers, ...(postData !== undefined ? { postData } : {}) });
+        } catch {
+          await route.fallback().catch(() => {});
+        }
+      };
       const old = a.rules.get(pattern);
       if (old) await a.context.unroute(pattern, old);
-      a.rules.set(pattern, rule);
-      await a.context.route(pattern, rule);
+      a.rules.set(pattern, handler);
+      await a.context.route(pattern, handler);
       await a.added();
       return { content: [{ type: "text", text: `### Result\nRewriting requests that match ${pattern}.` }] };
     },

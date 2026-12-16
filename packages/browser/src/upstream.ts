@@ -279,6 +279,7 @@ export interface Zod {
   number(): ZodChecked;
   boolean(): ZodType;
   unknown(): ZodType;
+  null(): ZodType;
   array(item: ZodType): ZodArray;
   record(key: ZodType, value: ZodType): ZodType;
   union(options: ZodType[]): ZodType;

@@ -16,19 +16,28 @@ import { sandbox } from "./helpers/sandbox.js";
 const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
 const PAGES: Record<string, string> = {
-  "/send": `<script>fetch("/api/a", { method: "POST", body: "x" })</script>`,
+  "/send": `<script>fetch("/api/a", { method: "POST", body: "x=1", headers: { "x-rw": "no" } })</script>`,
+  // A request that carries the vault's username, and a binary body.
+  "/carry": `<script>fetch("/api/a", { method: "POST", body: "rw@example.com", headers: { "x-rw": "no" } })</script>`,
+  "/bin": `<script>fetch("/api/a", { method: "POST", body: new Uint8Array([255, 0, 128, 254, 65, 195]) })</script>`,
   "/sendc": `<script>fetch("/x/c")</script>`,
   "/login": `<form method="post" action="/api/login"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
 };
 
 describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason})` : "route rewrite", () => {
   it("rewrites in the same site behind the pace, and keeps the route guards of a route with a body", async () => {
-    const [sb, seen] = [sandbox(), [] as { at: number; path: string }[]];
+    const [sb, seen] = [sandbox(), [] as { at: number; path: string; sent?: string }[]];
     fakeSecretStore(sb);
     const server = createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://x").pathname;
-      if (/^\/(api|x)\//.test(path)) seen.push({ at: Date.now(), path });
-      req.resume().on("end", () => res.writeHead(200, { "content-type": "text/html" }).end(PAGES[path] ?? "ok"));
+      const chunks: Buffer[] = [];
+      req
+        .on("data", (c: Buffer) => chunks.push(c))
+        .on("end", () => {
+          const sent = `${req.headers["x-rw"]} ${Buffer.concat(chunks).toString("latin1")}`;
+          if (/^\/(api|x)\//.test(path)) seen.push({ at: Date.now(), path, sent });
+          res.writeHead(200, { "content-type": "text/html" }).end(PAGES[path] ?? "ok");
+        });
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -55,20 +64,40 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
       });
       return `${res.isError ? "error: " : ""}${(res.content as { text?: string }[]).map((c) => c.text ?? "").join("\n")}`;
     };
-    const rewrite = (pattern: string, url: string) => call("browser_route_rewrite", { pattern, request: { url } });
+    const rewrite = (pattern: string, url?: string, more = {}) =>
+      call("browser_route_rewrite", { pattern, request: { url, ...more } });
 
     expect(await rewrite(`${base}/api/*`, "http://localhost/api/b")).toMatch(/another site .*Nothing was added/);
     expect(await rewrite("**/api/*", base.replace("//", "//u:p@"))).toMatch(/no user name or password/);
     expect(await rewrite("**/api/*", "http://exa mple.com/x")).toMatch(/must be an http\(s\) address/);
-    expect(await rewrite("**/api/a", `${base}/api/b`)).not.toMatch(/^error/);
+    const refusals: [Record<string, string>, RegExp][] = [
+      [{ Cookie: "a=1" }, /never sets or removes Cookie/],
+      [{ "x-rw": "a\r\nCookie: z=1" }, /a value holds a line break/],
+      [{ "X-Dup": "a", "x-dup": "b" }, /names a header twice/],
+      ...["Cookie ", " cookie", "cookie:", "Authorization\t", "x-bad name"].map(
+        (h): [Record<string, string>, RegExp] => [{ [h]: "a" }, /not a header/],
+      ),
+    ];
+    for (const [headers, why] of refusals) expect(await rewrite("**/api/*", undefined, { headers })).toMatch(why);
+    const more = { headers: { "x-rw": "yes" }, body: [{ find: "x=1", with: "x=2" }] };
+    expect(await rewrite("**/api/a", `${base}/api/b`, more)).not.toMatch(/^error/);
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/send` });
     await expect.poll(() => seen.map((s) => s.path), { timeout: 15_000 }).toEqual(["/api/b", "/api/b"]);
     expect(seen[1]!.at - seen[0]!.at).toBeGreaterThanOrEqual(2_500);
+    expect(seen.map((s) => s.sent)).toEqual(["yes x=2", "yes x=2"]);
+    // A request that carries a vault value goes on unchanged; a binary body is never edited.
+    for (const page of ["carry", "bin"]) await call("browser_navigate", { url: `${base}/${page}` });
+    await expect
+      .poll(() => seen.slice(2).map((s) => [s.path, s.sent]), { timeout: 15_000 })
+      .toEqual([
+        ["/api/a", "no rw@example.com"],
+        ["/api/b", `yes ${Buffer.from([255, 0, 128, 254, 65, 195]).toString("latin1")}`],
+      ]);
     await call("browser_navigate", { url: `${base}/login` });
     expect(await call("browser_login", { site: "local" })).toMatch(/while a route .* is active \(\*\*\/api\/a\)/);
     await call("browser_unroute", { pattern: "**/api/a" });
     await call("browser_navigate", { url: `${base}/send` });
-    await expect.poll(() => seen.at(2)?.path, { timeout: 15_000 }).toBe("/api/a");
+    await expect.poll(() => seen.at(4)?.sent, { timeout: 15_000 }).toBe("no x=1");
     await call("browser_navigate", { url: `${other}/login` });
     expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
     expect(await rewrite(`${other}/api/login`, `${other}/api/b`)).toMatch(/a value from the vault .*Nothing was added/);
