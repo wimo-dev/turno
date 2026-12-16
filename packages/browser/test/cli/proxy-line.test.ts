@@ -8,11 +8,9 @@ import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, fakeIo, real } from "./helpers.js";
 
 const PASS = "Pr0xy-pa55:with@signs";
-let [sb, store, api] = [
-  undefined as unknown as Sandbox,
-  undefined as unknown as FakeSecretStore,
-  {} as BrowserFunctions,
-];
+let sb: Sandbox;
+let store: FakeSecretStore;
+let api: BrowserFunctions;
 beforeEach(async () => {
   sb = sandbox();
   store = fakeSecretStore(sb);
@@ -38,8 +36,9 @@ async function set(args: string[], answer: string, tty = true) {
 
 describe("set --proxy", () => {
   it("splits a line: the last @ ends the sign-in, the first : ends the user name, http:// by default", () => {
+    const server = "http://proxy.example.com:8080";
     expect(parseProxyLine(`alice:${PASS}@proxy.example.com:8080`)).toEqual({
-      server: "http://proxy.example.com:8080",
+      server,
       username: "alice",
       password: PASS,
     });
@@ -50,14 +49,9 @@ describe("set --proxy", () => {
   });
 
   it("asks for the password hidden, stores it, and keeps only the reference in identity.json", async () => {
-    const r = await set(["--proxy", "alice@proxy.example.com:8080"], PASS);
-    expect(r.code).toBe(0);
-    expect(r.asked).toEqual(["password of alice at http://proxy.example.com:8080 (input hidden): "]);
-    expect(JSON.parse(r.file).proxy).toEqual({
-      server: "http://proxy.example.com:8080",
-      username: "alice",
-      password: "keychain:net-proxy",
-    });
+    const [r, server] = [await set(["--proxy", "alice@proxy.example.com:8080"], PASS), "http://proxy.example.com:8080"];
+    expect([r.code, r.asked]).toEqual([0, [`password of alice at ${server} (input hidden): `]]);
+    expect(JSON.parse(r.file).proxy).toEqual({ server, username: "alice", password: "keychain:net-proxy" });
     expect(store.services().map((s) => store.read(s))).toContain(PASS);
     expect([r.file, r.out].some((t) => t.includes(PASS))).toBe(false);
   });
