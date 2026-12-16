@@ -105,6 +105,39 @@ function writeSealed(file: string, sealed: string, force: boolean): void {
   }
 }
 
+const STORAGE_STATE_FLAGS = { out: { type: "string", short: "o" }, force: { type: "boolean" } } as const;
+
+/**
+ * `storage-state <id> --out <file>`: the identity's cookies and site storage as Playwright's
+ * storage state, unmasked and unencrypted, for the person's own tools. Only from their terminal:
+ * an agent session is refused, as no MCP tool returns these values unmasked. Written with mode 600.
+ */
+export async function storageState(c: Ctx, args: string[], io: Io): Promise<number> {
+  const command = `${c.names.subject}storage-state`;
+  if (inAgentSession(io.env))
+    return fail(
+      `${command} writes session cookies unmasked, so it runs only in your own terminal, not in an agent session`,
+    );
+  const p = parseFlags(args, STORAGE_STATE_FLAGS, 1);
+  const id = p.positionals[0];
+  const out = str(p, "out");
+  if (!id || !out) return fail(`usage: ${c.names.browser} storage-state <id> --out <file> [--force]`);
+  const file = resolve(out);
+  const state = await c.api.exportStorageState(id, io.env);
+  try {
+    writeSealed(file, `${JSON.stringify(state, null, 2)}\n`, bool(p, "force"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST" && !bool(p, "force"))
+      return fail(`${tildify(file, io.env)} exists; pass --force to replace it`);
+    throw err;
+  }
+  io.out(
+    `wrote the storage state of "${id}" (${state.cookies.length} cookies, storage of ${state.origins.length} sites) to ${tildify(file, io.env)}`,
+  );
+  io.out(style(io).note("warn", "its values are not masked or encrypted: whoever reads the file is signed in as you"));
+  return 0;
+}
+
 export async function exportSession(c: Ctx, args: string[], io: Io): Promise<number> {
   const mod = c.api;
   const input = c.deps.input ?? terminalInput;

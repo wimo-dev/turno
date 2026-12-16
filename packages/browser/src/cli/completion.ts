@@ -17,6 +17,7 @@ const IDENTITY_FIRST = new Set([
   "login",
   "remove",
   "export",
+  "storage-state",
   "record",
   "teach",
   "flows",

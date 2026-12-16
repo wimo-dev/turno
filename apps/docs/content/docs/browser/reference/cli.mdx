@@ -25,78 +25,82 @@ Usage
                                    flags (--help)
 
 Start here
-  init        set up step by step: an identity, a sign-in by hand, and your
-              agent (asks first)
+  init           set up step by step: an identity, a sign-in by hand, and your
+                 agent (asks first)
 
 Identities
-  list        list browser identities and whether they are in use
-  add         create an identity (pinned to this time zone) and print how an
-              agent uses it
-  show        an identity's settings, session health and who holds it
-  set         change an identity's identity.json (an empty value removes a
-              setting)
-  login       open the identity's Chrome to sign in by hand once
-  remove      delete an identity and everything it left on this machine (asks
-              first)
+  list           list browser identities and whether they are in use
+  add            create an identity (pinned to this time zone) and print how an
+                 agent uses it
+  show           an identity's settings, session health and who holds it
+  set            change an identity's identity.json (an empty value removes a
+                 setting)
+  login          open the identity's Chrome to sign in by hand once
+  remove         delete an identity and everything it left on this machine (asks
+                 first)
 
 Connect an agent
-  setup       print the MCP config that gives an agent an identity (Claude Code,
-              Codex, Cursor...)
+  setup          print the MCP config that gives an agent an identity (Claude
+                 Code, Codex, Cursor...)
 
 Sign-ins and sessions
-  vault       credentials browser_login fills without showing them to the agent
-  secret      store the secrets identity.json names as keychain:<item> (never
-              printed)
-  export      write an identity's cookies, site storage and settings to a file
-              encrypted with a passphrase
-  import      replace an identity's session and settings with an export (asks
-              first), or create it
-  scrub       replace the vault's values in files the identity's servers already
-              wrote (logs, snapshots, flows)
-  clear-site  origins where a script of the agent ran, which browser_login
-              refuses; clear one's data (cookies kept)
+  vault          credentials browser_login fills without showing them to the
+                 agent
+  secret         store the secrets identity.json names as keychain:<item> (never
+                 printed)
+  export         write an identity's cookies, site storage and settings to a
+                 file encrypted with a passphrase
+  import         replace an identity's session and settings with an export (asks
+                 first), or create it
+  storage-state  write an identity's cookies and site storage, unmasked, as
+                 Playwright's storage state
+  scrub          replace the vault's values in files the identity's servers
+                 already wrote (logs, snapshots, flows)
+  clear-site     origins where a script of the agent ran, which browser_login
+                 refuses; clear one's data (cookies kept)
 
 Flows and recordings
-  record      what an identity records (flows, traces, screenshots); turn it on
-              or off
-  teach       show the agent a task once in the identity's Chrome; it is saved
-              as a flow
-  flows       an identity's saved flows; name one to see its steps, --remove to
-              delete it
-  replay      run a saved flow on the identity's Chrome, without an agent
-  traces      an identity's recordings (traces, screenshots); --open shows a
-              trace in the viewer
+  record         what an identity records (flows, traces, screenshots); turn it
+                 on or off
+  teach          show the agent a task once in the identity's Chrome; it is
+                 saved as a flow
+  flows          an identity's saved flows; name one to see its steps, --remove
+                 to delete it
+  replay         run a saved flow on the identity's Chrome, without an agent
+  traces         an identity's recordings (traces, screenshots); --open shows a
+                 trace in the viewer
 
 Watch and take over
-  live        watch the agent in an identity's browser and take the controls
-              (opens the live view)
-  pause       pause the agent in an identity's browser: its next call waits
-              until you resume
-  resume      give the browser back to the agent; each waiting call is told what
-              changed
+  live           watch the agent in an identity's browser and take the controls
+                 (opens the live view)
+  pause          pause the agent in an identity's browser: its next call waits
+                 until you resume
+  resume         give the browser back to the agent; each waiting call is told
+                 what changed
 
 From the shell
-  do          one action on an identity's browser from the shell: open,
-              snapshot, click, type, read...
-  tabs        the tabs of an identity's background server and whose they are,
-              without a session
-  sessions    the sessions of an identity's background server: owner, idle time,
-              tabs
-  background  the background server do starts per identity: status, start, stop
+  do             one action on an identity's browser from the shell: open,
+                 snapshot, click, type, read...
+  tabs           the tabs of an identity's background server and whose they are,
+                 without a session
+  sessions       the sessions of an identity's background server: owner, idle
+                 time, tabs
+  background     the background server do starts per identity: status, start,
+                 stop
 
 Checks
-  status      each identity at a glance: settings, sign-ins, last use, which
-              agents have it
-  host        this machine's limits on browsers at once and load, and the
-              browsers running: show, set
-  doctor      check the browsers, a test launch and every identity (browser,
-              settings, lock, sign-in), with fixes
-  reputation  challenges each identity met per site (captcha, verify it's you,
-              block) and their trend
-  bandwidth   bytes an identity's browser moved per host over a window, for a
-              proxy billed by the gigabyte
-  bench       check how each browser engine loads reference test pages and your
-              URLs (asks first)
+  status         each identity at a glance: settings, sign-ins, last use, which
+                 agents have it
+  host           this machine's limits on browsers at once and load, and the
+                 browsers running: show, set
+  doctor         check the browsers, a test launch and every identity (browser,
+                 settings, lock, sign-in), with fixes
+  reputation     challenges each identity met per site (captcha, verify it's
+                 you, block) and their trend
+  bandwidth      bytes an identity's browser moved per host over a window, for a
+                 proxy billed by the gigabyte
+  bench          check how each browser engine loads reference test pages and
+                 your URLs (asks first)
 
 Flags of every command
   --json                     machine output, on commands that read
@@ -750,6 +754,20 @@ file that asks for anything else is refused as damaged.
 
 Examples:
   $ turno-browser import school.session --as school-laptop
+```
+
+## turno-browser storage-state
+
+```text
+Usage:
+  turno-browser storage-state <id> --out <file> [--force]
+    write an identity's cookies and site storage, unmasked, as Playwright's
+    storage state
+
+Writes the identity's cookies, localStorage and IndexedDB to a JSON file in Playwright's
+storage state format, values as they are, with mode 600. It runs only in your own terminal: an
+agent session is refused, and the MCP tool browser_storage_state keeps masking session values. A
+policy with "storage" in its disabled list refuses it. Whoever reads the file is signed in as you.
 ```
 
 ## turno-browser scrub

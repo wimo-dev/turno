@@ -38,7 +38,10 @@ const SECTIONS: readonly { title: string; commands: readonly string[] }[] = [
   { title: "Start here", commands: ["init"] },
   { title: "Identities", commands: ["list", "add", "show", "set", "login", "remove"] },
   { title: "Connect an agent", commands: ["setup"] },
-  { title: "Sign-ins and sessions", commands: ["vault", "secret", "export", "import", "scrub", "clear-site"] },
+  {
+    title: "Sign-ins and sessions",
+    commands: ["vault", "secret", "export", "import", "storage-state", "scrub", "clear-site"],
+  },
   { title: "Flows and recordings", commands: ["record", "teach", "flows", "replay", "traces"] },
   { title: "Watch and take over", commands: ["live", "pause", "resume"] },
   { title: "From the shell", commands: ["do", "tabs", "sessions", "background"] },

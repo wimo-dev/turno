@@ -81,6 +81,27 @@ const importSession = (m: BrowserApi, args: string[], io: IoOf, d: Asks, inp: Va
   session.importSession(ctx(m, { ...d, input: inp }), args, io);
 const run = (p: Promise<number>) => p.then(String, (e: Error) => e.message);
 
+describe("storage-state", () => {
+  const STATE = { cookies: [{ name: "sid", value: "cookie-value-42" }], origins: [] };
+  const write = (args: string[], env = sb.env) => {
+    const m = { exportStorageState: async () => STATE } as unknown as BrowserApi;
+    return session.storageState(ctx(m), args, fakeIo(env));
+  };
+
+  it("writes the state unmasked with mode 600, never over a file without --force, and never in an agent session", async () => {
+    const out = join(sb.home, "work.state.json");
+    expect(await run(write(["work", "--out", out], { ...sb.env, CLAUDECODE: "1" }))).toMatch(
+      /runs only in your own terminal, not in an agent session/,
+    );
+    expect(existsSync(out)).toBe(false);
+    expect(await write(["work", "--out", out])).toBe(0);
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual(STATE);
+    expectMode(out, 0o600);
+    expect(await run(write(["work", "--out", out]))).toMatch(/exists; pass --force/);
+    expect(await write(["work", "--out", out, "--force"])).toBe(0);
+  });
+});
+
 describe("export", () => {
   it("writes the sealed file with mode 600, refuses to overwrite without --force, never prints the passphrase", async () => {
     const calls: Calls = { exported: [], imported: [] };

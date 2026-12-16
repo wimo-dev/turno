@@ -7,7 +7,7 @@ import { addIdentity, identityExists, inUseBy, isInUse, listIdentities, removeId
 import { assertIdentityId, identityDir } from "./ids.js";
 import { loginIdentity, profileHasCookies, readLoginRecord } from "./login.js";
 import { reputationReport } from "./reputation.js";
-import { exportSession, importSession, readSessionExport } from "./session-export.js";
+import { exportSession, exportStorageState, importSession, readSessionExport } from "./session-export.js";
 import { flowsDir, listFlows, readFlow, removeFlow } from "./flows.js";
 import { listRecordings, openTraceViewer, recordingsDir, traceViewerCommand } from "./recordings.js";
 import { replayFlow } from "./replay.js";
@@ -115,6 +115,7 @@ const functions = {
   passkeyLabel,
   parseTotpSecret,
   exportSession,
+  exportStorageState,
   readSessionExport,
   importSession,
   flowsDir,

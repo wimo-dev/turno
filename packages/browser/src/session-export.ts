@@ -220,6 +220,24 @@ function summary(p: Payload): SessionSummary {
   };
 }
 
+/**
+ * The identity's cookies and site storage as Playwright's storage state, values as they are:
+ * for `turno-browser storage-state`, which only the person runs. A policy with `storage` in
+ * `disabled` refuses it, as it refuses the storage tools.
+ */
+export async function exportStorageState(id: string, env: NodeJS.ProcessEnv = process.env) {
+  assertIdentityId(id);
+  if (!identityExists(id, env)) throw new IdentityError(`identity "${id}" does not exist`);
+  if (readIdentitySettings(id, env)?.policy?.disabled?.includes("storage"))
+    throw new IdentityError(
+      `identity "${id}" has "storage" in its policy's disabled list: its storage is not exported`,
+    );
+  return await withProfile(id, env, "export", async (ctx) => {
+    await visitOrigins(ctx, profileOrigins(identityDir(id, env), await ctx.cookies()));
+    return await ctx.storageState({ indexedDB: true });
+  });
+}
+
 /** The sealed export of an identity's session, and what it holds (counts only). */
 export async function exportSession(
   id: string,
