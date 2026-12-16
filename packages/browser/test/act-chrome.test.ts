@@ -65,6 +65,10 @@ const CAPTCHA = `<title>Checkout</title><form id="f">
   <button>Pay</button></form>
   <script>window.onToken = (t) => { document.title = 'solved ' + t.length; };</script>`;
 
+/** Friendly Captcha's second release, declared in markup, with the field its form posts. */
+const FRIENDLY = `<title>Sign up</title><form><div class="frc-captcha" data-sitekey="FCMTEST"></div>
+  <input type="hidden" name="frc-captcha-response"><button>Sign up</button></form>`;
+
 interface Web {
   url: string;
   llm: { auth: string[]; prompts: string[] };
@@ -137,9 +141,13 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
       res.end(`<title>own</title><button onclick="setTimeout(() => alert('Left open'))">Open quote</button>`);
       return;
     }
-    res.end(
-      path === "/form" ? FORM : path === "/captcha" ? CAPTCHA : path === "/covered" ? COVERED : "<title>404</title>",
-    );
+    const pages: Record<string, string> = {
+      "/form": FORM,
+      "/captcha": CAPTCHA,
+      "/friendly": FRIENDLY,
+      "/covered": COVERED,
+    };
+    res.end(pages[path] ?? "<title>404</title>");
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
@@ -419,6 +427,16 @@ describe.skipIf(reason !== undefined)(
       ]);
       const log = readFileSync(reputationPath("shop", sb.env), "utf8");
       expect(log.includes(TOKEN) || log.includes(SOLVER_KEY), "token or key in the log").toBe(false);
+
+      await call(client, "browser_navigate", { url: `${site.url}/friendly` });
+      const friendly = await call(client, "browser_solve_captcha");
+      expect(friendly.text).toContain("Widget: Friendly Captcha");
+      expect(friendly.text).toContain("Token put into the page (1 response field).");
+      expect((site.solver.bodies[2] as { task: Record<string, unknown> }).task).toEqual({
+        type: "FriendlyCaptchaTaskProxyless",
+        websiteURL: `${site.url}/friendly`,
+        websiteKey: "FCMTEST",
+      });
     }, 90_000);
   },
 );
