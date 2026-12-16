@@ -1,5 +1,6 @@
 import type { BrowserContext, Frame, Page } from "patchright-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type OpenDialog, dialogRecheck } from "../src/call-watchdog.js";
 import { Redactor } from "../src/redact.js";
 import { ScriptStart, StorageGuard } from "../src/storage-guard.js";
 
@@ -31,7 +32,15 @@ describe("the storage guard's read after a call", () => {
     // No timer runs: only the dialog can end the read.
     await vi.advanceTimersByTimeAsync(0);
     expect(settled, "the read waited for its 750 ms limit").toBe(true);
-    expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false });
+    expect(await read).toEqual({ cookies: [], local: [], session: [], complete: false, held: true });
+  });
+
+  it("ignores an advisory after its dialog closed", async () => {
+    let open: OpenDialog | undefined = { type: "alert", message: "" };
+    const recheck = dialogRecheck(() => open);
+    recheck.notice()();
+    open = undefined;
+    expect(await Promise.race([recheck.wait(), Promise.resolve("checked")])).toBe("checked");
   });
 
   it("still waits up to its limit when no dialog shows", async () => {

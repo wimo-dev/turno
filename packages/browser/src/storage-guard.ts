@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { BrowserContext, Frame, Page, Request, Response } from "patchright-core";
-import { NAVIGATION_CAP_MS } from "./action-wait.js";
+import { NAVIGATION_CAP_MS, type SettlePage, windowOpens } from "./action-wait.js";
 import { originOf } from "./page-origin.js";
 import type { Redactor } from "./redact.js";
 import {
@@ -47,8 +47,10 @@ async function webStorage(
   page: Page | undefined,
   held?: Promise<void>,
   scope?: ScriptStart,
-): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled }> {
-  if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page) };
+): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled; held: boolean }> {
+  if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page), held: false };
+  let cut = false;
+  let missed = false;
   // A read of a page that is navigating waits for its next document: when the script's page
   // started a navigation, a read of that page (`own`) that runs out its time waits for that
   // navigation to load (`ScriptStart.loaded`), once, and has its time again, so the limit holds
@@ -61,6 +63,7 @@ async function webStorage(
     let over = false;
     const result = work(() => over);
     const late = Symbol("late");
+    const byDialog = Symbol("byDialog");
     // The wait for a navigation also ends when the read itself answers.
     const answered = result.then(
       () => true,
@@ -73,11 +76,16 @@ async function webStorage(
           new Promise<typeof late>((resolve) => {
             timer = setTimeout(() => resolve(late), STORAGE_READ_MS);
           }),
-          ...(held ? [held.then(() => undefined)] : []),
+          ...(held ? [held.then((): typeof byDialog => byDialog)] : []),
         ]);
         clearTimeout(timer);
-        if (found !== late) return found;
-        if (waited || !own || !scope || !(await Promise.race([scope.loaded(held), answered]))) return undefined;
+        if (found === byDialog) cut = true;
+        else if (found === undefined) missed = true;
+        if (found !== late) return found === byDialog ? undefined : found;
+        if (waited || !own || !scope || !(await Promise.race([scope.loaded(held), answered]))) {
+          missed = true;
+          return undefined;
+        }
       }
     } finally {
       over = true;
@@ -100,14 +108,16 @@ async function webStorage(
       );
   const [[local, session], group] = await Promise.all([
     ownRead,
-    scope ? scope.readGroup(page, (frame) => timed(() => frameItems(frame))) : undefined,
+    scope?.readGroup(page, ownRead, (frame) => timed(() => frameItems(frame))),
   ]);
   const left = scope?.left(page) ?? false;
+  const complete = !left && local !== undefined && session !== undefined && (group?.complete ?? true);
   return {
     local: [...(local ?? []), ...(group?.local ?? [])],
     session: [...(session ?? []), ...(group?.session ?? [])],
-    complete: !left && local !== undefined && session !== undefined && (group?.complete ?? true),
+    complete,
     ...(group?.stalled ? { stalled: group.stalled } : {}),
+    held: !complete && cut && !missed && !left && (group?.complete ?? true) && !group?.stalled && !scope?.started(),
   };
 }
 
@@ -166,6 +176,8 @@ const SCRIPT = Symbol("script");
 
 /** How a page script's read meets the script page's group (`host.ts` keeps the opener links). */
 export interface ScriptGroup {
+  /** Resolves shortly before the dialog watchdog answers, if it is armed. */
+  recheckCutoff?(): Promise<void> | undefined;
   /** Resolves once the opener of each of `pages` is known. */
   known(pages: readonly Page[]): Promise<void>;
   /**
@@ -232,6 +244,7 @@ export class ScriptStart {
   private navigating: Request | undefined;
   /** Whether such a navigation committed its document, which may still be loading. */
   private committed = false;
+  private asked = false;
   private settled: (() => void) | undefined;
   private waited: Promise<boolean> | undefined;
   private readonly onRequest = (request: Request) => {
@@ -250,6 +263,11 @@ export class ScriptStart {
     this.navigating = undefined;
     this.settled?.();
   };
+
+  /** Whether the script's page started a navigation or asked for a new page. */
+  started(): boolean {
+    return this.navigating !== undefined || this.committed || this.asked;
+  }
 
   /**
    * Waits until a navigation of the page's main frame since the script started has brought its
@@ -313,6 +331,14 @@ export class ScriptStart {
     page.on("requestfailed", this.onFailed);
     page.on("response", this.onResponse);
     page.on("close", this.end);
+    // A page the script asks for, heard before the page itself is (`Page.windowOpen`).
+    const opens = windowOpens(page as unknown as SettlePage);
+    if (!opens) return;
+    const heard = () => {
+      this.asked = true;
+    };
+    opens.listeners.add(heard);
+    this.unwatch.push(() => opens.listeners.delete(heard));
   }
 
   private watch(page: Page): void {
@@ -395,6 +421,7 @@ export class ScriptStart {
    */
   async readGroup(
     page: Page,
+    ownRead: Promise<unknown>,
     read: (frame: Frame) => Promise<Awaited<ReturnType<typeof frameItems>>>,
   ): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled }> {
     const out = { local: [] as Item[], session: [] as Item[], complete: true } as {
@@ -410,14 +437,14 @@ export class ScriptStart {
     }
     // A document with no origin of its own has no storage, and no other document is of its origin.
     if (origin === OPAQUE) return out;
-    await Promise.all([this.group?.known([...this.watched]), ...this.seeds]);
-    const { ours, left } = this.history(origin);
+    const pages = new Set(this.watched);
+    await Promise.all([this.group?.known([...pages]), ...this.seeds]);
     const moved = new Set(this.shown.filter((s) => s.moved).map((s) => s.frame));
     // The frames to read now, by page: the top document of each other page (unless its URL gives
     // another origin), and each frame whose storage is apart from its top document's, unless its
     // origin is known to be another one.
     const toRead = new Map<Page, Frame[]>();
-    for (const p of this.watched) {
+    for (const p of pages) {
       if (p.isClosed()) continue;
       const frames = p.frames().filter((frame) => {
         if (frame === page.mainFrame()) return false;
@@ -435,11 +462,9 @@ export class ScriptStart {
       });
       if (frames.length) toRead.set(p, frames);
     }
-    const watched = new Set([...ours].map((frame) => frame.page()));
-    const near = [...new Set([...toRead.keys(), ...watched])].filter((p) => p !== page);
+    const near = [...pages].filter((p) => p !== page);
     const group = this.group ? await this.group.related(page, near) : new Set(near);
     group.add(page);
-    for (const frame of left) if (group.has(frame.page())) out.complete = false;
     const reads: Promise<void>[] = [];
     for (const [p, frames] of toRead) {
       if (!group.has(p)) continue;
@@ -468,7 +493,17 @@ export class ScriptStart {
           }),
         );
     }
-    await Promise.all(reads);
+    await Promise.all([ownRead, ...reads]);
+    // Keep watching until the opener's reads finish too. A late group page had no read.
+    const added = [...this.watched].filter((p) => !pages.has(p));
+    if (added.length) {
+      const group = this.group;
+      const cutoff = group?.recheckCutoff?.();
+      const checked = group?.known(added).then(() => group.related(page, added));
+      const related = checked && (await (cutoff ? Promise.race([checked, cutoff]) : checked));
+      if (!related || related.size || this.watched.size !== pages.size + added.length) out.complete = false;
+    }
+    for (const frame of this.history(origin).left) if (group.has(frame.page())) out.complete = false;
     return out;
   }
 
@@ -551,6 +586,8 @@ export interface StorageSeen {
   complete: boolean;
   /** Another page of the script's group whose read did not finish. */
   stalled?: Stalled;
+  /** Whether the read is incomplete only because a dialog held the page (`held` ended each read it missed). */
+  held: boolean;
 }
 
 export class StorageGuard {

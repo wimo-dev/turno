@@ -158,6 +158,31 @@ export class ScriptLimit {
   }
 }
 
+/** A late storage recheck can use an advisory only while its dialog still shows. */
+export function dialogRecheck(open: () => OpenDialog | undefined) {
+  let cut!: () => void;
+  const pending = () => new Promise<void>((resolve) => (cut = resolve));
+  let signal = pending();
+  let warned: OpenDialog | undefined;
+  return {
+    notice() {
+      const dialog = open();
+      return () => {
+        if (!dialog || open() !== dialog) return;
+        warned = dialog;
+        cut();
+      };
+    },
+    wait() {
+      if (warned && warned !== open()) {
+        warned = undefined;
+        signal = pending();
+      }
+      return signal;
+    },
+  };
+}
+
 /** The dialogs of the call's browser, for the watchdog. */
 export interface DialogWatch {
   /** True while a page shows a dialog. */
@@ -166,6 +191,8 @@ export interface DialogWatch {
   on(listener: () => void): () => void;
   /** How long the call may go on once a dialog opened; default `DIALOG_GRACE_MS`. */
   graceMs?: number;
+  /** Captures a group recheck advisory when the dialog grace period starts. */
+  recheckNotice?(): () => void;
   /**
    * Asked once the grace ran out with a dialog still open: whether that dialog still holds the
    * call. A call that moved to another tab (a new one) is not held by the dialog of the one it
@@ -200,6 +227,7 @@ export async function watchCall<T>(
   if (typeof limit === "number" && !limit && !dialogs) return await work;
   let timer: NodeJS.Timeout | undefined;
   let graceTimer: NodeJS.Timeout | undefined;
+  let recheckTimer: NodeJS.Timeout | undefined;
   let stop: (() => void) | undefined;
   const over = new Promise<"limit" | "dialog">((resolve) => {
     // When the limit now counts from (the call, a change of phase, the person's pause): holds since extend it.
@@ -244,6 +272,10 @@ export async function watchCall<T>(
       const grace = dialogs.graceMs ?? DIALOG_GRACE_MS;
       const look = () => {
         clearTimeout(graceTimer);
+        clearTimeout(recheckTimer);
+        const notice = dialogs.recheckNotice?.();
+        recheckTimer = notice && setTimeout(notice, Math.max(0, grace - 100));
+        recheckTimer?.unref?.();
         graceTimer = setTimeout(() => {
           if (!dialogs.open() || held()) return;
           if (!dialogs.stillHolds) return resolve("dialog");
@@ -269,6 +301,7 @@ export async function watchCall<T>(
   } finally {
     clearTimeout(timer);
     clearTimeout(graceTimer);
+    clearTimeout(recheckTimer);
     stop?.();
     if (typeof limit !== "number") limit.onChange = undefined;
   }
