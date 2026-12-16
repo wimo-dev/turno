@@ -725,6 +725,17 @@ describe("URL credentials in what the model reads", () => {
     );
   });
 
+  it("reads a long run of backslashes in under half a second", () => {
+    const r = counted();
+    const backslashes = "\\".repeat(200_000);
+    for (const text of [backslashes.slice(0, 50_000), backslashes, `${backslashes}u004`]) {
+      const start = performance.now();
+      const shown = r.text(text);
+      expect(performance.now() - start, `${text.length} characters`).toBeLessThan(500);
+      expect(shown).toBe(text);
+    }
+  });
+
   it("takes time in proportion to the text, with commas, quotes and links in it", () => {
     const r = new Redactor();
     const paragraph = (i: number) =>
