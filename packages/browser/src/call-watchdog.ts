@@ -275,7 +275,8 @@ export async function watchCall<T>(
         clearTimeout(graceTimer);
         clearTimeout(recheckTimer);
         const notice = dialogs.recheckNotice?.();
-        recheckTimer = notice && setTimeout(notice, Math.max(0, grace - 100));
+        // Like the grace, no advisory while the person has the browser: it would cut a read the watchdog does not answer.
+        recheckTimer = notice && setTimeout(() => held() || notice(), Math.max(0, grace - 100));
         recheckTimer?.unref?.();
         graceTimer = setTimeout(() => {
           if (!dialogs.open() || held()) return;
