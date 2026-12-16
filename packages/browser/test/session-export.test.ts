@@ -183,6 +183,12 @@ describe("the settings an import restores", () => {
     // Values that show the person less of what the agent does are risky; turning them on is not.
     const seeLess = planSettings({ sidePanel: false, notify: true, cursor: "off" }, undefined);
     expect(seeLess.risky).toEqual(["sidePanel", "cursor"]);
+    // Only the person turns on code typing, on each machine: an import keeps the identity's own.
+    const dates = { created: "2026-11-01T00:00:00.000Z", updated: "2026-11-01T00:00:00.000Z" };
+    const codes = planSettings({ typeCodes: true }, dates);
+    expect(codes.patch).toEqual({});
+    expect(codes.leftOut).toEqual([{ key: "typeCodes", why: expect.stringMatching(/off here: only .* --type-codes/) }]);
+    expect(planSettings({}, { ...dates, typeCodes: true }).patch).toEqual({});
     const newer = planSettings({ version: 99, locale: "es-MX", created: "x" }, undefined);
     expect(newer.patch).toEqual({});
     expect(newer.leftOut).toEqual([
@@ -321,6 +327,7 @@ describe.skipIf(reason !== undefined)(
       onTestFinished(() => web.close());
       fakeSecretStore(sb);
       addIdentity("source", sb.env, { locale: "es-MX", humanize: { level: "full" } });
+      writeIdentitySettings("source", { typeCodes: true }, sb.env);
       await vaultAdd(
         "source",
         "local",
@@ -347,6 +354,7 @@ describe.skipIf(reason !== undefined)(
         expect(sealed.includes(v), "plain value in the file").toBe(false);
       const { payload } = await readSessionExport(sealed, PASS);
       const inside = JSON.stringify(payload);
+      expect(payload.settings, "a key only the person sets").not.toHaveProperty("typeCodes");
       expect(inside).toContain("cookie-value-42");
       expect(inside).toContain("local-value-7");
       expect(inside).toContain("idb-value-9");
@@ -359,6 +367,7 @@ describe.skipIf(reason !== undefined)(
       expect(done).toMatchObject({ identity: "copy", created: true });
       expect(done.settingsPlan?.changes.map((ch) => ch.key)).toEqual(expect.arrayContaining(["locale", "humanize"]));
       expect(readIdentitySettings("copy", sb.env)).toMatchObject({ locale: "es-MX", humanize: { level: "full" } });
+      expect(readIdentitySettings("copy", sb.env)).not.toHaveProperty("typeCodes");
       expect(identityExists("copy", sb.env)).toBe(true);
       const ctx2 = await chromium.launchPersistentContext(identityDir("copy", sb.env), {
         channel: "chrome",

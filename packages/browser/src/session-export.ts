@@ -247,7 +247,7 @@ export async function exportSession(
     createdAt: now.toISOString(),
     expiresAt: new Date(now.getTime() + expiresIn).toISOString(),
     storageState,
-    ...(settings ? { settings: { ...settings } } : {}),
+    ...(settings ? { settings: exportedSettings(settings) } : {}),
     ...(vault ? { vault: vault.transfer } : {}),
   };
   return {
@@ -344,6 +344,18 @@ const MACHINE_KEYS: Record<string, string> = {
 };
 
 /**
+ * Keys only the person sets, with `turno-browser set` on each machine: an export leaves them out,
+ * an import never brings them, and the identity keeps its own value.
+ */
+const PERSON_KEYS: Record<string, string> = {
+  typeCodes: "off here: only turno-browser set <id> --type-codes, run in your own terminal, turns it on",
+};
+
+/** identity.json as an export holds it: without the keys only the person sets (`PERSON_KEYS`). */
+const exportedSettings = (settings: IdentitySettings) =>
+  Object.fromEntries(Object.entries(settings).filter(([key]) => !(key in PERSON_KEYS)));
+
+/**
  * Keys whose change sends page content or traffic elsewhere, records it, lets the agent do
  * more, or shares the browser with more sessions: an import that changes one needs a person's
  * yes, even for a new identity.
@@ -367,7 +379,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * The plan that gives the identity the exported settings: every key the export has, and
  * removing the ones it does not have. Left out, keeping this identity's value: the keys that
- * belong to the machine, an engine other than Chrome (the session is a Chrome profile), keys
+ * belong to the machine, the keys only the person sets (`PERSON_KEYS`), an engine other than Chrome (the session is a Chrome profile), keys
  * that name secret store items, and the policy unless `takePolicy` (a bundle without a policy
  * never removes this identity's). A value this turno-browser refuses is left out alone, with
  * why. An older format goes through `writeIdentitySettings`, which writes the format its keys
@@ -386,12 +398,13 @@ export function planSettings(
   }
   const own = (current ?? {}) as Record<string, unknown>;
   const leftOut: SettingsPlan["leftOut"] = [];
-  const kept = new Set<string>([...Object.keys(MACHINE_KEYS), "policy"]);
+  const kept = new Set<string>([...Object.keys(MACHINE_KEYS), ...Object.keys(PERSON_KEYS), "policy"]);
   const wanted: [string, unknown][] = [];
   for (const [key, value] of Object.entries(exported)) {
     if (OWN_KEYS.has(key) || value === undefined) continue;
     const why =
       MACHINE_KEYS[key] ??
+      PERSON_KEYS[key] ??
       (key === "engine" && value !== "chrome"
         ? `the session is a Chrome profile, and engine "${String(value)}" does not open it; set it here if you want it`
         : undefined) ??
