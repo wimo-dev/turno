@@ -37,7 +37,7 @@ describe("the storage guard's read after a call", () => {
 
   it("ignores an advisory after its dialog closed", async () => {
     let open: OpenDialog | undefined = { type: "alert", message: "" };
-    const recheck = dialogRecheck(() => open);
+    const recheck = dialogRecheck(() => (open ? [open] : []));
     recheck.notice()();
     open = undefined;
     expect(await Promise.race([recheck.wait(), Promise.resolve("checked")])).toBe("checked");
@@ -209,7 +209,7 @@ describe("the read after a page script, in the pages of its group", () => {
     vi.useFakeTimers();
     const { earlierDialog, closeAt, delay, expected } = scenario;
     let dialog: OpenDialog | undefined = earlierDialog ? { type: "alert", message: "" } : undefined;
-    const recheck = dialogRecheck(() => dialog);
+    const recheck = dialogRecheck(() => (dialog ? [dialog] : []));
     const own = fakePage(`${A}/`);
     own.page.localStorage.items = async () => {
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -262,7 +262,7 @@ describe("the read after a page script, in the pages of its group", () => {
   it("gives a second dialog its own advisory and cleans up the watchdog", async () => {
     vi.useFakeTimers();
     let dialog = { type: "alert", message: "" } as const;
-    const recheck = dialogRecheck(() => dialog);
+    const recheck = dialogRecheck(() => [dialog]);
     let finish!: (value: string) => void;
     const work = new Promise<string>((resolve) => (finish = resolve));
     const closeListener = vi.fn();
@@ -300,6 +300,45 @@ describe("the read after a page script, in the pages of its group", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([true, false])("rechecks overlapping dialogs after the opener closes (popup open: %s)", async (popupOpen) => {
+    vi.useFakeTimers();
+    const opener: OpenDialog = { type: "alert", message: "" };
+    const popup: OpenDialog = { type: "alert", message: "" };
+    let dialogs = [opener];
+    const recheck = dialogRecheck(() => dialogs);
+    let finish!: (value: string) => void;
+    const work = new Promise<string>((resolve) => (finish = resolve));
+    let wake = () => {};
+    const answer = watchCall(
+      work,
+      5_000,
+      () => false,
+      (reason) => reason,
+      {
+        open: () => dialogs.length > 0,
+        on: (listener) => {
+          wake = listener;
+          return () => {};
+        },
+        recheckNotice: recheck.notice,
+      },
+    );
+    const notice = vi.fn();
+    void recheck.wait().then(notice);
+    await vi.advanceTimersByTimeAsync(100);
+    dialogs = [opener, popup];
+    wake();
+    await vi.advanceTimersByTimeAsync(400);
+    dialogs = popupOpen ? [popup] : [];
+    await vi.advanceTimersByTimeAsync(499);
+    expect(notice).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(notice).toHaveBeenCalledTimes(popupOpen ? 1 : 0);
+    finish("normal");
+    expect(await answer).toBe("normal");
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each(["unrelated", "group"])("classifies an opener dialog after resolving a late %s page", async (kind) => {
