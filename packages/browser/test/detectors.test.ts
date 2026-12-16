@@ -118,7 +118,6 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-akamai.html", "block", "akamai: reference number"],
     ["vendor-radware.html", "block", "radware"],
     ["vendor-cloudflare-1020.html", "block", "cloudflare: ray id"],
-    // Known by their markup: the page has little text of its own.
     ["vendor-datadome.html", "block", "datadome: captcha-delivery"],
     ["vendor-perimeterx.html", "block", "perimeterx: px-captcha"],
   ];
@@ -130,8 +129,15 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
   });
 
   it("reads a markup mark only where the vendor's challenge is, not its tag on normal pages", () => {
-    const tag = '<script src="https://js.datadome.co/tags.js"></script><div class="px-captcha"></div>';
-    expect(classifyChallenge(`<html><head><title>Shop</title></head><body>${tag}</body></html>`)).toBeUndefined();
+    const [px, frame] = ['<div id="px-captcha"></div>', '<iframe src="https://geo.captcha-delivery.com/captcha/?x=1">'];
+    // A vendor's tag on a normal page; hidden, in a comment and in a script's code; a long page.
+    for (const body of [
+      '<script src="https://js.datadome.co/tags.js"></script><div class="px-captcha"></div>',
+      `<div id="px-captcha" style="display:none"></div><!-- ${px} ${frame} --><script>el.innerHTML='${px}${frame}'</script>`,
+      `<p>${"Our shop. ".repeat(300)}</p>${frame}${px}`,
+    ])
+      expect(classifyChallenge(`<body>${body}</body>`), body).toBeUndefined();
+    expect(classifyChallenge(fixture("challenges/vendor-datadome-interstitial.html")), "device check").toBeUndefined();
   });
 
   it("lets a phrase decide the kind when a vendor's mark is also there", () => {

@@ -46,8 +46,7 @@ export function sandbox(): Sandbox {
     // Below the 60 s the MCP SDK's client waits for a call by default: a call that hangs answers
     // with its tool and what it still waited on, not with the client's bare timeout (-32001).
     TURNO_BROWSER_CALL_TIMEOUT: "50s",
-    // No Xvfb per test server on Linux CI (the default, `auto`); virtual-display.test.ts sets its own.
-    TURNO_BROWSER_VIRTUAL_DISPLAY: "off",
+    TURNO_BROWSER_VIRTUAL_DISPLAY: "off", // no Xvfb per test server (`auto`); virtual-display.test.ts sets its own
     ...(process.platform === "win32" ? windowsEnv(home) : {}),
   };
   return {
