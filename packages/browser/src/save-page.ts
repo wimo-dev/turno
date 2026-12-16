@@ -2,22 +2,19 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
+import { checkWrite } from "./workspace-files.js";
+
+export const SAVE_TOOL = "browser_save_page";
 
 /**
- * `browser_save_page`: the current tab as a screenshot, its HTML and a PDF, in one new folder of
- * the output folder (`<output>/page-<time>[-<label>]`), in one call. The HTML is the page as the
- * browser holds it now (`page.content()`, read by Playwright: no script of the agent runs, and
- * no origin is marked), with every value the redactor knows (the vault's, a
- * sensitive field's, a masked URL token) masked as a result masks it, before it is written. The
- * screenshot and the PDF show the page as `browser_take_screenshot` and `browser_pdf_save` do. A
- * PDF the browser cannot make (only Chromium makes one) is left out, and the result says why.
+ * What the host gives browser_save_page: the masking of every result, a new read of the page's
+ * cookies and storage (values set since the last call), the `pdf` capability, the write roots.
  */
-
-const LABEL = /^[A-Za-z0-9._-]{1,40}$/;
-
-/** The folder of one save: the time to the millisecond, then the label. */
-export function saveFolderName(now: Date, label?: string): string {
-  return `page-${now.toISOString().replace(/[:.]/g, "-")}${label ? `-${label}` : ""}`;
+export interface SaveAccess {
+  redact(text: string): string;
+  refresh(): Promise<void>;
+  pdf: boolean;
+  roots: string[];
 }
 
 function saveSchema(): ToolSchema {
@@ -25,16 +22,13 @@ function saveSchema(): ToolSchema {
   return {
     name: "browser_save_page",
     title: "Save the page to files",
-    description: [
-      "Save the current tab into one new folder: screenshot.png, page.html (the page's HTML as it is now, with vault and sensitive values masked) and page.pdf (Chromium only).",
-      "Returns the folder and each file's path. Use it to keep a record of a page; read the page with browser_snapshot or browser_read.",
-    ].join(" "),
+    description:
+      "Save the current tab into one new folder: screenshot.png, page.html (masked as a result is) and page.pdf (Chromium only), and return the paths. To read a page use browser_snapshot or browser_read.",
     inputSchema: z.object({
       label: z
         .string()
-        .regex(LABEL, "letters, digits, dot, dash or underscore, at most 40")
-        .optional()
-        .describe("A word added to the folder's name"),
+        .regex(/^[A-Za-z0-9._-]{1,40}$/, "letters, digits, . _ -, at most 40")
+        .optional(),
       fullPage: z.boolean().optional().describe("Screenshot of the whole scrollable page (default: the viewport)"),
     }),
     type: "readOnly",
@@ -50,30 +44,35 @@ export function savePageTool(): TurnoTool {
     },
     async handle(ctx, params) {
       const page = ctx.stock?.currentPage();
-      if (!page)
+      if (!page || !ctx.save)
         return {
           content: [{ type: "text", text: "### Error\nThere is no page to save. Open one with browser_navigate." }],
           isError: true,
         };
       const out = resolve(upstream().tools.outputDir({ config: ctx.config, cwd: ctx.clientInfo.cwd }));
-      const dir = join(out, saveFolderName(new Date(), typeof params.label === "string" ? params.label : undefined));
-      mkdirSync(dir, { recursive: true });
+      const label = typeof params.label === "string" ? `-${params.label}` : "";
+      const dir = join(out, `page-${new Date().toISOString().replace(/[:.]/g, "-")}${label}`);
+      // A new folder: one there already, or a link with its name, fails instead of being written through.
+      mkdirSync(out, { recursive: true });
+      mkdirSync(dir);
+      await checkWrite(join(dir, "page.html"), ctx.save.roots);
       // `wx`: a new file only, never one that is there (or a link) already.
       const write = (name: string, data: string | Buffer) => {
         writeFileSync(join(dir, name), data, { flag: "wx" });
         return join(dir, name);
       };
       const html = await page.content();
+      await ctx.save.refresh();
       const shot = write("screenshot.png", await page.screenshot({ fullPage: params.fullPage === true }));
-      const masked = ctx.vault ? " (values the vault and sensitive fields hold are masked)" : "";
-      const source = write("page.html", ctx.vault ? ctx.vault.redactor.text(html) : html);
-      let pdf: string;
-      try {
-        pdf = write("page.pdf", await page.pdf());
-      } catch (error) {
-        pdf = `not saved: ${(error as Error).message.split("\n")[0]}`;
-      }
-      const lines = [`Folder: ${dir}`, `- Screenshot: ${shot}`, `- HTML: ${source}${masked}`, `- PDF: ${pdf}`];
+      const source = write("page.html", ctx.save.redact(html));
+      let pdf = "not saved: the server's pdf capability is off";
+      if (ctx.save.pdf)
+        try {
+          pdf = write("page.pdf", await page.pdf());
+        } catch (error) {
+          pdf = `not saved: ${(error as Error).message.split("\n")[0]}`;
+        }
+      const lines = [`Folder: ${dir}`, `- Screenshot: ${shot} (not masked)`, `- HTML: ${source}`, `- PDF: ${pdf}`];
       return { content: [{ type: "text", text: `### Result\n${lines.join("\n")}` }] };
     },
   };

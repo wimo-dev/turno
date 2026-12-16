@@ -425,18 +425,6 @@ const ACTIONS: Record<string, Action> = {
       return { tool: "browser_pdf_save", args: defined(given) };
     },
   },
-  save: {
-    synopsis: "[--label <word>] [--full]",
-    summary: "save the tab's screenshot, HTML (vault values masked) and PDF into one new folder, and print the paths",
-    flags: { label: { type: "string" }, full: { type: "boolean" } },
-    min: 0,
-    max: 0,
-    shape: "result",
-    build: (_pos, p) => ({
-      tool: "browser_save_page",
-      args: defined({ label: str(p, "label"), fullPage: bool(p, "full") || undefined }),
-    }),
-  },
   tabs: {
     synopsis: "[new [<url>] | select <n> | close <n>]",
     summary: "the browser's tabs (others' marked in use), or open, pick or close one",

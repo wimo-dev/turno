@@ -112,13 +112,11 @@ file follows links.
 
 ### Saving a page
 
-`browser_save_page` (`turno-browser do <id> save [--label <word>] [--full]`) saves the current tab
-into one new folder of the output folder, `page-<time>[-<label>]`: `screenshot.png` (the viewport,
-or the whole page with `fullPage`), `page.html` (the page's HTML as the browser holds it now) and
-`page.pdf` (Chromium only; elsewhere the result says why there is none). Before the HTML is
-written, every value the result masking knows (the vault's values, a sensitive field's, a URL's
-token) is masked in it as in a result. The screenshot and the PDF show the page as it looks, as
-`browser_take_screenshot` and `browser_pdf_save` do.
+`browser_save_page` saves the current tab into one new folder of the output folder,
+`page-<time>[-<label>]`: `screenshot.png` (the whole page with `fullPage`), `page.html`, masked as
+a result is (after a new read of the cookies and storage), and `page.pdf` (Chromium only, with the
+server's `pdf` capability). The screenshot and the PDF are not masked: they show what the page
+shows, a typed value included, and the PDF's text can be copied. The policy's `save` feature turns it off.
 
 ## Actions
 

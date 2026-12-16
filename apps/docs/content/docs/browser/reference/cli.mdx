@@ -372,7 +372,7 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
   --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  passkey, attach, evaluate, run_code, storage, network
+                                  passkey, attach, evaluate, run_code, storage, network, save
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server
@@ -978,9 +978,6 @@ Actions:
                                           save the tab as a PDF (Chromium only)
                                           and print its path (default: a file in
                                           the temporary folder)
-  save [--label <word>] [--full]          save the tab's screenshot, HTML (vault
-                                          values masked) and PDF into one new
-                                          folder, and print the paths
   tabs [new [<url>] | select <n> | close <n>]
                                           the browser's tabs (others' marked in
                                           use), or open, pick or close one

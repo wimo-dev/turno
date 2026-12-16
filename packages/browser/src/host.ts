@@ -104,6 +104,7 @@ import { pageScriptsOn } from "./page-script-tool.js";
 import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
 import { CAPTURE_TOOL, type CaptureAccess, type SessionCapture, endCapture } from "./capture.js";
+import { SAVE_TOOL, type SaveAccess } from "./save-page.js";
 import { finishedRequests, missingResponse, unreadableBody } from "./network-response.js";
 import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
 import { skipInjectRoute } from "./patchright.js";
@@ -2904,6 +2905,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let input: HumanInput | undefined;
     let human: ((params: Record<string, unknown>) => Promise<ToolResult>) | undefined;
     let capture: CaptureAccess | undefined;
+    let save: SaveAccess | undefined;
     let devtools: (() => string | undefined) | undefined;
     let authenticators: VaultAuthenticators | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
@@ -2965,6 +2967,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const owns = (page: Page) => !sharing || sharing.tabInfo(page).session === key;
         capture = { captures: this.captures, key, context: launched.context, owns, ...(refused ? { refused } : {}) };
       }
+      if (name === SAVE_TOOL) {
+        const [context, access] = [running.launched.context, stock];
+        save = {
+          // The host's redactor, with an identity or without: what masks every result.
+          redact: (text) => this.host.redactor.text(text),
+          refresh: async () => void (await this.refreshStorage(context, access.currentPage())),
+          pdf: this.host.config.capabilities?.includes("pdf") === true,
+          roots: [this.info().cwd, ...this.writtenFiles({}).roots],
+        };
+      }
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
         human = (params) => this.requestHuman(running, access, params, json, session, signal, progress);
@@ -3009,6 +3021,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(this.host.actFallback ? { actFallback: this.host.actFallback } : {}),
         ...(human ? { human } : {}),
         ...(capture ? { capture } : {}),
+        ...(save ? { save } : {}),
         ...(this.host.identity
           ? {
               vault: {
