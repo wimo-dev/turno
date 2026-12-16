@@ -144,8 +144,8 @@ export interface DoctorOptions {
   procTable?: () => ProcTable | undefined;
   /** Finds Xvfb, for the virtual display (tests inject one). */
   xvfb?: (env: NodeJS.ProcessEnv) => string | undefined;
-  /** The font families fontconfig lists, undefined without it (tests inject them). */
-  fontFamilies?: () => string[] | undefined;
+  /** The font families fontconfig lists, undefined without it, or why it gave none (tests inject them). */
+  fontFamilies?: () => string[] | string | undefined;
   /** The mcp.toml servers that run turno-browser-mcp for an identity (turno-cli reads mcp.toml). */
   servers?: readonly ServedIdentity[];
   /**
@@ -326,10 +326,15 @@ function systemChecks(
   return out;
 }
 
-/** The font families `fc-list` lists (the first name of each), or undefined without fontconfig. */
-function fontFamilies(): string[] | undefined {
+/**
+ * The font families `fc-list` lists (the first name of each); undefined without fontconfig, or
+ * why it gave no list (it failed, or did not answer in 10 s).
+ */
+function fontFamilies(): string[] | string | undefined {
   const r = spawnSync("fc-list", [":", "family"], { encoding: "utf8", timeout: 10_000 });
-  if (r.error || r.status !== 0) return undefined;
+  if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") return undefined;
+  if (r.error || r.status !== 0)
+    return r.signal ? "fc-list did not answer in 10 s" : `fc-list failed (${r.error?.message ?? `exit ${r.status}`})`;
   return [
     ...new Set(
       r.stdout
@@ -344,9 +349,14 @@ function fontFamilies(): string[] | undefined {
 const FEW_FONT_FAMILIES = 5;
 
 /** Linux: Chrome draws text with the fonts fontconfig finds, and a container often has almost none. */
-function fontCheck(platform: NodeJS.Platform, families: () => string[] | undefined = fontFamilies): DoctorCheck[] {
+function fontCheck(
+  platform: NodeJS.Platform,
+  families: () => string[] | string | undefined = fontFamilies,
+): DoctorCheck[] {
   if (platform !== "linux") return [];
   const found = families();
+  if (typeof found === "string")
+    return [{ area: "system", level: "warn", text: `fonts not counted: ${found}`, manual: "run fc-list to see why" }];
   if (found && found.length >= FEW_FONT_FAMILIES)
     return [{ area: "system", level: "ok", text: `fonts: ${found.length} families (fc-list)` }];
   return [

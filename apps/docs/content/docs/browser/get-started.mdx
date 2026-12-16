@@ -117,7 +117,8 @@ RUN npm install --global turno-browser
 RUN useradd --create-home agent
 USER agent
 ENV TURNO_BROWSER_VIRTUAL_DISPLAY=on
-# identities and their profiles: keep them on a volume
+# identities and their profiles: keep them on a volume, created as agent so a new volume is agent's
+RUN mkdir -p /home/agent/.local/share/turno
 VOLUME /home/agent/.local/share/turno
 CMD ["turno-browser-mcp", "--identity", "work"]
 ```

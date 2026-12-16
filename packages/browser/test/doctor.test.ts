@@ -167,6 +167,11 @@ describe("browser doctor: Chrome and the system", () => {
     expect(few).toMatchObject({ level: "warn", text: expect.stringMatching(/^2 font families installed, so Chrome/) });
     expect(few?.manual).toMatch(/apt install fontconfig fonts-liberation .*apk add/);
     expect((await fonts(undefined))?.text).toMatch(/^fontconfig \(fc-list\) is not installed/);
+    const hung = (await doctor({ platform: "linux", fontFamilies: () => "fc-list did not answer in 10 s" })).checks;
+    expect(find(hung, "system", /fonts not counted/)).toMatchObject({
+      level: "warn",
+      text: expect.stringMatching(/10 s$/),
+    });
     expect(find((await doctor()).checks, "system", /font/)).toBeUndefined();
   });
 

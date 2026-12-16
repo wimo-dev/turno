@@ -104,6 +104,7 @@ It exits with code 1 when a check fails; warnings exit 0. Each row below is one 
 | [The virtual display is on, and Xvfb is not installed](/docs/troubleshooting/browser-virtual-display-no-xvfb) | `TURNO_BROWSER_VIRTUAL_DISPLAY is on, and Xvfb is not installed: a server that is not headless does not start` | failure |
 | [An Xvfb was left running](/docs/troubleshooting/browser-stray-xvfb) | `Xvfb pid <stray> was left running by a server that is gone` | warning |
 | [Chrome has few fonts on this Linux machine](/docs/troubleshooting/browser-few-fonts) | `<<found> font families installed\|fontconfig (fc-list) is not installed>, so Chrome has few fonts to draw pages with: text falls back to the same few, or shows as empty boxes` | warning |
+| [doctor could not count the fonts](/docs/troubleshooting/browser-fonts-not-counted) | `fonts not counted: <found>` | warning |
 | [The background server runs another turno-browser version](/docs/troubleshooting/browser-background-outdated) | `background server (pid <pid>) runs turno-browser <version>, another version than the installed <installed>, until it restarts` | warning |
 | [An agent's server runs another turno-browser version](/docs/troubleshooting/browser-stdio-outdated) | `turno-browser-mcp (pid <pid>) since <started at> runs <runs>, another version than the installed <installed>, until the agent session that started it ends` | warning |
 | [The one-time code helper cannot run](/docs/troubleshooting/browser-code-helper-unusable) | `one-time code helper unusable: <message>` | failure |
