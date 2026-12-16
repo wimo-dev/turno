@@ -108,6 +108,8 @@ the choice is yours. Each one has a cost to weigh:
 
 Since the proxy decides who sees that, `set` refuses every proxy flag (`--proxy`, `--proxy-server`,
 `--proxy-username`, `--proxy-password`, `--no-proxy`) in an agent session: you set it in your own terminal.
+A `--proxy` line without a user names a host with a dot, an address or `localhost`: `word:12345`
+could be a user and a password, so it is refused (a one-word host goes in `--proxy-server`).
 
 ```sh
 turno-browser set school --user-agent coherent

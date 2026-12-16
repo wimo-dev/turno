@@ -16,6 +16,9 @@ export function parseProxyLine(line: string): { server: string; username?: strin
   // Only host[:port] after the @: another shape (host:port:user:password) may hold a password, never repeated.
   if (!/^(\[[0-9a-f:.]+\]|[^\s:/@[\]]+)(:\d{1,5})?$/i.test(rest.slice(at + 1))) fail(SHAPE);
   const server = `${scheme ?? "http://"}${rest.slice(at + 1)}`;
+  // Without an @, `word:digits` may be a user and a short password: read as a host and a port, the
+  // password would go into identity.json. A host without a dot (other than localhost) is not guessed.
+  if (at < 0 && !/^(\[|localhost(:|$)|[^:]*\.)/i.test(rest)) fail(SHAPE);
   if (at < 0) return { server };
   const sign = rest.slice(0, at);
   const colon = sign.indexOf(":");
