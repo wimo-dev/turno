@@ -125,6 +125,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "TURNO_TEST_UNTOLD",
         "for turno-browser's own tests only: the browser is taken not to tell a page's Chrome target or opener when its URL holds this text (*: every page), and has 10 s to tell every other page's",
       ],
+      [
+        "TURNO_TEST_UNWATCHED",
+        "for turno-browser's own tests only: the browser is taken not to answer the watch of a page's web storage writes when its URL holds this text",
+      ],
     ],
   },
   {

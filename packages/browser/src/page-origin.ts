@@ -1,7 +1,7 @@
 import type { Page } from "patchright-core";
 
 /** How long the browser may take to say whether a popup still reaches its opener. */
-const OPENER_ASK_MS = 300;
+export const OPENER_ASK_MS = 300;
 /**
  * For tests: the browser is taken not to tell the target or the opener of a page whose URL holds
  * this text when first asked about it (`*`: every page). While it is set, the browser has
