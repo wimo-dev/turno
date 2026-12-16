@@ -255,7 +255,7 @@ turno never closes your browser or a tab it did not open:
   out and a call to one is refused with the reason: `devtools` (`browser_start_tracing`,
   `browser_start_video`, `browser_start_recording` and the rest of that capability, whose traces
   and recordings would cover every tab of your Chrome), `network` (`browser_route`,
-  `browser_route_list`, `browser_unroute`, `browser_network_state_set`, which would apply to every
+  `browser_route_rewrite`, `browser_route_list`, `browser_unroute`, `browser_network_state_set`, which would apply to every
   tab), and `storage` (your Chrome's own cookies). `identity.json` has no key that lists them
   again. A server started with `--caps` that names `devtools` or `network` does not start in
   attach mode, and a server that lists them (one started before attach was set, which lists

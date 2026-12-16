@@ -106,6 +106,7 @@ import { names } from "./names.js";
 import { NETWORK_TOOLS, redactNetworkText } from "./network-redact.js";
 import { CAPTURE_TOOL, type CaptureAccess, type SessionCapture, endCapture } from "./capture.js";
 import { SAVE_TOOL, type SaveAccess } from "./save-page.js";
+import { REWRITE_TOOL, type RewriteAccess, type RewriteHandler } from "./route-rewrite.js";
 import { finishedRequests, missingResponse, unreadableBody } from "./network-response.js";
 import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
 import { skipInjectRoute } from "./patchright.js";
@@ -857,6 +858,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly recorders = new Map<string, FlowRecorder>();
   /** Each session's request capture (`capture.ts`), raw until read. */
   private readonly captures = new Map<string, SessionCapture>();
+  /** The request rules of browser_route_rewrite: by session, then by pattern. */
+  private readonly rewrites = new Map<string, Map<string, RewriteHandler>>();
   /** The agent name each client session's calls came with (mcpd, a shared host), for the cursor. */
   private readonly clients = new Map<string, string>();
   /** Attach mode: the user's tabs the agent chose with `browser_tabs` select, the only ones it may work in. */
@@ -2949,6 +2952,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let human: ((params: Record<string, unknown>) => Promise<ToolResult>) | undefined;
     let capture: CaptureAccess | undefined;
     let save: SaveAccess | undefined;
+    let rewrite: RewriteAccess | undefined;
     let devtools: (() => string | undefined) | undefined;
     let authenticators: VaultAuthenticators | undefined;
     let unchosenNow: (() => { page: Page; index: number } | undefined) | undefined;
@@ -3034,6 +3038,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           roots: [this.info().cwd, ...this.writtenFiles({}).roots],
         };
       }
+      if (name === REWRITE_TOOL) {
+        const [key, { launched, backend }] = [session ?? DIRECT_SESSION, running];
+        const rules = this.rewrites.get(key) ?? new Map<string, RewriteHandler>();
+        this.rewrites.set(key, rules);
+        const refused =
+          launched.engine !== "chrome" || launched.userBrowser ? "Chrome only, not in attach mode" : undefined;
+        rewrite = {
+          ...(refused ? { refused } : {}),
+          context: launched.context,
+          rules,
+          admit: (pattern) =>
+            this.host.guard
+              .settled()
+              .then(() => this.noteAgentCode("browser_route", { pattern, body: REWRITE_TOOL }, key, backend)),
+          added: async () => void (running.guard || (await running.pace?.install())),
+        };
+      }
       if (name === HUMAN_STEP_TOOL) {
         const access = stock;
         human = (params) => this.requestHuman(running, access, params, json, session, signal, progress);
@@ -3079,6 +3100,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ...(human ? { human } : {}),
         ...(capture ? { capture } : {}),
         ...(save ? { save } : {}),
+        ...(rewrite ? { rewrite } : {}),
         ...(this.host.identity
           ? {
               vault: {
@@ -3523,8 +3545,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   ): Promise<void> {
     capOutputFolders(this.writtenFiles(args).roots);
     if (pending && !result.isError) this.recorderFor(session)?.commit(pending);
-    if (name === "browser_unroute" && !result.isError)
+    if (name === "browser_unroute" && !result.isError) {
+      const rules = this.rewrites.get(session ?? DIRECT_SESSION) ?? new Map<string, RewriteHandler>();
+      for (const [pattern, rule] of rules)
+        if ((args.pattern ?? pattern) === pattern && rules.delete(pattern))
+          await running.launched.context.unroute(pattern, rule).catch(() => {});
       this.host.agentCode.routeRemoved(session ?? DIRECT_SESSION, args.pattern);
+    }
     const starts = DEVTOOLS_START.get(name);
     const stops = DEVTOOLS_STOP.get(name);
     if (starts && !result.isError) running.devtools.add(starts);

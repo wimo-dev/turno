@@ -6,6 +6,7 @@ import type { OpenDialog } from "./call-watchdog.js";
 import type { FamilyDialogWait } from "./tab-titles.js";
 import { batchTool } from "./batch.js";
 import { type CaptureAccess, captureTool } from "./capture.js";
+import { type RewriteAccess, routeRewriteTool } from "./route-rewrite.js";
 import { type CaptchaSolver, solveCaptchaTool } from "./captcha.js";
 import type { CliSpawn } from "./cli-model.js";
 import { requestHumanTool } from "./human-step.js";
@@ -119,6 +120,7 @@ interface TurnoToolContext {
   actFallback?: ActFallback;
   capture?: CaptureAccess; // set by the host for browser_capture
   save?: SaveAccess; // set by the host for browser_save_page
+  rewrite?: RewriteAccess; // set by the host for browser_route_rewrite
   /** Runs a person step on the session's tab (`browser_request_human`); set by the host for it. */
   human?: (params: Record<string, unknown>) => Promise<ToolResult>;
 }
@@ -154,6 +156,7 @@ export const TURNO_TOOLS: readonly TurnoTool[] = [
   requestHumanTool(),
   captureTool(),
   savePageTool(),
+  routeRewriteTool(),
 ];
 
 /** The natural language action tools, listed when `act-chain.ts` finds a model for them. */

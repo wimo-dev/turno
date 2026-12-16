@@ -66,6 +66,7 @@ export const READ_MODE_TOOLS: ReadonlySet<string> = new Set([
 
 /** Why read mode refuses a tool, for the tools that need more than a read. */
 const NOT_IN_READ_MODE: Readonly<Record<string, string>> = {
+  browser_route_rewrite: "Lightpanda has no request interception of Chrome to rewrite requests in",
   browser_take_screenshot:
     "Lightpanda does not lay pages out, so a screenshot shows only their text; use browser_snapshot",
   browser_resize: "Lightpanda does not lay pages out, so there is no window to resize",

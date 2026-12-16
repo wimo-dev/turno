@@ -34,6 +34,7 @@ import { privateRoots } from "turno-core/paths";
  * The server reads the policy when it starts: a change applies from the next start.
  */
 
+const ROUTE_TOOLS = ["browser_route", "browser_route_rewrite", "browser_route_list", "browser_unroute"] as const;
 /** What `disabled` can name, the tools each one removes and the setting it needs. */
 const POLICY_FEATURES = {
   /** Natural language actions. */
@@ -78,7 +79,7 @@ const POLICY_FEATURES = {
   /** browser_save_page: the tab's screenshot, HTML and PDF written to files. */
   save: { tools: ["browser_save_page"] },
   /** Request routing and offline mode (the `network` capability); off with allowedDomains. */
-  network: { tools: ["browser_route", "browser_route_list", "browser_unroute", "browser_network_state_set"] },
+  network: { tools: [...ROUTE_TOOLS, "browser_network_state_set"] },
 } as const satisfies Record<string, { tools: readonly string[]; setting?: string }>;
 
 export type PolicyFeature = keyof typeof POLICY_FEATURES;

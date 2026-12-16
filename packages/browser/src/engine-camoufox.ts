@@ -43,6 +43,7 @@ import { names } from "./names.js";
 
 /** Tools that do not run on Camoufox, with the reason. */
 const NOT_IN_CAMOUFOX: Readonly<Record<string, string>> = {
+  browser_route_rewrite: "it rewrites requests inside Chrome",
   browser_run_code_unsafe:
     "it runs Playwright code against the patchright-core API, and Camoufox runs on stock Playwright",
   browser_solve_captcha:
