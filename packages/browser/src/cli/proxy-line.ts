@@ -10,6 +10,12 @@ export function parseProxyLine(line: string): { server: string; username?: strin
   const rest = scheme ? text.slice(scheme.length) : text;
   // The last @ ends the sign-in part, so a password may hold @ and :, a user name only @.
   const at = rest.lastIndexOf("@");
+  // Only a host and a port after the @: a line in another shape (host:port:user:password, user:password)
+  // may hold a password, so the error never repeats it.
+  if (!/^(\[[0-9a-f:.]+\]|[^\s:/@[\]]+)(:\d{1,5})?$/i.test(rest.slice(at + 1)))
+    fail(
+      "--proxy takes [scheme://]user[:password]@host:port, or host:port without a user; this line reads another way (not repeated here, since it may hold a password)",
+    );
   const server = `${scheme ?? "http://"}${rest.slice(at + 1)}`;
   if (at < 0) return { server };
   const sign = rest.slice(0, at);

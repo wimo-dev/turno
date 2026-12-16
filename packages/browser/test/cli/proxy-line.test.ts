@@ -44,6 +44,9 @@ describe("set --proxy", () => {
       password: PASS,
     });
     expect(parseProxyLine("https://proxy.example.com:443")).toEqual({ server: "https://proxy.example.com:443" });
+    // Other shapes may hold a password: refused without repeating any of the line.
+    for (const line of ["proxy.example.com:8080:alice:S3cretPw", "alice:S3cretPw", "http://alice:S3cretPw"])
+      expect(() => parseProxyLine(line)).toThrow(/^(?!.*(S3cret|alice)).*reads another way/);
   });
 
   it("asks for the password hidden, stores it, and keeps only the reference in identity.json", async () => {
@@ -74,6 +77,12 @@ describe("set --proxy", () => {
       /does not go with the other --proxy flags/,
     );
     await expect(set(["--proxy", "socks5://alice@127.0.0.1:1080"], PASS)).rejects.toThrow(/cannot sign in to a SOCKS/);
+    const shaped = "proxy.example.com:8080:alice:S3cretPw";
+    for (const args of [
+      ["--proxy", shaped],
+      ["--proxy", "-"],
+    ])
+      await expect(set(args, shaped)).rejects.toThrow(/^(?!.*S3cret).*reads another way/);
     expect(store.services()).toEqual([]);
   });
 });
