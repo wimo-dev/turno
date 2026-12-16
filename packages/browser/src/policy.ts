@@ -45,6 +45,8 @@ const POLICY_FEATURES = {
   /** One-time codes from the vault: browser_login fills the username and password only. */
   totp: { tools: [] },
   type_codes: { tools: [], setting: "typeCodes" },
+  /** Consent to automate (`consent.ts`): `set --consent full` is refused, a stored one has no effect. */
+  consent: { tools: [], setting: "consent" },
   /** Passkeys from the vault: browser_login signs in with a password only, and none is registered. */
   passkey: { tools: ["browser_passkey_register"] },
   /** Attach mode: the user's own Chrome. */

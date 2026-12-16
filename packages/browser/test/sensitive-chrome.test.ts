@@ -142,8 +142,9 @@ async function web(): Promise<Web> {
   return { url: `http://127.0.0.1:${port}`, posted, close: () => new Promise((r) => server.close(() => r())) };
 }
 
-async function start(id: string, typeCodes = false, blocked = false): Promise<Client> {
+async function start(id: string, typeCodes = false, blocked = false, consent = false): Promise<Client> {
   addIdentity(id, sb.env);
+  if (consent) writeIdentitySettings(id, { consent: "full" }, sb.env);
   if (typeCodes) writeIdentitySettings(id, { typeCodes }, sb.env);
   if (blocked) writeIdentitySettings(id, { policy: { disabled: ["type_codes"] } }, sb.env);
   const transport = new StdioClientTransport({
@@ -254,6 +255,12 @@ describe.skipIf(reason !== undefined)(
       const typed = await call(restricted, "browser_type", { target: "#field-name", text: PERSON_CODE });
       expect(typed.error && typed.text.includes("that field takes a one-time code")).toBe(true);
       expect((await call(restricted, "browser_type", { target: "#field-card", text: PERSON_CODE })).error).toBe(false);
+      // Consent alone turns code typing on, and a password field still refuses.
+      const consented = await start("consented", false, false, true);
+      await call(consented, "browser_navigate", { url: `${site.url}/mixed` });
+      expect((await call(consented, "browser_type", { target: "#code", text: PERSON_CODE })).error).toBe(false);
+      const pw = await call(consented, "browser_type", { target: "#pw", text: PERSON_PASSWORD });
+      expect(pw.error && pw.text.includes("that field takes a password")).toBe(true);
     });
 
     it("masks a segmented code in the final key result and live timeline", async () => {

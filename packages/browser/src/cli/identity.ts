@@ -887,6 +887,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     if (settings.lastClick === false)
       rows.push(["last click", "the agent may buy, send, publish and delete itself (--last-click false)"]);
     if (settings.sidePanel === false) rows.push(["side panel", "off (--side-panel false); the live view still opens"]);
+    const { consent } = effective;
+    if (settings.consent) rows.push(["consent", `${consent.value} (${describeOrigin(consent.origin)})`]);
     const permissionsText = describePermissions(settings.permissions);
     if (permissionsText) rows.push(["permissions", `${permissionsText}; every other one as the profile has it`]);
     if (settings.browser !== undefined) rows.push(["browser", m.browserLabel(settings.browser)]);
@@ -973,6 +975,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
 const SET_FLAGS: FlagSpec = {
   ...SETTINGS_FLAGS,
   proxy: { type: "string" },
+  // Consent (format 17): only `set` takes it, so `add` and `init` never turn it on.
+  consent: { type: "string" },
   force: { type: "boolean" },
   "dry-run": { type: "boolean" },
   ...JSON_FLAG,
@@ -987,7 +991,7 @@ export const SET_SYNOPSIS =
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
-  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
+  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--type-codes] [--no-type-codes] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** More help for `set`: what each tuning flag writes to identity.json, with the host's command names. */
 export function setDetails(n: CliNames): string {
@@ -1161,12 +1165,16 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
   --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  type_codes, passkey, attach, evaluate, run_code, storage, network,
-                                  save
+                                  type_codes, consent, passkey, attach, evaluate, run_code,
+                                  storage, network, save
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server
 reads the policy when it starts.
+
+Consent (from your own terminal only; read when the server starts):
+  --consent full|off              full: the agent types one-time codes itself; vault values,
+                                  cookies and tokens stay masked. off (the default) removes it
 
 Which browser opens the profile (read at every browser start; ${b} doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing
@@ -1296,6 +1304,10 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
     notes.push(
       `captcha solving: the solver service sees the page address and the captcha, and solving a site's captchas by machine may break its terms; use it only for your own accounts. Every use goes to the reputation log; ${restart}. Undo with --no-captcha.`,
     );
+  if (patch.consent)
+    notes.push(
+      `consent full: the agent types one-time codes itself; masking of vault values, cookies and tokens stays. Meant for your own accounts. It applies from the next start of browser-${id} (${c.host.restart}); undo with --consent off.`,
+    );
   if (patch.policy !== undefined)
     notes.push(
       `the policy applies from the next start of browser-${id} (${c.host.restart}); an agent that also has a shell on this computer can still run this command`,
@@ -1326,6 +1338,17 @@ export function refuseAgentProxy(p: Parsed, env: NodeJS.ProcessEnv): void {
     fail(`${PROXY_FLAGS.map((f) => `--${f}`).join(", ")}: ${AGENT_PROXY}`);
 }
 
+/** `--consent full|off`: full is refused in an agent session; off removes the key, from anywhere. */
+function consentPatch(p: Parsed, env: NodeJS.ProcessEnv): "full" | null | undefined {
+  const v = str(p, "consent")?.trim().toLowerCase();
+  if (v === undefined) return undefined;
+  if (v === "off") return null;
+  if (v !== "full") return fail("--consent takes full or off");
+  if (inAgentSession(env))
+    fail("--consent full is set only in your own terminal, not in an agent session: an agent cannot consent for you");
+  return "full";
+}
+
 export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<number> {
   const m = c.api;
   const p = parseFlags(args, SET_FLAGS, 1);
@@ -1334,6 +1357,8 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   refuseAgentProxy(p, io.env);
   const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
+  const consent = consentPatch(p, io.env);
+  if (consent !== undefined) patch.consent = consent;
   if (!hasSettings(patch))
     return fail(`nothing to set: pass ${SETTINGS_FLAG_NAMES.join(", ")} (an empty value removes one)`);
   const switched = patch.browser !== undefined ? browserSwitch(c, id, current, patch, bool(p, "force"), io) : undefined;

@@ -122,6 +122,7 @@ export interface EffectiveSettings {
   notify: Effective<boolean>;
   lastClick: Effective<boolean>;
   sidePanel: Effective<boolean>;
+  consent: Effective<"full" | "off">;
 }
 
 const file = <T>(value: T): Effective<T> => ({ value, origin: { from: "file" } });
@@ -370,6 +371,12 @@ function lastClick(s: IdentitySettings | undefined, ctx: DefaultsContext): Effec
   return byDefault(true);
 }
 
+/** Consent (`consent.ts`): identity.json's, unless the policy forbids it. */
+function consentOf(s: IdentitySettings | undefined, ctx: DefaultsContext): Effective<"full" | "off"> {
+  if (s?.consent && policyOff(ctx.policy, "consent")) return auto("off", "the policy forbids it");
+  return s?.consent ? file("full") : byDefault("off");
+}
+
 /**
  * The side panel in the agent's Chrome window (`side-panel.ts`): on where a person sees a Chrome
  * turno launched, and the live server it reads runs.
@@ -396,6 +403,7 @@ export function resolveDefaults(
   flags: DefaultsFlags = {},
 ): EffectiveSettings {
   const liveOn = live(settings, ctx, flags);
+  const consent = consentOf(settings, ctx);
   return {
     live: liveOn,
     resources: resources(settings, ctx, flags),
@@ -417,6 +425,7 @@ export function resolveDefaults(
     notify: notify(settings, ctx),
     lastClick: lastClick(settings, ctx),
     sidePanel: sidePanel(settings, ctx, liveOn.value),
+    consent,
   };
 }
 
@@ -478,6 +487,7 @@ export function effectiveEntries(e: EffectiveSettings): [string, Effective<unkno
     ["notify", e.notify],
     ["lastClick", e.lastClick],
     ["sidePanel", e.sidePanel],
+    ["consent", e.consent],
   ];
 }
 

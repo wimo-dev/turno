@@ -47,7 +47,8 @@ Usage:
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
-      true|false] [--no-policy] [--browser
+      true|false] [--no-policy] [--consent full|off] [--type-codes]
+      [--no-type-codes] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -280,7 +281,8 @@ Usage:
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
-      true|false] [--no-policy] [--browser
+      true|false] [--no-policy] [--consent full|off] [--type-codes]
+      [--no-type-codes] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -455,12 +457,16 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
   --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  type_codes, passkey, attach, evaluate, run_code, storage, network,
-                                  save
+                                  type_codes, consent, passkey, attach, evaluate, run_code,
+                                  storage, network, save
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server
 reads the policy when it starts.
+
+Consent (from your own terminal only; read when the server starts):
+  --consent full|off              full: the agent types one-time codes itself; vault values,
+                                  cookies and tokens stay masked. off (the default) removes it
 
 Which browser opens the profile (read at every browser start; turno browser doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing

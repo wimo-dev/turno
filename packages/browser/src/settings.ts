@@ -106,6 +106,8 @@ import { parseDuration, parseSize } from "./units.js";
  *
  * - `pace` (format 16): a pace for your own sessions on a site (`pace.ts`), written only by the
  *   command line; nothing is paced without it.
+ * - `typeCodes` and `consent` (format 17): typing into one-time code fields, and `"full"` when
+ *   the person consents to the agent automating their own steps (`consent.ts`); command line only.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -190,6 +192,8 @@ const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"]
 
 /** The keys format 16 added. */
 const FORMAT_16_KEYS = ["pace"] as const;
+/** The keys format 17 added: one-time code typing and consent (`consent.ts`). */
+const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -346,6 +350,8 @@ export interface IdentitySettings {
   pace?: PaceSettings;
   /** Let typing tools fill one-time code fields; off by default. */
   typeCodes?: boolean;
+  /** The person consents to the agent automating their own steps (`consent.ts`); off when absent. */
+  consent?: "full";
   /** ISO dates. */
   created: string;
   updated: string;
@@ -374,7 +380,7 @@ export type SettingsPatch = {
     | (typeof FORMAT_14_KEYS)[number]
     | (typeof FORMAT_15_KEYS)[number]
     | (typeof FORMAT_16_KEYS)[number]
-    | "typeCodes"]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_17_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -399,7 +405,7 @@ const KEYS = new Set([
   ...FORMAT_14_KEYS,
   ...FORMAT_15_KEYS,
   ...FORMAT_16_KEYS,
-  "typeCodes",
+  ...FORMAT_17_KEYS,
   "created",
   "updated",
 ]);
@@ -438,7 +444,7 @@ function unknownKeys(v: Record<string, unknown>, allowed: string[], prefix: stri
 }
 
 /** Problems with the format 2 keys, in key order. */
-function browserProblems(v: Record<string, unknown>, out: string[], enablingCodes: boolean): void {
+function browserProblems(v: Record<string, unknown>, out: string[], enabling: SettingsPatch): void {
   if (v.tabs !== undefined) {
     const t = v.tabs;
     if (!isObject(t)) out.push("tabs must be an object with max, popups, park or close");
@@ -517,8 +523,10 @@ function browserProblems(v: Record<string, unknown>, out: string[], enablingCode
   const networkClash = networkEngineClash(engineOf(v), v);
   if (networkClash) out.push(networkClash);
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
+  if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
   // A policy can turn off a saved preference. Reject requests to enable it while that policy applies.
-  policyProblems(v.policy, engineOf(v), { ...v, typeCodes: enablingCodes }, out);
+  const turningOn = { typeCodes: enabling.typeCodes === true, consent: enabling.consent ?? undefined };
+  policyProblems(v.policy, engineOf(v), { ...v, ...turningOn }, out);
   if (v.cache !== undefined && v.cache !== false) {
     const c = v.cache;
     if (!isObject(c)) out.push('cache must be an object, like {} or { "maxSize": "100MB" }, or false');
@@ -721,7 +729,7 @@ function canonicalLocale(tag: string): string | undefined {
 const isoDate = (v: unknown) => typeof v === "string" && !Number.isNaN(Date.parse(v)) && /^\d{4}-\d{2}-\d{2}T/.test(v);
 
 /** Everything wrong with a parsed identity.json, in key order; empty when it is valid. */
-function problemsOf(raw: unknown, enablingCodes = false): string[] {
+function problemsOf(raw: unknown, enabling: SettingsPatch = {}): string[] {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return ["must be a JSON object"];
   const v = raw as Record<string, unknown>;
   const out: string[] = [];
@@ -765,7 +773,7 @@ function problemsOf(raw: unknown, enablingCodes = false): string[] {
         if (!["url", "text", "selector"].includes(k)) out.push(`unknown key "health.${k}"`);
     }
   }
-  browserProblems(v, out, enablingCodes);
+  browserProblems(v, out, enabling);
   if (!isoDate(v.created)) out.push("created must be an ISO date");
   if (!isoDate(v.updated)) out.push("updated must be an ISO date");
   for (const k of Object.keys(v)) if (!KEYS.has(k)) out.push(`unknown key "${k}"`);
@@ -823,7 +831,7 @@ export function writeIdentitySettings(
   const path = identitySettingsPath(id, env);
   const current = existsSync(path) ? readIdentitySettings(id, env) : undefined;
   const next = patched(current, patch, now);
-  const problems = problemsOf(next, patch.typeCodes === true);
+  const problems = problemsOf(next, patch);
   if (problems.length) throw new IdentityError(`identity "${id}": ${problems.join("; ")}`);
   // Stable key order, whatever order the patch came in.
   const ordered = Object.fromEntries(
@@ -838,7 +846,7 @@ export function writeIdentitySettings(
 
 /** Why `patch` on top of `current` would not be a valid identity.json; empty when it would be. Writes nothing. */
 export function patchProblems(current: IdentitySettings | undefined, patch: SettingsPatch): string[] {
-  return problemsOf(patched(current, patch, new Date()), patch.typeCodes === true);
+  return problemsOf(patched(current, patch, new Date()), patch);
 }
 
 /** `current` with `patch` applied, in the format version its keys need, and canonical tags. */
@@ -871,7 +879,9 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
   const format16 = FORMAT_16_KEYS.some((k) => next[k] !== undefined);
   next.version = format16 ? 16 : usesFormat15(next) ? 15 : usesFormat14(next) ? 14 : newest < 0 ? 1 : 13 - newest;
   const disabled = isObject(next.policy) ? next.policy.disabled : undefined;
-  if (next.typeCodes !== undefined || (Array.isArray(disabled) && disabled.includes("type_codes"))) next.version = 17;
+  const format17 = FORMAT_17_KEYS.some((k) => next[k] !== undefined);
+  if (format17 || (Array.isArray(disabled) && disabled.some((f) => f === "type_codes" || f === "consent")))
+    next.version = 17;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();
