@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
+import { consented } from "../../src/consent.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, fakeIo, real } from "./helpers.js";
 
@@ -44,5 +45,10 @@ describe("consent on the command line", () => {
     const forbidden = (await json("show", ["work"])).effective.consent;
     expect(forbidden).toMatchObject({ value: "off", origin: "auto: the policy forbids it" });
     await refused("set", ["work", "--consent", "full"], /policy.disabled has "consent"/);
+    // What the server decides from: a stored consent the policy forbids has no effect.
+    const full = { ...api.checkIdentitySettings("work", sb.env).settings!, consent: "full" as const };
+    expect(consented(full, undefined)).toBe(true);
+    expect(consented(full, { disabled: ["consent"] })).toBe(false);
+    expect(consented(full, { disabled: ["type_codes"] })).toBe(true);
   });
 });

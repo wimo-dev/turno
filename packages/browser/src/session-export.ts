@@ -349,6 +349,7 @@ const MACHINE_KEYS: Record<string, string> = {
  */
 const PERSON_KEYS: Record<string, string> = {
   typeCodes: "off here: only turno-browser set <id> --type-codes, run in your own terminal, turns it on",
+  consent: "off here: only turno-browser set <id> --consent full, run in your own terminal, turns it on",
 };
 
 /** identity.json as an export holds it: without the keys only the person sets (`PERSON_KEYS`). */
