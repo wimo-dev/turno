@@ -121,7 +121,9 @@ On when a solver key is configured; otherwise a captcha goes to you. `browser_so
 captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha), sends
 its kind, its public site key and the page address to a solver service you configure, and puts
 the token it returns into the page's response field (and calls the widget's callback when it
-names one). The agent then submits the form itself, before the token expires.
+names one). A Friendly Captcha widget's own field name (`data-solution-field-name`,
+`data-form-field-name`) is honoured, and the widget stops drawing over its field once the token is
+in. The agent then submits the form itself, before the token expires.
 
 ```sh
 # the service's account key, hidden prompt

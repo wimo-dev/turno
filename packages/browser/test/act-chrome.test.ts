@@ -65,9 +65,14 @@ const CAPTCHA = `<title>Checkout</title><form id="f">
   <button>Pay</button></form>
   <script>window.onToken = (t) => { document.title = 'solved ' + t.length; };</script>`;
 
-/** Friendly Captcha's second release, declared in markup, with the field its form posts. */
-const FRIENDLY = `<title>Sign up</title><form><div class="frc-captcha" data-sitekey="FCMTEST"></div>
-  <input type="hidden" name="frc-captcha-response"><button>Sign up</button></form>`;
+/**
+ * A Friendly Captcha widget declared in markup with a field name of its own, that draws itself
+ * again, field included, on the form's first focus, as the first release does.
+ */
+const FRIENDLY = `<title>Sign up</title><form id="f"><div class="frc-captcha" data-sitekey="FCMTEST"
+  data-solution-field-name="captcha"><input type="hidden" name="captcha" value=".UNSTARTED"></div><button>Sign up</button></form>
+  <script>const box = document.querySelector(".frc-captcha");
+  document.getElementById("f").addEventListener("focusin", () => { box.innerHTML = '<input type="hidden" name="captcha" value=".FETCHING">'; }, { once: true });</script>`;
 
 interface Web {
   url: string;
@@ -437,6 +442,11 @@ describe.skipIf(reason !== undefined)(
         websiteURL: `${site.url}/friendly`,
         websiteKey: "FCMTEST",
       });
+      // The form's first focus redraws the widget, which no longer holds the field the form posts.
+      const posted = await call(client, "browser_evaluate", {
+        function: `() => { document.querySelector("form button").focus(); return [...document.querySelectorAll("[name=captcha]")].map((e) => e.value === ${JSON.stringify(TOKEN)}); }`,
+      });
+      expect(posted.text).toContain("[\n  true\n]");
     }, 90_000);
   },
 );

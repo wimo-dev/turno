@@ -289,17 +289,27 @@ async function applyToken(
   token: string,
 ): Promise<{ fields: number; callback: boolean }> {
   const fields = await page.evaluate(
-    ({ names, token }: { names: string[]; token: string }) => {
+    ({ names, token, frc }: { names: string[]; token: string; frc: boolean }) => {
+      const boxes = frc ? Array.from(document.querySelectorAll<HTMLElement>(".frc-captcha")) : [];
+      // A Friendly Captcha widget may name its field: data-solution-field-name (first release),
+      // data-form-field-name (second).
+      for (const box of boxes)
+        for (const name of [box.dataset.solutionFieldName, box.dataset.formFieldName]) if (name) names.push(name);
       let set = 0;
-      for (const name of names) {
-        for (const el of Array.from(document.querySelectorAll(`[name="${name}"], #${name}`))) {
+      for (const name of new Set(names)) {
+        for (const el of Array.from(document.querySelectorAll(`[name="${CSS.escape(name)}"], #${CSS.escape(name)}`))) {
           (el as HTMLTextAreaElement).value = token;
+          if (frc) el.setAttribute("value", token);
           set++;
         }
       }
+      // Friendly Captcha's first release draws its widget again, field included, when the form
+      // first gets focus, which would put its own placeholder over the token: a copy takes the
+      // widget's place, and the widget goes on drawing into the element it holds, now detached.
+      for (const box of boxes) box.replaceWith(box.cloneNode(true));
       return set;
     },
-    { names: [...WIDGETS[widget.kind].fields], token },
+    { names: [...WIDGETS[widget.kind].fields], token, frc: widget.kind === "friendlycaptcha" },
   );
   let callback = false;
   if (widget.callback && /^[A-Za-z_$][\w$.]*$/.test(widget.callback)) {
