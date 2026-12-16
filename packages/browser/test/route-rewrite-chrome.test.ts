@@ -114,7 +114,11 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
       ]);
     await call("browser_navigate", { url: `${base}/login` });
     expect(await call("browser_login", { site: "local" })).toMatch(/while a route .* is active \(\*\*\/api\/a\)/);
+    expect(await call("browser_route_list")).toMatch(
+      /Rewrites .*\n\*\*\/api\/a: url -> .*\/api\/b, headers x-rw, body; 3 rewritten, 1 unchanged \(a vault value\), 1 with its body as it was/,
+    );
     await call("browser_unroute", { pattern: "**/api/a" });
+    expect(await call("browser_route_list")).not.toMatch(/Rewrites/);
     await call("browser_navigate", { url: `${base}/send` });
     await expect.poll(() => seen.at(4)?.sent, { timeout: 15_000 }).toBe("no x=1");
     await call("browser_navigate", { url: `${other}/login` });

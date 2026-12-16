@@ -4,7 +4,8 @@ import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
 
 export const REWRITE_TOOL = "browser_route_rewrite";
-export type RewriteHandler = (route: Route) => Promise<void>;
+/** A rule's route handler, and its line in browser_route_list: what it changes and its counts. */
+export type RewriteHandler = ((route: Route) => Promise<void>) & { line?: () => string };
 /** Request headers a rule never sets or removes. */
 const KEPT_HEADERS = new Set(["cookie", "authorization", "proxy-authorization", "host"]);
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/; // a header name (RFC 9110)
@@ -82,6 +83,14 @@ function urlRuleProblem(pattern: string, url: string): string | undefined {
   return cross ? `request.url is refused: ${cross} (from ${origin})` : undefined;
 }
 
+/** Why a request was not rewritten as the rule says, as browser_route_list counts it. */
+const WHY = {
+  carried: "unchanged (a vault value)",
+  site: "unchanged (another site or https dropped)",
+  body: "with its body as it was (binary, or nothing to replace)",
+  failed: "unchanged (the rule failed on it)",
+} as const;
+
 /** The body as UTF-8 text, or undefined when it is not (a binary body is never edited). */
 function textOf(raw: Buffer): string | undefined {
   try {
@@ -97,7 +106,7 @@ function rewriteSchema(): ToolSchema {
     name: REWRITE_TOOL,
     title: "Rewrite matching requests",
     description:
-      "Change the requests a URL pattern matches, inside the browser: the URL (same site only, never from https to http), request headers (null removes one; never Cookie, Authorization, Proxy-Authorization or Host) and the POST body (whole, or find/with replacements in a text body). A request that carries a vault value goes on unchanged. browser_unroute removes a rule.",
+      "Change the requests a URL pattern matches, inside the browser: the URL (same site only, never from https to http), request headers (null removes one; never Cookie, Authorization, Proxy-Authorization or Host) and the POST body (whole, or find/with replacements in a text body). A request that carries a vault value goes on unchanged. browser_route_list lists rules with their counts; browser_unroute removes them.",
     inputSchema: z.object({
       pattern: z.string().min(1, "pattern is empty").describe('URL pattern, as browser_route takes it ("**/api/**")'),
       request: z.object({
@@ -132,20 +141,28 @@ export function routeRewriteTool(): TurnoTool {
       if (problem || !a) return { content: [{ type: "text", text: `### Error\n${said}` }], isError: true };
       // A request that carries a vault value, or whose new URL would leave its site or https, goes on unchanged,
       // as does one the rule fails on; a body edit applies only to a text body it finds something in.
+      const n = new Map([["rewritten", 0]]);
+      const count = (why: string) => n.set(why, (n.get(why) ?? 0) + 1);
       const handler: RewriteHandler = async (route) => {
         const request = route.request();
         // The URL the request leaves with pays its budgets (paced by its own URL first), unless a rule
         // after this one takes it on: a URL it only passes through between rules is never charged.
         const go = async (to?: { url: string; headers: Record<string, string>; postData?: string }) => {
           const out = to?.url ?? request.url();
-          if (!takenOn(a.context, handler, out) && (await a.charge(request, out)) !== undefined)
-            return await route.abort("aborted").catch(() => {});
+          if (!takenOn(a.context, handler, out) && (await a.charge(request, out)) !== undefined) {
+            await route.abort("aborted").catch(() => {});
+            return false;
+          }
           await route.fallback(to);
+          return true;
         };
         try {
           const [headers, raw, url] = [await request.allHeaders(), request.postDataBuffer(), rule.url ?? request.url()];
           const carried = [request.url(), raw?.toString() ?? "", ...Object.values(headers)].some((v) => a.carries(v));
-          if (carried || urlProblem(request.url(), url)) return await go();
+          if (carried || urlProblem(request.url(), url)) {
+            if (await go()) count(carried ? WHY.carried : WHY.site);
+            return;
+          }
           for (const [name, value] of Object.entries(rule.headers ?? {}))
             if (value === null) delete headers[name.toLowerCase()];
             else headers[name.toLowerCase()] = value;
@@ -156,14 +173,27 @@ export function routeRewriteTool(): TurnoTool {
             : typeof rule.body === "string"
               ? rule.body
               : undefined;
-          await go({ url, headers, ...(postData !== undefined ? { postData } : {}) });
+          // A request the pace stops is not counted: it did not go.
+          if (await go({ url, headers, ...(postData !== undefined ? { postData } : {}) })) {
+            if (Array.isArray(rule.body) && postData === undefined) count(WHY.body);
+            count("rewritten");
+          }
         } catch {
           // A rule before this one may have left the URL it sent the request to for this one to
           // charge: it pays now, unchanged, or the request does not go (a charge that fails too).
           const stopped = await a.charge(request, request.url()).catch(() => "PACE_ERROR");
           if (stopped !== undefined) return await route.abort("aborted").catch(() => {});
+          count(WHY.failed);
           await route.fallback().catch(() => {});
         }
+      };
+      const what = [
+        rule.url && `url -> ${rule.url}`,
+        rule.headers && `headers ${Object.keys(rule.headers).join(", ")}`,
+      ];
+      handler.line = () => {
+        const counts = [...n].map(([why, k]) => `${k} ${why}`).join(", ");
+        return `${pattern}: ${[...what, rule.body !== undefined && "body"].filter(Boolean).join(", ")}; ${counts}`;
       };
       rewriting.add(handler);
       await a.context.route(pattern, handler);

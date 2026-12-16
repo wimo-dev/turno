@@ -50,6 +50,8 @@ the POST body, whole or with `find`/`with` replacements in a UTF-8 body that hol
 is never edited). Headers set this way also go with the redirects the site answers, to wherever they lead.
 A request that carries a value of the vault, or one `browser_login` filled, goes on unchanged, in the forms
 the redactor reads: not the value base64- or hex-encoded, or split across fields.
+`browser_route_list` lists each rule after the routes (`rewrites` in JSON): its pattern, what it
+changes and how many requests it rewrote or left unchanged, and why.
 
 ## A pace for your own sessions on a site
 

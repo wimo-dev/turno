@@ -544,6 +544,25 @@ function waitNote(reports: readonly SettleReport[]): string {
     .join("\n");
 }
 
+/** browser_route_list's result with the session's rewrite rules at the end of its Result (`rewrites` in JSON). */
+function withRewrites(result: ToolResult, lines: string[], json: boolean): ToolResult {
+  const [first, ...rest] = result.content;
+  if (!lines.length || first?.type !== "text") return result;
+  const text = (first as { text: string }).text;
+  if (json) {
+    try {
+      const out = JSON.stringify({ ...(JSON.parse(text) as object), rewrites: lines }, null, 2);
+      return { ...result, content: [{ ...first, text: out }, ...rest] };
+    } catch {
+      /* not JSON after all: the text form */
+    }
+  }
+  const at = text.indexOf("\n### ", text.indexOf("### Result") + 1);
+  const end = at < 0 ? text.length : at;
+  const added = `\nRewrites (browser_route_rewrite):\n${lines.join("\n")}`;
+  return { ...result, content: [{ ...first, text: text.slice(0, end) + added + text.slice(end) }, ...rest] };
+}
+
 /** A note after the rest of a result (under `turno.<key>` in JSON). */
 function withTrailer(result: ToolResult, title: TurnoNote, note: string, key: string, json: boolean): ToolResult {
   const first = result.content[0];
@@ -3354,6 +3373,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         this.watch.follow(key, shown);
         if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
         await this.afterStock(running, session, name, args, pending, result, shown);
+        result = this.listRewrites(key, name, result, json);
         await governor.afterCall();
         if (unchosen) {
           // The note once per tab: a browser_tabs list after it does not repeat it. A step of a
@@ -3466,6 +3486,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
             }
             await this.afterStock(running, key, name, args, pending, result, tabs.current());
+            result = this.listRewrites(key, name, result, json);
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);
             await governor.afterCall();
@@ -3566,6 +3587,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       }
       await recording?.pauseForSecret(page);
     };
+  }
+
+  /** browser_route_list's result with the session's rewrite rules. */
+  private listRewrites(key: string, name: string, result: ToolResult, json: boolean): ToolResult {
+    if (name !== "browser_route_list" || result.isError) return result;
+    return withRewrites(
+      result,
+      [...(this.rewrites.get(key)?.values() ?? [])].map((r) => r.line?.() ?? ""),
+      json,
+    );
   }
 
   /** After a stock call: keep the flow step when it worked, and the recording's screenshot. */
