@@ -1000,6 +1000,15 @@ function credentialOf(raw: string): Credential | undefined {
   };
 }
 
+/** Whether a vault site of the identity holds a passkey for `url`'s origin, from the index alone. */
+export function vaultPasskeyFor(id: string, url: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    return Object.values(readIndex(id, env).sites).some((s) => (s.passkeys ?? 0) > 0 && originAllowed(s, url));
+  } catch {
+    return false;
+  }
+}
+
 /** True when the identity's vault lists any site (an unreadable index counts as yes). */
 export function vaultHasSites(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
   try {

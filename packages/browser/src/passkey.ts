@@ -497,6 +497,11 @@ export interface PasskeyDeps {
   opened?(done: Promise<void>): void;
   /** The vault's authenticator serves this tab now: its ceremonies are `browser_login`'s. */
   held?(page: Page): boolean;
+  /**
+   * Under consent (`consent.ts`): a page's own `get` that the vault can answer is the agent's,
+   * through `browser_login`, instead of a person step.
+   */
+  vaultAnswers?(page: Page): boolean;
 }
 
 /**
@@ -505,6 +510,8 @@ export interface PasskeyDeps {
  */
 export class PasskeyWatch {
   private readonly ceremonies = new Map<string, Ceremony & { forget(): void }>();
+  /** The pages' own modal `get` requests seen starting, until they settle (`pendingGet`). */
+  private readonly asked = new Map<string, { page: Page; frame: Frame }>();
   private notes: PasskeyNote[] = [];
   private step: Promise<void> | undefined;
 
@@ -524,12 +531,21 @@ export class PasskeyWatch {
 
   report(r: PasskeyReport, page: Page, frame: Frame): void {
     if (r.phase === "settle") {
+      this.asked.delete(r.id);
       const c = this.ceremonies.get(r.id);
       if (c && c.page === page) this.finish(c, passkeyOutcome(c.op, r.ok === true, r.error));
       return;
     }
     if (passkeyKind(r) !== "modal" || this.ceremonies.has(r.id) || this.deps.held?.(page)) return;
+    if (r.op === "get") this.asked.set(r.id, { page, frame });
     const base: Ceremony = { id: r.id, op: r.op, page, frame, origin: originOf(page), wakes: new Set(), mode: "none" };
+    if (r.op === "get" && this.deps.vaultAnswers?.(page)) {
+      this.notes.push({
+        text: `This page (${base.origin}) asks for a passkey, and the vault holds one for this site: call browser_login with method "passkey".`,
+        data: { op: "get", origin: base.origin },
+      });
+      return;
+    }
     const unseen = this.deps.unseen();
     if (unseen) {
       this.notes.push(unseenNote(base, unseen));
@@ -586,6 +602,16 @@ export class PasskeyWatch {
       });
     this.step = step;
     this.deps.opened?.(step);
+  }
+
+  /** Whether a `get` the page itself started is still pending on `page`. */
+  async pendingGet(page: Page): Promise<boolean> {
+    for (const [id, a] of this.asked) {
+      if (a.page !== page) continue;
+      if (await this.deps.pending(a.frame, id)) return true;
+      this.asked.delete(id);
+    }
+    return false;
   }
 
   private finish(c: Ceremony & { forget(): void }, outcome: PasskeyOutcome): void {

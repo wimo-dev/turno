@@ -85,6 +85,8 @@ export interface VaultAccess {
   authenticators?: VaultAuthenticators;
   /** The call asked for a JSON result (`_meta.json`). */
   json?: boolean;
+  /** Under consent: the page's own passkey request still pending (`PasskeySignIn.pagePending`). */
+  pagePending?: (page: Page) => Promise<{ method: string | undefined } | undefined>;
 }
 
 export type LoginField = "username" | "password" | "code";
@@ -348,6 +350,7 @@ export function loginTool(): TurnoTool {
                 usernameField: params.usernameField as string | undefined,
                 redact: (value, label) => vault.redactor.add(value, label),
                 hold: (held) => vault.guard.mark(held),
+                ...(vault.pagePending ? { pagePending: () => vault.pagePending!(page) } : {}),
                 ...(vault.beforeFill ? { beforeFill: vault.beforeFill } : {}),
                 human: (locator) => (humanized ? humanized.wrapLocator(locator, page) : locator),
                 env,

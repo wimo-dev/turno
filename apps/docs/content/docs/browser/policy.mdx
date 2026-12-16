@@ -123,6 +123,8 @@ With consent on, the agent makes the [last click](/docs/browser/live-view#the-la
 
 On a captcha, a check that asks whether a person is there, or a one-time code page, the agent is told to try first instead of handing you the step: the [captcha solver](/docs/browser/natural-language-and-captchas#captcha-solving) when one is configured (it still needs its own key), the page's own button or checkbox, and for a code the vault's TOTP or your code helper first, then the code from your email or phone if the agent has a tool for that. It asks you only if that does not get through. A page that blocks the browser, or says the account is locked, still stops the agent and tells you.
 
+When a page of a site whose vault entry holds a passkey asks for one itself, the agent is told to call `browser_login` instead of handing you Chrome's passkey window, unless the policy's `passkey.userVerification` is `"person"`. Chrome answers no second request while the page's own waits, so `browser_login` first reloads the page, when a GET loaded it and the reload stays on the site, and says so in its result; a page a form loaded (POST) is not reloaded, and the agent is told to navigate to the sign-in page itself.
+
 What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 
 - values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees;

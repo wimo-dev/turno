@@ -11,8 +11,9 @@ import {
   verifyRegistrationResponse,
 } from "@simplewebauthn/server";
 import { chromium } from "patchright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
+import { writeIdentitySettings } from "../src/settings.js";
 import { chromeEnv } from "../src/settings.js";
 import { type PasskeyCredential, readCredential, vaultAdd, vaultAddPasskey } from "../src/vault.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -58,6 +59,8 @@ const CLIENT = `
 const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   // Discoverable, modal: the button asks with no allowCredentials.
   "/signin": () => `<title>Sign in</title>${CLIENT}<button onclick="signIn({})">Sign in with a passkey</button>`,
+  // A form that loads the sign-in page by POST.
+  "/post": () => `<title>Continue</title><form method="post" action="/signin"><button>Continue</button></form>`,
   // Passkey autofill: the page asks on load with conditional mediation.
   "/autofill": () =>
     `<title>Sign in</title>${CLIENT}<input aria-label="Email" autocomplete="username webauthn"><script>signIn({ mediation: "conditional" })</script>`,
@@ -436,5 +439,61 @@ describe.skipIf(reason !== undefined)(
       expect(await statusSoon(/failed/)).toContain("failed: NotSupportedError");
       expect((await readCredential("pk", "reg", { env: sb.env })).passkeys!.length).toBe(before);
     }, 90_000);
+
+    // Last: the consenting identity takes pk's passkeys with their current sign counts.
+    it("under consent, reloads a GET page to end its own passkey request and signs in; a POST page is left to the agent", async () => {
+      addIdentity("mine", sb.env);
+      writeIdentitySettings("mine", { consent: "full" }, sb.env);
+      for (const key of (await readCredential("pk", "local", { env: sb.env })).passkeys!)
+        await vaultAddPasskey("mine", "local", key, { env: sb.env, urls: [`${rp.site}/`] });
+      const own = new StdioClientTransport({
+        command: process.execPath,
+        args: [bin, "--identity", "mine", "--headless"],
+        env: sb.env as Record<string, string>,
+        cwd: sb.home,
+        stderr: "pipe",
+      });
+      const first = client;
+      client = new Client({ name: "vault-passkey-consent", version: "0.0.0" });
+      onTestFinished(async () => {
+        client = first;
+        await own.close().catch(() => {});
+      });
+      await client.connect(own);
+      const count = async () =>
+        (await readCredential("mine", "local", { env: sb.env })).passkeys!.find((p) => p.userName === "alice")!
+          .signCount;
+
+      await call("browser_navigate", { url: `${rp.site}/signin` });
+      const ref = await refOf("Sign in with a passkey");
+      const asked = await call("browser_click", {
+        element: "Sign in with a passkey",
+        target: ref,
+        _meta: { json: true },
+      });
+      const note = asked.text.includes('"passkey"')
+        ? asked.text
+        : (await call("browser_tabs", { action: "list" })).text;
+      expect(note).toMatch(/the vault holds one for this site: call browser_login with method \\?"passkey\\?"/);
+      const before = await count();
+      const login = await call("browser_login", { site: "local", ref, _meta: { json: true } });
+      expect(login.error, login.text).toBe(false);
+      expect(login.text).toContain(
+        "Reloaded the page to end its pending passkey request, then signed in from the vault.",
+      );
+      expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice/);
+      expect(await count()).toBe(before + 1);
+
+      // A sign-in page a POST loaded: no reload (it would send the form again), only the note.
+      await call("browser_navigate", { url: `${rp.site}/post` });
+      await call("browser_click", { element: "Continue", target: await refOf("Continue") });
+      const posted = await refOf("Sign in with a passkey");
+      await call("browser_click", { element: "Sign in with a passkey", target: posted });
+      const held = await call("browser_login", { site: "local", ref: posted });
+      expect(held.error).toBe(true);
+      expect(held.text).toMatch(/reloading it would send a form again: navigate to the sign-in page yourself/);
+      expect(held.text).not.toContain("Reloaded the page");
+      expect(await count()).toBe(before + 1);
+    }, 120_000);
   },
 );

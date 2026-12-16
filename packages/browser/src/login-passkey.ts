@@ -106,6 +106,8 @@ export interface PasskeySignIn {
   /** The tool may start the ceremony itself; false: only through `ref`. */
   submits: boolean;
   ref: string | undefined;
+  /** After a reload: the accessible name of the element `ref` named (`pagePending`). */
+  reloadedName?: string;
   usernameField: string | undefined;
   /** Hides a value from every later result. */
   redact(value: string, label: string): void;
@@ -119,7 +121,23 @@ export interface PasskeySignIn {
   json: boolean;
   /** The page snapshot to append. */
   snapshot(): Promise<ToolResult | undefined>;
+  /**
+   * Under consent: the page's own passkey request still pending, and how its document came
+   * ("GET" reloads safely); undefined when none is pending.
+   */
+  pagePending?: () => Promise<{ method: string | undefined } | undefined>;
 }
+
+/** An element's accessible name as a button shows it: its label, or its text. */
+async function accessibleName(target: Locator): Promise<string> {
+  const raw = await target.evaluate((e) => e.getAttribute("aria-label") ?? e.textContent ?? "", undefined, {
+    timeout: 5_000,
+  });
+  return raw.replace(/\s+/g, " ").trim();
+}
+
+/** The result line of a sign-in that first reloaded the page to end its own request. */
+const RELOADED = "Reloaded the page to end its pending passkey request, then signed in from the vault.";
 
 /** The passkeys of the site a tab may use now: their relying party covers a frame of its origins. */
 export function usablePasskeys(
@@ -276,6 +294,24 @@ export function rpMismatch(o: Pick<PasskeySignIn, "page" | "siteKey" | "credenti
 /** Signs in with a stored passkey; throws a VaultError when it cannot start. */
 export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredential[]): Promise<ToolResult> {
   const { page, site, siteKey } = o;
+  // Chrome answers no second request while the page's own waits: a reload ends it, only for a
+  // document a GET loaded (a POST would be sent again) and that stays on the site.
+  const pending = await o.pagePending?.();
+  let reloaded = false;
+  if (pending) {
+    if (pending.method !== "GET")
+      throw new VaultError(
+        "this page still waits on its own passkey request, and reloading it would send a form again: navigate to the sign-in page yourself, then call browser_login again",
+      );
+    const name = o.ref ? await accessibleName(await namedElement(page, o.ref, site)) : undefined;
+    await page.reload({ waitUntil: "domcontentloaded", timeout: 15_000 });
+    if (!originAllowed(site, page.url()))
+      throw new VaultError(
+        `the reload ended its passkey request but left the site (${origin(page.url())}); nothing was filled`,
+      );
+    reloaded = true;
+    if (name !== undefined) o = { ...o, ref: undefined, reloadedName: name };
+  }
   const frames = siteFrames(page, site);
   const username = o.credential.username ?? usable.find((p) => !p.discoverable)?.userName;
 
@@ -293,7 +329,17 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
         ? await namedElement(page, o.usernameField, site)
         : await firstVisible(frames, (f) => f.locator(USERNAME));
   let fill: Locator | undefined;
-  if (o.ref) {
+  if (o.reloadedName !== undefined) {
+    // The ref named an element of the document before the reload: the same name, found again.
+    const name = o.reloadedName;
+    const target = await firstVisible(frames, (f) => f.getByRole("button", { name, exact: true }));
+    if (!target)
+      throw new VaultError(
+        `reloaded the page to end its pending passkey request, and found no "${name}" button again: take a snapshot and pass the new ref`,
+      );
+    trigger = { kind: "ref", target };
+    fill = await usernameField();
+  } else if (o.ref) {
     trigger = { kind: "ref", target: await namedElement(page, o.ref, site) };
     fill = await usernameField();
   } else if (!o.submits)
@@ -430,6 +476,7 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   const lines: string[] = [];
   let passkey: string;
   let isError = false;
+  if (reloaded) lines.push(RELOADED);
   if (outcome.kind === "used") {
     passkey = "used";
     lines.push(
