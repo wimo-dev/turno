@@ -198,7 +198,8 @@ Usage:
       [--no-act] [--captcha-provider task-api] [--captcha-endpoint <url>]
       [--captcha-key keychain:<item>] [--captcha-timeout <duration>]
       [--no-captcha] [--live true|false|auto] [--live-wait <duration>]
-      [--no-live] [--user-agent coherent|auto|off] [--proxy-server <url>|off]
+      [--no-live] [--user-agent coherent|auto|off] [--proxy
+      [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off]
       [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>]
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
@@ -355,6 +356,10 @@ Network and user agent (for your own accounts and sites you may automate):
                                   https://, socks4:// or socks5://host:port; its operator sees
                                   where you go, and sites see its address; off: no
                                   proxy, not even the system's
+  --proxy <user>@<host>:<port>    the proxy in one line (http:// unless the line has a scheme);
+                                  the password is asked for, hidden, and stored as
+                                  keychain:<id>-proxy. --proxy - reads user:password@host:port
+                                  from a hidden prompt or stdin
   --proxy-username <name>         the proxy user name, or keychain:<item>
   --proxy-password keychain:<item> the password, only from the secret store (turno-browser secret set <item>)
   --no-proxy                      remove the proxy (Chrome follows the system's)

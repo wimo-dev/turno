@@ -112,6 +112,10 @@ turno-browser set school --proxy-server http://proxy.example.com:8080 \
   --proxy-username alice --proxy-password keychain:school-proxy
 # the password, typed into the secret store
 turno-browser secret set school-proxy
+# the same in one line: the password is asked for, hidden, and stored as keychain:school-proxy
+turno-browser set school --proxy alice@proxy.example.com:8080
+# or the whole user:password@host:port line, pasted at a hidden prompt (or on stdin)
+turno-browser set school --proxy -
 # the identity's proxy removed (Chrome follows the system's), and the user agent back to its default
 turno-browser set school --no-proxy --user-agent ""
 # Chrome's own user agent even in headless (format 14)

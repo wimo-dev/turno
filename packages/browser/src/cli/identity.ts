@@ -35,6 +35,7 @@ import { findLightpanda } from "../engine-lightpanda.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
+import { proxyLine } from "./proxy-line.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
@@ -965,6 +966,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
 
 const SET_FLAGS: FlagSpec = {
   ...SETTINGS_FLAGS,
+  proxy: { type: "string" },
   force: { type: "boolean" },
   "dry-run": { type: "boolean" },
   ...JSON_FLAG,
@@ -978,7 +980,7 @@ export const SET_SYNOPSIS =
   "[--engine chrome|lightpanda] [--attach auto|<dir>|<url>] [--record-flows true|false] [--record-traces true|false] [--record-screenshots true|false] [--record-max-size <size>] [--no-record] " +
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
-  "[--user-agent coherent|auto|off] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
+  "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
   "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** More help for `set`: what each tuning flag writes to identity.json, with the host's command names. */
@@ -1131,6 +1133,10 @@ Network and user agent (for your own accounts and sites you may automate):
                                   https://, socks4:// or socks5://host:port; its operator sees
                                   where you go, and sites see its address; off: no
                                   proxy, not even the system's
+  --proxy <user>@<host>:<port>    the proxy in one line (http:// unless the line has a scheme);
+                                  the password is asked for, hidden, and stored as
+                                  keychain:<id>-proxy. --proxy - reads user:password@host:port
+                                  from a hidden prompt or stdin
   --proxy-username <name>         the proxy user name, or keychain:<item>
   --proxy-password keychain:<item> the password, only from the secret store (${n.secretStore ?? n.secretSet("<item>")})
   --no-proxy                      remove the proxy (Chrome follows the system's)
@@ -1173,7 +1179,7 @@ A pace for your own sessions on a site (none by default):
 }
 
 /** The flags of `set`, for completion. */
-export const SET_FLAG_NAMES = ["--dry-run", "--json", "--force", ...SETTINGS_FLAG_NAMES];
+export const SET_FLAG_NAMES = ["--dry-run", "--json", "--force", "--proxy", ...SETTINGS_FLAG_NAMES];
 
 /**
  * The package's own validation, run on a copy: identity.json is copied to a throwaway data
@@ -1302,11 +1308,12 @@ export function optInNotes(c: Ctx, id: string, patch: SettingsPatch): string[] {
   return notes;
 }
 
-export function set(c: Ctx, id: string, args: string[], io: Io): number {
+export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<number> {
   const m = c.api;
   const p = parseFlags(args, SET_FLAGS, 1);
   if (!m.identityExists(id, io.env)) return fail(`identity "${id}" does not exist (${c.names.identity("add", id)})`);
   const current = m.checkIdentitySettings(id, io.env).settings;
+  const storePassword = await proxyLine(c, id, p, io);
   const patch = settingsPatch(p, current);
   if (!hasSettings(patch))
     return fail(`nothing to set: pass ${SETTINGS_FLAG_NAMES.join(", ")} (an empty value removes one)`);
@@ -1314,6 +1321,9 @@ export function set(c: Ctx, id: string, args: string[], io: Io): number {
   const dryRun = bool(p, "dry-run");
   let settings: IdentitySettings;
   try {
+    // The password is stored only once the settings it goes with are valid.
+    if (storePassword && !dryRun) rehearse(m, id, patch, io.env);
+    if (!dryRun) await storePassword?.();
     settings = dryRun ? rehearse(m, id, patch, io.env) : m.writeIdentitySettings(id, patch, io.env);
   } catch (err) {
     if ((err as Error).name === "IdentityError") return fail(flagMessage((err as Error).message));
