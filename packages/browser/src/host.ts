@@ -592,13 +592,16 @@ function helperProblemNote(problem: string): string {
 /**
  * What the agent reads when the page it ended on is a challenge (`reputation.ts`), and which way
  * it goes: a captcha widget to the configured solver (`solver` says where its key came from),
- * anything else, or any captcha without a solver key, to a person.
+ * anything else, or any captcha without a solver key, to a person. With consent (`consent.ts`), a
+ * captcha, a check or a code page is the agent's to try before asking; a block or a locked account
+ * still stops it. `codes`: the agent may type a code (consent, and the policy allows it).
  */
-function challengeNote(
+export function challengeNote(
   event: PageChallenge,
   solver: string | undefined,
   codeBy?: "vault" | "helper",
   helperProblem?: string,
+  consent?: { codes: boolean },
 ): string {
   if (event.kind === "code") {
     const from = event.markers.filter((m) => m.startsWith("channel: ")).map((m) => m.slice("channel: ".length));
@@ -608,6 +611,8 @@ function challengeNote(
     if (codeBy === "vault")
       return `This page (${event.site}) asks for a one-time code${sent}. The vault keeps this site's one-time code secret: call browser_login, which types the current code.`;
     const unusable = helperProblem ? ` ${helperProblemNote(helperProblem)}` : "";
+    if (consent?.codes)
+      return `This page (${event.site}) asks for a one-time code${sent}. The person consented to automate their own accounts: take the code from their email or phone if you have a tool for that, or ask them for it (with browser_request_human, if this server offers it), then type it with browser_type. Never type a guessed code, which can lock the account.${unusable}`;
     return `This page (${event.site}) asks for a one-time code${sent}. Only the account's owner has it: ask the person for it (with browser_request_human, if this server offers it), and never type a guessed code, which can lock the account.${unusable}`;
   }
   if (event.kind === "signed-out")
@@ -622,6 +627,13 @@ function challengeNote(
         : "a page that blocks this browser (or limits how often it may ask)";
   if (event.kind === "captcha" && solver)
     return `This page (${event.site}) shows ${what}. A captcha solver is configured (${solver}): call browser_solve_captcha, then submit the form; if it finds no widget it can answer, ask the person with browser_request_human.`;
+  if (consent && event.kind !== "block") {
+    const key =
+      event.kind === "captcha"
+        ? " No captcha solver key is configured; the person can set one, if the policy allows it, with turno-browser set <id> --captcha-key in their own terminal."
+        : "";
+    return `This page (${event.site}) shows ${what}.${key} The person consented to automate their own accounts: follow the steps the page asks for (its button or checkbox), and ask the person (with browser_request_human, if this server offers it) only if that does not get through.`;
+  }
   const who = event.kind === "captcha" ? "No captcha solver key is configured, so a person" : "A person";
   return `This page (${event.site}) shows ${what}. ${who} should handle it: ask them to (with browser_request_human, if this server offers it), and go on once they are done.`;
 }
@@ -2404,7 +2416,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const codeBy = codeInVault ? "vault" : codeByHelper ? "helper" : undefined;
     // A helper that cannot be used is said where the page's way changes: to the agent and the person.
     const helperProblem = codeBy === undefined ? helper.problem : undefined;
-    if (needsPerson(event.kind, this.host.solver !== undefined, codeBy !== undefined))
+    const consent = this.host.consent ? { codes: this.host.typeCodes } : undefined;
+    // Without code typing, a code page under consent is still the person's.
+    const consentFor = consent !== undefined && (event.kind !== "code" || consent.codes);
+    if (needsPerson(event.kind, this.host.solver !== undefined, codeBy !== undefined, consentFor))
       this.notify(
         "a person may be needed",
         `${event.site} ${CHALLENGE_SHOWS[event.kind]}.${helperProblem ? ` ${helperProblemNote(helperProblem)}` : ""}`,
@@ -2412,7 +2427,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return withTrailer(
       result,
       "Challenge",
-      challengeNote(event, this.host.solver, codeBy, helperProblem),
+      challengeNote(event, this.host.solver, codeBy, helperProblem, consent),
       "challenge",
       json,
     );
