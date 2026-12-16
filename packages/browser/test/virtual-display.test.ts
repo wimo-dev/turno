@@ -98,15 +98,28 @@ describe("virtual display: when", () => {
         },
       ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
     );
-    expect(findTurnoXvfbs(table)).toEqual([
+    expect(findTurnoXvfbs(table, () => undefined)).toEqual([
       { pid: 11, orphan: false, dir: "/tmp/turno-xvfb-a1" },
       { pid: 12, orphan: true, dir: "/tmp/turno-xvfb-b2" },
       { pid: 14, orphan: true, dir: "/tmp/my temp/turno-xvfb-c3" },
     ]);
+    // The owner file: a server that is PID 1 (a container) keeps its Xvfb (b2). A live parent keeps it
+    // whatever the owner says (a1: a container's server seen from the host); a reused owner pid (10,
+    // alive) does not keep an Xvfb whose parent is init (c3).
+    const owners: Record<string, number> = {
+      "/tmp/turno-xvfb-a1": 99,
+      "/tmp/turno-xvfb-b2": 1,
+      "/tmp/my temp/turno-xvfb-c3": 10,
+    };
+    expect(findTurnoXvfbs(table, (dir) => owners[dir]).map((x) => x.orphan)).toEqual([false, false, true]);
   });
 
   it.skipIf(!posix)("stops only an orphan of this user's, and removes its folder", async () => {
     sb.write("tmp/turno-xvfb-mine/auth", "");
+    // An unreadable owner file is ignored; a server that is PID 1 keeps its Xvfb.
+    sb.write("tmp/turno-xvfb-mine/owner", "1x");
+    sb.write("tmp/turno-xvfb-init/auth", "");
+    sb.write("tmp/turno-xvfb-init/owner", "1");
     const cmd = (dir: string) =>
       `Xvfb -displayfd 3 -auth ${sb.home}/tmp/${dir}/auth -nolisten tcp -screen 0 1920x1080x24`;
     const table: ProcTable = new Map(
@@ -114,6 +127,7 @@ describe("virtual display: when", () => {
         { pid: 1, ppid: 0, command: "/sbin/init" },
         { pid: 21, ppid: 1, command: cmd("turno-xvfb-mine") },
         { pid: 22, ppid: 1, command: cmd("turno-xvfb-theirs") },
+        { pid: 23, ppid: 1, command: cmd("turno-xvfb-init") },
       ].map((p) => [p.pid, { ...p, pgid: p.pid }]),
     );
     const signalled: number[] = [];
@@ -144,6 +158,7 @@ describe.skipIf(!xvfb)(
       expect(vd.display).toMatch(/^:\d+$/);
       expect(statSync(vd.xauthority).mode & 0o777).toBe(0o600);
       expect(statSync(join(vd.xauthority, "..")).mode & 0o077).toBe(0);
+      expect(readFileSync(join(vd.xauthority, "..", "owner"), "utf8")).toBe(String(process.pid));
       expect(readFileSync(`/proc/${vd.pid}/cmdline`, "utf8")).toContain("tcp");
       const withCookie = xdpyinfo({ DISPLAY: vd.display, XAUTHORITY: vd.xauthority });
       if (withCookie.error === undefined) {

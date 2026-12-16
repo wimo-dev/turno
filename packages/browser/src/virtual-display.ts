@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { findOnPath } from "turno-core/paths";
@@ -32,6 +32,7 @@ const SCREEN = "1920x1080x24";
 const READY_MS = 10_000;
 /** The prefix of the private folder of each Xvfb's cookie file; it marks an Xvfb as turno's. */
 const DIR_PREFIX = "turno-xvfb-";
+const OWNER_FILE = "owner";
 const AUTH_FILE = "auth";
 /** The `-auth` argument of an Xvfb a server started, as `ps` joins its arguments. */
 const AUTH_ARG = new RegExp(` -auth (.*?/${DIR_PREFIX}[^/]*/${AUTH_FILE})(?: |$)`);
@@ -115,6 +116,8 @@ export async function startVirtualDisplay(opts: StartOptions): Promise<VirtualDi
   chmodSync(dir, 0o700);
   const xauthority = join(dir, AUTH_FILE);
   writeFileSync(xauthority, xauthorityEntry(randomBytes(16)), { mode: 0o600 });
+  // The server that owns it: in a container it may be PID 1, the parent init gives an orphan.
+  writeFileSync(join(dir, OWNER_FILE), String(process.pid), { mode: 0o600 });
   // fd 3 carries the display number Xvfb picked, once it is ready.
   const child = spawn(opts.xvfb, ["-displayfd", "3", "-auth", xauthority, "-nolisten", "tcp", "-screen", "0", SCREEN], {
     stdio: ["ignore", "ignore", "pipe", "pipe"],
@@ -183,8 +186,22 @@ export interface OwnedXvfb {
   dir: string;
 }
 
-/** The Xvfb processes a turno-browser-mcp started: their `-auth` file is in a `turno-xvfb-*` folder. */
-export function findTurnoXvfbs(table: ProcTable): OwnedXvfb[] {
+/** The pid in a folder's `owner` file, or undefined (none: a server from before it was written). */
+function ownerPid(dir: string): number | undefined {
+  try {
+    const text = readFileSync(join(dir, OWNER_FILE), "utf8");
+    return /^\d+$/.test(text) ? Number(text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The Xvfb processes a turno-browser-mcp started: their `-auth` file is in a `turno-xvfb-*` folder.
+ * An orphan's parent is init, unless init is the server that started it (its pid in `owner`: a
+ * server that is PID 1 in a container). A reused or unreadable pid changes nothing else.
+ */
+export function findTurnoXvfbs(table: ProcTable, owner = ownerPid): OwnedXvfb[] {
   const out: OwnedXvfb[] = [];
   for (const p of table.values()) {
     // The path may hold spaces (a TMPDIR with one): it runs to the cookie file in our folder.
@@ -193,7 +210,7 @@ export function findTurnoXvfbs(table: ProcTable): OwnedXvfb[] {
     const auth = m[1]!;
     const dir = dirname(auth);
     if (basename(auth) !== AUTH_FILE || !basename(dir).startsWith(DIR_PREFIX)) continue;
-    out.push({ pid: p.pid, orphan: parentIsInit(p.ppid, table), dir });
+    out.push({ pid: p.pid, orphan: parentIsInit(p.ppid, table) && p.ppid !== owner(dir), dir });
   }
   return out;
 }
