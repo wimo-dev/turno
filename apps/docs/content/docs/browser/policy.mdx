@@ -137,7 +137,7 @@ What consent never changes. These guard against a page that steers the agent int
 - a tool's file arguments still cannot point inside turno's own folders;
 - sessions sharing a browser stay apart.
 
-With consent, a site where the agent ran only `browser_evaluate` is not kept on disk: the same server still refuses `browser_login` there, and a later server no longer does, so signing in there again needs no `turno-browser clear-site`. A site where `browser_evaluate_page`, `browser_run_code_unsafe` or a route reached is kept as before.
+With consent, a site where the agent ran only `browser_evaluate` is not kept on disk: the same server still refuses `browser_login` there, and a later server no longer does, so signing in there again needs no `turno-browser clear-site`. A site where `browser_evaluate_page`, `browser_run_code_unsafe` or a route reached is kept as before, and so is a site kept before consent was turned on: it stays refused until `turno-browser clear-site`.
 
 `--consent full` is refused inside an agent session (when a coding agent's own environment variable is set, as for `vault passkey export`), so an agent cannot consent for you through the command line. `--consent off` works anywhere. A session export never carries consent, and an import never sets it: give it on each machine.
 
