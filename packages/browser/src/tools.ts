@@ -13,6 +13,7 @@ import { type VaultAccess, loginTool } from "./login-tool.js";
 import { pageScriptTool } from "./page-script-tool.js";
 import { passkeyRegisterTool } from "./passkey-register.js";
 import { readTool } from "./read-tool.js";
+import { savePageTool } from "./save-page.js";
 import { type FlowRecorder, recordTool } from "./recorder.js";
 import { flowsTool, replayTool } from "./replay.js";
 import {
@@ -151,6 +152,7 @@ export const TURNO_TOOLS: readonly TurnoTool[] = [
   flowsTool(),
   requestHumanTool(),
   captureTool(),
+  savePageTool(),
 ];
 
 /** The natural language action tools, listed when `act-chain.ts` finds a model for them. */

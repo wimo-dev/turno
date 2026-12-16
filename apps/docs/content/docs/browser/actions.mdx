@@ -110,6 +110,16 @@ A file the agent names is written in the agent's folder or the output folder: a 
 or whose folder leads elsewhere through one, is refused. On Windows the check runs, but opening the
 file follows links.
 
+### Saving a page
+
+`browser_save_page` (`turno-browser do <id> save [--label <word>] [--full]`) saves the current tab
+into one new folder of the output folder, `page-<time>[-<label>]`: `screenshot.png` (the viewport,
+or the whole page with `fullPage`), `page.html` (the page's HTML as the browser holds it now) and
+`page.pdf` (Chromium only; elsewhere the result says why there is none). Before the HTML is
+written, every value the result masking knows (the vault's values, a sensitive field's, a URL's
+token) is masked in it as in a result. The screenshot and the PDF show the page as it looks, as
+`browser_take_screenshot` and `browser_pdf_save` do.
+
 ## Actions
 
 turno adds `browser_batch` to the browser tools: it runs several actions (`browser_type`,
