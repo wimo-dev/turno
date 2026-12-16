@@ -35,8 +35,8 @@
   // The documentation site is a Next.js app with its own build and checks (docs.yml).
   "ignoreWorkspaces": ["apps/docs"],
   // The Codex end-to-end test runs the real binary when it is installed; the memory benches
-  // read macOS footprint; doctor --security asks the system's getent who is in a group; the
+  // read macOS footprint; doctor counts fonts with fc-list; doctor --security asks the system's getent who is in a group; the
   // virtual display test asks xdpyinfo, when installed, whether the cookie opens the display,
   // the call watchdog test looks for Xvfb, and a page scripts test makes a certificate with openssl.
-  "ignoreBinaries": ["codex", "footprint", "getent", "openssl", "xdpyinfo", "Xvfb"]
+  "ignoreBinaries": ["codex", "fc-list", "footprint", "getent", "openssl", "xdpyinfo", "Xvfb"]
 }

@@ -48,9 +48,12 @@ async function doctor(over: Parameters<typeof runDoctor>[0] = {}) {
     smoke,
     memory: async () => "normal",
     now: NOW,
+    fontFamilies: () => FONTS,
     ...over,
   });
 }
+
+const FONTS = ["DejaVu Sans", "DejaVu Serif", "Liberation Sans", "Liberation Serif", "Noto Color Emoji"];
 
 const find = (checks: DoctorCheck[], area: string, text: RegExp) =>
   checks.find((c) => c.area === area && text.test(slashes(c.text)));
@@ -154,6 +157,17 @@ describe("browser doctor: Chrome and the system", () => {
     expect(runningXDisplays(`${sb.home}/x11`, uid + 1)).toEqual([]);
     const withDisplay = await doctor({ platform: "linux", env: { ...sb.env, DISPLAY: ":0" } });
     expect(find(withDisplay.checks, "system", /display/)).toMatchObject({ level: "ok" });
+  });
+
+  it("on Linux, counts the font families fontconfig lists, and warns with few or no fontconfig", async () => {
+    const fonts = async (list: string[] | undefined) =>
+      find((await doctor({ platform: "linux", fontFamilies: () => list })).checks, "system", /font/);
+    expect(await fonts(FONTS)).toMatchObject({ level: "ok", text: "fonts: 5 families (fc-list)" });
+    const few = await fonts(FONTS.slice(0, 2));
+    expect(few).toMatchObject({ level: "warn", text: expect.stringMatching(/^2 font families installed, so Chrome/) });
+    expect(few?.manual).toMatch(/apt install fontconfig fonts-liberation .*apk add/);
+    expect((await fonts(undefined))?.text).toMatch(/^fontconfig \(fc-list\) is not installed/);
+    expect(find((await doctor()).checks, "system", /font/)).toBeUndefined();
   });
 
   it("reports the virtual display: Xvfb installed or not, each server's own, and one left running", async () => {

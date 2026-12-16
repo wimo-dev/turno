@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -143,6 +144,8 @@ export interface DoctorOptions {
   procTable?: () => ProcTable | undefined;
   /** Finds Xvfb, for the virtual display (tests inject one). */
   xvfb?: (env: NodeJS.ProcessEnv) => string | undefined;
+  /** The font families fontconfig lists, undefined without it (tests inject them). */
+  fontFamilies?: () => string[] | undefined;
   /** The mcp.toml servers that run turno-browser-mcp for an identity (turno-cli reads mcp.toml). */
   servers?: readonly ServedIdentity[];
   /**
@@ -321,6 +324,40 @@ function systemChecks(
     }
   }
   return out;
+}
+
+/** The font families `fc-list` lists (the first name of each), or undefined without fontconfig. */
+function fontFamilies(): string[] | undefined {
+  const r = spawnSync("fc-list", [":", "family"], { encoding: "utf8", timeout: 10_000 });
+  if (r.error || r.status !== 0) return undefined;
+  return [
+    ...new Set(
+      r.stdout
+        .split("\n")
+        .map((l) => l.split(",")[0]!.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** Fewer families than this, and pages fall back to the same few fonts. */
+const FEW_FONT_FAMILIES = 5;
+
+/** Linux: Chrome draws text with the fonts fontconfig finds, and a container often has almost none. */
+function fontCheck(platform: NodeJS.Platform, families: () => string[] | undefined = fontFamilies): DoctorCheck[] {
+  if (platform !== "linux") return [];
+  const found = families();
+  if (found && found.length >= FEW_FONT_FAMILIES)
+    return [{ area: "system", level: "ok", text: `fonts: ${found.length} families (fc-list)` }];
+  return [
+    {
+      area: "system",
+      level: "warn",
+      text: `${found ? `${found.length} font families installed` : "fontconfig (fc-list) is not installed"}, so Chrome has few fonts to draw pages with: text falls back to the same few, or shows as empty boxes`,
+      manual:
+        "install fontconfig and common fonts: apt install fontconfig fonts-liberation fonts-noto-core fonts-noto-color-emoji (Debian, Ubuntu); dnf install fontconfig liberation-fonts google-noto-sans-fonts google-noto-color-emoji-fonts (Fedora); apk add fontconfig font-liberation font-noto font-noto-emoji (Alpine)",
+    },
+  ];
 }
 
 /** Whether the installed patchright-core is the release the reputation suite last passed with. */
@@ -1185,6 +1222,7 @@ async function collect(
   checks.push(
     ...systemChecks(env, platform, opts.xDisplays, opts.xvfb),
     ...xvfbChecks(table),
+    ...fontCheck(platform, opts.fontFamilies),
     secretStoreCheck(env, platform, opts),
     ...codeHelperCheck(env, platform),
     await memoryCheck(opts.memory ?? memoryPressureProbe()),

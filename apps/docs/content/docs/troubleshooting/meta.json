@@ -76,6 +76,7 @@
     "browser-no-display",
     "browser-virtual-display-no-xvfb",
     "browser-stray-xvfb",
+    "browser-few-fonts",
     "browser-background-outdated",
     "browser-stdio-outdated",
     "browser-code-helper-unusable",

@@ -526,6 +526,13 @@ export const DOCTOR_CHECKS = [
     why: "A turno-browser-mcp with the virtual display on was killed before it could stop the Xvfb it started. The next server that starts a virtual display stops it too.",
   },
   {
+    id: "browser-few-fonts",
+    source: BROWSER,
+    match: "so Chrome has few fonts to draw pages with",
+    title: "Chrome has few fonts on this Linux machine",
+    why: "On Linux, Chrome draws text with the fonts fontconfig finds. A container or a minimal server image often has no fontconfig and almost no fonts, so pages fall back to the same few fonts or show empty boxes, and they look unlike the same pages on a desktop.",
+  },
+  {
     id: "browser-background-outdated",
     source: BROWSER,
     match: "another version than the installed <installed>, until it restarts",
