@@ -27,6 +27,12 @@ describe("consent on the command line", () => {
     expect((await json("set", ["work", "--consent", "full"])).settings).toMatchObject({ consent: "full", version: 17 });
     expect((await json("show", ["work"])).effective.consent).toMatchObject({ value: "full", origin: "identity.json" });
     expect((await json("set", ["work", "--consent", "off"])).settings.consent).toBeUndefined();
+    const io = fakeIo(sb.env);
+    await cli(api).run("show", ["work"], io);
+    expect(io.lines.join("\n")).toContain(
+      "consent: off (default; only turno-browser set work --consent full, run in your own terminal, turns it on)",
+    );
+    expect(io.lines.join("\n")).toContain("typeCodes: off (default; only turno-browser set work --type-codes");
     await refused("set", ["work", "--consent", "maybe"], /--consent takes full or off/);
     await refused("add", ["home", "--consent", "full"], /consent/);
   });

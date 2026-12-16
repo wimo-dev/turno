@@ -121,9 +121,24 @@ turno-browser set <id> --consent full    # --consent off removes it
 
 With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete) and types one-time codes. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
 
-What consent never changes: values from the vault, the values of password and code fields, session cookies and tokens in URLs stay masked in every result; scripts stay refused on a page the vault filled; `browser_run_code_unsafe` stays off for an identity with vault credentials; the agent never types a password (`browser_login` does); a tool still cannot reach turno's own folders; and sessions sharing a browser stay apart. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover.
+What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 
-`--consent full` is refused inside an agent session (when a coding agent's own environment variable is set, as for `vault passkey export`), so an agent cannot consent for you through the command line. Like the policy, it is a guard, not a sandbox: an agent with a shell that edits `identity.json` itself is not stopped by it (see below). `--consent off` works anywhere.
+- values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees;
+- scripts stay refused on a page the vault filled, and on another tab of its site;
+- `browser_run_code_unsafe` stays off for an identity with vault credentials and in attach mode;
+- a route the agent adds is still refused where a vault value went in;
+- traces and screenshots still pause while a page holds vault values, and recordings stay refused while a vault passkey signs in;
+- the agent never types a password (`browser_login` does), and passkeys leave the vault only through `vault passkey export` in your own terminal;
+- a tool's file arguments still cannot point inside turno's own folders;
+- sessions sharing a browser stay apart.
+
+`--consent full` is refused inside an agent session (when a coding agent's own environment variable is set, as for `vault passkey export`), so an agent cannot consent for you through the command line. `--consent off` works anywhere. A session export never carries consent, and an import never sets it: give it on each machine.
+
+Like the policy, consent is a guard, not a sandbox. Its known limits:
+
+- The agent-session check reads environment variables: a command run with the agent's variable unset or changed is not recognized as the agent's.
+- `browser_run_code_unsafe` runs code in the server process, which can write `identity.json` itself. A policy that disables `run_code` closes this (any policy does); so does an identity with vault credentials.
+- An agent with a shell or a file-editing tool can change `identity.json` like any program of yours (see below).
 
 ## What a policy does not cover
 

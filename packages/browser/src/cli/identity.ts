@@ -964,7 +964,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
   const width = Math.max(...rows.map(([k]) => k.length));
   for (const [k, v] of rows) io.out(s.kv(k, v, width));
   io.out(s.muted("defaults (not in identity.json; decided at every launch):"));
-  for (const line of defaultLines(effective, undefined, SAID_APART)) io.out(`  ${line}`);
+  for (const line of defaultLines(effective, undefined, settings?.consent ? [...SAID_APART, "consent"] : SAID_APART))
+    io.out(`  ${personOnly(line, id)}`);
   const proxy = proxyInUse(settings, effective, io.env);
   for (const problem of exitProblems(id, settings, effective, proxy?.server, io.env)) io.out(s.note("warn", problem));
   for (const problem of problems) io.out(s.note("err", `identity.json ${problem}`));
@@ -1337,6 +1338,16 @@ export const AGENT_PROXY =
 export function refuseAgentProxy(p: Parsed, env: NodeJS.ProcessEnv): void {
   if (PROXY_FLAGS.some((f) => p.values[f] !== undefined) && inAgentSession(env))
     fail(`${PROXY_FLAGS.map((f) => `--${f}`).join(", ")}: ${AGENT_PROXY}`);
+}
+
+/** Settings only the person turns on, in their own terminal: their default line in show says how. */
+const PERSON_ONLY: Record<string, string> = { consent: "--consent full", typeCodes: "--type-codes" };
+
+function personOnly(line: string, id: string): string {
+  const flag = PERSON_ONLY[line.slice(0, line.indexOf(":"))];
+  return flag && line.endsWith("(default)")
+    ? `${line.slice(0, -1)}; only turno-browser set ${id} ${flag}, run in your own terminal, turns it on)`
+    : line;
 }
 
 /** `--consent full|off`: full is refused in an agent session; off removes the key, from anywhere. */
