@@ -51,11 +51,13 @@ afterEach(async () => {
   sb.cleanup();
 });
 
-async function start(id: string, extra: string[] = []): Promise<Client> {
+/** With `consent`, the identity's consent lists browser_evaluate_page instead of the variable. */
+async function start(id: string, extra: string[] = [], consent = false): Promise<Client> {
+  if (consent) writeIdentitySettings(id, { consent: "full" }, sb.env);
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [bin, "--identity", id, "--headless", ...extra],
-    env: { ...(sb.env as Record<string, string>), TURNO_BROWSER_PAGE_SCRIPTS: "on" },
+    env: { ...(sb.env as Record<string, string>), TURNO_BROWSER_PAGE_SCRIPTS: consent ? "off" : "on" },
     cwd: sb.home,
     stderr: "pipe",
   });
@@ -483,7 +485,7 @@ describe.skipIf(reason !== undefined)(
       expect(Date.now() - t1).toBeLessThan(15_000);
     }, 120_000);
 
-    it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
+    it("is refused on a page browser_login filled, with consent too, and no result shows a vault value", async () => {
       fakeSecretStore(sb);
       const web = await site();
       onTestFinished(() => web.close());
@@ -495,7 +497,7 @@ describe.skipIf(reason !== undefined)(
         { env: sb.env },
       );
       vaultSetSubmit("vaulted", "confirm", { env: sb.env });
-      const client = await start("vaulted");
+      const client = await start("vaulted", [], true);
       await call(client, "browser_navigate", { url: `${web.url}/login` });
       const filled = await call(client, "browser_login", { site: "local" });
       expect(filled.error, filled.text).toBe(false);

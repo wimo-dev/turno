@@ -81,7 +81,7 @@ How it is enforced, and where it stops:
 | `extensions` | your own extensions: the `--extension` setting, and a stored list loads nothing |
 | `passkey` | passkeys from the vault: `browser_login` signs in with the password only, and `browser_passkey_register` is not listed |
 | `attach` | attach mode: the `attach` setting, and a server started with `--attach` |
-| `evaluate` | `browser_evaluate`, and `browser_evaluate_page` when `TURNO_BROWSER_PAGE_SCRIPTS=on` lists it |
+| `evaluate` | `browser_evaluate`, and `browser_evaluate_page` when `TURNO_BROWSER_PAGE_SCRIPTS=on` or consent lists it |
 | `run_code` | `browser_run_code_unsafe` |
 | `storage` | the cookie, localStorage, sessionStorage and storage state tools (`browser_cookie_list`, `browser_localstorage_set`, `browser_storage_state` and the rest) |
 | `save` | `browser_save_page` |
@@ -101,7 +101,7 @@ A `browser_batch` is checked as a whole before any of its steps runs, and before
 
 ### `browser_evaluate` under a policy
 
-`browser_evaluate` stays available unless the policy lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Two things it can do that the other tools cannot: read any value of the page (the values of password and one-time code fields are hidden from results only as typed, not in another encoding), and send data to any host with `fetch`, since subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`. With `evaluate` off, `browser_navigate`, `browser_tabs` and the steps of a batch or a replay also refuse a `data:` URL that shows a document, which is a page the agent writes, scripts included. The same holds for [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context), which runs in the page's own context and is listed only when the server's environment turns it on. `browser_read` with `text: true` is not a script of the agent: turno reads the page's visible text itself, in the page's isolated world (Playwright's utility world with the Camoufox engine), so it stays on with `evaluate` in `disabled`.
+`browser_evaluate` stays available unless the policy lists `evaluate`. Its script runs in the page, with the same reach as the page's own scripts: a navigation it starts goes through the same domain check, and it cannot touch `identity.json` or the server. Two things it can do that the other tools cannot: read any value of the page (the values of password and one-time code fields are hidden from results only as typed, not in another encoding), and send data to any host with `fetch`, since subresources are not checked. If the agent must not have either, add `evaluate` to `disabled`. With `evaluate` off, `browser_navigate`, `browser_tabs` and the steps of a batch or a replay also refuse a `data:` URL that shows a document, which is a page the agent writes, scripts included. The same holds for [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context), which runs in the page's own context and is listed only when the server's environment or the identity's consent turns it on. `browser_read` with `text: true` is not a script of the agent: turno reads the page's visible text itself, in the page's isolated world (Playwright's utility world with the Camoufox engine), so it stays on with `evaluate` in `disabled`.
 
 ## Auto submit
 
@@ -119,16 +119,17 @@ Consent is the other direction: you automate your own accounts, and you do not w
 turno-browser set <id> --consent full    # --consent off removes it
 ```
 
-With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete) and types one-time codes. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
+With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete), types one-time codes, and has [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) without `TURNO_BROWSER_PAGE_SCRIPTS`. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
 
 What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 
 - values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees;
 - scripts stay refused on a page the vault filled, and on another tab of its site;
 - `browser_run_code_unsafe` stays off for an identity with vault credentials and in attach mode;
-- a route the agent adds is still refused where a vault value went in;
+- a route the agent adds is still refused where a vault value went in, and `browser_login` does not fill while a route the agent added is active;
+- a masked URL is restored only on its own site;
 - traces and screenshots still pause while a page holds vault values, and recordings stay refused while a vault passkey signs in;
-- the agent never types a password (`browser_login` does), and passkeys leave the vault only through `vault passkey export` in your own terminal;
+- the agent never types a password (`browser_login` does), and passkeys leave the vault only through `vault passkey export` or `export --with-vault` in your own terminal;
 - a tool's file arguments still cannot point inside turno's own folders;
 - sessions sharing a browser stay apart.
 

@@ -5021,8 +5021,9 @@ function hostTools(options: HostOptions) {
   const actKey = atStart?.act as ActKey;
   const actOn = (sampling: boolean) => !!actFallback && actListed(actKey, actFallback, sampling);
   const captcha = identityEnv ? resolveCaptchaSource(atStart?.captcha, identityEnv) : undefined;
-  // Scripts in the page's own context: only when the environment asks for them (a bad value fails here).
-  const pageScripts = pageScriptsOn(identityEnv ?? process.env);
+  // Scripts in the page's own context: when the environment asks for them (a bad value fails here),
+  // or the identity's consent does; the policy's `evaluate` leaves them out either way.
+  const pageScripts = pageScriptsOn(identityEnv ?? process.env) || consent;
   // Consent lists browser_solve_captcha without a key too: it clicks a checkbox itself, on Chrome.
   const captchaClick = consent && atStart?.captcha !== false && startEngine(atStart, options) === "chrome";
   const turnoTools = [

@@ -437,7 +437,8 @@ answering again and being prepared goes unnoticed.
 `browser_evaluate` runs its function in an isolated context: it sees the page's DOM and none of
 its globals, so a value the page keeps in a variable, jQuery, or the page's own functions (an
 ASP.NET `__doPostBack`) read `undefined` there. Start the server with
-`TURNO_BROWSER_PAGE_SCRIPTS=on` in its environment and it also lists `browser_evaluate_page`,
+`TURNO_BROWSER_PAGE_SCRIPTS=on` in its environment, or give the identity
+[consent](/docs/browser/policy#consent), and it also lists `browser_evaluate_page`,
 which takes the same `function`, `target` and `element` and runs where the page's scripts run,
 in the target's frame when there is one. It works under a Content Security Policy without
 `unsafe-eval`. The tool waits for the function's promise and returns its value; a call that posts

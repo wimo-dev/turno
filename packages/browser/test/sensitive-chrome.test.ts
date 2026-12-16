@@ -133,6 +133,10 @@ async function web(): Promise<Web> {
       const fixture = readFileSync(join(pkg, "test", "fixtures", "segmented-code.html"), "utf8");
       res.end(fixture.replace("__FIXTURE_CODE__", PERSON_CODE));
     } else if (path === "/api") res.end(API);
+    else if (path === "/checkout")
+      res.end(
+        `<title>Checkout</title><h2>Order summary</h2><p>Total $95.50</p><button onclick="document.title='Ordered'">Place order</button>`,
+      );
     else if (path === "/challenge") res.end(CHALLENGE);
     else if (path === "/mfa") res.end(MFA);
     else res.end("<title>Plain</title><p>Nothing here</p>");
@@ -271,6 +275,16 @@ describe.skipIf(reason !== undefined)(
       expect((await call(consented, "browser_type", { target: "#code", text: PERSON_CODE })).error).toBe(false);
       const pw = await call(consented, "browser_type", { target: "#pw", text: PERSON_PASSWORD });
       expect(pw.error && pw.text.includes("that field takes a password")).toBe(true);
+      // The server keeps the consent it started with: removing it from the file meanwhile does not
+      // hand the last click back until the next start. Without consent, the click is the person's.
+      const buyer = await start("buyer", false, false, true);
+      writeIdentitySettings("buyer", { consent: null }, sb.env);
+      await call(buyer, "browser_navigate", { url: `${site.url}/checkout` });
+      const order = await call(buyer, "browser_click", { target: "button", element: "Place order" });
+      expect(order.error, order.text).toBe(false);
+      await call(restricted, "browser_navigate", { url: `${site.url}/checkout` });
+      const held = await call(restricted, "browser_click", { target: "button", element: "Place order" });
+      expect(held.text).toMatch(/This click would buy/);
     });
 
     it("masks a segmented code in the final key result and live timeline", async () => {

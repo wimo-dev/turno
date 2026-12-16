@@ -153,6 +153,16 @@ describe("opt-in tools in the host", () => {
     await expect(
       connect({ identity: { id: "work", env: { ...sb.env, TURNO_BROWSER_PAGE_SCRIPTS: "yes" } } }),
     ).rejects.toThrow(/TURNO_BROWSER_PAGE_SCRIPTS must be on or off, not "yes"/);
+    // Consent lists it without the variable (next to browser_solve_captcha), and the policy still wins.
+    writeIdentitySettings("mine", { consent: "full" }, sb.env);
+    expect((await names(await connect({ identity: { id: "mine", env: sb.env } }))).slice(LISTED)).toEqual([
+      "browser_solve_captcha",
+      "browser_evaluate_page",
+    ]);
+    writeIdentitySettings("mine", { policy: { disabled: ["evaluate"] } }, sb.env);
+    expect(await names(await connect({ identity: { id: "mine", env: sb.env } }))).not.toContain(
+      "browser_evaluate_page",
+    );
   });
 
   it("never take a stock tool's name", () => {
