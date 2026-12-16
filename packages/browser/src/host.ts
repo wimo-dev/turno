@@ -1697,10 +1697,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // that shows a dialog: a popup's alert blocks its opener's scripts as well.
     const shown = (page: Page | undefined) => (page ? this.dialogIn(page) : undefined);
     const shows = (page: Page | undefined) => shown(page) !== undefined;
-    const dialog = () => callPage && this.openDialogs.get(shown(callPage) ?? callPage)?.[0];
+    const dialogs = () => {
+      const page = callPage;
+      return page
+        ? [...this.dialogPages].flatMap((p) =>
+            !p.isClosed() && this.family(p, page) ? (this.openDialogs.get(p) ?? []) : [],
+          )
+        : [];
+    };
     const state = {
       started: performance.now(),
-      ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialog) }),
+      ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialogs) }),
     };
     void this.currentPageOf(key)
       .then((page) => {
