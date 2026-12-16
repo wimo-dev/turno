@@ -205,8 +205,11 @@ export interface ScriptGroup {
   blankOrigin?(frame: Frame): string | undefined;
   /** Whether the writes of `page`'s browser can be watched (`StorageWrites`: Chrome only). */
   writable?(page: Page): boolean;
-  /** Whether Chrome reported creation of the popup during this call. */
-  openedSince?(page: Page, started: number): boolean;
+  /**
+   * The windows Chrome reported created since `started` with an opener in `page`'s group, with
+   * or without a page yet: for each, whether it closed since.
+   */
+  openedIn?(page: Page, started: number): boolean[];
 }
 
 /**
@@ -363,10 +366,6 @@ export class ScriptStart {
     this.unwatch.push(() => opens.listeners.delete(heard));
   }
 
-  opened(page: Page): boolean {
-    return this.group?.openedSince?.(page, this.startedAt) ?? false;
-  }
-
   private watch(page: Page): void {
     this.watched.add(page);
     for (const target of [page, ...page.frames().filter((f) => f.parentFrame())]) this.writes?.watch(target);
@@ -499,12 +498,7 @@ export class ScriptStart {
     const group = this.group ? await this.group.related(page, near) : new Set(near);
     group.add(page);
     // A page of the group with such writes may have held a value the read cannot see.
-    const opened: Page[] = [];
-    for (const p of untrusted) {
-      if (!group.has(p)) continue;
-      out.complete = false;
-      if (this.opened(p)) opened.push(p);
-    }
+    for (const p of untrusted) if (group.has(p)) out.complete = false;
     const reads: Promise<void>[] = [];
     for (const [p, frames] of toRead) {
       if (!group.has(p)) continue;
@@ -544,8 +538,14 @@ export class ScriptStart {
       if (!related || related.size || this.watched.size !== pages.size + added.length) out.complete = false;
     }
     for (const frame of this.history(origin).left) if (group.has(frame.page())) out.complete = false;
-    // Whether a window opened during the call is still there to read, judged once the read is done.
-    if (opened.length) out.opened = opened.every((p) => p.isClosed()) ? "closed" : "open";
+    // A window opened during the call may hold a value no read saw: it could write before it was
+    // watched, and one whose first load has not answered has no page to read. Whether it is still
+    // there to read is judged once the read is done.
+    const opened = this.group?.openedIn?.(page, this.startedAt) ?? [];
+    if (opened.length) {
+      out.complete = false;
+      out.opened = opened.every(Boolean) ? "closed" : "open";
+    }
     return out;
   }
 
@@ -633,7 +633,8 @@ export interface StorageSeen {
   held: boolean;
   /**
    * A window opened during the call kept the read from finishing, as it could write before it was
-   * watched: `open` when one is still open after the read, `closed` when all of them closed.
+   * watched or had no page yet: `open` when one is still open after the read, `closed` when all
+   * of them closed.
    */
   opened?: "open" | "closed";
 }

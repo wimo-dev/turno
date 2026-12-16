@@ -1981,17 +1981,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await Promise.all([...this.untold].map(async (p) => this.told(p, await targetInfo(p, UNTOLD_ASK_MS))));
     },
     related: async (page, pages) => {
-      // The targets linked by opener as Chrome reported it, joined.
-      const root = new Map<string, string>();
-      const find = (id: string): string => {
-        let at = id;
-        while (root.get(at) && root.get(at) !== at) at = root.get(at) as string;
-        return at;
-      };
-      for (const [id, openerId] of this.targets) if (openerId) root.set(find(id), find(openerId));
-      // In attach mode, the pages open before it whose opener Chrome did not report are one group.
-      const [first, ...rest] = this.unopened;
-      for (const id of rest) if (first && find(id) !== find(first)) root.set(find(id), find(first));
+      const find = this.openerRoots();
       const target = this.targetOf.get(page);
       // A chain of openers that ends at a target never recorded may pass through a page whose target
       // was untold, which may have closed since.
@@ -2009,20 +1999,36 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     },
     blankOrigin: (frame) => this.host.guard.blankOrigin(frame),
     writable: (page) => this.chromiumPages.has(page),
-    openedSince: (page, started) => {
-      const id = this.targetOf.get(page);
-      if (id) return (this.created.get(id)?.at ?? -Infinity) >= started;
-      const opener = this.openerOf.get(page);
-      const openerId = opener && this.targetOf.get(opener);
-      // A popup can close before its target can be queried. Look for its opener's closed targets.
-      return (
-        !!openerId &&
-        page.isClosed() &&
-        [...this.created.values()].some((t) => t.opener === openerId && t.closed && t.at >= started)
-      );
+    openedIn: (page, started) => {
+      const find = this.openerRoots();
+      const target = this.untold.has(page) ? undefined : this.targetOf.get(page);
+      // From Chrome's report, not the tabs: a popup has no page until its first load answers. With
+      // the script page's target unknown, every window opened since counts.
+      return [...this.created]
+        .filter(([id, t]) => t.at >= started && (!target || find(id) === find(target)))
+        .map(([, t]) => !!t.closed);
     },
     dialog: (page) => (this.openDialogs.get(page) ?? []).length > 0,
   };
+
+  /**
+   * The targets linked by opener as Chrome reported it, joined: a target's root. In attach mode,
+   * the pages open before it whose opener Chrome did not report are one group.
+   */
+  private openerRoots(): (id: string) => string {
+    const root = new Map<string, string>();
+    const find = (id: string): string => {
+      let at = id;
+      while (root.get(at) && root.get(at) !== at) at = root.get(at) as string;
+      return at;
+    };
+    const link = (id: string, to: string) => find(id) !== find(to) && root.set(find(id), find(to));
+    for (const [id, openerId] of this.targets) if (openerId) link(id, openerId);
+    for (const [id, t] of this.created) link(id, t.opener);
+    const [first, ...rest] = this.unopened;
+    for (const id of rest) if (first) link(id, first);
+    return find;
+  }
 
   /** Records what the browser told of `page`'s target, or that it told nothing. */
   private told(page: Page, info: Awaited<ReturnType<typeof targetInfo>>): void {

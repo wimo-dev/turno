@@ -224,6 +224,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
      * `/host` holds a frame of 127.0.0.1's `/` named `f`; `/nest` holds the other site's `/host`;
      * `/framed` holds a frame of the other site's `/`; `/cleared` clears its sessionStorage as it loads;
      * `/flash` keeps the fragment in its sessionStorage, tells its opener and removes it.
+     * `/pending` answers once `/release` is asked for, `/slow` after 4 seconds, `/never` not at all.
      */
     async function pages() {
       let release: () => void;
@@ -237,6 +238,11 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
           return;
         }
         if (req.url === "/release") release();
+        if (req.url === "/never") return;
+        if (req.url === "/slow") {
+          setTimeout(() => res.end("<title>Slow</title>"), 4000);
+          return;
+        }
         const port = (server.address() as { port: number }).port;
         res.end(
           req.url === "/host"
@@ -690,13 +696,38 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       const earlier = await call(client, "browser_evaluate", {
         function: `() => { window.open("/pending"); return 1; }`,
       });
-      expect(earlier.error, earlier.text).toBe(false);
+      expectWithheld(earlier);
       const passive = await call(client, "browser_evaluate", {
         function: `() => new Promise((done) => { addEventListener("message", () => done(42), { once: true }); void fetch("/release"); })`,
       });
       expect(passive.text).not.toContain("a window opened");
       expect(passive.text).toContain("its result is not shown");
     }, 120_000);
+
+    it.each(["/slow", "/pending", "/never"])(
+      "does not show the result of a script that writes to a popup whose first page is still loading: %s",
+      async (path) => {
+        const s = await pages();
+        addIdentity("script", sb.env);
+        const client = await start("script");
+        await call(client, "browser_navigate", { url: `${s.url}/` });
+        const t = token();
+        const held = await call(client, "browser_evaluate", {
+          function: `() => { window.open("${path}").sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+        });
+        expect(held.text).not.toContain(t);
+        expectWithheld(held);
+        if (path !== "/pending") return;
+        // Its first page loads after the read: the next calls read the window.
+        await call(client, "browser_evaluate", {
+          function: `() => new Promise((done) => { addEventListener("message", () => done(1), { once: true }); void fetch("/release"); })`,
+        });
+        const read = await call(client, "browser_evaluate", { function: `() => "value:" + ${JSON.stringify(t)}` });
+        expect(read.error, read.text).toBe(false);
+        expect(read.text).toContain('"value:[masked]"');
+      },
+      120_000,
+    );
 
     it("gives one follow-up instruction when an opened window shows a dialog", async () => {
       const s = await pages();
