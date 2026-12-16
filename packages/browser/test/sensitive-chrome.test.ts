@@ -520,7 +520,7 @@ describe.skipIf(reason !== undefined)(
       const mine = await start("mine", false, false, true);
       const tried = await call(mine, "browser_navigate", { url: `${site.url}/challenge` });
       expect(tried.text).toMatch(
-        /shows a captcha\. No captcha solver key is configured; .* follow the steps the page asks for/,
+        /shows a captcha\. No captcha solver is configured; only the person can configure one, .*set mine --captcha-provider task-api .* follow the steps the page asks for/,
       );
       const typed = await call(mine, "browser_navigate", { url: `${site.url}/mfa` });
       expect(typed.text).toMatch(

@@ -308,11 +308,13 @@ describe("who answers a challenge page", () => {
       site: "shop.example",
       markers: [],
     });
-    const codes = { codes: true };
+    const codes = { codes: true, identity: "mine" };
     expect(challengeNote(page("verify"), undefined, undefined, undefined, codes)).toMatch(
       /consented to automate their own accounts: follow the steps the page asks for/,
     );
-    expect(challengeNote(page("captcha"), undefined, undefined, undefined, codes)).toMatch(/--captcha-key/);
+    expect(challengeNote(page("captcha"), undefined, undefined, undefined, codes)).toMatch(
+      /set mine --captcha-provider task-api --captcha-endpoint <url> --captcha-key keychain:<item>/,
+    );
     expect(challengeNote(page("captcha"), "identity.json", undefined, undefined, codes)).toMatch(
       /call browser_solve_captcha/,
     );
@@ -321,7 +323,9 @@ describe("who answers a challenge page", () => {
     );
     // The vault's TOTP and the code helper still come first; without code typing, the person.
     expect(challengeNote(page("code"), undefined, "vault", undefined, codes)).toMatch(/call browser_login/);
-    expect(challengeNote(page("code"), undefined, undefined, undefined, { codes: false })).toMatch(/ask the person/);
+    expect(challengeNote(page("code"), undefined, undefined, undefined, { codes: false, identity: "mine" })).toMatch(
+      /ask the person/,
+    );
     for (const kind of ["block", "locked"] as const)
       expect(challengeNote(page(kind), undefined, undefined, undefined, codes)).not.toMatch(/consented/);
   });

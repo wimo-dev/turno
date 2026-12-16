@@ -601,7 +601,7 @@ export function challengeNote(
   solver: string | undefined,
   codeBy?: "vault" | "helper",
   helperProblem?: string,
-  consent?: { codes: boolean },
+  consent?: { codes: boolean; identity: string },
 ): string {
   if (event.kind === "code") {
     const from = event.markers.filter((m) => m.startsWith("channel: ")).map((m) => m.slice("channel: ".length));
@@ -630,7 +630,7 @@ export function challengeNote(
   if (consent && event.kind !== "block") {
     const key =
       event.kind === "captcha"
-        ? " No captcha solver key is configured; the person can set one, if the policy allows it, with turno-browser set <id> --captcha-key in their own terminal."
+        ? ` No captcha solver is configured; only the person can configure one, if the policy allows it, in their own terminal (${names().identity("set", consent.identity)} --captcha-provider task-api --captcha-endpoint <url> --captcha-key keychain:<item>).`
         : "";
     return `This page (${event.site}) shows ${what}.${key} The person consented to automate their own accounts: follow the steps the page asks for (its button or checkbox), and ask the person (with browser_request_human, if this server offers it) only if that does not get through.`;
   }
@@ -2416,7 +2416,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const codeBy = codeInVault ? "vault" : codeByHelper ? "helper" : undefined;
     // A helper that cannot be used is said where the page's way changes: to the agent and the person.
     const helperProblem = codeBy === undefined ? helper.problem : undefined;
-    const consent = this.host.consent ? { codes: this.host.typeCodes } : undefined;
+    const consent = this.host.consent && identity ? { codes: this.host.typeCodes, identity: identity.id } : undefined;
     // Without code typing, a code page under consent is still the person's.
     const consentFor = consent !== undefined && (event.kind !== "code" || consent.codes);
     if (needsPerson(event.kind, this.host.solver !== undefined, codeBy !== undefined, consentFor))
