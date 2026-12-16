@@ -187,9 +187,14 @@ describe("browser doctor: Chrome and the system", () => {
       level: "fail",
       manual: expect.stringMatching(/apt install xvfb.*TURNO_XVFB_PATH/),
     });
-    // Without the setting, the warning names it as a way out.
-    const off = await doctor({ platform: "linux", xDisplays: () => [] });
-    expect(find(off.checks, "system", /no display/)?.manual).toMatch(/TURNO_BROWSER_VIRTUAL_DISPLAY=on/);
+    // auto (the default) starts one where Xvfb is; without Xvfb, or off, the warning says to install it.
+    const auto = { ...sb.env, TURNO_BROWSER_VIRTUAL_DISPLAY: "" };
+    const found = await doctor({ platform: "linux", env: auto, xDisplays: () => [], xvfb: () => "/usr/bin/Xvfb" });
+    expect(find(found.checks, "system", /display/)?.text).toMatch(/is auto: each server that is not headless starts/);
+    for (const env of [auto, sb.env]) {
+      const off = await doctor({ platform: "linux", env, xDisplays: () => [], xvfb: () => undefined });
+      expect(find(off.checks, "system", /no display/)?.manual).toMatch(/install Xvfb .*VIRTUAL_DISPLAY=auto/);
+    }
     // The folders of 11 and 12 are this user's; 13's and 14's belong to another user of the
     // machine (no folder of ours): neither is listed, running or left.
     sb.write("tmp/turno-xvfb-a1/auth", "");

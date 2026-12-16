@@ -24,6 +24,7 @@ export function sandbox(): Sandbox {
     TURNO_BROWSER_ACT_CLI: "off",
     // A test run shows no notification of the system (`notify.ts`).
     TURNO_BROWSER_NOTIFY: "off",
+    TURNO_BROWSER_VIRTUAL_DISPLAY: "off",
   };
   return {
     home,

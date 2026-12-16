@@ -257,17 +257,25 @@ export const CHALLENGE_PHRASES: readonly { kind: ChallengeKind; lang: Lang; phra
 
 /**
  * Marks a vendor's block page carries in any language: its reference number or its fixed
- * English sentence. Only the vendor's label goes to the reputation log, never the number. A page
- * with a phrase above takes that phrase's kind (Cloudflare's captcha page has a Ray ID too); a
- * page with only a vendor mark is a block.
+ * English sentence, or (`markup`) in the page's markup where the page has little text to match:
+ * the frame or script of the vendor's challenge, or the element its button draws into. Only the
+ * vendor's label goes to the reputation log, never the number. A page with a phrase above takes
+ * that phrase's kind (Cloudflare's captcha page has a Ray ID too); a page with only a vendor mark
+ * is a block.
  */
-export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp }[] = [
+export const BLOCK_VENDORS: readonly { marker: string; pattern: RegExp; markup?: true }[] = [
   { marker: "cloudflare: ray id", pattern: /\bray id:? ?[0-9a-f]{16}\b/ },
   { marker: "akamai: reference number", pattern: /\breference ?# ?\d+\.[0-9a-f]+\.\d+\.[0-9a-f]+/ },
   { marker: "imperva: incident id", pattern: /\b(incapsula|imperva)\b.{0,200}\bincident id\b/ },
   { marker: "f5: requested url was rejected", pattern: /\bthe requested url was rejected\b/ },
   // The name alone is a "protected by" footer on normal pages; the block page also has an incident ID.
   { marker: "radware", pattern: /\bradware\b.{0,300}\bincident id\b|\bincident id\b.{0,300}\bradware\b/ },
+  {
+    marker: "datadome: captcha-delivery",
+    pattern: /<(?:iframe|script)\b[^>]*\bsrc=["']?https:\/\/[a-z0-9.-]*\bcaptcha-delivery\.com\//i,
+    markup: true,
+  },
+  { marker: "perimeterx: px-captcha", pattern: /<[a-z]+\b[^>]*\bid=["']?px-captcha["'\s>]/i, markup: true },
 ];
 
 /**

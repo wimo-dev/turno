@@ -13,7 +13,7 @@ import {
   startVirtualDisplay,
   sweepOrphanXvfbs,
   virtualDisplaySkip,
-  virtualDisplayWanted,
+  virtualDisplayMode,
   xauthorityEntry,
 } from "../src/virtual-display.js";
 import { htmlPages } from "./helpers/html-pages.js";
@@ -33,12 +33,13 @@ beforeEach(() => {
 afterEach(() => sb.cleanup());
 
 describe("virtual display: when", () => {
-  it("is on with the flag or TURNO_BROWSER_VIRTUAL_DISPLAY", () => {
-    expect(virtualDisplayWanted({})).toBe(false);
-    expect(virtualDisplayWanted({}, true)).toBe(true);
+  it("is auto by default, on with the flag or TURNO_BROWSER_VIRTUAL_DISPLAY, off when it says so", () => {
+    for (const v of [undefined, "", "auto"])
+      expect(virtualDisplayMode({ TURNO_BROWSER_VIRTUAL_DISPLAY: v })).toBe("auto");
+    expect(virtualDisplayMode({ TURNO_BROWSER_VIRTUAL_DISPLAY: "off" }, true)).toBe("on");
     for (const v of ["on", "1", "true", " ON "])
-      expect(virtualDisplayWanted({ TURNO_BROWSER_VIRTUAL_DISPLAY: v })).toBe(true);
-    expect(virtualDisplayWanted({ TURNO_BROWSER_VIRTUAL_DISPLAY: "off" })).toBe(false);
+      expect(virtualDisplayMode({ TURNO_BROWSER_VIRTUAL_DISPLAY: v })).toBe("on");
+    for (const v of ["off", "0", "false"]) expect(virtualDisplayMode({ TURNO_BROWSER_VIRTUAL_DISPLAY: v })).toBe("off");
   });
 
   it("starts only on Linux, without a display, for a headed server", () => {
@@ -177,12 +178,12 @@ describe.skipIf(chrome !== undefined)(
       await stopSandboxProcesses(sb.home);
     });
 
-    it("runs a headed Chrome without DISPLAY, and stops its Xvfb when the server exits", async () => {
+    it("runs a headed Chrome without DISPLAY by default, and stops its Xvfb when the server exits", async () => {
       const { DISPLAY: _d, WAYLAND_DISPLAY: _w, XAUTHORITY: _x, ...env } = sb.env as Record<string, string>;
       const transport = new StdioClientTransport({
         command: process.execPath,
-        args: [bin, "--virtual-display"],
-        env: { ...env, TMPDIR: sb.home },
+        args: [bin],
+        env: { ...env, TMPDIR: sb.home, TURNO_BROWSER_VIRTUAL_DISPLAY: "auto" },
         cwd: sb.home,
         stderr: "pipe",
       });
@@ -206,6 +207,25 @@ describe.skipIf(chrome !== undefined)(
       expect(alive(pid)).toBe(true);
       await running.pop()!.close();
       expect(await waitFor(() => !alive(pid), 15_000)).toBe(true);
+    }, 90_000);
+
+    it("runs headless by default where Xvfb is missing, and says so", async () => {
+      const { DISPLAY: _d, WAYLAND_DISPLAY: _w, ...env } = sb.env as Record<string, string>;
+      const missing = { ...env, TURNO_BROWSER_VIRTUAL_DISPLAY: "auto", TURNO_XVFB_PATH: join(sb.home, "no-xvfb") };
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [bin],
+        env: missing,
+        stderr: "pipe",
+      });
+      running.push(transport);
+      const stderr: Buffer[] = [];
+      transport.stderr?.on("data", (d: Buffer) => stderr.push(d));
+      const client = new Client({ name: "virtual-display-test", version: "0.0.0" });
+      await client.connect(transport);
+      const url = pages.url("<title>h</title>");
+      expect((await client.callTool({ name: "browser_navigate", arguments: { url } })).isError).toBeFalsy();
+      expect(Buffer.concat(stderr).toString()).toContain("no display and no Xvfb, so Chrome runs headless");
     }, 90_000);
   },
 );

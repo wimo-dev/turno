@@ -17,7 +17,7 @@ import {
   startVirtualDisplay,
   sweepOrphanXvfbs,
   virtualDisplaySkip,
-  virtualDisplayWanted,
+  virtualDisplayMode,
 } from "../virtual-display.js";
 
 /**
@@ -129,12 +129,13 @@ Live view (on by default with an identity; identity.json "live": {"enabled": fal
   --live-wait <duration>   how long a call waits while you have the agent paused (default 2m,
                            "5s" to "30m"); then it fails and tells the agent you still have it
 
-Display (Linux without a desktop; off by default):
+Display (Linux without a desktop):
   --virtual-display        where DISPLAY and WAYLAND_DISPLAY are unset and the server is not
                            --headless, start an Xvfb of this server's own for a headed Chrome
                            (some sites refuse a headless one), and stop it when the server
                            exits; also TURNO_BROWSER_VIRTUAL_DISPLAY=on. Needs Xvfb (or
-                           TURNO_XVFB_PATH); turno-browser doctor checks it
+                           TURNO_XVFB_PATH); turno-browser doctor checks it. The default
+                           (auto) does the same where Xvfb is installed; off: never
 
 Background server (for shell use without turno; turno-browser do starts it):
   --background             serve the identity over MCP streamable HTTP on a Unix socket in a
@@ -259,21 +260,27 @@ function engineKind(argv: BuiltArgv): string | undefined {
 
 // A virtual display of the server's own (`virtual-display.ts`), before anything reads DISPLAY:
 // Playwright's default turns headed once DISPLAY is set. Read and attach mode need no display.
-if (!help && virtualDisplayWanted(process.env, built.virtualDisplay)) {
+const displayMode = virtualDisplayMode(process.env, built.virtualDisplay);
+if (!help && displayMode !== "off") {
   const kind = engineKind(built);
   const headless = built.args.includes("--headless") || /^(1|true)$/i.test(process.env.PLAYWRIGHT_MCP_HEADLESS ?? "");
-  const skip =
-    kind === "lightpanda" || kind === "attach"
-      ? undefined
-      : virtualDisplaySkip(process.platform, process.env, headless);
-  if (kind !== "lightpanda" && kind !== "attach" && skip === undefined) {
-    const xvfb = findXvfb(process.env);
-    if (!xvfb) {
+  const needed =
+    kind !== "lightpanda" &&
+    kind !== "attach" &&
+    virtualDisplaySkip(process.platform, process.env, headless) === undefined;
+  const xvfb = needed ? findXvfb(process.env) : undefined;
+  if (needed && !xvfb) {
+    if (displayMode === "on") {
       process.stderr.write(
         `turno-browser-mcp: a virtual display was asked for (--virtual-display or TURNO_BROWSER_VIRTUAL_DISPLAY), and there is no Xvfb: ${XVFB_INSTALL_HINT}, or set TURNO_XVFB_PATH\n`,
       );
       process.exit(2);
     }
+    process.stderr.write(
+      `turno-browser-mcp: no display and no Xvfb, so Chrome runs headless (some sites refuse a headless Chrome); for a headed one, ${XVFB_INSTALL_HINT}\n`,
+    );
+  }
+  if (xvfb) {
     for (const swept of await sweepOrphanXvfbs())
       process.stderr.write(
         swept.action === "survived"
@@ -290,7 +297,8 @@ if (!help && virtualDisplayWanted(process.env, built.virtualDisplay)) {
       );
     } catch (err) {
       process.stderr.write(`turno-browser-mcp: could not start a virtual display: ${(err as Error).message}\n`);
-      process.exit(2);
+      if (displayMode === "on") process.exit(2);
+      process.stderr.write("turno-browser-mcp: Chrome runs headless (TURNO_BROWSER_VIRTUAL_DISPLAY=off skips Xvfb)\n");
     }
   }
 }

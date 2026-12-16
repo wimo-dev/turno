@@ -118,12 +118,20 @@ describe("classifyChallenge in Spanish, Portuguese and by vendor", () => {
     ["vendor-akamai.html", "block", "akamai: reference number"],
     ["vendor-radware.html", "block", "radware"],
     ["vendor-cloudflare-1020.html", "block", "cloudflare: ray id"],
+    // Known by their markup: the page has little text of its own.
+    ["vendor-datadome.html", "block", "datadome: captcha-delivery"],
+    ["vendor-perimeterx.html", "block", "perimeterx: px-captcha"],
   ];
 
   it.each(cases)("%s is %s (%s)", (file, kind, marker) => {
     const found = classifyChallenge(fixture(`challenges/${file}`));
     expect(found?.kind).toBe(kind);
     expect(found?.markers).toContain(marker);
+  });
+
+  it("reads a markup mark only where the vendor's challenge is, not its tag on normal pages", () => {
+    const tag = '<script src="https://js.datadome.co/tags.js"></script><div class="px-captcha"></div>';
+    expect(classifyChallenge(`<html><head><title>Shop</title></head><body>${tag}</body></html>`)).toBeUndefined();
   });
 
   it("lets a phrase decide the kind when a vendor's mark is also there", () => {

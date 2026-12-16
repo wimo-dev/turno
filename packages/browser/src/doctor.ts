@@ -35,7 +35,7 @@ import {
   lightpandaCookieJar,
   lightpandaInstallHint,
 } from "./engine-lightpanda.js";
-import { findTurnoXvfbs, findXvfb, ownXvfbFolder, sweepOrphanXvfbs, virtualDisplayWanted } from "./virtual-display.js";
+import { findTurnoXvfbs, findXvfb, ownXvfbFolder, sweepOrphanXvfbs, virtualDisplayMode } from "./virtual-display.js";
 import {
   type CamoufoxInfo,
   type PlaywrightCoreInfo,
@@ -78,7 +78,7 @@ import { vaultItem, vaultSite, vaultSummary } from "./vault.js";
  *   versions, and a smoke launch on a throwaway profile (headless); with none, the no-admin way
  *   to get one (`install-browser`).
  * - System: a headed Chrome needs the desktop session (macOS) or a display (Linux; with
- *   TURNO_BROWSER_VIRTUAL_DISPLAY on, Xvfb, and the Xvfb of each running server), the secret
+ *   TURNO_BROWSER_VIRTUAL_DISPLAY not off, Xvfb, and the Xvfb of each running server), the secret
  *   store in use (Keychain, Secret Service or Windows DPAPI, and where its files are), and the
  *   memory pressure the system reports (a warning when it is up; never a failure).
  * - Engines: Lightpanda for read mode and Camoufox with the stock Playwright it runs on (both
@@ -278,21 +278,22 @@ function systemChecks(
       text: "Windows: Chrome opens in your desktop session, and the background server listens on a named pipe only your user can send requests to",
     });
   } else if (platform === "linux") {
+    const mode = virtualDisplayMode(env);
+    const found = mode === "off" ? undefined : xvfb(env);
     if (env.DISPLAY || env.WAYLAND_DISPLAY)
       out.push({
         area: "system",
         level: "ok",
         text: `display: ${env.WAYLAND_DISPLAY ? `Wayland ${env.WAYLAND_DISPLAY}` : `X11 ${env.DISPLAY}`}`,
       });
-    else if (virtualDisplayWanted(env)) {
+    else if (mode === "on" || (mode === "auto" && found)) {
       // Each server that is not headless starts an Xvfb of its own (`virtual-display.ts`).
-      const found = xvfb(env);
       out.push(
         found
           ? {
               area: "system",
               level: "ok",
-              text: `no display, and TURNO_BROWSER_VIRTUAL_DISPLAY is on: each server that is not headless starts its own Xvfb (${found})`,
+              text: `no display, and TURNO_BROWSER_VIRTUAL_DISPLAY is ${mode}: each server that is not headless starts its own Xvfb (${found})`,
             }
           : {
               area: "system",
@@ -318,7 +319,7 @@ function systemChecks(
               level: "warn",
               text: "no display: a headed Chrome cannot open here",
               manual:
-                "pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)",
+                "pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: install Xvfb (apt install xvfb, dnf install xorg-x11-server-Xvfb, apk add xvfb) and each server starts and stops its own (TURNO_BROWSER_VIRTUAL_DISPLAY=auto, the default, or on), wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)",
             },
       );
     }

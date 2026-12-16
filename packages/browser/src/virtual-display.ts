@@ -9,11 +9,11 @@ import { type StopOptions, stopChrome } from "./lifecycle.js";
 
 /**
  * A virtual display of the server's own, for a headed Chrome on a Linux machine with no display
- * (a server, a container, a CI runner). Off by default: `TURNO_BROWSER_VIRTUAL_DISPLAY=on` or
- * `turno-browser-mcp --virtual-display` turns it on. Some sites tell a headless Chrome from a
- * headed one however its user agent and client hints are set, and a headed Chrome needs a display.
+ * (a server, a container, a CI runner). `TURNO_BROWSER_VIRTUAL_DISPLAY=auto` (the default) starts
+ * one where Xvfb is installed, `on` (or `--virtual-display`) stops the server without Xvfb, `off`
+ * never starts one. Some sites tell a headless Chrome from a headed one, which needs a display.
  *
- * When it is on, the platform is Linux, DISPLAY and WAYLAND_DISPLAY are unset, and the server
+ * When it is wanted, the platform is Linux, DISPLAY and WAYLAND_DISPLAY are unset, and the server
  * was not asked for `--headless`, the server starts `Xvfb` before anything reads DISPLAY: on a
  * free display number Xvfb picks itself (`-displayfd`), with no TCP listener, and with a
  * MIT-MAGIC-COOKIE in a file only the user can read (`-auth`), so another user of the machine
@@ -36,11 +36,12 @@ const AUTH_FILE = "auth";
 /** The `-auth` argument of an Xvfb a server started, as `ps` joins its arguments. */
 const AUTH_ARG = new RegExp(` -auth (.*?/${DIR_PREFIX}[^/]*/${AUTH_FILE})(?: |$)`);
 
-/** True when the environment or the server flag turns the virtual display on. */
-export function virtualDisplayWanted(env: NodeJS.ProcessEnv, flag = false): boolean {
-  if (flag) return true;
+/** `on` by the server flag or the environment, `off` by the environment (or a value it does not know), else `auto`. */
+export function virtualDisplayMode(env: NodeJS.ProcessEnv, flag = false): "on" | "auto" | "off" {
+  if (flag) return "on";
   const v = env.TURNO_BROWSER_VIRTUAL_DISPLAY?.trim().toLowerCase();
-  return v === "on" || v === "1" || v === "true";
+  if (!v || v === "auto") return "auto";
+  return v === "on" || v === "1" || v === "true" ? "on" : "off";
 }
 
 /** Why the server starts no virtual display even though it is wanted, or undefined when it starts one. */

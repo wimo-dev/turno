@@ -11,18 +11,18 @@ This page is for when `turno browser doctor` reports the finding below: what it 
 
 ```text
   !  no display: a headed Chrome cannot open here
-     manual: pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
+     manual: pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: install Xvfb (apt install xvfb, dnf install xorg-x11-server-Xvfb, apk add xvfb) and each server starts and stops its own (TURNO_BROWSER_VIRTUAL_DISPLAY=auto, the default, or on), wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
 ```
 
 It is a warning; warnings do not change the exit code.
 
 ## Why it happens
 
-turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset and no X server is running. On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.
+turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset, no X server is running, and no server starts a virtual display (Xvfb is not installed, or TURNO_BROWSER_VIRTUAL_DISPLAY is off). On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.
 
 ## Fix
 
-Pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: set TURNO_BROWSER_VIRTUAL_DISPLAY=on (or pass --virtual-display) and each server starts and stops its own Xvfb, wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
+Pass --headless to turno-browser-mcp, run it inside a desktop session, or give it a virtual display: install Xvfb (apt install xvfb, dnf install xorg-x11-server-Xvfb, apk add xvfb) and each server starts and stops its own (TURNO_BROWSER_VIRTUAL_DISPLAY=auto, the default, or on), wrap the command in xvfb-run -a, or run Xvfb :99 (a user service, for example) and set DISPLAY=:99 (in ~/.config/environment.d/ for user services)
 
 No single command fixes this one, so doctor names the manual step.
 

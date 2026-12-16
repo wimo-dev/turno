@@ -146,7 +146,7 @@ function bodyText(html: string): string {
 function markersIn(text: string): string[] {
   return [
     ...CHALLENGE_MARKERS.filter((m) => text.includes(m)),
-    ...BLOCK_VENDORS.filter((v) => v.pattern.test(text)).map((v) => v.marker),
+    ...BLOCK_VENDORS.filter((v) => !v.markup && v.pattern.test(text)).map((v) => v.marker),
   ];
 }
 
@@ -381,7 +381,10 @@ export function classifyChallenge(html: string): { kind: ChallengeKind; markers:
   // one-time-code field (the password comes first otherwise, and the code on the next page).
   const asksCode = codeField(shown) && (!form || ONE_TIME_CODE_FIELD.test(shown));
   const inBody = short ? markersIn(body).filter((m) => counts(m, body, alerts, form)) : [];
-  let markers = [...new Set([...markersIn(title), ...inBody])].filter((m) => asksCode || KIND_OF.get(m) !== "code");
+  const markup = BLOCK_VENDORS.filter((v) => v.markup && v.pattern.test(html)).map((v) => v.marker);
+  let markers = [...new Set([...markersIn(title), ...inBody, ...markup])].filter(
+    (m) => asksCode || KIND_OF.get(m) !== "code",
+  );
   // The field alone says it only on a page of its own: next to a password a phrase must say it too.
   if (asksCode && !form && ONE_TIME_CODE_FIELD.test(shown) && !markers.some((m) => KIND_OF.get(m) === "code"))
     markers.push(CODE_FIELD_MARKER);

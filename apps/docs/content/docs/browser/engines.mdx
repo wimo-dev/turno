@@ -56,25 +56,25 @@ Camoufox or Lightpanda is installed and how to use your own Chrome instead, and
 On Linux without DISPLAY or WAYLAND_DISPLAY, Playwright starts Chrome headless. Some sites tell
 a headless Chrome from a headed one however its user agent and client hints are set, so a page
 that opens in a headed Chrome can refuse a headless one. A virtual display gives Chrome a screen
-on such a machine (a server, a container, a CI runner), and turno can run one per server:
+on such a machine (a server, a container, a CI runner), and turno runs one per server where
+`Xvfb` is installed (`apt install xvfb`, `dnf install xorg-x11-server-Xvfb`, `apk add xvfb`;
+`TURNO_XVFB_PATH` names another binary):
 
 ```sh
-# every turno-browser server on this machine
-export TURNO_BROWSER_VIRTUAL_DISPLAY=on
-# or one server
-turno-browser-mcp --identity work --virtual-display
+export TURNO_BROWSER_VIRTUAL_DISPLAY=auto  # the default: where Xvfb is installed
+export TURNO_BROWSER_VIRTUAL_DISPLAY=on    # Xvfb or no server; one server: --virtual-display
+export TURNO_BROWSER_VIRTUAL_DISPLAY=off   # never
 ```
 
-It is off by default and needs `Xvfb` (`apt install xvfb`, `dnf install xorg-x11-server-Xvfb`,
-`apk add xvfb`; `TURNO_XVFB_PATH` names another binary). With it on, a server that has no display
-and is not `--headless` starts its own Xvfb before Chrome: on a free display number, with no TCP
+A server that has no display and is not `--headless` starts its own Xvfb before Chrome: on a free display number, with no TCP
 listener, and with a random cookie in a folder only you can read, so another user of the machine
 cannot connect to it. Chrome then runs headed, the [live view](/docs/browser/live-view) and
 `turno-browser login` work as on a desktop, and the screen is 1920x1080. The server stops its
 Xvfb when it exits; one a killed server left running is stopped by the next server that starts
 one, or by `turno-browser doctor --fix`. Where a display exists, on macOS and Windows, with
-`--headless`, in read mode and in attach mode, the setting does nothing. A server that should
-start one and finds no Xvfb exits with the install command instead of falling back to headless.
+`--headless`, in read mode and in attach mode, the setting does nothing. With `auto`, a server
+that finds no Xvfb, or whose Xvfb does not start, says so on stderr and runs Chrome headless;
+with `on` it exits with the install command instead.
 
 `turno-browser doctor` says whether the setting is on and Xvfb is installed, lists the Xvfb of
 each running server, and warns about one a server left behind.

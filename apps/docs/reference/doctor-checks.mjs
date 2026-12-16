@@ -509,7 +509,7 @@ export const DOCTOR_CHECKS = [
     source: BROWSER,
     match: "no display",
     title: "There is no display for a headed Chrome",
-    why: "turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset and no X server is running. On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.",
+    why: "turno-browser drives a headed Chrome, and this session has no display: DISPLAY and WAYLAND_DISPLAY are unset, no X server is running, and no server starts a virtual display (Xvfb is not installed, or TURNO_BROWSER_VIRTUAL_DISPLAY is off). On a server without a desktop, a virtual display (Xvfb) gives Chrome a screen: the headed Chrome, the live view and turno-browser login then work as on a desktop.",
   },
   {
     id: "browser-virtual-display-no-xvfb",
