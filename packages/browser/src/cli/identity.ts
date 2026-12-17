@@ -39,7 +39,7 @@ import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
 import { proxyLine } from "./proxy-line.js";
 import { inAgentSession } from "./vault-export.js";
-import { MAX_EXTENSIONS, extensionFolderProblem } from "../extensions.js";
+import { MAX_EXTENSIONS, extensionFolderProblem, extensionReport, rememberExtensions } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
@@ -892,7 +892,8 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     if (settings.sidePanel === false) rows.push(["side panel", "off (--side-panel false); the live view still opens"]);
     const { consent } = effective;
     if (settings.consent) rows.push(["consent", `${consent.value} (${describeOrigin(consent.origin)})`]);
-    if (settings.extensions) rows.push(["extensions", settings.extensions.join(", ")]);
+    for (const [i, e] of extensionReport(id, io.env, settings.extensions ?? []).entries())
+      rows.push([i ? "" : "extensions", e.warn ? s.warn(e.text) : e.text]);
     const permissionsText = describePermissions(settings.permissions);
     if (permissionsText) rows.push(["permissions", `${permissionsText}; every other one as the profile has it`]);
     if (settings.browser !== undefined) rows.push(["browser", m.browserLabel(settings.browser)]);
@@ -1421,6 +1422,9 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
     if (storePassword && !dryRun) rehearse(m, id, patch, io.env);
     if (!dryRun) await storePassword?.();
     settings = dryRun ? rehearse(m, id, patch, io.env) : m.writeIdentitySettings(id, patch, io.env);
+    // How each folder given looks now: show and doctor say when one changes after this.
+    if (!dryRun && extensions !== undefined)
+      rememberExtensions(id, io.env, settings.extensions ?? [], (p.values.extension as string[] | undefined) ?? []);
   } catch (err) {
     if ((err as Error).name === "IdentityError") return fail(flagMessage((err as Error).message));
     throw err;

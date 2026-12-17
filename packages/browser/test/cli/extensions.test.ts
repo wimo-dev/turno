@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
@@ -24,11 +24,17 @@ const refused = (args: string[], message: RegExp, env = sb.env) =>
   expect(cli(api).run("set", args, fakeIo(env))).rejects.toThrow(message);
 
 /** An unpacked extension folder in the sandbox, of the given manifest version. */
-function folder(name: string, version = 3): string {
+function folder(name: string, version = 3, release = "1.0"): string {
   const dir = join(sb.home, name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ manifest_version: version, name, version: "1.0" }));
+  writeFileSync(join(dir, "manifest.json"), JSON.stringify({ manifest_version: version, name, version: release }));
   return dir;
+}
+
+async function show(): Promise<string> {
+  const io = fakeIo(sb.env);
+  expect(await cli(api).run("show", ["work"], io)).toBe(0);
+  return io.lines.join("\n");
 }
 
 describe("the person's own extensions on the command line", () => {
@@ -59,5 +65,21 @@ describe("the person's own extensions on the command line", () => {
     const plan = planSettings({ extensions: [folder("one")] }, undefined);
     expect(plan.patch).toEqual({});
     expect(plan.leftOut).toEqual([{ key: "extensions", why: expect.stringMatching(/the folders are this machine's/) }]);
+  });
+
+  it("show names each one, and says when a folder changed since it was set, is missing or unreadable", async () => {
+    const [one, two] = [folder("one"), folder("two")];
+    await json(["work", "--extension", one, "--extension", two]);
+    expect(await show()).toContain(`one 1.0 (${one})`);
+    folder("one", 3, "2.0");
+    rmSync(two, { recursive: true });
+    const changed = await show();
+    expect(changed).toContain(`one 2.0 (${one}) changed since it was set: then one 1.0, now one 2.0`);
+    expect(changed).toContain(`${two} does not exist`);
+    // Set again, the folder as it is now is what later changes are measured against.
+    await json(["work", "--extension", one]);
+    expect(await show()).not.toContain("changed since it was set");
+    chmodSync(join(one, "manifest.json"), 0o200);
+    expect(await show()).toMatch(/the manifest.json of .* cannot be read \(EACCES\)/);
   });
 });

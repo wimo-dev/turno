@@ -1,5 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative } from "node:path";
+import { identityStateDir } from "./ids.js";
 import type { BrowserContext } from "patchright-core";
 
 /**
@@ -24,13 +26,16 @@ export function extensionProblems(v: unknown, out: string[]): void {
 /** Why `dir` is not an unpacked Manifest V3 extension (`set --extension` checks it), or undefined. */
 export function extensionFolderProblem(dir: string): string | undefined {
   if (!isAbsolute(dir)) return `the extension folder ${dir} is not an absolute path`;
+  if (!existsSync(dir)) return `${dir} does not exist`;
   let manifest: { manifest_version?: unknown };
   try {
     manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as typeof manifest;
-  } catch {
-    return existsSync(join(dir, "manifest.json"))
-      ? `the manifest.json of ${dir} is not valid JSON`
-      : `${dir} has no manifest.json: pass the folder of an unpacked extension`;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") return `${dir} has no manifest.json: pass the folder of an unpacked extension`;
+    return code
+      ? `the manifest.json of ${dir} cannot be read (${code})`
+      : `the manifest.json of ${dir} is not valid JSON`;
   }
   if (manifest.manifest_version !== 3)
     return `${dir} is not a Manifest V3 extension: Chrome no longer runs Manifest V2 extensions`;
@@ -67,4 +72,72 @@ export function extensionsEngineClash(engine: string, extensions: readonly strin
   if (!extensions?.length || engine === "chrome") return undefined;
   const what = engine === "attach" ? "attach mode, where your Chrome has its own extensions" : `the ${engine} engine`;
   return `identity.json extensions does not go with ${what}: only the Chrome turno launches loads them. Remove them (turno-browser set <id> --no-extensions) or let turno launch Chrome.`;
+}
+
+/** A folder as `set` saw it, or as it is now: its manifest's name and version, and a fingerprint of its files. */
+type Seen = { name: string; version: string; files: string };
+
+/** What `dir` holds now, or why it is no Manifest V3 extension. */
+function seeNow(dir: string): Seen | { problem: string } {
+  const problem = extensionFolderProblem(dir);
+  if (problem) return { problem };
+  const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { name?: unknown; version?: unknown };
+  const hash = createHash("sha256");
+  for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()) {
+    const st = statSync(join(dir, f));
+    if (st.isFile()) hash.update(`${relative(dir, join(dir, f))} ${st.size} ${st.mtimeMs}\n`);
+  }
+  return { name: String(m.name ?? basename(dir)), version: String(m.version ?? "?"), files: hash.digest("hex") };
+}
+
+const seenFile = (id: string, env: NodeJS.ProcessEnv) => join(identityStateDir(id, env), "extensions.json");
+
+function readSeen(id: string, env: NodeJS.ProcessEnv): Record<string, Seen> {
+  if (!existsSync(seenFile(id, env))) return {};
+  return JSON.parse(readFileSync(seenFile(id, env), "utf8")) as Record<string, Seen>;
+}
+
+/** Keeps how `set` saw the folders it was given, for the identity's `list`; others are forgotten. */
+export function rememberExtensions(
+  id: string,
+  env: NodeJS.ProcessEnv,
+  list: readonly string[],
+  given: readonly string[],
+) {
+  const seen = readSeen(id, env);
+  const next: Record<string, Seen> = {};
+  for (const dir of list) {
+    const now = given.includes(dir) ? seeNow(dir) : seen[dir];
+    if (now && !("problem" in now)) next[dir] = now;
+  }
+  mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
+  writeFileSync(seenFile(id, env), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+}
+
+/**
+ * One line per folder, for `show`, `doctor` and the server's start: its name and version, and a
+ * warning when it is missing, unreadable, not Manifest V3, or changed since `set` (with the name
+ * and version then and now). A changed folder still loads as it is.
+ */
+export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readonly string[]) {
+  let seen: Record<string, Seen>;
+  try {
+    seen = readSeen(id, env);
+  } catch (err) {
+    const text = `${seenFile(id, env)} cannot be read (${(err as Error).message}): whether a folder changed since it was set is unknown`;
+    return [{ dir: "", warn: true, text }];
+  }
+  return dirs.map((dir) => {
+    const now = seeNow(dir);
+    if ("problem" in now) return { dir, warn: true, text: now.problem };
+    const then = seen[dir];
+    const label = `${now.name} ${now.version} (${dir})`;
+    if (then && then.files !== now.files)
+      return {
+        dir,
+        warn: true,
+        text: `${label} changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`,
+      };
+    return { dir, warn: false, text: label };
+  });
 }

@@ -38,7 +38,7 @@ import { IdleTimer, idleMs } from "./idle-timer.js";
 import { type ClientInfo, type IdleTimerLike, type McpConfig, playwright, upstream } from "./upstream.js";
 import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
-import { extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
+import { extensionReport, extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
 import type { ExitProxy } from "./exit-geo.js";
 
@@ -425,6 +425,10 @@ const chromeEngine: Engine = {
       try {
         // Before any page of the agent's asks: a prompt in a window waits for a person.
         await applyPermissions(context, geo.permissions);
+        // A folder changed since it was set still loads as it is; the log says so.
+        if (identity)
+          for (const e of extensionReport(identity.id, identity.env, extensionsToLoad(settings)))
+            if (e.warn) process.stderr.write(`turno-browser-mcp: extension ${e.text}\n`);
         await loadExtensions(context, extensionsToLoad(settings));
       } catch (err) {
         await browser.close().catch(() => {});

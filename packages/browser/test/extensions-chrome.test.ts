@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { rememberExtensions } from "../src/extensions.js";
 import { addIdentity, identityDir } from "../src/identities.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -49,6 +50,9 @@ async function marked(id: string, url: string, writes: string[] = []): Promise<s
     stderr: "pipe",
   });
   running.push(transport);
+  transport.stderr?.on("data", (d) => {
+    logs += d;
+  });
   const client = new Client({ name: "extensions", version: "0.0.0" });
   await client.connect(transport);
   const opened = await client.callTool({ name: "browser_navigate", arguments: { url } });
@@ -61,6 +65,9 @@ async function marked(id: string, url: string, writes: string[] = []): Promise<s
     results.push(await client.callTool({ name: "browser_evaluate", arguments: { function: "() => 1", filename } }));
   return results.flatMap((r) => (r as { content: { text?: string }[] }).content.map((c) => c.text ?? "")).join("\n");
 }
+
+/** What the servers `marked` started wrote to stderr. */
+let logs = "";
 
 const restart = async () => {
   await running.pop()?.close();
@@ -92,6 +99,13 @@ describe.skipIf(reason !== undefined)(
       expect(writes.split("never reach inside an identity's own extensions")).toHaveLength(5);
       await restart();
       expect(await marked("own", url)).toContain("ext=marked");
+      // Changed since it was set, it still loads, and the server's log says so.
+      const dir = join(sb.home, "marker");
+      rememberExtensions("own", sb.env, [dir], [dir]);
+      writeFileSync(join(dir, "mark.js"), 'document.documentElement.dataset.ext = "marked"; // changed');
+      await restart();
+      expect(await marked("own", url)).toContain("ext=marked");
+      expect(logs).toContain(`extension marker 1.0 (${dir}) changed since it was set: then marker 1.0, now marker 1.0`);
 
       await restart();
       writeIdentitySettings("own", { policy: { disabled: ["extensions"] } }, sb.env);
