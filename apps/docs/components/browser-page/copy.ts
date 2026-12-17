@@ -722,7 +722,7 @@ const en: BrowserCopy = {
           {
             id: "sharing",
             title: "Several agents, one browser",
-            text: "Several agent sessions use one identity's Chrome at once when they reach the same server: turno's gateway, or `turno-browser do`. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own. `turno-browser tabs <id>` and `sessions <id>` show which session holds each tab. `host set --max-browsers 4` caps the browsers running at once on the machine: a launch over it waits for a slot.",
+            text: "Several agent sessions use one identity's Chrome at once when they reach the same server: turno's gateway, or `turno-browser do`. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own. `turno-browser tabs <id>` and `sessions <id>` show which session holds each tab. `turno-browser host set --max-browsers 4` caps the browsers running at once on the machine: a launch over it waits for a slot.",
             run: TOOL.close,
             more: { text: "Sharing a browser", href: `${DOCS}/sharing` },
             words: ["session"],
@@ -1342,7 +1342,7 @@ const es: BrowserCopy = {
           {
             id: "sharing",
             title: "Varios agentes, un navegador",
-            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad cuando llegan al mismo servidor: el gateway de turno, o `turno-browser do`. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas. `turno-browser tabs <id>` y `sessions <id>` muestran qué sesión tiene cada pestaña. `host set --max-browsers 4` fija un tope de navegadores que corren a la vez en la máquina: un arranque que lo pase espera un lugar libre.",
+            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad cuando llegan al mismo servidor: el gateway de turno, o `turno-browser do`. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas. `turno-browser tabs <id>` y `sessions <id>` muestran qué sesión tiene cada pestaña. `turno-browser host set --max-browsers 4` fija un tope de navegadores que corren a la vez en la máquina: un arranque que lo pase espera un lugar libre.",
             run: TOOL.close,
             more: { text: "Compartir un navegador", href: `${DOCS}/sharing` },
             words: ["sesión"],
