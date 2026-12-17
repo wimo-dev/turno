@@ -38,6 +38,7 @@ import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
 import { proxyLine } from "./proxy-line.js";
+import { describeGeolocation, parseGeolocation } from "../geolocation.js";
 import { inAgentSession } from "./vault-export.js";
 import { MAX_EXTENSIONS, extensionFolderProblem, extensionReport, rememberExtensions } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
@@ -894,6 +895,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     if (settings.consent) rows.push(["consent", `${consent.value} (${describeOrigin(consent.origin)})`]);
     for (const [i, e] of extensionReport(id, io.env, settings.extensions ?? []).entries())
       rows.push([i ? "" : "extensions", e.warn ? s.warn(e.text) : e.text]);
+    if (settings.geolocation) rows.push(["geolocation", describeGeolocation(settings.geolocation)]);
     const permissionsText = describePermissions(settings.permissions);
     if (permissionsText) rows.push(["permissions", `${permissionsText}; every other one as the profile has it`]);
     if (settings.browser !== undefined) rows.push(["browser", m.browserLabel(settings.browser)]);
@@ -987,6 +989,7 @@ const SET_FLAGS: FlagSpec = {
   extension: { type: "string", multiple: true },
   "no-extension": { type: "string", multiple: true },
   "no-extensions": { type: "boolean" },
+  geolocation: { type: "string" },
   force: { type: "boolean" },
   "dry-run": { type: "boolean" },
   ...JSON_FLAG,
@@ -1001,7 +1004,7 @@ export const SET_SYNOPSIS =
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
-  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
+  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--geolocation <lat>,<lon>[,<m>]|exit|none] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** `--disable`'s help, from the policy's own list so it cannot drift: 61 columns after the flag column. */
 const DISABLE_HELP = wrap(`features that do not exist for it: ${FEATURE_NAMES.join(", ")}`, 61).join(
@@ -1189,6 +1192,10 @@ Consent (from your own terminal only; read when the server starts):
   --consent full|off              full: the agent types one-time codes and makes the last click
                                   itself; vault values, cookies and tokens stay masked. off (the
                                   default) removes it
+  --geolocation <lat>,<lon>[,<m>]|exit|none
+                                  where pages are told they are, to sites --permissions lets ask;
+                                  exit: where the proxy exits, and denied to every site without
+                                  one. none (the default) leaves the system's
 
 Your own extensions (from your own terminal only; loaded each time the agent's Chrome starts, not in login):
   --extension <folder>            add an unpacked Manifest V3 extension (an absolute path; up to
@@ -1412,6 +1419,18 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   if (consent !== undefined) patch.consent = consent;
   const extensions = extensionsPatch(p, current?.extensions, io.env);
   if (extensions !== undefined) patch.extensions = extensions;
+  const geolocation = str(p, "geolocation");
+  if (geolocation !== undefined) {
+    if (inAgentSession(io.env))
+      return fail(
+        "--geolocation is set only in your own terminal, not in an agent session: it decides what sites learn of where you are",
+      );
+    try {
+      patch.geolocation = parseGeolocation(geolocation);
+    } catch (err) {
+      return fail((err as Error).message);
+    }
+  }
   if (!hasSettings(patch))
     return fail(`nothing to set: pass ${SETTINGS_FLAG_NAMES.join(", ")} (an empty value removes one)`);
   const switched = patch.browser !== undefined ? browserSwitch(c, id, current, patch, bool(p, "force"), io) : undefined;

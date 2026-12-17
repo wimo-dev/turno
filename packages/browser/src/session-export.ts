@@ -352,7 +352,7 @@ const PERSON_KEYS: Record<string, string> = {
   consent: "off here: only turno-browser set <id> --consent full, run in your own terminal, turns it on",
   extensions:
     "none here: the folders are this machine's; turno-browser set <id> --extension <folder>, run in your own terminal, adds one",
-  geolocation: "the system's here: where pages are told they are is decided on each machine, in its identity.json",
+  geolocation: "the system's here: only turno-browser set <id> --geolocation, run in your own terminal, sets one",
 };
 
 /** identity.json as an export holds it: without the keys only the person sets (`PERSON_KEYS`). */

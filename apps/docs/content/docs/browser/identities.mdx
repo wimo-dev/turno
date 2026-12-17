@@ -139,9 +139,16 @@ turno-browser set app --permissions default               # all of them
 
 ## Geolocation
 
-`geolocation` in `identity.json` (format 18), such as `{ "latitude": 19.43, "longitude": -99.13, "accuracy": 100 }` (accuracy in meters, 100 by default), sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `permissions` lets ask; it grants nothing by itself. Only you set it. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location; and a server where that tool already ran opens no Chrome for the identity until it restarts. A Chrome already open keeps the settings it started with: `geolocation` applies at the next launch.
+`--geolocation` (format 18) sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `--permissions` lets ask; it grants nothing by itself. Only you set it, from your own terminal: an agent session can neither set nor remove it, since it decides what sites learn of where you are. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location; and a server where that tool already ran opens no Chrome for the identity until it restarts. A Chrome already open keeps the settings it started with: `geolocation` applies at the next launch.
 
-`"geolocation": "exit"` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+```sh
+turno-browser set app --geolocation 19.43,-99.13        # latitude, longitude; accuracy 100 m
+turno-browser set app --geolocation 19.43,-99.13,500    # within 500 m
+turno-browser set app --geolocation exit                # where the proxy exits
+turno-browser set app --geolocation none                # the system's again
+```
+
+`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
 
 ## Your own extensions
 

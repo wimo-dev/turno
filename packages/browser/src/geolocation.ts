@@ -21,6 +21,25 @@ export function geolocationProblems(v: unknown, out: string[]): void {
     out.push("geolocation.accuracy must be 1 to 100000 meters");
 }
 
+/** `--geolocation <lat>,<lon>[,<accuracy>]|exit|none`: the value to store, null to remove it. */
+export function parseGeolocation(text: string): Geolocation | null {
+  const t = text.trim().toLowerCase();
+  if (t === "none") return null;
+  if (t === "exit") return "exit";
+  const parts = t.split(",");
+  const [latitude, longitude, accuracy] = parts.map((p) => (p.trim() ? Number(p) : Number.NaN));
+  if (parts.length < 2 || parts.length > 3 || [latitude, longitude, accuracy].some((n) => Number.isNaN(n)))
+    throw new Error(`--geolocation takes <latitude>,<longitude>[,<accuracy in m>], exit or none, not "${text}"`);
+  return { latitude: latitude!, longitude: longitude!, ...(accuracy === undefined ? {} : { accuracy }) };
+}
+
+/** One line for `show`. */
+export function describeGeolocation(g: Geolocation): string {
+  return g === "exit"
+    ? "where the proxy exits; denied to every site without a proxy or an exit point"
+    : `${g.latitude}, ${g.longitude} (within ${g.accuracy ?? 100} m)`;
+}
+
 /**
  * What a launch does with the setting: the coordinates for the context, or the permissions with
  * the location denied to every site and why.
@@ -43,13 +62,13 @@ export async function launchGeolocation(
 export function geolocationEngineClash(engine: string, geolocation: unknown): string | undefined {
   if (geolocation === undefined || engine === "chrome") return undefined;
   const what = engine === "attach" ? "attach mode, where your Chrome reports its own location" : `the ${engine} engine`;
-  return `identity.json geolocation does not go with ${what}: only the Chrome turno launches sets it. Remove it from identity.json or let turno launch Chrome.`;
+  return `identity.json geolocation does not go with ${what}: only the Chrome turno launches sets it. Remove it (turno-browser set <id> --geolocation none) or let turno launch Chrome.`;
 }
 
 /** Why `tool` is refused for an identity with a geolocation: code there can grant it to any site. */
 export function geolocationToolRefusal(tool: string, id: string, geolocation: unknown): string | undefined {
   if (tool !== "browser_run_code_unsafe" || geolocation === undefined) return undefined;
-  return `browser_run_code_unsafe is refused while identity "${id}" has a geolocation: code run there could grant any site the location, or open a context without it. Removing geolocation from its identity.json lifts it.`;
+  return `browser_run_code_unsafe is refused while identity "${id}" has a geolocation: code run there could grant any site the location, or open a context without it. turno-browser set ${id} --geolocation none, from your own terminal, lifts it.`;
 }
 
 /**

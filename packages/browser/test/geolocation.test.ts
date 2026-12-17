@@ -30,7 +30,7 @@ it("identity.json geolocation is format 18, in range, only with the Chrome turno
   expect(write({ latitude: 0, longitude: 0, accuracy: 0 })).toThrow(/accuracy must be 1 to 100000 meters/);
   expect(write("exit", { engine: "lightpanda" })).toThrow(/geolocation does not go with the lightpanda engine/);
   expect(planSettings({ geolocation: "exit" }, undefined).leftOut).toEqual([
-    { key: "geolocation", why: expect.stringMatching(/decided on each machine/) },
+    { key: "geolocation", why: expect.stringMatching(/only turno-browser set <id> --geolocation/) },
   ]);
 });
 
@@ -70,6 +70,6 @@ it("refuses browser_run_code_unsafe while the identity has a geolocation", async
   expect(createEngine(cfg).refuse?.("browser_run_code_unsafe", identity)).toBeUndefined();
   write("exit")();
   expect(createEngine(cfg).refuse?.("browser_run_code_unsafe", identity)).toMatch(
-    /refused while identity "work" has a geolocation: .*Removing geolocation from its identity.json lifts it/,
+    /refused while identity "work" has a geolocation: .*turno-browser set work --geolocation none, from your own terminal, lifts it/,
   );
 });
