@@ -890,7 +890,8 @@ The live view's Hand back button does the same.`,
 storage state format, values as they are, with mode 600. It runs only in your own terminal: an
 agent session is refused, and the MCP tool browser_storage_state keeps masking session values. A
 policy with "storage" in its disabled list refuses it. Whoever reads the file is signed in as you.
-Close the identity's browser first: its profile is read with Chrome closed.`,
+Close the identity's browser first: turno reads the profile in a headless Chrome of its own,
+which cannot open it while that browser runs.`,
       flags: ["--out", "--force"],
       run: run("storage-state"),
     },
