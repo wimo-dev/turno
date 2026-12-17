@@ -139,7 +139,7 @@ turno-browser set app --permissions default               # all of them
 
 ## Geolocation
 
-`--geolocation` (format 18) sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `--permissions` lets ask; it grants nothing by itself. Only you set it, from your own terminal: an agent session can neither set nor remove it, since it decides what sites learn of where you are. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location; and a server where that tool already ran opens no Chrome for the identity until it restarts. A Chrome already open keeps the settings it started with: `geolocation` applies at the next launch.
+`--geolocation` (format 18) sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `--permissions` lets ask; it grants nothing by itself. Only you set it, from your own terminal: an agent session can neither set nor remove it, since it decides what sites learn of where you are. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location; and a server where that tool already ran opens no Chrome for the identity until it restarts or `--geolocation none` removes the setting. A Chrome already open keeps the settings it started with: `geolocation` applies at the next launch.
 
 ```sh
 turno-browser set app --geolocation 19.43,-99.13        # latitude, longitude; accuracy 100 m
@@ -148,7 +148,7 @@ turno-browser set app --geolocation exit                # where the proxy exits
 turno-browser set app --geolocation none                # the system's again
 ```
 
-`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
 
 ## Your own extensions
 

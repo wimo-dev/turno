@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
@@ -27,6 +27,7 @@ const GEO_ENDPOINT = "https://get.geojs.io/v1/ip/geo.json";
 const TTL_MS = 24 * 60 * 60 * 1000;
 
 const FILE = "exit-geo.json";
+const SALT_FILE = "exit-geo.salt";
 
 /** What the lookup keeps: never the address itself. */
 export interface ExitGeo {
@@ -39,7 +40,10 @@ export interface ExitGeo {
   /** The exit point to two decimals (about 1 km), when the reply had one. */
   latitude?: number;
   longitude?: number;
-  /** A hash of the proxy's user name, which can pick the exit's country on one gateway; never the password. */
+  /**
+   * The proxy's user name, which can pick the exit's country on one gateway, as an HMAC keyed by
+   * this install's salt (`userKey`): never the name itself, an unsalted hash or the password.
+   */
   user?: string;
   checkedAt: number;
 }
@@ -183,6 +187,32 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The proxy user's key for the cache, or undefined without a user name. The salt is made on first
+ * use, 32 random bytes in a 0600 file next to the cache, so the cache alone does not tell which
+ * user it was; with the salt missing it is made again (every kept entry then misses), and with it
+ * unreadable there is no key (null), so every entry misses: never an unsalted hash.
+ */
+function userKey(id: string, env: NodeJS.ProcessEnv, proxy: ExitProxy): string | null | undefined {
+  if (!proxy.username) return undefined;
+  const dir = identityStateDir(id, env);
+  const file = join(dir, SALT_FILE);
+  let salt: Buffer;
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx" });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") return null;
+  }
+  try {
+    salt = readFileSync(file);
+  } catch {
+    return null;
+  }
+  if (salt.length < 32) return null;
+  return createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16);
 }
 
 function writeExitGeo(id: string, env: NodeJS.ProcessEnv, geo: ExitGeo): void {
@@ -339,10 +369,11 @@ export async function checkExit(
 ): Promise<string[]> {
   if (exitCheckOff(identity.env)) return [];
   try {
+    const user = userKey(identity.id, identity.env, proxy);
     let geo = readExitGeo(identity.id, identity.env, proxy.server);
-    if (!geo) {
+    if (!geo || geo.user !== user) {
       const found = await lookup(proxy);
-      geo = { proxy: proxyKey(proxy.server), ...found, checkedAt: Date.now() };
+      geo = { proxy: proxyKey(proxy.server), ...found, ...(user ? { user } : {}), checkedAt: Date.now() };
       writeExitGeo(identity.id, identity.env, geo);
     }
     return geoProblems(geo, presented);
@@ -372,7 +403,7 @@ export async function exitPoint(
   lookup: typeof lookupExit = lookupExit,
 ): Promise<{ latitude: number; longitude: number } | { error: string }> {
   if (exitCheckOff(identity.env)) return { error: "the exit lookup is off (TURNO_BROWSER_EXIT_CHECK)" };
-  const user = proxy.username ? createHash("sha256").update(proxy.username).digest("hex").slice(0, 16) : undefined;
+  const user = userKey(identity.id, identity.env, proxy);
   let geo = readExitGeo(identity.id, identity.env, proxy.server);
   if (geo?.latitude === undefined || geo.user !== user) {
     try {

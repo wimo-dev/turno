@@ -1,11 +1,12 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createEngine } from "../src/engine.js";
-import { exitPoint } from "../src/exit-geo.js";
+import { checkExit, exitPoint } from "../src/exit-geo.js";
 import { identityStateDir } from "../src/ids.js";
 import { upstream } from "../src/upstream.js";
-import { launchGeolocation } from "../src/geolocation.js";
+import { geolocationLaunchRefusal, launchGeolocation } from "../src/geolocation.js";
 import { addIdentity } from "../src/identities.js";
 import { planSettings } from "../src/session-export.js";
 import { writeIdentitySettings } from "../src/settings.js";
@@ -72,4 +73,58 @@ it("refuses browser_run_code_unsafe while the identity has a geolocation", async
   expect(createEngine(cfg).refuse?.("browser_run_code_unsafe", identity)).toMatch(
     /refused while identity "work" has a geolocation: .*turno-browser set work --geolocation none, from your own terminal, lifts it/,
   );
+});
+
+/** A lookup that answers `country` and counts its calls. */
+function counted(country: string, timezone: string) {
+  const lookup = async () => {
+    lookup.calls++;
+    return { country, timezone, latitude: 1.5, longitude: 2.5 };
+  };
+  lookup.calls = 0;
+  return lookup;
+}
+const gateway = { server: "http://127.0.0.1:9", username: "cust-country-mx", password: "pw" };
+const presented = { timezone: "America/Mexico_City" };
+
+it("the launch refusal after browser_run_code_unsafe says how to lift it from your own terminal", () => {
+  expect(geolocationLaunchRefusal("work", "exit", true)).toMatch(
+    /Restart the server .* or lift it with turno-browser set work --geolocation none, from your own terminal/,
+  );
+});
+
+it("the exit check looks up again for another user name on the same proxy", async () => {
+  const id = { id: "work", env: sb.env };
+  const mx = counted("MX", "America/Mexico_City");
+  expect(await checkExit(id, gateway, presented, mx)).toEqual([]);
+  expect(await checkExit(id, gateway, presented, mx)).toEqual([]);
+  expect(mx.calls).toBe(1);
+  const de = counted("DE", "Europe/Berlin");
+  expect(await checkExit(id, { ...gateway, username: "cust-country-de" }, presented, de)).not.toEqual([]);
+  expect(de.calls).toBe(1);
+});
+
+it("keeps the proxy user only salted, and misses every entry without a readable salt", async () => {
+  const id = { id: "work", env: sb.env };
+  const file = join(identityStateDir("work", sb.env), "exit-geo.json");
+  const salt = join(identityStateDir("work", sb.env), "exit-geo.salt");
+  const mx = counted("MX", "America/Mexico_City");
+  await exitPoint(id, gateway, mx);
+  const unsalted = createHash("sha256").update(gateway.username).digest("hex").slice(0, 16);
+  expect(readFileSync(file, "utf8")).toMatch(/"user": "[0-9a-f]{16}"/);
+  expect(readFileSync(file, "utf8")).not.toContain(unsalted);
+  expect(statSync(salt).mode & 0o777).toBe(0o600);
+  await exitPoint(id, gateway, mx);
+  expect(mx.calls).toBe(1);
+  // A new salt: the kept entry no longer matches.
+  rmSync(salt);
+  await exitPoint(id, gateway, mx);
+  expect(mx.calls).toBe(2);
+  // An unreadable one: no key at all, so a lookup every time, and no user kept.
+  chmodSync(salt, 0o000);
+  await exitPoint(id, gateway, mx);
+  await checkExit(id, gateway, presented, mx);
+  expect(mx.calls).toBe(4);
+  expect(JSON.parse(readFileSync(file, "utf8")).user).toBeUndefined();
+  chmodSync(salt, 0o600);
 });

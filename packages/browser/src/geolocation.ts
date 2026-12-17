@@ -77,5 +77,5 @@ export function geolocationToolRefusal(tool: string, id: string, geolocation: un
  */
 export function geolocationLaunchRefusal(id: string, geolocation: unknown, codeRan: boolean): string | undefined {
   if (!codeRan || geolocation === undefined) return undefined;
-  return `identity "${id}" has a geolocation, and browser_run_code_unsafe ran earlier in this server: code run there can grant any site the location in every Chrome this server opens, so none is opened. Restart the server (end the agent session, or reconnect the MCP server) to use the identity.`;
+  return `identity "${id}" has a geolocation, and browser_run_code_unsafe ran earlier in this server: code run there can grant any site the location in every Chrome this server opens, so none is opened. Restart the server (end the agent session, or reconnect the MCP server) to use the identity, or lift it with turno-browser set ${id} --geolocation none, from your own terminal.`;
 }
