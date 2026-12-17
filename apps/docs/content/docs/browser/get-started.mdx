@@ -230,7 +230,7 @@ Start a new agent session to load it. Sign in to your sites once with turno-brow
 
 Without `--identity` it uses the only identity there is.
 
-Run as `turno browser setup` (or `init`), each form also sets `TURNO_BROWSER_NAMES=turno` on the server, so its messages name turno's commands: `-e` for Claude Code and Gemini, `--env` for Codex and Copilot, and an `env` entry in the config file.
+Run as `turno browser setup` (or `init`), each form also sets `TURNO_BROWSER_NAMES=turno` on the server, so its messages name turno's commands: `-e` for Claude Code and Gemini, `--env` for Codex and Copilot, and an `env` entry in the config file. A server registered before, without that entry, is left as it is: `init` says so and prints the command that removes it, so the next `init` registers it again.
 
 ## The first call
 

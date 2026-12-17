@@ -372,11 +372,16 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
       mcp.config = cfg.config;
       for (const l of setupLines(cfg)) say(l);
     } else if (there) {
-      const matches = there.command === command && sameArgs(there.args, cfg.args);
+      const same = there.command === command && sameArgs(there.args, cfg.args);
+      // Registered before turno's names: it runs the same, but names turno-browser's commands.
+      const before = same && Object.entries(namesEnv()).some(([k, v]) => there.env?.[k] !== v);
+      const matches = same && !before;
       mcp.status = matches ? "already" : "differs";
       if (matches) say(`${label} already has the browser "${id}" (${cfg.server} in ${mcp.file}); nothing to add.`);
       else {
-        const note = `${label} already has a server named ${cfg.server} in ${mcp.file}, with another command (${[there.command ?? "?", ...(there.args ?? [])].join(" ")}); it was left as it is.`;
+        const note = before
+          ? `${label} has the browser "${id}" (${cfg.server} in ${mcp.file}) registered before turno's names, so its messages name turno-browser's commands; it was left as it is.`
+          : `${label} already has a server named ${cfg.server} in ${mcp.file}, with another command (${[there.command ?? "?", ...(there.args ?? [])].join(" ")}); it was left as it is.`;
         mcp.notes = [...mcp.notes, note];
         say(note);
         if (info?.remove) say(`To replace it: ${shellLine(info.remove(cfg.server))}, then run this again.`);

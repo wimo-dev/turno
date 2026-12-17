@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TURNO_NAMES } from "turno-core/paths";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { agentServers } from "../src/agent-mcp.js";
 import { addWords, setupConfig } from "../src/cli/setup.js";
 import { startBackground } from "../src/client.js";
 import { STANDALONE_NAMES, useNames } from "../src/names.js";
@@ -65,4 +66,28 @@ it("starts a background server and a replay with turno's names only when this pr
   expect([await started(), await replayed()]).toEqual(["names=undefined", undefined]);
   useNames(TURNO_NAMES);
   expect([await started(), await replayed()]).toEqual(["names=turno", "turno"]);
+});
+
+it("reads a Codex server's env, as a table or inline", () => {
+  const file = join(sb.home, "config.toml");
+  writeFileSync(
+    file,
+    [
+      "[mcp_servers.browser-a]",
+      'command = "turno-browser-mcp"',
+      "[mcp_servers.browser-a.env]",
+      'TURNO_BROWSER_NAMES = "turno"',
+      "[mcp_servers.browser-b]",
+      'command = "turno-browser-mcp"',
+      'env = { TURNO_BROWSER_NAMES = "turno" }',
+      "[mcp_servers.browser-c]",
+      'command = "turno-browser-mcp"',
+      "",
+    ].join("\n"),
+  );
+  expect(agentServers("codex", sb.env, file).entries.map((e) => e.env)).toEqual([
+    { TURNO_BROWSER_NAMES: "turno" },
+    { TURNO_BROWSER_NAMES: "turno" },
+    undefined,
+  ]);
 });
