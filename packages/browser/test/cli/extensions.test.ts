@@ -98,4 +98,18 @@ describe("the person's own extensions on the command line", () => {
       chmodSync(join(one, "node_modules", "locked"), 0o700);
     }
   });
+
+  it("a listed folder with no record warns that whether it changed is unknown", async () => {
+    const [one, two] = [folder("one"), folder("two")];
+    const unrecorded = `one 1.0 (${one}) is not recorded: whether it changed since it was set is unknown; run turno-browser set work --extension ${one} to record it`;
+    // Listed before records were kept: identity.json alone.
+    api.writeIdentitySettings("work", { extensions: [one] }, sb.env);
+    expect(await show()).toContain(unrecorded);
+    await json(["work", "--extension", one, "--extension", two]);
+    expect(await show()).not.toContain("is not recorded");
+    // A set that fails after the record of `one` was dropped: identity.json still lists it.
+    await refused(["work", "--no-extension", one, "--timezone", "Not/AZone"], /Not\/AZone/);
+    expect(api.checkIdentitySettings("work", sb.env).settings?.extensions).toEqual([one, two]);
+    expect(await show()).toContain(unrecorded);
+  });
 });

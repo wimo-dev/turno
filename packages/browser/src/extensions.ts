@@ -167,10 +167,14 @@ export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readon
       now = { problem: `${dir} cannot be read: ${(err as Error).message}` };
     }
     if ("problem" in now) return { dir, warn: true, text: now.problem };
-    const then = seen[dir]?.files === now.files ? undefined : seen[dir];
-    const was = then
-      ? ` changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`
-      : "";
-    return { dir, warn: then !== undefined, text: `${now.name} ${now.version} (${dir})${was}` };
+    const then = seen[dir];
+    // A folder listed with no record (set before records were kept, or a set that failed half
+    // way) is not called unchanged: nothing says how it looked.
+    const was = !then
+      ? ` is not recorded: whether it changed since it was set is unknown; run turno-browser set ${id} --extension ${dir} to record it`
+      : then.files !== now.files
+        ? ` changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`
+        : "";
+    return { dir, warn: was !== "", text: `${now.name} ${now.version} (${dir})${was}` };
   });
 }

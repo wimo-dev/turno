@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -112,6 +112,28 @@ describe.skipIf(reason !== undefined)(
       await restart();
       writeIdentitySettings("own", { policy: null, extensions: [join(sb.home, "gone")] }, sb.env);
       expect(await marked("own", url)).toContain("Chrome did not load the identity's extension gone");
+    }, 90_000);
+
+    it("loads an extension whose folder holds a broken link, a loop and an unreadable folder", async () => {
+      const server: Server = createServer((_req, res) => res.end("<title>page</title><p>hello</p>"));
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+      const dir = markingExtension();
+      symlinkSync(join(dir, "nowhere"), join(dir, "broken"));
+      symlinkSync(dir, join(dir, "loop"));
+      mkdirSync(join(dir, "node_modules", "locked"), { recursive: true });
+      chmodSync(join(dir, "node_modules", "locked"), 0o000);
+      try {
+        addIdentity("own", sb.env);
+        writeIdentitySettings("own", { extensions: [dir] }, sb.env);
+        rememberExtensions("own", sb.env, [dir], [dir]);
+        const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+        logs = "";
+        expect(await marked("own", url)).toContain("ext=marked");
+        expect(logs).not.toMatch(/extension report failed|turno-browser-mcp: extension /);
+      } finally {
+        chmodSync(join(dir, "node_modules", "locked"), 0o700);
+      }
     }, 90_000);
   },
 );
