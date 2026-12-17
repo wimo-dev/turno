@@ -357,8 +357,9 @@ async function localClick(
     outcome = await page
       .evaluate(({ images, names }) => {
         if (images && document.querySelector(images)?.getBoundingClientRect().height) return "images";
+        // A value starting with "." is a widget's marker until its token (Friendly Captcha's ".UNSTARTED").
         const filled = names.some((n) =>
-          Array.from(document.getElementsByName(n)).some((f) => (f as HTMLInputElement).value),
+          Array.from(document.getElementsByName(n)).some((f) => /^[^.]/.test((f as HTMLInputElement).value)),
         );
         return filled ? "token" : "none";
       }, look)

@@ -83,7 +83,10 @@ const box = (other: string, widget: string) => `<title>Sign up</title><p>Verify 
   `${other}/box`,
 )}<input type="hidden" name="cf-turnstile-response"><textarea name="h-captcha-response" hidden></textarea></form>
   <script>addEventListener("message", (e) => {
-    if (e.data === "token") for (const f of document.querySelectorAll("[name$=-response]")) f.value = "${TOKEN}";
+    const put = (v) => { for (const f of document.querySelectorAll("[name$=-response]")) f.value = v; };
+    if (e.data === "token") put("${TOKEN}");
+    // A widget that writes a marker into its field until its token comes.
+    if (e.data === "marker") { put(".UNFINISHED"); setTimeout(() => put("${TOKEN}"), 1500); }
     if (e.data === "images") document.body.insertAdjacentHTML("beforeend", '<iframe src="${other}/box#frame=challenge"></iframe>');
   });</script>`;
 const TURNSTILE = `<div class="cf-turnstile" data-sitekey="0x4AAAAAAAtestkey00"><iframe src="BOX"></iframe></div>`;
@@ -163,6 +166,7 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
     if (path === "/box") return void res.end(CHECKBOX);
     if (path === "/turnstile") return void res.end(box(other, TURNSTILE));
     if (path === "/hcaptcha") return void res.end(box(other, HCAPTCHA));
+    if (path === "/marker") return void res.end(box(other, TURNSTILE.replace("BOX", "BOX?say=marker")));
     if (path === "/blocked") return void res.end(`<h1>You have been blocked</h1>${box(other, TURNSTILE)}`);
     if (path === "/own") {
       res.end(`<title>own</title><button onclick="setTimeout(() => alert('Left open'))">Open quote</button>`);
@@ -525,5 +529,20 @@ describe.skipIf(reason !== undefined)(
         ["b.x.localhost", "hcaptcha", false],
       ]);
     }, 90_000);
+
+    it("under consent takes a marker in the widget's field for no token, and waits for the token", async () => {
+      const site = await web(() => "");
+      onTestFinished(() => site.close());
+      addIdentity("own", sb.env);
+      writeIdentitySettings("own", { consent: "full" }, sb.env);
+      const client = await start("own");
+      await call(client, "browser_navigate", { url: `${site.url}/marker` });
+      const solved = await call(client, "browser_solve_captcha");
+      expect(solved.text).toContain("The widget put its token into the page.");
+      const value = await call(client, "browser_evaluate", {
+        function: "() => document.getElementsByName('cf-turnstile-response')[0].value",
+      });
+      expect(value.text).toContain(TOKEN);
+    }, 60_000);
   },
 );
