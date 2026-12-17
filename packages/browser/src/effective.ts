@@ -96,7 +96,18 @@ export function exitProblems(
   server: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] {
+  return exitFindings(id, settings, effective, server, env).map((f) => f.text);
+}
+
+/** `exitProblems`' lines, each with the `set` option that answers it. */
+export function exitFindings(
+  id: string,
+  settings: IdentitySettings | undefined,
+  effective: EffectiveSettings,
+  server: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): { text: string; set?: string }[] {
   if (!server) return [];
   const locale = typeof effective.locale.value === "string" ? effective.locale.value : settings?.languages?.[0];
-  return exitReport(id, env, server, presentedOf(settings, locale))?.problems ?? [];
+  return exitReport(id, env, server, presentedOf(settings, locale))?.findings ?? [];
 }

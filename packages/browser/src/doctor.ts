@@ -24,7 +24,7 @@ import { profileHasCookies, readLoginRecord } from "./login.js";
 import { readHealth } from "./health.js";
 import { readDetectedHealth } from "./health-detect.js";
 import { SAID_APART, defaultLines } from "./defaults.js";
-import { effectiveSettings, exitProblems, proxyInUse } from "./effective.js";
+import { effectiveSettings, exitFindings, proxyInUse } from "./effective.js";
 import { identityDir, isValidIdentityId } from "./ids.js";
 import { defaultChromeUserDataDir, parseAttachTarget, readAttachEndpoint } from "./engine-attach.js";
 import { CODE_HELPER_VAR, codeHelper } from "./code-helper.js";
@@ -747,7 +747,8 @@ function identityChecks(
     const effective = effectiveSettings(id, { env });
     // What the last exit lookup found, as show and status say it (no lookup is made here).
     const proxy = proxyInUse(settings, effective, env);
-    for (const text of exitProblems(id, settings, effective, proxy?.server, env)) add({ level: "warn", text });
+    for (const { text, set } of exitFindings(id, settings, effective, proxy?.server, env))
+      add({ level: "warn", text, ...(set ? { fix: `turno identity set browser:${id} ${set}` } : {}) });
     const decided = defaultLines(effective, "auto", SAID_APART);
     if (decided.length)
       add({

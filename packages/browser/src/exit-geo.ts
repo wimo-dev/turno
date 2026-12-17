@@ -170,22 +170,33 @@ export function geoProblems(
   presented: Presented,
   at = new Date(),
 ): string[] {
-  const out: string[] = [];
+  return geoFindings(geo, presented, at).map((f) => f.text);
+}
+
+/** `geoProblems`' lines, each with the `set` option that answers it (none for a locale nothing matches). */
+function geoFindings(
+  geo: Pick<ExitGeo, "country" | "timezone" | "latitude" | "longitude">,
+  presented: Presented,
+  at = new Date(),
+): { text: string; set?: string }[] {
+  const out: { text: string; set?: string }[] = [];
   const exit = offsetMinutes(geo.timezone, at);
   const mine = offsetMinutes(presented.timezone, at);
   if (exit !== undefined && mine !== undefined && exit !== mine)
-    out.push(
-      `the proxy exits in ${geo.country} (${geo.timezone}), but the identity's time zone is ${presented.timezone}: set --timezone ${geo.timezone}`,
-    );
+    out.push({
+      text: `the proxy exits in ${geo.country} (${geo.timezone}), but the identity's time zone is ${presented.timezone}: set --timezone ${geo.timezone}`,
+      set: `--timezone ${geo.timezone}`,
+    });
   const region = presented.locale ? regionOf(presented.locale) : undefined;
   if (presented.locale && region && region !== geo.country) {
     const likely = likelyLocale(geo.country);
-    out.push(
-      `the proxy exits in ${geo.country}, but the identity's locale is ${presented.locale}${likely ? `: ${likely} would match it` : ""}`,
-    );
+    out.push({
+      text: `the proxy exits in ${geo.country}, but the identity's locale is ${presented.locale}${likely ? `: ${likely} would match it` : ""}`,
+      ...(likely ? { set: `--locale ${likely}` } : {}),
+    });
   }
   const far = distanceLine(geo, presented);
-  if (far) out.push(far);
+  if (far) out.push({ text: far, set: "--geolocation exit" });
   return out;
 }
 
@@ -507,9 +518,10 @@ export function exitReport(
   env: NodeJS.ProcessEnv,
   proxyServer: string,
   presented: Presented,
-): { geo: ExitGeo; problems: string[] } | undefined {
+): { geo: ExitGeo; problems: string[]; findings: { text: string; set?: string }[] } | undefined {
   const geo = readExitGeo(id, env, proxyServer);
-  return geo ? { geo, problems: geoProblems(geo, presented) } : undefined;
+  const findings = geo ? geoFindings(geo, presented) : [];
+  return geo ? { geo, problems: findings.map((f) => f.text), findings } : undefined;
 }
 
 /** The exit point for `geolocation: "exit"` (the kept lookup's, else a new one), or why there is none. */

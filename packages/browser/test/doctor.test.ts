@@ -14,6 +14,7 @@ import { recordChallenge } from "../src/reputation.js";
 import { acquireRuntimeLock, runtimeLockPath, stopCommand } from "../src/runtime-lock.js";
 import { PACKAGE_JSON, PACKAGE_VERSION } from "../src/runtime-stats.js";
 import { identityStateDir } from "../src/ids.js";
+import { STANDALONE_NAMES, useNames } from "../src/names.js";
 import { identitySettingsPath, systemTimezone, writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultItem } from "../src/vault.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -774,7 +775,7 @@ it("doctor lists what the last exit lookup found, as show and status do: time zo
   const geolocation = { latitude: 48.86, longitude: 2.35 };
   writeIdentitySettings(
     "work",
-    { timezone: "Europe/London", proxy: { server: "http://127.0.0.1:9" }, geolocation },
+    { timezone: "Europe/London", locale: "en-GB", proxy: { server: "http://127.0.0.1:9" }, geolocation },
     sb.env,
   );
   const exit = { country: "DE", timezone: "Europe/Berlin", latitude: 52.52, longitude: 13.4 };
@@ -788,6 +789,20 @@ it("doctor lists what the last exit lookup found, as show and status do: time zo
       expect.stringMatching(/500 to 1,000 km from/),
     ]),
   );
+  // Each line's fix, in turno-browser's names and in turno's.
+  const sets = ["--timezone Europe/Berlin", "--locale de-DE", "--geolocation exit"];
+  expect(warned.map((c) => c.fix)).toEqual(expect.arrayContaining(sets.map((s) => `turno-browser set work ${s}`)));
+  useNames({
+    ...STANDALONE_NAMES,
+    browser: "turno browser",
+    identity: (sub, id) => `turno identity ${sub} browser:${id}`,
+  });
+  try {
+    const fixes = (await doctor()).checks.map((c) => c.fix);
+    expect(fixes).toEqual(expect.arrayContaining(sets.map((s) => `turno identity set browser:work ${s}`)));
+  } finally {
+    useNames(STANDALONE_NAMES);
+  }
   writeIdentitySettings("work", { geolocation: "exit" }, sb.env);
   expect((await doctor()).checks.some((c) => /km from/.test(c.text))).toBe(false);
 });
