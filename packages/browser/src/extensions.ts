@@ -3,8 +3,8 @@ import type { BrowserContext } from "patchright-core";
 
 /**
  * The person's own extensions (identity.json `extensions`, format 18): unpacked Manifest V3
- * folders on this machine, loaded at every launch as the side panel is (`side-panel.ts`), never
- * kept in the profile. Only the person sets them, since one sees every page of the identity;
+ * folders on this machine, loaded at every agent launch (not `login`) as the side panel is
+ * (`side-panel.ts`), never kept in the profile. Only the person sets them: one sees every page;
  * `extensions` in the policy's `disabled` makes a stored list load nothing, and a session export
  * never carries them.
  */

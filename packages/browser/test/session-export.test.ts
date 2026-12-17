@@ -330,7 +330,7 @@ describe.skipIf(reason !== undefined)(
       onTestFinished(() => web.close());
       fakeSecretStore(sb);
       addIdentity("source", sb.env, { locale: "es-MX", humanize: { level: "full" } });
-      writeIdentitySettings("source", { typeCodes: true, consent: "full" }, sb.env);
+      writeIdentitySettings("source", { typeCodes: true, consent: "full", extensions: ["/opt/ext/one"] }, sb.env);
       await vaultAdd(
         "source",
         "local",
@@ -357,7 +357,7 @@ describe.skipIf(reason !== undefined)(
         expect(sealed.includes(v), "plain value in the file").toBe(false);
       const { payload } = await readSessionExport(sealed, PASS);
       const inside = JSON.stringify(payload);
-      for (const key of ["typeCodes", "consent"]) expect(payload.settings, key).not.toHaveProperty(key);
+      for (const key of ["typeCodes", "consent", "extensions"]) expect(payload.settings, key).not.toHaveProperty(key);
       expect(inside).toContain("cookie-value-42");
       expect(inside).toContain("local-value-7");
       expect(inside).toContain("idb-value-9");
@@ -370,7 +370,8 @@ describe.skipIf(reason !== undefined)(
       expect(done).toMatchObject({ identity: "copy", created: true });
       expect(done.settingsPlan?.changes.map((ch) => ch.key)).toEqual(expect.arrayContaining(["locale", "humanize"]));
       expect(readIdentitySettings("copy", sb.env)).toMatchObject({ locale: "es-MX", humanize: { level: "full" } });
-      for (const key of ["typeCodes", "consent"]) expect(readIdentitySettings("copy", sb.env)).not.toHaveProperty(key);
+      for (const key of ["typeCodes", "consent", "extensions"])
+        expect(readIdentitySettings("copy", sb.env)).not.toHaveProperty(key);
       expect(identityExists("copy", sb.env)).toBe(true);
       const ctx2 = await chromium.launchPersistentContext(identityDir("copy", sb.env), {
         channel: "chrome",
