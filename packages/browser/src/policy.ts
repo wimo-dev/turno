@@ -444,11 +444,13 @@ export function privateFileRefusal(
   const roots = privateRoots(env).map((r) => realPath(r));
   const metaCwd = (args._meta as { cwd?: unknown } | undefined)?.cwd;
   const base = typeof metaCwd === "string" ? metaCwd : cwd;
+  let own: string[] | undefined;
   for (const f of files) {
     const path = realPath(resolve(base, f));
     if (roots.some((r) => within(path, r)))
       return `${name} cannot use ${f}: a tool's file arguments never reach inside turno's own folders, where identities and their settings and state are kept.`;
-    if (extensions().some((e) => within(path, realPath(e))))
+    own ??= extensions().map((e) => realPath(e));
+    if (own.some((e) => within(path, e)))
       return `${name} cannot use ${f}: a tool's file arguments never reach inside an identity's own extensions, which load at its next start.`;
   }
   return undefined;

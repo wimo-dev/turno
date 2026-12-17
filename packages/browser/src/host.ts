@@ -170,7 +170,7 @@ import {
 } from "./session.js";
 import { type SessionView, TabSharing, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
-import { listIdentities } from "./identities.js";
+import { identityIdsWithSettings } from "./identities.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
 import {
   DEFAULT_CAPS,
@@ -2266,7 +2266,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // With or without a policy: no file argument reaches turno's own folders.
     const env = identity?.env ?? process.env;
     // Every identity's extension folders, as turno's own folders are kept for every identity.
-    const extensions = () => listIdentities(env).flatMap((i) => readIdentitySettings(i.id, env)?.extensions ?? []);
+    const extensions = () =>
+      identityIdsWithSettings(env).flatMap((id) => readIdentitySettings(id, env)?.extensions ?? []);
     const file = privateFileRefusal(name, args, this.info().cwd, env, extensions);
     if (file) return file;
     if (!policy || !identity) return undefined;

@@ -1,11 +1,11 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { addIdentity } from "../src/identities.js";
+import { addIdentity, identityDir } from "../src/identities.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -79,12 +79,17 @@ describe.skipIf(reason !== undefined)(
       writeIdentitySettings("own", { extensions: [markingExtension()] }, sb.env);
       addIdentity("other", sb.env);
       writeIdentitySettings("other", { extensions: [markingExtension("theirs")] }, sb.env);
+      // One whose profile folder was deleted by hand keeps its identity.json, and its extensions.
+      addIdentity("gone", sb.env);
+      writeIdentitySettings("gone", { extensions: [markingExtension("left")] }, sb.env);
+      rmSync(identityDir("gone", sb.env), { recursive: true });
       // A tool's file never lands in the extension's folder, directly or through a link to it.
       symlinkSync(join(sb.home, "marker"), join(sb.home, "alias"));
       // Another identity's extension is kept the same way.
-      const writes = await marked("own", url, ["marker/manifest.json", "alias/mark.js", "theirs/manifest.json"]);
+      const others = ["theirs/manifest.json", "left/manifest.json"];
+      const writes = await marked("own", url, ["marker/manifest.json", "alias/mark.js", ...others]);
       expect(writes).toContain("ext=marked");
-      expect(writes.split("never reach inside an identity's own extensions")).toHaveLength(4);
+      expect(writes.split("never reach inside an identity's own extensions")).toHaveLength(5);
       await restart();
       expect(await marked("own", url)).toContain("ext=marked");
 

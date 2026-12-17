@@ -44,6 +44,21 @@ export function listIdentities(env: NodeJS.ProcessEnv = process.env): IdentityIn
 }
 
 /**
+ * Every identity with a profile folder or an identity.json: one whose folder was deleted by hand
+ * keeps its settings, and its extension folders load again once it is added back.
+ */
+export function identityIdsWithSettings(env: NodeJS.ProcessEnv = process.env): string[] {
+  const ids = new Set(listIdentities(env).map((i) => i.id));
+  try {
+    for (const f of readdirSync(paths(env).identitiesDir))
+      if (f.endsWith(".json") && isValidIdentityId(f.slice(0, -5))) ids.add(f.slice(0, -5));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  return [...ids];
+}
+
+/**
  * Create the identity dir (mode 700) and return its info. A new identity also gets its
  * identity.json, pinned to the system time zone plus the settings given, so it keeps the same
  * zone and languages from then on. Adding an existing identity changes nothing,
