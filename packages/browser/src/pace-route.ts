@@ -137,8 +137,14 @@ export class PaceRoute {
   private ends?: NodeJS.Timeout;
   private closed = false;
   private syncing: Promise<unknown> = Promise.resolve();
-  /** How each request the route let go was charged, for a rule that sends it elsewhere (`charge`). */
-  private readonly charged = new WeakMap<Request, { agent: boolean; maxWaitMs?: number; session?: string }>();
+  /**
+   * How each navigation and fetch/XHR request the route let go was charged, and the URLs it paid for,
+   * for a rule that sends it elsewhere (`charge`). Other requests are not paced, so they are not here.
+   */
+  private readonly charged = new WeakMap<
+    Request,
+    { agent: boolean; maxWaitMs?: number; session?: string; paid: string[] }
+  >();
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
 
@@ -288,12 +294,13 @@ export class PaceRoute {
       else if (fetched)
         error = await this.pass(url, this.gate.reserve(url, scripted, scripted ? 0 : undefined), undefined, request);
       if (error !== undefined) return error ? await this.stop(route, error, session, seen) : undefined;
-      this.charged.set(
-        request,
-        navigation
-          ? { agent: session !== undefined, session }
-          : { agent: !!scripted, ...(scripted ? { maxWaitMs: 0 } : {}) },
-      );
+      if (navigation || fetched)
+        this.charged.set(
+          request,
+          navigation
+            ? { agent: session !== undefined, session, paid: [url] }
+            : { agent: !!scripted, ...(scripted ? { maxWaitMs: 0 } : {}), paid: [url] },
+        );
     } catch (error) {
       const why = `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`;
       return await this.stop(route, why, session, seen);
@@ -446,18 +453,16 @@ export class PaceRoute {
   }
 
   /**
-   * A request a rule sends to `to` pays the budgets of `to` its own URL did not: why it may not go
-   * (told; the caller aborts it), "" when it failed while held, undefined when it goes.
+   * A request a rule sends to `to` pays the budgets of `to` that none of the URLs it already paid
+   * for matched (its own, and those of rules before): why it may not go (told; the caller aborts
+   * it), "" when it failed while held, undefined when it goes, or when the pace does not count it.
    */
   async charge(request: Request, to: string): Promise<string | undefined> {
-    const by = this.charged.get(request) ?? { agent: false };
-    const error = await this.pass(
-      to,
-      this.gate.reserve(to, by.agent, by.maxWaitMs, request.url()),
-      by.session,
-      request,
-    );
+    const by = this.charged.get(request);
+    if (!by) return undefined;
+    const error = await this.pass(to, this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid), by.session, request);
     if (error) this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session: by.session });
+    else if (error === undefined) by.paid.push(to);
     return error;
   }
 

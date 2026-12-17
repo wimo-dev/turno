@@ -101,13 +101,13 @@ export class PaceGate {
     url: string,
     agent: boolean,
     maxWaitMs = MAX_HOLD_MS,
-    /** A URL already charged for this request: only the budgets it did not match, and no default gap. */
-    except?: string,
+    /** The URLs already charged for this request: only the budgets none of them matched, and no default gap. */
+    except?: readonly string[],
   ): (Slot & { taken: boolean; lastAgent?: number }) | undefined {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
-    const paid = new Set(except === undefined ? [] : this.rulesFor(URL.parse(except) ?? u));
+    const paid = new Set((except ?? []).flatMap((e) => this.rulesFor(URL.parse(e) ?? u)));
     const hits = this.rulesFor(u).filter((r) => !paid.has(r));
     const site = siteKey(u.hostname);
     // A time past the longest hold comes from a clock that went back: it is brought back to it (a held

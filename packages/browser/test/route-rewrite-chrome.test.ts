@@ -21,6 +21,8 @@ const PAGES: Record<string, string> = {
   "/carry": `<script>fetch("/api/a", { method: "POST", body: "rw@example.com", headers: { "x-rw": "no" } })</script>`,
   "/bin": `<script>fetch("/api/a", { method: "POST", body: new Uint8Array([255, 0, 128, 254, 65, 195]) })</script>`,
   "/sendc": `<script>fetch("/x/c")</script>`,
+  "/sendp": `<script>fetch("/x/p/1")</script>`,
+  "/imgs": `<img src="/y/1"><img src="/y/2">`,
   "/login": `<form method="post" action="/api/login"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
 };
 
@@ -43,7 +45,14 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     addIdentity("rw", sb.env);
     const budget = (match: string) => ({ match, limit: 1, window: "3s" });
-    const pace = { budgets: [budget("127.0.0.1:*/api/*"), budget("127.0.0.1:*/x/e")] };
+    const pace = {
+      budgets: [
+        budget("127.0.0.1:*/api/*"),
+        budget("127.0.0.1:*/x/e"),
+        budget("127.0.0.1:*/x/p/*"),
+        budget("127.0.0.1:*/x/img"),
+      ],
+    };
     writeIdentitySettings("rw", { pace }, sb.env);
     const other = base.replace("127.0.0.1", "localhost");
     const entry = { urls: [`${base}/login`, `${other}/login`], username: "rw@example.com", password: "Rewr1te-pa55" };
@@ -116,5 +125,21 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sendc` });
     await expect.poll(() => seen.slice(n).map((s) => s.path), { timeout: 15_000 }).toEqual(["/x/e", "/x/e"]);
     expect(seen[n + 1]!.at - seen[n]!.at).toBeGreaterThanOrEqual(2_500);
+    // Two rules in a row (the rule added last runs first): /x/p/3 does not pay again the /x/p/* budget /x/p/1 paid.
+    for (const [from, to] of [
+      ["r/2", "p/3"],
+      ["p/1", "r/2"],
+    ])
+      expect(await rewrite(`${base}/x/${from}`, `${base}/x/${to}`)).not.toMatch(/^error/);
+    const sent = Date.now();
+    await call("browser_navigate", { url: `${base}/sendp` });
+    await expect.poll(() => seen.find((s) => s.path === "/x/p/3")?.at, { timeout: 15_000 }).toBeDefined();
+    expect(seen.find((s) => s.path === "/x/p/3")!.at - sent).toBeLessThan(2_000);
+    // Images are not paced, sent to a URL with a budget or not.
+    expect(await rewrite(`${base}/y/*`, `${base}/x/img`)).not.toMatch(/^error/);
+    await call("browser_navigate", { url: `${base}/imgs` });
+    const imgs = () => seen.filter((s) => s.path === "/x/img").map((s) => s.at);
+    await expect.poll(() => imgs().length, { timeout: 15_000 }).toBe(2);
+    expect(Math.abs(imgs()[1]! - imgs()[0]!)).toBeLessThan(2_000);
   }, 120_000);
 });
