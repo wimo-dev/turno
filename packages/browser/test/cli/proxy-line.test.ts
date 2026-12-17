@@ -52,6 +52,7 @@ describe("set --proxy", () => {
       "alice:S3cretPw",
       "http://alice:S3cretPw",
       "alice:12345",
+      "alice:S3cretPw@proxy.example.com:99999",
     ])
       expect(() => parseProxyLine(line)).toThrow(/^(?!.*(S3cret|alice)).*reads another way/);
   });
@@ -98,7 +99,13 @@ describe("set --proxy", () => {
       ["--proxy-password", "keychain:other"],
       ["--no-proxy"],
     ])
-      await expect(set(args, PASS)).rejects.toThrow(/--proxy, --proxy-server, .* only in your own terminal/);
+      await expect(set(args, PASS)).rejects.toThrow(/--proxy, --proxy-server, .*not in an agent session/);
+    // `add` on an existing identity, or a new one, the same.
+    for (const id of ["net", "fresh"])
+      await expect(
+        cli(api).run("add", [id, "--proxy-server", "http://p.example.com:8080"], fakeIo(sb.env)),
+      ).rejects.toThrow(/not in an agent session/);
+    expect(api.identityExists("fresh", sb.env)).toBe(false);
     expect([readFileSync(api.identitySettingsPath("net", sb.env), "utf8"), store.services()]).toEqual([before, []]);
   });
 });

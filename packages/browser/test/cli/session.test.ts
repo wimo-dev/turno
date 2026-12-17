@@ -293,6 +293,21 @@ describe("import", () => {
     expect(before).toMatch(/natural language actions: each call sends the instruction and a snapshot/);
   });
 
+  it("refuses a proxy change in an agent session, even with --yes", async () => {
+    const settings = { proxy: { server: "http://proxy.example.com:8080" }, updated: "2026-11-01T00:00:00.000Z" };
+    const calls: Calls = { exported: [], imported: [] };
+    const m = {
+      ...fakeModule(calls),
+      readSessionExport: async () => ({ payload: { settings }, summary: { ...SUMMARY, settings: true } }),
+    } as unknown as BrowserApi;
+    sb.env.CLAUDECODE = "1";
+    const args = [file(), "--as", "laptop", "--yes"];
+    expect(await run(importSession(m, args, fakeIo(sb.env), deps(true), input()))).toMatch(
+      /^import changes the proxy: .* not in an agent session/,
+    );
+    expect(calls.imported).toEqual([]);
+  });
+
   it("asks before replacing an existing identity's session, and needs --yes without a terminal", async () => {
     const calls: Calls = { exported: [], imported: [] };
     const no = fakeIo(sb.env);

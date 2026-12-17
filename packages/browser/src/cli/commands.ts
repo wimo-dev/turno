@@ -154,6 +154,7 @@ function identities(c: Ctx, args: string[], io: Io): number {
 function add(c: Ctx, args: string[], io: Io): number {
   const p = parseFlags(args, { ...DRY_RUN, ...ident.SETTINGS_FLAGS }, 1);
   const id = checkId(c, p.positionals[0], "add");
+  ident.refuseAgentProxy(p, io.env);
   const settings = ident.settingsPatch(p);
   const pick = settings.browser === undefined && !settings.engine ? ident.defaultBrowser(c, id, io.env) : undefined;
   if (pick?.browser) settings.browser = pick.browser;

@@ -8,10 +8,10 @@ import { type SettingsPlan, importSettingsPlan, recordExportFile } from "../sess
 import type { IdentityPolicy } from "../policy.js";
 import { readIdentitySettings } from "../settings.js";
 import { type VaultTransfer, type VaultTransferPlan, vaultTransferPlan } from "../vault.js";
-import { optInNotes } from "./identity.js";
+import { AGENT_PROXY, optInNotes } from "./identity.js";
 import type { Ctx, VaultInput } from "./context.js";
 import { terminalInput } from "./vault.js";
-import { refuseInAgentSession } from "./vault-export.js";
+import { inAgentSession, refuseInAgentSession } from "./vault-export.js";
 
 /**
  * `export` and `import`: an identity's signed-in session
@@ -228,6 +228,7 @@ export async function importSession(c: Ctx, args: string[], io: Io): Promise<num
   // A person says yes before an import replaces sign-ins, or changes a setting that sends data
   // elsewhere or lets the agent do more, even on a new identity.
   const risky = plan?.risky ?? [];
+  if (risky.includes("proxy") && inAgentSession(io.env)) return fail(`import changes the proxy: ${AGENT_PROXY}`);
   if ((exists || risky.length) && !bool(p, "yes")) {
     const why = risky.length ? ` (it changes ${risky.join(", ")})` : "";
     if (!deps.interactive(io))

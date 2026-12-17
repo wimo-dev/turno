@@ -14,7 +14,8 @@ export function parseProxyLine(line: string): { server: string; username?: strin
   // The last @ ends the sign-in part, so a password may hold @ and :, a user name only @.
   const at = rest.lastIndexOf("@");
   // Only host[:port] after the @: another shape (host:port:user:password) may hold a password, never repeated.
-  if (!/^(\[[0-9a-f:.]+\]|[^\s:/@[\]]+)(:\d{1,5})?$/i.test(rest.slice(at + 1))) fail(SHAPE);
+  const hostPort = /^(\[[0-9a-f:.]+\]|[^\s:/@[\]]+)(?::(\d{1,5}))?$/i.exec(rest.slice(at + 1));
+  if (!hostPort || Number(hostPort[2] ?? 0) > 65535) fail(SHAPE);
   const server = `${scheme ?? "http://"}${rest.slice(at + 1)}`;
   // Without an @, `word:digits` may be a user and a short password: read as a host and a port, the
   // password would go into identity.json. A host without a dot (other than localhost) is not guessed.
