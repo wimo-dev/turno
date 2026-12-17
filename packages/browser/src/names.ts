@@ -5,7 +5,8 @@ import { BROWSER_NAMES_VAR, TURNO_NAMES as CORE_TURNO_NAMES } from "turno-core/p
  * install, so messages name them by default (`turno-browser login school`), the MCP server's
  * included. When turno-cli runs the identity commands as `turno browser <cmd>` and
  * `turno identity ... browser:<id>`, its host sets turno's names for that process, so its
- * hints, errors and doctor fixes keep naming the commands the person typed.
+ * hints, errors and doctor fixes keep naming the commands the person typed. A server turno
+ * starts gets them from `TURNO_BROWSER_NAMES=turno` in its env, read by `namesFor`.
  */
 
 /** How the commands are typed, for hints, examples and messages. */
