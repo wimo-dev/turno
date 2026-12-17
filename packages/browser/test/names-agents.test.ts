@@ -1,0 +1,61 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { TURNO_NAMES } from "turno-core/paths";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { addWords, setupConfig } from "../src/cli/setup.js";
+import { startBackground } from "../src/client.js";
+import { STANDALONE_NAMES, useNames } from "../src/names.js";
+import { replayFlow } from "../src/replay.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+// The env replay hands its server, and no server started.
+const spawned = vi.hoisted(() => ({ env: undefined as Record<string, string> | undefined }));
+vi.mock("@modelcontextprotocol/sdk/client/stdio.js", () => ({
+  StdioClientTransport: class {
+    constructor(o: { env: Record<string, string> }) {
+      spawned.env = o.env;
+    }
+    start() {
+      return Promise.reject(new Error("not started"));
+    }
+  },
+}));
+
+let sb: Sandbox;
+beforeEach(() => {
+  sb = sandbox();
+});
+afterEach(() => sb.cleanup() ?? useNames(STANDALONE_NAMES));
+
+it("gives an agent's server turno's names, by a flag claude and codex know, else in the config file", () => {
+  useNames(TURNO_NAMES);
+  expect(setupConfig("claude-code", "work", "turno-browser-mcp").shell).toMatch(
+    /^claude mcp add -e TURNO_BROWSER_NAMES=turno --scope user /,
+  );
+  const codex = setupConfig("codex", "work", "turno-browser-mcp");
+  expect(codex.shell).toMatch(/^codex mcp add --env TURNO_BROWSER_NAMES=turno /);
+  expect(codex.config).toMatch(/\nenv = \{ TURNO_BROWSER_NAMES = "turno" \}$/);
+  for (const agent of ["copilot", "gemini"] as const) {
+    expect(setupConfig(agent, "work", "turno-browser-mcp").shell).toBeNull();
+    expect(addWords(agent, "s", "c", [], { TURNO_BROWSER_NAMES: "turno" })).toBeNull();
+  }
+  for (const agent of ["cursor", "copilot", "gemini", "json"] as const)
+    expect(setupConfig(agent, "work", "turno-browser-mcp").config).toContain(
+      '"env": {\n        "TURNO_BROWSER_NAMES": "turno"',
+    );
+  useNames(STANDALONE_NAMES);
+  const alone = ["claude-code", "codex", "cursor", "copilot", "gemini", "json"] as const;
+  for (const agent of alone)
+    expect(JSON.stringify(setupConfig(agent, "work", "turno-browser-mcp"))).not.toContain("TURNO_BROWSER_NAMES");
+});
+
+it("starts a background server and a replay with turno's names only when this process uses them", async () => {
+  const bin = join(sb.home, "server.mjs");
+  writeFileSync(bin, "console.log(`names=${process.env.TURNO_BROWSER_NAMES}`); process.exit(1);\n");
+  const started = () => startBackground("work", { env: sb.env, bin }).catch((e: Error) => e.message);
+  const replayed = async () =>
+    (await replayFlow("work", "f", { env: sb.env }).catch(() => spawned.env))?.TURNO_BROWSER_NAMES;
+  expect([await started(), await replayed()]).toEqual(["names=undefined", undefined]);
+  useNames(TURNO_NAMES);
+  expect([await started(), await replayed()]).toEqual(["names=turno", "turno"]);
+});

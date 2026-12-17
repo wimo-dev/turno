@@ -1,4 +1,4 @@
-import { BROWSER_NAMES_VAR, TURNO_NAMES as CORE_TURNO_NAMES } from "turno-core/paths";
+import { BROWSER_NAMES_VAR, TURNO_NAMES as CORE_TURNO_NAMES, withTurnoNames } from "turno-core/paths";
 
 /**
  * How the commands a message suggests are typed. turno-browser's own commands work for every
@@ -47,6 +47,15 @@ let current: CliNames = STANDALONE_NAMES;
 /** The names messages of this process use. */
 export function names(): CliNames {
   return current;
+}
+
+/**
+ * The env a server this process starts or registers needs to name commands as this process
+ * does: `BROWSER_NAMES_VAR` when it uses turno's names (compared by value: turno-cli may load its
+ * own copy of turno-core), nothing otherwise.
+ */
+export function namesEnv(): Record<string, string> {
+  return current.browser === TURNO_NAMES.browser ? withTurnoNames({}) : {};
 }
 
 /** Use `n` for the messages of this process (a host's names); `STANDALONE_NAMES` restores. */

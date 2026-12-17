@@ -17,6 +17,7 @@ import {
 } from "turno-core/cli";
 import { findOnPath, tildify } from "turno-core/paths";
 import { AGENTS, agentReachable, execCommand, findEntry, recordRegistration, spawnPlan } from "../agent-mcp.js";
+import { namesEnv } from "../names.js";
 import type { Ctx } from "./context.js";
 import { describePolicy, readPolicyFile, rehearse } from "./identity.js";
 import { loginSummary } from "./login-summary.js";
@@ -25,6 +26,7 @@ import {
   SETUP_AGENTS,
   type SetupAgent,
   mcpCommand,
+  addWords,
   setupConfig,
   setupLines,
   shellLine,
@@ -340,7 +342,7 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
     const cfg = setupConfig(agent, id, command, lead);
     if (!onPath) cfg.notes.push("turno-browser-mcp is not on the PATH here, so this names it by its full path.");
     const info = agent === "json" ? undefined : AGENTS[agent];
-    const register = info?.add?.(cfg.server, command, cfg.args) ?? null;
+    const register = addWords(agent, cfg.server, command, cfg.args, namesEnv());
     Object.assign(mcp, {
       server: cfg.server,
       file: info ? tildify(info.file(io.env), io.env) : cfg.file,

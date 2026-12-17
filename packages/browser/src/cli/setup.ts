@@ -14,6 +14,7 @@ import {
 } from "turno-core/cli";
 import { findOnPath } from "turno-core/paths";
 import { AGENTS, serverName } from "../agent-mcp.js";
+import { namesEnv } from "../names.js";
 import type { Ctx } from "./context.js";
 
 /**
@@ -98,18 +99,49 @@ export function mcpCommand(
   return onPath ? { command: "turno-browser-mcp", args: [], onPath } : { command: script, args: [], onPath };
 }
 
-/** The config of `agent` for identity `id`, run as `command` with `lead` before `--identity`. */
-export function setupConfig(agent: SetupAgent, id: string, command: string, lead: readonly string[] = []): SetupConfig {
+/**
+ * The agent's `mcp add` words with `env` set, or null. Only `claude -e` and `codex --env` are
+ * known, so another agent gets none when there is env: its config file carries it.
+ */
+export function addWords(
+  agent: SetupAgent,
+  server: string,
+  command: string,
+  args: readonly string[],
+  env: Record<string, string>,
+): string[] | null {
+  const words = agent === "json" ? undefined : AGENTS[agent].add?.(server, command, args);
+  const flag = { "claude-code": "-e", codex: "--env" }[agent as string];
+  const pairs = Object.entries(env);
+  if (!words || (pairs.length && !flag)) return null;
+  // Right after `add`: claude's -e takes every word up to the next option.
+  const at = words.indexOf("add") + 1;
+  return [...words.slice(0, at), ...pairs.flatMap(([k, v]) => [flag!, `${k}=${v}`]), ...words.slice(at)];
+}
+
+/**
+ * The config of `agent` for identity `id`, run as `command` with `lead` before `--identity` and
+ * `env` in its environment (turno's names, when this process uses them).
+ */
+export function setupConfig(
+  agent: SetupAgent,
+  id: string,
+  command: string,
+  lead: readonly string[] = [],
+  env: Record<string, string> = namesEnv(),
+): SetupConfig {
   const server = serverName(id);
   const args = [...lead, "--identity", id];
   const base = { agent, identity: id, server, command, args };
-  const stdio = { command, args };
+  const stdio = { command, args, ...(Object.keys(env).length ? { env } : {}) };
+  const add = addWords(agent, server, command, args, env);
+  const toml = Object.entries(env).map(([k, v]) => `${k} = ${JSON.stringify(v)}`);
   switch (agent) {
     case "claude-code":
       return {
         ...base,
         file: null,
-        shell: shellLine(AGENTS["claude-code"].add!(server, command, args)),
+        shell: shellLine(add!),
         config: null,
         notes: [
           "--scope user adds it to every project; leave it out to add it to the current folder only.",
@@ -120,8 +152,8 @@ export function setupConfig(agent: SetupAgent, id: string, command: string, lead
       return {
         ...base,
         file: "~/.codex/config.toml",
-        shell: shellLine(AGENTS.codex.add!(server, command, args)),
-        config: `[mcp_servers.${server}]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args).replace(/","/g, '", "')}`,
+        shell: shellLine(add!),
+        config: `[mcp_servers.${server}]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args).replace(/","/g, '", "')}${toml.length ? `\nenv = { ${toml.join(", ")} }` : ""}`,
         notes: [],
       };
     case "cursor":
@@ -136,7 +168,7 @@ export function setupConfig(agent: SetupAgent, id: string, command: string, lead
       return {
         ...base,
         file: "~/.copilot/mcp-config.json",
-        shell: shellLine(AGENTS.copilot.add!(server, command, args)),
+        shell: add && shellLine(add),
         config: json({ mcpServers: { [server]: { type: "local", ...stdio, tools: ["*"] } } }),
         notes: [`When the file has other servers, add the "${server}" entry to its mcpServers.`],
       };
@@ -144,7 +176,7 @@ export function setupConfig(agent: SetupAgent, id: string, command: string, lead
       return {
         ...base,
         file: "~/.gemini/settings.json (or .gemini/settings.json in a project)",
-        shell: shellLine(AGENTS.gemini.add!(server, command, args)),
+        shell: add && shellLine(add),
         config: json({ mcpServers: { [server]: stdio } }),
         notes: [`When the file has other settings, add the "${server}" entry to its mcpServers.`],
       };

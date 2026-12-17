@@ -20,6 +20,7 @@ import {
 } from "./background-state.js";
 import type { TabRow } from "./host.js";
 import { assertIdentityId } from "./ids.js";
+import { namesEnv } from "./names.js";
 
 /**
  * The client of an identity's background server (`background.ts`): start it when it is not
@@ -148,7 +149,7 @@ export async function startBackground(id: string, options: StartBackgroundOption
       process.execPath,
       [options.bin ?? defaultBin(), "--identity", id, "--background", ...(options.args ?? [])],
       // windowsHide: on Windows a detached child gets a console window of its own otherwise.
-      { detached: true, stdio: ["ignore", fd, fd], env, cwd: dir, windowsHide: true },
+      { detached: true, stdio: ["ignore", fd, fd], env: { ...namesEnv(), ...env }, cwd: dir, windowsHide: true },
     );
     child.once("exit", (code, signal) => {
       exited = code ?? (signal ? -1 : null);

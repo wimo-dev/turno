@@ -18,7 +18,7 @@ import { PRESSED, SUBMITTED, loginTool } from "./login-tool.js";
 import type { Slot } from "./recorder.js";
 import type { StockAccess, TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
-import { names } from "./names.js";
+import { names, namesEnv } from "./names.js";
 
 /**
  * `browser_replay` and `browser_flows`: run a saved flow again, and list the saved ones.
@@ -561,6 +561,7 @@ export async function replayFlow(
     command: process.execPath,
     args: [bin, "--identity", id, ...(options.headless ? ["--headless"] : [])],
     env: {
+      ...namesEnv(),
       ...Object.fromEntries(
         Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined && e[0] !== PROMPTED_ENV),
       ),
