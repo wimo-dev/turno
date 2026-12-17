@@ -2263,7 +2263,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const code = codeUrlRefusal(name, args, disabledTools(policy).has("browser_evaluate"));
     if (code) return code;
     // With or without a policy: no file argument reaches turno's own folders.
-    const file = privateFileRefusal(name, args, this.info().cwd, identity?.env ?? process.env);
+    const file = privateFileRefusal(name, args, this.info().cwd, identity?.env ?? process.env, () =>
+      identity ? (readIdentitySettings(identity.id, identity.env)?.extensions ?? []) : [],
+    );
     if (file) return file;
     if (!policy || !identity) return undefined;
     return policyRefusal({ id: identity.id, policy }, name, args);

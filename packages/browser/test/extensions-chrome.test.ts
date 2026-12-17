@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,8 +39,8 @@ function markingExtension(): string {
   return dir;
 }
 
-/** What the page at `url` says of the extension's mark, through a new server for `id`. */
-async function marked(id: string, url: string): Promise<string> {
+/** What the page at `url` says of the extension's mark, through a new server for `id`, and of `writes`. */
+async function marked(id: string, url: string, writes: string[] = []): Promise<string> {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [bin, "--identity", id, "--headless"],
@@ -56,7 +56,10 @@ async function marked(id: string, url: string): Promise<string> {
   const res = opened.isError
     ? opened
     : await client.callTool({ name: "browser_evaluate", arguments: { function: read } });
-  return (res as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
+  const results = [res];
+  for (const filename of writes)
+    results.push(await client.callTool({ name: "browser_evaluate", arguments: { function: "() => 1", filename } }));
+  return results.flatMap((r) => (r as { content: { text?: string }[] }).content.map((c) => c.text ?? "")).join("\n");
 }
 
 const restart = async () => {
@@ -74,6 +77,12 @@ describe.skipIf(reason !== undefined)(
       const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
       addIdentity("own", sb.env);
       writeIdentitySettings("own", { extensions: [markingExtension()] }, sb.env);
+      // A tool's file never lands in the extension's folder, directly or through a link to it.
+      symlinkSync(join(sb.home, "marker"), join(sb.home, "alias"));
+      const writes = await marked("own", url, ["marker/manifest.json", "alias/mark.js"]);
+      expect(writes).toContain("ext=marked");
+      expect(writes.split("never reach inside the identity's own extensions")).toHaveLength(3);
+      await restart();
       expect(await marked("own", url)).toContain("ext=marked");
 
       await restart();
