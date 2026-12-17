@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
@@ -205,6 +205,16 @@ function readSalt(file: string): Buffer | undefined {
 }
 
 const isFolder = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
+const TEMP = /^\.exit-geo\.salt\.[0-9a-f]{16}$/;
+let saidNoLinks = false;
+
+/** Unlinks the salt's temp files a process left over a minute ago; nothing but regular files. */
+function dropStaleTemps(dir: string) {
+  for (const name of readdirSync(dir).filter((n) => TEMP.test(n))) {
+    const st = lstatSync(join(dir, name), { throwIfNoEntry: false });
+    if (st?.isFile() && Date.now() - st.mtimeMs > 60_000) unlinkSync(join(dir, name));
+  }
+}
 
 /**
  * A new salt in place of a missing or bad one (unlinked, never removed recursively), or the one
@@ -216,10 +226,14 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
     const st = lstatSync(file, { throwIfNoEntry: false });
     if (st?.isDirectory()) return undefined;
     if (st && !readSalt(file)) {
-      try {
-        unlinkSync(file);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      // Only the bad file checked: one another process linked in since then stays.
+      const now = lstatSync(file, { throwIfNoEntry: false });
+      if (now?.ino === st.ino && now.dev === st.dev) {
+        try {
+          unlinkSync(file);
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+        }
       }
     }
     if (isFolder(file)) return undefined;
@@ -229,9 +243,19 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
     writeFileSync(tmp, randomBytes(32), { mode: 0o600, flag: "wx", flush: true });
     try {
       linkSync(tmp, file);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? "";
+      if (["EPERM", "ENOTSUP", "EXDEV"].includes(code) && !saidNoLinks) {
+        saidNoLinks = true;
+        process.stderr.write(
+          `turno-browser: ${dir} takes no hard links (${code}): no salt key, so no exit point is kept\n`,
+        );
+      }
+      throw err;
     } finally {
       unlinkSync(tmp);
     }
+    dropStaleTemps(dir);
   } catch {
     // Another process linked its salt first, or none can be made: read what is there.
   }

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
-import { type PathLike, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, symlinkSync, utimesSync } from "node:fs";
+import { existsSync, type PathLike, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -9,15 +9,21 @@ import { userKey } from "../src/exit-geo.js";
 import { identityStateDir } from "../src/ids.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
-// A hook after each unlink, to put a folder where a bad salt was.
-const hook = vi.hoisted(() => ({ afterUnlink: undefined as ((path: string) => void) | undefined }));
+// Hooks after an unlink (a folder where a bad salt was) and a close (a salt read), and in place of a link.
+type Hook = ((path: string) => void) | undefined;
+const hook = vi.hoisted(() => ({
+  afterUnlink: undefined as Hook,
+  afterClose: undefined as Hook,
+  link: undefined as Hook,
+}));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
-  const unlink = (path: PathLike) => {
-    fs.unlinkSync(path);
-    hook.afterUnlink?.(String(path));
+  const over = {
+    unlinkSync: (path: PathLike) => fs.unlinkSync(path) ?? hook.afterUnlink?.(String(path)),
+    closeSync: (fd: number) => fs.closeSync(fd) ?? hook.afterClose?.(String(fd)),
+    linkSync: (from: PathLike, to: PathLike) => (hook.link ?? (() => fs.linkSync(from, to)))(String(to)),
   };
-  return { ...fs, unlinkSync: unlink, default: { ...fs, unlinkSync: unlink } };
+  return { ...fs, ...over, default: { ...fs, ...over } };
 });
 
 let sb: Sandbox;
@@ -27,7 +33,9 @@ beforeEach(() => {
   salt = join(identityStateDir("work", sb.env), "exit-geo.salt");
   mkdirSync(dirname(salt), { recursive: true });
 });
-afterEach(() => sb.cleanup() ?? (hook.afterUnlink = undefined));
+afterEach(
+  () => sb.cleanup() ?? Object.assign(hook, { afterUnlink: undefined, afterClose: undefined, link: undefined }),
+);
 
 const proxy = { server: "http://127.0.0.1:9", username: "u" };
 
@@ -84,3 +92,45 @@ process.stdout.write(String(userKey("work", process.env, ${JSON.stringify(proxy)
   expect(new Set(keys)).toEqual(new Set([userKey("work", sb.env, proxy)]));
   expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
 }, 60_000);
+
+it("keeps a good salt another process linked in after this one found the old one bad", () => {
+  writeFileSync(salt, "short", { mode: 0o600 });
+  const good = Buffer.alloc(32, 7);
+  // The second read is the one before the unlink; the first is userKey's own.
+  let reads = 0;
+  hook.afterClose = () => {
+    if (++reads < 2) return;
+    hook.afterClose = undefined;
+    writeFileSync(`${salt}.new`, good, { mode: 0o600 });
+    renameSync(`${salt}.new`, salt);
+  };
+  expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
+  expect(readFileSync(salt)).toEqual(good);
+});
+
+it("says once that a folder without hard links has no salt key", () => {
+  const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+  hook.link = () => {
+    throw Object.assign(new Error("cross-device link"), { code: "EXDEV" });
+  };
+  expect([userKey("work", sb.env, proxy), userKey("work", sb.env, proxy)]).toEqual([null, null]);
+  expect(said.mock.calls.filter(([text]) => /takes no hard links \(EXDEV\)/.test(String(text)))).toHaveLength(1);
+  said.mockRestore();
+});
+
+it("unlinks the salt's temp files left over a minute ago, and only those", () => {
+  const dir = dirname(salt);
+  const [stale, fresh, other] = [
+    ".exit-geo.salt.00112233aabbccdd",
+    ".exit-geo.salt.44556677aabbccdd",
+    ".exit-geo.salt.old",
+  ];
+  for (const name of [stale, fresh, other]) writeFileSync(join(dir, name), "x");
+  mkdirSync(join(dir, ".exit-geo.salt.8899aabbccddeeff"));
+  writeFileSync(join(dir, ".exit-geo.salt.8899aabbccddeeff", "kept"), "x");
+  const old = new Date(Date.now() - 120_000);
+  for (const name of [stale, other, ".exit-geo.salt.8899aabbccddeeff"]) utimesSync(join(dir, name), old, old);
+  expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
+  expect([stale, fresh, other].map((n) => existsSync(join(dir, n)))).toEqual([false, true, true]);
+  expect(existsSync(join(dir, ".exit-geo.salt.8899aabbccddeeff", "kept"))).toBe(true);
+});
