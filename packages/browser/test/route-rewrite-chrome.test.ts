@@ -1,3 +1,4 @@
+import { mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,6 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { addIdentity } from "../src/identities.js";
+import { identityStateDir } from "../src/ids.js";
 import { SESSION_ENDED_METHOD, SESSION_META_KEY } from "../src/session.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
@@ -25,6 +27,7 @@ const PAGES: Record<string, string> = {
   "/imgs": `<img src="/y/1"><img src="/y/2">`,
   "/sendn": `<script>fetch("/x/n/1")</script>`,
   "/sends": `<script>fetch("/x/s/1")</script>`,
+  "/sendt": `<script>fetch("/x/t/1")</script>`,
   "/login": `<form method="post" action="/api/login"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
 };
 
@@ -55,6 +58,8 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
         budget("127.0.0.1:*/x/img"),
         budget("127.0.0.1:*/x/m/*"),
         budget("127.0.0.1:*/x/g/*"),
+        budget("127.0.0.1:*/x/k/*"),
+        budget("127.0.0.1:*/x/f/*"),
       ],
     };
     writeIdentitySettings("rw", { pace }, sb.env);
@@ -165,5 +170,20 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     const gs = () => seen.filter((s) => s.path === "/x/g/1");
     await expect.poll(() => gs().map((s) => s.sent), { timeout: 15_000 }).toEqual(["route ", "route "]);
     expect(gs()[1]!.at - gs()[0]!.at).toBeGreaterThanOrEqual(2_500);
+    // Last, as the gate cannot save its times after it: a charge that fails stops the request, and says why.
+    for (const [from, to] of [
+      ["k/1", "f/1"],
+      ["t/1", "k/1"],
+    ])
+      expect(await rewrite(`${base}/x/${from}`, `${base}/x/${to}`)).not.toMatch(/^error/);
+    const saved = join(identityStateDir("rw", sb.env), "pace.json");
+    rmSync(saved, { recursive: true, force: true });
+    mkdirSync(join(saved, "taken"), { recursive: true });
+    const said = [await call("browser_navigate", { url: `${base}/sendt` })];
+    const state = async () => {
+      said.push(await call("browser_navigate", { url: `${base}/blank` }));
+      return [/PACE_ERROR: /.test(said.join("\n")), seen.filter((s) => /^\/x\/[kf]\//.test(s.path)).map((s) => s.path)];
+    };
+    await expect.poll(state, { timeout: 15_000 }).toEqual([true, []]);
   }, 120_000);
 });

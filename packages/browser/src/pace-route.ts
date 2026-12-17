@@ -460,7 +460,13 @@ export class PaceRoute {
   async charge(request: Request, to: string): Promise<string | undefined> {
     const by = this.charged.get(request);
     if (!by) return undefined;
-    const error = await this.pass(to, this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid), by.session, request);
+    // A charge that fails (the gate cannot save its times) stops the request, and says so as route() does.
+    let error: string | undefined;
+    try {
+      error = await this.pass(to, this.gate.reserve(to, by.agent, by.maxWaitMs, by.paid), by.session, request);
+    } catch (e) {
+      error = `PACE_ERROR: ${e instanceof Error ? e.message : String(e)}`;
+    }
     if (error) this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session: by.session });
     else if (error === undefined) by.paid.push(to);
     return error;
