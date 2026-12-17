@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { parse } from "smol-toml";
+import { withTurnoNames } from "turno-core/paths";
 import { ConfigError, isValidProfileName } from "./config.js";
 import { paths } from "./paths.js";
 
@@ -393,9 +394,12 @@ const MAX_STOP_GRACE = 60;
 export function effectiveStopGrace(server: StdioServer, variant: string): number {
   if (server.stopGrace !== undefined) return server.stopGrace;
   const { command, args } = effectiveLaunch(server, variant);
-  return [command, ...args].some((a) => a.split(/[\\/]/).pop() === "turno-browser-mcp")
-    ? BROWSER_STOP_GRACE
-    : SDK_STOP_GRACE;
+  return runsBrowserServer(command, args) ? BROWSER_STOP_GRACE : SDK_STOP_GRACE;
+}
+
+/** Whether a launch runs turno-browser-mcp, however it is started (a path, npx). */
+function runsBrowserServer(command: string, args: string[]): boolean {
+  return [command, ...args].some((a) => a.split(/[\\/]/).pop() === "turno-browser-mcp");
 }
 
 export function effectiveLaunch(
@@ -410,6 +414,8 @@ export function effectiveLaunch(
   };
   const cwd = v?.cwd ?? server.cwd;
   if (cwd) out.cwd = cwd;
+  // turno-browser-mcp then names commands the way turno types them; a value in mcp.toml wins.
+  if (runsBrowserServer(out.command, out.args)) out.env = withTurnoNames(out.env);
   return out;
 }
 

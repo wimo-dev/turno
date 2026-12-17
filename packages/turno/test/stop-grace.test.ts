@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ConfigError } from "../src/core/config.js";
-import { type StdioServer, effectiveStopGrace, parseManifest } from "../src/core/manifest.js";
+import { type StdioServer, effectiveLaunch, effectiveStopGrace, parseManifest } from "../src/core/manifest.js";
 import { DefaultConnector } from "../src/mcpd/connectors.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -90,6 +90,20 @@ describe("stop_grace", () => {
     );
     expect(effectiveStopGrace(server(`[server.s]\ncommand = "other-mcp"`), "default")).toBe(2);
     expect(effectiveStopGrace(server(`[server.s]\ncommand = "other-mcp"\nstop_grace = "0"`), "default")).toBe(0);
+  });
+
+  it("starts turno-browser-mcp with TURNO_BROWSER_NAMES=turno, a value in mcp.toml kept, and no other server", () => {
+    const env = (toml: string) => effectiveLaunch(server(toml), "default").env;
+    expect(env(`[server.s]\ncommand = "/opt/bin/turno-browser-mcp"\nenv = { A = "1" }`)).toEqual({
+      A: "1",
+      TURNO_BROWSER_NAMES: "turno",
+    });
+    expect(
+      env(`[server.s]\ncommand = "npx"\nargs = ["turno-browser-mcp"]\nenv = { TURNO_BROWSER_NAMES = "x" }`),
+    ).toEqual({
+      TURNO_BROWSER_NAMES: "x",
+    });
+    expect(env(`[server.s]\ncommand = "other-mcp"`)).toEqual({});
   });
 
   it("lets a server finish its own shutdown within the grace, without SIGTERM", async () => {
