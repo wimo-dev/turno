@@ -13,7 +13,7 @@ with: ["turno-browser@0.19.0"]
 
 <Upgrade>
 
-**Update `turno-cli` and `turno-browser` together**, as with every release.
+**Update `turno-cli` and `turno-browser` together**, as with every release. turno 0.13.0 needs turno-browser's API 1.19 or a later 1.x, which turno-browser 0.19.0 brings.
 
 </Upgrade>
 
@@ -36,6 +36,14 @@ turno rotate status
 - **Steering it**: `turno rotate status`, `now`, `pause`, `resume` and `clear`.
 
 </Highlight>
+
+## More
+
+- **`turno browser tabs <id>` and `turno browser sessions <id>`**: they list the tabs and the sessions of the identity's background server, from turno-browser's `backgroundTabs`. See [The background server](/docs/browser/actions#the-background-server).
+
+## Fixes
+
+- **A saved session's lock**: `turno-browser do` and `turno browser do` remove the `.lock` file of a saved session together with the session when its owner has exited.
 
 ## Links
 
