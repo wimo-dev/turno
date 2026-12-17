@@ -2,7 +2,9 @@ import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
+import { standaloneHost } from "../../src/cli/context.js";
 import { runDoctor } from "../../src/doctor.js";
+import { STANDALONE_NAMES } from "../../src/names.js";
 import { planSettings } from "../../src/session-export.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, fakeIo, real } from "./helpers.js";
@@ -32,9 +34,9 @@ function folder(name: string, version = 3, release = "1.0"): string {
   return dir;
 }
 
-async function show(): Promise<string> {
+async function show(host = standaloneHost()): Promise<string> {
   const io = fakeIo(sb.env);
-  expect(await cli(api).run("show", ["work"], io)).toBe(0);
+  expect(await cli(api, {}, host).run("show", ["work"], io)).toBe(0);
   return io.lines.join("\n");
 }
 async function doctor(): Promise<string[]> {
@@ -116,6 +118,24 @@ describe("the person's own extensions on the command line", () => {
     await refused(["work", "--no-extension", one, "--timezone", "Not/AZone"], /Not\/AZone/);
     expect(api.checkIdentitySettings("work", sb.env).settings?.extensions).toEqual([one, two]);
     expect(await show()).toContain(unrecorded);
+  });
+
+  it("the hint to record a folder quotes the path so it pastes as it is", async () => {
+    const odd = folder("it's mine");
+    api.writeIdentitySettings("work", { extensions: [odd] }, sb.env);
+    // As a POSIX shell reads it; cmd.exe and PowerShell take the double quotes.
+    const quoted = process.platform === "win32" ? `"${odd}"` : `'${odd.replace(/'/g, `'\\''`)}'`;
+    expect(await show()).toContain(`run turno-browser set work --extension ${quoted} to record it`);
+  });
+
+  it("the hint to record a folder names the set command the way the host types it", async () => {
+    const one = folder("one");
+    api.writeIdentitySettings("work", { extensions: [one] }, sb.env);
+    const turno = {
+      ...standaloneHost(),
+      names: { ...STANDALONE_NAMES, identity: (sub: string, id: string) => `turno identity ${sub} browser:${id}` },
+    };
+    expect(await show(turno)).toContain(`run turno identity set browser:work --extension ${one} to record it`);
   });
 
   it("doctor prints one line per extension, and warns when one changed, is missing or cannot be read", async () => {
