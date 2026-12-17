@@ -483,6 +483,62 @@ describe.skipIf(reason !== undefined)(
       expect(Date.now() - t1).toBeLessThan(15_000);
     }, 120_000);
 
+    /** A client on the site's page, and the code of a dialog the page shows at once. */
+    const alerting = async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("scripts");
+      expect((await call(client, "browser_navigate", { url: `${web.url}/` })).error).toBe(false);
+      return { client, alertNow: "setTimeout(() => alert('x'), 0)" };
+    };
+
+    it("answers a script with no result even when the page opens a dialog right after it", async () => {
+      const { client, alertNow } = await alerting();
+      const empty = [
+        ["browser_evaluate", { function: `() => { ${alertNow}; }` }, "undefined"],
+        ["browser_evaluate_page", { function: `() => { ${alertNow}; return null; }` }, "null"],
+        [
+          "browser_run_code_unsafe",
+          { code: `async (page) => void (await page.evaluate(() => ${alertNow}))` },
+          "undefined",
+        ],
+      ] as const;
+      for (const [tool, args, value] of empty) {
+        const ran = await call(client, tool, args);
+        expect(ran.error, ran.text).toBe(false);
+        expect(ran.text).toMatch(new RegExp(`^### Result\n${value}(\n|$)`));
+        // Rebuilt from the value and the dialog: nothing else of the call's result.
+        expect(ran.text).not.toContain("### Page");
+        expect(ran.text).not.toContain("### Ran Playwright code");
+        expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
+      }
+      // Busy from the start, the page has the wait's note ready in JSON at its ceiling (500 ms), and
+      // the read after it waits until the dialog (900 ms). A rebuilt result carries no note.
+      const asJson = await call(client, "browser_evaluate", {
+        function: `() => { setTimeout(() => { const end = Date.now() + 900; while (Date.now() < end); alert('x'); }, 0); }`,
+        _meta: { json: true },
+      });
+      expect(JSON.parse(asJson.text), asJson.text).toEqual({ result: "undefined" });
+    }, 120_000);
+
+    it("withholds any other result of a script the page opens a dialog right after, and says to answer it first", async () => {
+      const { client, alertNow } = await alerting();
+      // A boolean, or a string that reads "undefined", is a value.
+      const valued = [
+        ["browser_evaluate", { function: `() => { ${alertNow}; return true; }` }],
+        ["browser_evaluate", { function: `() => { ${alertNow}; return 'undefined'; }` }],
+        ["browser_run_code_unsafe", { code: `async (page) => (await page.evaluate(() => ${alertNow}), 'undefined')` }],
+      ] as const;
+      for (const [tool, args] of valued) {
+        const ran = await call(client, tool, args);
+        expect(ran.error, ran.text).toBe(true);
+        expect(ran.text).toContain("its result is not shown");
+        expect(ran.text).toContain("browser_handle_dialog");
+        expect(ran.text).not.toContain("run the script again");
+        expect((await call(client, "browser_handle_dialog", { accept: true })).error).toBe(false);
+      }
+    }, 120_000);
+
     it("is refused on a page browser_login filled, and no result shows a vault value", async () => {
       fakeSecretStore(sb);
       const web = await site();
