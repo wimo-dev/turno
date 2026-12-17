@@ -366,6 +366,28 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       expectWithheld(closed, true);
     }, 120_000);
 
+    it.each([
+      [1_000, "shows"],
+      [2_500, "holds"],
+    ])(
+      "waits for the storage watch of a page that answers %d ms late, and %s the script's result",
+      async (ms, what) => {
+        const s = await pages();
+        addIdentity("script", sb.env);
+        sb.env.TURNO_TEST_SLOW_WATCH = `${ms}:/slow`;
+        const client = await start("script");
+        await call(client, "browser_navigate", { url: `${s.url}/slow` });
+        const t = token();
+        const res = await call(client, "browser_evaluate", {
+          function: `() => { sessionStorage.setItem("session", ${JSON.stringify(t)}); return "value:" + ${JSON.stringify(t)}; }`,
+        });
+        expect(res.text).not.toContain(t);
+        if (what === "shows") expect([res.error, res.text.includes('"value:[masked]"')]).toEqual([false, true]);
+        else expect(res.text).toContain("browser_evaluate ran, but its result is not shown");
+      },
+      120_000,
+    );
+
     it("masks a value a script keeps in a window an earlier call opened and named", async () => {
       const s = await pages();
       addIdentity("script", sb.env);

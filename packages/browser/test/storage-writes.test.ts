@@ -1,8 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Page } from "patchright-core";
 import { expect, it, vi } from "vitest";
-import { OPENER_ASK_MS } from "../src/page-origin.js";
-import { StorageWrites } from "../src/storage-writes.js";
+import { StorageWrites, WATCH_MS } from "../src/storage-writes.js";
 
 function pendingPage() {
   let resolve: () => void;
@@ -47,7 +46,7 @@ it("marks a pending watch at the original registration deadline", async () => {
     writes.watch(first.page);
     const ready = vi.fn();
     const wait = writes.ready().then(ready);
-    await vi.advanceTimersByTimeAsync(OPENER_ASK_MS - 10);
+    await vi.advanceTimersByTimeAsync(WATCH_MS - 10);
     writes.watch(second.page);
     first.resolve();
     await vi.advanceTimersByTimeAsync(0);
@@ -59,6 +58,28 @@ it("marks a pending watch at the original registration deadline", async () => {
   } finally {
     first.resolve();
     second.resolve();
+    writes.stop();
+    vi.useRealTimers();
+  }
+});
+
+it("gives a page open before the script up to WATCH_MS to answer its watch", async () => {
+  vi.useFakeTimers();
+  const writes = new StorageWrites();
+  const slow = pendingPage();
+  const never = pendingPage();
+  try {
+    writes.watch(slow.page);
+    writes.watch(never.page);
+    const wait = writes.ready();
+    await vi.advanceTimersByTimeAsync(1_000);
+    slow.resolve();
+    await vi.advanceTimersByTimeAsync(WATCH_MS - 1_000);
+    await wait;
+    expect([writes.unwatched.has(slow.page), writes.unwatched.has(never.page)]).toEqual([false, true]);
+  } finally {
+    slow.resolve();
+    never.resolve();
     writes.stop();
     vi.useRealTimers();
   }
