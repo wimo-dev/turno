@@ -445,3 +445,63 @@
 .out:nth-child(4) > i {
   width: 56%;
 }
+
+/* The session's traffic and a saved page */
+.capture {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 300px);
+}
+.requests {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+}
+.requests > span {
+  display: flex;
+  gap: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.requests b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.requests i {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--tone-keep);
+}
+/* A folder: a tab on its top edge, and the three files it holds. */
+.folder {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: 4px;
+  margin-top: 6px;
+  padding: 10px 8px 8px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+.folder::before {
+  position: absolute;
+  top: -7px;
+  left: -1px;
+  width: 26px;
+  height: 6px;
+  border: 1px solid var(--ink);
+  border-bottom: 0;
+  background: var(--paper);
+  content: "";
+}
+.folder > span {
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  text-align: center;
+}

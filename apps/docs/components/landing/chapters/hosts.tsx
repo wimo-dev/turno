@@ -31,9 +31,9 @@ type Machine = (typeof MACHINES)[number];
 
 /** `turno host list`, word for word from the guide: header, then local, devbox, desk (other). */
 const TABLE: { host: string; other?: boolean; cells: [string, string, string, string, string] }[] = [
-  { host: "local", cells: ["local", "0.11.0", "0.16.2", "1.4.2", "personal, work"] },
-  { host: "devbox", cells: ["yes", "0.11.0", "0.16.2", "1.4.2", "personal, work"] },
-  { host: "desk", other: true, cells: ["yes", "0.11.0", "0.16.2", "1.4.2", "personal, work"] },
+  { host: "local", cells: ["local", "0.13.0", "0.19.0", "1.4.2", "personal, work"] },
+  { host: "devbox", cells: ["yes", "0.13.0", "0.19.0", "1.4.2", "personal, work"] },
+  { host: "desk", other: true, cells: ["yes", "0.13.0", "0.19.0", "1.4.2", "personal, work"] },
 ];
 const HEADER = ["host", "reach", "turno", "turno-browser", "orca", "profiles"];
 /** The column each cell sits in, so a narrow picture can drop the ones a narrow terminal drops. */
@@ -95,7 +95,7 @@ export default function HostsPicture({ lang, chosen, run, drawn, armed, reduced,
   let result: string | undefined;
   if (chosen === 0) {
     if (p === 2) result = "+ [hosts.devbox] in ~/.config/turno/config.toml";
-    if (p >= 3) result = "devbox answers: turno 0.11.0, turno-browser 0.16.2, Orca 1.4.2, home /home/me";
+    if (p >= 3) result = "devbox answers: turno 0.13.0, turno-browser 0.19.0, Orca 1.4.2, home /home/me";
   } else if (chosen === 1) {
     cmd = "turno host list";
   } else {

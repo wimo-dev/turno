@@ -109,7 +109,7 @@ const en: LandingCopy = {
       tab: "conversation",
       label: "the conversation keeps going",
       headline: ["Change account. The ", "conversation", " comes along."],
-      lead: "Your Claude Code profiles share conversations, skills and settings. A session started with one account continues with another, or forks so both keep going.",
+      lead: "Your Claude Code profiles share conversations, skills and settings. A session started with one account continues with another, or forks so both keep going. turno rotate moves a live session to another of your accounts before its own account is used up, and continues the same conversation in its terminal.",
       commands: [
         { run: "turno work --resume <id>", note: "Continue a session that another account started." },
         { run: "turno session handoff work", note: "Prints the exact command to continue this session under another profile." },
@@ -262,7 +262,7 @@ const es: LandingCopy = {
       tab: "conversación",
       label: "la conversación sigue",
       headline: ["Cambia de cuenta. La ", "conversación", " va contigo."],
-      lead: "Tus perfiles de Claude Code comparten conversaciones, skills y ajustes. Una sesión que empezó con una cuenta continúa con otra, o se bifurca para que las dos sigan.",
+      lead: "Tus perfiles de Claude Code comparten conversaciones, skills y ajustes. Una sesión que empezó con una cuenta continúa con otra, o se bifurca para que las dos sigan. turno rotate pasa una sesión activa a otra de tus cuentas antes de que la suya se agote, y continúa la misma conversación en su terminal.",
       commands: [
         { run: "turno work --resume <id>", note: "Continúa una sesión que empezó otra cuenta." },
         { run: "turno session handoff work", note: "Imprime el comando exacto para continuar esta sesión con otro perfil." },

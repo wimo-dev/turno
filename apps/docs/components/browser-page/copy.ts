@@ -43,7 +43,8 @@ export const CMD = {
   attach: "turno-browser set school --attach auto",
   camoufox: "turno-browser set school --engine camoufox",
   record: "turno-browser record school",
-  proxy: "turno-browser set school --proxy-server http://proxy.example.com:8080",
+  proxy: "turno-browser set school --proxy user@proxy.example.com:8080",
+  pace: "turno-browser set school --pace 'campus.example.edu/search/*=6/1m'",
   lighter: "turno-browser set school --block-trackers true --block-types image,media --cache",
   policy: "turno-browser set shop --policy-file shop-policy.json",
   withTurnoInstall: "npm install --global turno-cli turno-browser",
@@ -64,6 +65,7 @@ export const TOOL = {
   batch: "browser_batch",
   storageState: "browser_storage_state",
   close: "browser_close",
+  savePage: "browser_save_page",
 } as const;
 
 /** Where an identity lives on disk, and the site the examples sign in to. */
@@ -126,6 +128,7 @@ export const BOX_IDS = [
   "passkeys",
   "policy",
   "health",
+  "pace",
   "leaves",
   "browsers",
   "attach",
@@ -137,6 +140,7 @@ export const BOX_IDS = [
   "export",
   "shell",
   "checks",
+  "capture",
   "record",
   "remove",
 ] as const;
@@ -704,7 +708,7 @@ const en: BrowserCopy = {
           {
             id: "captcha",
             title: "Captchas, solved or handed to you",
-            text: "With a solver key, in identity.json or the environment, `browser_solve_captcha` finds a reCAPTCHA v2, hCaptcha or Turnstile widget, sends its public site key and the page address to the solver service, and puts the token back in the page. Without one, the captcha goes to you.",
+            text: "With a solver key, in identity.json or the environment, `browser_solve_captcha` finds a reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha widget, sends its public site key and the page address to the solver service, and puts the token back in the page. Without one, the captcha goes to you.",
             run: CMD.captcha,
             more: { text: "Captcha solving", href: `${DOCS}/natural-language-and-captchas#captcha-solving` },
             words: ["your solver", "token"],
@@ -718,7 +722,7 @@ const en: BrowserCopy = {
           {
             id: "sharing",
             title: "Several agents, one browser",
-            text: "Several agent sessions use one identity's Chrome at once when they reach the same server: turno's gateway, or `turno-browser do`. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own.",
+            text: "Several agent sessions use one identity's Chrome at once when they reach the same server: turno's gateway, or `turno-browser do`. Each works in its own tabs, never in a tab another session holds, and `browser_close` closes only its own. `turno-browser tabs <id>` and `sessions <id>` show which session holds each tab. `host set --max-browsers 4` caps the browsers running at once on the machine: a launch over it waits for a slot.",
             run: TOOL.close,
             more: { text: "Sharing a browser", href: `${DOCS}/sharing` },
             words: ["session"],
@@ -747,9 +751,16 @@ const en: BrowserCopy = {
           {
             id: "health",
             title: "Know when a session has expired",
-            text: "A health check names a page that shows something only when signed in, and `login` finds one by itself. With a check you set, a missing proof makes tool calls ask you to sign in again. Every captcha, \"verify it's you\" or block the identity meets goes to a reputation log, with the site's host name only.",
+            text: "A health check names a page that shows something only when signed in, and `login` finds one by itself. With a check you set, a missing proof makes tool calls ask you to sign in again. Every captcha, \"verify it's you\" or block the identity meets goes to a reputation log, with host names and never the page's content.",
             run: CMD.reputation,
             more: { text: "Session health", href: `${DOCS}/identities#session-health` },
+          },
+          {
+            id: "pace",
+            title: "A pace for your own sessions on a site",
+            text: "`set <id> --pace <host/path>=<n>/<window>` and `--pace-default` write a pace to the identity. A navigation and the page's fetch and XHR requests are held until their slot, and the result says so under `### Pace`; a request whose slot is more than 60 s away is stopped with `PACE_LIMIT`. The requests the agent's own scripts send count too.",
+            run: CMD.pace,
+            more: { text: "A pace for your own sessions", href: `${DOCS}/network#a-pace-for-your-own-sessions-on-a-site` },
           },
           {
             id: "leaves",
@@ -794,7 +805,7 @@ const en: BrowserCopy = {
           {
             id: "network",
             title: "A proxy per identity",
-            text: "Sends an identity through its own HTTP or SOCKS proxy, with its password in the system keychain, and checks where the proxy exits (one request a day to GeoJS) against the identity's time zone and locale. Without one, Chrome follows the system's proxy and `show` names it.",
+            text: "Sends an identity through its own HTTP or SOCKS proxy, and checks where the proxy exits (one request a day to GeoJS) against the identity's time zone and locale. `--proxy` sets it in one line: the password is asked for at a hidden prompt and kept in the secret store, never in identity.json. Without one, Chrome follows the system's proxy and `show` names it.",
             run: CMD.proxy,
             more: { text: "Network and user agent", href: `${DOCS}/network#network-and-user-agent` },
           },
@@ -828,7 +839,7 @@ const en: BrowserCopy = {
           {
             id: "shell",
             title: "Drive it from a shell",
-            text: "`turno-browser do` runs one tool call from your terminal: open a page, read its tree, click a ref.",
+            text: "`turno-browser do` runs one tool call from your terminal: open a page, read its tree, click a ref. `do <id> tools` lists the tools the identity's server offers, and `call <tool> --help` prints a tool's parameters.",
             run: CMD.doSnapshot,
             more: { text: "From the shell", href: `${DOCS}/actions#from-the-shell` },
           },
@@ -838,6 +849,13 @@ const en: BrowserCopy = {
             text: "`doctor` checks the browsers, a test launch and every identity, and `--fix` clears stale locks. `status` shows each identity at a glance, and `show` prints every setting and default with where it came from.",
             run: CMD.doctor,
             more: { text: "Doctor", href: `${DOCS}/identities#doctor` },
+          },
+          {
+            id: "capture",
+            title: "The session's traffic and a page, kept",
+            text: "`browser_capture` keeps a read-only record of the session's own traffic: the fetch, XHR and document requests of its tabs, across navigations, with credentials masked. `browser_save_page` saves the tab's screenshot, its masked HTML and a PDF into one new folder in one call, and returns their paths.",
+            run: TOOL.savePage,
+            more: { text: "Saving a page", href: `${DOCS}/actions#saving-a-page` },
           },
           {
             id: "record",
@@ -1310,7 +1328,7 @@ const es: BrowserCopy = {
           {
             id: "captcha",
             title: "Captchas resueltos, o que pasan a ti",
-            text: "Con la clave de un servicio de resolución, en identity.json o en el entorno, `browser_solve_captcha` encuentra un widget de reCAPTCHA v2, hCaptcha o Turnstile, envía su clave pública del sitio y la dirección de la página a ese servicio, y pone el token de vuelta en la página. Sin clave, el captcha pasa a ti.",
+            text: "Con la clave de un servicio de resolución, en identity.json o en el entorno, `browser_solve_captcha` encuentra un widget de reCAPTCHA v2, hCaptcha, Turnstile o Friendly Captcha, envía su clave pública del sitio y la dirección de la página a ese servicio, y pone el token de vuelta en la página. Sin clave, el captcha pasa a ti.",
             run: CMD.captcha,
             more: { text: "Resolución de captchas", href: `${DOCS}/natural-language-and-captchas#captcha-solving` },
             words: ["tu servicio", "token"],
@@ -1324,7 +1342,7 @@ const es: BrowserCopy = {
           {
             id: "sharing",
             title: "Varios agentes, un navegador",
-            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad cuando llegan al mismo servidor: el gateway de turno, o `turno-browser do`. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas.",
+            text: "Varias sesiones de agentes usan a la vez el Chrome de una identidad cuando llegan al mismo servidor: el gateway de turno, o `turno-browser do`. Cada una trabaja en sus propias pestañas, nunca en una que tiene otra sesión, y `browser_close` cierra solo las suyas. `turno-browser tabs <id>` y `sessions <id>` muestran qué sesión tiene cada pestaña. `host set --max-browsers 4` fija un tope de navegadores que corren a la vez en la máquina: un arranque que lo pase espera un lugar libre.",
             run: TOOL.close,
             more: { text: "Compartir un navegador", href: `${DOCS}/sharing` },
             words: ["sesión"],
@@ -1353,9 +1371,16 @@ const es: BrowserCopy = {
           {
             id: "health",
             title: "Sabe cuándo venció una sesión",
-            text: 'Una revisión de salud nombra una página que muestra algo solo con la sesión iniciada, y `login` encuentra una por sí solo. Con una revisión que tú fijes, si falta la prueba, las llamadas te piden volver a iniciar sesión. Cada captcha, "verifica que eres tú" o bloqueo que encuentra la identidad va a un registro de reputación, solo con el nombre del host del sitio.',
+            text: 'Una revisión de salud nombra una página que muestra algo solo con la sesión iniciada, y `login` encuentra una por sí solo. Con una revisión que tú fijes, si falta la prueba, las llamadas te piden volver a iniciar sesión. Cada captcha, "verifica que eres tú" o bloqueo que encuentra la identidad va a un registro de reputación, con los nombres de host y nunca el contenido de la página.',
             run: CMD.reputation,
             more: { text: "Salud de la sesión", href: `${DOCS}/identities#session-health` },
+          },
+          {
+            id: "pace",
+            title: "Un ritmo para tus propias sesiones en un sitio",
+            text: "`set <id> --pace <host/path>=<n>/<window>` y `--pace-default` guardan un ritmo en la identidad. Una navegación y las solicitudes fetch y XHR de la página esperan hasta su turno, y el resultado lo dice en `### Pace`; una solicitud cuyo turno está a más de 60 s se detiene con `PACE_LIMIT`. Las solicitudes que mandan los propios scripts del agente también cuentan.",
+            run: CMD.pace,
+            more: { text: "Un ritmo para tus propias sesiones", href: `${DOCS}/network#a-pace-for-your-own-sessions-on-a-site` },
           },
           {
             id: "leaves",
@@ -1400,7 +1425,7 @@ const es: BrowserCopy = {
           {
             id: "network",
             title: "Un proxy por identidad",
-            text: "Manda una identidad por su propio proxy HTTP o SOCKS, con su contraseña en el llavero del sistema, y revisa por dónde sale el proxy (una consulta al día a GeoJS) contra la zona horaria y el idioma de la identidad. Sin proxy propio, Chrome sigue el proxy del sistema y `show` lo nombra.",
+            text: "Manda una identidad por su propio proxy HTTP o SOCKS, y revisa por dónde sale el proxy (una consulta al día a GeoJS) contra la zona horaria y el idioma de la identidad. `--proxy` lo configura en una línea: la contraseña se pide sin mostrarse en pantalla y se guarda en el almacén de secretos, nunca en identity.json. Sin proxy propio, Chrome sigue el proxy del sistema y `show` lo nombra.",
             run: CMD.proxy,
             more: { text: "Red y user agent", href: `${DOCS}/network#network-and-user-agent` },
           },
@@ -1434,7 +1459,7 @@ const es: BrowserCopy = {
           {
             id: "shell",
             title: "Manéjalo desde la terminal",
-            text: "`turno-browser do` corre una llamada de herramienta desde tu terminal: abre una página, lee su árbol, haz clic en una referencia.",
+            text: "`turno-browser do` corre una llamada de herramienta desde tu terminal: abre una página, lee su árbol, haz clic en una referencia. `do <id> tools` lista las herramientas que ofrece el servidor de la identidad, y `call <tool> --help` imprime los parámetros de una herramienta.",
             run: CMD.doSnapshot,
             more: { text: "Desde la terminal", href: `${DOCS}/actions#from-the-shell` },
           },
@@ -1444,6 +1469,13 @@ const es: BrowserCopy = {
             text: "`doctor` revisa los navegadores, un arranque de prueba y cada identidad, y `--fix` limpia candados que quedaron viejos. `status` muestra cada identidad de un vistazo, y `show` imprime cada ajuste y valor por defecto con su origen.",
             run: CMD.doctor,
             more: { text: "Doctor", href: `${DOCS}/identities#doctor` },
+          },
+          {
+            id: "capture",
+            title: "El tráfico de la sesión y una página, guardados",
+            text: "`browser_capture` lleva un registro de solo lectura del tráfico propio de la sesión: las solicitudes fetch, XHR y de documento de sus pestañas, a través de las navegaciones, con las credenciales ocultas. `browser_save_page` guarda en una sola llamada la captura de pantalla de la pestaña, su HTML con los valores ocultos y un PDF en una carpeta nueva, y devuelve sus rutas.",
+            run: TOOL.savePage,
+            more: { text: "Guardar una página", href: `${DOCS}/actions#saving-a-page` },
           },
           {
             id: "record",

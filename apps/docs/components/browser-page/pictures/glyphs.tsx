@@ -382,6 +382,57 @@ function Health() {
   );
 }
 
+/** Each request, where it arrives on the timeline, and the evenly spaced slot it is held to. */
+const PACE_HOLDS = [
+  [28, 44],
+  [38, 88],
+  [48, 132],
+  [58, 176],
+] as const;
+
+/** Requests that come in a burst, each held to its own slot on an evenly spaced timeline. */
+function Pace() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <path d="M18 76 H222" className={g.ink} />
+      {[44, 88, 132, 176, 220].map((x) => (
+        <path key={x} d={`M${x} 70 V82`} className={g.line} />
+      ))}
+      {PACE_HOLDS.map(([from, slot]) => (
+        <g key={from}>
+          <rect x={from - 3} y="12" width="6" height="6" className={g.fill} />
+          <path d={`M${from} 18 L${slot} 54`} className={g.dashed} />
+          <rect x={slot - 3} y="54" width="6" height="6" className={g.blueFill} />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** The session's own requests as a list, and one folder with the page saved three ways. */
+function Capture() {
+  return (
+    <div className={g.capture}>
+      <div className={g.requests}>
+        <span>
+          <b>GET</b> /courses <i>200</i>
+        </span>
+        <span>
+          <b>POST</b> /search <i>200</i>
+        </span>
+        <span>
+          <b>GET</b> /api/me <i>200</i>
+        </span>
+      </div>
+      <div className={g.folder}>
+        <span>png</span>
+        <span>html</span>
+        <span>pdf</span>
+      </div>
+    </div>
+  );
+}
+
 /** Your machine: one way out, to the site a credential belongs to; another that goes nowhere. */
 function Leaves() {
   return (
@@ -529,6 +580,7 @@ const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
   passkeys: Passkeys,
   policy: Policy,
   health: Health,
+  pace: Pace,
   leaves: Leaves,
   browsers: Browsers,
   attach: Attach,
@@ -540,6 +592,7 @@ const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
   export: Export,
   shell: Shell,
   checks: Checks,
+  capture: Capture,
   record: Record,
   remove: Remove,
 };
