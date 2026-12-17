@@ -10,6 +10,7 @@ import { HUMANIZE_LEVELS, type HumanizeSettings } from "./humanize.js";
 import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProblems } from "./network.js";
 import { type IdentityPolicy, policyProblems } from "./policy.js";
 import { type PaceSettings, paceProblems } from "./pace.js";
+import { extensionProblems, extensionsEngineClash } from "./extensions.js";
 import { type Permissions, permissionProblems } from "./permissions.js";
 import { ENDED_TABS, type EndedTabs } from "./tab-locks.js";
 import { parseDuration, parseSize } from "./units.js";
@@ -108,6 +109,7 @@ import { parseDuration, parseSize } from "./units.js";
  *   command line; nothing is paced without it.
  * - `typeCodes` and `consent` (format 17): typing into one-time code fields, and `"full"` when
  *   the person consents to the agent automating their own steps (`consent.ts`); command line only.
+ * - `extensions` (format 18): the person's unpacked Manifest V3 extensions (`extensions.ts`).
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -121,7 +123,7 @@ import { parseDuration, parseSize } from "./units.js";
  * only when it uses one of them, so an older turno-browser keeps reading every other file and
  * refuses one it would misread with "update turno-browser".
  */
-export const IDENTITY_FORMAT_VERSION = 17;
+export const IDENTITY_FORMAT_VERSION = 18;
 
 /** The keys format 2 added. */
 const FORMAT_2_KEYS = ["tabs", "backgroundThrottling", "settle", "block", "cache"] as const;
@@ -194,6 +196,8 @@ const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"]
 const FORMAT_16_KEYS = ["pace"] as const;
 /** The keys format 17 added: one-time code typing and consent (`consent.ts`). */
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
+/** The keys format 18 added: the person's own extensions (`extensions.ts`). */
+const FORMAT_18_KEYS = ["extensions"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -352,6 +356,8 @@ export interface IdentitySettings {
   typeCodes?: boolean;
   /** The person consents to the agent automating their own steps (`consent.ts`); off when absent. */
   consent?: "full";
+  /** Unpacked Manifest V3 extension folders loaded at every launch (`extensions.ts`); none by default. */
+  extensions?: string[];
   /** ISO dates. */
   created: string;
   updated: string;
@@ -380,7 +386,8 @@ export type SettingsPatch = {
     | (typeof FORMAT_14_KEYS)[number]
     | (typeof FORMAT_15_KEYS)[number]
     | (typeof FORMAT_16_KEYS)[number]
-    | (typeof FORMAT_17_KEYS)[number]]?: IdentitySettings[K] | null;
+    | (typeof FORMAT_17_KEYS)[number]
+    | (typeof FORMAT_18_KEYS)[number]]?: IdentitySettings[K] | null;
 };
 
 const KEYS = new Set([
@@ -406,6 +413,7 @@ const KEYS = new Set([
   ...FORMAT_15_KEYS,
   ...FORMAT_16_KEYS,
   ...FORMAT_17_KEYS,
+  ...FORMAT_18_KEYS,
   "created",
   "updated",
 ]);
@@ -525,7 +533,14 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.typeCodes !== undefined && typeof v.typeCodes !== "boolean") out.push("typeCodes must be true or false");
   if (v.consent !== undefined && v.consent !== "full") out.push('consent must be "full" (--consent off removes it)');
   // A policy can turn off a saved preference. Reject requests to enable it while that policy applies.
-  const turningOn = { typeCodes: enabling.typeCodes === true, consent: enabling.consent ?? undefined };
+  extensionProblems(v.extensions, out);
+  const extensionsClash = extensionsEngineClash(engineOf(v), v.extensions as string[] | undefined);
+  if (extensionsClash) out.push(extensionsClash);
+  const turningOn = {
+    typeCodes: enabling.typeCodes === true,
+    consent: enabling.consent ?? undefined,
+    extensions: enabling.extensions ?? undefined,
+  };
   policyProblems(v.policy, engineOf(v), { ...v, ...turningOn }, out);
   if (v.cache !== undefined && v.cache !== false) {
     const c = v.cache;
@@ -882,6 +897,8 @@ function patched(current: IdentitySettings | undefined, patch: SettingsPatch, no
   const format17 = FORMAT_17_KEYS.some((k) => next[k] !== undefined);
   if (format17 || (Array.isArray(disabled) && disabled.some((f) => f === "type_codes" || f === "consent")))
     next.version = 17;
+  if (FORMAT_18_KEYS.some((k) => next[k] !== undefined) || (Array.isArray(disabled) && disabled.includes("extensions")))
+    next.version = 18;
   if (typeof next.locale === "string") next.locale = canonicalLocale(next.locale) ?? next.locale;
   if (Array.isArray(next.languages)) next.languages = (next.languages as string[]).map((l) => canonicalLocale(l) ?? l);
   if (typeof next.region === "string" && /^[a-z]{2}$/i.test(next.region)) next.region = next.region.toUpperCase();

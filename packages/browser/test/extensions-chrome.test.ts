@@ -1,0 +1,88 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { type Server, createServer } from "node:http";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { addIdentity } from "../src/identities.js";
+import { writeIdentitySettings } from "../src/settings.js";
+import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+/** identity.json `extensions` on a real Chrome, through the built server: a fixture marks each page. */
+
+const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
+const reason = chromeUnavailable();
+
+let sb: Sandbox;
+const running: StdioClientTransport[] = [];
+beforeEach(() => {
+  sb = sandbox();
+});
+afterEach(async () => {
+  for (const t of running.splice(0)) await t.close().catch(() => {});
+  await stopSandboxProcesses(sb.home);
+  sb.cleanup();
+});
+
+/** Fixture: a Manifest V3 extension whose content script marks the page it runs in. */
+function markingExtension(): string {
+  const dir = join(sb.home, "marker");
+  mkdirSync(dir, { recursive: true });
+  const content_scripts = [{ matches: ["<all_urls>"], js: ["mark.js"], run_at: "document_start" }];
+  writeFileSync(
+    join(dir, "manifest.json"),
+    JSON.stringify({ manifest_version: 3, name: "marker", version: "1.0", content_scripts }),
+  );
+  writeFileSync(join(dir, "mark.js"), 'document.documentElement.dataset.ext = "marked";');
+  return dir;
+}
+
+/** What the page at `url` says of the extension's mark, through a new server for `id`. */
+async function marked(id: string, url: string): Promise<string> {
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [bin, "--identity", id, "--headless"],
+    env: sb.env as Record<string, string>,
+    cwd: sb.home,
+    stderr: "pipe",
+  });
+  running.push(transport);
+  const client = new Client({ name: "extensions", version: "0.0.0" });
+  await client.connect(transport);
+  const opened = await client.callTool({ name: "browser_navigate", arguments: { url } });
+  const read = "() => 'ext=' + (document.documentElement.dataset.ext ?? 'none')";
+  const res = opened.isError
+    ? opened
+    : await client.callTool({ name: "browser_evaluate", arguments: { function: read } });
+  return (res as { content: { text?: string }[] }).content.map((c) => c.text ?? "").join("\n");
+}
+
+const restart = async () => {
+  await running.pop()?.close();
+  await stopSandboxProcesses(sb.home);
+};
+
+describe.skipIf(reason !== undefined)(
+  reason ? `extensions on real Chrome (skipped: ${reason})` : "extensions on real Chrome",
+  () => {
+    it("loads the identity's extension at launch, none under a policy that turns them off, and fails on one that does not", async () => {
+      const server: Server = createServer((_req, res) => res.end("<title>page</title><p>hello</p>"));
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      onTestFinished(() => new Promise<void>((r) => server.close(() => r())));
+      const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+      addIdentity("own", sb.env);
+      writeIdentitySettings("own", { extensions: [markingExtension()] }, sb.env);
+      expect(await marked("own", url)).toContain("ext=marked");
+
+      await restart();
+      writeIdentitySettings("own", { policy: { disabled: ["extensions"] } }, sb.env);
+      expect(await marked("own", url)).toContain("ext=none");
+      // One that does not load stops the launch, naming it.
+      await restart();
+      writeIdentitySettings("own", { policy: null, extensions: [join(sb.home, "gone")] }, sb.env);
+      expect(await marked("own", url)).toContain("Chrome did not load the identity's extension gone");
+    }, 90_000);
+  },
+);

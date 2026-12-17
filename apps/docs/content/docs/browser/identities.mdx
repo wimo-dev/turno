@@ -137,6 +137,16 @@ turno-browser set app --permissions default               # all of them
 
 `deny` answers a request at once with no prompt, `grant@<site>` (`{ "grant": ["https://maps.example"] }` in `identity.json`, one entry per site) lets that site use it, and `ask` brings Chrome's prompt back, taking back an earlier grant or denial the profile kept. A name left out stays as the profile has it. turno sets them through Chrome's DevTools protocol each time it opens the identity's Chrome, the `login` window included, so the setting wins over what the profile remembers. `turno-browser show` lists them. A grant has no form for every site: any page the agent opens could then read the clipboard (the system's, in a Chrome with a window) or use the camera and microphone. They do not go with attach mode (your Chrome keeps the permissions you gave it), the Lightpanda and Camoufox engines, or a browser turno does not launch itself (`--isolated`, `--cdp-endpoint`, `--extension`): the server refuses to start rather than leave them unset.
 
+## Your own extensions
+
+`extensions` in `identity.json` (format 18) lists unpacked Manifest V3 extensions, by absolute folder (up to 10), that turno loads each time it opens the identity's Chrome, the `login` window included. They are not kept in the profile's own list.
+
+```json
+{ "extensions": ["/home/you/extensions/ad-blocker"] }
+```
+
+An extension sees every page of the identity, the fields `browser_login` fills included, and a site can tell it is there: only you add one. `extensions` in the [policy's](/docs/browser/policy) `disabled` makes a stored list load nothing. Chrome no longer runs Manifest V2 extensions. If an extension does not load, the browser does not start, and the error names it. Extensions do not go with attach mode, Lightpanda or Camoufox. A [session export](/docs/browser/moving-a-session) never carries them, since the folders belong to this machine.
+
 ## Policy
 
 An identity can also carry a [policy](/docs/browser/policy): the hosts its tabs may show, features that do not exist for it (captcha solving, natural language actions, scripts) and whether `browser_login` may submit. Only the command line writes it (`turno-browser set <id> --policy-file <file>`, or `init --policy-file`), and no turno tool can change it.

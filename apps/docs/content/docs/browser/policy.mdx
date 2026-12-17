@@ -77,6 +77,7 @@ How it is enforced, and where it stops:
 | `login` | `browser_login`; `vault add` |
 | `totp` | one-time codes: `browser_login` fills the username and password only; `vault add --totp` |
 | `type_codes` | typing into one-time code fields; the `--type-codes` setting |
+| `extensions` | your own extensions: the `extensions` setting, and a stored list loads nothing |
 | `passkey` | passkeys from the vault: `browser_login` signs in with the password only, and `browser_passkey_register` is not listed |
 | `attach` | attach mode: the `attach` setting, and a server started with `--attach` |
 | `evaluate` | `browser_evaluate`, and `browser_evaluate_page` when `TURNO_BROWSER_PAGE_SCRIPTS=on` lists it |

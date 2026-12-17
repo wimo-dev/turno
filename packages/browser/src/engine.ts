@@ -38,6 +38,7 @@ import { IdleTimer, idleMs } from "./idle-timer.js";
 import { type ClientInfo, type IdleTimerLike, type McpConfig, playwright, upstream } from "./upstream.js";
 import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
+import { extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
 
 /**
  * Where the browser context behind an MCP session comes from. The host asks an
@@ -358,8 +359,8 @@ const chromeEngine: Engine = {
           ...(network?.args ?? []),
           // Chrome's session restore keeps session cookies across restarts (`session-cookies.ts`).
           ...sessionCookieArgs(settings),
-          // The side panel's extension loads over the protocol (`side-panel.ts`).
-          ...(tuning?.sidePanel ? [SIDE_PANEL_SWITCH] : []),
+          // The side panel's extension and the person's own load over the protocol (`extensions.ts`).
+          ...(tuning?.sidePanel || extensionsToLoad(settings).length ? [SIDE_PANEL_SWITCH] : []),
         ],
         ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
         ...(network?.proxy ? { proxy: network.proxy } : {}),
@@ -417,6 +418,7 @@ const chromeEngine: Engine = {
       try {
         // Before any page of the agent's asks: a prompt in a window waits for a person.
         await applyPermissions(context, settings?.permissions);
+        await loadExtensions(context, extensionsToLoad(settings));
       } catch (err) {
         await browser.close().catch(() => {});
         throw err;
@@ -705,6 +707,7 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         capsEngineClash(engine.id, request.config.capabilities) ??
         policyEngineClash(engine.id, settings?.policy) ??
         permissionsEngineClash(engine.id, settings?.permissions) ??
+        extensionsEngineClash(engine.id, extensionsToLoad(settings)) ??
         componentUpdatesEngineClash(engine.id, settings?.componentUpdates);
       if (clash) throw new Error(clash);
       if (engine.id === "chrome") {
