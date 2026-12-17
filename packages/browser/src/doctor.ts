@@ -58,6 +58,7 @@ import {
   chromeEnv,
   systemTimezone,
 } from "./settings.js";
+import { extensionReport } from "./extensions.js";
 import { names } from "./names.js";
 import {
   AGENTS,
@@ -622,6 +623,14 @@ function identityChecks(
   }
 
   if (settings) for (const c of engineRows(id, settings, env)) add(c);
+  for (const e of extensionReport(id, env, settings?.extensions ?? []))
+    add({
+      level: e.warn ? "warn" : "ok",
+      text: `extension ${e.text}`,
+      ...(e.warn && e.dir
+        ? { manual: `look at ${e.dir}; set it again (--extension) if you trust it, or remove it (--no-extension)` }
+        : {}),
+    });
   if (!problems.length) for (const c of providerRows(id, settings, env)) add(c);
   out.push(...browserRows(id, env, installed));
   if (!problems.length) for (const c of servingRows(id, settings, servers)) add(c);

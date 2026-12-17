@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
+import { runDoctor } from "../../src/doctor.js";
 import { planSettings } from "../../src/session-export.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { cli, fakeIo, real } from "./helpers.js";
@@ -35,6 +36,10 @@ async function show(): Promise<string> {
   const io = fakeIo(sb.env);
   expect(await cli(api).run("show", ["work"], io)).toBe(0);
   return io.lines.join("\n");
+}
+async function doctor(): Promise<string[]> {
+  const report = await runDoctor({ env: sb.env, launch: false, chrome: () => undefined, otherBrowsers: () => [] });
+  return report.checks.filter((c) => /^extension /.test(c.text)).map((c) => `${c.level} ${c.text}`);
 }
 
 describe("the person's own extensions on the command line", () => {
@@ -111,5 +116,21 @@ describe("the person's own extensions on the command line", () => {
     await refused(["work", "--no-extension", one, "--timezone", "Not/AZone"], /Not\/AZone/);
     expect(api.checkIdentitySettings("work", sb.env).settings?.extensions).toEqual([one, two]);
     expect(await show()).toContain(unrecorded);
+  });
+
+  it("doctor prints one line per extension, and warns when one changed, is missing or cannot be read", async () => {
+    const [one, two] = [folder("one"), folder("two")];
+    symlinkSync(join(one, "nowhere"), join(one, "broken"));
+    symlinkSync(one, join(one, "loop"));
+    await json(["work", "--extension", one, "--extension", two]);
+    expect(await doctor()).toEqual([`ok extension one 1.0 (${one})`, `ok extension two 1.0 (${two})`]);
+    folder("one", 3, "2.0");
+    rmSync(two, { recursive: true });
+    expect(await doctor()).toEqual([
+      `warn extension one 2.0 (${one}) changed since it was set: then one 1.0, now one 2.0`,
+      `warn extension ${two} does not exist`,
+    ]);
+    chmodSync(join(one, "manifest.json"), 0o200);
+    expect((await doctor())[0]).toMatch(/^warn extension the manifest.json of .* cannot be read \(EACCES\)/);
   });
 });

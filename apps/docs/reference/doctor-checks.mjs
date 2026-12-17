@@ -587,6 +587,14 @@ export const DOCTOR_CHECKS = [
     fix: "turno identity set browser:<id> with the flag doctor names, or edit or delete the file. For a newer format, update turno-browser: npm install --global turno-browser@latest.",
   },
   {
+    id: "browser-extension-folder",
+    source: BROWSER,
+    match: "extension <text>",
+    title: "An identity's extension folder changed or cannot be loaded",
+    why: "An identity loads the unpacked extensions you added with set --extension each time its Chrome starts. The folder is missing, cannot be read, is no longer Manifest V3, its files changed since you added it, or turno has no record of how it looked then (it was added before records were kept, or by a set that failed). A changed folder still loads as it is now.",
+    fix: "Look at the folder doctor names. If you trust it as it is, run turno-browser set <id> --extension <folder> again; otherwise remove it with --no-extension <folder>.",
+  },
+  {
     id: "browser-orphan-chrome",
     source: BROWSER,
     match: "was left running on this profile with no server",

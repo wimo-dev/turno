@@ -147,7 +147,7 @@ export function rememberExtensions(
 }
 
 /**
- * One line per folder, for `show` and the server's start: its name and version, and a
+ * One line per folder, for `show`, `doctor` and the server's start: its name and version, and a
  * warning when it is missing, unreadable, not Manifest V3, or changed since `set` (with the name
  * and version then and now). A changed folder still loads as it is.
  */

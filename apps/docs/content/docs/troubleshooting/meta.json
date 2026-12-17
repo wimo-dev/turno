@@ -84,6 +84,7 @@
     "browser-display-not-set",
     "browser-memory-pressure",
     "browser-identity-json-invalid",
+    "browser-extension-folder",
     "browser-orphan-chrome",
     "browser-foreign-chrome",
     "browser-stale-lock",
