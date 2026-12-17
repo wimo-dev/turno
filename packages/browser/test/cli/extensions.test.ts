@@ -5,7 +5,7 @@ import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
 import { pasteIn } from "../../src/cli/setup.js";
 import { runDoctor } from "../../src/doctor.js";
-import { extensionFolder } from "../../src/extensions.js";
+import { extensionFolder, relativeFolderProblem } from "../../src/extensions.js";
 import { identityStateDir } from "../../src/ids.js";
 import { STANDALONE_NAMES } from "../../src/names.js";
 import { planSettings } from "../../src/session-export.js";
@@ -140,6 +140,20 @@ describe("the person's own extensions on the command line", () => {
     expect(await show()).toContain(`one 1.0 (${one}/)`);
     expect(await show()).not.toContain("is not recorded");
     expect((await json(["work", "--no-extension", one])).extensions).toBeUndefined();
+  });
+
+  it("calls an old list naming one folder as /a and /a/ a folder named twice", async () => {
+    const one = folder("one");
+    await json(["work", "--extension", one]);
+    const file = api.checkIdentitySettings("work", sb.env).path;
+    writeFileSync(file, readFileSync(file, "utf8").replace(`"${one}"`, `"${one}", "${one}/"`));
+    expect(api.checkIdentitySettings("work", sb.env).problems).toContain("extensions names a folder twice");
+  });
+
+  it("refuses a relative folder in --no-extension, and C: on Windows", async () => {
+    await json(["work", "--extension", folder("one")]);
+    await refused(["work", "--no-extension", "one"], /the extension folder one is not an absolute path/);
+    expect(relativeFolderProblem("C:", "win32")).toBe("the extension folder C: is not an absolute path");
   });
 
   it("keeps a Windows drive root and share root, and takes the separator off any other folder", () => {

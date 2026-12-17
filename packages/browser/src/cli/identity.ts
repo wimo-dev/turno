@@ -45,6 +45,7 @@ import {
   extensionFolder,
   extensionFolderProblem,
   extensionReport,
+  relativeFolderProblem,
   rememberExtensions,
 } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
@@ -1406,6 +1407,11 @@ function extensionsPatch(
     );
   for (const dir of add) {
     const problem = extensionFolderProblem(dir);
+    if (problem) fail(problem);
+  }
+  // A folder already gone can still be dropped, but only by its absolute path.
+  for (const dir of drop) {
+    const problem = relativeFolderProblem(dir);
     if (problem) fail(problem);
   }
   // One spelling per folder (`/a/` is `/a`), an entry stored before included.

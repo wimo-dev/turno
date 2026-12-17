@@ -23,12 +23,19 @@ export function extensionProblems(v: unknown, out: string[]): void {
   if (!Array.isArray(v) || v.some((d) => typeof d !== "string" || !isAbsolute(d)))
     out.push("extensions must be a list of absolute folder paths");
   else if (v.length > MAX_EXTENSIONS) out.push(`extensions holds at most ${MAX_EXTENSIONS} folders`);
-  else if (new Set(v).size !== v.length) out.push("extensions names a folder twice");
+  else if (new Set(v.map((d) => extensionFolder(d))).size !== v.length) out.push("extensions names a folder twice");
+}
+
+/** Why `dir` cannot name an extension folder at all (`C:` on Windows is a drive's current folder). */
+export function relativeFolderProblem(dir: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  const absolute = (platform === "win32" ? win32 : posix).isAbsolute(dir);
+  return absolute ? undefined : `the extension folder ${dir} is not an absolute path`;
 }
 
 /** Why `dir` is not an unpacked Manifest V3 extension (`set --extension` checks it), or undefined. */
 export function extensionFolderProblem(dir: string): string | undefined {
-  if (!isAbsolute(dir)) return `the extension folder ${dir} is not an absolute path`;
+  const relative = relativeFolderProblem(dir);
+  if (relative) return relative;
   if (!existsSync(dir)) return `${dir} does not exist`;
   let manifest: { manifest_version?: unknown };
   try {
@@ -122,6 +129,7 @@ function fingerprint(dir: string, rel: string, hash: ReturnType<typeof createHas
  * (`\\server\share\`). identity.json and extensions.json written before keep matching.
  */
 export function extensionFolder(dir: string, platform: NodeJS.Platform = process.platform): string {
+  // Known gap: path.win32 resolves `\\?\C:\` to `\\?\C:`, without its root separator.
   return (platform === "win32" ? win32 : posix).resolve(dir);
 }
 
