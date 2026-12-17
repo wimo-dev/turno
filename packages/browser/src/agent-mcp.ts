@@ -240,7 +240,8 @@ function tomlInline(text: string): Record<string, unknown> | undefined {
   for (const part of splitTop(t.slice(1, -1), ",")) {
     const pair = tomlPair(part);
     const key = pair && tomlKey(pair[0]);
-    if (key?.length === 1) out[key[0]!] = tomlValue(pair![1]);
+    // A server written inline may nest its env: `{ command = "...", env = { K = "v" } }`.
+    if (key?.length === 1) out[key[0]!] = pair![1].trim().startsWith("{") ? tomlInline(pair![1]) : tomlValue(pair![1]);
   }
   return out;
 }

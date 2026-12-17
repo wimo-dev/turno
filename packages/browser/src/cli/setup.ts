@@ -101,8 +101,8 @@ export function mcpCommand(
 
 /**
  * The agent's `mcp add` words with `env` set, or null. Each flag goes where its docs show it:
- * claude's, codex's and gemini's right after `add`, before another option, since claude's and
- * gemini's take every word up to the next option; copilot's after the name, before `--`.
+ * claude's, codex's and gemini's right after `add`, before another option (claude's `-e` takes
+ * every word up to the next option; gemini's, one value per flag); copilot's after the name, before `--`.
  */
 export function addWords(
   agent: SetupAgent,

@@ -240,7 +240,7 @@ describe("turno-browser init without a terminal", () => {
     expect(agent.calls).toEqual([]);
   });
 
-  it("tells a server registered before turno's names from one with another command", async () => {
+  it("tells a server registered without turno's names from one with another command", async () => {
     sb.agent("claude");
     const agent = fakeAgentCli(sb.env);
     expect(await init(ctx(api, { exec: agent.exec }), flags, fakeIo(sb.env))).toBe(0);
@@ -249,7 +249,7 @@ describe("turno-browser init without a terminal", () => {
       const io = fakeIo(sb.env);
       expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(0);
       expect(report(io).mcp.status).toBe("differs");
-      expect(io.lines.join("\n")).toContain("registered before turno's names");
+      expect(io.lines.join("\n")).toContain("registered without turno's names");
       expect(io.lines.join("\n")).not.toContain("with another command");
       expect(agent.calls).toHaveLength(1);
     } finally {

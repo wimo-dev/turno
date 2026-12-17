@@ -68,11 +68,13 @@ it("starts a background server and a replay with turno's names only when this pr
   expect([await started(), await replayed()]).toEqual(["names=turno", "turno"]);
 });
 
-it("reads a Codex server's env, as a table or inline", () => {
+it("reads a Codex server's env, as a table, inline, or nested in a server written inline", () => {
   const file = join(sb.home, "config.toml");
   writeFileSync(
     file,
     [
+      "[mcp_servers]",
+      'browser-n = { command = "turno-browser-mcp", env = { TURNO_BROWSER_NAMES = "turno" } }',
       "[mcp_servers.browser-a]",
       'command = "turno-browser-mcp"',
       "[mcp_servers.browser-a.env]",
@@ -86,6 +88,7 @@ it("reads a Codex server's env, as a table or inline", () => {
     ].join("\n"),
   );
   expect(agentServers("codex", sb.env, file).entries.map((e) => e.env)).toEqual([
+    { TURNO_BROWSER_NAMES: "turno" },
     { TURNO_BROWSER_NAMES: "turno" },
     { TURNO_BROWSER_NAMES: "turno" },
     undefined,
