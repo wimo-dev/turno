@@ -60,7 +60,18 @@ const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   // Discoverable, modal: the button asks with no allowCredentials.
   "/signin": () => `<title>Sign in</title>${CLIENT}<button onclick="signIn({})">Sign in with a passkey</button>`,
   // A form that loads the sign-in page by POST.
-  "/post": () => `<title>Continue</title><form method="post" action="/signin"><button>Continue</button></form>`,
+  "/post": (q) =>
+    `<title>Continue</title><form method="post" action="${q.get("to") ?? "/signin"}"><button>Continue</button></form>`,
+  // A sign-in page whose button asks, then follows a link that loads no document (204); one that asks only once.
+  "/signin-204": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="signIn({}); setTimeout(() => { location.href = '/nocontent'; }, 200)">Sign in with a passkey</button>`,
+  "/signin-once": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="if (!sessionStorage.asked) { sessionStorage.asked = 1; signIn({}); }">Sign in with a passkey</button>`,
+  // An icon button named by its title after one with no name; two buttons of the same name.
+  "/signin-icon": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="status('wrong button')"></button><button title="Use passkey" onclick="signIn({})"></button>`,
+  "/signin-twice": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="signIn({})">Passkey</button><button onclick="signIn({})">Passkey</button>`,
   // Passkey autofill: the page asks on load with conditional mediation.
   "/autofill": () =>
     `<title>Sign in</title>${CLIENT}<input aria-label="Email" autocomplete="username webauthn"><script>signIn({ mediation: "conditional" })</script>`,
@@ -103,6 +114,8 @@ interface Rp {
   site: string;
   other: string;
   embed: string;
+  /** Requests per "<method> <path>". */
+  hits: Map<string, number>;
 }
 
 async function body(req: IncomingMessage): Promise<string> {
@@ -112,7 +125,7 @@ async function body(req: IncomingMessage): Promise<string> {
 }
 
 async function relyingParty(): Promise<Rp> {
-  const rp = { credentials: new Map(), servers: [] } as unknown as Rp;
+  const rp = { credentials: new Map(), servers: [], hits: new Map() } as unknown as Rp;
   let challenge = "";
   const ports: number[] = [];
   const origins = () => ports.map((p) => `http://localhost:${p}`);
@@ -176,6 +189,13 @@ async function relyingParty(): Promise<Rp> {
         known.credential.counter = v.authenticationInfo.newCounter;
         res.end(`signed in as ${known.user} (count ${known.credential.counter})`);
       } else {
+        const hit = `${req.method} ${url.pathname}`;
+        rp.hits.set(hit, (rp.hits.get(hit) ?? 0) + 1);
+        if (url.pathname === "/nocontent") {
+          res.statusCode = 204;
+          res.end();
+          return;
+        }
         const page = PAGES[url.pathname];
         res.setHeader("content-type", "text/html; charset=utf-8");
         let html = page ? page(url.searchParams, rp.other) : "<title>404</title>";
@@ -441,11 +461,13 @@ describe.skipIf(reason !== undefined)(
     }, 90_000);
 
     // Last: the consenting identity takes pk's passkeys with their current sign counts.
-    it("under consent, reloads a GET page to end its own passkey request and signs in; a POST page is left to the agent", async () => {
-      addIdentity("mine", sb.env);
-      writeIdentitySettings("mine", { consent: "full" }, sb.env);
-      for (const key of (await readCredential("pk", "local", { env: sb.env })).passkeys!)
-        await vaultAddPasskey("mine", "local", key, { env: sb.env, urls: [`${rp.site}/`] });
+    const consenting = async () => {
+      if (!(await readCredential("mine", "local", { env: sb.env }).catch(() => undefined))) {
+        addIdentity("mine", sb.env);
+        writeIdentitySettings("mine", { consent: "full" }, sb.env);
+        for (const key of (await readCredential("pk", "local", { env: sb.env })).passkeys!)
+          await vaultAddPasskey("mine", "local", key, { env: sb.env, urls: [`${rp.site}/`] });
+      }
       const own = new StdioClientTransport({
         command: process.execPath,
         args: [bin, "--identity", "mine", "--headless"],
@@ -460,10 +482,19 @@ describe.skipIf(reason !== undefined)(
         await own.close().catch(() => {});
       });
       await client.connect(own);
-      const count = async () =>
-        (await readCredential("mine", "local", { env: sb.env })).passkeys!.find((p) => p.userName === "alice")!
-          .signCount;
+    };
+    const count = async () =>
+      (await readCredential("mine", "local", { env: sb.env })).passkeys!.find((p) => p.userName === "alice")!.signCount;
+    /** Navigates, clicks the passkey button so the page's own request waits, and returns its ref. */
+    const asking = async (path: string, label = "Sign in with a passkey") => {
+      await call("browser_navigate", { url: `${rp.site}${path}` });
+      const ref = await refOf(label);
+      await call("browser_click", { element: label, target: ref });
+      return ref;
+    };
 
+    it("under consent, reloads a GET page to end its own passkey request and signs in; a POST page is left to the agent", async () => {
+      await consenting();
       await call("browser_navigate", { url: `${rp.site}/signin` });
       const ref = await refOf("Sign in with a passkey");
       const asked = await call("browser_click", {
@@ -491,9 +522,56 @@ describe.skipIf(reason !== undefined)(
       await call("browser_click", { element: "Sign in with a passkey", target: posted });
       const held = await call("browser_login", { site: "local", ref: posted });
       expect(held.error).toBe(true);
-      expect(held.text).toMatch(/reloading it would send a form again: navigate to the sign-in page yourself/);
+      expect(held.text).toMatch(/reloading it could send a form again: navigate to the sign-in page yourself/);
       expect(held.text).not.toContain("Reloaded the page");
       expect(await count()).toBe(before + 1);
+    }, 120_000);
+
+    it("under consent, finds the same element after the reload or clicks nothing", async () => {
+      await consenting();
+      // Named by its title, after a button with no name: the right one signs in.
+      const before = await count();
+      const icon = await asking("/signin-icon", "Use passkey");
+      const login = await call("browser_login", { site: "local", ref: icon });
+      expect(login.text).not.toContain("wrong button");
+      expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice/);
+      expect(await count()).toBe(before + 1);
+      // Two buttons of the same name: no reload, no click.
+      const twice = await asking("/signin-twice", "Passkey");
+      const loads = rp.hits.get("GET /signin-twice");
+      const refused = await call("browser_login", { site: "local", ref: twice });
+      expect(refused.text).toMatch(/has no accessible name of its own to find it again/);
+      expect(rp.hits.get("GET /signin-twice")).toBe(loads);
+      expect(await count()).toBe(before + 1);
+    }, 120_000);
+
+    it("under consent, does not reload after a POST when a link loaded no document, nor for another site's frame", async () => {
+      await consenting();
+      await call("browser_navigate", { url: `${rp.site}/post?to=/signin-204` });
+      await call("browser_click", { element: "Continue", target: await refOf("Continue") });
+      const ref = await refOf("Sign in with a passkey");
+      await call("browser_click", { element: "Sign in with a passkey", target: ref });
+      // After a 204 the snapshot's refs go stale (a Playwright limit): browser_login finds the button itself.
+      const held = await call("browser_login", { site: "local" });
+      expect(held.text).toMatch(/reloading it could send a form again/);
+      expect(rp.hits.get("POST /signin-204")).toBe(1);
+      // A frame of an origin the vault does not hold asks: the note is not the vault's.
+      await call("browser_navigate", { url: `${rp.site}/embed?src=${encodeURIComponent(`${rp.other}/signin`)}` });
+      const framed = await refOf("Sign in with a passkey");
+      const asked = await call("browser_click", { element: "Sign in with a passkey", target: framed });
+      const notes = `${asked.text}\n${(await call("browser_tabs", { action: "list" })).text}`;
+      expect(notes).not.toContain("the vault holds one for this site");
+    }, 120_000);
+
+    it("under consent, says the sign-in failed after a reload that did not get through", async () => {
+      await consenting();
+      const ref = await asking("/signin-once");
+      const login = await call("browser_login", { site: "local", ref });
+      expect(login.error).toBe(true);
+      expect(login.text).toContain(
+        "Reloaded the page to end its pending passkey request; the sign-in did not go through.",
+      );
+      expect(login.text).not.toContain("then signed in");
     }, 120_000);
   },
 );

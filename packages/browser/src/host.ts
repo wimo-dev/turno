@@ -922,8 +922,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private readonly challengeUrls = new WeakMap<Page, string>();
   /** The challenge check of each page's last load, until a result reports it. */
   private readonly challenges = new WeakMap<Page, Promise<PageChallenge | undefined>>();
-  /** The method of the request that loaded each page's main document (`watchPasskeys`). */
+  /** The method of the request that loaded each page's main document, when known (`watchPasskeys`). */
   private readonly documentMethods = new WeakMap<Page, string>();
+  /** Each page's main-frame navigation request that has not made a document yet. */
+  private readonly navigating = new WeakMap<Page, { url: string; method: string }>();
   /** The strongest refused fetch or XHR of each page's own site (a `high` one over the last), until a result says it. */
   private readonly apiBlocks = new WeakMap<Page, Omit<ApiBlockEvent, "ts">>();
   /** The system's notifications of this session's browser (`notify.ts`), from its launch on. */
@@ -3157,7 +3159,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                       pagePending: async (page: Page) => {
                         const running = await this.current?.catch(() => undefined);
                         if (!(await running?.passkeys?.pendingGet(page))) return undefined;
-                        return { method: this.documentMethods.get(page) };
+                        // A request that made no document (a 204, a download) leaves it unknown: no reload.
+                        return { method: this.navigating.has(page) ? undefined : this.documentMethods.get(page) };
                       },
                     }
                   : {}),
@@ -3644,21 +3647,37 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const probe = createPasskeyProbe((report, page, frame) => {
       if (agents(page)) passkeys.report(report, page, frame);
     });
-    // How each main document came (GET or POST): browser_login reloads only a GET (`pagePending`).
-    launched.context.on("request", (request) => {
-      try {
-        const frame = request.frame();
-        if (request.isNavigationRequest() && frame === frame.page().mainFrame())
-          this.documentMethods.set(frame.page(), request.method());
-      } catch {
-        // A service worker's request has no frame.
-      }
-    });
     const identity = this.host.identity;
+    const vaultAnswers = this.host.consent && identity && this.host.policy?.passkey?.userVerification !== "person";
+    // How the current document of each page came (GET or POST): browser_login reloads only a GET
+    // (`pagePending`). A request counts once a document of its URL commits; anything else is unknown.
+    if (vaultAnswers) {
+      launched.context.on("request", (request) => {
+        // A service worker's request has no frame (`frame()` throws).
+        const frame = request.isNavigationRequest() && !request.serviceWorker() ? request.frame() : undefined;
+        if (frame && frame === frame.page().mainFrame())
+          this.navigating.set(frame.page(), { url: request.url(), method: request.method() });
+      });
+      const committed = (page: Page) =>
+        page.on("framenavigated", (frame) => {
+          if (frame !== page.mainFrame()) return;
+          const asked = this.navigating.get(page);
+          this.navigating.delete(page);
+          if (asked && asked.url.split("#")[0] === frame.url().split("#")[0])
+            this.documentMethods.set(page, asked.method);
+          else this.documentMethods.delete(page);
+        });
+      launched.context.pages().forEach(committed);
+      launched.context.on("page", committed);
+    }
     const passkeys = new PasskeyWatch({
       pending: probe.pending,
-      ...(this.host.consent && identity && this.host.policy?.passkey?.userVerification !== "person"
-        ? { vaultAnswers: (page: Page) => vaultPasskeyFor(identity.id, page.url(), identity.env) }
+      ...(vaultAnswers && identity
+        ? {
+            vaultAnswers: (page: Page, frame: Frame) =>
+              vaultPasskeyFor(identity.id, page.url(), identity.env) &&
+              vaultPasskeyFor(identity.id, frame.url(), identity.env),
+          }
         : {}),
       ...(authenticators ? { held: (page: Page) => authenticators.holds(page) } : {}),
       // Its step waits in pieces like browser_request_human's, and `continue` reaches it.

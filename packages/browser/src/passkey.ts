@@ -501,7 +501,7 @@ export interface PasskeyDeps {
    * Under consent (`consent.ts`): a page's own `get` that the vault can answer is the agent's,
    * through `browser_login`, instead of a person step.
    */
-  vaultAnswers?(page: Page): boolean;
+  vaultAnswers?(page: Page, frame: Frame): boolean;
 }
 
 /**
@@ -537,12 +537,14 @@ export class PasskeyWatch {
       return;
     }
     if (passkeyKind(r) !== "modal" || this.ceremonies.has(r.id) || this.deps.held?.(page)) return;
-    if (r.op === "get") this.asked.set(r.id, { page, frame });
     const base: Ceremony = { id: r.id, op: r.op, page, frame, origin: originOf(page), wakes: new Set(), mode: "none" };
-    if (r.op === "get" && this.deps.vaultAnswers?.(page)) {
+    // The frame that asked decides: a frame of another site is not the vault's to answer.
+    if (r.op === "get" && this.deps.vaultAnswers?.(page, frame)) {
+      this.asked.set(r.id, { page, frame });
+      const asker = new URL(frame.url()).origin;
       this.notes.push({
-        text: `This page (${base.origin}) asks for a passkey, and the vault holds one for this site: call browser_login with method "passkey".`,
-        data: { op: "get", origin: base.origin },
+        text: `This page (${asker}) asks for a passkey, and the vault holds one for this site: call browser_login with method "passkey".`,
+        data: { op: "get", origin: asker },
       });
       return;
     }

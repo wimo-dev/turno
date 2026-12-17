@@ -106,8 +106,8 @@ export interface PasskeySignIn {
   /** The tool may start the ceremony itself; false: only through `ref`. */
   submits: boolean;
   ref: string | undefined;
-  /** After a reload: the accessible name of the element `ref` named (`pagePending`). */
-  reloadedName?: string;
+  /** After a reload: what finds the element `ref` named again (`pagePending`). */
+  reloaded?: Mark;
   usernameField: string | undefined;
   /** Hides a value from every later result. */
   redact(value: string, label: string): void;
@@ -128,16 +128,67 @@ export interface PasskeySignIn {
   pagePending?: () => Promise<{ method: string | undefined } | undefined>;
 }
 
-/** An element's accessible name as a button shows it: its label, or its text. */
-async function accessibleName(target: Locator): Promise<string> {
-  const raw = await target.evaluate((e) => e.getAttribute("aria-label") ?? e.textContent ?? "", undefined, {
-    timeout: 5_000,
+/** What finds an element again after a reload: its role and accessible name, its frame and its path. */
+interface Mark {
+  role: string;
+  name: string;
+  frameUrl: string;
+  path: string;
+}
+
+/** The role and accessible name Chrome gives an element (its aria snapshot), or undefined. */
+async function roleOf(target: Locator): Promise<{ role: string; name: string } | undefined> {
+  const line = (await target.ariaSnapshot({ timeout: 5_000 }).catch(() => "")).split("\n")[0] ?? "";
+  const m = /^- ([a-z]+)(?: "((?:[^"\\]|\\.)*)")?/.exec(line);
+  return m ? { role: m[1]!, name: m[2] ? (JSON.parse(`"${m[2]}"`) as string) : "" } : undefined;
+}
+
+/** How many elements of the site's frames have this role and name. */
+async function sameRole(frames: Frame[], m: { role: string; name: string }): Promise<number> {
+  type Role = Parameters<Frame["getByRole"]>[0];
+  const counts = await Promise.all(
+    frames.map((f) => f.getByRole(m.role as Role, { name: m.name, exact: true }).count()),
+  );
+  return counts.reduce((a, b) => a + b, 0);
+}
+
+/** The mark of the element `target` names, when its role and name are its own on the site's frames. */
+async function markOf(target: Locator, frames: Frame[]): Promise<Mark | undefined> {
+  // A CSS path from the document's root, none inside a shadow root; read before the aria snapshot,
+  // which makes the snapshot's refs stale.
+  const { path, frameUrl } = await target.evaluate((el) => {
+    const parts: string[] = [];
+    for (let e: Element | null = el; e?.parentElement; e = e.parentElement) {
+      const same = Array.from(e.parentElement.children).filter((c) => c.tagName === e?.tagName);
+      parts.unshift(`${e.tagName.toLowerCase()}:nth-of-type(${same.indexOf(e) + 1})`);
+    }
+    const shadowed = el.getRootNode() !== el.ownerDocument;
+    return { path: shadowed ? "" : `html > ${parts.join(" > ")}`, frameUrl: el.ownerDocument.location.href };
   });
-  return raw.replace(/\s+/g, " ").trim();
+  const [frame, ...more] = frames.filter((f) => f.url() === frameUrl);
+  if (!path || !frame || more.length) return undefined;
+  const role = await roleOf(frame.locator(path));
+  if (!role?.name || (await sameRole(frames, role)) !== 1) return undefined;
+  return { ...role, frameUrl, path };
+}
+
+/** The element of `mark` in the reloaded page: the same frame, path, role and name, and the only one. */
+async function findMark(frames: Frame[], mark: Mark): Promise<Locator | undefined> {
+  const [frame, ...more] = frames.filter((f) => f.url() === mark.frameUrl);
+  if (!frame || more.length) return undefined;
+  const target = frame.locator(mark.path);
+  await target
+    .first()
+    .waitFor({ state: "attached", timeout: 5_000 })
+    .catch(() => {});
+  if ((await target.count()) !== 1) return undefined;
+  const role = await roleOf(target);
+  if (role?.role !== mark.role || role.name !== mark.name || (await sameRole(frames, mark)) !== 1) return undefined;
+  return target;
 }
 
 /** The result line of a sign-in that first reloaded the page to end its own request. */
-const RELOADED = "Reloaded the page to end its pending passkey request, then signed in from the vault.";
+const RELOADED = "Reloaded the page to end its pending passkey request";
 
 /** The passkeys of the site a tab may use now: their relying party covers a frame of its origins. */
 export function usablePasskeys(
@@ -301,16 +352,20 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   if (pending) {
     if (pending.method !== "GET")
       throw new VaultError(
-        "this page still waits on its own passkey request, and reloading it would send a form again: navigate to the sign-in page yourself, then call browser_login again",
+        "this page still waits on its own passkey request, and reloading it could send a form again: navigate to the sign-in page yourself, then call browser_login again",
       );
-    const name = o.ref ? await accessibleName(await namedElement(page, o.ref, site)) : undefined;
+    const mark = o.ref ? await markOf(await namedElement(page, o.ref, site), siteFrames(page, site)) : undefined;
+    if (o.ref && !mark)
+      throw new VaultError(
+        `this page still waits on its own passkey request, and ${o.ref} has no accessible name of its own to find it again after a reload: navigate to the sign-in page yourself, then call browser_login again`,
+      );
     await page.reload({ waitUntil: "domcontentloaded", timeout: 15_000 });
     if (!originAllowed(site, page.url()))
       throw new VaultError(
         `the reload ended its passkey request but left the site (${origin(page.url())}); nothing was filled`,
       );
     reloaded = true;
-    if (name !== undefined) o = { ...o, ref: undefined, reloadedName: name };
+    if (mark) o = { ...o, ref: undefined, reloaded: mark };
   }
   const frames = siteFrames(page, site);
   const username = o.credential.username ?? usable.find((p) => !p.discoverable)?.userName;
@@ -329,13 +384,12 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
         ? await namedElement(page, o.usernameField, site)
         : await firstVisible(frames, (f) => f.locator(USERNAME));
   let fill: Locator | undefined;
-  if (o.reloadedName !== undefined) {
-    // The ref named an element of the document before the reload: the same name, found again.
-    const name = o.reloadedName;
-    const target = await firstVisible(frames, (f) => f.getByRole("button", { name, exact: true }));
+  if (o.reloaded) {
+    // The ref named an element of the document before the reload: the same one, found again.
+    const target = await findMark(frames, o.reloaded);
     if (!target)
       throw new VaultError(
-        `reloaded the page to end its pending passkey request, and found no "${name}" button again: take a snapshot and pass the new ref`,
+        `reloaded the page to end its pending passkey request, and found no single ${o.reloaded.role} "${o.reloaded.name}" in the same place again; nothing was clicked: take a snapshot and pass the new ref`,
       );
     trigger = { kind: "ref", target };
     fill = await usernameField();
@@ -476,7 +530,10 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   const lines: string[] = [];
   let passkey: string;
   let isError = false;
-  if (reloaded) lines.push(RELOADED);
+  if (reloaded)
+    lines.push(
+      `${RELOADED}${outcome.kind === "used" ? ", then signed in from the vault." : "; the sign-in did not go through."}`,
+    );
   if (outcome.kind === "used") {
     passkey = "used";
     lines.push(
