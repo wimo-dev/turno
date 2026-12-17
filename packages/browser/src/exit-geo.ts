@@ -223,12 +223,15 @@ function dropStaleTemps(dir: string) {
 function replaceSalt(dir: string, file: string): Buffer | undefined {
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const st = lstatSync(file, { throwIfNoEntry: false });
+    const st = lstatSync(file, { bigint: true, throwIfNoEntry: false });
     if (st?.isDirectory()) return undefined;
     if (st && !readSalt(file)) {
-      // Only the bad file checked: one another process linked in since then stays.
-      const now = lstatSync(file, { throwIfNoEntry: false });
-      if (now?.ino === st.ino && now.dev === st.dev) {
+      // Only the bad file checked, and only while it still reads bad: a salt another process
+      // linked in since stays, though it may reuse the inode (ext4 does at once) and, on a
+      // coarse clock or without inode numbers (0 on some Windows file systems), its ctime.
+      const now = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+      const same = now?.ino === st.ino && now.dev === st.dev && now.ctimeNs === st.ctimeNs;
+      if (same && !readSalt(file)) {
         try {
           unlinkSync(file);
         } catch (err) {

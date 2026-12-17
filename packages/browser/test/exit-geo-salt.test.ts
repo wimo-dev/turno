@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, readFileSync, renameSync, symlinkSync, utimesSync } from "node:fs";
+import { chmodSync, linkSync, lstatSync, mkdirSync, readFileSync, symlinkSync, utimesSync } from "node:fs";
 import { existsSync, type PathLike, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -15,6 +15,7 @@ const hook = vi.hoisted(() => ({
   afterUnlink: undefined as Hook,
   afterClose: undefined as Hook,
   link: undefined as Hook,
+  zeroInodes: false,
 }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
@@ -22,6 +23,12 @@ vi.mock("node:fs", async (original) => {
     unlinkSync: (path: PathLike) => fs.unlinkSync(path) ?? hook.afterUnlink?.(String(path)),
     closeSync: (fd: number) => fs.closeSync(fd) ?? hook.afterClose?.(String(fd)),
     linkSync: (from: PathLike, to: PathLike) => (hook.link ?? (() => fs.linkSync(from, to)))(String(to)),
+    // As a file system without inode numbers reports them.
+    lstatSync: ((path: PathLike, options?: object) => {
+      const st = fs.lstatSync(path, options as never);
+      if (!hook.zeroInodes || !st) return st;
+      return Object.assign(Object.create(Object.getPrototypeOf(st)), st, { ino: 0n, dev: 0n });
+    }) as typeof fs.lstatSync,
   };
   return { ...fs, ...over, default: { ...fs, ...over } };
 });
@@ -34,7 +41,9 @@ beforeEach(() => {
   mkdirSync(dirname(salt), { recursive: true });
 });
 afterEach(
-  () => sb.cleanup() ?? Object.assign(hook, { afterUnlink: undefined, afterClose: undefined, link: undefined }),
+  () =>
+    sb.cleanup() ??
+    Object.assign(hook, { afterUnlink: undefined, afterClose: undefined, link: undefined, zeroInodes: false }),
 );
 
 const proxy = { server: "http://127.0.0.1:9", username: "u" };
@@ -93,20 +102,27 @@ process.stdout.write(String(userKey("work", process.env, ${JSON.stringify(proxy)
   expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
 }, 60_000);
 
-it("keeps a good salt another process linked in after this one found the old one bad", () => {
-  writeFileSync(salt, "short", { mode: 0o600 });
-  const good = Buffer.alloc(32, 7);
-  // The second read is the one before the unlink; the first is userKey's own.
-  let reads = 0;
-  hook.afterClose = () => {
-    if (++reads < 2) return;
-    hook.afterClose = undefined;
-    writeFileSync(`${salt}.new`, good, { mode: 0o600 });
-    renameSync(`${salt}.new`, salt);
-  };
-  expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
-  expect(readFileSync(salt)).toEqual(good);
-});
+it.each([false, true])(
+  "keeps a good salt another process made as this one does, on the inode it freed (no inode numbers: %s)",
+  (noInodes) => {
+    writeFileSync(salt, "short", { mode: 0o600 });
+    const good = Buffer.alloc(32, 7);
+    hook.zeroInodes = noInodes;
+    // After the second read, the one before the unlink (the first is userKey's own), another
+    // process unlinks the bad salt, writes its own and links it in: ext4 hands it the same inode.
+    let reads = 0;
+    hook.afterClose = () => {
+      if (++reads < 2) return;
+      hook.afterClose = undefined;
+      unlinkSync(salt);
+      writeFileSync(`${salt}.tmp`, good, { mode: 0o600 });
+      linkSync(`${salt}.tmp`, salt);
+      unlinkSync(`${salt}.tmp`);
+    };
+    expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
+    expect(readFileSync(salt)).toEqual(good);
+  },
+);
 
 it("says once that a folder without hard links has no salt key", () => {
   const said = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
