@@ -1,5 +1,16 @@
 # turno-cli
 
+## 0.13.0
+
+### Minor Changes
+
+- 7981bbf: `turno browser tabs <id>` and `turno browser sessions <id>`, from turno-browser's `backgroundTabs`. turno now needs turno-browser's API 1.19 or a later 1.x.
+- 6c63e2a: `turno rotate` moves a live Claude Code session to another of your accounts before its own account is used up: a watcher, which `turno rotate install` runs as a LaunchAgent or a systemd user unit, asks a session whose account reached `rotate.threshold` to pause, ends it, and continues the same conversation under the profile with the most room, in its Orca terminal or tmux pane and in the folder it began in. It never moves a session onto or off a profile in `rotate.exclude`, never types into a session that is not idle, and never runs two copies of a conversation; `turno rotate status`, `now`, `pause`, `resume` and `clear` steer it.
+
+### Patch Changes
+
+- 3a137d5: `turno-browser do` and `turno browser do` remove the `.lock` file of a saved session together with the session when its owner has exited. A command killed while it held the lock left the file behind for good.
+
 ## 0.12.2
 
 ### Patch Changes
