@@ -100,8 +100,9 @@ export function mcpCommand(
 }
 
 /**
- * The agent's `mcp add` words with `env` set, or null. Only `claude -e` and `codex --env` are
- * known, so another agent gets none when there is env: its config file carries it.
+ * The agent's `mcp add` words with `env` set, or null. Each flag goes where its docs show it:
+ * claude's, codex's and gemini's right after `add`, before another option, since claude's and
+ * gemini's take every word up to the next option; copilot's after the name, before `--`.
  */
 export function addWords(
   agent: SetupAgent,
@@ -111,12 +112,10 @@ export function addWords(
   env: Record<string, string>,
 ): string[] | null {
   const words = agent === "json" ? undefined : AGENTS[agent].add?.(server, command, args);
-  const flag = { "claude-code": "-e", codex: "--env" }[agent as string];
-  const pairs = Object.entries(env);
-  if (!words || (pairs.length && !flag)) return null;
-  // Right after `add`: claude's -e takes every word up to the next option.
-  const at = words.indexOf("add") + 1;
-  return [...words.slice(0, at), ...pairs.flatMap(([k, v]) => [flag!, `${k}=${v}`]), ...words.slice(at)];
+  if (!words) return null;
+  const flag = agent === "codex" || agent === "copilot" ? "--env" : "-e";
+  const at = agent === "copilot" ? words.indexOf("--") : words.indexOf("add") + 1;
+  return [...words.slice(0, at), ...Object.entries(env).flatMap(([k, v]) => [flag, `${k}=${v}`]), ...words.slice(at)];
 }
 
 /**
