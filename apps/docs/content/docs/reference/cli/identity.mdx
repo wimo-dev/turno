@@ -47,7 +47,8 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--type-codes]
-      [--no-type-codes] [--browser
+      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
+      [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -158,7 +159,8 @@ Usage:
       [--no-proxy] [--component-updates proxy|off] [--policy-file <file>]
       [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit
       true|false] [--no-policy] [--consent full|off] [--type-codes]
-      [--no-type-codes] [--browser
+      [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]...
+      [--no-extensions] [--browser
       chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace
       <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%]
       [--no-pace] [--force] [--dry-run] [--json]
@@ -345,6 +347,11 @@ Consent (from your own terminal only; read when the server starts):
   --consent full|off              full: the agent types one-time codes and makes the last click
                                   itself; vault values, cookies and tokens stay masked. off (the
                                   default) removes it
+
+Your own extensions (from your own terminal only; loaded each time the agent's Chrome starts, not in login):
+  --extension <folder>            add an unpacked Manifest V3 extension (an absolute path; up to
+                                  10). It sees every page of the identity, sign-in fields included
+  --no-extension <folder>         remove one; --no-extensions removes them all
 
 Which browser opens the profile (read at every browser start; turno browser doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing

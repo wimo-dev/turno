@@ -37,6 +37,7 @@ import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
 import { proxyLine } from "./proxy-line.js";
 import { inAgentSession } from "./vault-export.js";
+import { MAX_EXTENSIONS, extensionFolderProblem } from "../extensions.js";
 import { type ServerView, megabytes, serverViews } from "../runtime-stats.js";
 
 /** `show --json` (`turno identity show browser:<id> --json` in turno). */
@@ -889,6 +890,7 @@ export function show(c: Ctx, id: string, args: string[], io: Io): number {
     if (settings.sidePanel === false) rows.push(["side panel", "off (--side-panel false); the live view still opens"]);
     const { consent } = effective;
     if (settings.consent) rows.push(["consent", `${consent.value} (${describeOrigin(consent.origin)})`]);
+    if (settings.extensions) rows.push(["extensions", settings.extensions.join(", ")]);
     const permissionsText = describePermissions(settings.permissions);
     if (permissionsText) rows.push(["permissions", `${permissionsText}; every other one as the profile has it`]);
     if (settings.browser !== undefined) rows.push(["browser", m.browserLabel(settings.browser)]);
@@ -978,6 +980,10 @@ const SET_FLAGS: FlagSpec = {
   proxy: { type: "string" },
   // Consent (format 17): only `set` takes it, so `add` and `init` never turn it on.
   consent: { type: "string" },
+  // The person's own extensions (format 18): only `set` takes them, from their own terminal.
+  extension: { type: "string", multiple: true },
+  "no-extension": { type: "string", multiple: true },
+  "no-extensions": { type: "boolean" },
   force: { type: "boolean" },
   "dry-run": { type: "boolean" },
   ...JSON_FLAG,
@@ -992,7 +998,7 @@ export const SET_SYNOPSIS =
   "[--act] [--act-sampling true|false] [--act-provider chat-completions] [--act-endpoint <url>] [--act-model <name>] [--act-key keychain:<item>] [--act-max-steps <n>] [--act-max-tokens <n>] [--act-timeout <duration>] [--no-act] " +
   "[--captcha-provider task-api] [--captcha-endpoint <url>] [--captcha-key keychain:<item>] [--captcha-timeout <duration>] [--no-captcha] [--live true|false|auto] [--live-wait <duration>] [--no-live] " +
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
-  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--type-codes] [--no-type-codes] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
+  "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--type-codes] [--no-type-codes] [--extension <folder>]... [--no-extension <folder>]... [--no-extensions] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
 /** More help for `set`: what each tuning flag writes to identity.json, with the host's command names. */
 export function setDetails(n: CliNames): string {
@@ -1178,6 +1184,11 @@ Consent (from your own terminal only; read when the server starts):
                                   itself; vault values, cookies and tokens stay masked. off (the
                                   default) removes it
 
+Your own extensions (from your own terminal only; loaded each time the agent's Chrome starts, not in login):
+  --extension <folder>            add an unpacked Manifest V3 extension (an absolute path; up to
+                                  ${MAX_EXTENSIONS}). It sees every page of the identity, sign-in fields included
+  --no-extension <folder>         remove one; --no-extensions removes them all
+
 Which browser opens the profile (read at every browser start; ${b} doctor lists the installed ones):
   --browser <name|path>           chrome (the default), edge, brave, chromium, chrome-for-testing
                                   (${b} install-browser downloads it, no admin password), or the
@@ -1361,6 +1372,28 @@ function consentPatch(p: Parsed, env: NodeJS.ProcessEnv): "full" | null | undefi
   return "full";
 }
 
+/** `--extension`, `--no-extension` and `--no-extensions`: adding one is refused in an agent session. */
+function extensionsPatch(
+  p: Parsed,
+  current: string[] | undefined,
+  env: NodeJS.ProcessEnv,
+): string[] | null | undefined {
+  const add = (p.values.extension as string[] | undefined) ?? [];
+  const drop = (p.values["no-extension"] as string[] | undefined) ?? [];
+  if (!add.length && !drop.length && !bool(p, "no-extensions")) return undefined;
+  if (add.length && inAgentSession(env))
+    fail(
+      "--extension is set only in your own terminal, not in an agent session: an extension sees every page of the identity",
+    );
+  for (const dir of add) {
+    const problem = extensionFolderProblem(dir);
+    if (problem) fail(problem);
+  }
+  const kept = bool(p, "no-extensions") ? [] : (current ?? []).filter((d) => !drop.includes(d));
+  const next = [...new Set([...kept, ...add])];
+  return next.length ? next : null;
+}
+
 export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<number> {
   const m = c.api;
   const p = parseFlags(args, SET_FLAGS, 1);
@@ -1371,6 +1404,8 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
   const patch = settingsPatch(p, current);
   const consent = consentPatch(p, io.env);
   if (consent !== undefined) patch.consent = consent;
+  const extensions = extensionsPatch(p, current?.extensions, io.env);
+  if (extensions !== undefined) patch.extensions = extensions;
   if (!hasSettings(patch))
     return fail(`nothing to set: pass ${SETTINGS_FLAG_NAMES.join(", ")} (an empty value removes one)`);
   const switched = patch.browser !== undefined ? browserSwitch(c, id, current, patch, bool(p, "force"), io) : undefined;

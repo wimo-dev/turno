@@ -141,11 +141,13 @@ turno-browser set app --permissions default               # all of them
 
 `extensions` in `identity.json` (format 18) lists unpacked Manifest V3 extensions, by absolute folder (up to 10), that turno loads each time it opens the identity's Chrome for an agent; the `turno-browser login` window opens without them. They are not kept in the profile's own list.
 
-```json
-{ "extensions": ["/home/you/extensions/ad-blocker"] }
+```sh
+turno-browser set app --extension /home/you/extensions/ad-blocker   # repeat to add more
+turno-browser set app --no-extension /home/you/extensions/ad-blocker
+turno-browser set app --no-extensions
 ```
 
-An extension sees every page of the identity, the fields `browser_login` fills included, and a site can tell it is there: only you add one. No tool's file argument reaches inside any identity's extension folder, through a link either. The exception is `browser_run_code_unsafe`, which writes wherever its code says, next to `identity.json` too; any [policy](/docs/browser/policy) turns that tool off. `extensions` in the [policy's](/docs/browser/policy) `disabled` makes a stored list load nothing. Chrome no longer runs Manifest V2 extensions. If an extension does not load, the browser does not start, and the error names it. Extensions do not go with attach mode, Lightpanda or Camoufox. A [session export](/docs/browser/moving-a-session) never carries them, since the folders belong to this machine.
+An extension sees every page of the identity, the fields `browser_login` fills included, and a site can tell it is there: only you add one, from your own terminal (`set --extension` is refused in an agent session, and checks that the folder is Manifest V3). No tool's file argument reaches inside any identity's extension folder, through a link either. The exception is `browser_run_code_unsafe`, which writes wherever its code says, next to `identity.json` too; any [policy](/docs/browser/policy) turns that tool off. `extensions` in the [policy's](/docs/browser/policy) `disabled` makes a stored list load nothing. Chrome no longer runs Manifest V2 extensions. If an extension does not load, the browser does not start, and the error names it. Extensions do not go with attach mode, Lightpanda or Camoufox. A [session export](/docs/browser/moving-a-session) never carries them, since the folders belong to this machine.
 
 ## Policy
 
