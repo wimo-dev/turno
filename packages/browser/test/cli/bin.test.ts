@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeSecretStore, fakeSecretStore } from "../helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
+import { pasteIn } from "../../src/cli/setup.js";
 import { fakeProgram, pathWith, slashes } from "../helpers/programs.js";
 import { FEATURE_NAMES } from "../../src/policy.js";
 
@@ -194,7 +195,7 @@ describe("turno-browser", () => {
     expect(claude.code).toBe(0);
     expect(claude.out).toBe(
       [
-        'Run this once to give Claude Code the browser identity "school":',
+        `Run this once${pasteIn()} to give Claude Code the browser identity "school":`,
         "",
         `claude mcp add --scope user browser-school -- ${MCP.join(" ")} --identity school`,
         "",
@@ -209,7 +210,9 @@ describe("turno-browser", () => {
     expect(codex.out).toContain(
       `[mcp_servers.browser-school]\ncommand = "${stdio.command}"\nargs = ${JSON.stringify(stdio.args).replace(/","/g, '", "')}\n`,
     );
-    expect(codex.out).toContain(`Or run: codex mcp add browser-school -- ${MCP.join(" ")} --identity school`);
+    expect(codex.out).toContain(
+      `Or run${pasteIn()}: codex mcp add browser-school -- ${MCP.join(" ")} --identity school`,
+    );
     for (const [agent, entry] of [
       ["cursor", { type: "stdio", ...stdio }],
       ["copilot", { type: "local", ...stdio, tools: ["*"] }],

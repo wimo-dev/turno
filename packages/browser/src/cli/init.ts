@@ -29,6 +29,7 @@ import {
   addWords,
   setupConfig,
   setupLines,
+  pasteIn,
   shellLine,
   unknownAgent,
 } from "./setup.js";
@@ -384,7 +385,8 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
           : `${label} already has a server named ${cfg.server} in ${mcp.file}, with another command (${[there.command ?? "?", ...(there.args ?? [])].join(" ")}); it was left as it is.`;
         mcp.notes = [...mcp.notes, note];
         say(note);
-        if (info?.remove) say(`To replace it: ${shellLine(info.remove(cfg.server))}, then run this again.`);
+        if (info?.remove)
+          say(`To replace it, run${pasteIn()}: ${shellLine(info.remove(cfg.server))}, then run this again.`);
       }
       remember();
     } else if (dry) {
@@ -397,7 +399,7 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
         mcp.status = "not_installed";
         exit = Exit.notInstalled;
         complain(
-          `${info?.program} is not on the PATH, so ${label} cannot be given the browser now; run the line above once it is.`,
+          `${info?.program} is not on the PATH, so ${label} cannot be given the browser now; run the line above${pasteIn()} once it is.`,
         );
       } else mcp.status = "printed";
     } else if (interactive) {
@@ -414,7 +416,9 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
         } else {
           mcp.status = "failed";
           exit = Exit.failure;
-          io.err(`That command ended with code ${code}; run it yourself, or ${b} setup ${agent} --identity ${id}.`);
+          io.err(
+            `That command ended with code ${code}; run it yourself${pasteIn()}, or ${b} setup ${agent} --identity ${id}.`,
+          );
         }
       } else {
         mcp.status = "declined";
@@ -433,7 +437,7 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
         mcp.status = "failed";
         exit = Exit.failure;
         complain(
-          `${cfg.shell} ended with code ${result.code}${result.output ? `:\n${result.output}` : ""}\nRun it yourself, or ${b} setup ${agent} --identity ${id}.`,
+          `${cfg.shell} ended with code ${result.code}${result.output ? `:\n${result.output}` : ""}\nRun it yourself${pasteIn()}, or ${b} setup ${agent} --identity ${id}.`,
         );
       }
     } else {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
+import { pasteIn } from "../../src/cli/setup.js";
 import { runDoctor } from "../../src/doctor.js";
 import { STANDALONE_NAMES } from "../../src/names.js";
 import { planSettings } from "../../src/session-export.js";
@@ -111,7 +112,7 @@ describe("the person's own extensions on the command line", () => {
 
   it("a listed folder with no record warns that whether it changed is unknown", async () => {
     const [one, two] = [folder("one"), folder("two")];
-    const unrecorded = `one 1.0 (${one}) is not recorded: whether it changed since it was set is unknown; run turno-browser set work --extension ${one} to record it`;
+    const unrecorded = `one 1.0 (${one}) is not recorded: whether it changed since it was set is unknown; run${pasteIn()} turno-browser set work --extension ${one} to record it`;
     // Listed before records were kept: identity.json alone.
     api.writeIdentitySettings("work", { extensions: [one] }, sb.env);
     expect(await show()).toContain(unrecorded);
@@ -126,9 +127,9 @@ describe("the person's own extensions on the command line", () => {
   it("the hint to record a folder quotes the path so it pastes as it is", async () => {
     const odd = folder("it's mine");
     api.writeIdentitySettings("work", { extensions: [odd] }, sb.env);
-    // As a POSIX shell reads it; cmd.exe and PowerShell take the double quotes.
-    const quoted = process.platform === "win32" ? `"${odd}"` : `'${odd.replace(/'/g, `'\\''`)}'`;
-    expect(await show()).toContain(`run turno-browser set work --extension ${quoted} to record it`);
+    // As a POSIX shell reads it, or on Windows PowerShell.
+    const quoted = process.platform === "win32" ? `'${odd.replace(/'/g, "''")}'` : `'${odd.replace(/'/g, `'\\''`)}'`;
+    expect(await show()).toContain(`run${pasteIn()} turno-browser set work --extension ${quoted} to record it`);
   });
 
   it("the hint to record a folder names the set command the way the host types it", async () => {
@@ -138,7 +139,9 @@ describe("the person's own extensions on the command line", () => {
       ...standaloneHost(),
       names: { ...STANDALONE_NAMES, identity: (sub: string, id: string) => `turno identity ${sub} browser:${id}` },
     };
-    expect(await show(turno)).toContain(`run turno identity set browser:work --extension ${one} to record it`);
+    expect(await show(turno)).toContain(
+      `run${pasteIn()} turno identity set browser:work --extension ${one} to record it`,
+    );
   });
 
   it("doctor prints one line per extension, and warns when one changed, is missing or cannot be read", async () => {

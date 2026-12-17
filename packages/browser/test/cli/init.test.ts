@@ -10,7 +10,7 @@ import { detectAgents, init, shellWords } from "../../src/cli/init.js";
 import { loginSummary } from "../../src/cli/login-summary.js";
 import { errorHint } from "../../src/cli/do.js";
 import { formatIdle } from "../../src/cli/do-background.js";
-import { mcpCommand, shellLine, unknownAgent } from "../../src/cli/setup.js";
+import { mcpCommand, setupConfig, setupLines, shellLine, unknownAgent } from "../../src/cli/setup.js";
 import { openUrlCommand } from "../../src/cli/context.js";
 import { siteOf, welcomePage } from "../../src/login.js";
 import { STANDALONE_NAMES, useNames } from "../../src/names.js";
@@ -441,7 +441,7 @@ describe("how an agent starts turno-browser-mcp", () => {
     }
   });
 
-  it("prints a line cmd.exe and PowerShell read on Windows, and a POSIX one elsewhere", () => {
+  it("prints a line PowerShell reads on Windows, and a POSIX one elsewhere", () => {
     const words = [
       "claude",
       "mcp",
@@ -453,9 +453,15 @@ describe("how an agent starts turno-browser-mcp", () => {
       "a",
     ];
     expect(shellLine(words, "win32")).toBe(
-      'claude mcp add -- "C:\\Program Files\\nodejs\\node.exe" C:\\x\\mcp.js --identity a',
+      "claude mcp add -- 'C:\\Program Files\\nodejs\\node.exe' C:\\x\\mcp.js --identity a",
     );
     expect(shellLine(["claude", "/x y/mcp.js"], "linux")).toBe("claude '/x y/mcp.js'");
+    // What PowerShell would expand, splat or split goes in single quotes, a single quote doubled.
+    const odd = ["C:\\$x", "a`b", "%VAR%", "it's", "it\u2019s", "@a", "a,b"];
+    expect(shellLine(odd, "win32")).toBe("'C:\\$x' 'a`b' '%VAR%' 'it''s' 'it\u2019\u2019s' '@a' 'a,b'");
+    const cfg = setupConfig("codex", "a", "C:\\my tools\\mcp.cmd");
+    expect(setupLines(cfg, "win32")).toContain(`Or run in PowerShell: ${cfg.shell}`);
+    expect(setupLines(cfg, "linux")).toContain(`Or run: ${cfg.shell}`);
   });
 
   it("opens a link without cmd.exe on Windows, so & stays part of it", () => {

@@ -59,13 +59,19 @@ export interface SetupConfig {
 }
 
 /**
- * One word for a shell line: as it is when it needs no quotes; else in single quotes for a POSIX
- * shell, or on Windows in double quotes, which cmd.exe and PowerShell both read (a path there
- * has no `"` in it).
+ * One word for a shell line: as it is when it needs no quotes; else in single quotes, for a POSIX
+ * shell, or on Windows for PowerShell, where a single quote inside (any of the four it reads as
+ * one) is doubled. cmd.exe reads neither, so a line printed on Windows says PowerShell (`pasteIn`).
  */
 function shellWord(word: string, platform: NodeJS.Platform): string {
-  if (platform === "win32") return /^[\w@+=:,./\\-]+$/.test(word) ? word : `"${word.replace(/"/g, '\\"')}"`;
+  if (platform === "win32")
+    return /^[\w+=:./\\-]+$/.test(word) ? word : `'${word.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Where a printed line is to be pasted: " in PowerShell" on Windows, else nothing. */
+export function pasteIn(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? " in PowerShell" : "";
 }
 
 export function shellLine(words: readonly string[], platform: NodeJS.Platform = process.platform): string {
@@ -240,15 +246,15 @@ function pickIdentity(c: Ctx, flag: string | undefined, io: Io): string {
 }
 
 /** What `setup` prints for one config, before the closing line. */
-export function setupLines(cfg: SetupConfig): string[] {
+export function setupLines(cfg: SetupConfig, platform: NodeJS.Platform = process.platform): string[] {
   const name = AGENT_NAMES[cfg.agent];
   const id = cfg.identity;
   const out: string[] = [];
   if (cfg.agent === "claude-code") {
-    out.push(`Run this once to give ${name} the browser identity "${id}":`, "", cfg.shell!);
+    out.push(`Run this once${pasteIn(platform)} to give ${name} the browser identity "${id}":`, "", cfg.shell!);
   } else if (cfg.file) {
     out.push(`Add this to ${cfg.file} to give ${name} the browser identity "${id}":`, "", cfg.config!);
-    if (cfg.shell) out.push("", `Or run: ${cfg.shell}`);
+    if (cfg.shell) out.push("", `Or run${pasteIn(platform)}: ${cfg.shell}`);
   } else {
     out.push(`The browser identity "${id}" for ${name}:`, "", cfg.config!);
   }

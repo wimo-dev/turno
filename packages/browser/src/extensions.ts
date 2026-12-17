@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
-import { shellLine } from "./cli/setup.js";
+import { pasteIn, shellLine } from "./cli/setup.js";
 import { identityStateDir } from "./ids.js";
 import { names } from "./names.js";
 import type { BrowserContext } from "patchright-core";
@@ -173,7 +173,7 @@ export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readon
     // A folder listed with no record (set before records were kept, or a set that failed half
     // way) is not called unchanged: nothing says how it looked.
     const was = !then
-      ? ` is not recorded: whether it changed since it was set is unknown; run ${names().identity("set", id)} --extension ${shellLine([dir])} to record it`
+      ? ` is not recorded: whether it changed since it was set is unknown; run${pasteIn()} ${names().identity("set", id)} --extension ${shellLine([dir])} to record it`
       : then.files !== now.files
         ? ` changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`
         : "";
