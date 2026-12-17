@@ -20,6 +20,31 @@ export function pathsFor(platform: NodeJS.Platform = process.platform): typeof p
 }
 
 /**
+ * The variable turno sets on every turno-browser-mcp it starts, so the server names commands the
+ * way turno types them; turno-browser-mcp takes only the exact value "turno".
+ */
+export const BROWSER_NAMES_VAR = "TURNO_BROWSER_NAMES";
+
+/**
+ * How turno types the commands turno-browser's messages suggest (its `CliNames`): turno's host
+ * and every turno-browser-mcp that turno starts use them. They live here, not in turno-browser's
+ * API, so neither package's version check refuses the other over them.
+ */
+export const TURNO_NAMES = Object.freeze({
+  program: "turno",
+  browser: "turno browser",
+  subject: "browser ",
+  identity: (sub: string, id: string) => `turno identity ${sub} browser:${id}`,
+  secretSet: (item: string) => `turno secret set ${item}`,
+  secretStore: "turno secret set",
+});
+
+/** `env` for a turno-browser-mcp that turno starts: the variable added, a value already there kept. */
+export function withTurnoNames(env: Record<string, string>): Record<string, string> {
+  return { [BROWSER_NAMES_VAR]: "turno", ...env };
+}
+
+/**
  * A variable of `env`. Windows names are case-insensitive, but a copy of `process.env` (an
  * object spread) keeps the case Windows gave them: `Path`, `ProgramFiles`, `LocalAppData`.
  */

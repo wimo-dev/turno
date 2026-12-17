@@ -1,3 +1,5 @@
+import { BROWSER_NAMES_VAR, TURNO_NAMES as CORE_TURNO_NAMES } from "turno-core/paths";
+
 /**
  * How the commands a message suggests are typed. turno-browser's own commands work for every
  * install, so messages name them by default (`turno-browser login school`), the MCP server's
@@ -30,6 +32,14 @@ export const STANDALONE_NAMES: CliNames = {
   identity: (sub, id) => `turno-browser ${sub} ${id}`,
   secretSet: (item) => `turno-browser secret set ${item}`,
 };
+
+/** turno's names (`turno browser <cmd>`, `turno identity <cmd> browser:<id>`), from turno-core. */
+const TURNO_NAMES: CliNames = CORE_TURNO_NAMES;
+
+/** The names a turno-browser-mcp uses: turno's when turno started it (`BROWSER_NAMES_VAR` is exactly "turno"). */
+export function namesFor(env: NodeJS.ProcessEnv): CliNames {
+  return env[BROWSER_NAMES_VAR] === "turno" ? TURNO_NAMES : STANDALONE_NAMES;
+}
 
 let current: CliNames = STANDALONE_NAMES;
 

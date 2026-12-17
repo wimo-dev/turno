@@ -8,6 +8,7 @@ import type {
   ServeHook,
   ServedIdentity,
 } from "turno-browser";
+import { TURNO_NAMES } from "turno-core/paths";
 import { type Manifest, loadManifest } from "../../core/manifest.js";
 import { paths, tildify } from "../../core/paths.js";
 import { setValue } from "../../core/toml-edit.js";
@@ -184,14 +185,7 @@ function serveHook(mod: Pick<BrowserApi, "manifestSnippet">): ServeHook {
 export function turnoHost(mod: BrowserApi, doDeps: DoDeps = defaultDoDeps): BrowserCliHost {
   const mcpFile = (env: NodeJS.ProcessEnv) => tildify(paths(env).mcpFile, env);
   return {
-    names: {
-      program: "turno",
-      browser: "turno browser",
-      subject: "browser ",
-      identity: (sub, id) => `turno identity ${sub} browser:${id}`,
-      secretSet: (item) => `turno secret set ${item}`,
-      secretStore: "turno secret set",
-    },
+    names: TURNO_NAMES,
     footer: FOOTER,
     addSummary: "create an identity (pinned to this time zone) and print its mcp.toml block",
     connect(id, settings, io) {

@@ -4,6 +4,7 @@
  * `turno-core/memory`), so a command that needs one loads only that module.
  */
 export {
+  BROWSER_NAMES_VAR,
   type BrowserPaths,
   PRIVATE_DIR_MODE,
   PRIVATE_FILE_MODE,
@@ -17,7 +18,9 @@ export {
   privateRoots,
   replaceFileSync,
   resetPrivateDirCache,
+  TURNO_NAMES,
   turnoRoots,
+  withTurnoNames,
   writePrivateFile,
 } from "./paths.js";
 export {

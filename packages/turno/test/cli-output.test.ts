@@ -368,6 +368,7 @@ describe("help that ends with examples, and every variable named", () => {
     }
     // Identifiers, not environment variables.
     used.delete("TURNO_TOOLS");
+    used.delete("TURNO_NAMES");
     const text = (await run(["help", "environment"])).out;
     expect([...used].filter((v) => !text.includes(v)).sort()).toEqual([]);
   });

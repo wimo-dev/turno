@@ -91,6 +91,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       ["TURNO_LIGHTPANDA_PATH", "the Lightpanda binary turno-browser's read mode runs (default: lightpanda on PATH)"],
       [
+        "TURNO_BROWSER_NAMES",
+        "turno: turno-browser-mcp names commands the way turno types them (turno sets it on the servers it starts)",
+      ],
+      [
         "TURNO_BROWSER_SESSION",
         "the session name of turno browser do (same as --session; default: default), to keep several apart",
       ],

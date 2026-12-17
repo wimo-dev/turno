@@ -9,6 +9,7 @@ import { lightpandaCookieJar, sweepOrphanLightpandas } from "../engine-lightpand
 import { runHost } from "../host.js";
 import { watchStdinCalls } from "../last-used.js";
 import { installShutdownGuard, sweepOrphan } from "../lifecycle.js";
+import { namesFor, useNames } from "../names.js";
 import { readIdentitySettings } from "../settings.js";
 import { backgroundIdleMs } from "../tuning.js";
 import {
@@ -173,6 +174,9 @@ Examples:
 
 Every other flag is a Playwright MCP flag:
 `;
+
+// Started by turno: its messages name commands the way turno types them.
+useNames(namesFor(process.env));
 
 const help = process.argv.includes("--help") || process.argv.includes("-h");
 if (help) process.stdout.write(`${HELP}\n`);

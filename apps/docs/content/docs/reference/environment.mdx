@@ -46,6 +46,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_BACKGROUND_IDLE` | the background server of a browser identity exits after this long without a request (default: 15m; 0: never) |
 | `TURNO_BROWSER_EXIT_CHECK` | 0: turno-browser does not look up where a proxy exits (one HTTPS request to get.geojs.io through the proxy, once a day) |
 | `TURNO_LIGHTPANDA_PATH` | the Lightpanda binary turno-browser's read mode runs (default: lightpanda on PATH) |
+| `TURNO_BROWSER_NAMES` | turno: turno-browser-mcp names commands the way turno types them (turno sets it on the servers it starts) |
 | `TURNO_BROWSER_SESSION` | the session name of turno browser do (same as --session; default: default), to keep several apart |
 | `TURNO_CAMOUFOX_PATH` | the Camoufox executable turno-browser's camoufox engine runs (default: the newest in Camoufox's cache) |
 | `TURNO_PLAYWRIGHT_CORE` | the playwright-core folder the camoufox engine runs on (default: the one next to turno-browser) |
@@ -182,6 +183,9 @@ How turno behaves:
                               the proxy, once a day)
   TURNO_LIGHTPANDA_PATH       the Lightpanda binary turno-browser's read mode
                               runs (default: lightpanda on PATH)
+  TURNO_BROWSER_NAMES         turno: turno-browser-mcp names commands the way
+                              turno types them (turno sets it on the servers it
+                              starts)
   TURNO_BROWSER_SESSION       the session name of turno browser do (same as
                               --session; default: default), to keep several
                               apart
