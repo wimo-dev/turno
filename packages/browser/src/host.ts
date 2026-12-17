@@ -3603,8 +3603,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     json: boolean,
   ): Promise<ToolResult> {
     const rules = this.rewrites.get(key) ?? new Map<string, RewriteHandler>();
-    if (result.isError || !rules.size) return result;
-    if (name === "browser_route_list") {
+    if (result.isError) return result;
+    if (name === "browser_route_list" && rules.size) {
       const lines = [...rules.values()].map((r) => r.line?.() ?? "");
       return withRewrites(result, json, "rewrites", lines, ["Rewrites (browser_route_rewrite):", ...lines].join("\n"));
     }
