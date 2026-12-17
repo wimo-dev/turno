@@ -243,10 +243,18 @@ describe.skipIf(reason !== undefined)(reason ? `tab sharing (skipped: ${reason})
   it("refuses a first browser_evaluate with no tab, and closes the blank tabs an ended session opened", async () => {
     const client = await start();
     await ok(client, A, "browser_navigate", { url: `${web.url}/a` });
-    // A popup its page wrote into stays on about:blank with content: it stays when A ends.
-    await ok(client, A, "browser_evaluate", {
+    // A popup its page wrote into stays on about:blank with content: it stays when A ends. The call
+    // that opened it holds its result (read the new window in a separate call).
+    const opened = await as(client, A, "browser_evaluate", {
       function: "() => { window.open('').document.write('<title>receipt</title>'); }",
     });
+    expect(
+      [
+        opened.isError,
+        opened.text.includes("browser_evaluate ran, but a window opened during this call; its result is held."),
+      ],
+      opened.text,
+    ).toEqual([true, true]);
     const refused = await as(client, B, "browser_evaluate", { function: "() => document.title" });
     expect(refused.isError).toBe(true);
     expect(refused.text).toContain("this session has no tab yet; open <url> or tabs select <n> first");

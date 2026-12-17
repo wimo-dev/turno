@@ -512,7 +512,14 @@ describe.skipIf(reason !== undefined)(
       const opened = await call(client, "browser_evaluate", {
         function: `() => { const w = window.open(""); w.document.write("<p>Sign in</p><input type=password>"); return 1; }`,
       });
-      expect(opened.error, opened.text).toBe(false);
+      // The call that opened the window holds its result; the window is still the agent's to show the person.
+      expect(
+        [
+          opened.error,
+          opened.text.includes("browser_evaluate ran, but a window opened during this call; its result is held."),
+        ],
+        opened.text,
+      ).toEqual([true, true]);
       const tabs = await call(client, "browser_tabs", { action: "select", index: 1 });
       expect(tabs.error, tabs.text).toBe(false);
       const first = await call(client, "browser_request_human", { instruction: "Sign in", waitMs: 1_000 });
