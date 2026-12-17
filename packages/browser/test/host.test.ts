@@ -25,6 +25,7 @@ import {
   withoutUnchosenUserTab,
 } from "../src/host.js";
 import { SESSION_META_KEY } from "../src/session.js";
+import { routeRewriteTool } from "../src/route-rewrite.js";
 import { TURNO_TOOLS, type TurnoTool, checkTurnoTools, turnoZod } from "../src/tools.js";
 import { type IdleTimerLike, type McpConfig, upstream } from "../src/upstream.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
@@ -100,6 +101,13 @@ async function connect(
 }
 
 describe("host", () => {
+  it("leaves a turno tool out with its capability, and refuses it the same way", async () => {
+    const client = await connect({ ...(await config()), capabilities: [] }, [routeRewriteTool()], failingEngine());
+    expect((await client.listTools()).tools.map((t) => t.name)).not.toContain("browser_route_rewrite");
+    const res = await client.callTool({ name: "browser_route_rewrite", arguments: { pattern: "**", request: {} } });
+    expect((res.content as { text: string }[])[0]!.text).toMatch(/not available: the network capability is off/);
+  });
+
   it("lists the stock tools first, then the turno tools, rendered like stock tools", async () => {
     // No default capabilities, so the list is upstream's core tools (the contract test pins the defaults).
     const client = await connect({ ...(await config()), capabilities: [] }, [echoTool()], failingEngine());

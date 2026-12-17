@@ -4148,12 +4148,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.recorders.delete(session);
     endCapture(this.captures, session);
     this.clients.delete(session);
+    // Its rewrite rules end with it: on shared tabs they would go on rewriting the other sessions' requests.
+    const rules = this.rewrites.get(session);
+    this.rewrites.delete(session);
     this.deltas.forget(session);
     this.batchHints.forget(session);
     const current = this.current;
     if (!current) return;
     const running = await current.catch(() => undefined);
     if (!running) return;
+    for (const [pattern, rule] of rules ?? []) {
+      await running.launched.context.unroute(pattern, rule).catch(() => {});
+      this.host.agentCode.routeRemoved(session, pattern);
+    }
     const media = launchMedia(this.host.config.browser?.contextOptions);
     // A page a dialog holds does not answer: each tab gets 1 s, and one it misses keeps what it had.
     const reset = async (pages: Page[]) => {
@@ -4736,14 +4743,11 @@ function hostTools(options: HostOptions) {
   const disabled = disabledTools(policy);
   // A call to a tool of a capability left out is refused before the browser starts, with why.
   const offTools = new Map(
-    tools.browserTools
-      .filter((t) => off.has(t.capability) && !disabled.has(t.schema.name))
+    [...tools.browserTools, ...(options.turnoTools ?? TURNO_TOOLS)]
+      .map((t) => [t.schema.name, t.capability ?? ""] as const)
+      .filter(([name, cap]) => off.has(cap) && !disabled.has(name))
       .map(
-        (t) =>
-          [
-            t.schema.name,
-            `${t.schema.name} is not available: the ${t.capability} capability is off (${off.get(t.capability)}).`,
-          ] as const,
+        ([name, cap]) => [name, `${name} is not available: the ${cap} capability is off (${off.get(cap)}).`] as const,
       ),
   );
   // Only a capability the server was given is refused: a default one the policy turns off is left out.
@@ -4771,7 +4775,7 @@ function hostTools(options: HostOptions) {
   const turnoTools = [
     ...(options.turnoTools ?? TURNO_TOOLS),
     ...optInTools({ act: actOn(true), captcha: (!!captcha && captcha.kind !== "none") || captchaClick, pageScripts }),
-  ].filter((t) => !disabled.has(t.schema.name));
+  ].filter((t) => !disabled.has(t.schema.name) && !offTools.has(t.schema.name));
   checkTurnoTools(turnoTools, tools.browserTools);
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
   const schemas = [...stock.map((t) => t.schema), ...turnoTools.map((t) => t.schema)];

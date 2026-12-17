@@ -145,13 +145,15 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
         ["--caps", "vision,pdf,devtools"],
       ],
     ]) {
+      // browser_route_rewrite is of the network capability, which the second list leaves out.
+      const turnoNames = TURNO_NAMES.filter((n) => n !== "browser_route_rewrite" || !caps!.length);
       const host = await listToolsOver([bin, "--identity", "contract", ...caps!], sb.env, sb.home);
       const stock = await listToolsOver(
         [mcpEntryPath(), "--browser", "chrome", "--user-data-dir", join(sb.home, "stock"), ...stockCaps!],
         sb.env,
         sb.home,
       );
-      expect(host.length).toBeGreaterThanOrEqual(25 + TURNO_NAMES.length);
+      expect(host.length).toBeGreaterThanOrEqual(25 + turnoNames.length);
       // browser_pdf_save takes Chrome's print options besides upstream's filename (`pdf-tool.ts`).
       const tools = host as { name: string; inputSchema: { properties: object } }[];
       const pdf = tools.find((t) => t.name === "browser_pdf_save")!;
@@ -164,8 +166,8 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
       expect(follow).toBeDefined();
       expect(closePrevious).toBeDefined();
       click.inputSchema.properties = clickStock;
-      expect(host.slice(0, host.length - TURNO_NAMES.length)).toEqual(stock);
-      expect(host.slice(-TURNO_NAMES.length).map((t) => (t as { name: string }).name)).toEqual(TURNO_NAMES);
+      expect(host.slice(0, host.length - turnoNames.length)).toEqual(stock);
+      expect(host.slice(-turnoNames.length).map((t) => (t as { name: string }).name)).toEqual(turnoNames);
     }
   });
 

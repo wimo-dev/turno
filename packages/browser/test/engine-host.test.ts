@@ -95,6 +95,7 @@ describe("attach mode in the host", () => {
     for (const [tool, cap] of [
       ["browser_start_tracing", "devtools"],
       ["browser_route", "network"],
+      ["browser_route_rewrite", "network"],
       ["browser_network_state_set", "network"],
       ["browser_cookie_list", "storage"],
     ] as const) {

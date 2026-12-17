@@ -141,6 +141,8 @@ export interface TurnoTool {
   schema: ToolSchema;
   /** True (the default) when the tool needs the browser: the host launches it first. */
   browser?: boolean;
+  /** The capability that lists it, as a stock tool's: left out with it. */
+  capability?: string;
   handle(context: TurnoToolContext, params: Record<string, unknown>): Promise<ToolResult>;
 }
 

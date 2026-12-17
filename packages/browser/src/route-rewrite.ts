@@ -51,6 +51,7 @@ function rewriteSchema(): ToolSchema {
 export function routeRewriteTool(): TurnoTool {
   let schema: ToolSchema | undefined;
   return {
+    capability: "network",
     get schema() {
       schema ??= rewriteSchema();
       return schema;
@@ -59,8 +60,8 @@ export function routeRewriteTool(): TurnoTool {
       const [a, pattern, { url }] = [context.rewrite, String(params.pattern), params.request as { url: string }];
       const problem =
         !a || a.refused ? (a?.refused ?? "no browser") : (ruleProblem(pattern, url) ?? (await a.admit(pattern)));
-      if (problem || !a)
-        return { content: [{ type: "text", text: `### Error\n${problem}. Nothing was added.` }], isError: true };
+      const said = /Nothing was added\./.test(String(problem)) ? problem : `${problem}. Nothing was added.`;
+      if (problem || !a) return { content: [{ type: "text", text: `### Error\n${said}` }], isError: true };
       const rule: RewriteHandler = (route) => route.fallback(urlProblem(route.request().url(), url) ? {} : { url });
       const old = a.rules.get(pattern);
       if (old) await a.context.unroute(pattern, old);
