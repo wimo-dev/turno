@@ -1,7 +1,9 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, lstatSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { type PathLike, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { userKey } from "../src/exit-geo.js";
 import { identityStateDir } from "../src/ids.js";
@@ -60,3 +62,25 @@ it("leaves a folder that appears where a bad salt was unlinked, with what it hol
   expect(userKey("work", sb.env, proxy)).toBeNull();
   expect(readFileSync(join(salt, "kept"), "utf8")).toBe("mine");
 });
+
+it("processes that make the salt at the same moment all end with the same key", async () => {
+  // Each loads the built module, and every write takes 50 ms (a slow disk), so the others meet a
+  // salt still being written; then all wait for the same instant before they ask.
+  const at = Date.now() + 2000;
+  const script = `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const write = fs.writeFileSync;
+fs.writeFileSync = (file, data, options) => {
+  write(file, "", options);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+  write(file, data, { ...options, flag: "w" });
+};
+syncBuiltinESMExports();
+const { userKey } = await import(${JSON.stringify(new URL("../dist/exit-geo.js", import.meta.url).href)});
+while (Date.now() < ${at});
+process.stdout.write(String(userKey("work", process.env, ${JSON.stringify(proxy)})));`;
+  const run = () => promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], { env: sb.env });
+  const keys = (await Promise.all(Array.from({ length: 12 }, run))).map((r) => r.stdout);
+  expect(new Set(keys)).toEqual(new Set([userKey("work", sb.env, proxy)]));
+  expect(keys[0]).toMatch(/^[0-9a-f]{16}$/);
+}, 60_000);

@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, linkSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
@@ -223,9 +223,17 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
       }
     }
     if (isFolder(file)) return undefined;
-    writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx", flush: true });
+    // Written whole to a file of its own, then linked into place: no process reads half of one,
+    // and the first link wins.
+    const tmp = join(dir, `.${SALT_FILE}.${randomBytes(8).toString("hex")}`);
+    writeFileSync(tmp, randomBytes(32), { mode: 0o600, flag: "wx", flush: true });
+    try {
+      linkSync(tmp, file);
+    } finally {
+      unlinkSync(tmp);
+    }
   } catch {
-    // Another process made its salt first, or none can be made: read what is there.
+    // Another process linked its salt first, or none can be made: read what is there.
   }
   return readSalt(file);
 }
