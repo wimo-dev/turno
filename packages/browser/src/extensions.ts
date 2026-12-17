@@ -29,7 +29,11 @@ export function extensionProblems(v: unknown, out: string[]): void {
 /** Why `dir` cannot name an extension folder at all (`C:` on Windows is a drive's current folder). */
 export function relativeFolderProblem(dir: string, platform: NodeJS.Platform = process.platform): string | undefined {
   const absolute = (platform === "win32" ? win32 : posix).isAbsolute(dir);
-  return absolute ? undefined : `the extension folder ${dir} is not an absolute path`;
+  if (!absolute) return `the extension folder ${dir} is not an absolute path`;
+  // `\\srv` with no share resolves to `\srv`, the current drive's folder: another place.
+  if (platform === "win32" && /^[\\/]{2}/.test(dir) && win32.parse(dir).root.length < 3)
+    return `the extension folder ${dir} names a server but no share`;
+  return undefined;
 }
 
 /** Why `dir` is not an unpacked Manifest V3 extension (`set --extension` checks it), or undefined. */

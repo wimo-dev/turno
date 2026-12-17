@@ -154,6 +154,10 @@ describe("the person's own extensions on the command line", () => {
     await json(["work", "--extension", folder("one")]);
     await refused(["work", "--no-extension", "one"], /the extension folder one is not an absolute path/);
     expect(relativeFolderProblem("C:", "win32")).toBe("the extension folder C: is not an absolute path");
+    for (const dir of ["\\\\srv", "\\\\srv\\"])
+      expect(relativeFolderProblem(dir, "win32")).toMatch(/names a server but no share/);
+    for (const dir of ["\\\\srv\\share", "\\\\srv\\share\\x"])
+      expect(relativeFolderProblem(dir, "win32")).toBeUndefined();
   });
 
   it("keeps a Windows drive root and share root, and takes the separator off any other folder", () => {
