@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
@@ -38,6 +39,8 @@ export interface ExitGeo {
   /** The exit point to two decimals (about 1 km), when the reply had one. */
   latitude?: number;
   longitude?: number;
+  /** A hash of the proxy's user name, which can pick the exit's country on one gateway; never the password. */
+  user?: string;
   checkedAt: number;
 }
 
@@ -168,6 +171,13 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
   try {
     const geo = JSON.parse(readFileSync(file, "utf8")) as ExitGeo;
     if (proxy !== undefined && geo.proxy !== proxyKey(proxy)) return undefined;
+    // A hand-edited or damaged entry is no lookup: the caller asks again.
+    const within = (v: unknown, max: number) => typeof v === "number" && Math.abs(v) <= max;
+    const point = geo.latitude === undefined && geo.longitude === undefined;
+    if (!(point || (within(geo.latitude, 90) && within(geo.longitude, 180))) || !Number.isFinite(geo.checkedAt))
+      return undefined;
+    if (typeof geo.country !== "string" || !/^[A-Z]{2}$/.test(geo.country) || !validZone(geo.timezone))
+      return undefined;
     if (now - geo.checkedAt > TTL_MS) return undefined;
     return geo;
   } catch {
@@ -362,12 +372,21 @@ export async function exitPoint(
   lookup: typeof lookupExit = lookupExit,
 ): Promise<{ latitude: number; longitude: number } | { error: string }> {
   if (exitCheckOff(identity.env)) return { error: "the exit lookup is off (TURNO_BROWSER_EXIT_CHECK)" };
+  const user = proxy.username ? createHash("sha256").update(proxy.username).digest("hex").slice(0, 16) : undefined;
   let geo = readExitGeo(identity.id, identity.env, proxy.server);
-  if (geo?.latitude === undefined) {
+  if (geo?.latitude === undefined || geo.user !== user) {
     try {
-      geo = { proxy: proxyKey(proxy.server), ...(await lookup(proxy)), checkedAt: Date.now() };
+      geo = {
+        proxy: proxyKey(proxy.server),
+        ...(await lookup(proxy)),
+        ...(user ? { user } : {}),
+        checkedAt: Date.now(),
+      };
     } catch (error) {
-      return { error: `the exit lookup failed (${(error as Error).message})` };
+      const file = join(identityStateDir(identity.id, identity.env), FILE);
+      return {
+        error: `the exit lookup failed (${(error as Error).message}), and ${file} holds no point for this proxy`,
+      };
     }
     writeExitGeo(identity.id, identity.env, geo);
   }

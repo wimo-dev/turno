@@ -21,6 +21,7 @@ import {
 } from "./session-cookies.js";
 import { BandwidthMeter } from "./bandwidth.js";
 import { applyPermissions } from "./permissions.js";
+import { launchGeolocation } from "./geolocation.js";
 import { replaceStartupTab } from "./startup-tab.js";
 import {
   type HealthCheck,
@@ -154,6 +155,8 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     );
   // Read before the lock, so a missing secret leaves nothing to undo; the value goes only to Chrome.
   const proxy = settings?.proxy ? await resolveProxy(settings.proxy, env, () => {}) : undefined;
+  // Where the sign-in pages are told they are, or the location denied, as in the agent's Chrome.
+  const geo = await launchGeolocation({ id, env }, settings?.geolocation, proxy, settings?.permissions);
   // Chrome's own component downloads, as the agent's sessions have them (`network.ts`).
   const components = componentUpdateArgs(settings?.componentUpdates);
   const held = acquireRuntimeLock(id, env, { holder: "login" });
@@ -174,6 +177,7 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
           ? { args: [...applied.args, ...(proxy ? CHROME_PROXY_ARGS : []), ...keep, ...components] }
           : {}),
         ...(proxy ? { proxy } : {}),
+        ...(geo.coordinates ? { geolocation: geo.coordinates } : {}),
         ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
         ...SYSTEM_MEDIA,
         ...keychainArgs(settings),
@@ -187,7 +191,7 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
     // The sign-in pages get the identity's permissions too: a prompt the person did not expect,
     // or a grant they meant to keep away from the identity, would differ from the agent's Chrome.
     try {
-      await applyPermissions(ctx, settings?.permissions);
+      await applyPermissions(ctx, geo.permissions);
     } catch (err) {
       await ctx.close().catch(() => {});
       throw err;

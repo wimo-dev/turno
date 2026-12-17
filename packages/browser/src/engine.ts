@@ -39,7 +39,7 @@ import { type ClientInfo, type IdleTimerLike, type McpConfig, playwright, upstre
 import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
-import { geolocationEngineClash, launchGeolocation } from "./geolocation.js";
+import { geolocationEngineClash, geolocationToolRefusal, launchGeolocation } from "./geolocation.js";
 import type { ExitProxy } from "./exit-geo.js";
 
 /**
@@ -733,7 +733,8 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
       } catch {
         return undefined; // the launch reports a bad identity.json or flag
       }
-      return engine.refuse?.(tool, identity);
+      const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
+      return engine.refuse?.(tool, identity) ?? geolocationToolRefusal(tool, identity?.id ?? "", settings?.geolocation);
     },
   };
 }

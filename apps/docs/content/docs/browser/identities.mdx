@@ -139,9 +139,9 @@ turno-browser set app --permissions default               # all of them
 
 ## Geolocation
 
-`geolocation` in `identity.json` (format 18), such as `{ "latitude": 19.43, "longitude": -99.13, "accuracy": 100 }` (accuracy in meters, 100 by default), sets where the identity's pages are told they are, for the sites `permissions` lets ask; it grants nothing by itself. Only you set it.
+`geolocation` in `identity.json` (format 18), such as `{ "latitude": 19.43, "longitude": -99.13, "accuracy": 100 }` (accuracy in meters, 100 by default), sets where the identity's pages are told they are, in the agent's Chrome and the `login` window, for the sites `permissions` lets ask; it grants nothing by itself. Only you set it. While it is set, `browser_run_code_unsafe` is refused, since code run there could grant any site the location.
 
-`"geolocation": "exit"` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+`"geolocation": "exit"` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
 
 ## Your own extensions
 

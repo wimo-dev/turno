@@ -45,3 +45,9 @@ export function geolocationEngineClash(engine: string, geolocation: unknown): st
   const what = engine === "attach" ? "attach mode, where your Chrome reports its own location" : `the ${engine} engine`;
   return `identity.json geolocation does not go with ${what}: only the Chrome turno launches sets it. Remove it from identity.json or let turno launch Chrome.`;
 }
+
+/** Why `tool` is refused for an identity with a geolocation: code there can grant it to any site. */
+export function geolocationToolRefusal(tool: string, id: string, geolocation: unknown): string | undefined {
+  if (tool !== "browser_run_code_unsafe" || geolocation === undefined) return undefined;
+  return `browser_run_code_unsafe is refused while identity "${id}" has a geolocation: code run there could grant any site the location, or open a context without it. Removing geolocation from its identity.json lifts it.`;
+}
