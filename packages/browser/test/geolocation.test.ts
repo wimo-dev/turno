@@ -56,6 +56,12 @@ it("exit denies the location to every site, over any grant, without a proxy or a
   // A damaged entry is no point: asked again, and denied when that fails.
   writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), latitude: "52.52" }));
   expect(await exitPoint(id, other, failing)).toHaveProperty("error", expect.stringContaining(file));
+  // So is one checked in the future: it would never expire.
+  writeFileSync(
+    file,
+    JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), latitude: 1, checkedAt: Date.now() + 9e9 }),
+  );
+  expect(await exitPoint(id, other, at(52.52, 13.4))).toEqual({ latitude: 52.52, longitude: 13.4 });
 });
 
 it("refuses browser_run_code_unsafe while the identity has a geolocation", async () => {

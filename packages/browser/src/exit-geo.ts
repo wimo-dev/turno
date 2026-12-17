@@ -178,7 +178,7 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
       return undefined;
     if (typeof geo.country !== "string" || !/^[A-Z]{2}$/.test(geo.country) || !validZone(geo.timezone))
       return undefined;
-    if (now - geo.checkedAt > TTL_MS) return undefined;
+    if (now - geo.checkedAt > TTL_MS || geo.checkedAt > now) return undefined;
     return geo;
   } catch {
     return undefined;

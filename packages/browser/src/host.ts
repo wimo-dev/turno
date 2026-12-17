@@ -65,6 +65,7 @@ import {
   humanizeTools,
   withHumanizeLevel,
 } from "./human-input.js";
+import { geolocationLaunchRefusal } from "./geolocation.js";
 import { identityStateDir } from "./ids.js";
 import { idleMs } from "./idle-timer.js";
 import { browserSlot } from "./browser-slots.js";
@@ -1058,6 +1059,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         refuseWhileNeedsAuth(identity);
       }
       const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
+      const located =
+        identity && geolocationLaunchRefusal(identity.id, settings?.geolocation, this.host.agentCode.codeRan);
+      if (located) throw new Error(located);
       const effective = await this.defaults(settings, hostConfig);
       this.notifier = new Notifier({ enabled: effective.notify.value === true, redactor: this.host.redactor });
       const tuning = resolveTuning(settings, this.host.tuning, effective);

@@ -186,5 +186,32 @@ describe.skipIf(reason !== undefined)(
       rmSync(join(dir, "exit-geo.json"));
       expect(await states(web.url, LOCATED)).toContain("error 1");
     }, 180_000);
+
+    it("opens no Chrome with a geolocation in a server where browser_run_code_unsafe already ran", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      // One session's browser: browser_close closes it, and the next call launches another.
+      writeIdentitySettings("app", { sharing: "session" }, sb.env);
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: [bin, "--identity", "app", "--headless"],
+        env: sb.env as Record<string, string>,
+        cwd: sb.home,
+        stderr: "pipe",
+      });
+      running.push(transport);
+      const client = new Client({ name: "permissions", version: "0.0.0" });
+      await client.connect(transport);
+      const text = async (name: string, args: Record<string, unknown>) =>
+        ((await client.callTool({ name, arguments: args })).content as { text?: string }[]).map((c) => c.text).join();
+      await text("browser_navigate", { url: web.url });
+      expect(await text("browser_run_code_unsafe", { code: "async (page) => page.title()" })).toContain("app");
+      // Set after the code ran: that code's changes would reach the next Chrome this server opens.
+      writeIdentitySettings("app", { geolocation: "exit" }, sb.env);
+      await text("browser_close", {});
+      expect(await text("browser_navigate", { url: web.url })).toMatch(
+        /has a geolocation, and browser_run_code_unsafe ran earlier in this server: .* Restart the server/,
+      );
+    }, 120_000);
   },
 );

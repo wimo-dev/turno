@@ -51,3 +51,12 @@ export function geolocationToolRefusal(tool: string, id: string, geolocation: un
   if (tool !== "browser_run_code_unsafe" || geolocation === undefined) return undefined;
   return `browser_run_code_unsafe is refused while identity "${id}" has a geolocation: code run there could grant any site the location, or open a context without it. Removing geolocation from its identity.json lifts it.`;
 }
+
+/**
+ * Why a Chrome with a geolocation is not launched in this server: code `browser_run_code_unsafe`
+ * ran before it was set can have changed what Chrome is told, and it lasts as long as the server.
+ */
+export function geolocationLaunchRefusal(id: string, geolocation: unknown, codeRan: boolean): string | undefined {
+  if (!codeRan || geolocation === undefined) return undefined;
+  return `identity "${id}" has a geolocation, and browser_run_code_unsafe ran earlier in this server: code run there can grant any site the location in every Chrome this server opens, so none is opened. Restart the server (end the agent session, or reconnect the MCP server) to use the identity.`;
+}

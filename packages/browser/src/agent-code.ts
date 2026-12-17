@@ -388,6 +388,11 @@ export class AgentCode {
    * browser_run_code_unsafe ran (`serverCode`), code of the agent can be on every page, where the
    * person may type a password, until this server ends.
    */
+  /** browser_run_code_unsafe ran in this server, whatever the agent closed or reloaded since. */
+  get codeRan(): boolean {
+    return this.serverCode;
+  }
+
   serverCodeRefusal(what: string): string | undefined {
     if (!this.serverCode) return undefined;
     return `${what} starts no step in this browser: browser_run_code_unsafe ran, and code run there can add scripts and routes to every page that this server cannot list, where the person may type a password. Nothing was started. This holds while this server runs, whatever the agent closes or reloads: restart the server, or use another identity, for a step.${
