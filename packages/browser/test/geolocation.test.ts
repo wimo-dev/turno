@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createEngine } from "../src/engine.js";
@@ -104,7 +104,7 @@ it("the exit check looks up again for another user name on the same proxy", asyn
   expect(de.calls).toBe(1);
 });
 
-it("keeps the proxy user only salted, and misses every entry without a readable salt", async () => {
+it("keeps the proxy user only salted, and makes a broken salt again", async () => {
   const id = { id: "work", env: sb.env };
   const file = join(identityStateDir("work", sb.env), "exit-geo.json");
   const salt = join(identityStateDir("work", sb.env), "exit-geo.salt");
@@ -120,11 +120,42 @@ it("keeps the proxy user only salted, and misses every entry without a readable 
   rmSync(salt);
   await exitPoint(id, gateway, mx);
   expect(mx.calls).toBe(2);
-  // An unreadable one: no key at all, so a lookup every time, and no user kept.
-  chmodSync(salt, 0o000);
-  await exitPoint(id, gateway, mx);
-  await checkExit(id, gateway, presented, mx);
-  expect(mx.calls).toBe(4);
-  expect(JSON.parse(readFileSync(file, "utf8")).user).toBeUndefined();
-  chmodSync(salt, 0o600);
+  // Short, loose, unreadable, a link or a folder: made again, a regular 0600 file of 32 bytes.
+  const bad: Array<() => void> = [
+    () => writeFileSync(salt, "short"),
+    () => chmodSync(salt, 0o644),
+    () => chmodSync(salt, 0o000),
+    () => symlinkSync(join(sb.home, "nowhere"), salt),
+    () => mkdirSync(salt),
+  ];
+  for (const [i, make] of bad.entries()) {
+    if (i >= 3) rmSync(salt, { force: true });
+    make();
+    await exitPoint(id, gateway, mx);
+    expect(mx.calls).toBe(3 + i);
+    expect(statSync(salt).isFile() && statSync(salt).size === 32).toBe(true);
+    expect(statSync(salt).mode & 0o777).toBe(0o600);
+  }
 });
+
+// Root removes what the test makes unremovable, so the salt can never stay broken.
+it.skipIf(process.getuid?.() === 0)(
+  "keeps nothing when the salt cannot be made, so a request with no user looks up again",
+  async () => {
+    const id = { id: "work", env: sb.env };
+    const salt = join(identityStateDir("work", sb.env), "exit-geo.salt");
+    // A folder holding a folder that cannot be emptied: neither read nor replaced.
+    mkdirSync(join(salt, "locked", "inside"), { recursive: true });
+    chmodSync(join(salt, "locked"), 0o500);
+    try {
+      const mx = counted("MX", "America/Mexico_City");
+      await exitPoint(id, gateway, mx);
+      await exitPoint(id, { server: gateway.server }, mx);
+      expect(mx.calls).toBe(2);
+      expect(await checkExit(id, { server: gateway.server }, presented, mx)).toEqual([]);
+      expect(mx.calls).toBe(2);
+    } finally {
+      chmodSync(join(salt, "locked"), 0o700);
+    }
+  },
+);

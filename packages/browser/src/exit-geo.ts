@@ -1,5 +1,16 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
@@ -189,30 +200,45 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
   }
 }
 
+/** The salt, when `file` is a regular 0600 file of exactly 32 bytes (a link is not followed). */
+function readSalt(file: string): Buffer | undefined {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    const st = fstatSync(fd);
+    if (!st.isFile() || (st.mode & 0o077) !== 0 || st.size !== 32) return undefined;
+    const salt = Buffer.alloc(32);
+    return readSync(fd, salt, 0, 32, 0) === 32 ? salt : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
 /**
  * The proxy user's key for the cache, or undefined without a user name. The salt is made on first
  * use, 32 random bytes in a 0600 file next to the cache, so the cache alone does not tell which
- * user it was; with the salt missing it is made again (every kept entry then misses), and with it
- * unreadable there is no key (null), so every entry misses: never an unsalted hash.
+ * user it was. A salt that is missing, short, loose, a link or not a file is made again (every kept
+ * entry then misses); when that fails there is no key (null): nothing is kept for that lookup, and
+ * never an unsalted hash.
  */
 function userKey(id: string, env: NodeJS.ProcessEnv, proxy: ExitProxy): string | null | undefined {
   if (!proxy.username) return undefined;
   const dir = identityStateDir(id, env);
   const file = join(dir, SALT_FILE);
-  let salt: Buffer;
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx" });
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") return null;
+  let salt = readSalt(file);
+  if (!salt) {
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      rmSync(file, { recursive: true, force: true });
+      writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx" });
+    } catch {
+      // Another process made it in between, or it cannot be replaced: read what is there.
+    }
+    salt = readSalt(file);
   }
-  try {
-    salt = readFileSync(file);
-  } catch {
-    return null;
-  }
-  if (salt.length < 32) return null;
-  return createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16);
+  return salt ? createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16) : null;
 }
 
 function writeExitGeo(id: string, env: NodeJS.ProcessEnv, geo: ExitGeo): void {
@@ -374,7 +400,8 @@ export async function checkExit(
     if (!geo || geo.user !== user) {
       const found = await lookup(proxy);
       geo = { proxy: proxyKey(proxy.server), ...found, ...(user ? { user } : {}), checkedAt: Date.now() };
-      writeExitGeo(identity.id, identity.env, geo);
+      // Without a key the entry is not kept: a request with no user would take it as its own.
+      if (user !== null) writeExitGeo(identity.id, identity.env, geo);
     }
     return geoProblems(geo, presented);
   } catch {
@@ -419,7 +446,7 @@ export async function exitPoint(
         error: `the exit lookup failed (${(error as Error).message}), and ${file} holds no point for this proxy`,
       };
     }
-    writeExitGeo(identity.id, identity.env, geo);
+    if (user !== null) writeExitGeo(identity.id, identity.env, geo);
   }
   const { latitude, longitude } = geo;
   return longitude === undefined
