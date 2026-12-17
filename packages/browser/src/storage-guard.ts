@@ -328,7 +328,7 @@ export class ScriptStart {
     private readonly group?: ScriptGroup,
     private readonly startedAt = performance.now(),
   ) {
-    if (page && group?.writable?.(page)) this.writes = new StorageWrites();
+    if (page && group?.writable?.(page)) this.writes = new StorageWrites((p) => group.dialog(p));
     const byUrl = page ? originOf(page.url()) : undefined;
     this.ready =
       !page || byUrl !== undefined

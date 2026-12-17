@@ -51,7 +51,7 @@ export const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /** How long a call may go on once a dialog opened before it is answered with the dialog. */
-const DIALOG_GRACE_MS = 1_000;
+export const DIALOG_GRACE_MS = 1_000;
 
 function durationVar(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name];

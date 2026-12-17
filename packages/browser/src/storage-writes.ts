@@ -18,6 +18,16 @@ import { OPENER_ASK_MS } from "./page-origin.js";
  */
 export const WATCH_MS = 2_000;
 
+/**
+ * How much longer a watch may take once its page shows a dialog, a bound apart from `WATCH_MS`:
+ * Chrome answers the watch on the page's main thread, which the page's own dialog holds until it
+ * is answered, while a dialog of a frame of another site holds only that frame's. It must stay
+ * well under the call watchdog's `DIALOG_GRACE_MS` (1 s, call-watchdog.ts): past it, the watchdog
+ * answers the call with the dialog before the script starts. 300 ms is what every watch had before
+ * `WATCH_MS`, under which pages whose frame showed a dialog answered.
+ */
+export const DIALOG_WATCH_MS = OPENER_ASK_MS;
+
 /** For tests: the browser is taken not to answer the watch of a page whose URL holds this text. */
 const UNWATCHED = process.env.TURNO_TEST_UNWATCHED;
 /** For tests (`<ms>:<text>`): the watch of a page whose URL holds the text answers that much later. */
@@ -40,7 +50,10 @@ type ItemEvent = { storageId: { isLocalStorage: boolean }; key: string; newValue
  * target is watched with the page. A write made before a target's watch answers goes unseen, so
  * `unwatched` holds each target whose watch failed or did not answer within `WATCH_MS`, and
  * each one first watched once the script runs: a page that opens during it, or a frame that
- * becomes a target of its own then, exists before turno can watch it.
+ * becomes a target of its own then, exists before turno can watch it. Chrome answers a watch on
+ * the page's main thread, which a dialog holds: once a target's page shows a dialog, its watch has
+ * `DIALOG_WATCH_MS` left, and counts as unwatched if it has not answered by then. A dialog of a frame of another site holds only that frame's thread, so its
+ * page still answers within it, as do the frames apart from the dialog's.
  */
 export class StorageWrites {
   readonly written: Written[] = [];
@@ -52,6 +65,9 @@ export class StorageWrites {
   private readonly watchDeadline = performance.now() + WATCH_MS;
   private stopped = false;
   private running = false;
+
+  /** `dialog`: whether a page shows a dialog now (the host's record of the dialogs it saw open). */
+  constructor(private readonly dialog: (page: Page) => boolean = () => false) {}
 
   watch(target: Page | Frame): void {
     if (this.seen.has(target)) return;
@@ -82,8 +98,25 @@ export class StorageWrites {
     const late = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, remaining);
     });
+    let off = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      let held: NodeJS.Timeout | undefined;
+      const opened = () => {
+        held ??= setTimeout(resolve, DIALOG_WATCH_MS);
+      };
+      if (this.dialog(page)) opened();
+      else page.once("dialog", opened);
+      off = () => {
+        page.off("dialog", opened);
+        clearTimeout(held);
+      };
+    });
+    const missed = () => void this.unwatched.add(target);
     this.watching.push(
-      Promise.race([enabled, late.then(() => this.unwatched.add(target))]).then(() => clearTimeout(timer)),
+      Promise.race([enabled, late.then(missed), blocked.then(missed)]).then(() => {
+        clearTimeout(timer);
+        off();
+      }),
     );
   }
 

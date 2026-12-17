@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import type { Page } from "patchright-core";
 import { expect, it, vi } from "vitest";
-import { StorageWrites, WATCH_MS } from "../src/storage-writes.js";
+import { DIALOG_GRACE_MS } from "../src/call-watchdog.js";
+import { DIALOG_WATCH_MS, StorageWrites, WATCH_MS } from "../src/storage-writes.js";
 
 function pendingPage() {
   let resolve: () => void;
@@ -9,11 +10,11 @@ function pendingPage() {
     resolve = done;
   });
   const session = Object.assign(new EventEmitter(), { send: () => registration, detach: async () => {} });
-  const page = {
+  const page = Object.assign(new EventEmitter(), {
     mainFrame() {},
     url: () => "http://127.0.0.1/",
     context: () => ({ newCDPSession: async () => session }),
-  } as unknown as Page;
+  }) as unknown as Page & EventEmitter;
   return { page, resolve: () => resolve() };
 }
 
@@ -77,10 +78,45 @@ it("gives a page open before the script up to WATCH_MS to answer its watch", asy
     await vi.advanceTimersByTimeAsync(WATCH_MS - 1_000);
     await wait;
     expect([writes.unwatched.has(slow.page), writes.unwatched.has(never.page)]).toEqual([false, true]);
+    expect([slow.page.listenerCount("dialog"), never.page.listenerCount("dialog")]).toEqual([0, 0]);
   } finally {
     slow.resolve();
     never.resolve();
     writes.stop();
     vi.useRealTimers();
   }
+});
+
+it("gives a page that shows a dialog, or opens one, DIALOG_WATCH_MS for its watch", async () => {
+  vi.useFakeTimers();
+  const showing = pendingPage();
+  const opens = pendingPage();
+  const answers = pendingPage();
+  const writes = new StorageWrites((p) => p === showing.page || p === answers.page);
+  try {
+    for (const p of [showing, opens, answers]) writes.watch(p.page);
+    const ready = vi.fn();
+    const wait = writes.ready().then(ready);
+    opens.page.emit("dialog", {});
+    await vi.advanceTimersByTimeAsync(DIALOG_WATCH_MS / 2);
+    // Its dialog is a frame's of another site: the page itself answers.
+    answers.resolve();
+    await vi.advanceTimersByTimeAsync(DIALOG_WATCH_MS / 2);
+    await wait;
+    expect(ready).toHaveBeenCalledOnce();
+    const unwatched = [showing, opens, answers].map((p) => writes.unwatched.has(p.page));
+    expect(unwatched).toEqual([true, true, false]);
+    expect([showing, opens, answers].map((p) => p.page.listenerCount("dialog"))).toEqual([0, 0, 0]);
+  } finally {
+    for (const p of [showing, opens, answers]) p.resolve();
+    writes.stop();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the wait for a page with a dialog well under the call's dialog grace", () => {
+  // Past the grace, the watchdog answers the call with the dialog before the script starts; the
+  // margin leaves the rest of the checks before the script their time.
+  expect(DIALOG_WATCH_MS + 500).toBeLessThan(DIALOG_GRACE_MS);
+  expect(DIALOG_WATCH_MS).toBeLessThan(WATCH_MS);
 });
