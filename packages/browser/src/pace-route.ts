@@ -137,6 +137,8 @@ export class PaceRoute {
   private ends?: NodeJS.Timeout;
   private closed = false;
   private syncing: Promise<unknown> = Promise.resolve();
+  /** How each request the route let go was charged, for a rule that sends it elsewhere (`charge`). */
+  private readonly charged = new WeakMap<Request, { agent: boolean; maxWaitMs?: number; session?: string }>();
   /** Navigations `before` waited for (the URL the browser requests: no fragment), with their session. */
   private readonly paid = new Map<string, string>();
 
@@ -286,6 +288,12 @@ export class PaceRoute {
       else if (fetched)
         error = await this.pass(url, this.gate.reserve(url, scripted, scripted ? 0 : undefined), undefined, request);
       if (error !== undefined) return error ? await this.stop(route, error, session, seen) : undefined;
+      this.charged.set(
+        request,
+        navigation
+          ? { agent: session !== undefined, session }
+          : { agent: !!scripted, ...(scripted ? { maxWaitMs: 0 } : {}) },
+      );
     } catch (error) {
       const why = `PACE_ERROR: ${error instanceof Error ? error.message : String(error)}`;
       return await this.stop(route, why, session, seen);
@@ -435,6 +443,22 @@ export class PaceRoute {
       () => this.watched.add(page),
       () => {},
     );
+  }
+
+  /**
+   * A request a rule sends to `to` pays the budgets of `to` its own URL did not: why it may not go
+   * (told; the caller aborts it), "" when it failed while held, undefined when it goes.
+   */
+  async charge(request: Request, to: string): Promise<string | undefined> {
+    const by = this.charged.get(request) ?? { agent: false };
+    const error = await this.pass(
+      to,
+      this.gate.reserve(to, by.agent, by.maxWaitMs, request.url()),
+      by.session,
+      request,
+    );
+    if (error) this.events.push({ at: performance.now(), text: `stopped: ${error}`, error, session: by.session });
+    return error;
   }
 
   private async stop(route: Route, error: string, session: string | undefined, at: number): Promise<void> {

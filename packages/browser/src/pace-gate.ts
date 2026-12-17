@@ -101,18 +101,24 @@ export class PaceGate {
     url: string,
     agent: boolean,
     maxWaitMs = MAX_HOLD_MS,
+    /** A URL already charged for this request: only the budgets it did not match, and no default gap. */
+    except?: string,
   ): (Slot & { taken: boolean; lastAgent?: number }) | undefined {
     const u = URL.parse(url);
     if (u?.protocol !== "http:" && u?.protocol !== "https:") return undefined;
     const now = this.now();
-    const hits = this.rulesFor(u);
+    const paid = new Set(except === undefined ? [] : this.rulesFor(URL.parse(except) ?? u));
+    const hits = this.rulesFor(u).filter((r) => !paid.has(r));
     const site = siteKey(u.hostname);
     // A time past the longest hold comes from a clock that went back: it is brought back to it (a held
     // request still goes out after it). One older than the longest gap can no longer hold anything.
     for (const [k, t] of this.lastAgent)
       if (t < now - (1 + this.jitter) * this.gapMs) this.lastAgent.delete(k);
       else this.lastAgent.set(k, Math.min(t, now + MAX_HOLD_MS));
-    const gap = agent && this.settings.default ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1)) : undefined;
+    const gap =
+      agent && except === undefined && this.settings.default
+        ? this.gapMs * (1 + this.jitter * (2 * this.random() - 1))
+        : undefined;
     if (!hits.length && gap === undefined) return undefined;
     let clamped = false;
     const slots: Slot[] = hits.map((r) => {
@@ -138,7 +144,7 @@ export class PaceGate {
     }
     for (const r of hits) this.log.get(r.match)!.push(slot.at);
     const lastAgent = this.lastAgent.get(site);
-    if (agent) this.lastAgent.set(site, slot.at);
+    if (agent && except === undefined) this.lastAgent.set(site, slot.at);
     if (hits.length) this.save();
     return { ...slot, taken: true, lastAgent };
   }

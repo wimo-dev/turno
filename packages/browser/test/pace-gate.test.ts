@@ -72,6 +72,22 @@ describe("the pace gate", () => {
     expect(at(g, "https://api.example.com/v1/items")).toMatchObject({ wait: 0, taken: true });
   });
 
+  it("charges a request sent elsewhere only the budgets its first URL did not, and no gap again", () => {
+    const g = gate({
+      budgets: [
+        { match: "example.com/a", limit: 1, window: "10s" },
+        { match: "example.com/*", limit: 2, window: "10s" },
+      ],
+      default: { interval: "4s" },
+    });
+    expect(at(g, "https://example.com/a", true)).toMatchObject({ wait: 0 });
+    // example.com/* was paid by /a; /b has no other budget, and its site's gap was paid too.
+    expect(g.reserve("https://example.com/b", true, undefined, "https://example.com/a")).toBeUndefined();
+    const b = gate({ budgets: [{ match: "example.com/b", limit: 1, window: "10s" }] });
+    for (const wait of [0, 10_000])
+      expect(b.reserve("https://example.com/b", false, undefined, "https://example.com/a")?.at).toBe(now + wait);
+  });
+
   it("keeps the default's gap between the agent's requests to one site, give or take its jitter", () => {
     const g = gate({ default: { interval: "4s", jitter: 50 } }, () => 1);
     expect(at(g, "https://a.example.com/", true)).toMatchObject({ wait: 0, taken: true });

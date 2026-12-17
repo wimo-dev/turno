@@ -1,4 +1,4 @@
-import type { BrowserContext, Route } from "patchright-core";
+import type { BrowserContext, Request, Route } from "patchright-core";
 import { siteKey } from "./health.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -19,6 +19,8 @@ export interface RewriteAccess {
   carries(text: string): boolean;
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
+  /** The pace's budgets of `to` the request's own URL did not pay: why it may not go, if so (`PaceRoute.charge`). */
+  charge(request: Request, to: string): Promise<string | undefined>;
 }
 
 /** Why the request at `from` goes on unchanged instead of to `to`: not an address, another site, or https dropped. */
@@ -119,6 +121,9 @@ export function routeRewriteTool(): TurnoTool {
             : typeof rule.body === "string"
               ? rule.body
               : undefined;
+          // Paced by its own URL first; a new URL pays the budgets of its own too.
+          if (url !== request.url() && (await a.charge(request, url)) !== undefined)
+            return await route.abort("aborted").catch(() => {});
           await route.fallback({ url, headers, ...(postData !== undefined ? { postData } : {}) });
         } catch {
           await route.fallback().catch(() => {});

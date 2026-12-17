@@ -3086,6 +3086,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               .settled()
               .then(() => this.noteAgentCode("browser_route", { pattern, body: REWRITE_TOOL }, key, backend)),
           added: async () => void (running.guard || (await running.pace?.install())),
+          charge: async (request, to) => await running.pace?.charge(request, to),
         };
       }
       if (name === HUMAN_STEP_TOOL) {

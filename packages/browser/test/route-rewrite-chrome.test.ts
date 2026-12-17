@@ -42,7 +42,8 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     addIdentity("rw", sb.env);
-    const pace = { budgets: [{ match: "127.0.0.1:*/api/*", limit: 1, window: "3s" }] };
+    const budget = (match: string) => ({ match, limit: 1, window: "3s" });
+    const pace = { budgets: [budget("127.0.0.1:*/api/*"), budget("127.0.0.1:*/x/e")] };
     writeIdentitySettings("rw", { pace }, sb.env);
     const other = base.replace("127.0.0.1", "localhost");
     const entry = { urls: [`${base}/login`, `${other}/login`], username: "rw@example.com", password: "Rewr1te-pa55" };
@@ -109,5 +110,11 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     await client.notification({ method: SESSION_ENDED_METHOD, params: { session: A[SESSION_META_KEY] } } as never);
     const last = async () => (await call("browser_navigate", { url: `${base}/sendc` }), seen.at(-1)?.path);
     await expect.poll(last, { timeout: 30_000 }).toBe("/x/c");
+    // A rule's new URL pays its own budgets too: /x/c has none, /x/e one per 3s.
+    expect(await rewrite(`${base}/x/c`, `${base}/x/e`)).not.toMatch(/^error/);
+    const n = seen.length;
+    for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sendc` });
+    await expect.poll(() => seen.slice(n).map((s) => s.path), { timeout: 15_000 }).toEqual(["/x/e", "/x/e"]);
+    expect(seen[n + 1]!.at - seen[n]!.at).toBeGreaterThanOrEqual(2_500);
   }, 120_000);
 });
