@@ -74,6 +74,23 @@ const FRIENDLY = `<title>Sign up</title><form id="f"><div class="frc-captcha" da
   <script>const box = document.querySelector(".frc-captcha");
   document.getElementById("f").addEventListener("focusin", () => { box.innerHTML = '<input type="hidden" name="captcha" value=".FETCHING">'; }, { once: true });</script>`;
 
+/**
+ * Checkbox widgets for the click under consent: a frame of another origin (localhost) that
+ * answers only a trusted click, with a token (Turnstile) or image puzzles (hCaptcha).
+ */
+const box = (other: string, widget: string) => `<title>Sign up</title><p>Verify you are human</p><form>${widget.replace(
+  "BOX",
+  `${other}/box`,
+)}<input type="hidden" name="cf-turnstile-response"><textarea name="h-captcha-response" hidden></textarea></form>
+  <script>addEventListener("message", (e) => {
+    if (e.data === "token") for (const f of document.querySelectorAll("[name$=-response]")) f.value = "${TOKEN}";
+    if (e.data === "images") document.body.insertAdjacentHTML("beforeend", '<iframe src="${other}/box#frame=challenge"></iframe>');
+  });</script>`;
+const TURNSTILE = `<div class="cf-turnstile" data-sitekey="0x4AAAAAAAtestkey00"><iframe src="BOX"></iframe></div>`;
+const HCAPTCHA = `<div class="h-captcha" data-sitekey="10000000-test"><iframe src="BOX?say=images#frame=checkbox"></iframe></div>`;
+const CHECKBOX = `<label><input type="checkbox" id="checkbox"> I am human</label>
+  <script>document.addEventListener("click", (e) => { if (e.isTrusted) parent.postMessage(new URLSearchParams(location.search).get("say") ?? "token", "*"); }, { once: true });</script>`;
+
 interface Web {
   url: string;
   llm: { auth: string[]; prompts: string[] };
@@ -142,6 +159,11 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
       setTimeout(() => res.end(`<title>alert</title><script>alert("Left open")</script>`), Number(query.get("after")));
       return;
     }
+    const other = `http://localhost:${(server.address() as { port: number }).port}`;
+    if (path === "/box") return void res.end(CHECKBOX);
+    if (path === "/turnstile") return void res.end(box(other, TURNSTILE));
+    if (path === "/hcaptcha") return void res.end(box(other, HCAPTCHA));
+    if (path === "/blocked") return void res.end(`<h1>You have been blocked</h1>${box(other, TURNSTILE)}`);
     if (path === "/own") {
       res.end(`<title>own</title><button onclick="setTimeout(() => alert('Left open'))">Open quote</button>`);
       return;
@@ -447,6 +469,46 @@ describe.skipIf(reason !== undefined)(
         function: `() => { document.querySelector("form button").focus(); return [...document.querySelectorAll("[name=captcha]")].map((e) => e.value === ${JSON.stringify(TOKEN)}); }`,
       });
       expect(posted.text).toContain("[\n  true\n]");
+    }, 90_000);
+
+    it("under consent clicks a checkbox itself, once per load and twice per site in 30 minutes, never on a block page", async () => {
+      const site = await web(() => "");
+      onTestFinished(() => site.close());
+      addIdentity("own", sb.env);
+      writeIdentitySettings("own", { consent: "full" }, sb.env);
+      const client = await start("own");
+      expect((await client.listTools()).tools.map((t) => t.name)).toContain("browser_solve_captcha");
+      const opened = await call(client, "browser_navigate", { url: `${site.url}/turnstile` });
+      expect(opened.text).toContain(
+        "Call browser_solve_captcha: under the identity's consent it clicks the checkbox itself.",
+      );
+      const solved = await call(client, "browser_solve_captcha");
+      expect(solved.error, solved.text).toBe(false);
+      expect(solved.text).toContain("Widget: Turnstile\nClicked its checkbox with this browser's own input (consent)");
+      expect(solved.text).toContain("The widget put its token into the page.");
+      const value = await call(client, "browser_evaluate", {
+        function: "() => document.getElementsByName('cf-turnstile-response')[0].value === '" + TOKEN + "'",
+      });
+      expect(value.text).toContain("true");
+      const again = await call(client, "browser_solve_captcha");
+      expect(again.text).toContain("no checkbox click (its checkbox was clicked once on this page load already)");
+
+      await call(client, "browser_navigate", { url: `${site.url}/hcaptcha` });
+      const images = await call(client, "browser_solve_captcha");
+      expect(images.error).toBe(true);
+      expect(images.text).toContain("Not passed: the widget asked for image puzzles. Hand it to the person");
+      await call(client, "browser_navigate", { url: `${site.url}/blocked` });
+      expect((await call(client, "browser_solve_captcha")).text).toContain(
+        "no checkbox click (a click does not answer a block page)",
+      );
+      await call(client, "browser_navigate", { url: `${site.url}/turnstile` });
+      expect((await call(client, "browser_solve_captcha")).text).toMatch(
+        /no checkbox click \(2 checkbox clicks on 127\.0\.0\.1 in 30 minutes already; the next in (29|30) min\)/,
+      );
+      expect(readSolves("own", sb.env).map((s) => [s.widget, s.provider, s.ok])).toEqual([
+        ["turnstile", "local-click", true],
+        ["hcaptcha", "local-click", false],
+      ]);
     }, 90_000);
   },
 );

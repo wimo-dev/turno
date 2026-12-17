@@ -77,6 +77,8 @@ export interface VaultAccess {
    * not into a result (the redactor), a trace (`beforeFill` stopped it) or a log.
    */
   input?: HumanInput;
+  /** The identity's consent lets `browser_solve_captcha` click a widget's checkbox itself (`captcha.ts`). */
+  captchaClick?: boolean;
   /** The devtools recording the agent runs now ("a trace", "a video"), or undefined. */
   devtools?: () => string | undefined;
   /** The identity's policy as the server started: TOTP off, or never submitting (`policy.ts`). */

@@ -151,7 +151,19 @@ from; the solve result names it too (`key from identity.json` or `key from
 TURNO_BROWSER_CAPTCHA_KEY in the environment`). `show`, `status` and `doctor` say which way each
 identity goes.
 
-Say plainly what it means before you turn it on:
+### The checkbox click under consent
+
+With `turno-browser set <id> --consent full`, `browser_solve_captcha` is listed without a key too,
+on the `chrome` engine. On a Turnstile or hCaptcha widget it first clicks the checkbox itself, with
+Chrome's own input at the `full` humanize level, and waits up to 15 seconds for the widget's token;
+nothing goes to a solver. It clicks once per widget and page load, at most twice per site every 30
+minutes, and never on a page that blocks the browser or says the account is locked. When the widget
+asks for image puzzles or no token comes, the result says so, and the step goes to the configured
+solver, if there is one, or to you. Each click is a line in the reputation log with the provider
+`local-click`. `turno-browser set <id> --no-captcha` or `captcha` in the policy's `disabled` turns
+it off with the solver.
+
+Say plainly what it means before you turn on a solver:
 
 - A third party sees the challenge and the page: the solver gets the page address and the
   widget, and usually loads the page on its own machines (or has people answer it) to produce
@@ -175,4 +187,4 @@ on with `from`.
 
 ## Acceptable use
 
-Use it with your own accounts, on sites whose terms allow automated access by you, and at a human pace. The same goes for the [network and user agent settings](/docs/browser/network#network-and-user-agent) and Camoufox: they are for your own accounts and sites you may automate. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts that are not yours. Captcha solving runs only with a solver key you configure, and then it is for your own accounts only, with the costs [above](#captcha-solving). How you use the browser on third-party sites is between you and each site's terms.
+Use it with your own accounts, on sites whose terms allow automated access by you, and at a human pace. The same goes for the [network and user agent settings](/docs/browser/network#network-and-user-agent) and Camoufox: they are for your own accounts and sites you may automate. Do not use it to get around access controls, paywalls or rate limits, to scrape at scale, or to access accounts that are not yours. Captcha solving runs only with a solver key you configure, or as a checkbox click under your consent, and then it is for your own accounts only, with the costs [above](#captcha-solving). How you use the browser on third-party sites is between you and each site's terms.

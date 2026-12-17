@@ -1,7 +1,9 @@
 import type { Page } from "patchright-core";
 import { secretStore } from "turno-core/secrets";
+import { classifyChallenge } from "./detectors.js";
+import type { HumanInput } from "./human-input.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
-import { recordSolve } from "./reputation.js";
+import { readSolves, recordSolve } from "./reputation.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
@@ -26,6 +28,8 @@ import { names } from "./names.js";
  *   with the host name, the widget kind and the provider: never the token or the key.
  * - Many sites' terms forbid solving their captchas by machine; the docs say so and say it is
  *   meant for the person's own accounts.
+ * - Under the identity's consent (`consent.ts`) it is listed without a key too, and first clicks a
+ *   Turnstile or hCaptcha checkbox itself (`localClick`), with no third party involved.
  */
 
 /** The widgets a token answers, with the task type of the task protocol and where the token goes. */
@@ -278,6 +282,95 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
     .catch(() => []);
 }
 
+/** Where a widget's checkbox is: its frame in the page, the box in that frame, and what shows image puzzles. */
+const CHECKBOXES: Partial<Record<WidgetKind, { frame: string; box: string; images?: string }>> = {
+  turnstile: {
+    frame: '.cf-turnstile iframe, iframe[src^="https://challenges.cloudflare.com/"]',
+    box: 'input[type="checkbox"], label',
+  },
+  hcaptcha: { frame: 'iframe[src*="frame=checkbox"]', box: "#checkbox", images: 'iframe[src*="frame=challenge"]' },
+};
+const LOCAL_CLICK = "local-click";
+const CLICKS_PER_SITE = 2;
+const CLICK_WINDOW_MS = 30 * 60_000;
+const CLICK_WAIT_MS = 15_000;
+/** The checkboxes clicked, per page: a document's time origin, the widget kind and its site key. */
+const clicked = new WeakMap<Page, Set<string>>();
+
+/**
+ * Clicks the widget's checkbox with the browser's own input at `full` (`HumanInput.clickIn`) and
+ * waits for its token: a result, or why it did not click. At most one click per widget and page
+ * load, and `CLICKS_PER_SITE` per host in `CLICK_WINDOW_MS`, counted in the reputation log.
+ */
+async function localClick(
+  page: Page,
+  widget: CaptchaWidget,
+  input: HumanInput,
+  identity: { id: string; env: NodeJS.ProcessEnv },
+  solver: boolean,
+): Promise<ToolResult | string> {
+  const where = CHECKBOXES[widget.kind];
+  if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
+  const found = classifyChallenge(await page.content().catch(() => ""));
+  if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
+  const site = new URL(page.url()).hostname;
+  const load = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
+  const key = `${load} ${widget.kind} ${widget.siteKey}`;
+  const done = clicked.get(page) ?? new Set<string>();
+  clicked.set(page, done);
+  if (done.has(key)) return "its checkbox was clicked once on this page load already";
+  const since = Date.now() - CLICK_WINDOW_MS;
+  const recent = readSolves(identity.id, identity.env).filter(
+    (s) => s.provider === LOCAL_CLICK && s.site === site && Date.parse(s.ts) > since,
+  );
+  if (recent.length >= CLICKS_PER_SITE) {
+    const minutes = Math.ceil((Date.parse(recent[0]!.ts) - since) / 60_000);
+    return `${CLICKS_PER_SITE} checkbox clicks on ${site} in 30 minutes already; the next in ${minutes} min`;
+  }
+  const frame = page.locator(where.frame).first();
+  const frameBox = await frame.boundingBox({ timeout: 5_000 }).catch(() => null);
+  const inside = frame.contentFrame().locator(where.box).first();
+  let box = frameBox && (await inside.boundingBox({ timeout: 5_000 }).catch(() => null));
+  // Turnstile draws its checkbox at the left of its frame, 30 px in.
+  if (!box && frameBox && widget.kind === "turnstile")
+    box = { x: frameBox.x + 18, y: frameBox.y + frameBox.height / 2 - 12, width: 24, height: 24 };
+  if (!box) return "its checkbox did not show";
+  done.add(key);
+  await input.clickIn(page, box);
+  const look = { images: where.images ?? "", names: [...WIDGETS[widget.kind].fields] };
+  let outcome = "none";
+  for (const end = Date.now() + CLICK_WAIT_MS; outcome === "none" && Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 250));
+    outcome = await page
+      .evaluate(({ images, names }) => {
+        if (images && document.querySelector(images)?.getBoundingClientRect().height) return "images";
+        const filled = names.some((n) =>
+          Array.from(document.getElementsByName(n)).some((f) => (f as HTMLInputElement).value),
+        );
+        return filled ? "token" : "none";
+      }, look)
+      .catch(() => "none");
+  }
+  const ok = outcome === "token";
+  try {
+    recordSolve(identity.id, identity.env, { site, widget: widget.kind, provider: LOCAL_CLICK, ok });
+  } catch {
+    /* the log is best effort, as the solver's */
+  }
+  const why =
+    outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${CLICK_WAIT_MS / 1000} s`;
+  const next = solver ? "Call browser_solve_captcha again for the configured solver, or hand it" : "Hand it";
+  const text = [
+    "### Captcha",
+    `Widget: ${WIDGETS[widget.kind].label}`,
+    `Clicked its checkbox with this browser's own input (consent); no solver was asked. Logged in the reputation log of "${identity.id}".`,
+    ok
+      ? "The widget put its token into the page.\nNext: submit the form now."
+      : `Not passed: ${why}. ${next} to the person with browser_request_human.`,
+  ].join("\n");
+  return { content: [{ type: "text", text }], ...(ok ? {} : { isError: true }) };
+}
+
 /**
  * Puts a token where the widget's form reads it, and calls the widget's callback. The fields
  * are set from Patchright's isolated world, like every other turno script; the callback is a
@@ -375,6 +468,7 @@ function solveSchema(): ToolSchema {
       "Solve the captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha) through the solver service the person configured for this browser identity, and put the token into the page.",
       "Call it only when a captcha stands between you and a step the person asked for on their own account; then submit the form yourself, before the token expires (about two minutes).",
       "It does not answer full-page browser checks, verify-it's-you prompts or block pages: hand those to the person.",
+      "When the person gave this identity their consent, it first clicks a Turnstile or hCaptcha checkbox with the browser's own input, once per widget and page load, and asks no solver.",
       "The solver sees the page URL and the widget. Every use is logged in the identity's reputation log.",
     ].join(" "),
     inputSchema: z.object({}),
@@ -401,11 +495,11 @@ export function solveCaptchaTool(): TurnoTool {
       } catch (error) {
         return fail((error as Error).message);
       }
-      if (source.kind === "none")
+      const click = vault.captchaClick ? vault.input : undefined;
+      if (source.kind === "none" && !click)
         return fail(
           `captcha solving is off for identity "${identity.id}" (${source.reason}); only the person can configure a solver (${names().identity("set", identity.id)} --captcha-provider task-api --captcha-endpoint <url> --captcha-key keychain:<item>). Hand the captcha to the person with browser_request_human.`,
         );
-      const settings = source.settings;
       if (!page) return fail("there is no page open: navigate to the page with the captcha first");
       let url: URL;
       try {
@@ -420,6 +514,14 @@ export function solveCaptchaTool(): TurnoTool {
         return fail(
           "no captcha widget this tool can answer is on the current page (reCAPTCHA v2, hCaptcha, Turnstile, Friendly Captcha). A full-page browser check, a verify-it's-you prompt or a block page is for the person to handle in the window.",
         );
+      // Under consent the browser's own click goes first: it sends nothing to anyone.
+      const local = click ? await localClick(page, widget, click, identity, source.kind !== "none") : undefined;
+      if (local && typeof local !== "string") return local;
+      if (source.kind === "none")
+        return fail(
+          `no checkbox click (${local}), and no captcha solver is configured. Hand it to the person with browser_request_human.`,
+        );
+      const settings = source.settings;
       const timeoutMs = captchaTimeoutMs(settings);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);

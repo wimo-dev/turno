@@ -599,6 +599,7 @@ function challengeNote(
   solver: string | undefined,
   codeBy?: "vault" | "helper",
   helperProblem?: string,
+  captchaClick = false,
 ): string {
   if (event.kind === "code") {
     const from = event.markers.filter((m) => m.startsWith("channel: ")).map((m) => m.slice("channel: ".length));
@@ -620,6 +621,8 @@ function challengeNote(
       : event.kind === "verify"
         ? "a check that asks whether a person is there"
         : "a page that blocks this browser (or limits how often it may ask)";
+  if (event.kind === "captcha" && captchaClick)
+    return `This page (${event.site}) shows ${what}. Call browser_solve_captcha: under the identity's consent it clicks the checkbox itself${solver ? `, and the configured solver (${solver}) answers what a click cannot` : ""}. If it reports image puzzles or no token, ask the person with browser_request_human.`;
   if (event.kind === "captcha" && solver)
     return `This page (${event.site}) shows ${what}. A captcha solver is configured (${solver}): call browser_solve_captcha, then submit the form; if it finds no widget it can answer, ask the person with browser_request_human.`;
   const who = event.kind === "captcha" ? "No captcha solver key is configured, so a person" : "A person";
@@ -956,6 +959,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       typeCodes: boolean;
       /** The identity's consent as the server started (`consent.ts`). */
       consent: boolean;
+      /** browser_solve_captcha clicks a widget's checkbox itself, under consent (`captcha.ts`). */
+      captchaClick: boolean;
       /** The identity's pace as the server started (`pace-gate.ts`). */
       pace?: PaceGate;
       /** `--engine` and `--attach`, for the engine the defaults resolve against. */
@@ -2402,7 +2407,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const codeBy = codeInVault ? "vault" : codeByHelper ? "helper" : undefined;
     // A helper that cannot be used is said where the page's way changes: to the agent and the person.
     const helperProblem = codeBy === undefined ? helper.problem : undefined;
-    if (needsPerson(event.kind, this.host.solver !== undefined, codeBy !== undefined))
+    if (needsPerson(event.kind, this.host.solver !== undefined || this.host.captchaClick, codeBy !== undefined))
       this.notify(
         "a person may be needed",
         `${event.site} ${CHALLENGE_SHOWS[event.kind]}.${helperProblem ? ` ${helperProblemNote(helperProblem)}` : ""}`,
@@ -2410,7 +2415,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     return withTrailer(
       result,
       "Challenge",
-      challengeNote(event, this.host.solver, codeBy, helperProblem),
+      challengeNote(event, this.host.solver, codeBy, helperProblem, this.host.captchaClick),
       "challenge",
       json,
     );
@@ -3130,6 +3135,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 ...(this.host.vaultStore ? { store: this.host.vaultStore } : {}),
                 ...(secretHook ? { beforeFill: (page: Page) => secretHook(page) } : {}),
                 ...(input ? { input } : {}),
+                ...(this.host.captchaClick ? { captchaClick: true } : {}),
                 ...(this.host.policy ? { policy: this.host.policy } : {}),
                 ...(devtools ? { devtools } : {}),
                 ...(authenticators ? { authenticators } : {}),
@@ -4754,9 +4760,11 @@ function hostTools(options: HostOptions) {
   const captcha = identityEnv ? resolveCaptchaSource(atStart?.captcha, identityEnv) : undefined;
   // Scripts in the page's own context: only when the environment asks for them (a bad value fails here).
   const pageScripts = pageScriptsOn(identityEnv ?? process.env);
+  // Consent lists browser_solve_captcha without a key too: it clicks a checkbox itself, on Chrome.
+  const captchaClick = consent && atStart?.captcha !== false && startEngine(atStart, options) === "chrome";
   const turnoTools = [
     ...(options.turnoTools ?? TURNO_TOOLS),
-    ...optInTools({ act: actOn(true), captcha: !!captcha && captcha.kind !== "none", pageScripts }),
+    ...optInTools({ act: actOn(true), captcha: (!!captcha && captcha.kind !== "none") || captchaClick, pageScripts }),
   ].filter((t) => !disabled.has(t.schema.name));
   checkTurnoTools(turnoTools, tools.browserTools);
   const turno = new Map(turnoTools.map((t) => [t.schema.name, t]));
@@ -4773,6 +4781,7 @@ function hostTools(options: HostOptions) {
     policy,
     typeCodes: (atStart?.typeCodes === true || consent) && !policy?.disabled?.includes("type_codes"),
     consent,
+    captchaClick: captchaClick && turno.has("browser_solve_captcha"),
     offTools,
     refused,
     stock,
@@ -4845,6 +4854,7 @@ export function createHost(options: HostOptions): Host {
     agentCode,
     typeCodes: tools.typeCodes,
     consent: tools.consent,
+    captchaClick: tools.captchaClick,
     storage: new StorageGuard(redactor),
     ...(vaultRedaction ? { vaultRedaction } : {}),
     tabLocks: options.tabLocks ?? {},

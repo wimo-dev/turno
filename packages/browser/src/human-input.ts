@@ -433,6 +433,19 @@ export class HumanInput {
     return await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   }
 
+  /**
+   * A click at a point drawn inside `box` (page coordinates) at `full`, whatever the page's level:
+   * the checkbox click of `browser_solve_captcha` (`captcha.ts`), which may aim into another
+   * origin's frame. Chrome's own input pipeline, so the page sees a trusted click.
+   */
+  async clickIn(page: Page, box: Box): Promise<void> {
+    const point = pickPoint(box, this.rng);
+    await this.travel(page, point, Math.min(box.width, box.height), "full");
+    const timing = clickTiming("full", this.rng);
+    await this.sleep(timing.beforePress);
+    await page.mouse.click(point.x, point.y, { delay: timing.press });
+  }
+
   /** Moves the pointer along a planned path to `to`. */
   async travel(page: Page, to: Point, targetWidth: number, level: "light" | "full"): Promise<void> {
     if (level === "full" && this.seen.get(page) !== page.url()) await this.sleep(readingPause(this.rng));
