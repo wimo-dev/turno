@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { basename, isAbsolute, join, posix, win32 } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
 import { pasteIn, shellLine } from "./cli/setup.js";
 import { identityStateDir } from "./ids.js";
@@ -116,6 +116,19 @@ function fingerprint(dir: string, rel: string, hash: ReturnType<typeof createHas
   }
 }
 
+/**
+ * One spelling per folder, for what is stored and compared: resolved, so `/a/`, `/a` and `/a//`
+ * are one folder, with no separator at the end but at a drive root (`C:\`) or a share's
+ * (`\\server\share\`). identity.json and extensions.json written before keep matching.
+ */
+export function extensionFolder(dir: string, platform: NodeJS.Platform = process.platform): string {
+  return (platform === "win32" ? win32 : posix).resolve(dir);
+}
+
+/** The record of `set`, its keys in `extensionFolder`'s spelling. */
+const readRecords = (id: string, env: NodeJS.ProcessEnv): Record<string, Seen> =>
+  Object.fromEntries(Object.entries(readSeen(id, env)).map(([dir, seen]) => [extensionFolder(dir), seen]));
+
 const seenFile = (id: string, env: NodeJS.ProcessEnv) => join(identityStateDir(id, env), "extensions.json");
 
 function readSeen(id: string, env: NodeJS.ProcessEnv): Record<string, Seen> {
@@ -135,10 +148,11 @@ export function rememberExtensions(
   list: readonly string[],
   given: readonly string[],
 ) {
-  const seen = readSeen(id, env);
+  const seen = readRecords(id, env);
   const next: Record<string, Seen> = {};
-  for (const dir of list) {
-    const now = given.includes(dir) ? seeNow(dir) : seen[dir];
+  const fresh = given.map((d) => extensionFolder(d));
+  for (const dir of list.map((d) => extensionFolder(d))) {
+    const now = fresh.includes(dir) ? seeNow(dir) : seen[dir];
     if (now && !("problem" in now)) next[dir] = now;
   }
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
@@ -156,7 +170,7 @@ export function rememberExtensions(
 export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readonly string[]) {
   let seen: Record<string, Seen>;
   try {
-    seen = readSeen(id, env);
+    seen = readRecords(id, env);
   } catch (err) {
     const text = `${(err as Error).message}: whether a folder changed since it was set is unknown`;
     return [{ dir: "", warn: true, text }];
@@ -169,11 +183,11 @@ export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readon
       now = { problem: `${dir} cannot be read: ${(err as Error).message}` };
     }
     if ("problem" in now) return { dir, warn: true, text: now.problem };
-    const then = seen[dir];
+    const then = seen[extensionFolder(dir)];
     // A folder listed with no record (set before records were kept, or a set that failed half
     // way) is not called unchanged: nothing says how it looked.
     const was = !then
-      ? ` is not recorded: whether it changed since it was set is unknown; run${pasteIn()} ${names().identity("set", id)} --extension ${shellLine([dir])} to record it`
+      ? ` is not recorded: whether it changed since it was set is unknown; run${pasteIn()} ${names().identity("set", id)} --extension ${shellLine([extensionFolder(dir)])} to record it`
       : then.files !== now.files
         ? ` changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`
         : "";

@@ -1,10 +1,12 @@
-import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { standaloneHost } from "../../src/cli/context.js";
 import { pasteIn } from "../../src/cli/setup.js";
 import { runDoctor } from "../../src/doctor.js";
+import { extensionFolder } from "../../src/extensions.js";
+import { identityStateDir } from "../../src/ids.js";
 import { STANDALONE_NAMES } from "../../src/names.js";
 import { planSettings } from "../../src/session-export.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
@@ -122,6 +124,28 @@ describe("the person's own extensions on the command line", () => {
     await refused(["work", "--no-extension", one, "--timezone", "Not/AZone"], /Not\/AZone/);
     expect(api.checkIdentitySettings("work", sb.env).settings?.extensions).toEqual([one, two]);
     expect(await show()).toContain(unrecorded);
+  });
+
+  it("spells a folder one way, so /a and /a/ are one entry", async () => {
+    const one = folder("one");
+    expect((await json(["work", "--extension", one, "--extension", `${one}/`])).extensions).toEqual([one]);
+  });
+
+  it("finds an entry and its record stored as /a/ before, and drops it as /a", async () => {
+    const one = folder("one");
+    await json(["work", "--extension", one]);
+    const records = join(identityStateDir("work", sb.env), "extensions.json");
+    writeFileSync(records, readFileSync(records, "utf8").replace(`"${one}"`, `"${one}/"`));
+    api.writeIdentitySettings("work", { extensions: [`${one}/`] }, sb.env);
+    expect(await show()).toContain(`one 1.0 (${one}/)`);
+    expect(await show()).not.toContain("is not recorded");
+    expect((await json(["work", "--no-extension", one])).extensions).toBeUndefined();
+  });
+
+  it("keeps a Windows drive root and share root, and takes the separator off any other folder", () => {
+    expect(extensionFolder("C:\\my ext\\", "win32")).toBe("C:\\my ext");
+    expect(extensionFolder("C:\\", "win32")).toBe("C:\\");
+    expect(extensionFolder("\\\\srv\\share\\", "win32")).toBe("\\\\srv\\share\\");
   });
 
   it("the hint to record a folder quotes the path so it pastes as it is", async () => {
