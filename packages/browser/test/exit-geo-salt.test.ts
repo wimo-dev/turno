@@ -16,6 +16,7 @@ const hook = vi.hoisted(() => ({
   afterClose: undefined as Hook,
   link: undefined as Hook,
   zeroInodes: false,
+  aroundOpen: undefined as ((open: () => number) => number) | undefined,
 }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
@@ -23,6 +24,8 @@ vi.mock("node:fs", async (original) => {
     unlinkSync: (path: PathLike) => fs.unlinkSync(path) ?? hook.afterUnlink?.(String(path)),
     closeSync: (fd: number) => fs.closeSync(fd) ?? hook.afterClose?.(String(fd)),
     linkSync: (from: PathLike, to: PathLike) => (hook.link ?? (() => fs.linkSync(from, to)))(String(to)),
+    openSync: ((...a: Parameters<typeof fs.openSync>) =>
+      (hook.aroundOpen ?? ((open) => open()))(() => fs.openSync(...a))) as typeof fs.openSync,
     // As a file system without inode numbers reports them.
     lstatSync: ((path: PathLike, options?: object) => {
       const st = fs.lstatSync(path, options as never);
@@ -43,7 +46,13 @@ beforeEach(() => {
 afterEach(
   () =>
     sb.cleanup() ??
-    Object.assign(hook, { afterUnlink: undefined, afterClose: undefined, link: undefined, zeroInodes: false }),
+    Object.assign(hook, {
+      afterUnlink: undefined,
+      afterClose: undefined,
+      link: undefined,
+      zeroInodes: false,
+      aroundOpen: undefined,
+    }),
 );
 
 const proxy = { server: "http://127.0.0.1:9", username: "u" };
@@ -149,4 +158,24 @@ it("unlinks the salt's temp files left over a minute ago, and only those", () =>
   expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
   expect([stale, fresh, other].map((n) => existsSync(join(dir, n)))).toEqual([false, true, true]);
   expect(existsSync(join(dir, ".exit-geo.salt.8899aabbccddeeff", "kept"))).toBe(true);
+});
+
+it("leaves the salt another process linked in after this one's last read found no file", () => {
+  writeFileSync(salt, "short", { mode: 0o600 });
+  const good = Buffer.alloc(32, 9);
+  // The third open is the read right before the unlink: the salt is gone, and then another's is in.
+  let opens = 0;
+  hook.aroundOpen = (open) => {
+    if (++opens !== 3) return open();
+    unlinkSync(salt);
+    try {
+      return open();
+    } finally {
+      writeFileSync(`${salt}.tmp`, good, { mode: 0o600 });
+      linkSync(`${salt}.tmp`, salt);
+      unlinkSync(`${salt}.tmp`);
+    }
+  };
+  expect(userKey("work", sb.env, proxy)).toMatch(/^[0-9a-f]{16}$/);
+  expect(readFileSync(salt)).toEqual(good);
 });

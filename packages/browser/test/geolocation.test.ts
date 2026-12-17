@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createEngine } from "../src/engine.js";
@@ -115,4 +115,28 @@ it("leaves a folder at the salt path as it is, and then keeps nothing, so a requ
   expect(await checkExit(id, { server: gateway.server }, presented, mx)).toEqual([]);
   expect(mx.calls).toBe(2);
   expect(readFileSync(join(salt, "kept"), "utf8")).toBe("mine");
+});
+
+it("gives the distance note once per set point and exit point, keyed by the salt, and every time without one", async () => {
+  const id = { id: "work", env: sb.env };
+  const berlin = async () => ({ country: "DE", timezone: "Europe/Berlin", latitude: 52.52, longitude: 13.4 });
+  const hamburg = async () => ({ country: "DE", timezone: "Europe/Berlin", latitude: 53.55, longitude: 9.99 });
+  const paris = { timezone: "Europe/Berlin", geolocation: { latitude: 48.86, longitude: 2.35 } };
+  const madrid = { ...paris, geolocation: { latitude: 40.42, longitude: -3.7 } };
+  const proxy = { server: gateway.server };
+  const far = async (p: typeof paris, lookup = berlin) =>
+    (await checkExit(id, proxy, p, lookup)).filter((l) => l.includes("km from")).length;
+  expect([await far(paris), await far(paris), await far(madrid), await far(madrid)]).toEqual([1, 0, 1, 0]);
+  const file = join(identityStateDir("work", sb.env), "exit-geo.json");
+  expect(JSON.parse(readFileSync(file, "utf8")).distanceNoted).toMatch(/^[0-9a-f]{8}$/);
+  expect(readFileSync(file, "utf8")).not.toMatch(/40\.42|3\.7\b/);
+  // A new exit point (the next day's lookup) gives it again.
+  writeFileSync(file, readFileSync(file, "utf8").replace(/"checkedAt": \d+/, '"checkedAt": 1'));
+  expect([await far(madrid, hamburg), await far(madrid, hamburg)]).toEqual([1, 0]);
+  // No salt (a folder in its place): nothing keyed, so every launch says it.
+  rmSync(join(identityStateDir("work", sb.env), "exit-geo.salt"));
+  mkdirSync(join(identityStateDir("work", sb.env), "exit-geo.salt"));
+  writeFileSync(file, readFileSync(file, "utf8").replace(/"distanceNoted": "[0-9a-f]+",?/, ""));
+  expect([await far(paris), await far(paris)]).toEqual([1, 1]);
+  expect(readFileSync(file, "utf8")).not.toContain("distanceNoted");
 });

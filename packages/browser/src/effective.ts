@@ -2,7 +2,7 @@ import type { PressureLevel } from "turno-core/memory";
 import { resolveActFallback } from "./act-chain.js";
 import { captchaKeyOf } from "./captcha.js";
 import { type EffectiveSettings, resolveDefaults, systemLocale } from "./defaults.js";
-import { exitReport } from "./exit-geo.js";
+import { type Presented, exitReport } from "./exit-geo.js";
 import { engineChoice } from "./engine.js";
 import { readDetectedHealth } from "./health-detect.js";
 import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
@@ -78,6 +78,16 @@ export function proxyInUse(
   return sys ? { ...(sys.server ? { server: sys.server } : {}), system: describeSystemProxy(sys) } : undefined;
 }
 
+/** What the identity presents for the exit check: its time zone, locale and set point. */
+export function presentedOf(settings: IdentitySettings | undefined, locale: string | undefined): Presented {
+  const point = typeof settings?.geolocation === "object" ? settings.geolocation : undefined;
+  return {
+    timezone: settings?.timezone ?? systemTimezone(),
+    ...(locale ? { locale } : {}),
+    ...(point ? { geolocation: { latitude: point.latitude, longitude: point.longitude } } : {}),
+  };
+}
+
 /** What the last exit lookup through the identity's proxy found wrong (no lookup is made here). */
 export function exitProblems(
   id: string,
@@ -88,8 +98,5 @@ export function exitProblems(
 ): string[] {
   if (!server) return [];
   const locale = typeof effective.locale.value === "string" ? effective.locale.value : settings?.languages?.[0];
-  return (
-    exitReport(id, env, server, { timezone: settings?.timezone ?? systemTimezone(), ...(locale ? { locale } : {}) })
-      ?.problems ?? []
-  );
+  return exitReport(id, env, server, presentedOf(settings, locale))?.problems ?? [];
 }

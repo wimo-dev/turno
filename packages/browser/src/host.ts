@@ -172,7 +172,7 @@ import {
 import { type SessionView, TabSharing, settledWithin, viewConfig } from "./sharing.js";
 import { DEFAULT_TAB_LOCKS, DIRECT_SESSION, type TabLockPolicy } from "./tab-locks.js";
 import { identityIdsWithSettings } from "./identities.js";
-import { type IdentitySettings, readIdentitySettings, systemTimezone } from "./settings.js";
+import { type IdentitySettings, readIdentitySettings } from "./settings.js";
 import {
   DEFAULT_CAPS,
   type DefaultsContext,
@@ -181,6 +181,7 @@ import {
   resolveDefaults,
   systemLocale,
 } from "./defaults.js";
+import { presentedOf } from "./effective.js";
 import { readDetectedHealth } from "./health-detect.js";
 import type { RecordPlan } from "./recordings.js";
 import {
@@ -2513,10 +2514,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const proxy = launched.proxy ?? own ?? (system?.server ? { server: system.server } : undefined);
     if (!proxy) return;
     const locale = typeof effective.locale.value === "string" ? effective.locale.value : settings?.languages?.[0];
-    void checkExit(identity, proxy, {
-      timezone: settings?.timezone ?? systemTimezone(),
-      ...(locale ? { locale } : {}),
-    }).then((problems) => {
+    void checkExit(identity, proxy, presentedOf(settings, locale)).then((problems) => {
       if (!problems.length) return;
       const note = `Sites see this browser's proxy address; ${problems.join("; ")}. A site can read the difference.`;
       process.stderr.write(`turno-browser-mcp: ${note}\n`);

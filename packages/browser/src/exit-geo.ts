@@ -43,6 +43,8 @@ export interface ExitGeo {
   longitude?: number;
   /** The proxy's user name, which can pick the exit's country on one gateway, as an HMAC keyed by a salt. */
   user?: string;
+  /** The distance note the server last gave, as an HMAC keyed by the salt: it gives it once. */
+  distanceNoted?: string;
   checkedAt: number;
 }
 
@@ -127,6 +129,35 @@ function regionOf(locale: string): string | undefined {
 export interface Presented {
   timezone: string;
   locale?: string;
+  /** The point identity.json sets (not `"exit"`, which is the exit's own). */
+  geolocation?: { latitude: number; longitude: number };
+}
+
+/** The great-circle distance between two points, in km. */
+function distanceKm(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const r = Math.PI / 180;
+  const h =
+    Math.sin(((b.latitude - a.latitude) * r) / 2) ** 2 +
+    Math.cos(a.latitude * r) * Math.cos(b.latitude * r) * Math.sin(((b.longitude - a.longitude) * r) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+
+const BANDS = [
+  [5000, "over 5,000 km"],
+  [2500, "2,500 to 5,000 km"],
+  [1000, "1,000 to 2,500 km"],
+  [500, "500 to 1,000 km"],
+] as const;
+
+/** The line for a set point over 500 km from the exit's, as a band: never a coordinate. */
+function distanceLine(geo: Pick<ExitGeo, "country" | "timezone" | "latitude" | "longitude">, presented: Presented) {
+  const point = presented.geolocation;
+  if (!point || geo.latitude === undefined || geo.longitude === undefined) return undefined;
+  const km = distanceKm(point, { latitude: geo.latitude, longitude: geo.longitude });
+  const band = BANDS.find(([min]) => km > min)?.[1];
+  return band
+    ? `the identity's geolocation is ${band} from where the lookup places the proxy's exit (${geo.country}, ${geo.timezone}): set --geolocation exit, or a point near the exit`
+    : undefined;
 }
 
 /**
@@ -135,7 +166,7 @@ export interface Presented {
  * agree), and a locale whose region is another country. Empty when they agree.
  */
 export function geoProblems(
-  geo: Pick<ExitGeo, "country" | "timezone">,
+  geo: Pick<ExitGeo, "country" | "timezone" | "latitude" | "longitude">,
   presented: Presented,
   at = new Date(),
 ): string[] {
@@ -153,6 +184,8 @@ export function geoProblems(
       `the proxy exits in ${geo.country}, but the identity's locale is ${presented.locale}${likely ? `: ${likely} would match it` : ""}`,
     );
   }
+  const far = distanceLine(geo, presented);
+  if (far) out.push(far);
   return out;
 }
 
@@ -167,7 +200,7 @@ function proxyKey(server: string): string {
 }
 
 /** The last lookup for this identity, when it went through `proxy` and is less than a day old. */
-function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = Date.now()): ExitGeo | undefined {
+function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = Date.now(), ttl = TTL_MS) {
   const file = join(identityStateDir(id, env), FILE);
   if (!existsSync(file)) return undefined;
   try {
@@ -180,15 +213,15 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
       return undefined;
     if (typeof geo.country !== "string" || !/^[A-Z]{2}$/.test(geo.country) || !validZone(geo.timezone))
       return undefined;
-    if (now - geo.checkedAt > TTL_MS || geo.checkedAt > now) return undefined;
+    if (now - geo.checkedAt > ttl || geo.checkedAt > now) return undefined;
     return geo;
   } catch {
     return undefined;
   }
 }
 
-/** The salt, when `file` is a regular 0600 file (any on Windows) of exactly 32 bytes, not through a link. */
-function readSalt(file: string): Buffer | undefined {
+/** The salt, when `file` is a regular 0600 file (any on Windows) of exactly 32 bytes, not through a link; null when there is none. */
+function readSalt(file: string): Buffer | undefined | null {
   let fd: number | undefined;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -197,8 +230,8 @@ function readSalt(file: string): Buffer | undefined {
     if (!st.isFile() || loose || st.size !== 32) return undefined;
     const salt = Buffer.alloc(32);
     return readSync(fd, salt, 0, 32, 0) === 32 ? salt : undefined;
-  } catch {
-    return undefined;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -231,7 +264,8 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
       // coarse clock or without inode numbers (0 on some Windows file systems), its ctime.
       const now = lstatSync(file, { bigint: true, throwIfNoEntry: false });
       const same = now?.ino === st.ino && now.dev === st.dev && now.ctimeNs === st.ctimeNs;
-      if (same && !readSalt(file)) {
+      // Gone (ENOENT) is not bad: whatever is there by the unlink is another process's salt.
+      if (same && readSalt(file) === undefined) {
         try {
           unlinkSync(file);
         } catch (err) {
@@ -262,7 +296,7 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
   } catch {
     // Another process linked its salt first, or none can be made: read what is there.
   }
-  return readSalt(file);
+  return readSalt(file) ?? undefined;
 }
 
 /**
@@ -271,10 +305,14 @@ function replaceSalt(dir: string, file: string): Buffer | undefined {
  */
 export function userKey(id: string, env: NodeJS.ProcessEnv, proxy: ExitProxy): string | null | undefined {
   if (!proxy.username) return undefined;
+  const salt = identitySalt(id, env);
+  return salt ? createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16) : null;
+}
+
+function identitySalt(id: string, env: NodeJS.ProcessEnv): Buffer | undefined {
   const dir = identityStateDir(id, env);
   const file = join(dir, SALT_FILE);
-  const salt = readSalt(file) ?? replaceSalt(dir, file);
-  return salt ? createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16) : null;
+  return readSalt(file) ?? replaceSalt(dir, file);
 }
 
 function writeExitGeo(id: string, env: NodeJS.ProcessEnv, geo: ExitGeo): void {
@@ -435,11 +473,23 @@ export async function checkExit(
     let geo = readExitGeo(identity.id, identity.env, proxy.server);
     if (!geo || geo.user !== user) {
       const found = await lookup(proxy);
+      const noted = readExitGeo(identity.id, identity.env, proxy.server, Date.now(), Infinity)?.distanceNoted;
       geo = { proxy: proxyKey(proxy.server), ...found, ...(user ? { user } : {}), checkedAt: Date.now() };
+      if (noted) geo.distanceNoted = noted;
       // Without a key the entry is not kept: a request with no user would take it as its own.
       if (user !== null) writeExitGeo(identity.id, identity.env, geo);
     }
-    return geoProblems(geo, presented);
+    const problems = geoProblems(geo, presented);
+    // The distance once per set point, band and exit point; every time without a salt to key it.
+    const far = distanceLine(geo, presented);
+    const salt = far && user !== null ? identitySalt(identity.id, identity.env) : undefined;
+    if (!far || !salt) return problems;
+    const { latitude, longitude } = presented.geolocation!;
+    const seen = `${far}|${latitude.toFixed(2)},${longitude.toFixed(2)}|${geo.latitude},${geo.longitude}`;
+    const key = createHmac("sha256", salt).update(seen).digest("hex").slice(0, 8);
+    if (geo.distanceNoted === key) return problems.filter((p) => p !== far);
+    writeExitGeo(identity.id, identity.env, { ...geo, distanceNoted: key });
+    return problems;
   } catch {
     return [];
   }

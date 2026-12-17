@@ -265,6 +265,14 @@ With a proxy in use, the identity's, the server's or the system's, sites see the
 warning: the proxy exits in DE (Europe/Berlin), but the identity's time zone is America/New_York: set --timezone Europe/Berlin
 ```
 
+When identity.json sets a point with `--geolocation <latitude>,<longitude>`, turno also says when it is more than 500 km from where the lookup places the exit, as a band, so the identity's location stays consistent with its address. It names the exit's country and time zone, never the address or a coordinate, and changes nothing:
+
+```text
+warning: the identity's geolocation is 500 to 1,000 km from where the lookup places the proxy's exit (DE, Europe/Berlin): set --geolocation exit, or a point near the exit
+```
+
+The lookup places some addresses only at their country's center, so a point set correctly in a large country can still read as far. `show` and `status` list it while it holds; the server says it once per set point and exit point, remembered in `exit-geo.json` as a hash keyed by the salt in `exit-geo.salt`, and at every start when there is no salt.
+
 Zones with the same offset (`Europe/Berlin` and `Europe/Paris`) agree. The lookup sends no cookie, no identity name and no header but the host and a generic user agent; only the country and time zone are kept, in the identity's state folder. A PAC file or auto discovery is not resolved, so those proxies are not checked. `TURNO_BROWSER_EXIT_CHECK=0` turns the lookup off; see [What leaves your machine](/docs/browser/what-leaves-your-machine).
 
 ### With the other settings
