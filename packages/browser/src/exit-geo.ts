@@ -488,7 +488,10 @@ export async function checkExit(
     const seen = `${far}|${latitude.toFixed(2)},${longitude.toFixed(2)}|${geo.latitude},${geo.longitude}`;
     const key = createHmac("sha256", salt).update(seen).digest("hex").slice(0, 8);
     if (geo.distanceNoted === key) return problems.filter((p) => p !== far);
-    writeExitGeo(identity.id, identity.env, { ...geo, distanceNoted: key });
+    // Not kept (a read-only folder, a full disk): the note only comes again at the next start.
+    try {
+      writeExitGeo(identity.id, identity.env, { ...geo, distanceNoted: key });
+    } catch {}
     return problems;
   } catch {
     return [];
