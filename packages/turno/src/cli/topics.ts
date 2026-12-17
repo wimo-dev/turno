@@ -129,6 +129,10 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
         "TURNO_TEST_UNWATCHED",
         "for turno-browser's own tests only: the browser is taken not to answer the watch of a page's web storage writes when its URL holds this text",
       ],
+      [
+        "TURNO_TEST_SLOW_WATCH",
+        "for turno-browser's own tests only (<ms>:<text>): the browser answers the watch of a page's web storage writes that many ms later when its URL holds the text",
+      ],
     ],
   },
   {

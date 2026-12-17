@@ -52,8 +52,9 @@ type ItemEvent = { storageId: { isLocalStorage: boolean }; key: string; newValue
  * each one first watched once the script runs: a page that opens during it, or a frame that
  * becomes a target of its own then, exists before turno can watch it. Chrome answers a watch on
  * the page's main thread, which a dialog holds: once a target's page shows a dialog, its watch has
- * `DIALOG_WATCH_MS` left, and counts as unwatched if it has not answered by then. A dialog of a frame of another site holds only that frame's thread, so its
- * page still answers within it, as do the frames apart from the dialog's.
+ * `DIALOG_WATCH_MS` left, and counts as unwatched if it has not answered by then. A dialog of a
+ * frame of another site holds only that frame's thread, so its page still answers within it, as
+ * do the frames apart from the dialog's.
  */
 export class StorageWrites {
   readonly written: Written[] = [];

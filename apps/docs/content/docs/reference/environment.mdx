@@ -58,6 +58,7 @@ This page lists every environment variable turno reads. `turno help environment`
 | `TURNO_BROWSER_CODE_HELPER` | command:&lt;absolute path&gt;: the program browser_login asks for a one-time code a site sends by email or SMS, when the vault holds no TOTP secret for it |
 | `TURNO_TEST_UNTOLD` | for turno-browser's own tests only: the browser is taken not to tell a page's Chrome target or opener when its URL holds this text (*: every page), and has 10 s to tell every other page's |
 | `TURNO_TEST_UNWATCHED` | for turno-browser's own tests only: the browser is taken not to answer the watch of a page's web storage writes when its URL holds this text |
+| `TURNO_TEST_SLOW_WATCH` | for turno-browser's own tests only (&lt;ms&gt;:&lt;text&gt;): the browser answers the watch of a page's web storage writes that many ms later when its URL holds the text |
 
 ## Set by turno for the agents it starts (read them, do not set them)
 
@@ -217,6 +218,10 @@ How turno behaves:
   TURNO_TEST_UNWATCHED        for turno-browser's own tests only: the browser is
                               taken not to answer the watch of a page's web
                               storage writes when its URL holds this text
+  TURNO_TEST_SLOW_WATCH       for turno-browser's own tests only (<ms>:<text>):
+                              the browser answers the watch of a page's web
+                              storage writes that many ms later when its URL
+                              holds the text
 
 Set by turno for the agents it starts (read them, do not set them):
   TURNO_PROFILE            the profile a launcher opened
