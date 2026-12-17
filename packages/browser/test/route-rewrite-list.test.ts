@@ -20,6 +20,7 @@ function access(entry: (handler: unknown) => object): RewriteAccess & { routes: 
     context,
     rules: new Map(),
     carries: () => false,
+    owns: () => true,
     admit: ok,
     added: async () => {},
     charge: ok,
@@ -55,9 +56,13 @@ describe("browser_route_rewrite", () => {
         pattern: "**/g/*",
         request: { url: "https://example.com/h" },
       });
+      let asked = 0;
       const request = {
         url: () => "https://example.com/g/1",
+        serviceWorker: () => null,
+        frame: () => ({ page: () => undefined }),
         allHeaders: async () => {
+          asked++;
           throw new Error("gone");
         },
         postDataBuffer: () => null,
@@ -68,6 +73,8 @@ describe("browser_route_rewrite", () => {
         abort: async () => void said.push("abort"),
       };
       await (a.rules.get("**/g/*") as RewriteHandler)(route as never);
+      // The rule fails where it reads the headers, not before.
+      expect(asked).toBe(1);
       expect(said).toEqual(["charge https://example.com/g/1", "answered", ended]);
     }
   });

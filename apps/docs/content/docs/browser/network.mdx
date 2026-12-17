@@ -46,12 +46,13 @@ inside Chrome; a request it would take to another site or from https to http goe
 
 It can also set or remove request headers (`null` removes one; never `Cookie`, `Authorization`,
 `Proxy-Authorization` or `Host`; a name must be a header name and a value holds no line break) and change
-the POST body, whole or with `find`/`with` replacements in a UTF-8 body that holds one of them (a binary body
-is never edited). Headers set this way also go with the redirects the site answers, to wherever they lead.
+the POST body, whole or with `find`/`with` replacements in a UTF-8 body that holds one of them (`find`/`with` never
+edits a binary body; a whole new body replaces any). Headers set this way also go with the redirects the site answers, to wherever they lead.
 A request that carries a value of the vault, or one `browser_login` filled, goes on unchanged, in the forms
 the redactor reads: not the value base64- or hex-encoded, or split across fields.
-`browser_route_list` lists each rule after the routes (`rewrites` in JSON): its pattern, what it
-changes and how many requests it rewrote or left unchanged, and why.
+With shared tabs, a rule changes only the requests of its own session's tabs. `browser_route_list`
+lists the session's rules after the routes (`rewrites` in JSON): its pattern, what it changes and how
+many requests it rewrote or left unchanged, and why; `browser_unroute` says how many it removed.
 
 ## A pace for your own sessions on a site
 

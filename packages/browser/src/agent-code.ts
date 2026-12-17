@@ -330,10 +330,16 @@ export class AgentCode {
     if (!ownBody(args) || (!now && this.filledSites.size === 0)) return undefined;
     const pattern = args.pattern;
     const keep =
-      "A route without a body (a status alone, which blocks the request, or request headers only, which pass it on to the site) is added as before.";
+      typeof args.tool === "string"
+        ? ""
+        : "A route without a body (a status alone, which blocks the request, or request headers only, which pass it on to the site) is added as before.";
     const scope = typeof pattern === "string" ? routeScope(pattern, baseURL) : undefined;
     const named = typeof pattern === "string" ? JSON.stringify(pattern) : "this pattern";
-    const head = `browser_route adds no route with a body of its own for ${named}`;
+    const tool = typeof args.tool === "string" ? args.tool : "browser_route";
+    const head =
+      tool === "browser_route"
+        ? `browser_route adds no route with a body of its own for ${named}`
+        : `${tool} adds no rule for ${named}`;
     const during = {
       filled:
         "while a page shows a document that holds a value from the vault or a password (filled by browser_login or a flow, or typed by the person in a step)",
@@ -418,7 +424,7 @@ export class AgentCode {
       ...(mine.length ? [`browser_unroute removes this session's ${list(mine)}`] : []),
       ...(others.length ? [`another session's ${list(others)} go only with that session's browser_unroute`] : []),
     ].join("; ");
-    return `${what} does not start while a route added with browser_route answers with a body of its own: it can answer any request of the page where the person may type a password. Nothing was started. Remove it first: ${remove}.`;
+    return `${what} does not start while a route added with browser_route answers with a body of its own: it can answer any request of the page where the person may type a password (a rule of browser_route_rewrite counts as one). Nothing was started. Remove it first: ${remove}.`;
   }
 
   /** A session removed its route `pattern`, or all of its routes. */
@@ -464,7 +470,7 @@ export class AgentCode {
       const own = this.routes.get(session);
       const others = active.some(([s]) => s !== session);
       const patterns = [...new Set(active.flatMap(([, p]) => [...p]))].join(", ");
-      return `${what} puts no vault value into a page while a route added with browser_route is active (${patterns}): a route can change what the page loads. Nothing was filled. ${own?.size ? "browser_unroute removes this session's routes" : "This session has none"}${others ? "; another session's routes go only with that session's browser_unroute" : ""}. A page loaded while a route was active still counts afterwards.`;
+      return `${what} puts no vault value into a page while a route added with browser_route is active (${patterns}): a route can change what the page loads (a rule of browser_route_rewrite counts as one). Nothing was filled. ${own?.size ? "browser_unroute removes this session's routes" : "This session has none"}${others ? "; another session's routes go only with that session's browser_unroute" : ""}. A page loaded while a route was active still counts afterwards.`;
     }
     const watched = this.contexts.get(page.context());
     if (!watched || watched.blind) {

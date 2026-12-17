@@ -544,23 +544,23 @@ function waitNote(reports: readonly SettleReport[]): string {
     .join("\n");
 }
 
-/** browser_route_list's result with the session's rewrite rules at the end of its Result (`rewrites` in JSON). */
-function withRewrites(result: ToolResult, lines: string[], json: boolean): ToolResult {
+/** A result of browser_route_list or browser_unroute with what the rewrite rules add to its Result (`key` in JSON). */
+function withRewrites(result: ToolResult, json: boolean, key: string, value: unknown, added: string): ToolResult {
   const [first, ...rest] = result.content;
-  if (!lines.length || first?.type !== "text") return result;
+  if (first?.type !== "text") return result;
   const text = (first as { text: string }).text;
   if (json) {
     try {
-      const out = JSON.stringify({ ...(JSON.parse(text) as object), rewrites: lines }, null, 2);
+      const out = JSON.stringify({ ...(JSON.parse(text) as object), [key]: value }, null, 2);
       return { ...result, content: [{ ...first, text: out }, ...rest] };
     } catch {
       /* not JSON after all: the text form */
     }
   }
-  const at = text.indexOf("\n### ", text.indexOf("### Result") + 1);
-  const end = at < 0 ? text.length : at;
-  const added = `\nRewrites (browser_route_rewrite):\n${lines.join("\n")}`;
-  return { ...result, content: [{ ...first, text: text.slice(0, end) + added + text.slice(end) }, ...rest] };
+  const shown = text.replace(/^No active routes$/m, "No active routes of browser_route");
+  const at = shown.indexOf("\n### ", shown.indexOf("### Result") + 1);
+  const end = at < 0 ? shown.length : at;
+  return { ...result, content: [{ ...first, text: `${shown.slice(0, end)}\n${added}${shown.slice(end)}` }, ...rest] };
 }
 
 /** A note after the rest of a result (under `turno.<key>` in JSON). */
@@ -3090,7 +3090,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         };
       }
       if (name === REWRITE_TOOL) {
-        const [key, { launched, backend }] = [session ?? DIRECT_SESSION, running];
+        const [key, { launched, backend, sharing }] = [session ?? DIRECT_SESSION, running];
         const rules = this.rewrites.get(key) ?? new Map<string, RewriteHandler>();
         this.rewrites.set(key, rules);
         const refused =
@@ -3100,10 +3100,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           context: launched.context,
           rules,
           carries: (text) => this.host.redactor.covers(text),
+          owns: (page) => !sharing || (!!page && sharing.tabInfo(page).session === key),
           admit: (pattern) =>
             this.host.guard
               .settled()
-              .then(() => this.noteAgentCode("browser_route", { pattern, body: REWRITE_TOOL }, key, backend)),
+              .then(() =>
+                this.noteAgentCode("browser_route", { pattern, body: REWRITE_TOOL, tool: REWRITE_TOOL }, key, backend),
+              ),
           added: async () => void (running.guard || (await running.pace?.install())),
           charge: async (request, to) => await running.pace?.charge(request, to),
         };
@@ -3372,8 +3375,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         void running.cursor?.end(shown, key, result.isError === true);
         this.watch.follow(key, shown);
         if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
+        // The rules go before the route guards forget them (afterStock).
+        result = await this.afterRewrites(running, key, name, args, result, json);
         await this.afterStock(running, session, name, args, pending, result, shown);
-        result = this.listRewrites(key, name, result, json);
         await governor.afterCall();
         if (unchosen) {
           // The note once per tab: a browser_tabs list after it does not repeat it. A step of a
@@ -3485,8 +3489,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               const page = tabs.current();
               result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
             }
+            result = await this.afterRewrites(running, key, name, args, result, json);
             await this.afterStock(running, key, name, args, pending, result, tabs.current());
-            result = this.listRewrites(key, name, result, json);
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);
             await governor.afterCall();
@@ -3590,12 +3594,31 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /** browser_route_list's result with the session's rewrite rules. */
-  private listRewrites(key: string, name: string, result: ToolResult, json: boolean): ToolResult {
-    if (name !== "browser_route_list" || result.isError) return result;
+  private async afterRewrites(
+    running: Running,
+    key: string,
+    name: string,
+    args: Record<string, unknown>,
+    result: ToolResult,
+    json: boolean,
+  ): Promise<ToolResult> {
+    const rules = this.rewrites.get(key) ?? new Map<string, RewriteHandler>();
+    if (result.isError || !rules.size) return result;
+    if (name === "browser_route_list") {
+      const lines = [...rules.values()].map((r) => r.line?.() ?? "");
+      return withRewrites(result, json, "rewrites", lines, ["Rewrites (browser_route_rewrite):", ...lines].join("\n"));
+    }
+    if (name !== "browser_unroute") return result;
+    let removed = 0;
+    for (const [pattern, rule] of rules)
+      if ((args.pattern ?? pattern) === pattern && rules.delete(pattern) && ++removed)
+        await running.launched.context.unroute(pattern, rule).catch(() => {});
     return withRewrites(
       result,
-      [...(this.rewrites.get(key)?.values() ?? [])].map((r) => r.line?.() ?? ""),
       json,
+      "rewritesRemoved",
+      removed,
+      `Removed ${removed} rule(s) of browser_route_rewrite`,
     );
   }
 
@@ -3611,13 +3634,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   ): Promise<void> {
     capOutputFolders(this.writtenFiles(args).roots);
     if (pending && !result.isError) this.recorderFor(session)?.commit(pending);
-    if (name === "browser_unroute" && !result.isError) {
-      const rules = this.rewrites.get(session ?? DIRECT_SESSION) ?? new Map<string, RewriteHandler>();
-      for (const [pattern, rule] of rules)
-        if ((args.pattern ?? pattern) === pattern && rules.delete(pattern))
-          await running.launched.context.unroute(pattern, rule).catch(() => {});
+    if (name === "browser_unroute" && !result.isError)
       this.host.agentCode.routeRemoved(session ?? DIRECT_SESSION, args.pattern);
-    }
     const starts = DEVTOOLS_START.get(name);
     const stops = DEVTOOLS_STOP.get(name);
     if (starts && !result.isError) running.devtools.add(starts);
@@ -4188,16 +4206,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // Its rewrite rules end with it: on shared tabs they would go on rewriting the other sessions' requests.
     const rules = this.rewrites.get(session);
     this.rewrites.delete(session);
+    for (const pattern of rules?.keys() ?? []) this.host.agentCode.routeRemoved(session, pattern);
     this.deltas.forget(session);
     this.batchHints.forget(session);
     const current = this.current;
     if (!current) return;
     const running = await current.catch(() => undefined);
     if (!running) return;
-    for (const [pattern, rule] of rules ?? []) {
-      await running.launched.context.unroute(pattern, rule).catch(() => {});
-      this.host.agentCode.routeRemoved(session, pattern);
-    }
+    for (const [pattern, rule] of rules ?? []) await running.launched.context.unroute(pattern, rule).catch(() => {});
     const media = launchMedia(this.host.config.browser?.contextOptions);
     // A page a dialog holds does not answer: each tab gets 1 s, and one it misses keeps what it had.
     const reset = async (pages: Page[]) => {

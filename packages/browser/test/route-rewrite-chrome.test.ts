@@ -115,15 +115,19 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     await call("browser_navigate", { url: `${base}/login` });
     expect(await call("browser_login", { site: "local" })).toMatch(/while a route .* is active \(\*\*\/api\/a\)/);
     expect(await call("browser_route_list")).toMatch(
-      /Rewrites .*\n\*\*\/api\/a: url -> .*\/api\/b, headers x-rw, body; 3 rewritten, 1 unchanged \(a vault value\), 1 with its body as it was/,
+      /No active routes of browser_route\nRewrites .*\n\*\*\/api\/a: url -> .*\/api\/b, headers x-rw, body; 3 rewritten, 1 unchanged \(a vault value\), 1 with its body as it was/,
     );
-    await call("browser_unroute", { pattern: "**/api/a" });
+    expect(await call("browser_unroute", { pattern: "**/api/a" })).toMatch(
+      /Removed 1 rule\(s\) of browser_route_rewrite/,
+    );
     expect(await call("browser_route_list")).not.toMatch(/Rewrites/);
     await call("browser_navigate", { url: `${base}/send` });
     await expect.poll(() => seen.at(4)?.sent, { timeout: 15_000 }).toBe("no x=1");
     await call("browser_navigate", { url: `${other}/login` });
     expect(await call("browser_login", { site: "local" })).not.toMatch(/^error/);
-    expect(await rewrite(`${other}/api/login`, `${other}/api/b`)).toMatch(/a value from the vault .*Nothing was added/);
+    const filled = await rewrite(`${other}/api/login`, `${other}/api/b`);
+    expect(filled).toMatch(/browser_route_rewrite adds no rule for .*a value from the vault .*Nothing was added/);
+    expect(filled).not.toMatch(/route without a body/);
     // A session's rules end with it: on shared tabs they would go on rewriting the others' requests.
     const A = { [SESSION_META_KEY]: "aaaaaaaa-1111-4111-8111-111111111111" };
     await call("browser_navigate", { url: `${base}/blank` });

@@ -1,4 +1,4 @@
-import type { BrowserContext, Request, Route } from "patchright-core";
+import type { BrowserContext, Page, Request, Route } from "patchright-core";
 import { siteKey } from "./health.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -18,6 +18,8 @@ export interface RewriteAccess {
   rules: Map<string, RewriteHandler>;
   /** True when `text` holds a value of the vault, or one browser_login filled, in a form the redactor reads. */
   carries(text: string): boolean;
+  /** True for a page of the session (any page when tabs are not shared). */
+  owns(page: Page | undefined): boolean;
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
   /** The pace's budgets of `to` no URL the request paid for matched: why it may not go, if so (`PaceRoute.charge`). */
@@ -157,6 +159,11 @@ export function routeRewriteTool(): TurnoTool {
           return true;
         };
         try {
+          // Only the session's own tabs (a service worker's request has none); another session's go on as they are.
+          if (!a.owns(request.serviceWorker() ? undefined : request.frame().page())) {
+            await go();
+            return;
+          }
           const [headers, raw, url] = [await request.allHeaders(), request.postDataBuffer(), rule.url ?? request.url()];
           const carried = [request.url(), raw?.toString() ?? "", ...Object.values(headers)].some((v) => a.carries(v));
           if (carried || urlProblem(request.url(), url)) {
