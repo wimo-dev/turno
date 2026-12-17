@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { RewriteHandler } from "../src/route-rewrite.js";
 import { type RewriteAccess, routeRewriteTool } from "../src/route-rewrite.js";
 
 /** A context whose route list holds what `entry` makes of each handler, as Playwright's `_routes` does. */
@@ -35,5 +36,39 @@ describe("browser_route_rewrite", () => {
     const on = access(() => ({ matches: () => true }));
     expect((await routeRewriteTool().handle({ rewrite: on } as never, params)).isError).toBeFalsy();
     expect([on.routes.length, on.rules.size]).toEqual([1, 1]);
+  });
+
+  it("charges a request's URL before it goes on unchanged from a rule that fails on it, and stops it when the pace does", async () => {
+    for (const [answer, ended] of [
+      [undefined, "fallback"],
+      ["PACE_LIMIT: held", "abort"],
+    ] as const) {
+      const a = access(() => ({ matches: () => true }));
+      const said: string[] = [];
+      a.charge = async (_request, to) => {
+        said.push(`charge ${to}`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        said.push("answered");
+        return answer;
+      };
+      await routeRewriteTool().handle({ rewrite: a } as never, {
+        pattern: "**/g/*",
+        request: { url: "https://example.com/h" },
+      });
+      const request = {
+        url: () => "https://example.com/g/1",
+        allHeaders: async () => {
+          throw new Error("gone");
+        },
+        postDataBuffer: () => null,
+      };
+      const route = {
+        request: () => request,
+        fallback: async () => void said.push("fallback"),
+        abort: async () => void said.push("abort"),
+      };
+      await (a.rules.get("**/g/*") as RewriteHandler)(route as never);
+      expect(said).toEqual(["charge https://example.com/g/1", "answered", ended]);
+    }
   });
 });

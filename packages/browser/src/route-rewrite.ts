@@ -158,6 +158,10 @@ export function routeRewriteTool(): TurnoTool {
               : undefined;
           await go({ url, headers, ...(postData !== undefined ? { postData } : {}) });
         } catch {
+          // A rule before this one may have left the URL it sent the request to for this one to
+          // charge: it pays now, unchanged, or the request does not go (a charge that fails too).
+          const stopped = await a.charge(request, request.url()).catch(() => "PACE_ERROR");
+          if (stopped !== undefined) return await route.abort("aborted").catch(() => {});
           await route.fallback().catch(() => {});
         }
       };
