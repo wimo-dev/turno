@@ -24,6 +24,7 @@ const PAGES: Record<string, string> = {
   "/sendp": `<script>fetch("/x/p/1")</script>`,
   "/imgs": `<img src="/y/1"><img src="/y/2">`,
   "/sendn": `<script>fetch("/x/n/1")</script>`,
+  "/sends": `<script>fetch("/x/s/1")</script>`,
   "/login": `<form method="post" action="/api/login"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
 };
 
@@ -53,6 +54,7 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
         budget("127.0.0.1:*/x/p/*"),
         budget("127.0.0.1:*/x/img"),
         budget("127.0.0.1:*/x/m/*"),
+        budget("127.0.0.1:*/x/g/*"),
       ],
     };
     writeIdentitySettings("rw", { pace }, sb.env);
@@ -155,5 +157,13 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     await expect.poll(() => qs().length, { timeout: 15_000 }).toBe(2);
     told.push(await call("browser_navigate", { url: `${base}/blank` }));
     expect([qs()[1]! - qs()[0]! < 2_000, told.join("\n").includes("/x/m/")]).toEqual([true, false]);
+    // A route between two rules that sends the request out (an agent's, headers only): the URL it leaves with pays.
+    expect(await rewrite(`${base}/x/g/1`, `${base}/x/g/2`)).not.toMatch(/^error/);
+    expect(await call("browser_route", { pattern: `${base}/x/g/1`, headers: ["x-rw: route"] })).not.toMatch(/^error/);
+    expect(await rewrite(`${base}/x/s/1`, `${base}/x/g/1`)).not.toMatch(/^error/);
+    for (const _ of [1, 2]) await call("browser_navigate", { url: `${base}/sends` });
+    const gs = () => seen.filter((s) => s.path === "/x/g/1");
+    await expect.poll(() => gs().map((s) => s.sent), { timeout: 15_000 }).toEqual(["route ", "route "]);
+    expect(gs()[1]!.at - gs()[0]!.at).toBeGreaterThanOrEqual(2_500);
   }, 120_000);
 });

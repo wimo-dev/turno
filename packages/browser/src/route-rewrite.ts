@@ -26,15 +26,28 @@ export interface RewriteAccess {
 /** Every rule's handler, on any context and of any session. */
 const rewriting = new WeakSet<RewriteHandler>();
 
+type Listed = { handler: unknown; matches(url: string): boolean };
+
+/** A context's routes in the order Playwright runs them (its private `_routes`), or none when it no longer reads so. */
+function routesOf(context: BrowserContext): Listed[] | undefined {
+  const routes: unknown = (context as unknown as { _routes?: unknown })._routes;
+  const listed = (r: unknown): r is Listed =>
+    typeof r === "object" && r !== null && "handler" in r && typeof (r as Listed).matches === "function";
+  return Array.isArray(routes) && routes.every(listed) ? routes : undefined;
+}
+
 /**
- * Whether a rule that runs after `handler` matches `url`, and so takes the request on: Playwright
- * runs a context's routes in the order of its `_routes` (the one added last first), each matched
- * against the URL as the routes before it left it.
+ * Whether the first route after `handler` that matches `url` is a rule, which takes the request on
+ * and charges it: Playwright runs a context's routes in that order (the one added last first), each
+ * matched against the URL as the routes before it left it. Any other route (an agent's route that
+ * continues it) sends it out, so `handler` charges. Not covered: a rule removed after this check
+ * and before its turn, which Playwright then skips, lets the request go uncharged by its new URL.
  */
 function takenOn(context: BrowserContext, handler: RewriteHandler, url: string): boolean {
-  const routes = (context as unknown as { _routes?: { handler: unknown; matches(url: string): boolean }[] })._routes;
-  const at = routes?.findIndex((r) => r.handler === handler) ?? -1;
-  return at >= 0 && routes!.slice(at + 1).some((r) => rewriting.has(r.handler as RewriteHandler) && r.matches(url));
+  const routes = routesOf(context) ?? [];
+  const at = routes.findIndex((r) => r.handler === handler);
+  const next = at < 0 ? undefined : routes.slice(at + 1).find((r) => r.matches(url));
+  return next !== undefined && rewriting.has(next.handler as RewriteHandler);
 }
 
 /** Why the request at `from` goes on unchanged instead of to `to`: not an address, another site, or https dropped. */
@@ -148,11 +161,18 @@ export function routeRewriteTool(): TurnoTool {
           await route.fallback().catch(() => {});
         }
       };
+      rewriting.add(handler);
+      await a.context.route(pattern, handler);
+      // The pace reads which route runs after a rule from Playwright's own list: refused when it cannot.
+      if (!routesOf(a.context)?.some((r) => r.handler === handler)) {
+        await a.context.unroute(pattern, handler);
+        const text =
+          "### Error\nThe browser's route list does not read as this version expects, so the pace could not follow a rule. Nothing was added.";
+        return { content: [{ type: "text", text }], isError: true };
+      }
       const old = a.rules.get(pattern);
       if (old) await a.context.unroute(pattern, old);
       a.rules.set(pattern, handler);
-      rewriting.add(handler);
-      await a.context.route(pattern, handler);
       await a.added();
       return { content: [{ type: "text", text: `### Result\nRewriting requests that match ${pattern}.` }] };
     },
