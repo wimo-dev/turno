@@ -768,3 +768,26 @@ describe("browser doctor: the agents that have each identity", () => {
     });
   });
 });
+
+it("doctor lists what the last exit lookup found, as show and status do: time zone, locale and distance", async () => {
+  addIdentity("work", sb.env);
+  const geolocation = { latitude: 48.86, longitude: 2.35 };
+  writeIdentitySettings(
+    "work",
+    { timezone: "Europe/London", proxy: { server: "http://127.0.0.1:9" }, geolocation },
+    sb.env,
+  );
+  const exit = { country: "DE", timezone: "Europe/Berlin", latitude: 52.52, longitude: 13.4 };
+  mkdirSync(identityStateDir("work", sb.env), { recursive: true });
+  const file = join(identityStateDir("work", sb.env), "exit-geo.json");
+  writeFileSync(file, JSON.stringify({ proxy: "http://127.0.0.1:9", ...exit, checkedAt: Date.now() }));
+  const warned = (await doctor()).checks.filter((c) => c.area === "identity work" && c.level === "warn");
+  expect(warned.map((c) => c.text)).toEqual(
+    expect.arrayContaining([
+      expect.stringMatching(/--timezone Europe\/Berlin/),
+      expect.stringMatching(/500 to 1,000 km from/),
+    ]),
+  );
+  writeIdentitySettings("work", { geolocation: "exit" }, sb.env);
+  expect((await doctor()).checks.some((c) => /km from/.test(c.text))).toBe(false);
+});
