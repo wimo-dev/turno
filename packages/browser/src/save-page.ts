@@ -35,6 +35,13 @@ function saveSchema(): ToolSchema {
   };
 }
 
+/** What is wrong with these arguments, in the tool's own words; undefined when nothing is. */
+export function saveOptionsProblem(given: Record<string, unknown>): string | undefined {
+  const parsed = saveSchema().inputSchema.safeParse(given);
+  const { issues = [] } = (parsed.success ? {} : parsed.error) as { issues?: { path: unknown[]; message: string }[] };
+  return issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") || undefined;
+}
+
 export function savePageTool(): TurnoTool {
   let schema: ToolSchema | undefined;
   return {

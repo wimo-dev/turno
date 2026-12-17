@@ -74,6 +74,21 @@ describe("do pdf", () => {
   });
 });
 
+describe("do save", () => {
+  it("calls browser_save_page with the label and --full, and prints the paths it saved", async () => {
+    const { transport, calls } = recording(undefined, () => "### Result\nFolder: /out/page-x-run1");
+    const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
+    const io = fakeIo({});
+    expect(await browserDo(c, ["school", "save", "--label", "run1", "--full"], io)).toBe(0);
+    expect(calls).toEqual([{ tool: "browser_save_page", args: { label: "run1", fullPage: true } }]);
+    expect(io.lines.join("\n")).toContain("Folder: /out/page-x-run1");
+    // The tool's schema refuses a bad label before anything connects.
+    for (const label of ["", "a b"])
+      await expect(browserDo(c, ["school", "save", "--label", label], fakeIo({}))).rejects.toThrow("at most 40");
+    expect(calls).toHaveLength(1);
+  });
+});
+
 describe("do --humanize", () => {
   it("sends the level in the call's _meta, for that action only, and refuses one that is not a level", async () => {
     const { transport, calls } = recording();

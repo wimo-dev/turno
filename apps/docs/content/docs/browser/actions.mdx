@@ -117,6 +117,7 @@ file follows links.
 a result is (after a new read of the cookies and storage), and `page.pdf` (Chromium only, with the
 server's `pdf` capability). The screenshot and the PDF are not masked: they show what the page
 shows, a typed value included, and the PDF's text can be copied. The policy's `save` feature turns it off.
+From a shell, `turno-browser do <id> save [--label <word>] [--full]` calls it and prints the paths.
 
 ## Actions
 
@@ -502,7 +503,7 @@ turno-browser do school end
 ```
 
 `turno-browser do --help` lists every action: `open`, `back`, `snapshot`, `read`, `find`,
-`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `pdf`, `tabs`, `emulate`, `login` (a vault
+`click`, `type`, `press`, `select`, `hover`, `wait`, `screenshot`, `pdf`, `save`, `tabs`, `emulate`, `login` (a vault
 sign-in), `call` (any tool of the server, such as `browser_batch`), `close`, `session`, `end` and
 `tools`.
 `read` prints `browser_read`'s text (`text: true`), of the page or, with a ref, of that element,
@@ -619,7 +620,7 @@ killed mid-way leaves next to one.
 | `"sharing": "session"` (the default in attach mode) | it holds the identity's lease like an agent session: while it is open (until `end`, or after 5 minutes without a command on the background server, 10 through mcpd), an agent's call is refused with a message that names it, and the other way round |
 | `"sharing": "tabs"` (default) | it gets its own tabs next to the agents' and holds them with the same locks; `tabs` marks the others' tabs in use |
 | attach mode | one session at a time, as above (attach does not go with tab sharing); it works in turno's own tab of your Chrome, and `close` closes only the tabs turno opened, never your browser. The first command may wait for Chrome's consent dialog (`--timeout`, default 120 seconds) |
-| read mode (Lightpanda) | every action works but `screenshot`, `pdf` and `login`: the server refuses those before anything runs, with the reason (Lightpanda lays out no page; read mode keeps no vault sign-ins) |
+| read mode (Lightpanda) | every action works but `screenshot`, `pdf`, `save`, `emulate` and `login`: the server refuses those before anything runs, with the reason (Lightpanda lays out no page; read mode keeps no vault sign-ins) |
 | humanize | `click`, `type`, `hover`, `select` and `press` move and type like a person, with the latency of the level |
 | recordings | each CLI session is one session to the recorder: with `record.flows` its commands become one `auto-<time>` flow; traces and screenshots cover them like an agent's calls |
 | vault | `login <site>` fills a vault credential; the value never reaches the shell, its history or the output. Never `type` a password |

@@ -425,6 +425,22 @@ const ACTIONS: Record<string, Action> = {
       return { tool: "browser_pdf_save", args: defined(given) };
     },
   },
+  save: {
+    synopsis: "[--label <word>] [--full]",
+    summary:
+      "save the tab's screenshot, HTML (masked as a result is) and PDF (Chromium only) into a new folder of the server's output folder, and print the paths",
+    flags: { label: { type: "string" }, full: { type: "boolean" } },
+    min: 0,
+    max: 0,
+    shape: "result",
+    build: async (_pos, p) => {
+      const args = defined({ label: str(p, "label"), fullPage: bool(p, "full") || undefined });
+      // The tool's own schema, so a bad label opens no session.
+      const problem = (await import("../save-page.js")).saveOptionsProblem(args);
+      if (problem) fail(problem);
+      return { tool: "browser_save_page", args };
+    },
+  },
   tabs: {
     synopsis: "[new [<url>] | select <n> | close <n>]",
     summary: "the browser's tabs (others' marked in use), or open, pick or close one",
