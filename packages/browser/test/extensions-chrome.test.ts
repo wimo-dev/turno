@@ -27,8 +27,8 @@ afterEach(async () => {
 });
 
 /** Fixture: a Manifest V3 extension whose content script marks the page it runs in. */
-function markingExtension(): string {
-  const dir = join(sb.home, "marker");
+function markingExtension(name = "marker"): string {
+  const dir = join(sb.home, name);
   mkdirSync(dir, { recursive: true });
   const content_scripts = [{ matches: ["<all_urls>"], js: ["mark.js"], run_at: "document_start" }];
   writeFileSync(
@@ -77,11 +77,14 @@ describe.skipIf(reason !== undefined)(
       const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
       addIdentity("own", sb.env);
       writeIdentitySettings("own", { extensions: [markingExtension()] }, sb.env);
+      addIdentity("other", sb.env);
+      writeIdentitySettings("other", { extensions: [markingExtension("theirs")] }, sb.env);
       // A tool's file never lands in the extension's folder, directly or through a link to it.
       symlinkSync(join(sb.home, "marker"), join(sb.home, "alias"));
-      const writes = await marked("own", url, ["marker/manifest.json", "alias/mark.js"]);
+      // Another identity's extension is kept the same way.
+      const writes = await marked("own", url, ["marker/manifest.json", "alias/mark.js", "theirs/manifest.json"]);
       expect(writes).toContain("ext=marked");
-      expect(writes.split("never reach inside the identity's own extensions")).toHaveLength(3);
+      expect(writes.split("never reach inside an identity's own extensions")).toHaveLength(4);
       await restart();
       expect(await marked("own", url)).toContain("ext=marked");
 

@@ -145,7 +145,7 @@ turno-browser set app --permissions default               # all of them
 { "extensions": ["/home/you/extensions/ad-blocker"] }
 ```
 
-An extension sees every page of the identity, the fields `browser_login` fills included, and a site can tell it is there: only you add one. No tool's file argument reaches inside an extension's folder, through a link either, so an agent cannot change what loads at the next start. `extensions` in the [policy's](/docs/browser/policy) `disabled` makes a stored list load nothing. Chrome no longer runs Manifest V2 extensions. If an extension does not load, the browser does not start, and the error names it. Extensions do not go with attach mode, Lightpanda or Camoufox. A [session export](/docs/browser/moving-a-session) never carries them, since the folders belong to this machine.
+An extension sees every page of the identity, the fields `browser_login` fills included, and a site can tell it is there: only you add one. No tool's file argument reaches inside any identity's extension folder, through a link either. The exception is `browser_run_code_unsafe`, which writes wherever its code says, next to `identity.json` too; any [policy](/docs/browser/policy) turns that tool off. `extensions` in the [policy's](/docs/browser/policy) `disabled` makes a stored list load nothing. Chrome no longer runs Manifest V2 extensions. If an extension does not load, the browser does not start, and the error names it. Extensions do not go with attach mode, Lightpanda or Camoufox. A [session export](/docs/browser/moving-a-session) never carries them, since the folders belong to this machine.
 
 ## Policy
 

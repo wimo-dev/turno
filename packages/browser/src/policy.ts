@@ -429,8 +429,8 @@ export function policyRefusal(call: PolicyCall, name: string, args: Record<strin
  * folders, as far as they exist, and a link to a file that does not exist yet to where a write
  * would land. A relative name is resolved as upstream does: against the call's `_meta.cwd` when
  * it is a string (an empty one is the server's own folder), else the client's workspace `cwd`.
- * The identity's own extension folders (`extensions`, read only for a call with a file argument)
- * are refused the same way: a file written there would load at the identity's next start.
+ * Every identity's extension folders (`extensions`, read only for a call with a file argument)
+ * are refused the same way: a file written there would load at that identity's next start.
  */
 export function privateFileRefusal(
   name: string,
@@ -449,7 +449,7 @@ export function privateFileRefusal(
     if (roots.some((r) => within(path, r)))
       return `${name} cannot use ${f}: a tool's file arguments never reach inside turno's own folders, where identities and their settings and state are kept.`;
     if (extensions().some((e) => within(path, realPath(e))))
-      return `${name} cannot use ${f}: a tool's file arguments never reach inside the identity's own extensions, which load at its next start.`;
+      return `${name} cannot use ${f}: a tool's file arguments never reach inside an identity's own extensions, which load at its next start.`;
   }
   return undefined;
 }
