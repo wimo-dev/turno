@@ -1,16 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, unlinkSync } from "node:fs";
 import { connect as netConnect, type Socket } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
@@ -51,10 +41,7 @@ export interface ExitGeo {
   /** The exit point to two decimals (about 1 km), when the reply had one. */
   latitude?: number;
   longitude?: number;
-  /**
-   * The proxy's user name, which can pick the exit's country on one gateway, as an HMAC keyed by
-   * this install's salt (`userKey`): never the name itself, an unsalted hash or the password.
-   */
+  /** The proxy's user name, which can pick the exit's country on one gateway, as an HMAC keyed by a salt. */
   user?: string;
   checkedAt: number;
 }
@@ -200,13 +187,14 @@ function readExitGeo(id: string, env: NodeJS.ProcessEnv, proxy?: string, now = D
   }
 }
 
-/** The salt, when `file` is a regular 0600 file of exactly 32 bytes (a link is not followed). */
+/** The salt, when `file` is a regular 0600 file (any on Windows) of exactly 32 bytes, not through a link. */
 function readSalt(file: string): Buffer | undefined {
   let fd: number | undefined;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
     const st = fstatSync(fd);
-    if (!st.isFile() || (st.mode & 0o077) !== 0 || st.size !== 32) return undefined;
+    const loose = process.platform !== "win32" && (st.mode & 0o077) !== 0;
+    if (!st.isFile() || loose || st.size !== 32) return undefined;
     const salt = Buffer.alloc(32);
     return readSync(fd, salt, 0, 32, 0) === 32 ? salt : undefined;
   } catch {
@@ -216,28 +204,41 @@ function readSalt(file: string): Buffer | undefined {
   }
 }
 
+const isFolder = (file: string) => lstatSync(file, { throwIfNoEntry: false })?.isDirectory() === true;
+
 /**
- * The proxy user's key for the cache, or undefined without a user name. The salt is made on first
- * use, 32 random bytes in a 0600 file next to the cache, so the cache alone does not tell which
- * user it was. A salt that is missing, short, loose, a link or not a file is made again (every kept
- * entry then misses); when that fails there is no key (null): nothing is kept for that lookup, and
- * never an unsalted hash.
+ * A new salt in place of a missing or bad one (unlinked, never removed recursively), or the one
+ * another process made first. A folder there is never touched: then there is none.
  */
-function userKey(id: string, env: NodeJS.ProcessEnv, proxy: ExitProxy): string | null | undefined {
+function replaceSalt(dir: string, file: string): Buffer | undefined {
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = lstatSync(file, { throwIfNoEntry: false });
+    if (st?.isDirectory()) return undefined;
+    if (st && !readSalt(file)) {
+      try {
+        unlinkSync(file);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      }
+    }
+    if (isFolder(file)) return undefined;
+    writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx", flush: true });
+  } catch {
+    // Another process made its salt first, or none can be made: read what is there.
+  }
+  return readSalt(file);
+}
+
+/**
+ * The proxy user's key for the cache (undefined without a user name): an HMAC keyed by 32 random
+ * bytes in a 0600 file next to the cache. With no salt there is no key (null): nothing is kept.
+ */
+export function userKey(id: string, env: NodeJS.ProcessEnv, proxy: ExitProxy): string | null | undefined {
   if (!proxy.username) return undefined;
   const dir = identityStateDir(id, env);
   const file = join(dir, SALT_FILE);
-  let salt = readSalt(file);
-  if (!salt) {
-    try {
-      mkdirSync(dir, { recursive: true, mode: 0o700 });
-      rmSync(file, { recursive: true, force: true });
-      writeFileSync(file, randomBytes(32), { mode: 0o600, flag: "wx" });
-    } catch {
-      // Another process made it in between, or it cannot be replaced: read what is there.
-    }
-    salt = readSalt(file);
-  }
+  const salt = readSalt(file) ?? replaceSalt(dir, file);
   return salt ? createHmac("sha256", salt).update(proxy.username).digest("hex").slice(0, 16) : null;
 }
 

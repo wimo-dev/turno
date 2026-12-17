@@ -148,7 +148,7 @@ turno-browser set app --geolocation exit                # where the proxy exits
 turno-browser set app --geolocation none                # the system's again
 ```
 
-`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. A salt that is not a regular 0600 file of 32 bytes is made again; when it cannot be, no lookup is kept. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
+`exit` takes the point from the proxy exit lookup, to two decimals (about 1 km), kept for a day per proxy and proxy user name; the user name is kept only as a hash keyed by a random salt in `exit-geo.salt` (0600) next to the cache, and the exit check keys its lookups the same way. A salt that is not a regular 0600 file of 32 bytes is made again, but a folder in its place is left alone; with a folder there, or when it cannot be made, no lookup is kept. With no proxy, with the lookup off (`TURNO_BROWSER_EXIT_CHECK=0`), or when it fails, every site is denied the location, and the server's log says why: it never falls back to the computer's own location, which would contradict the proxy. Only the Chrome turno launches sets it, and a session export never carries it.
 
 ## Your own extensions
 
