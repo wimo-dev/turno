@@ -4,7 +4,7 @@ import { classifyChallenge } from "./detectors.js";
 import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
-import { readSolves, recordSolve } from "./reputation.js";
+import { readLoggedSites, readSolves, recordSolve } from "./reputation.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolResult, type ToolSchema, upstream } from "./upstream.js";
@@ -327,6 +327,11 @@ async function localClick(
   const done = clicked.get(page) ?? new Set<string>();
   clicked.set(page, done);
   if (done.has(key)) return "its checkbox was clicked once on this page load already";
+  // A log that cannot be read, or has a line no site can be read from, could hide a click: none then.
+  if (!readLoggedSites(identity.id, identity.env))
+    return fail(
+      "no checkbox click: the reputation log, which counts the clicks, cannot be read, or has a line no site can be read from",
+    );
   const since = Date.now() - CLICK_WINDOW_MS;
   const recent = readSolves(identity.id, identity.env).filter(
     (s) => s.provider === LOCAL_CLICK && !s.ok && siteKey(s.site) === site && Date.parse(s.ts) > since,

@@ -159,7 +159,7 @@ input at the `full` humanize level, and waits up to 15 seconds for the token; no
 solver. It clicks once per widget and page load, at most twice per site (subdomains included) every
 30 minutes, never on a block or locked-account page. Image puzzles or no token go to the solver, if
 there is one, or to you. Each click is a `local-click` line in the reputation log, written before it
-clicks (no line, no click). `"captcha": false` in `identity.json` or `--disable captcha` turns it
+clicks (no line, no click), and a log it cannot read, which could hide a click, means no click. `"captcha": false` in `identity.json` or `--disable captcha` turns it
 off; `--no-captcha` only removes the solver's settings.
 
 Say plainly what it means before you turn on a solver:

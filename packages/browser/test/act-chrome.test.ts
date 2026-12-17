@@ -482,9 +482,16 @@ describe.skipIf(reason !== undefined)(
       const sub = (name: string, path: string) => site.url.replace("127.0.0.1", `${name}.x.localhost`) + path;
       const opened = await call(client, "browser_navigate", { url: sub("a", "/turnstile") });
       expect(opened.text).toContain("Call browser_solve_captcha: under the identity's consent it clicks the checkbox");
-      // A click the log cannot count is not made.
-      chmodSync(reputationPath("own", sb.env), 0o444);
-      expect((await call(client, "browser_solve_captcha")).text).toContain("no checkbox click: the reputation log");
+      // A click the log cannot count, or a log the cap cannot read, makes no click.
+      for (const [mode, why] of [
+        [0o444, "cannot be written"],
+        [0o200, "cannot be read"],
+      ] as const) {
+        chmodSync(reputationPath("own", sb.env), mode);
+        expect((await call(client, "browser_solve_captcha")).text).toContain(
+          `the reputation log, which counts the clicks, ${why}`,
+        );
+      }
       chmodSync(reputationPath("own", sb.env), 0o644);
       // Calls in parallel on one load: one click, and the others refused.
       const calls = await Promise.all([1, 2, 3].map(() => call(client, "browser_solve_captcha")));
