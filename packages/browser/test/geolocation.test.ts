@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createEngine } from "../src/engine.js";
@@ -133,12 +133,11 @@ it("gives the distance note once per set point and exit point, keyed by the salt
   // A new exit point (the next day's lookup) gives it again.
   writeFileSync(file, readFileSync(file, "utf8").replace(/"checkedAt": \d+/, '"checkedAt": 1'));
   expect([await far(madrid, hamburg), await far(madrid, hamburg)]).toEqual([1, 0]);
-  // A note that cannot be kept (a read-only folder) comes again, and every other line with it.
+  // A note that cannot be kept (a folder where its file is written, on every system) comes again, with every line.
+  mkdirSync(`${file}.${process.pid}.tmp`);
   const lines = async () => (await checkExit(id, proxy, { ...paris, timezone: "Europe/London" }, hamburg)).length;
-  chmodSync(identityStateDir("work", sb.env), 0o500);
-  const kept = [await lines(), await lines()];
-  chmodSync(identityStateDir("work", sb.env), 0o700);
-  expect(kept).toEqual([2, 2]);
+  expect([await lines(), await lines()]).toEqual([2, 2]);
+  rmSync(`${file}.${process.pid}.tmp`, { recursive: true });
   // No salt (a folder in its place): nothing keyed, so every launch says it.
   rmSync(join(identityStateDir("work", sb.env), "exit-geo.salt"));
   mkdirSync(join(identityStateDir("work", sb.env), "exit-geo.salt"));
