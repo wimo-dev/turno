@@ -12,9 +12,11 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels the run of the push before it. Every push to main gets a
+# group of its own and is never cancelled, so each merge's run on main finishes.
 concurrency:
-  group: install-${{ github.ref }}
-  cancel-in-progress: true
+  group: install-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   install:

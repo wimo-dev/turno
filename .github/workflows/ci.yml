@@ -10,9 +10,11 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels the run of the push before it. Every push to main gets a
+# group of its own and is never cancelled, so each merge's run on main finishes.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # macOS runners are few, so a pull request runs the macOS check only when it changes code that
@@ -161,6 +163,12 @@ jobs:
     # Fails closed: when the scope job did not succeed, the check runs.
     if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !cancelled() && (needs.macos-scope.result != 'success' || needs.macos-scope.outputs.run == 'true') }}
     runs-on: macos-latest
+    # One macOS check per pull request: a new push cancels the one of the push before it, queued or
+    # running, so the few macOS runners go to the newest push. A merge group has no pull request
+    # number and gets a group of its own.
+    concurrency:
+      group: check-macos-${{ github.event.pull_request.number || github.run_id }}
+      cancel-in-progress: true
     # Within the merge queue's wait for a required check.
     timeout-minutes: 90
     env:
