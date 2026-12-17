@@ -67,9 +67,12 @@ const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
     `<title>Sign in</title>${CLIENT}<button onclick="signIn({}); setTimeout(() => { location.href = '/nocontent'; }, 200)">Sign in with a passkey</button>`,
   "/signin-once": () =>
     `<title>Sign in</title>${CLIENT}<button onclick="if (!sessionStorage.asked) { sessionStorage.asked = 1; signIn({}); }">Sign in with a passkey</button>`,
-  // An icon button named by its title after one with no name; two buttons of the same name.
-  "/signin-icon": () =>
-    `<title>Sign in</title>${CLIENT}<button onclick="status('wrong button')"></button><button title="Use passkey" onclick="signIn({})"></button>`,
+  // A button named by aria-labelledby, and one by its value, each after a button with no name;
+  // two buttons of the same name.
+  "/signin-labelled": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="status('wrong button')"></button><span id="pk">Passkey login</span><button aria-labelledby="pk" onclick="signIn({})"></button>`,
+  "/signin-value": () =>
+    `<title>Sign in</title>${CLIENT}<button onclick="status('wrong button')"></button><input type="button" value="Passkey sign in" onclick="signIn({})">`,
   "/signin-twice": () =>
     `<title>Sign in</title>${CLIENT}<button onclick="signIn({})">Passkey</button><button onclick="signIn({})">Passkey</button>`,
   // Passkey autofill: the page asks on load with conditional mediation.
@@ -522,39 +525,46 @@ describe.skipIf(reason !== undefined)(
       await call("browser_click", { element: "Sign in with a passkey", target: posted });
       const held = await call("browser_login", { site: "local", ref: posted });
       expect(held.error).toBe(true);
-      expect(held.text).toMatch(/reloading it could send a form again: navigate to the sign-in page yourself/);
+      expect(held.text).toMatch(/send a form again: navigate to the sign-in page yourself/);
       expect(held.text).not.toContain("Reloaded the page");
+      expect(rp.hits.get("POST /signin")).toBe(1);
+      // The same after a link of that page loaded no document (204): the form is not sent again.
+      await call("browser_navigate", { url: `${rp.site}/post?to=/signin-204` });
+      await call("browser_click", { element: "Continue", target: await refOf("Continue") });
+      await call("browser_click", { element: "Sign in with a passkey", target: await refOf("Sign in with a passkey") });
+      // After a 204 the snapshot's refs go stale (a Playwright limit): browser_login finds the button itself.
+      const after204 = await call("browser_login", { site: "local" });
+      expect(after204.text).not.toContain("Reloaded the page");
+      expect(rp.hits.get("POST /signin-204")).toBe(1);
       expect(await count()).toBe(before + 1);
     }, 120_000);
 
     it("under consent, finds the same element after the reload or clicks nothing", async () => {
       await consenting();
-      // Named by its title, after a button with no name: the right one signs in.
-      const before = await count();
-      const icon = await asking("/signin-icon", "Use passkey");
-      const login = await call("browser_login", { site: "local", ref: icon });
-      expect(login.text).not.toContain("wrong button");
-      expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice/);
-      expect(await count()).toBe(before + 1);
+      // Named by aria-labelledby, or by its value, after a button with no name: the right one signs in.
+      let before = await count();
+      for (const [path, label] of [
+        ["/signin-labelled", "Passkey login"],
+        ["/signin-value", "Passkey sign in"],
+      ] as const) {
+        const ref = await asking(path, label);
+        const login = await call("browser_login", { site: "local", ref });
+        expect(login.error, login.text).toBe(false);
+        expect(login.text).not.toContain("wrong button");
+        expect(await statusSoon(/signed in as alice/)).toMatch(/signed in as alice/);
+        expect(await count()).toBe(++before);
+      }
       // Two buttons of the same name: no reload, no click.
       const twice = await asking("/signin-twice", "Passkey");
       const loads = rp.hits.get("GET /signin-twice");
       const refused = await call("browser_login", { site: "local", ref: twice });
       expect(refused.text).toMatch(/has no accessible name of its own to find it again/);
       expect(rp.hits.get("GET /signin-twice")).toBe(loads);
-      expect(await count()).toBe(before + 1);
+      expect(await count()).toBe(before);
     }, 120_000);
 
-    it("under consent, does not reload after a POST when a link loaded no document, nor for another site's frame", async () => {
+    it("under consent, gives no vault note for another site's frame", async () => {
       await consenting();
-      await call("browser_navigate", { url: `${rp.site}/post?to=/signin-204` });
-      await call("browser_click", { element: "Continue", target: await refOf("Continue") });
-      const ref = await refOf("Sign in with a passkey");
-      await call("browser_click", { element: "Sign in with a passkey", target: ref });
-      // After a 204 the snapshot's refs go stale (a Playwright limit): browser_login finds the button itself.
-      const held = await call("browser_login", { site: "local" });
-      expect(held.text).toMatch(/reloading it could send a form again/);
-      expect(rp.hits.get("POST /signin-204")).toBe(1);
       // A frame of an origin the vault does not hold asks: the note is not the vault's.
       await call("browser_navigate", { url: `${rp.site}/embed?src=${encodeURIComponent(`${rp.other}/signin`)}` });
       const framed = await refOf("Sign in with a passkey");
