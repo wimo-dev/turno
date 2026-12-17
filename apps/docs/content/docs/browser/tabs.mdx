@@ -77,7 +77,8 @@ yours. Neither do the windows that `login` and a session export open for a perso
 starts with `BROWSER_LOAD` and gives the load measured, the limit, and `turno-browser host set
 --max-load none` to drop it. The browsers already running are left alone. The load is checked once,
 when a launch asks for a slot: a launch already waiting for one goes ahead even if the load rose
-meanwhile. Windows has no load average, so `host set --max-load` is refused there.
+meanwhile. Windows has no load average, so `host set --max-load <x>` is refused there; `--max-load
+none` still clears the setting.
 
 `turno-browser host` shows the cap and where it comes from, the 1-minute load and its limit, how many
 launches wait for a slot, and every browser running on the machine with its identity, pid, pages and

@@ -90,7 +90,8 @@ function set(c: Ctx, args: string[], io: Io): number {
   const x = Number(load);
   if (load !== undefined && load !== "none" && !(Number.isFinite(x) && x > 0))
     return fail(`--max-load takes a number over 0, or none, not "${load}"`);
-  if (load !== undefined && process.platform === "win32")
+  // `none` only clears the setting, which needs no load average: it works on Windows too.
+  if (load !== undefined && load !== "none" && process.platform === "win32")
     return fail("--max-load needs the system's load average, which Windows does not have");
   // A file that does not hold the settings is replaced, and said so: the error a launch gives sends here.
   let replaced = false;
