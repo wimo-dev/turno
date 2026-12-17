@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { BrowserContext, Frame, Page, Request, Response } from "patchright-core";
 import { NAVIGATION_CAP_MS, type SettlePage, windowOpens } from "./action-wait.js";
 import { originOf } from "./page-origin.js";
+import { StorageWrites } from "./storage-writes.js";
 import type { Redactor } from "./redact.js";
 import {
   MASK,
@@ -47,7 +48,7 @@ async function webStorage(
   page: Page | undefined,
   held?: Promise<void>,
   scope?: ScriptStart,
-): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled; held: boolean }> {
+): Promise<GroupRead & { held: boolean }> {
   if (!page || page.isClosed()) return { local: [], session: [], complete: !scope?.left(page), held: false };
   let cut = false;
   let missed = false;
@@ -112,9 +113,13 @@ async function webStorage(
   ]);
   const left = scope?.left(page) ?? false;
   const complete = !left && local !== undefined && session !== undefined && (group?.complete ?? true);
+  // What the pages wrote during the script counts too, a value removed or replaced since included.
+  const wrote = scope?.writes?.written ?? [];
+  const kept = (inLocal: boolean) =>
+    wrote.filter((w) => w.local === inLocal).map(({ name, value }) => ({ name, value }));
   return {
-    local: [...(local ?? []), ...(group?.local ?? [])],
-    session: [...(session ?? []), ...(group?.session ?? [])],
+    local: [...(local ?? []), ...(group?.local ?? []), ...kept(true)],
+    session: [...(session ?? []), ...(group?.session ?? []), ...kept(false)],
     complete,
     ...(group?.stalled ? { stalled: group.stalled } : {}),
     held: !complete && cut && !missed && !left && (group?.complete ?? true) && !group?.stalled && !scope?.started(),
@@ -122,10 +127,12 @@ async function webStorage(
 }
 
 /** A page of the script's group whose read did not finish: it shows a dialog, or did not answer. */
-export interface Stalled {
+interface Stalled {
   page: Page;
   dialog: boolean;
 }
+
+type GroupRead = Pick<StorageSeen, "local" | "session" | "complete" | "stalled">;
 
 /** A frame's origin and web storage, read in an isolated world: its own origin, whatever its URL says. */
 async function frameItems(frame: Frame): Promise<{ origin: string; local?: Item[]; session?: Item[] } | undefined> {
@@ -148,6 +155,12 @@ async function frameItems(frame: Frame): Promise<{ origin: string; local?: Item[
       true,
     )
     .catch(() => undefined);
+}
+
+/** Whether `frame` is `target` or a frame under it. */
+function within(frame: Frame, target: Frame): boolean {
+  for (let at: Frame | null = frame; at; at = at.parentFrame()) if (at === target) return true;
+  return false;
 }
 
 /** Whether `url` is a blank or srcdoc document's, whose origin is its creator's. */
@@ -189,6 +202,10 @@ export interface ScriptGroup {
   dialog(page: Page): boolean;
   /** The origin a blank or srcdoc frame reported last, when known. */
   blankOrigin?(frame: Frame): string | undefined;
+  /** Whether the writes of `page`'s browser can be watched (`StorageWrites`: Chrome only). */
+  writable?(page: Page): boolean;
+  /** Whether Chrome reported creation of the popup during this call. */
+  openedSince?(page: Page, started: number): boolean;
 }
 
 /**
@@ -213,6 +230,8 @@ export interface ScriptGroup {
 export class ScriptStart {
   /** The script's origin; undefined when it could not be read, `OPAQUE` when it has none. */
   readonly ready: Promise<string | undefined>;
+  /** What the pages wrote during the script, in Chrome; the script runs once they are watched. */
+  readonly writes?: StorageWrites;
   private readonly watched = new Set<Page>();
   private readonly shown: Shown[] = [];
   private readonly detached = new Set<Frame>();
@@ -306,7 +325,9 @@ export class ScriptStart {
     private readonly context: BrowserContext,
     readonly page: Page | undefined,
     private readonly group?: ScriptGroup,
+    private readonly startedAt = performance.now(),
   ) {
+    if (page && group?.writable?.(page)) this.writes = new StorageWrites();
     const byUrl = page ? originOf(page.url()) : undefined;
     this.ready =
       !page || byUrl !== undefined
@@ -341,9 +362,15 @@ export class ScriptStart {
     this.unwatch.push(() => opens.listeners.delete(heard));
   }
 
+  opened(page: Page): boolean {
+    return this.group?.openedSince?.(page, this.startedAt) ?? false;
+  }
+
   private watch(page: Page): void {
     this.watched.add(page);
+    for (const target of [page, ...page.frames().filter((f) => f.parentFrame())]) this.writes?.watch(target);
     const navigated = (frame: Frame) => {
+      if (frame.parentFrame()) this.writes?.watch(frame);
       if (frame !== this.page?.mainFrame()) this.note(frame, true);
     };
     const detached = (frame: Frame) => {
@@ -423,13 +450,8 @@ export class ScriptStart {
     page: Page,
     ownRead: Promise<unknown>,
     read: (frame: Frame) => Promise<Awaited<ReturnType<typeof frameItems>>>,
-  ): Promise<{ local: Item[]; session: Item[]; complete: boolean; stalled?: Stalled }> {
-    const out = { local: [] as Item[], session: [] as Item[], complete: true } as {
-      local: Item[];
-      session: Item[];
-      complete: boolean;
-      stalled?: Stalled;
-    };
+  ): Promise<GroupRead> {
+    const out: GroupRead = { local: [], session: [], complete: true };
     const origin = await this.ready;
     if (origin === undefined) {
       out.complete = false;
@@ -462,9 +484,21 @@ export class ScriptStart {
       });
       if (frames.length) toRead.set(p, frames);
     }
-    const near = [...pages].filter((p) => p !== page);
+    // A page or frame whose writes went unwatched counts when one of its frames showed a document of
+    // the script's origin during the call, as the script's own page does: a write elsewhere is to
+    // another origin's storage.
+    const untrusted = new Set<Page>();
+    const { ours } = this.history(origin);
+    for (const target of this.writes?.unwatched ?? []) {
+      if (target === page) untrusted.add(page);
+      for (const frame of ours)
+        if ("mainFrame" in target ? frame.page() === target : within(frame, target)) untrusted.add(frame.page());
+    }
+    const near = [...new Set([...pages, ...untrusted])].filter((p) => p !== page);
     const group = this.group ? await this.group.related(page, near) : new Set(near);
     group.add(page);
+    // A page of the group with such writes may have held a value the read cannot see.
+    for (const p of untrusted) if (group.has(p)) out.complete = false;
     const reads: Promise<void>[] = [];
     for (const [p, frames] of toRead) {
       if (!group.has(p)) continue;
@@ -509,6 +543,7 @@ export class ScriptStart {
 
   /** Stops watching pages, frames and navigations: the read calls it, and the caller when none follows. */
   stop(): void {
+    this.writes?.stop();
     this.context.off("page", this.onPage);
     this.page?.off("request", this.onRequest);
     this.page?.off("framenavigated", this.onCommit);

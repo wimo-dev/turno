@@ -208,7 +208,7 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
      * `/` is a blank page; `/writer` keeps the fragment in its sessionStorage and goes on to the
      * other site's `/told`, which tells its opener; `/keeper` keeps it, tells its opener and stays.
      * `/host` holds a frame of 127.0.0.1's `/` named `f`; `/nest` holds the other site's `/host`;
-     * `/framed` holds a frame of the other site's `/`.
+     * `/framed` holds a frame of the other site's `/`; `/cleared` clears its sessionStorage as it loads.
      */
     async function pages() {
       const server = createServer((req, res) => {
@@ -227,7 +227,9 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
                     ? `<title>Told</title><script>opener.postMessage("kept", "*");</script>`
                     : req.url === "/keeper"
                       ? `<title>Keeper</title><script>sessionStorage.setItem("session", location.hash.slice(1)); opener.postMessage("kept", "*");</script>`
-                      : "<title>Page</title><p>Page</p>",
+                      : req.url === "/cleared"
+                        ? "<title>Cleared</title><script>sessionStorage.clear();</script>"
+                        : "<title>Page</title><p>Page</p>",
         );
       });
       servers.push(server);
@@ -483,6 +485,19 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
       });
       expect(kept.error, kept.text).toBe(false);
       expect(kept.text).toContain('"value:[masked]"');
+    }, 120_000);
+
+    it("masks a value a script wrote that the page no longer holds: /", async () => {
+      const s = await pages();
+      addIdentity("script", sb.env);
+      const client = await start("script");
+      await call(client, "browser_navigate", { url: `${s.url}/` });
+      const t = token();
+      const wrote = await call(client, "browser_evaluate", {
+        function: `() => { sessionStorage.setItem("session", ${JSON.stringify(t)}); const f = document.createElement("form"); f.method = "post"; f.action = "/cleared"; document.body.append(f); f.submit(); return "value:" + ${JSON.stringify(t)}; }`,
+      });
+      expect(wrote.text).not.toContain(t);
+      expect(wrote.text).toContain('"value:[masked]"');
     }, 120_000);
 
     it("masks a value a script keeps in a blank popup whose URL has a fragment", async () => {
