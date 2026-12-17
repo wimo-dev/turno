@@ -1,0 +1,47 @@
+import { type ExitProxy, exitPoint } from "./exit-geo.js";
+import type { Permissions } from "./permissions.js";
+
+/**
+ * Where the identity's pages are told they are (identity.json `geolocation`, format 18): fixed
+ * coordinates, or `"exit"`, the proxy's exit point (`exit-geo.ts`). It grants nothing; only the
+ * person sets it. With `"exit"` and no proxy or no exit point, every site is denied the location:
+ * the computer's own would contradict the proxy.
+ */
+export type Geolocation = { latitude: number; longitude: number; accuracy?: number } | "exit";
+
+const FORM = '"exit" or { "latitude": -90..90, "longitude": -180..180, "accuracy": 1..100000 (m, optional) }';
+
+export function geolocationProblems(v: unknown, out: string[]): void {
+  if (v === undefined || v === "exit") return;
+  const g = (typeof v === "object" && v !== null ? v : {}) as Record<string, unknown>;
+  const within = (n: unknown, lo: number, hi: number) => typeof n === "number" && n >= lo && n <= hi;
+  const extra = Object.keys(g).some((k) => k !== "latitude" && k !== "longitude" && k !== "accuracy");
+  if (extra || !within(g.latitude, -90, 90) || !within(g.longitude, -180, 180)) out.push(`geolocation must be ${FORM}`);
+  else if (g.accuracy !== undefined && !within(g.accuracy, 1, 100_000))
+    out.push("geolocation.accuracy must be 1 to 100000 meters");
+}
+
+/**
+ * What a launch does with the setting: the coordinates for the context, or the permissions with
+ * the location denied to every site and why.
+ */
+export async function launchGeolocation(
+  identity: { id: string; env: NodeJS.ProcessEnv },
+  geolocation: Geolocation | undefined,
+  proxy: ExitProxy | undefined,
+  permissions: Permissions | undefined,
+): Promise<{ coordinates?: { latitude: number; longitude: number; accuracy: number }; permissions?: Permissions }> {
+  if (geolocation === undefined) return { permissions };
+  if (geolocation !== "exit") return { coordinates: { accuracy: 100, ...geolocation }, permissions };
+  const point = proxy ? await exitPoint(identity, proxy) : { error: "no proxy is in use" };
+  if ("latitude" in point) return { coordinates: { ...point, accuracy: 1000 }, permissions };
+  process.stderr.write(`turno-browser-mcp: geolocation exit: ${point.error}; every site is denied the location\n`);
+  return { permissions: { ...permissions, geolocation: "deny" } };
+}
+
+/** Why the stored geolocation does not go with `engine`, or undefined. */
+export function geolocationEngineClash(engine: string, geolocation: unknown): string | undefined {
+  if (geolocation === undefined || engine === "chrome") return undefined;
+  const what = engine === "attach" ? "attach mode, where your Chrome reports its own location" : `the ${engine} engine`;
+  return `identity.json geolocation does not go with ${what}: only the Chrome turno launches sets it. Remove it from identity.json or let turno launch Chrome.`;
+}

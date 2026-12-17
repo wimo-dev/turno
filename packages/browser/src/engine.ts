@@ -39,6 +39,8 @@ import { type ClientInfo, type IdleTimerLike, type McpConfig, playwright, upstre
 import { names } from "./names.js";
 import { SIDE_PANEL_SWITCH } from "./side-panel.js";
 import { extensionsEngineClash, extensionsToLoad, loadExtensions } from "./extensions.js";
+import { geolocationEngineClash, launchGeolocation } from "./geolocation.js";
+import type { ExitProxy } from "./exit-geo.js";
 
 /**
  * Where the browser context behind an MCP session comes from. The host asks an
@@ -333,6 +335,10 @@ const chromeEngine: Engine = {
         identity ? tuning?.locale : undefined,
       );
       const look = systemLook(config, cliOptions, userArgs);
+      const proxy = network?.proxy ?? (config.browser.launchOptions.proxy as ExitProxy | undefined);
+      const geo = identity
+        ? await launchGeolocation(identity, settings?.geolocation, proxy, settings?.permissions)
+        : { permissions: settings?.permissions };
       const tuned = tuning ? launchTuning(tuning) : { ignoreDefaultArgs: [], contextOptions: {} };
       // Chrome's third-party storage partitioning stays on, as in a person's Chrome (`chrome-features.ts`).
       // The low-resource preset's features go in the same list: Chrome reads only the last one.
@@ -364,6 +370,7 @@ const chromeEngine: Engine = {
         ],
         ...(applied.timezoneId ? { timezoneId: applied.timezoneId } : {}),
         ...(network?.proxy ? { proxy: network.proxy } : {}),
+        ...(geo.coordinates ? { geolocation: geo.coordinates } : {}),
         handleSIGINT: false,
         handleSIGTERM: false,
         // Windows needs its USERPROFILE fixed (`chromeEnv`); elsewhere Chrome gets this process's
@@ -417,7 +424,7 @@ const chromeEngine: Engine = {
       await replaceStartupTab(context);
       try {
         // Before any page of the agent's asks: a prompt in a window waits for a person.
-        await applyPermissions(context, settings?.permissions);
+        await applyPermissions(context, geo.permissions);
         await loadExtensions(context, extensionsToLoad(settings));
       } catch (err) {
         await browser.close().catch(() => {});
@@ -708,6 +715,7 @@ export function createEngine(config: McpConfig, flags: EngineFlags = {}, fallbac
         policyEngineClash(engine.id, settings?.policy) ??
         permissionsEngineClash(engine.id, settings?.permissions) ??
         extensionsEngineClash(engine.id, extensionsToLoad(settings)) ??
+        geolocationEngineClash(engine.id, settings?.geolocation) ??
         componentUpdatesEngineClash(engine.id, settings?.componentUpdates);
       if (clash) throw new Error(clash);
       if (engine.id === "chrome") {

@@ -11,6 +11,7 @@ import { type ProxySettings, type UserAgentMode, networkEngineClash, networkProb
 import { type IdentityPolicy, policyProblems } from "./policy.js";
 import { type PaceSettings, paceProblems } from "./pace.js";
 import { extensionProblems, extensionsEngineClash } from "./extensions.js";
+import { type Geolocation, geolocationEngineClash, geolocationProblems } from "./geolocation.js";
 import { type Permissions, permissionProblems } from "./permissions.js";
 import { ENDED_TABS, type EndedTabs } from "./tab-locks.js";
 import { parseDuration, parseSize } from "./units.js";
@@ -110,6 +111,7 @@ import { parseDuration, parseSize } from "./units.js";
  * - `typeCodes` and `consent` (format 17): typing into one-time code fields, and `"full"` when
  *   the person consents to the agent automating their own steps (`consent.ts`); command line only.
  * - `extensions` (format 18): the person's unpacked Manifest V3 extensions (`extensions.ts`).
+ * - `geolocation` (format 18): where pages are told they are (`geolocation.ts`); command line only.
  *
  * A key that is not in the file takes the default the code resolves at launch (`defaults.ts`),
  * from the context: headless or windowed, the live view, memory pressure, the engine, the policy.
@@ -196,8 +198,8 @@ const FORMAT_15_KEYS = ["keepSessionCookies", "permissions", "componentUpdates"]
 const FORMAT_16_KEYS = ["pace"] as const;
 /** The keys format 17 added: one-time code typing and consent (`consent.ts`). */
 const FORMAT_17_KEYS = ["typeCodes", "consent"] as const;
-/** The keys format 18 added: the person's own extensions (`extensions.ts`). */
-const FORMAT_18_KEYS = ["extensions"] as const;
+/** The keys format 18 added: the person's own extensions and the geolocation. */
+const FORMAT_18_KEYS = ["extensions", "geolocation"] as const;
 
 /** The values of `componentUpdates` (`network.ts`). */
 const COMPONENT_UPDATE_MODES = ["proxy", "off"] as const;
@@ -358,6 +360,8 @@ export interface IdentitySettings {
   consent?: "full";
   /** Unpacked Manifest V3 extension folders loaded at every launch (`extensions.ts`); none by default. */
   extensions?: string[];
+  /** Coordinates, or "exit" for the proxy's exit point (`geolocation.ts`); the system's when absent. */
+  geolocation?: Geolocation;
   /** ISO dates. */
   created: string;
   updated: string;
@@ -536,6 +540,9 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   extensionProblems(v.extensions, out);
   const extensionsClash = extensionsEngineClash(engineOf(v), v.extensions as string[] | undefined);
   if (extensionsClash) out.push(extensionsClash);
+  geolocationProblems(v.geolocation, out);
+  const geolocationClash = geolocationEngineClash(engineOf(v), v.geolocation);
+  if (geolocationClash) out.push(geolocationClash);
   const turningOn = {
     typeCodes: enabling.typeCodes === true,
     consent: enabling.consent ?? undefined,

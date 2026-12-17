@@ -1,9 +1,11 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { identityStateDir } from "../src/ids.js";
 import { parsePermissions, permissionProblems, permissionsEngineClash } from "../src/permissions.js";
 import { readIdentitySettings, writeIdentitySettings } from "../src/settings.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -100,7 +102,13 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
   return { url: `http://localhost:${port}/`, close: () => new Promise((r) => server.close(() => r())) };
 }
 
-async function states(url: string): Promise<string> {
+const STATES =
+  "async () => [await navigator.permissions.query({ name: 'geolocation' }).then((p) => p.state), await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r('waiting'), 3000))])].join(' ')";
+/** Where the page is told it is (identity.json `geolocation`), or the error's code. */
+const LOCATED =
+  "() => new Promise((done) => navigator.geolocation.getCurrentPosition((p) => done('at ' + p.coords.latitude + ',' + p.coords.longitude), (e) => done('error ' + e.code), { timeout: 5000 }))";
+
+async function states(url: string, function_ = STATES): Promise<string> {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [bin, "--identity", "app", "--headless"],
@@ -116,10 +124,7 @@ async function states(url: string): Promise<string> {
     const res = await client.callTool(
       {
         name: "browser_evaluate",
-        arguments: {
-          function:
-            "async () => [await navigator.permissions.query({ name: 'geolocation' }).then((p) => p.state), await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r('waiting'), 3000))])].join(' ')",
-        },
+        arguments: { function: function_ },
       },
       undefined,
       { timeout: 60_000 },
@@ -155,6 +160,31 @@ describe.skipIf(reason !== undefined)(
       expect(await states(web.url)).toMatch(/"prompt /);
       writeIdentitySettings("app", { permissions: { geolocation: "ask" } }, sb.env);
       expect(await states(web.url)).toMatch(/"prompt /);
+    }, 180_000);
+
+    it("tells a granted site the identity's geolocation or the proxy's exit, and denies it with no exit point", async () => {
+      // The site is the identity's proxy too: it answers every page and closes a CONNECT, so an
+      // exit lookup through it fails without going online.
+      const web = await site();
+      onTestFinished(() => web.close());
+      const origin = new URL(web.url).origin;
+      const permissions = { geolocation: { grant: [origin] } };
+      writeIdentitySettings("app", { permissions, geolocation: { latitude: 10.5, longitude: 20.25 } }, sb.env);
+      expect(await states(web.url, LOCATED)).toContain("at 10.5,20.25");
+      writeIdentitySettings("app", { geolocation: "exit", proxy: { server: origin } }, sb.env);
+      const dir = identityStateDir("app", sb.env);
+      mkdirSync(dir, { recursive: true });
+      const exit = {
+        proxy: origin,
+        country: "MX",
+        timezone: "America/Mexico_City",
+        latitude: 19.43,
+        longitude: -99.13,
+      };
+      writeFileSync(join(dir, "exit-geo.json"), JSON.stringify({ ...exit, checkedAt: Date.now() }));
+      expect(await states(web.url, LOCATED)).toContain("at 19.43,-99.13");
+      rmSync(join(dir, "exit-geo.json"));
+      expect(await states(web.url, LOCATED)).toContain("error 1");
     }, 180_000);
   },
 );

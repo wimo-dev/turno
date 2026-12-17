@@ -14,8 +14,9 @@ import { identityStateDir } from "./ids.js";
  *
  * The lookup is one HTTPS GET to `GEO_ENDPOINT` (GeoJS: no key, no cookies, no access logs by its
  * privacy policy) with no cookie, no identity name and no header but Host and a generic user
- * agent; only the country and the time zone are kept, in the identity's state folder, for a day
- * per proxy. `TURNO_BROWSER_EXIT_CHECK=0` turns it off. A local GeoIP database was not used: the
+ * agent; only the country, the time zone and the exit point to two decimals (about 1 km, for
+ * identity.json `geolocation: "exit"`) are kept, in the identity's state folder, for a day per
+ * proxy. `TURNO_BROWSER_EXIT_CHECK=0` turns it off. A local GeoIP database was not used: the
  * free ones need an account key or weigh tens of megabytes and go stale within a month.
  */
 
@@ -34,6 +35,9 @@ export interface ExitGeo {
   country: string;
   /** The IANA time zone of the exit address. */
   timezone: string;
+  /** The exit point to two decimals (about 1 km), when the reply had one. */
+  latitude?: number;
+  longitude?: number;
   checkedAt: number;
 }
 
@@ -59,9 +63,15 @@ function validZone(tz: string): boolean {
   }
 }
 
-/** The country and time zone in the service's reply, or why it is not one. */
-export function parseGeo(body: string): { country: string; timezone: string } | { error: string } {
-  let data: { country_code?: unknown; timezone?: unknown };
+type Found = Omit<ExitGeo, "proxy" | "checkedAt">;
+
+/** Two decimals of a coordinate the reply gives as a string or a number; NaN otherwise. */
+const coordinate = (v: unknown) =>
+  (typeof v === "string" && v.trim()) || typeof v === "number" ? Math.round(Number(v) * 100) / 100 : Number.NaN;
+
+/** The country, time zone and exit point in the service's reply, or why it is not one. */
+export function parseGeo(body: string): Found | { error: string } {
+  let data: { country_code?: unknown; timezone?: unknown; latitude?: unknown; longitude?: unknown };
   try {
     data = JSON.parse(body) as typeof data;
   } catch {
@@ -71,7 +81,8 @@ export function parseGeo(body: string): { country: string; timezone: string } | 
   const timezone = typeof data.timezone === "string" ? data.timezone : "";
   if (!/^[A-Z]{2}$/.test(country) || !validZone(timezone))
     return { error: "the lookup answered no country or time zone" };
-  return { country, timezone };
+  const [latitude, longitude] = [coordinate(data.latitude), coordinate(data.longitude)];
+  return { country, timezone, ...(Number.isFinite(latitude + longitude) ? { latitude, longitude } : {}) };
 }
 
 /** The UTC offset of a zone now, in minutes. */
@@ -259,14 +270,10 @@ async function tunnel(proxy: ExitProxy, host: string, port: number): Promise<Soc
 }
 
 /**
- * The exit's country and time zone, asked of `GEO_ENDPOINT` through the proxy. The request
+ * The exit's country, time zone and point, asked of `GEO_ENDPOINT` through the proxy. The request
  * carries nothing but the endpoint's host and a generic user agent.
  */
-export async function lookupExit(
-  proxy: ExitProxy,
-  timeoutMs = 5000,
-  endpoint = GEO_ENDPOINT,
-): Promise<{ country: string; timezone: string }> {
+export async function lookupExit(proxy: ExitProxy, timeoutMs = 5000, endpoint = GEO_ENDPOINT): Promise<Found> {
   const target = new URL(endpoint);
   let raw: Socket | undefined;
   const work = (async () => {
@@ -346,4 +353,26 @@ export function exitReport(
 ): { geo: ExitGeo; problems: string[] } | undefined {
   const geo = readExitGeo(id, env, proxyServer);
   return geo ? { geo, problems: geoProblems(geo, presented) } : undefined;
+}
+
+/** The exit point for `geolocation: "exit"` (the kept lookup's, else a new one), or why there is none. */
+export async function exitPoint(
+  identity: { id: string; env: NodeJS.ProcessEnv },
+  proxy: ExitProxy,
+  lookup: typeof lookupExit = lookupExit,
+): Promise<{ latitude: number; longitude: number } | { error: string }> {
+  if (exitCheckOff(identity.env)) return { error: "the exit lookup is off (TURNO_BROWSER_EXIT_CHECK)" };
+  let geo = readExitGeo(identity.id, identity.env, proxy.server);
+  if (geo?.latitude === undefined) {
+    try {
+      geo = { proxy: proxyKey(proxy.server), ...(await lookup(proxy)), checkedAt: Date.now() };
+    } catch (error) {
+      return { error: `the exit lookup failed (${(error as Error).message})` };
+    }
+    writeExitGeo(identity.id, identity.env, geo);
+  }
+  const { latitude, longitude } = geo;
+  return longitude === undefined
+    ? { error: "the exit lookup answered no coordinates" }
+    : { latitude: latitude!, longitude };
 }

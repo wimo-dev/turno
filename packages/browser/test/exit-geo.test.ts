@@ -23,8 +23,8 @@ const REPLY = JSON.stringify({
 });
 
 describe("the exit check", () => {
-  it("keeps only the country and the time zone of the reply", () => {
-    expect(parseGeo(REPLY)).toEqual({ country: "DE", timezone: "Europe/Berlin" });
+  it("keeps only the country, the time zone and the exit point of the reply", () => {
+    expect(parseGeo(REPLY)).toEqual({ country: "DE", timezone: "Europe/Berlin", latitude: 52.52, longitude: 13.4 });
     expect(parseGeo("<html>")).toHaveProperty("error");
   });
 
