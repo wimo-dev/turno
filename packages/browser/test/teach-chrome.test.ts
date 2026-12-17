@@ -351,7 +351,14 @@ describe.skipIf(reason)(`teach mode with a real Chrome${reason ? ` (skipped: ${r
       `${url.replace("/order", "/secrets")}`,
     );
     const values = [TOKEN, NOTE, TFA, PINK, CARD];
-    expect(reports.filter((r) => values.some((v) => r.includes(v)))).toEqual([]);
+    // Every string of each report, keys included; its numbers are metadata (`at`, an epoch-ms time
+    // that can hold TFA's digits, and `chars`), never what was typed.
+    const strings = (r: string) => JSON.stringify(JSON.parse(r), (_k, v) => (typeof v === "number" ? undefined : v));
+    expect(reports.filter((r) => values.some((v) => strings(r).includes(v)))).toEqual([]);
+    // The report CI flagged: its time held TFA's digits. A typed value is still caught.
+    const timed = JSON.stringify({ kind: "click", url, at: 1797477889934 });
+    expect([timed.includes(TFA), strings(timed).includes(TFA)]).toEqual([true, false]);
+    expect(strings(JSON.stringify({ kind: "type", value: TFA, at: 1 }))).toContain(TFA);
     expect(flow.steps.map((s) => s.tool)).toEqual([
       "browser_navigate",
       "browser_type",
