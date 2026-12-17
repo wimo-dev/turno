@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, relative } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { replaceFileSync } from "turno-core/paths";
 import { identityStateDir } from "./ids.js";
 import type { BrowserContext } from "patchright-core";
 
@@ -83,18 +84,46 @@ function seeNow(dir: string): Seen | { problem: string } {
   if (problem) return { problem };
   const m = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { name?: unknown; version?: unknown };
   const hash = createHash("sha256");
-  for (const f of readdirSync(dir, { recursive: true, encoding: "utf8" }).sort()) {
-    const st = statSync(join(dir, f));
-    if (st.isFile()) hash.update(`${relative(dir, join(dir, f))} ${st.size} ${st.mtimeMs}\n`);
-  }
+  fingerprint(dir, "", hash);
   return { name: String(m.name ?? basename(dir)), version: String(m.version ?? "?"), files: hash.digest("hex") };
+}
+
+/**
+ * Each entry's path with its size and modification time, a link's target (never followed, so a
+ * loop or a broken one is just its text), and an entry that cannot be read by its error code:
+ * the fingerprint never throws, so nothing here stops a launch.
+ */
+function fingerprint(dir: string, rel: string, hash: ReturnType<typeof createHash>): void {
+  let names: string[];
+  try {
+    names = readdirSync(join(dir, rel)).sort();
+  } catch (err) {
+    hash.update(`${rel}/ ${(err as NodeJS.ErrnoException).code}\n`);
+    return;
+  }
+  for (const name of names) {
+    const path = join(rel, name);
+    try {
+      const st = lstatSync(join(dir, path));
+      if (st.isSymbolicLink()) hash.update(`${path} -> ${readlinkSync(join(dir, path))}\n`);
+      else if (st.isDirectory()) fingerprint(dir, path, hash);
+      else hash.update(`${path} ${st.size} ${st.mtimeMs}\n`);
+    } catch (err) {
+      hash.update(`${path} ${(err as NodeJS.ErrnoException).code}\n`);
+    }
+  }
 }
 
 const seenFile = (id: string, env: NodeJS.ProcessEnv) => join(identityStateDir(id, env), "extensions.json");
 
 function readSeen(id: string, env: NodeJS.ProcessEnv): Record<string, Seen> {
-  if (!existsSync(seenFile(id, env))) return {};
-  return JSON.parse(readFileSync(seenFile(id, env), "utf8")) as Record<string, Seen>;
+  const file = seenFile(id, env);
+  if (!existsSync(file)) return {};
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as Record<string, Seen>;
+  } catch (err) {
+    throw new Error(`${file} cannot be read (${(err as Error).message}); delete it and set the extensions again`);
+  }
 }
 
 /** Keeps how `set` saw the folders it was given, for the identity's `list`; others are forgotten. */
@@ -111,11 +140,14 @@ export function rememberExtensions(
     if (now && !("problem" in now)) next[dir] = now;
   }
   mkdirSync(identityStateDir(id, env), { recursive: true, mode: 0o700 });
-  writeFileSync(seenFile(id, env), `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  // Through a rename, as identity.json is written: a reader never sees half a file.
+  const tmp = `${seenFile(id, env)}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 });
+  replaceFileSync(tmp, seenFile(id, env));
 }
 
 /**
- * One line per folder, for `show`, `doctor` and the server's start: its name and version, and a
+ * One line per folder, for `show` and the server's start: its name and version, and a
  * warning when it is missing, unreadable, not Manifest V3, or changed since `set` (with the name
  * and version then and now). A changed folder still loads as it is.
  */
@@ -124,20 +156,21 @@ export function extensionReport(id: string, env: NodeJS.ProcessEnv, dirs: readon
   try {
     seen = readSeen(id, env);
   } catch (err) {
-    const text = `${seenFile(id, env)} cannot be read (${(err as Error).message}): whether a folder changed since it was set is unknown`;
+    const text = `${(err as Error).message}: whether a folder changed since it was set is unknown`;
     return [{ dir: "", warn: true, text }];
   }
   return dirs.map((dir) => {
-    const now = seeNow(dir);
+    let now: ReturnType<typeof seeNow>;
+    try {
+      now = seeNow(dir);
+    } catch (err) {
+      now = { problem: `${dir} cannot be read: ${(err as Error).message}` };
+    }
     if ("problem" in now) return { dir, warn: true, text: now.problem };
-    const then = seen[dir];
-    const label = `${now.name} ${now.version} (${dir})`;
-    if (then && then.files !== now.files)
-      return {
-        dir,
-        warn: true,
-        text: `${label} changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`,
-      };
-    return { dir, warn: false, text: label };
+    const then = seen[dir]?.files === now.files ? undefined : seen[dir];
+    const was = then
+      ? ` changed since it was set: then ${then.name} ${then.version}, now ${now.name} ${now.version}`
+      : "";
+    return { dir, warn: then !== undefined, text: `${now.name} ${now.version} (${dir})${was}` };
   });
 }

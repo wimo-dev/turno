@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
@@ -76,10 +76,26 @@ describe("the person's own extensions on the command line", () => {
     const changed = await show();
     expect(changed).toContain(`one 2.0 (${one}) changed since it was set: then one 1.0, now one 2.0`);
     expect(changed).toContain(`${two} does not exist`);
-    // Set again, the folder as it is now is what later changes are measured against.
     await json(["work", "--extension", one]);
     expect(await show()).not.toContain("changed since it was set");
     chmodSync(join(one, "manifest.json"), 0o200);
     expect(await show()).toMatch(/the manifest.json of .* cannot be read \(EACCES\)/);
+  });
+
+  it("a broken link, an unreadable folder or a looping link inside one never stops set or show", async () => {
+    const one = folder("one");
+    symlinkSync(join(one, "nowhere"), join(one, "broken"));
+    symlinkSync(one, join(one, "loop"));
+    mkdirSync(join(one, "node_modules", "locked"), { recursive: true });
+    chmodSync(join(one, "node_modules", "locked"), 0o000);
+    try {
+      await json(["work", "--extension", one]);
+      expect(await show()).toContain(`one 1.0 (${one})`);
+      expect(await show()).not.toContain("changed since it was set");
+      rmSync(join(one, "broken"));
+      expect(await show()).toContain(`one 1.0 (${one}) changed since it was set: then one 1.0, now one 1.0`);
+    } finally {
+      chmodSync(join(one, "node_modules", "locked"), 0o700);
+    }
   });
 });

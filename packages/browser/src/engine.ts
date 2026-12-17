@@ -427,8 +427,12 @@ const chromeEngine: Engine = {
         await applyPermissions(context, geo.permissions);
         // A folder changed since it was set still loads as it is; the log says so.
         if (identity)
-          for (const e of extensionReport(identity.id, identity.env, extensionsToLoad(settings)))
-            if (e.warn) process.stderr.write(`turno-browser-mcp: extension ${e.text}\n`);
+          try {
+            for (const e of extensionReport(identity.id, identity.env, extensionsToLoad(settings)))
+              if (e.warn) process.stderr.write(`turno-browser-mcp: extension ${e.text}\n`);
+          } catch (err) {
+            process.stderr.write(`turno-browser-mcp: the extension report failed: ${(err as Error).message}\n`);
+          }
         await loadExtensions(context, extensionsToLoad(settings));
       } catch (err) {
         await browser.close().catch(() => {});

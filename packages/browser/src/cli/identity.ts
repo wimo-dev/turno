@@ -1421,10 +1421,10 @@ export async function set(c: Ctx, id: string, args: string[], io: Io): Promise<n
     // The password is stored only once the settings it goes with are valid.
     if (storePassword && !dryRun) rehearse(m, id, patch, io.env);
     if (!dryRun) await storePassword?.();
-    settings = dryRun ? rehearse(m, id, patch, io.env) : m.writeIdentitySettings(id, patch, io.env);
-    // How each folder given looks now: show and doctor say when one changes after this.
+    // How each folder given looks now, kept first: show says when one changes after this.
     if (!dryRun && extensions !== undefined)
-      rememberExtensions(id, io.env, settings.extensions ?? [], (p.values.extension as string[] | undefined) ?? []);
+      rememberExtensions(id, io.env, extensions ?? [], (p.values.extension as string[] | undefined) ?? []);
+    settings = dryRun ? rehearse(m, id, patch, io.env) : m.writeIdentitySettings(id, patch, io.env);
   } catch (err) {
     if ((err as Error).name === "IdentityError") return fail(flagMessage((err as Error).message));
     throw err;

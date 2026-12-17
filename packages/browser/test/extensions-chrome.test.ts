@@ -50,9 +50,7 @@ async function marked(id: string, url: string, writes: string[] = []): Promise<s
     stderr: "pipe",
   });
   running.push(transport);
-  transport.stderr?.on("data", (d) => {
-    logs += d;
-  });
+  transport.stderr?.on("data", (d) => (logs += d));
   const client = new Client({ name: "extensions", version: "0.0.0" });
   await client.connect(transport);
   const opened = await client.callTool({ name: "browser_navigate", arguments: { url } });
