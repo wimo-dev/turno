@@ -91,6 +91,19 @@ const box = (other: string, widget: string) => `<title>Sign up</title><p>Verify 
   });</script>`;
 const TURNSTILE = `<div class="cf-turnstile" data-sitekey="0x4AAAAAAAtestkey00"><iframe src="BOX"></iframe></div>`;
 const HCAPTCHA = `<div class="h-captcha" data-sitekey="10000000-test"><iframe src="BOX?say=images#frame=checkbox"></iframe></div>`;
+/**
+ * Friendly Captcha's first release started by its button (data-start="none"), with a field name of
+ * its own: a trusted click starts its work, and the token comes 2 s later (never, with `stuck`).
+ * `value` is what the field holds first; `v2` draws the second release's frame instead.
+ */
+const friendlyClick = (
+  q: URLSearchParams,
+) => `<title>Sign up</title><form><div class="frc-captcha" data-sitekey="FCMTEST"
+  data-start="none" data-solution-field-name="captcha">${q.has("v2") ? '<iframe class="frc-i-widget"></iframe>' : '<button type="button" class="frc-button">Click to start verification</button>'}
+  <input type="hidden" name="captcha" value="${q.get("value") ?? ".UNSTARTED"}"></div></form>
+  <script>const b = document.querySelector(".frc-button"), f = document.getElementsByName("captcha")[0];
+  b?.addEventListener("click", (e) => { if (!e.isTrusted) return; b.remove(); f.value = ".UNFINISHED";
+    ${q.has("stuck") ? "" : `setTimeout(() => { f.value = "${TOKEN}"; }, 2000);`} });</script>`;
 const CHECKBOX = `<label><input type="checkbox" id="checkbox"> I am human</label>
   <script>document.addEventListener("click", (e) => { if (e.isTrusted) parent.postMessage(new URLSearchParams(location.search).get("say") ?? "token", "*"); }, { once: true });</script>`;
 
@@ -166,6 +179,7 @@ async function web(llmReply: (prompt: string) => string): Promise<Web> {
     if (path === "/box") return void res.end(CHECKBOX);
     if (path === "/turnstile") return void res.end(box(other, TURNSTILE));
     if (path === "/hcaptcha") return void res.end(box(other, HCAPTCHA));
+    if (path === "/friendly-click") return void res.end(friendlyClick(query));
     if (path === "/marker") return void res.end(box(other, TURNSTILE.replace("BOX", "BOX?say=marker")));
     if (path === "/blocked") return void res.end(`<h1>You have been blocked</h1>${box(other, TURNSTILE)}`);
     if (path === "/own") {
@@ -527,6 +541,34 @@ describe.skipIf(reason !== undefined)(
         ["a.x.localhost", "turnstile", false],
         ["a.x.localhost", "turnstile", true],
         ["b.x.localhost", "hcaptcha", false],
+      ]);
+    }, 90_000);
+
+    it("under consent clicks Friendly Captcha's start button, and none when it has started or finished on its own", async () => {
+      const site = await web(() => "");
+      onTestFinished(() => site.close());
+      addIdentity("own", sb.env);
+      writeIdentitySettings("own", { consent: "full" }, sb.env);
+      const client = await start("own");
+      const solve = async (query: string) => {
+        await call(client, "browser_navigate", { url: `${site.url}/friendly-click?${query}` });
+        return (await call(client, "browser_solve_captcha")).text;
+      };
+      const solved = await solve("");
+      expect(solved).toContain(
+        "Widget: Friendly Captcha\nClicked its checkbox with this browser's own input (consent)",
+      );
+      expect(solved).toContain("The widget put its token into the page.");
+      expect(await solve(`value=${TOKEN}`)).toContain("The widget has its token already; no click was made.");
+      expect(await solve("value=.UNFINISHED")).toContain("The widget is at work on its own");
+      expect(await solve("v2")).toContain(
+        "no checkbox click (Friendly Captcha's second release keeps its button in a frame",
+      );
+      expect(await solve("stuck")).toContain("Not passed: no token came within 30 s.");
+      expect(readSolves("own", sb.env).map((s) => [s.widget, s.ok])).toEqual([
+        ["friendlycaptcha", false],
+        ["friendlycaptcha", true],
+        ["friendlycaptcha", false],
       ]);
     }, 90_000);
 

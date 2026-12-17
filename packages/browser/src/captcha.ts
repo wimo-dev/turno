@@ -30,7 +30,8 @@ import { names } from "./names.js";
  * - Many sites' terms forbid solving their captchas by machine; the docs say so and say it is
  *   meant for the person's own accounts.
  * - Under the identity's consent (`consent.ts`) it is listed without a key too, and first clicks a
- *   Turnstile or hCaptcha checkbox itself (`localClick`), with no third party involved.
+ *   Turnstile or hCaptcha checkbox, or Friendly Captcha's start button, itself (`localClick`),
+ *   with no third party involved.
  */
 
 /** The widgets a token answers, with the task type of the task protocol and where the token goes. */
@@ -283,15 +284,59 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
     .catch(() => []);
 }
 
-/** Where a widget's checkbox is: its frame in the page, the box in that frame, and what shows image puzzles. */
-const CHECKBOXES: Partial<Record<WidgetKind, { frame: string; box: string; images?: string }>> = {
+/**
+ * Where a widget's checkbox is: its frame in the page (none: the page itself), the box, what shows
+ * image puzzles, and how long its token may take.
+ */
+const CHECKBOXES: Partial<Record<WidgetKind, { frame?: string; box: string; images?: string; waitMs?: number }>> = {
   turnstile: { frame: '.cf-turnstile iframe, iframe[src*="challenges.cloudflare.com"]', box: "input, label" },
   hcaptcha: { frame: 'iframe[src*="frame=checkbox"]', box: "#checkbox", images: 'iframe[src*="frame=challenge"]' },
+  // The first release's start button; its work (a proof of work) can take a slow machine a while.
+  friendlycaptcha: { box: ".frc-captcha .frc-button", waitMs: 30_000 },
 };
 const LOCAL_CLICK = "local-click";
 const CLICKS_PER_SITE = 2;
 const CLICK_WINDOW_MS = 30 * 60_000;
 const CLICK_WAIT_MS = 15_000;
+/**
+ * The names of the widget's response fields: its kind's, and a Friendly Captcha widget's own
+ * (data-solution-field-name in the first release, data-form-field-name in the second).
+ */
+async function fieldNames(page: Page, widget: CaptchaWidget): Promise<string[]> {
+  const own =
+    widget.kind !== "friendlycaptcha"
+      ? []
+      : await page
+          .evaluate(() =>
+            Array.from(document.querySelectorAll<HTMLElement>(".frc-captcha"))
+              .flatMap((b) => [b.dataset.solutionFieldName, b.dataset.formFieldName])
+              .filter((n): n is string => Boolean(n)),
+          )
+          .catch(() => []);
+  return [...new Set([...WIDGETS[widget.kind].fields, ...own])];
+}
+
+/** What the fields hold: a token, Friendly Captcha's marker of work under way, or neither. */
+function fieldState(page: Page, names: string[]): Promise<"token" | "working" | "none"> {
+  return page
+    .evaluate((names) => {
+      const values = names.flatMap((n) =>
+        Array.from(document.getElementsByName(n), (f) => (f as HTMLInputElement).value),
+      );
+      // A value starting with "." is a widget's marker until its token (Friendly Captcha's ".UNSTARTED").
+      if (values.some((v) => /^[^.]/.test(v))) return "token" as const;
+      return values.some((v) => v === ".FETCHING" || v === ".UNFINISHED") ? ("working" as const) : ("none" as const);
+    }, names)
+    .catch(() => "none" as const);
+}
+
+/** A result that says what the widget did without a click. */
+function unclicked(widget: CaptchaWidget, text: string): ToolResult {
+  return {
+    content: [{ type: "text", text: ["### Captcha", `Widget: ${WIDGETS[widget.kind].label}`, text].join("\n") }],
+  };
+}
+
 /** The checkboxes clicked, per page: a document's time origin, the widget kind and its site key. */
 const clicked = new WeakMap<Page, Set<string>>();
 
@@ -311,14 +356,27 @@ async function localClick(
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
   const found = classifyChallenge(await page.content().catch(() => ""));
   if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
+  const names = await fieldNames(page, widget);
+  // Friendly Captcha may start on the form's focus, or have finished on its own: no click then.
+  const state = widget.kind === "friendlycaptcha" ? await fieldState(page, names) : "none";
+  if (state === "token")
+    return unclicked(widget, "The widget has its token already; no click was made.\nNext: submit the form now.");
+  if (state === "working")
+    return unclicked(
+      widget,
+      "The widget is at work on its own (it starts when the form gets focus); no click was made. Call browser_solve_captcha again in a few seconds.",
+    );
+  // The second release's button is in a frame its API serves, not read yet.
+  if (widget.kind === "friendlycaptcha" && (await page.locator(".frc-captcha iframe").count()) > 0)
+    return "Friendly Captcha's second release keeps its button in a frame this browser does not click yet";
   const host = new URL(page.url()).hostname;
   const site = siteKey(host);
   const load = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
   const key = `${load} ${widget.kind} ${widget.siteKey}`;
-  const frame = page.locator(where.frame).first();
-  const frameBox = await frame.boundingBox({ timeout: 5_000 }).catch(() => null);
-  const inside = frame.contentFrame().locator(where.box).first();
-  let box = frameBox && (await inside.boundingBox({ timeout: 5_000 }).catch(() => null));
+  const frame = where.frame ? page.locator(where.frame).first() : undefined;
+  const frameBox = frame ? await frame.boundingBox({ timeout: 5_000 }).catch(() => null) : undefined;
+  const inside = (frame ? frame.contentFrame() : page).locator(where.box).first();
+  let box = frameBox !== null ? await inside.boundingBox({ timeout: 5_000 }).catch(() => null) : null;
   // Turnstile draws its checkbox at the left of its frame, 30 px in.
   if (!box && frameBox && widget.kind === "turnstile")
     box = { x: frameBox.x + 18, y: frameBox.y + frameBox.height / 2 - 12, width: 24, height: 24 };
@@ -350,26 +408,21 @@ async function localClick(
   }
   done.add(key);
   await input.clickIn(page, box);
-  const look = { images: where.images ?? "", names: [...WIDGETS[widget.kind].fields] };
+  const waitMs = where.waitMs ?? CLICK_WAIT_MS;
   let outcome = "none";
-  for (const end = Date.now() + CLICK_WAIT_MS; outcome === "none" && Date.now() < end; ) {
+  for (const end = Date.now() + waitMs; outcome === "none" && Date.now() < end; ) {
     await new Promise((r) => setTimeout(r, 250));
-    outcome = await page
-      .evaluate(({ images, names }) => {
-        if (images && document.querySelector(images)?.getBoundingClientRect().height) return "images";
-        // A value starting with "." is a widget's marker until its token (Friendly Captcha's ".UNSTARTED").
-        const filled = names.some((n) =>
-          Array.from(document.getElementsByName(n)).some((f) => /^[^.]/.test((f as HTMLInputElement).value)),
-        );
-        return filled ? "token" : "none";
-      }, look)
-      .catch(() => "none");
+    const images = where.images
+      ? await page
+          .evaluate((s) => Boolean(document.querySelector(s)?.getBoundingClientRect().height), where.images)
+          .catch(() => false)
+      : false;
+    outcome = images ? "images" : (await fieldState(page, names)) === "token" ? "token" : "none";
   }
   const ok = outcome === "token";
   // A token line that cannot be written fails the call: the click's own line is in already.
   if (ok) recordSolve(identity.id, identity.env, { ...line, ok });
-  const why =
-    outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${CLICK_WAIT_MS / 1000} s`;
+  const why = outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${waitMs / 1000} s`;
   const next = solver ? "Call browser_solve_captcha again for the configured solver, or hand it" : "Hand it";
   const text = [
     "### Captcha",
@@ -395,10 +448,6 @@ async function applyToken(
   const fields = await page.evaluate(
     ({ names, token, frc }: { names: string[]; token: string; frc: boolean }) => {
       const boxes = frc ? Array.from(document.querySelectorAll<HTMLElement>(".frc-captcha")) : [];
-      // A Friendly Captcha widget may name its field: data-solution-field-name (first release),
-      // data-form-field-name (second).
-      for (const box of boxes)
-        for (const name of [box.dataset.solutionFieldName, box.dataset.formFieldName]) if (name) names.push(name);
       let set = 0;
       for (const name of new Set(names)) {
         for (const el of Array.from(document.querySelectorAll(`[name="${CSS.escape(name)}"], #${CSS.escape(name)}`))) {
@@ -413,7 +462,7 @@ async function applyToken(
       for (const box of boxes) box.replaceWith(box.cloneNode(true));
       return set;
     },
-    { names: [...WIDGETS[widget.kind].fields], token, frc: widget.kind === "friendlycaptcha" },
+    { names: await fieldNames(page, widget), token, frc: widget.kind === "friendlycaptcha" },
   );
   let callback = false;
   if (widget.callback && /^[A-Za-z_$][\w$.]*$/.test(widget.callback)) {
@@ -479,7 +528,7 @@ function solveSchema(): ToolSchema {
       "Solve the captcha widget on the current tab (reCAPTCHA v2, hCaptcha, Turnstile or Friendly Captcha) through the solver service the person configured for this browser identity, and put the token into the page.",
       "Call it only when a captcha stands between you and a step the person asked for on their own account; then submit the form yourself, before the token expires (about two minutes).",
       "It does not answer full-page browser checks, verify-it's-you prompts or block pages: hand those to the person.",
-      "When the person gave this identity their consent, it first clicks a Turnstile or hCaptcha checkbox with the browser's own input, once per widget and page load, and asks no solver.",
+      "When the person gave this identity their consent, it first clicks a Turnstile or hCaptcha checkbox, or Friendly Captcha's start button, with the browser's own input, once per widget and page load, and asks no solver.",
       "The solver sees the page URL and the widget. Every use is logged in the identity's reputation log.",
     ].join(" "),
     inputSchema: z.object({}),
