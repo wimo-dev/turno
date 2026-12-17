@@ -433,11 +433,7 @@ export class HumanInput {
     return await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   }
 
-  /**
-   * A click at a point drawn inside `box` (page coordinates) at `full`, whatever the page's level:
-   * the checkbox click of `browser_solve_captcha` (`captcha.ts`), which may aim into another
-   * origin's frame. Chrome's own input pipeline, so the page sees a trusted click.
-   */
+  /** A trusted click inside `box` (page coordinates) at `full`, whatever the page's level (`captcha.ts`). */
   async clickIn(page: Page, box: Box): Promise<void> {
     const point = pickPoint(box, this.rng);
     await this.travel(page, point, Math.min(box.width, box.height), "full");

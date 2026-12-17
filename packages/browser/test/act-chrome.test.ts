@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { chmodSync, readFileSync } from "node:fs";
 import { type IncomingMessage, type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -478,22 +478,28 @@ describe.skipIf(reason !== undefined)(
       writeIdentitySettings("own", { consent: "full" }, sb.env);
       const client = await start("own");
       expect((await client.listTools()).tools.map((t) => t.name)).toContain("browser_solve_captcha");
-      const opened = await call(client, "browser_navigate", { url: `${site.url}/turnstile` });
-      expect(opened.text).toContain(
-        "Call browser_solve_captcha: under the identity's consent it clicks the checkbox itself.",
-      );
-      const solved = await call(client, "browser_solve_captcha");
-      expect(solved.error, solved.text).toBe(false);
+      // Two subdomains of one site share its cap.
+      const sub = (name: string, path: string) => site.url.replace("127.0.0.1", `${name}.x.localhost`) + path;
+      const opened = await call(client, "browser_navigate", { url: sub("a", "/turnstile") });
+      expect(opened.text).toContain("Call browser_solve_captcha: under the identity's consent it clicks the checkbox");
+      // A click the log cannot count is not made.
+      chmodSync(reputationPath("own", sb.env), 0o444);
+      expect((await call(client, "browser_solve_captcha")).text).toContain("no checkbox click: the reputation log");
+      chmodSync(reputationPath("own", sb.env), 0o644);
+      // Calls in parallel on one load: one click, and the others refused.
+      const calls = await Promise.all([1, 2, 3].map(() => call(client, "browser_solve_captcha")));
+      const solved = calls.find((c) => !c.error)!;
       expect(solved.text).toContain("Widget: Turnstile\nClicked its checkbox with this browser's own input (consent)");
       expect(solved.text).toContain("The widget put its token into the page.");
+      expect(
+        calls.filter((c) => c.text.includes("its checkbox was clicked once on this page load already")).length,
+      ).toBe(2);
       const value = await call(client, "browser_evaluate", {
         function: "() => document.getElementsByName('cf-turnstile-response')[0].value === '" + TOKEN + "'",
       });
       expect(value.text).toContain("true");
-      const again = await call(client, "browser_solve_captcha");
-      expect(again.text).toContain("no checkbox click (its checkbox was clicked once on this page load already)");
 
-      await call(client, "browser_navigate", { url: `${site.url}/hcaptcha` });
+      await call(client, "browser_navigate", { url: sub("b", "/hcaptcha") });
       const images = await call(client, "browser_solve_captcha");
       expect(images.error).toBe(true);
       expect(images.text).toContain("Not passed: the widget asked for image puzzles. Hand it to the person");
@@ -501,13 +507,15 @@ describe.skipIf(reason !== undefined)(
       expect((await call(client, "browser_solve_captcha")).text).toContain(
         "no checkbox click (a click does not answer a block page)",
       );
-      await call(client, "browser_navigate", { url: `${site.url}/turnstile` });
+      await call(client, "browser_navigate", { url: sub("c", "/turnstile") });
       expect((await call(client, "browser_solve_captcha")).text).toMatch(
-        /no checkbox click \(2 checkbox clicks on 127\.0\.0\.1 in 30 minutes already; the next in (29|30) min\)/,
+        /no checkbox click \(2 checkbox clicks on x\.localhost in 30 minutes already; the next in (29|30) min\)/,
       );
-      expect(readSolves("own", sb.env).map((s) => [s.widget, s.provider, s.ok])).toEqual([
-        ["turnstile", "local-click", true],
-        ["hcaptcha", "local-click", false],
+      // Each click's line goes in as it clicks; a token adds the solved one.
+      expect(readSolves("own", sb.env).map((s) => [s.site, s.widget, s.ok])).toEqual([
+        ["a.x.localhost", "turnstile", false],
+        ["a.x.localhost", "turnstile", true],
+        ["b.x.localhost", "hcaptcha", false],
       ]);
     }, 90_000);
   },

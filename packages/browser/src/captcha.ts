@@ -1,6 +1,7 @@
 import type { Page } from "patchright-core";
 import { secretStore } from "turno-core/secrets";
 import { classifyChallenge } from "./detectors.js";
+import { siteKey } from "./health.js";
 import type { HumanInput } from "./human-input.js";
 import { type CaptchaSettings, allowedEndpoint, captchaTimeoutMs } from "./opt-in-settings.js";
 import { readSolves, recordSolve } from "./reputation.js";
@@ -284,10 +285,7 @@ async function findWidgets(page: Page): Promise<CaptchaWidget[]> {
 
 /** Where a widget's checkbox is: its frame in the page, the box in that frame, and what shows image puzzles. */
 const CHECKBOXES: Partial<Record<WidgetKind, { frame: string; box: string; images?: string }>> = {
-  turnstile: {
-    frame: '.cf-turnstile iframe, iframe[src^="https://challenges.cloudflare.com/"]',
-    box: 'input[type="checkbox"], label',
-  },
+  turnstile: { frame: '.cf-turnstile iframe, iframe[src*="challenges.cloudflare.com"]', box: "input, label" },
   hcaptcha: { frame: 'iframe[src*="frame=checkbox"]', box: "#checkbox", images: 'iframe[src*="frame=challenge"]' },
 };
 const LOCAL_CLICK = "local-click";
@@ -298,9 +296,9 @@ const CLICK_WAIT_MS = 15_000;
 const clicked = new WeakMap<Page, Set<string>>();
 
 /**
- * Clicks the widget's checkbox with the browser's own input at `full` (`HumanInput.clickIn`) and
- * waits for its token: a result, or why it did not click. At most one click per widget and page
- * load, and `CLICKS_PER_SITE` per host in `CLICK_WINDOW_MS`, counted in the reputation log.
+ * Clicks the widget's checkbox (`HumanInput.clickIn`) and waits for its token: a result, or why it
+ * did not click. One click per widget and load, `CLICKS_PER_SITE` per `siteKey` in the window, from
+ * the reputation log: its line (`ok: false`, a token adds `ok: true`) goes in before the click.
  */
 async function localClick(
   page: Page,
@@ -313,20 +311,10 @@ async function localClick(
   if (!where) return `${WIDGETS[widget.kind].label} has no checkbox this browser clicks`;
   const found = classifyChallenge(await page.content().catch(() => ""));
   if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
-  const site = new URL(page.url()).hostname;
+  const host = new URL(page.url()).hostname;
+  const site = siteKey(host);
   const load = await page.evaluate(() => performance.timeOrigin).catch(() => 0);
   const key = `${load} ${widget.kind} ${widget.siteKey}`;
-  const done = clicked.get(page) ?? new Set<string>();
-  clicked.set(page, done);
-  if (done.has(key)) return "its checkbox was clicked once on this page load already";
-  const since = Date.now() - CLICK_WINDOW_MS;
-  const recent = readSolves(identity.id, identity.env).filter(
-    (s) => s.provider === LOCAL_CLICK && s.site === site && Date.parse(s.ts) > since,
-  );
-  if (recent.length >= CLICKS_PER_SITE) {
-    const minutes = Math.ceil((Date.parse(recent[0]!.ts) - since) / 60_000);
-    return `${CLICKS_PER_SITE} checkbox clicks on ${site} in 30 minutes already; the next in ${minutes} min`;
-  }
   const frame = page.locator(where.frame).first();
   const frameBox = await frame.boundingBox({ timeout: 5_000 }).catch(() => null);
   const inside = frame.contentFrame().locator(where.box).first();
@@ -335,6 +323,26 @@ async function localClick(
   if (!box && frameBox && widget.kind === "turnstile")
     box = { x: frameBox.x + 18, y: frameBox.y + frameBox.height / 2 - 12, width: 24, height: 24 };
   if (!box) return "its checkbox did not show";
+  // From here to the click, nothing awaits.
+  const done = clicked.get(page) ?? new Set<string>();
+  clicked.set(page, done);
+  if (done.has(key)) return "its checkbox was clicked once on this page load already";
+  const since = Date.now() - CLICK_WINDOW_MS;
+  const recent = readSolves(identity.id, identity.env).filter(
+    (s) => s.provider === LOCAL_CLICK && !s.ok && siteKey(s.site) === site && Date.parse(s.ts) > since,
+  );
+  if (recent.length >= CLICKS_PER_SITE) {
+    const minutes = Math.ceil((Date.parse(recent[0]!.ts) - since) / 60_000);
+    return `${CLICKS_PER_SITE} checkbox clicks on ${site} in 30 minutes already; the next in ${minutes} min`;
+  }
+  const line = { site: host, widget: widget.kind, provider: LOCAL_CLICK };
+  try {
+    recordSolve(identity.id, identity.env, { ...line, ok: false });
+  } catch (error) {
+    return fail(
+      `no checkbox click: the reputation log, which counts the clicks, cannot be written (${(error as Error).message})`,
+    );
+  }
   done.add(key);
   await input.clickIn(page, box);
   const look = { images: where.images ?? "", names: [...WIDGETS[widget.kind].fields] };
@@ -352,11 +360,8 @@ async function localClick(
       .catch(() => "none");
   }
   const ok = outcome === "token";
-  try {
-    recordSolve(identity.id, identity.env, { site, widget: widget.kind, provider: LOCAL_CLICK, ok });
-  } catch {
-    /* the log is best effort, as the solver's */
-  }
+  // A token line that cannot be written fails the call: the click's own line is in already.
+  if (ok) recordSolve(identity.id, identity.env, { ...line, ok });
   const why =
     outcome === "images" ? "the widget asked for image puzzles" : `no token came within ${CLICK_WAIT_MS / 1000} s`;
   const next = solver ? "Call browser_solve_captcha again for the configured solver, or hand it" : "Hand it";

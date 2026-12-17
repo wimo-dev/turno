@@ -154,14 +154,13 @@ identity goes.
 ### The checkbox click under consent
 
 With `turno-browser set <id> --consent full`, `browser_solve_captcha` is listed without a key too,
-on the `chrome` engine. On a Turnstile or hCaptcha widget it first clicks the checkbox itself, with
-Chrome's own input at the `full` humanize level, and waits up to 15 seconds for the widget's token;
-nothing goes to a solver. It clicks once per widget and page load, at most twice per site every 30
-minutes, and never on a page that blocks the browser or says the account is locked. When the widget
-asks for image puzzles or no token comes, the result says so, and the step goes to the configured
-solver, if there is one, or to you. Each click is a line in the reputation log with the provider
-`local-click`. `turno-browser set <id> --no-captcha` or `captcha` in the policy's `disabled` turns
-it off with the solver.
+on `chrome`. On a Turnstile or hCaptcha widget it first clicks the checkbox itself, with Chrome's own
+input at the `full` humanize level, and waits up to 15 seconds for the token; nothing goes to a
+solver. It clicks once per widget and page load, at most twice per site (subdomains included) every
+30 minutes, never on a block or locked-account page. Image puzzles or no token go to the solver, if
+there is one, or to you. Each click is a `local-click` line in the reputation log, written before it
+clicks (no line, no click). `"captcha": false` in `identity.json` or `--disable captcha` turns it
+off; `--no-captcha` only removes the solver's settings.
 
 Say plainly what it means before you turn on a solver:
 
