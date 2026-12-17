@@ -19,8 +19,22 @@ export interface RewriteAccess {
   carries(text: string): boolean;
   admit(pattern: string): Promise<string | undefined>;
   added(): Promise<void>;
-  /** The pace's budgets of `to` the request's own URL did not pay: why it may not go, if so (`PaceRoute.charge`). */
+  /** The pace's budgets of `to` no URL the request paid for matched: why it may not go, if so (`PaceRoute.charge`). */
   charge(request: Request, to: string): Promise<string | undefined>;
+}
+
+/** Every rule's handler, on any context and of any session. */
+const rewriting = new WeakSet<RewriteHandler>();
+
+/**
+ * Whether a rule that runs after `handler` matches `url`, and so takes the request on: Playwright
+ * runs a context's routes in the order of its `_routes` (the one added last first), each matched
+ * against the URL as the routes before it left it.
+ */
+function takenOn(context: BrowserContext, handler: RewriteHandler, url: string): boolean {
+  const routes = (context as unknown as { _routes?: { handler: unknown; matches(url: string): boolean }[] })._routes;
+  const at = routes?.findIndex((r) => r.handler === handler) ?? -1;
+  return at >= 0 && routes!.slice(at + 1).some((r) => rewriting.has(r.handler as RewriteHandler) && r.matches(url));
 }
 
 /** Why the request at `from` goes on unchanged instead of to `to`: not an address, another site, or https dropped. */
@@ -106,11 +120,19 @@ export function routeRewriteTool(): TurnoTool {
       // A request that carries a vault value, or whose new URL would leave its site or https, goes on unchanged,
       // as does one the rule fails on; a body edit applies only to a text body it finds something in.
       const handler: RewriteHandler = async (route) => {
+        const request = route.request();
+        // The URL the request leaves with pays its budgets (paced by its own URL first), unless a rule
+        // after this one takes it on: a URL it only passes through between rules is never charged.
+        const go = async (to?: { url: string; headers: Record<string, string>; postData?: string }) => {
+          const out = to?.url ?? request.url();
+          if (!takenOn(a.context, handler, out) && (await a.charge(request, out)) !== undefined)
+            return await route.abort("aborted").catch(() => {});
+          await route.fallback(to);
+        };
         try {
-          const request = route.request();
           const [headers, raw, url] = [await request.allHeaders(), request.postDataBuffer(), rule.url ?? request.url()];
           const carried = [request.url(), raw?.toString() ?? "", ...Object.values(headers)].some((v) => a.carries(v));
-          if (carried || urlProblem(request.url(), url)) return await route.fallback();
+          if (carried || urlProblem(request.url(), url)) return await go();
           for (const [name, value] of Object.entries(rule.headers ?? {}))
             if (value === null) delete headers[name.toLowerCase()];
             else headers[name.toLowerCase()] = value;
@@ -121,10 +143,7 @@ export function routeRewriteTool(): TurnoTool {
             : typeof rule.body === "string"
               ? rule.body
               : undefined;
-          // Paced by its own URL first; a new URL pays the budgets of its own too.
-          if (url !== request.url() && (await a.charge(request, url)) !== undefined)
-            return await route.abort("aborted").catch(() => {});
-          await route.fallback({ url, headers, ...(postData !== undefined ? { postData } : {}) });
+          await go({ url, headers, ...(postData !== undefined ? { postData } : {}) });
         } catch {
           await route.fallback().catch(() => {});
         }
@@ -132,6 +151,7 @@ export function routeRewriteTool(): TurnoTool {
       const old = a.rules.get(pattern);
       if (old) await a.context.unroute(pattern, old);
       a.rules.set(pattern, handler);
+      rewriting.add(handler);
       await a.context.route(pattern, handler);
       await a.added();
       return { content: [{ type: "text", text: `### Result\nRewriting requests that match ${pattern}.` }] };

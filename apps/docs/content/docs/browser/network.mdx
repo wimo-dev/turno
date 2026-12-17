@@ -42,7 +42,7 @@ cache stands in for it. Camoufox blocks through a route too.
 
 `browser_route_rewrite` sends the HTTP requests a pattern matches to another URL of the same site, with no user name or password in it,
 inside Chrome; a request it would take to another site or from https to http goes on unchanged. A rule is a route with a body of its own for
-[the vault's guards](/docs/browser/vault), the pace holds its requests by their original URL and then by the new one, for the budgets the original did not match (a request held by both waits for both), and `browser_unroute` removes it, as does the end of its session. Chrome only, not in attach mode, and left out with the `network` capability or policy feature.
+[the vault's guards](/docs/browser/vault), the pace holds its requests by their original URL and then by the URL a rule, or the last of rules in a row, sends them to, for the budgets the original did not match (a request held by both waits for both; a URL it only passes through between rules is not paced), and `browser_unroute` removes it, as does the end of its session. Chrome only, not in attach mode, and left out with the `network` capability or policy feature.
 
 It can also set or remove request headers (`null` removes one; never `Cookie`, `Authorization`,
 `Proxy-Authorization` or `Host`; a name must be a header name and a value holds no line break) and change

@@ -23,6 +23,7 @@ const PAGES: Record<string, string> = {
   "/sendc": `<script>fetch("/x/c")</script>`,
   "/sendp": `<script>fetch("/x/p/1")</script>`,
   "/imgs": `<img src="/y/1"><img src="/y/2">`,
+  "/sendn": `<script>fetch("/x/n/1")</script>`,
   "/login": `<form method="post" action="/api/login"><input name="username" autocomplete="username"><input name="password" type="password" autocomplete="current-password"><button>Sign in</button></form>`,
 };
 
@@ -51,6 +52,7 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
         budget("127.0.0.1:*/x/e"),
         budget("127.0.0.1:*/x/p/*"),
         budget("127.0.0.1:*/x/img"),
+        budget("127.0.0.1:*/x/m/*"),
       ],
     };
     writeIdentitySettings("rw", { pace }, sb.env);
@@ -141,5 +143,17 @@ describe.skipIf(reason !== undefined)(reason ? `route rewrite (skipped: ${reason
     const imgs = () => seen.filter((s) => s.path === "/x/img").map((s) => s.at);
     await expect.poll(() => imgs().length, { timeout: 15_000 }).toBe(2);
     expect(Math.abs(imgs()[1]! - imgs()[0]!)).toBeLessThan(2_000);
+    // A URL a request only passes through between rules never goes out: its budget (/x/m/*) is not paid.
+    for (const [from, to] of [
+      ["m/1", "q/1"],
+      ["n/1", "m/1"],
+    ])
+      expect(await rewrite(`${base}/x/${from}`, `${base}/x/${to}`)).not.toMatch(/^error/);
+    const told: string[] = [];
+    for (const _ of [1, 2]) told.push(await call("browser_navigate", { url: `${base}/sendn` }));
+    const qs = () => seen.filter((s) => s.path === "/x/q/1").map((s) => s.at);
+    await expect.poll(() => qs().length, { timeout: 15_000 }).toBe(2);
+    told.push(await call("browser_navigate", { url: `${base}/blank` }));
+    expect([qs()[1]! - qs()[0]! < 2_000, told.join("\n").includes("/x/m/")]).toEqual([true, false]);
   }, 120_000);
 });
