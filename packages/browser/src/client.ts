@@ -8,7 +8,7 @@ import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontex
 import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ensurePrivateDir } from "turno-core/paths";
-import { pidAlive } from "turno-core/process";
+import { type ProcTable, pidAlive } from "turno-core/process";
 import { BackgroundError, OWNER_HEADER } from "./background-protocol.js";
 import {
   type BackgroundState,
@@ -39,6 +39,13 @@ export type { BackgroundState } from "./background-state.js";
 
 export interface BackgroundClientOptions {
   env?: NodeJS.ProcessEnv;
+  /**
+   * The process table to check a server's pid against, for a caller that read it a moment ago
+   * (`turno-browser do` reads it once per command). Not a setting. Only the first check of a call
+   * uses it: waiting for a server to start, and trying again after the connection failed, read
+   * the table anew.
+   */
+  procTable?: () => ProcTable | undefined;
 }
 
 export interface StartBackgroundOptions extends BackgroundClientOptions {
@@ -97,10 +104,16 @@ function envOf(options?: BackgroundClientOptions): NodeJS.ProcessEnv {
   return options?.env ?? process.env;
 }
 
+/** The same options without the shared process table: the next check reads it anew. */
+function freshOf<T extends BackgroundClientOptions>(options: T): Omit<T, "procTable"> {
+  const { procTable: _shared, ...rest } = options;
+  return rest;
+}
+
 /** The running background server of the identity, or undefined (a state left by a killed one is removed). */
 export function backgroundStatus(id: string, options?: BackgroundClientOptions): BackgroundState | undefined {
   assertIdentityId(id);
-  const state = liveBackground(id, envOf(options));
+  const state = liveBackground(id, envOf(options), options?.procTable);
   return state?.transport ? state : undefined;
 }
 
@@ -168,8 +181,8 @@ export async function startBackground(id: string, options: StartBackgroundOption
   }
   const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_START_TIMEOUT_MS);
   for (;;) {
-    // Ready: this call's server, or one another call started at the same time.
-    const state = backgroundStatus(id, options);
+    // Ready: this call's server, or one another call started at the same time. Read anew each time.
+    const state = backgroundStatus(id, freshOf(options));
     if (state) return { state, started: true };
     if (exited !== undefined) {
       const said = (() => {
@@ -430,21 +443,26 @@ export async function openBackgroundSession(id: string, options: OpenSessionOpti
   const startOptions: StartBackgroundOptions | undefined =
     options.start === false
       ? undefined
-      : { ...(typeof options.start === "object" ? options.start : {}), ...(options.env ? { env: options.env } : {}) };
-  const find = async (): Promise<BackgroundState> => {
-    if (startOptions) return (await startBackground(id, startOptions)).state;
-    const state = backgroundStatus(id, options);
+      : {
+          ...(typeof options.start === "object" ? freshOf(options.start) : {}),
+          ...(options.env ? { env: options.env } : {}),
+        };
+  const find = async (procTable?: () => ProcTable | undefined): Promise<BackgroundState> => {
+    const shared = procTable ? { procTable } : {};
+    if (startOptions) return (await startBackground(id, { ...startOptions, ...shared })).state;
+    const state = backgroundStatus(id, { ...freshOf(options), ...shared });
     if (!state) throw new BackgroundError(`the background server of browser identity "${id}" is not running`);
     return state;
   };
-  let state = await find();
+  let state = await find(options.procTable);
   let conn: Awaited<ReturnType<typeof connect>>;
   try {
     conn = await connect(state, options);
   } catch (err) {
     if (!unreachable(err))
       throw new BackgroundError(`the background server of "${id}" refused the session: ${(err as Error).message}`);
-    // It exited between the status and the connection (its idle limit): once more, from the start.
+    // It exited between the status and the connection (its idle limit): once more, from the start,
+    // and reading the process table anew: the one this call was given may be older than the exit.
     await sleep(100);
     state = await find();
     conn = await connect(state, options).catch((again: unknown) => {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { pidAlive, readProcTable } from "turno-core/process";
+import { type ProcTable, pidAlive, readProcTable } from "turno-core/process";
 import type { IdentityRef } from "./engine.js";
 import { IdentityError, identityStateDir } from "./ids.js";
 import { stopCommand } from "./runtime-lock.js";
@@ -127,11 +127,21 @@ export function removeBackgroundFiles(id: string, env: NodeJS.ProcessEnv = proce
     if (!isPipePath(file)) rmSync(file, { force: true });
 }
 
-/** The running background server of the identity, undefined when none runs (a stale state is removed). */
-export function liveBackground(id: string, env: NodeJS.ProcessEnv = process.env): BackgroundState | undefined {
+/**
+ * The running background server of the identity, undefined when none runs (a stale state is
+ * removed). `table`: the process table to check the pid against, for a caller that read it a
+ * moment ago and shares that reading between its checks. A state is never removed on the word of
+ * such a reading: the table is read anew first.
+ */
+export function liveBackground(
+  id: string,
+  env: NodeJS.ProcessEnv = process.env,
+  table: () => ProcTable | undefined = readProcTable,
+): BackgroundState | undefined {
   const state = readBackgroundState(id, env);
   if (!state) return undefined;
-  if (backgroundAlive(state)) return state;
+  if (backgroundAlive(state, process.platform, table)) return state;
+  if (table !== readProcTable && backgroundAlive(state)) return state;
   if (readBackgroundState(id, env)?.pid === state.pid) removeBackgroundFiles(id, env);
   return undefined;
 }

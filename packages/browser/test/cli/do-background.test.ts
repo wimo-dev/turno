@@ -176,6 +176,47 @@ describe("the background transport of do", () => {
     expect(f.named).toEqual([false, true, true]);
   });
 
+  it("reads the process table once per command and gives that reading to every check that uses it", async () => {
+    const f = fake();
+    let reads = 0;
+    /** The calls that came without the shared reading. */
+    const without: string[] = [];
+    const inner = f.deps;
+    const deps: BackgroundDoDeps = {
+      ...inner,
+      procTable: () => {
+        reads++;
+        return new Map();
+      },
+      owner: (env, named, table) => {
+        table();
+        return inner.owner(env, named, table);
+      },
+      backgroundStatus: (id, options) => {
+        if (options?.procTable) options.procTable();
+        else without.push("status");
+        return inner.backgroundStatus(id, options);
+      },
+      openBackgroundSession: (id, options = {}) => {
+        if (options.procTable) options.procTable();
+        else without.push("open");
+        return inner.openBackgroundSession(id, options);
+      },
+    };
+    const io = fakeIo(sb.env);
+    const t = await backgroundTransport(deps).target("school", p(), io);
+    await t.session((s) => s.call("browser_navigate", {}, 1000)); // opens: a status check, then a connection
+    t.describe(io); // a status check twice
+    await t.session((s) => s.call("browser_snapshot", {}, 1000)); // continues
+    await t.end(); // a status check, then a connection
+    t.afterEnd?.();
+    expect(without).toEqual([]);
+    expect(reads).toBe(1);
+    // The next command reads it anew.
+    await backgroundTransport(deps).target("school", p(), io);
+    expect(reads).toBe(2);
+  });
+
   it("does not continue a session of a server that is gone", async () => {
     const f = fake();
     const io = fakeIo(sb.env);

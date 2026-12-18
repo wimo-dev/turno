@@ -13,6 +13,7 @@ import {
   backgroundSocketPath,
   backgroundStatePath,
   backgroundTokenPath,
+  liveBackground,
   readBackgroundState,
   isPipePath,
 } from "../src/background-state.js";
@@ -31,6 +32,7 @@ import type { SharingMode } from "../src/sharing.js";
 import { type TurnoTool, turnoZod } from "../src/tools.js";
 import { upstream } from "../src/upstream.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import type { ProcTable } from "turno-core/process";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { alive, waitFor } from "./helpers/chrome.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
@@ -608,6 +610,52 @@ describe("the background server as a program, through the client", () => {
     const s = await openBackgroundSession(ID, { env, start: false });
     expect((await s.callTool("browser_flows", {})).isError ?? false).toBe(false);
     await s.end();
+  });
+
+  describe.skipIf(process.platform === "win32")("with a process table read a moment ago", () => {
+    /** A state file that names `pid`, as a server of that pid would have left it. */
+    function writeStateOf(pid: number): void {
+      mkdirSync(backgroundDir(ID, env), { recursive: true, mode: 0o700 });
+      writeFileSync(
+        backgroundStatePath(ID, env),
+        JSON.stringify({
+          v: 1,
+          pid,
+          identity: ID,
+          version: "0.0.0",
+          startedAt: new Date().toISOString(),
+          idleMs: 0,
+          transport: "socket",
+          socket: backgroundSocketPath(ID, env),
+        }),
+      );
+    }
+    /** What `ps` showed a moment ago: `pid` ran this command. */
+    const reading = (pid: number, command: string): ProcTable => new Map([[pid, { pid, ppid: 1, pgid: pid, command }]]);
+
+    it("recovers when the server it showed is gone: the second try reads the table anew", async () => {
+      // The pid of a server that exited and went to another program, which is what the old reading missed.
+      const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+      children.push(other);
+      writeStateOf(other.pid!);
+      const old = reading(other.pid!, "node turno-browser-mcp --identity work --background");
+      const s = await openBackgroundSession(ID, {
+        env,
+        procTable: () => old,
+        start: { bin, args: ["--headless"] },
+      });
+      expect(s.state.pid).not.toBe(other.pid);
+      expect(alive(s.state.pid)).toBe(true);
+      await s.close();
+    });
+
+    it("never removes the files of a server that runs, on the word of that reading", () => {
+      const server = bystander();
+      writeStateOf(server.pid!);
+      const old = reading(server.pid!, "node unrelated.js");
+      expect(liveBackground(ID, env, () => old)?.pid).toBe(server.pid);
+      expect(existsSync(backgroundStatePath(ID, env))).toBe(true);
+    });
   });
 
   it("refuses --background without --identity", async () => {

@@ -12,7 +12,7 @@ import {
   withLock,
 } from "turno-core/cli";
 import { tildify, writePrivateFile } from "turno-core/paths";
-import { pidAlive, readProcTable } from "turno-core/process";
+import { type ProcTable, pidAlive, readProcTable } from "turno-core/process";
 import { type BackgroundState, backgroundDir } from "../background-state.js";
 import { type BackgroundSession, backgroundStatus, openBackgroundSession } from "../client.js";
 import { identityExists } from "../ids.js";
@@ -34,8 +34,10 @@ import { type DoSession, type DoTarget, type DoTransport, type Emulation, type T
 
 /** What the transport calls; tests replace them. */
 export interface BackgroundDoDeps {
-  /** Who the commands belong to (`sessionOwner`). */
-  owner(env: NodeJS.ProcessEnv, named: boolean): Owner;
+  /** Who the commands belong to (`sessionOwner`), looking in the command's one reading of the process table. */
+  owner(env: NodeJS.ProcessEnv, named: boolean, table: () => ProcTable | undefined): Owner;
+  /** Reads the process table (default: the system's). A command reads it once and shares it. */
+  procTable?: () => ProcTable | undefined;
   identityExists: typeof identityExists;
   backgroundStatus: typeof backgroundStatus;
   openBackgroundSession: typeof openBackgroundSession;
@@ -44,7 +46,7 @@ export interface BackgroundDoDeps {
 }
 
 export const defaultBackgroundDoDeps: BackgroundDoDeps = {
-  owner: (env, named) => sessionOwner(readProcTable(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined, named),
+  owner: (env, named, table) => sessionOwner(table(), process.ppid, Number(env.TURNO_SESSION_PID) || undefined, named),
   identityExists,
   backgroundStatus,
   openBackgroundSession,
@@ -174,7 +176,15 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
       const env = io.env;
       if (!api.identityExists(id, env))
         throw new CliError(`browser identity "${id}" does not exist (turno-browser add ${id})`);
-      const owner = deps.owner(env, sessionNamed(str(p, "session"), env));
+      // One reading of the process table serves the owner, every server check and the connection of
+      // this command. Reading it costs a `ps` run, the largest part of a command that finds its server.
+      const read = deps.procTable ?? readProcTable;
+      let snapshot: { table: ProcTable | undefined } | undefined;
+      const table = (): ProcTable | undefined => {
+        snapshot ??= { table: read() };
+        return snapshot.table;
+      };
+      const owner = deps.owner(env, sessionNamed(str(p, "session"), env), table);
       const name = sessionName(str(p, "session"), env);
       const dir = sessionsDir(id, env);
       const file = join(dir, `${owner.pid}.${name}.json`);
@@ -182,7 +192,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
       /** The saved session when its server still runs, and that server's pid. */
       const current = (): SavedSession | undefined => {
         const saved = readSaved(file);
-        const server = api.backgroundStatus(id, { env });
+        const server = api.backgroundStatus(id, { env, procTable: table });
         return saved && server && saved.serverPid === server.pid && saved.owner.pid === owner.pid ? saved : undefined;
       };
       /** Open the saved session again (or a new one), without starting a server. */
@@ -192,6 +202,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
             env,
             owner: owner.pid,
             start: false,
+            procTable: table,
             session: {
               id: saved.sessionId,
               ...(saved.protocolVersion ? { protocolVersion: saved.protocolVersion } : {}),
@@ -204,7 +215,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
         emulation: () => current()?.emulation,
         describe() {
           const saved = current();
-          const server = api.backgroundStatus(id, { env });
+          const server = api.backgroundStatus(id, { env, procTable: table });
           return {
             open: saved !== undefined,
             lines: [
@@ -236,7 +247,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
           return true;
         },
         afterEnd() {
-          const server = api.backgroundStatus(id, { env });
+          const server = api.backgroundStatus(id, { env, procTable: table });
           if (!server) return undefined;
           const idle =
             server.idleMs > 0 ? `until it has been idle for ${formatIdle(server.idleMs)}` : "until you stop it";
@@ -257,6 +268,7 @@ export function backgroundTransport(deps: BackgroundDoDeps = defaultBackgroundDo
               s = await api.openBackgroundSession(id, {
                 env,
                 owner: owner.pid,
+                procTable: table,
                 clientName: "turno-browser-do",
                 ...(saved
                   ? {
