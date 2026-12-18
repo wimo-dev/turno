@@ -1,8 +1,8 @@
 import { type Io, group } from "turno-core/cli";
 import type { BrowserFunctions } from "../api.js";
 import { useNames } from "../names.js";
-import { type CliDeps, context, standaloneHost } from "./context.js";
-import { doSub } from "./do.js";
+import { type CliDeps, type Ctx, context, standaloneHost } from "./context.js";
+import { ACTION_NAMES, browserDo, doSub } from "./do.js";
 
 /**
  * `turno-browser do <id> <action>` without the other commands. An agent runs it again and again,
@@ -21,13 +21,18 @@ const NO_API = new Proxy(
   },
 ) as BrowserFunctions;
 
-/** `args` are the words after `do`. */
-export async function runDo(args: string[], io: Io, deps: Omit<CliDeps, "api">): Promise<number> {
+/** The command context of `do`, on turno-browser's own host. */
+async function doContext(args: string[], deps: Omit<CliDeps, "api">): Promise<Ctx> {
   const host = standaloneHost();
   useNames(host.names);
   // `do emulate` reads the identity's humanize level through the api, which loads every command.
   const api = args[1] === "emulate" ? (await import("../api.js")).api : NO_API;
-  const c = context(host, { ...deps, api });
+  return context(host, { ...deps, api });
+}
+
+/** `args` are the words after `do`. */
+export async function runDo(args: string[], io: Io, deps: Omit<CliDeps, "api">): Promise<number> {
+  const c = await doContext(args, deps);
   const name = c.names.subject.trim() || c.names.program;
   const command = group(
     name,
@@ -36,4 +41,14 @@ export async function runDo(args: string[], io: Io, deps: Omit<CliDeps, "api">):
     { prefix: c.names.browser },
   );
   return await command.run(["do", ...args], io);
+}
+
+/** Whether `word` is an action of `do`: what makes `<id> <word>` the short form of `do <id> <word>`. */
+export function isDoAction(word: string): boolean {
+  return ACTION_NAMES.includes(word);
+}
+
+/** `<id> <action> ...`, the short form: what the command table runs for it, `do` itself without its group. */
+export async function runShortDo(args: string[], io: Io, deps: Omit<CliDeps, "api">): Promise<number> {
+  return await browserDo(await doContext(args, deps), args, io);
 }

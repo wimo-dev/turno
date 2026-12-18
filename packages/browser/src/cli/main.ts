@@ -19,6 +19,7 @@ import {
   withoutAsk,
   wrap,
 } from "turno-core/cli";
+import { isValidIdentityId } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
 import type { BrowserCli } from "./commands.js";
 import type { CliDeps } from "./context.js";
@@ -28,8 +29,8 @@ import type { CliDeps } from "./context.js";
  * commands run inside turno as `turno browser <command>`; only the names in help and hints
  * differ. The MCP server itself is the other program of this package, `turno-browser-mcp`.
  *
- * This file loads only what every run needs. `--version` loads nothing more, `do` loads its own
- * modules (`do-entry.ts`), and the other commands load the whole table (`commands.ts`, and the
+ * This file loads only what every run needs. `--version` loads nothing more, `do` (and its short
+ * form `<id> <action>`) loads its own modules (`do-entry.ts`), and the other commands load the whole table (`commands.ts`, and the
  * `api` it is called with) when one of them runs, so a call from an agent does not wait for the
  * host, the doctor, the vault and the engines to load.
  */
@@ -100,6 +101,50 @@ export function renderHelp(io: Io, cli: BrowserCli): string[] {
   out.push("", s.muted(`${PROGRAM} help <command> prints the same as ${PROGRAM} <command> --help.`));
   return out;
 }
+
+/**
+ * The names of the commands in the table (`commands.ts`), hidden ones included. It lets a run tell
+ * `turno-browser <id> <action>` from a command without loading the table; a test keeps it equal to
+ * the table's own.
+ */
+export const SUBCOMMANDS: readonly string[] = [
+  "init",
+  "setup",
+  "background",
+  "tabs",
+  "sessions",
+  "secret",
+  "identities",
+  "list",
+  "add",
+  "show",
+  "set",
+  "status",
+  "host",
+  "doctor",
+  "install-browser",
+  "reputation",
+  "scrub",
+  "clear-site",
+  "bandwidth",
+  "vault",
+  "record",
+  "flows",
+  "replay",
+  "teach",
+  "traces",
+  "live",
+  "pause",
+  "resume",
+  "export",
+  "import",
+  "remove",
+  "rm",
+  "destroy",
+  "login",
+  "do",
+  "bench",
+];
 
 function colorValue(v: string | undefined): ColorMode {
   if (isColorMode(v)) return v;
@@ -204,6 +249,17 @@ export async function main(args: string[], io: Io = defaultIo()): Promise<number
       if (!script || tail.length > 1) throw new UsageError(`usage: ${PROGRAM} completion <zsh|bash|fish>`);
       io.out(script.trimEnd());
       return Exit.ok;
+    }
+    // `<id> <action>`, the short form of `do <id> <action>`: the table's own test (`help` is handled below).
+    if (
+      head !== undefined &&
+      head !== "help" &&
+      tail[0] !== undefined &&
+      !SUBCOMMANDS.includes(head) &&
+      isValidIdentityId(head)
+    ) {
+      const entry = await import("./do-entry.js");
+      if (entry.isDoAction(tail[0])) return await entry.runShortDo(picked.argv, io, cliDeps());
     }
     const cli = await loadCli();
     if (head === undefined || head === "-h" || head === "--help" || (head === "help" && !tail.length)) {

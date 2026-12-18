@@ -4,7 +4,10 @@ import module from "node:module";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { BrowserFunctions } from "../../src/api.js";
+import { SUBCOMMANDS } from "../../src/cli/main.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
+import { cli } from "./helpers.js";
 
 /**
  * What the built `turno-browser` loads to answer a command. `do` is what an agent runs again and
@@ -35,7 +38,7 @@ beforeEach(() => {
 afterEach(() => sb.cleanup());
 
 /** What `args` print, and the modules of this package (relative to dist/) the program loads for them. */
-function run(args: string[]): { code: number | null; out: string; modules: string[] } {
+function run(args: string[]): { code: number | null; out: string; err: string; modules: string[] } {
   const hook = sb.write("hook.mjs", HOOK);
   const trace = join(sb.home, "trace.txt");
   const r = spawnSync(process.execPath, ["--import", hook, DIST_MAIN, ...args], {
@@ -51,14 +54,31 @@ function run(args: string[]): { code: number | null; out: string; modules: strin
     // The names are POSIX paths on every system, so the lists below read the same on Windows.
     .map((f) => relative(DIST, f).split(sep).join("/"))
     .sort();
-  return { code: r.status, out: r.stdout, modules };
+  return { code: r.status, out: r.stdout, err: r.stderr, modules };
 }
+
+describe("the command names the program knows without loading the table", () => {
+  it("are the names of the table, hidden ones included", () => {
+    const table = Object.keys(cli({} as BrowserFunctions).subs);
+    expect([...SUBCOMMANDS].sort()).toEqual(table.sort());
+  });
+});
 
 describe.skipIf(!READY)("what the turno-browser program loads", () => {
   it("loads a small closure for do, without the host, the api or the other commands", () => {
     const r = run(["do", "--help"]);
     expect(r.code).toBe(0);
     expect(r.out).toContain("turno-browser do <id> <action>");
+    expect(r.modules).not.toContain("host.js");
+    expect(r.modules).not.toContain("api.js");
+    expect(r.modules).not.toContain("cli/commands.js");
+    expect(r.modules.length, r.modules.join("\n")).toBeLessThanOrEqual(DO_MODULES);
+  });
+
+  it("loads the same closure for the short form <id> <action>, and not the table, for an identity that is not there", () => {
+    const r = run(["school", "snapshot"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('browser identity "school" does not exist');
     expect(r.modules).not.toContain("host.js");
     expect(r.modules).not.toContain("api.js");
     expect(r.modules).not.toContain("cli/commands.js");

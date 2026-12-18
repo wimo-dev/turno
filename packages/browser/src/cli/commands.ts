@@ -533,7 +533,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
 
 /**
  * `<browser> <id> <action>`, the short form of `<browser> do <id> <action>`: taken when the first
- * word is not a subcommand and the second is an action. An identity named like a subcommand
+ * word is not a subcommand and the second is an action (`main.ts` takes it the same way, without
+ * this table, for the standalone program). An identity named like a subcommand
  * (`show`, `flows`) needs the long form, and the docs use the long form so a later subcommand can
  * never change what a written command does.
  */
@@ -542,7 +543,7 @@ function shortDo(args: readonly string[], subs: Record<string, Sub>): boolean {
   return (
     first !== undefined &&
     second !== undefined &&
-    !(first in subs) &&
+    !Object.hasOwn(subs, first) &&
     /^[a-z0-9][a-z0-9_-]*$/.test(first) &&
     ACTION_NAMES.includes(second)
   );
