@@ -1596,6 +1596,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(identity && settings?.proxy === undefined ? { systemProxy: cachedSystemProxy() ?? null } : {}),
       notifyOff: notifyOffByEnv(identity?.env ?? process.env),
       consent: this.host.consent,
+      pageScripts: pageScriptsOn(identity?.env ?? process.env),
     };
     return resolveDefaults(settings, ctx, {
       ...(live ? { live: true } : { live: false }),

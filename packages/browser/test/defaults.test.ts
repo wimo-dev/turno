@@ -196,6 +196,22 @@ describe("consent", () => {
     // The server's consent as it started wins over a file changed since.
     expect(lifted({}, { consent: false })[0]).toBe("lastClick: on (default)");
   });
+
+  it("lists browser_evaluate_page and says where it comes from", () => {
+    const page = (settings: object, ctx: Partial<DefaultsContext> = {}) =>
+      describeEffective(
+        "evaluatePage",
+        resolveDefaults({ ...FILE, ...settings }, { ...HEADLESS, ...ctx }).evaluatePage,
+      );
+    expect(page({ consent: "full" })).toBe("evaluatePage: on (auto: consent full)");
+    expect(page({}, { pageScripts: true })).toBe("evaluatePage: on (auto: TURNO_BROWSER_PAGE_SCRIPTS is on)");
+    expect(page({}, { pageScripts: false })).toBe("evaluatePage: off (default)");
+    // show and doctor do not know the server's environment.
+    expect(page({})).toBe("evaluatePage: auto (auto: on when the server's TURNO_BROWSER_PAGE_SCRIPTS is on)");
+    expect(page({ consent: "full" }, { policy: { disabled: ["evaluate"] } })).toBe(
+      "evaluatePage: off (auto: the policy turns it off)",
+    );
+  });
 });
 
 describe("the resolver", () => {

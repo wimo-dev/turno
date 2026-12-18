@@ -85,6 +85,8 @@ export interface DefaultsContext {
   notifyOff?: boolean;
   /** The identity's consent as the server started (`consent.ts`); undefined: read from identity.json. */
   consent?: boolean;
+  /** `TURNO_BROWSER_PAGE_SCRIPTS` is on (`page-script-tool.ts`); undefined: not read. */
+  pageScripts?: boolean;
 }
 
 /** turno-browser-mcp's flags that win over identity.json. */
@@ -126,6 +128,7 @@ export interface EffectiveSettings {
   sidePanel: Effective<boolean>;
   consent: Effective<"full" | "off">;
   typeCodes: Effective<boolean>;
+  evaluatePage: Effective<boolean>;
 }
 
 const file = <T>(value: T): Effective<T> => ({ value, origin: { from: "file" } });
@@ -381,6 +384,16 @@ function typeCodes(s: IdentitySettings | undefined, ctx: DefaultsContext, consen
   return consent ? auto(true, "consent full") : byDefault(false);
 }
 
+/** `browser_evaluate_page` is listed: the environment's or consent's, unless the policy turns evaluate off. */
+function evaluatePage(ctx: DefaultsContext, consent: boolean): Effective<boolean> {
+  if (policyOff(ctx.policy, "evaluate")) return auto(false, "the policy turns it off");
+  if (ctx.pageScripts) return auto(true, "TURNO_BROWSER_PAGE_SCRIPTS is on");
+  if (consent) return auto(true, "consent full");
+  return ctx.pageScripts === undefined
+    ? atLaunch("on when the server's TURNO_BROWSER_PAGE_SCRIPTS is on")
+    : byDefault(false);
+}
+
 /** Consent (`consent.ts`): identity.json's, unless the policy forbids it. */
 function consentOf(s: IdentitySettings | undefined, ctx: DefaultsContext): Effective<"full" | "off"> {
   if (s?.consent && policyOff(ctx.policy, "consent")) return auto("off", "the policy forbids it");
@@ -438,6 +451,7 @@ export function resolveDefaults(
     sidePanel: sidePanel(settings, ctx, liveOn.value),
     consent,
     typeCodes: typeCodes(settings, ctx, consentOn),
+    evaluatePage: evaluatePage(ctx, consentOn),
   };
 }
 
@@ -501,6 +515,7 @@ export function effectiveEntries(e: EffectiveSettings): [string, Effective<unkno
     ["sidePanel", e.sidePanel],
     ["consent", e.consent],
     ["typeCodes", e.typeCodes],
+    ["evaluatePage", e.evaluatePage],
   ];
 }
 
