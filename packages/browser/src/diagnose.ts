@@ -289,7 +289,17 @@ export function failureMessage(
   original: string,
   link = "",
 ): string {
-  return `${failureCode(d)}: ${explanation(tool, target, d, original, link)}`;
+  const text = explanation(tool, target, d, original, link);
+  return sentUnfinished(d, original) ? text : `${failureCode(d)}: ${text}`;
+}
+
+/**
+ * True when the time ran out while Playwright was sending the action to a target that had passed
+ * its checks (visible, enabled, stable) and is fine now: the page had not taken the press, which
+ * says nothing about the element. Not an element failure, so it gets no element code.
+ */
+function sentUnfinished(d: Diagnosis | undefined, original: string): boolean {
+  return d?.state === "ok" && actionUnfinished(original) && !/intercepts pointer events/.test(original);
 }
 
 function explanation(tool: string, target: string, d: Diagnosis | undefined, original: string, link: string): string {
@@ -332,6 +342,12 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
         detail,
       ].join("\n");
     case "ok":
+      if (sentUnfinished(d, original))
+        return [
+          `Could not ${verb} ${what}${link} in time, although Playwright had found it visible, enabled and stable and was already sending the action: the page had not taken it when the time ran out (a busy machine, or a script of the page holding it). The action may still have run.`,
+          "Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.",
+          detail,
+        ].join("\n");
       return [
         neverStable(original)
           ? `Could not ${verb} ${what}${link} in time: it kept moving, and Playwright never saw it hold still (it is visible, enabled and not covered now).`
@@ -349,10 +365,11 @@ const COVER_STABLE_MS = 300;
  * The error text of a diagnosed call, in the shape the call asked for. The JSON form carries the
  * code and, for a covered target, the element in the way.
  */
-function errorText(message: string, d: Diagnosis | undefined, json: boolean): string {
+function errorText(message: string, d: Diagnosis | undefined, json: boolean, original = ""): string {
   if (!json) return `### Error\n${message}`;
   const cover = d?.state === "covered" ? { cover: d.cover } : {};
-  return JSON.stringify({ isError: true, code: failureCode(d), error: message, ...cover }, null, 2);
+  const code = sentUnfinished(d, original) ? {} : { code: failureCode(d) };
+  return JSON.stringify({ isError: true, ...code, error: message, ...cover }, null, 2);
 }
 
 /** The target of a diagnosed call, as its arguments name it. */
@@ -990,5 +1007,8 @@ export async function explainFailure(
   const d = await diagnoseTarget(page, tool, target);
   const link = d?.state === "ok" && tool === "browser_click" ? await linkNote(page, target) : "";
   const message = failureMessage(tool, target, d, original, link);
-  return { ...result, content: [{ type: "text", text: errorText(message, d, json) }, ...result.content.slice(1)] };
+  return {
+    ...result,
+    content: [{ type: "text", text: errorText(message, d, json, original) }, ...result.content.slice(1)],
+  };
 }
