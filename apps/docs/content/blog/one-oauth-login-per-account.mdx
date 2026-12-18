@@ -1,0 +1,100 @@
+---
+title: "One OAuth login per account: the gateway as the OAuth client"
+description: turno's gateway signs in to a remote MCP server once per account and keeps the tokens in the system's secret store. It refreshes each login one call at a time and checks that the stored login is still the one it refreshed before saving a refreshed token.
+date: 2026-12-18
+tags: [research]
+product: cli
+releases: ["turno-cli@0.2.0", "turno-cli@0.7.0", "turno-cli@0.8.1", "turno-cli@0.12.0", "turno-cli@0.12.1"]
+---
+
+turno is for the case where you run many sessions of several agents with more than one account. A profile is "one account of one agent, as a folder and a launcher", and the gateway, mcpd, is "one local process that every session of every agent reaches". Some remote MCP (Model Context Protocol) servers ask for an OAuth login, which usually yields a refresh token, a credential that obtains new access tokens. The authorization server, which issues the tokens, may rotate it: each refresh returns a new one and invalidates the old. mcpd is the one OAuth client of such a server for every profile, refreshes each login one call at a time and tries to save a rotated refresh token before using the new access token. The cost: when the secret store refuses that save, mcpd goes on with the new tokens, and the only valid refresh token is then in its memory; if mcpd ends before a later save, the next refresh needs a new login. Since [turno-cli 0.7.0](/releases/cli/0-7-0), mcpd checks that the stored login is still the one it refreshed before saving.
+
+## One client instead of one per agent
+
+In the [MCP authorization specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), "An _MCP client_ acts as an OAuth 2.1 client", so an agent that reaches a remote server directly signs in. Since [turno-cli 0.2.0](/releases/cli/0-2-0), a server declared with `auth = "oauth"` in `mcp.toml`, turno's list of servers, goes through mcpd; the gateway page says "no agent logs in to it on its own".
+
+A profile needing a second account of the same service gets a variant, which "holds what changes for one profile, usually the account", declared as `[server.<name>.variant.<profile>]`. The default login serves every profile without a variant of its own:
+
+```sh
+# the login every profile without a variant uses
+turno mcp login issues
+# the login of the personal variant
+turno mcp login issues --profile personal
+```
+
+Each login is kept in the secret store under the name `turno/oauth/<server>@<variant>`. On macOS, a login longer than one `security` command line (about 4 KB) also has items named `<name>#part:<id>:<n>`, which that item points at, since [turno-cli 0.8.1](/releases/cli/0-8-1). In mcpd, one session per server variant, "shared by every instance and profile that uses it", gives each request a current token; a code comment says the access token goes only to "requests for the server's own origin (never anywhere else)".
+
+## What a login refuses
+
+`turno mcp login` runs discovery (finding the authorization server from the MCP server) and chooses or registers a client. It then sends the browser through an authorization code flow with PKCE (S256: the request carries the SHA-256 hash of a one-time secret, the verifier) and a redirect to 127.0.0.1, exchanges the code with the verifier and the RFC 8707 `resource`, and writes the store once, at the end. The server URL, the authorization server and its authorization, token, registration and revocation endpoints must use HTTPS, or plain HTTP on a loopback host. The other checks, in order:
+
+| Step | Refused when | Test |
+| --- | --- | --- |
+| Probe | an unauthenticated `initialize` gets a 2xx | no |
+| Protected resource metadata (RFC 9728) | missing; a `resource` that is not the server's URL (or the origin, from the origin's root well-known URL); no authorization server, or not the configured one | `resource` |
+| Authorization server metadata (RFC 8414) | missing or invalid; an `issuer` other than the one the URL was built from (a trailing slash on a pathless one aside); no `S256`; no `code` response type | issuer and S256 |
+| Client | no `client_id` in `mcp.toml`, no usable client metadata document and no registration endpoint; or registration fails | no way to register |
+| Authorization response (RFC 9207) | `iss` differs, or is absent although advertised; then another `state`; then an `error`; then no code | `iss`, `state` and `error` |
+
+RFC 9728 section 3.3 says the `resource` "MUST be identical". turno compares parsed URLs and tolerates a lone trailing slash. The origin is also taken when a 401 pointed to the origin's root well-known URL, where section 3.3 asks for the request URL; a code comment says "servers that protect a whole origin publish their metadata this way". Any other value, a parent path of the server's URL included, is refused with a message that names the `resource`, the server's URL and section 3.3.
+
+The `iss` check comes first, so on a mismatch the login neither acts on nor displays `error`, `error_description` or `error_uri`, as the MCP specification requires. `iss` must be the issuer the protected resource listed or, when the two differ only by the trailing slash of a pathless issuer, the metadata's own spelling of it.
+
+In the MCP TypeScript SDK 1.32.2, which turno pins, `auth()` does not check the issuer echo ([its comment](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/client/auth.ts#L559-L562)), and `startAuthorization` refuses a missing S256 only when `code_challenge_methods_supported` is present ([code](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/client/auth.ts#L1249-L1252)); turno checks both itself and never calls `auth()`.
+
+## One refresh at a time
+
+mcpd refreshes when a request finds the access token within a minute of its expiry, or on a 401. RFC 9700 says that under rotation, once an invalidated refresh token is presented, the authorization server "will revoke the active refresh token"; two calls of one client that send the same refresh token look like that. Registering itself, turno asks for `token_endpoint_auth_method: "none"`, which RFC 7591 defines as "a public client", and the MCP specification says "For public clients, authorization servers **MUST** rotate refresh tokens".
+
+Each session runs its token work through one queue. In `oauth.ts` at `turno-cli@0.12.1`, the same function since 0.2.0:
+
+```ts title="packages/turno/src/mcpd/oauth.ts"
+  /** Run one at a time: two calls that see an expired token must not both spend the refresh token. */
+  private serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn); // [!code highlight]
+    this.queue = run.catch(() => {});
+    return run;
+  }
+```
+
+Getting a token, handling a 401, a logout and the last save at shutdown go through it, and each request mcpd makes to discover the server, refresh or revoke gives up after 10 seconds. After a 401, the session reads the store again and refreshes unless it now holds a different, still valid token. A test checks that two callers after an expiry by the clock share one refresh.
+
+When the authorization server rejects the refresh token or the client, mcpd reads the store once more and uses a newer login found there; otherwise it removes the tokens, keeps the client registration, and calls fail with the login command.
+
+## Check before saving
+
+Before mcpd hands out the new access token, `persist` reads the item again and compares its SHA-256 fingerprint with `seen`, the fingerprint of what mcpd last read or wrote (same file and tag):
+
+```ts title="packages/turno/src/mcpd/oauth.ts"
+    if (fp(now.raw) !== this.seen) { // [!code highlight]
+      this.adopt(now.raw);
+      // ...
+      return false;
+    }
+```
+
+A difference means something changed the item since mcpd last read or wrote it, usually a `turno mcp login` or `logout` while the refresh was on the wire. mcpd takes the stored login and drops the refresh. If the item was removed, the call fails as not logged in and mcpd revokes what the refresh got, unless the logout told mcpd `--no-revoke`; it revokes nothing when a new login replaced the item, "since some servers revoke the whole grant with one token", as the code says.
+
+A refused write is logged once; mcpd keeps the tokens in memory as waiting and uses the new access token anyway. Every later request compares fingerprints again: unchanged, mcpd writes again; changed, the store wins.
+
+`turno mcp logout` asks a running mcpd first. The request waits behind a refresh in flight, so when mcpd answers, a refreshed token the store accepted is there for logout to read; mcpd stops using the item until it changes (a minute at most) and revokes tokens it holds that the store does not have. Logout then revokes the stored token and removes the item; `--no-revoke` revokes nothing. `turno mcp login` tells a running mcpd, which reads the store at the next call; otherwise mcpd trusts its copy up to a minute.
+
+Tests cover the main path, refused saves, the shutdown save, a login and a logout during a held refresh, mcpd revoking unsaved tokens, and logout's messages.
+
+## What it does not cover
+
+- **Where the tokens are.** A comment in `oauth.ts` says they "live only in the secret store" and in mcpd's memory: on macOS the Keychain and on Linux the Secret Service, or the secret helper that `TURNO_SECRET_STORE=command:<path>` names, since [turno-cli 0.12.0](/releases/cli/0-12-0). No turno command copies a login to another machine (`turno mcp export` names secrets without their values, and `turno mcp import` lists `turno mcp login` among its next steps), so each machine logs in for itself. [SECURITY.md](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/SECURITY.md) says that on macOS "any process running as you can read those items without a prompt too", that on Linux "an unlocked collection is the same", and puts such processes out of scope.
+- **A store that cannot be read.** A failed read uses mcpd's copy if any, else calls fail with the read error; with no secret store, `turno mcp login` refuses to run. Neither has a test. Since [turno-cli 0.8.1](/releases/cli/0-8-1), `turno mcp login` replaces, and `turno mcp logout` removes, a macOS login whose Keychain items cannot be read back whole; a test covers logout, not login.
+- **A save that fails for good.** Waiting tokens die with the process. The last try runs only when mcpd stops on SIGINT or SIGTERM, a fatal error it catches, or a removed home folder, not on SIGKILL or a power loss. mcpd waits up to 3 seconds for it, and its log then says whether a new login is needed (the server rotated the refresh token) or not (the stored one still works). Tests cover both messages and the limit, not the signals.
+- **Another mcpd, and one moment.** The queue lives in one mcpd (a lock keeps one per state folder); nothing coordinates it with an mcpd of another state folder using the same item. Inside mcpd, the check and the write are two steps, as the secret stores have no atomic compare-and-swap; a comment in `oauth.ts` says "a login that writes in the moment between them is the one case left". Logout avoids it by asking mcpd first, when mcpd answers.
+- **Revocation.** It is best effort: when the authorization server has no revocation endpoint, refuses, or does not answer within 10 seconds, logout prints why and still removes the item.
+- **Checks without a test.** The login flow's HTTPS rule, a new issuer at refresh, a changed URL or `client_id` in `mcp.toml`, a 401 right after a refresh, a 403 `insufficient_scope`, the 10-second limit and a server without a revocation endpoint.
+
+## Sources
+
+- At `turno-cli@0.12.1`: [`mcpd/oauth.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/mcpd/oauth.ts), [`mcpd/gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/mcpd/gateway.ts), [`mcpd/connectors.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/mcpd/connectors.ts), [`mcpd/daemon.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/mcpd/daemon.ts), [`cli/commands/mcpd.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/cli/commands/mcpd.ts), [`cli/commands/mcp-oauth.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/cli/commands/mcp-oauth.ts), [`cli/commands/mcp-share.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/src/cli/commands/mcp-share.ts), [`core/src/secrets.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/core/src/secrets.ts), [`test/mcp-oauth.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/packages/turno/test/mcp-oauth.test.ts), [SECURITY.md](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/SECURITY.md), [`(docs)/concepts/gateway.mdx`](https://github.com/wimo-dev/turno/blob/turno-cli%400.12.1/apps/docs/content/docs/%28docs%29/concepts/gateway.mdx).
+- Commits [`48453b4`](https://github.com/wimo-dev/turno/commit/48453b4) (OAuth in the gateway) and [`7da71a8`](https://github.com/wimo-dev/turno/commit/7da71a8) (logout at once, shutdown save), first in [turno-cli 0.2.0](/releases/cli/0-2-0); [`c3fe893`](https://github.com/wimo-dev/turno/commit/c3fe893) (the newest login kept, logout through mcpd), in [turno-cli 0.7.0](/releases/cli/0-7-0).
+- Docs: [Profiles](/docs/concepts/profiles), [A remote server needs a login](/docs/troubleshooting/oauth-login-required).
+- [MCP authorization, 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) and its [security considerations](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/security-considerations), read on 2026-12-02.
+- RFC [6749](https://www.rfc-editor.org/rfc/rfc6749), [7591](https://www.rfc-editor.org/rfc/rfc7591), [7636](https://www.rfc-editor.org/rfc/rfc7636), [8414](https://www.rfc-editor.org/rfc/rfc8414), [8707](https://www.rfc-editor.org/rfc/rfc8707), [9207](https://www.rfc-editor.org/rfc/rfc9207), [9700](https://www.rfc-editor.org/rfc/rfc9700), [9728](https://www.rfc-editor.org/rfc/rfc9728), read on 2026-12-02.
+- MCP TypeScript SDK 1.32.2: [`client/auth.ts`](https://github.com/modelcontextprotocol/typescript-sdk/blob/1.32.2/src/client/auth.ts).

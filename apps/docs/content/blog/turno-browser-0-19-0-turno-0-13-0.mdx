@@ -1,0 +1,108 @@
+---
+title: "turno-browser 0.19.0 and turno 0.13.0: a pace for your own sessions, a record of the traffic, and turno rotate"
+description: "turno-browser 0.19.0 adds a pace that holds or stops the navigations and fetch/XHR requests of your own sessions on a site, a record of a session's own traffic, and a page saved in one call. turno 0.13.0 adds turno rotate, which moves a live Claude Code session to another of your accounts before its own account is used up."
+date: 2026-12-18
+tags: [research]
+releases: ["turno-browser@0.19.0", "turno-cli@0.13.0"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity, such as `school`, that you sign in to once by hand. turno switches accounts in your coding agents and keeps the conversation, the MCP sign-ins and the browser session. [turno-browser 0.19.0](/releases/browser/0-19-0) adds a pace you set for your own sessions on a site, a record of a session's own traffic and a page saved in one call; [turno 0.13.0](/releases/cli/0-13-0) adds `turno rotate`.
+
+## A pace for your own sessions on a site
+
+A pace is a limit you set for your own sessions on a site, to keep them to a rhythm you choose. A budget caps the requests to a host and path in any window; the default gap sets the least time between two requests the agent drives to one site. `set` writes both to `identity.json`:
+
+```sh
+turno-browser set school --pace 'campus.example.edu/courses/*=6/1m' --pace-default 3s~30%
+turno-browser show school
+turno-browser set school --no-pace
+```
+
+The budget allows at most six requests to `campus.example.edu/courses/*` in any minute (`*` matches anything, `/` included; the query is left out), and the gap asks for at least three seconds between the agent's requests to one site, give or take 30 percent. `--pace` repeats for more budgets, `show` lists the pace and what it covers, and `--no-pace` removes every budget and the gap.
+
+### What is held and what is stopped
+
+The pace counts top-level navigations, whoever starts them, and the fetch and XHR requests whose URL matches a budget. A redirect counts once; images, scripts and other requests are not paced.
+
+A navigation waits for its slot, and the tool result says so in a `### Pace` section. When the slot is more than 60 s away, it is stopped with `PACE_LIMIT`. `browser_navigate` waits before it navigates, so the hold never counts toward its own timeout. The page's own fetch and XHR requests follow the budgets the same way, and the default gap does not apply to them: it applies to the navigations of a call that acts (a navigate, a click, a script), not to what a page does by itself while a call only reads or waits.
+
+A fetch or XHR request that the agent's own script starts in the page (`browser_evaluate`, `browser_evaluate_page`, or the page code of `browser_run_code_unsafe`) is the agent's. The default gap applies to it, and it is never held: past the pace it is stopped at once with `PACE_LIMIT`, and the call is an error with the first stop's reason. The error says how many more requests were stopped and keeps what the script returned (in JSON, under its `result`).
+
+### Telling the agent's requests from the page's
+
+turno-browser tells the agent's requests from the page's own by the code that called `fetch` or XHR, as Chrome reports it. Chrome can report it just after the request is seen, so turno-browser waits for the report at most 1.5 s. A request with no report by then counts as the page's own: its budgets hold it, and it is never stopped as the agent's.
+
+Requests from a worker the page started, from a page function that the agent's script calls, from a script added with `addScriptTag` or `addInitScript`, and from an `eval` or a `new Function` inside the agent's script count as the page's own too, as does a request that a new tab starts in its first moment, before turno-browser can hear of the tab.
+
+### Where its limits are
+
+- While a budget or a default gap is set, the browser's HTTP cache is off for the identity's sessions. An identity with no pace leaves the cache as it is and waits for no report.
+- A page's own request that Chrome never reports waits up to 1.5 s for the report, then counts as the page's own.
+- When a page's worker and the agent's script request the same URL within a few milliseconds, Chrome's reports can come in either order, and the pace can take one for the other.
+- A site is its registrable domain under the public suffix list, so two tenants of one hosting platform are two sites for the default gap.
+
+## A record of the session's own traffic, and a page saved in one call
+
+`browser_capture` is a read-only record of the fetch, XHR and document requests of the session's own tabs, kept across navigations, back and new tabs. `start` begins it; `list` shows method, URL and status, with credentials masked as the network tools mask them; `clear` empties it and the capture goes on; `stop` ends it and drops what it kept. `list` ends with `### Capture`: how many requests it kept, dropped past its limit and left out. It keeps the requests of the top page's site's frames, and `start` with `frames: "all"` keeps other sites' frames too. It lives in the server's memory until the session ends. It runs on the chrome engine, without attach mode or a policy. The [release page](/releases/browser/0-19-0) has its full entry.
+
+`browser_save_page` saves the current tab into one new folder and returns the paths: `screenshot.png`, `page.html` masked as a result is, and `page.pdf` on Chromium when the server's pdf capability is on. The screenshot and the PDF are not masked: they show what the page shows. See [Saving a page](/docs/browser/actions#saving-a-page).
+
+## Many browsers on one machine
+
+```sh
+turno-browser host set --max-browsers 2
+turno-browser host
+turno-browser tabs school
+turno-browser sessions school
+```
+
+`--max-browsers <n>` caps how many browsers turno-browser runs at once, kept in `host.json` across restarts; a launch over it waits for a slot. `--max-load <x>` adds a second limit: while the 1-minute load average is over it, a browser launch fails at once with a `BROWSER_LOAD` error that gives the load, the limit and how to drop it. `host` shows the cap, the load, the launches waiting and every running browser with its identity; an attach-mode browser is shown apart and not counted.
+
+`tabs <id>` lists the tabs of the identity's background server and the session that holds each one; `sessions <id>` lists its sessions with their process, idle time and tabs. Neither starts Chrome. See [Browsers at once](/docs/browser/tabs#browsers-at-once).
+
+## From the shell and in the page
+
+- `turno-browser do school tools` lists the identity's tools and the ones its policy or a capability turns off; `do school call browser_pdf_save --help` prints a tool's parameters ([From the shell](/docs/browser/actions#from-the-shell)).
+- `do school pdf --out page.pdf --landscape` saves the tab as a PDF with print options as flags.
+- `do school emulate --color-scheme dark` sets CSS media features in the session's tab; `--cpu <rate>` runs it that many times slower, on Chrome.
+- `browser_click` with `follow: true` (`do <id> click <ref> --follow`) moves the session to the tab the click opens; with no new tab within 2 seconds the result says so.
+- A plain left click on a field under its own floating `<label>` presses the field through the label when nothing else lies there.
+- A target under a `position: fixed` or `sticky` header is scrolled to the middle of the view once, and the action runs if the target is clear there.
+- `browser_solve_captcha` answers Friendly Captcha widgets through the solver service you configure; without a key, the captcha goes to you.
+- `set school --proxy user@proxy.example.com:8080` sets a proxy in one line: the password is asked for at a hidden prompt and kept in the secret store, never in `identity.json`.
+- The reputation log, a log of the challenges each site showed, has a `seen by` column, `api-block` lines and `--site <host>`.
+
+## turno 0.13.0: turno rotate
+
+`turno rotate` moves a live Claude Code session to another of your accounts before its own account is used up. Each account is a turno profile signed in on the machine, such as `work`, `personal` and `side`. A `[rotate]` table in `config.toml` turns it on:
+
+```toml title="~/.config/turno/config.toml"
+[rotate]
+exclude = ["work"]
+```
+
+```sh
+turno rotate install
+turno rotate status
+```
+
+`turno rotate install` runs the watcher as a LaunchAgent on macOS or a systemd user unit on Linux. When a session's account reaches `rotate.threshold` and another profile has room, the watcher asks the session to pause, ends it, and continues the conversation under the profile with the most room, in its Orca terminal or tmux pane and in the folder it began in. It never moves a session onto or off a profile in `rotate.exclude`, never types into a session that is not idle, and never runs two copies of a conversation. Each account stays bound by its vendor's terms, and turno does not change them.
+
+`status` shows sessions, usage and claims; `now <session>` moves one session by hand; `pause` and `resume` stop and restart new moves; `clear <session>` removes a failed or stale claim. See the [turno rotate guide](/docs/guides/rotate).
+
+turno 0.13.0 also adds `turno browser tabs <id>` and `turno browser sessions <id>`. It needs turno-browser's API 1.19 or a later 1.x, which turno-browser 0.19.0 brings.
+
+## Upgrading
+
+Update `turno-cli` and `turno-browser` together. When a background server runs another version than the one installed, `turno-browser do` says so on stderr, with the command that restarts it once its calls end:
+
+```sh
+turno-browser background restart school --when-idle
+```
+
+## Sources
+
+- Release pages: [turno-browser 0.19.0](/releases/browser/0-19-0) and [turno 0.13.0](/releases/cli/0-13-0).
+- Docs: [A pace for your own sessions on a site](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site), [Saving a page](/docs/browser/actions#saving-a-page), [From the shell](/docs/browser/actions#from-the-shell), [Browsers at once](/docs/browser/tabs#browsers-at-once), the [turno rotate guide](/docs/guides/rotate) and the [turno rotate reference](/docs/reference/cli/rotate).
+- At turno-browser 0.19.0: [`pace-gate.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/pace-gate.ts), [`pace-route.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/pace-route.ts), [`cli/identity.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/cli/identity.ts), [`capture.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/capture.ts), [`save-page.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/save-page.ts), [`cli/host.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/cli/host.ts) and [`cli/tabs.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/cli/tabs.ts).
+- At turno-cli 0.13.0: [`commands/rotate.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.0/packages/turno/src/cli/commands/rotate.ts) and [`commands/browser.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.0/packages/turno/src/cli/commands/browser.ts).
