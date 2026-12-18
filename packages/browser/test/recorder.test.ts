@@ -20,7 +20,8 @@ afterEach(() => sb.cleanup());
 
 interface FakeElement {
   generated: string;
-  info: { tag: string; type: string; autocomplete: string; name: string; id: string; text: string; css: string };
+  /** Undefined: the element is found but reading it fails, as a read that timed out. */
+  info?: { tag: string; type: string; autocomplete: string; name: string; id: string; text: string; css: string };
 }
 
 /** A page whose refs resolve to the elements given. */
@@ -36,6 +37,7 @@ function fakePage(elements: Record<string, FakeElement>, url = "https://example.
         },
         evaluate: async () => {
           if (!el) throw new Error("no element");
+          if (!el.info) throw new Error("read timed out");
           return el.info;
         },
       };
@@ -196,6 +198,25 @@ describe("a named recording", () => {
     const { flow, file } = r.stop();
     expect(flow.params).toEqual([{ name: "card", sensitive: true }]);
     expect(readFileSync(file, "utf8")).not.toContain("4242");
+  });
+
+  it("keeps no default for a field it cannot read, and keeps one for a plain field it read", async () => {
+    const unread: FakeElement = { generated: 'internal:role=textbox[name="Code"i]' };
+    const r = recorder();
+    r.start("unread", undefined, false);
+    for (const [target, text] of [
+      ["e9", "6409"],
+      ["e1", "ada@example.com"],
+    ]) {
+      const pending = await r.capture("browser_type", { target, text }, fakePage({ e9: unread, e1: EMAIL }));
+      r.commit(pending!);
+    }
+    const { flow, file } = r.stop();
+    expect(flow.params.map((p) => [p.sensitive, p.default])).toEqual([
+      [true, undefined],
+      [false, "ada@example.com"],
+    ]);
+    expect(readFileSync(file, "utf8")).not.toContain("6409");
   });
 
   it("keeps a navigation's address without its query, and no vault value in an element's names", async () => {

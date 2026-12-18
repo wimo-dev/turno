@@ -560,7 +560,8 @@ export class FlowRecorder {
     const typed = (path: string, value: unknown, at: string) => {
       if (typeof value !== "string") return;
       const meta = infos[at];
-      const sensitive = (meta?.info ? secretField(meta.info) : false) || this.secretValue(value, vault);
+      // A field found but not read (a busy page, a frame torn down) may be a secret one: no default.
+      const sensitive = !meta?.info || secretField(meta.info) || this.secretValue(value, vault);
       slots.push({
         path,
         value,
