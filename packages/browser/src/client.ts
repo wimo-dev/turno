@@ -9,7 +9,7 @@ import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { ensurePrivateDir } from "turno-core/paths";
 import { pidAlive } from "turno-core/process";
-import { BackgroundError, OWNER_HEADER } from "./background.js";
+import { BackgroundError, OWNER_HEADER } from "./background-protocol.js";
 import {
   type BackgroundState,
   backgroundDir,
@@ -21,6 +21,7 @@ import {
 import type { TabRow } from "./host.js";
 import { assertIdentityId } from "./ids.js";
 import { namesEnv } from "./names.js";
+import { playwrightSocketsDir } from "./playwright-sockets.js";
 
 /**
  * The client of an identity's background server (`background.ts`): start it when it is not
@@ -33,7 +34,7 @@ import { namesEnv } from "./names.js";
  * session the server no longer knows (it restarted) is replaced by a new one (`resumed: false`).
  */
 
-export { BackgroundError } from "./background.js";
+export { BackgroundError } from "./background-protocol.js";
 export type { BackgroundState } from "./background-state.js";
 
 export interface BackgroundClientOptions {
@@ -127,6 +128,10 @@ export async function startBackground(id: string, options: StartBackgroundOption
   const env = envOf(options);
   const running = backgroundStatus(id, options);
   if (running) return { state: running, started: false };
+  // The server's own environment: a long TMPDIR would put Playwright's socket path over the limit.
+  const serverEnv = { ...namesEnv(), ...env };
+  const socketsDir = playwrightSocketsDir(serverEnv);
+  if (socketsDir) serverEnv.PWTEST_SOCKETS_DIR = socketsDir;
   // Files the server saves (snapshots, downloads) land in its private folder, not where it was started.
   const dir = ensurePrivateDir(backgroundDir(id, env), env);
   const logFile = backgroundLogPath(id, env);
@@ -149,7 +154,7 @@ export async function startBackground(id: string, options: StartBackgroundOption
       process.execPath,
       [options.bin ?? defaultBin(), "--identity", id, "--background", ...(options.args ?? [])],
       // windowsHide: on Windows a detached child gets a console window of its own otherwise.
-      { detached: true, stdio: ["ignore", fd, fd], env: { ...namesEnv(), ...env }, cwd: dir, windowsHide: true },
+      { detached: true, stdio: ["ignore", fd, fd], env: serverEnv, cwd: dir, windowsHide: true },
     );
     child.once("exit", (code, signal) => {
       exited = code ?? (signal ? -1 : null);

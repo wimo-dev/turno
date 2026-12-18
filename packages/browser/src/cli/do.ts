@@ -18,9 +18,10 @@ import {
   jsonOutput,
   parseFlags,
   str,
+  type Sub,
 } from "turno-core/cli";
 import { HUMANIZE_LEVELS } from "../humanize.js";
-import { identityExists } from "../identities.js";
+import { identityExists } from "../ids.js";
 import { NOTE_HEADINGS } from "../notes.js";
 import { type ActionTiming, describeTiming } from "../timing.js";
 import { parseDuration } from "../units.js";
@@ -40,7 +41,7 @@ import type { Ctx } from "./context.js";
  */
 
 /** `do --json`: one object per command. */
-export const DO_JSON = jsonOutput([
+const DO_JSON = jsonOutput([
   "identity",
   "server",
   "profile",
@@ -873,7 +874,7 @@ const COMMON: FlagSpec = {
 export const ACTION_NAMES: readonly string[] = [...Object.keys(ACTIONS), ...Object.keys(LOCAL)];
 
 /** The flags of `do`, for completion: the common ones, the transport's, then the actions'. */
-export function doFlagNames(c: Ctx): string[] {
+function doFlagNames(c: Ctx): string[] {
   return [
     "--session",
     ...Object.keys(c.host.doTransport?.flags ?? {}).map((f) => `--${f}`),
@@ -888,8 +889,21 @@ export function doFlagNames(c: Ctx): string[] {
   ];
 }
 
-export function doSynopsis(_c: Ctx): string {
+function doSynopsis(_c: Ctx): string {
   return "<id> <action> [args] [--session <name>] [--json]";
+}
+
+/** The `do` subcommand of the group: its help and completion data, and `browserDo`. */
+export function doSub(c: Ctx): Sub {
+  return {
+    summary: "one action on an identity's browser from the shell: open, snapshot, click, type, read...",
+    synopsis: doSynopsis(c),
+    details: doDetails(c),
+    ownHelp: true,
+    json: DO_JSON,
+    flags: doFlagNames(c),
+    run: (args, io) => browserDo(c, args, io),
+  };
 }
 
 /** An action's summary, with the host's command names. */
@@ -902,7 +916,7 @@ function noTransport(c: Ctx): string {
   return `${c.names.browser} do cannot reach a browser here: run \`turno-browser do <id> <action>\` (through the identity's background server) or \`turno browser do <id> <action>\` (through turno's gateway).`;
 }
 
-export function doDetails(c: Ctx): string {
+function doDetails(c: Ctx): string {
   const t = c.host.doTransport;
   const actions = `Actions:
 ${columns(

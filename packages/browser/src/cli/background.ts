@@ -12,7 +12,7 @@ import {
   parseFlags,
   str,
 } from "turno-core/cli";
-import { DEFAULT_BACKGROUND_IDLE_MS } from "../background.js";
+import { DEFAULT_BACKGROUND_IDLE_MS } from "../background-protocol.js";
 import type { BackgroundState } from "../background-state.js";
 import { stopBackgroundWhenIdle } from "../client.js";
 import { type ServerView, serverViews } from "../runtime-stats.js";

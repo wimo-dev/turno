@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths as paths } from "turno-core/paths";
 
@@ -33,6 +34,11 @@ export function assertIdentityId(id: string): void {
 export function identityDir(id: string, env: NodeJS.ProcessEnv = process.env): string {
   assertIdentityId(id);
   return join(paths(env).identitiesDir, id);
+}
+
+export function identityExists(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const dir = identityDir(id, env);
+  return existsSync(dir) && statSync(dir).isDirectory();
 }
 
 /** What turno-browser writes for the identity while it runs, outside the Chrome profile. */

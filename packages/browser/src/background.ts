@@ -22,6 +22,7 @@ import {
   isPipePath,
   readBackgroundState,
 } from "./background-state.js";
+import { BackgroundError, DEFAULT_BACKGROUND_IDLE_MS, OWNER_HEADER } from "./background-protocol.js";
 import type { IdentityRef } from "./engine.js";
 import { type Host, type SharedHost, shareHost } from "./host.js";
 import { touchLastUsed } from "./last-used.js";
@@ -55,9 +56,6 @@ import { parseDuration } from "./units.js";
  * SIGTERM), closing Chrome first. Coexistence with the stdio servers of the identity: `background-state.ts`.
  */
 
-/** Exits after this long without a request, unless the flag or TURNO_BROWSER_BACKGROUND_IDLE says otherwise. */
-export const DEFAULT_BACKGROUND_IDLE_MS = 15 * 60_000;
-
 /** With `"sharing": "session"`: how long an idle session keeps the browser (mcpd's default lease). */
 const DEFAULT_LEASE_MS = 5 * 60_000;
 
@@ -66,18 +64,8 @@ const BACKGROUND_FLAG = "--background";
 const BACKGROUND_IDLE_FLAG = "--background-idle";
 const BACKGROUND_IDLE_ENV = "TURNO_BROWSER_BACKGROUND_IDLE";
 
-/** The request header a client names the process its session belongs to with (as mcpd's). */
-export const OWNER_HEADER = "x-turno-pid";
-
 /** Longest Unix socket path (macOS allows 103 bytes, Linux 107). */
 const MAX_SOCKET_PATH = 103;
-
-export class BackgroundError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "BackgroundError";
-  }
-}
 
 export interface BackgroundFlags {
   /** `--background`. */

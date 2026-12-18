@@ -29,7 +29,7 @@ import { SCRUB_DETAILS, SCRUB_JSON, scrub } from "./scrub.js";
 import { SITE_DATA_DETAILS, SITE_DATA_JSON, siteData } from "./site-data.js";
 import { BANDWIDTH_DETAILS, BANDWIDTH_JSON, bandwidth } from "./bandwidth.js";
 import { type BrowserCliHost, type CliDeps, type Ctx, context } from "./context.js";
-import { ACTION_NAMES, DO_JSON, browserDo, doDetails, doFlagNames, doSynopsis } from "./do.js";
+import { ACTION_NAMES, browserDo, doSub } from "./do.js";
 import * as flowCmd from "./flows.js";
 import * as ident from "./identity.js";
 import * as liveCmd from "./live.js";
@@ -904,15 +904,7 @@ The live view's Hand back button does the same.`,
       flags: ["--url"],
       run: run("login"),
     },
-    do: {
-      summary: "one action on an identity's browser from the shell: open, snapshot, click, type, read...",
-      synopsis: doSynopsis(c),
-      details: doDetails(c),
-      ownHelp: true,
-      json: DO_JSON,
-      flags: doFlagNames(c),
-      run: (args, io) => browserDo(c, args, io),
-    },
+    do: doSub(c),
     bench: {
       summary: "check how each browser engine loads reference test pages and your URLs (asks first)",
       synopsis: "[--engine <name>]... [--url <url>]... [--only-urls] [--yes] [--json]",

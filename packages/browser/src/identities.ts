@@ -1,15 +1,22 @@
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readlinkSync, rmSync, statSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { browserPaths as paths } from "turno-core/paths";
 import { pidAlive } from "turno-core/process";
-import { IdentityError, assertIdentityId, identityDir, identityStateDir, isValidIdentityId } from "./ids.js";
+import {
+  IdentityError,
+  assertIdentityId,
+  identityDir,
+  identityExists,
+  identityStateDir,
+  isValidIdentityId,
+} from "./ids.js";
 import { removeFlows } from "./flows.js";
 import { inUseMessage, readRuntimeLock, runtimeLockAlive } from "./runtime-lock.js";
 import { type SettingsPatch, identitySettingsPath, systemTimezone, writeIdentitySettings } from "./settings.js";
 import { vaultHasSites, vaultPath } from "./vault.js";
 import { names } from "./names.js";
 
-export { IdentityError, assertIdentityId, identityDir, identityStateDir, isValidIdentityId };
+export { IdentityError, assertIdentityId, identityDir, identityExists, identityStateDir, isValidIdentityId };
 
 /**
  * A browser identity is a persistent Chrome user data dir (cookies, local storage, saved
@@ -22,11 +29,6 @@ export interface IdentityInfo {
   dir: string;
   /** A live Chrome holds the profile (its SingletonLock points to a running PID). */
   inUse: boolean;
-}
-
-export function identityExists(id: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const dir = identityDir(id, env);
-  return existsSync(dir) && statSync(dir).isDirectory();
 }
 
 export function listIdentities(env: NodeJS.ProcessEnv = process.env): IdentityInfo[] {

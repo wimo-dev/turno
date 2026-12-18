@@ -5,12 +5,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  type BackgroundServer,
-  DEFAULT_BACKGROUND_IDLE_MS,
-  extractBackground,
-  serveBackground,
-} from "../src/background.js";
+import { DEFAULT_BACKGROUND_IDLE_MS } from "../src/background-protocol.js";
+import { type BackgroundServer, extractBackground, serveBackground } from "../src/background.js";
 import {
   backgroundDir,
   backgroundLogPath,

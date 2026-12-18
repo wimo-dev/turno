@@ -166,6 +166,8 @@ describe("turno-browser", () => {
     const missing = run(["do", "nobody", "open", "https://example.com"]);
     expect(missing.code).toBe(1);
     expect(missing.err).toBe('turno-browser: browser identity "nobody" does not exist (turno-browser add nobody)\n');
+    // `emulate` reads the identity's settings through the api, which the other actions never load.
+    expect(run(["do", "nobody", "emulate", "--color-scheme", "dark"])).toMatchObject({ code: 1, err: missing.err });
     const help = run(["do", "--help"]);
     expect(help.code).toBe(0);
     expect(help.out).toContain("turno-browser do <id> <action>");

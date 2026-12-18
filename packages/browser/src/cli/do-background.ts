@@ -15,7 +15,7 @@ import { tildify, writePrivateFile } from "turno-core/paths";
 import { pidAlive, readProcTable } from "turno-core/process";
 import { type BackgroundState, backgroundDir } from "../background-state.js";
 import { type BackgroundSession, backgroundStatus, openBackgroundSession } from "../client.js";
-import { identityExists } from "../identities.js";
+import { identityExists } from "../ids.js";
 import { PACKAGE_VERSION } from "../runtime-stats.js";
 import { type DoSession, type DoTarget, type DoTransport, type Emulation, type ToolResult, clearMedia } from "./do.js";
 
