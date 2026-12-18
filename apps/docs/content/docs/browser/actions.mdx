@@ -294,10 +294,10 @@ one `settle` longer than Playwright, which returns once the page reaches `load`)
 What the page changes on its own does not count: a part of a node (its text and children, or one
 attribute) that the page kept changing before the action's first click, key, wheel or fill, such
 as a clock, a ticker or a carousel; and on a page the action navigated to or opened, a part once
-it has changed in every frame for 500 ms. Nodes the action adds always count, and so does a
-change the action makes to another part of a node that was already changing. A part an earlier
-action started changing still counts for the next actions, so a click that goes on changing what
-the click before it started is still waited for. The sample of the page before the action and the check
+it has changed in every frame, or every other one, for 500 ms. Nodes the action adds always count, and so does a
+change the action makes to another part of a node that was already changing. A part the action
+before started changing still counts for the next one, so a click that goes on changing what the
+click before it started is still waited for; the action after that leaves it out. The sample of the page before the action and the check
 after it run in an isolated world the page cannot see. A part that a hover animation changes
 during the cursor's glide to the target, in two frames or more before the press, counts as the
 page's own. Every change counts in a child frame, on a hidden page, after an action with no

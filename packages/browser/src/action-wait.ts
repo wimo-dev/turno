@@ -17,10 +17,10 @@ import type { UpstreamTab } from "./upstream.js";
  * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
  *   whichever comes first: a page behind its popup draws few frames; a hidden one draws none, so
  *   Node counts 16 ms ticks for it), leaving out what the page changes on its own: a part of a
- *   node it kept changing before the action's first input (a clock, a ticker, a carousel) and no
- *   earlier action's check counted as that action's, or, in a document the action navigated to
- *   or opened, one that has changed in every frame for 500 ms. Nodes the action adds always
- *   count (`stillFor`);
+ *   node it kept changing before the action's first input (a clock, a ticker, a carousel) and the
+ *   previous action's checks did not count as that action's, or, in a document the action
+ *   navigated to or opened, one that has changed in every frame (or every other one) for 500 ms.
+ *   Nodes the action adds always count (`stillFor`);
  * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
  *   `DOMContentLoaded`, through its redirects, and its DOM was still for two animation frames too.
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
@@ -46,9 +46,10 @@ import type { UpstreamTab } from "./upstream.js";
  * The DOM check, and the sample of the page before the action, run in patchright's utility world
  * (an isolated world), never in the page's own: the page sees no global, no element and no wrapped
  * function, and the observers are gone when the check returns (the sample's at the action's first
- * input or when the check starts, and 15 s after it started at the latest). A page of Playwright's
- * own, whose `evaluate` takes no fourth argument to pick the utility world (`isolates`), gets no
- * sample, so nothing of it lands in the page's world, and its check counts every change.
+ * input or when the check starts, and 15 s after it started at the latest). A page of stock
+ * Playwright (Camoufox's included), whose `evaluate` refuses the fourth argument that picks the
+ * utility world (`isolates`), gets no sample: its check runs in the page's world, counts every
+ * change, and leaves nothing there either.
  *
  * Every wait ends with a `SettleReport`: how long it took after the action, and whether the page
  * was done (`settled`) or the ceiling came first (`unsettled`, with what was still going: the
@@ -786,14 +787,29 @@ interface SampleRef {
   trusted: boolean;
 }
 
+const ISOLATES = new WeakMap<object, boolean>();
+
 /**
- * Whether `frame.evaluate` honors patchright's fourth argument, which runs a script in the
- * utility world: patchright's `evaluate(fn, arg, options, isolatedContext = true)` declares three
- * parameters before its default one, Playwright's own `evaluate(fn, arg)` two and no fourth. A
- * page of Playwright's own gets no sample, and nothing of it lands in the page's world.
+ * Whether `frame.evaluate` is patchright's, whose fourth argument runs a script in the utility
+ * world: `evaluate(pageFunction, arg, options, isolatedContext = true)`. Playwright's own
+ * (`evaluate(pageFunction, arg, options)`, Camoufox's included) has as many declared parameters
+ * and refuses a fourth argument, so the parameter's name tells them apart. A page of Playwright's
+ * own gets no sample, and its checks run in the page's world (`inFrame`).
  */
-function isolates(frame: SettleFrame): boolean {
-  return typeof frame.evaluate === "function" && frame.evaluate.length >= 3;
+export function isolates(frame: SettleFrame): boolean {
+  const evaluate = frame.evaluate as unknown;
+  if (typeof evaluate !== "function") return false;
+  let known = ISOLATES.get(evaluate);
+  if (known === undefined) {
+    known = Function.prototype.toString.call(evaluate).includes("isolatedContext");
+    ISOLATES.set(evaluate, known);
+  }
+  return known;
+}
+
+/** Runs `fn` in the frame's utility world, or in the page's world on a page of Playwright's own. */
+function inFrame<A, R>(frame: SettleFrame, fn: (arg: A) => R, arg: A): Promise<Awaited<R>> {
+  return isolates(frame) ? frame.evaluate(fn, arg, undefined, true) : frame.evaluate(fn, arg);
 }
 
 /**
@@ -847,9 +863,10 @@ function sampleStop(id: number): void {
  * frames in which each part of it changed (its children and text, or one of its attributes) until
  * the first input event of the action reaches the page, a check of `stillFor` stops it, or 15 s
  * pass. A part that changed in two frames or more is the page's own activity (a clock, a ticker, a
- * carousel), which the checks after the action leave out, unless an earlier action's check counted
- * it as that action's own (`own`, kept for the document): an action that goes on changing what the
- * one before it started is still waited for. Only a sample an input event stopped, after two
+ * carousel), which the checks after the action leave out, unless the previous action's checks
+ * counted it as that action's own (`ownRead`, what they kept in `ownWrite`): an action that goes
+ * on changing what the one before it started is still waited for, and the action after it no
+ * longer. Only a sample an input event stopped, after two
  * frames at least, counts (`input`, `frames`): it saw nothing of the action, whenever it started.
  * One that ran into the action without one (a sample that started late, an action with no click,
  * key or fill) may have counted the action's own changes, and is left out. The counts stay in the
@@ -864,7 +881,8 @@ function sampleStart(id: number): boolean {
     parts?: Parts;
     input?: boolean;
     frames?: number;
-    own?: WeakMap<Node, Set<string>>;
+    ownRead?: WeakMap<Node, Set<string>>;
+    ownWrite?: WeakMap<Node, Set<string>>;
     stop(): void;
   };
   const g = globalThis as unknown as { __turnoSample?: Sample };
@@ -874,7 +892,15 @@ function sampleStart(id: number): boolean {
   if (old?.id === id) return false;
   old?.stop();
   const parts: Parts = new WeakMap();
-  const sample: Sample = { id, parts, input: false, frames: 0, own: old?.own ?? new WeakMap(), stop: () => stop() };
+  const sample: Sample = {
+    id,
+    parts,
+    input: false,
+    frames: 0,
+    ownRead: old?.ownWrite ?? new WeakMap(),
+    ownWrite: new WeakMap(),
+    stop: () => stop(),
+  };
   let frame = 0;
   const count = (records: MutationRecord[]) => {
     for (const r of records) {
@@ -986,10 +1012,12 @@ function sampleStart(id: number): boolean {
  * changes are done:
  *
  * - in the document the sample (`sampleStart`, under that id) looked at, a part of a node that
- *   changed in two frames or more before the action's first input, unless an earlier check
- *   counted it as an action's own;
+ *   changed in two frames or more before the action's first input, unless the previous action's
+ *   checks counted it as that action's own (`ownRead`);
  * - in a document no action sampled (`NEW_DOCUMENT`, or a navigation replaced the one sampled), a
- *   part once it has changed in every frame for `STREAK_MS`;
+ *   part once it has changed in every frame, or every other one (a 30 fps animation), for
+ *   `STREAK_MS`. The runs are kept on the document's mark, so the action's later checks go on with
+ *   them;
  * - never a change that adds nodes: a node that gained children in one batch of changes, net of
  *   those it lost (a rotating item swapped for a new one gains none);
  * - nothing when the sample did not start in time, did not end at an input event, or another
@@ -997,8 +1025,8 @@ function sampleStart(id: number): boolean {
  *
  * A part is a node's children and text, or one of its attributes: the action's change to an
  * attribute the page's animation does not touch counts. The parts a check counts as the action's
- * own, and that were still before it, are kept for the document (`own`), for the next actions'
- * checks; a part a new document's check finds changing for `STREAK_MS` leaves them.
+ * own and that were still before it (`ownWrite`) are read by the next action's checks only: in a
+ * new document, once the check ends quiet, not cut at its ceiling or hidden.
  */
 function stillFor({
   frames,
@@ -1018,38 +1046,60 @@ function stillFor({
     const record = { changes: 0 };
     type Parts = WeakMap<Node, Map<string, { n: number }>>;
     type Own = WeakMap<Node, Set<string>>;
+    type Runs = WeakMap<Node, Map<string, { start: number; last: number }>>;
     let mode: "all" | "sample" | "streak" = "all";
     let parts: Parts | undefined;
-    let own: Own | undefined;
+    let ownRead: Own | undefined;
+    let ownWrite: Own | undefined;
+    /** In a new document: each part's run of changing ticks, from the action's checks so far. */
+    let runs: Runs = new WeakMap();
+    const ticks = { n: 0 };
     if (sample) {
       const g = globalThis as unknown as {
-        __turnoSample?: { id: number; parts?: Parts; input?: boolean; frames?: number; own?: Own; stop(): void };
+        __turnoSample?: {
+          id: number;
+          parts?: Parts;
+          input?: boolean;
+          frames?: number;
+          ownRead?: Own;
+          ownWrite?: Own;
+          runs?: Runs;
+          ticks?: { n: number };
+          stop(): void;
+        };
       };
       // No sample in this document: a new one. The mark keeps it new for the action's later checks,
       // and keeps its sample from starting if that comes after this check.
-      if (!g.__turnoSample) g.__turnoSample = { id: sample.id, own: new WeakMap(), stop() {} };
+      if (!g.__turnoSample) g.__turnoSample = { id: sample.id, stop() {} };
       const found = g.__turnoSample;
       found.stop();
-      if (!found.own) found.own = new WeakMap();
-      own = found.own;
+      if (!found.ownWrite) found.ownWrite = new WeakMap();
+      ownRead = found.ownRead;
+      ownWrite = found.ownWrite;
       if (sample.trusted && found.id === sample.id) {
-        if (!found.parts) mode = "streak";
-        else if (found.input && (found.frames ?? 0) >= SAMPLE_FRAMES) {
+        if (!found.parts) {
+          mode = "streak";
+          if (!found.runs) found.runs = new WeakMap();
+          if (!found.ticks) found.ticks = { n: 0 };
+          runs = found.runs;
+          ticks.n = found.ticks.n;
+          found.ticks = ticks;
+        } else if (found.input && (found.frames ?? 0) >= SAMPLE_FRAMES) {
           mode = "sample";
           parts = found.parts;
         }
       }
     }
-    const keep = (node: Node, part: string) => {
-      const mine = own?.get(node);
+    const keep = (into: Map<Node, Set<string>> | Own | undefined, node: Node, part: string) => {
+      const mine = into?.get(node);
       if (mine) mine.add(part);
-      else own?.set(node, new Set([part]));
+      else into?.set(node, new Set([part]));
     };
     /** Whether a change since the last tick counts, and the parts that changed since then (`streak`). */
     let real = false;
     let changed = new Map<Node, Set<string>>();
-    /** In a new document: since when each part has changed in every tick. */
-    let runs = new Map<Node, Map<string, number>>();
+    /** In a new document: the parts counted as the action's, kept once the check ends quiet. */
+    const counted = new Map<Node, Set<string>>();
     const observer = new MutationObserver((records) => {
       if (mode === "all") {
         record.changes++;
@@ -1067,13 +1117,13 @@ function stillFor({
         }
         const part = r.type === "attributes" ? `a:${r.attributeName}` : "c";
         if (mode === "sample") {
-          if (own?.get(node)?.has(part)) {
+          if (ownRead?.get(node)?.has(part)) {
             real = true;
             continue;
           }
           const n = parts?.get(node)?.get(part)?.n ?? 0;
           if (n < SAMPLE_FRAMES) real = true;
-          if (n === 0) keep(node, part);
+          if (n === 0) keep(ownWrite, node, part);
           continue;
         }
         const set = changed.get(node);
@@ -1104,6 +1154,7 @@ function stillFor({
     const finish = (still: boolean) => {
       stop();
       observer.disconnect();
+      if (still) for (const [node, set] of counted) for (const part of set) keep(ownWrite, node, part);
       resolve(still);
     };
     function hide() {
@@ -1125,24 +1176,29 @@ function stillFor({
     const tick = () => {
       if (done) return;
       if (mode !== "all") {
-        // A part that changed in this tick counts until it has changed in every tick for
-        // `STREAK_MS`; a tick it did not change in starts it over.
+        // A part that changed in this tick counts until its run is `STREAK_MS` long. A run goes on
+        // through one tick without a change (a 30 fps animation, a 33 ms timer); two end it.
         const now = performance.now();
-        const next = new Map<Node, Map<string, number>>();
+        const n = ++ticks.n;
         for (const [node, set] of changed) {
-          const before = runs.get(node);
-          const since = new Map<string, number>();
+          let mine = runs.get(node);
+          if (!mine) {
+            mine = new Map();
+            runs.set(node, mine);
+          }
           for (const part of set) {
-            const start = before?.get(part) ?? now;
-            since.set(part, start);
+            const run = mine.get(part);
+            const start = run && run.last >= n - 2 ? run.start : now;
+            mine.set(part, { start, last: n });
             if (now - start < STREAK_MS) {
               real = true;
-              keep(node, part);
-            } else own?.get(node)?.delete(part);
+              keep(counted, node, part);
+            } else {
+              counted.get(node)?.delete(part);
+              ownWrite?.get(node)?.delete(part);
+            }
           }
-          next.set(node, since);
         }
-        runs = next;
         changed = new Map();
         if (real) record.changes++;
         real = false;
@@ -1181,9 +1237,12 @@ function stillChanges(id: number): number {
 
 /** In the utility world: stops the observer `stillFor` left under `id`. */
 function stillRelease(id: number): void {
-  const watches = (globalThis as unknown as Record<string, Map<number, { observer: MutationObserver }>>).__turnoStill;
+  const g = globalThis as unknown as Record<string, Map<number, { observer: MutationObserver }> | undefined>;
+  const watches = g.__turnoStill;
   watches?.get(id)?.observer.disconnect();
   watches?.delete(id);
+  // On a page of Playwright's own this is the page's world: nothing is left there.
+  if (watches && !watches.size) delete g.__turnoStill;
 }
 
 /**
@@ -1204,7 +1263,7 @@ async function stillHidden(
     let calm = 0;
     while (performance.now() < until && !stop()) {
       await new Promise((r) => setTimeout(r, HIDDEN_TICK_MS));
-      const changes = await frame.evaluate(stillChanges, id, undefined, true);
+      const changes = await inFrame(frame, stillChanges, id);
       if (changes < 0) return "gone";
       if (changes !== seen) {
         seen = changes;
@@ -1215,7 +1274,7 @@ async function stillHidden(
   } catch {
     return "gone";
   } finally {
-    frame.evaluate(stillRelease, id, undefined, true).catch(() => {});
+    inFrame(frame, stillRelease, id).catch(() => {});
   }
 }
 
@@ -1254,12 +1313,10 @@ async function domQuiet(
           // page with no utility world, where nothing of the sample may be written.
           ...(i === 0 && sample && isolates(frame) ? { sample } : {}),
         };
-        // The fourth argument is patchright's: true runs it in the utility world.
-        const check = frame
-          .evaluate(stillFor, arg, undefined, true)
-          .then((still) =>
-            still === "hidden" ? stillHidden(frame, arg.id, quietFrames, until, halted) : still ? "quiet" : "busy",
-          );
+        // In patchright's utility world (`inFrame`).
+        const check = inFrame(frame, stillFor, arg).then((still) =>
+          still === "hidden" ? stillHidden(frame, arg.id, quietFrames, until, halted) : still ? "quiet" : "busy",
+        );
         if (i === 0) return await check;
         // A child that does not answer within FRAME_ANSWER_MS is silent, and counts as still: a
         // frame whose renderer is busy for good would hold the action until its ceiling.

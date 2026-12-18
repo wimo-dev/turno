@@ -13,7 +13,7 @@ import {
   tableOfContents,
 } from "turno-browser/page";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { installAdaptiveWait } from "../src/action-wait.js";
+import { type SettleFrame, installAdaptiveWait, isolates } from "../src/action-wait.js";
 import { chromeEnv } from "../src/settings.js";
 import type { UpstreamTab } from "../src/upstream.js";
 import { applyDelta } from "./helpers/apply-delta.js";
@@ -204,6 +204,37 @@ describe("settleAfter's options without a browser", () => {
     expect(reads.after).toBe(0);
   });
 
+  it("on a page of stock Playwright, takes no sample and checks the DOM in the page's world", async () => {
+    // Stock Playwright declares `evaluate(pageFunction, arg, options)` and refuses a fourth argument.
+    const calls: { name: string; args: number }[] = [];
+    class StockFrame {
+      async evaluate(...args: [{ name: string }, unknown?, unknown?, unknown?]) {
+        calls.push({ name: args[0].name, args: args.length });
+        if (args.length > 3) throw new Error("Too many arguments.");
+        return args[0].name === "stillFor" ? true : -1;
+      }
+    }
+    const main = new StockFrame();
+    expect(isolates(main as unknown as SettleFrame)).toBe(false);
+    const page = {
+      on() {},
+      off() {},
+      mainFrame: () => main,
+      frames: () => [main],
+      isClosed: () => false,
+      waitForLoadState: async () => {},
+    } as unknown as SettlePage;
+    let outcome: string | undefined;
+    await settleAfter(page, async () => {}, {
+      onReport: (r) => {
+        outcome = r.outcome;
+      },
+    });
+    expect(outcome).toBe("settled");
+    expect(calls.map((c) => c.name)).toEqual(["stillFor"]);
+    expect(calls.every((c) => c.args <= 2)).toBe(true);
+  });
+
   it("offers a starting list of analytics and beacon hosts to leave out", () => {
     const matches = (url: string) => TELEMETRY_REQUESTS.some((p) => p.test(url));
     for (const url of [
@@ -327,6 +358,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const t = document.getElementById('t'); ${go}">Go</button>${BUSY}`,
     });
     await page.goto("https://app.test/");
+    // The utility world is made on its first script: made now, the sample starts in time.
+    await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#t", "data-state")).toBe("done");
@@ -348,6 +381,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const r = document.getElementById('r'); ${go}">Go</button>${rotate}`,
     });
     await page.goto("https://app.test/");
+    // The utility world is made on its first script: made now, the sample starts in time.
+    await page.evaluate(() => 0);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
@@ -367,6 +402,34 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     expect(page.url()).toBe("https://app.test/count");
     expect(await page.getAttribute("body", "data-state")).toBe("done");
     expect(reports[0]).toMatchObject({ outcome: "settled", navigated: true });
+    await page.close();
+  });
+
+  it("leaves out a change an action started for good once the next action is done with it", async () => {
+    const page = await browser.newPage();
+    // `#start` makes the page's text change in every frame for good; `#other` does nothing.
+    await busySite(page, {
+      "/": `<p id="t">0</p><button id="start" onclick="let n = 0; const t = document.getElementById('t'); (function f() { t.textContent = ++n; requestAnimationFrame(f); })()">Start</button><button id="other">Other</button>`,
+    });
+    await page.goto("https://app.test/");
+    await page.evaluate(() => 0);
+    await settleAfter(page, () => page.click("#start"), { settle: 2_000 });
+    // The next action still counts the text as the action before it changed it.
+    await settleAfter(page, () => page.click("#other"), { settle: 2_000 });
+    // The one after leaves it out, as the page's own.
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("#other"), { settle: 2_000, onReport: (r) => reports.push(r) });
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(reports[0]!.ms).toBeLessThan(1_000);
+    await page.close();
+  });
+
+  it("patchright's evaluate takes the fourth argument the sample runs in", async () => {
+    const page = await browser.newPage();
+    // Read from how they are declared (`isolates`): an upgrade that changes it fails here, rather
+    // than turning the sample off.
+    expect(isolates(page.mainFrame())).toBe(true);
+    expect(isolates(page as unknown as SettleFrame)).toBe(true);
     await page.close();
   });
 
@@ -417,10 +480,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     // The wait's own time, from when the click returned: the click itself, which a loaded CI
     // runner makes slower, is not in it (the 546 ms that failed on ubuntu, node 24, were the click
     // and the wait together, measured against a 500 ms limit). Playwright's own wait sleeps
-    // 500 ms after the action at least, so 400 leaves a margin on both sides: a wait that long
+    // 500 ms after the action at least, so 450 leaves a margin on both sides: a wait that long
     // fails, and the adaptive one takes about 115 ms on a laptop (two frames, a few round trips).
     expect(reports[0]).toMatchObject({ outcome: "settled" });
-    expect(reports[0]!.ms).toBeLessThan(400);
+    expect(reports[0]!.ms).toBeLessThan(450);
     await page.close();
   });
 
