@@ -193,6 +193,16 @@ function ref(snapshot: string, role: string, name: string): string {
   return m[1]!;
 }
 
+/**
+ * A text without what the run itself writes into it (the test server's address, a flow's times),
+ * whose digits can hold a short code by chance.
+ */
+function ownText(text: string, site: string): string {
+  const flow = text.startsWith("{") ? (JSON.parse(text) as Record<string, unknown>) : undefined;
+  if (flow) for (const key of ["created", "updated"]) delete flow[key];
+  return (flow ? JSON.stringify(flow) : text).replaceAll(site, "<site>");
+}
+
 /** How many of the secret values a text holds, as typed or URL encoded. Never shows them. */
 function leaks(text: string, values: string[]): number {
   return values.filter(
@@ -238,7 +248,7 @@ describe.skipIf(reason !== undefined)(
       expect(snap.text.match(/textbox "(?:Code|Named code)" .*: \[sensitive field\]/g)).toHaveLength(2);
       expect((await call(client, "browser_record", { action: "stop" })).error).toBe(false);
       const flow = readFileSync(flowPath("work", "codes", sb.env), "utf8");
-      expect(leaks(flow, [fullCode, DIGITS])).toBe(0);
+      expect(leaks(ownText(flow, site.url), [fullCode, DIGITS])).toBe(0);
       expect(JSON.parse(flow).steps.map((step: { tool: string }) => step.tool)).toEqual(["browser_click"]);
       await call(client, "browser_click", { target: ref(snap.text, "button", "Sign in") });
       const posted = new URLSearchParams(site.posted[0]);
@@ -249,7 +259,7 @@ describe.skipIf(reason !== undefined)(
         function: "() => document.querySelector('output').textContent",
       });
       expect(!read.error && read.text.includes("[sensitive field]")).toBe(true);
-      expect(leaks(snap.text + read.text, [fullCode, `${DIGITS}8`])).toBe(0);
+      expect(leaks(ownText(snap.text + read.text, site.url), [fullCode, `${DIGITS}8`])).toBe(0);
       const restricted = await start("restricted", true, true);
       await call(restricted, "browser_navigate", { url: `${site.url}/mixed` });
       const typed = await call(restricted, "browser_type", { target: "#field-name", text: PERSON_CODE });
