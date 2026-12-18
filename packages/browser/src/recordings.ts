@@ -62,6 +62,8 @@ const SHOT_TIMEOUT_MS = 5_000;
 /** A step's screenshot, as Chrome takes it (`Page.captureScreenshot`): the viewport only. */
 const SHOT = { format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false } as const;
 
+const TRACES_TMP = ".traces-tmp";
+
 /**
  * A call that changes nothing on screen: its step is kept without a screenshot. Only the tab
  * list for now: selecting, opening and closing a tab change what is shown.
@@ -69,7 +71,6 @@ const SHOT = { format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyon
 export function changesNothing(tool: string, args: Record<string, unknown>): boolean {
   return tool === "browser_tabs" && args.action === "list";
 }
-const TRACES_TMP = ".traces-tmp";
 
 export function recordingsDir(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(identityStateDir(id, env), "recordings");

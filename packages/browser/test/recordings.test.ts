@@ -222,7 +222,7 @@ describe("a recording", () => {
     expect(params).toEqual([{ format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false }]);
   });
 
-  it("numbers the steps in call order when shots finish out of order", async () => {
+  it("takes the shots one at a time in step order, so a slow shot keeps the next one waiting", async () => {
     const log: string[] = [];
     const slow = slowPage(150, "first", log);
     const fast = slowPage(5, "second", log);
@@ -242,6 +242,47 @@ describe("a recording", () => {
       [1, "browser_click", "steps/001-browser_click.jpg"],
       [2, "browser_type", "steps/002-browser_type.jpg"],
     ]);
+  });
+
+  it("decides at the call: a page held then gets no shot even when released before the shot would run", async () => {
+    const log: string[] = [];
+    const first = slowPage(150, "first", log);
+    const held = slowPage(5, "held", log) as Page & { navigate(): void };
+    const { context } = fakeContext([first, held], () => "");
+    const { r, guard } = await open({ screenshots: true }, context);
+    guard.mark(held);
+    await r.afterStep({ tool: "browser_click", ok: true, page: first, screenshot: true });
+    await r.afterStep({ tool: "browser_type", ok: true, page: held, screenshot: true });
+    // Released while the first shot still runs, before the held page's turn would come.
+    held.navigate();
+    await guard.settled();
+    expect(guard.holds(held)).toBe(false);
+    await r.settled();
+    expect(log).toEqual(["first start", "first end"]);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps[1].note).toMatch(/no screenshot: the page holds vault or sensitive values/);
+    expect(index.steps[1].screenshot).toBeUndefined();
+  });
+
+  it("decides at the call: a page free then is shot even when held before the shot runs", async () => {
+    const log: string[] = [];
+    const first = slowPage(150, "first", log);
+    const later = slowPage(5, "later", log);
+    const { context } = fakeContext([first, later], () => "");
+    const { r, guard } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page: first, screenshot: true });
+    await r.afterStep({ tool: "browser_type", ok: true, page: later, screenshot: true });
+    // Held while its shot waits behind the first one. The host never gets here: a call that
+    // marks a page first waits for the pending shot (`settled`).
+    guard.mark(later);
+    await r.settled();
+    expect(log).toEqual(["first start", "first end", "later start", "later end"]);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps[1]).toMatchObject({ n: 2, screenshot: "steps/002-browser_type.jpg" });
   });
 
   it("stops the trace before a secret, keeps it stopped while the page holds it, and starts again after it navigates", async () => {

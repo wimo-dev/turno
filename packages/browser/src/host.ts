@@ -3156,8 +3156,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     try {
       const scriptRefused = scriptView ? await this.refuseScript(name, scriptView.backend, script, signal) : undefined;
       if (scriptRefused) return errorResult(scriptRefused, json);
-      // The last step's screenshot is on disk before this call touches a page.
-      await recording?.settled();
+      // The last step's screenshot is on disk before this call touches a page (timed as observe).
+      if (recording) await timed("observe", () => recording.settled());
       await recording?.beforeCall();
       const context = {
         config: this.host.config,
@@ -3585,7 +3585,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
     // The last step's screenshot, taken after its call returned, is on disk before this call acts.
-    await recording?.settled();
+    // Timed as observe: the shot's cost stays in `_meta.timing`.
+    if (recording) await timed("observe", () => recording.settled());
     // The agent's own trace or video and turno's trace use the same Playwright tracer.
     const starts = DEVTOOLS_START.get(name);
     if (starts) await recording?.yieldToDevtools(starts);
