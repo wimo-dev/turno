@@ -19,7 +19,7 @@ const MAX_SOCKET_BYTES = 100;
 export interface SocketsDirOptions {
   /** Default: this machine's. */
   platform?: NodeJS.Platform;
-  /** The user whose folder it is (default: this process's). */
+  /** The user whose folder it is (default: this process's effective user). */
   uid?: number;
   /** Where the folder is made (default `/tmp`). */
   root?: string;
@@ -40,7 +40,7 @@ function tmpdirOf(env: NodeJS.ProcessEnv): string {
 export function playwrightSocketsDir(env: NodeJS.ProcessEnv, options: SocketsDirOptions = {}): string | undefined {
   if ((options.platform ?? process.platform) === "win32" || env.PWTEST_SOCKETS_DIR) return undefined;
   if (Buffer.byteLength(join(tmpdirOf(env), SOCKET_TAIL)) <= MAX_SOCKET_BYTES) return undefined;
-  const uid = options.uid ?? process.getuid?.();
+  const uid = options.uid ?? process.geteuid?.();
   if (uid === undefined) return undefined;
   const dir = join(options.root ?? "/tmp", `turno-${uid}`);
   const way = "set PWTEST_SOCKETS_DIR to a short folder only you can use, or use a shorter TMPDIR";

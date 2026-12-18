@@ -21,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => sb.cleanup());
 
-const UID = process.getuid?.() ?? 0;
+const UID = process.geteuid?.() ?? 0;
 /** A temporary folder `n` bytes long. */
 const tmp = (n: number) => `/${"t".repeat(n - 1)}`;
 const options = (over: { platform?: NodeJS.Platform; uid?: number } = {}) => ({
@@ -59,9 +59,12 @@ describe.skipIf(process.platform === "win32")("the socket folder of the backgrou
     expect(() => playwrightSocketsDir(env, options())).toThrow(/not private.*0755/);
     expect(statSync(mine()).mode & 0o777).toBe(0o755);
 
-    chmodSync(mine(), 0o700);
+    // The folder of another user (this one asks for uid + 1, so the folder's owner is not who asks).
+    const theirs = join(root, `turno-${UID + 1}`);
+    mkdirSync(theirs);
+    chmodSync(theirs, 0o755);
     expect(() => playwrightSocketsDir(env, options({ uid: UID + 1 }))).toThrow(/belongs to another user/);
-    expect(statSync(mine()).mode & 0o777).toBe(0o700);
+    expect(statSync(theirs).mode & 0o777).toBe(0o755);
   });
 
   it("refuses a link or a file where its folder should be", () => {
