@@ -326,6 +326,24 @@ describe("AgentCode origins kept on disk", () => {
     expect(await later.refusal(signIn(), "browser_login", "a")).toBeUndefined();
   });
 
+  it("under consent, refuses an isolated script's origin in this server only, until a kept script reaches it", async () => {
+    const file = dir();
+    const first = new AgentCode();
+    first.consent = true;
+    first.persistTo(file, clear);
+    await ran(first, "browser_evaluate", signIn("https://app.example/x"));
+    expect(readScriptOrigins(file)).toEqual([]);
+    const refused = await first.refusal(signIn("https://app.example/login"), "browser_login", "a");
+    expect(refused).toMatch(/ran on https:\/\/app\.example\. Nothing was filled\. This holds while this server runs/);
+    expect(refused).not.toMatch(/clear-site/);
+    const later = new AgentCode();
+    later.persistTo(file, clear);
+    expect(await later.refusal(signIn("https://app.example/login"), "browser_login", "a")).toBeUndefined();
+    // A script in the page's own context is kept, consent or not.
+    await ran(first, "browser_evaluate_page", signIn("https://app.example/y"));
+    expect(readScriptOrigins(file)).toEqual(["https://app.example"]);
+  });
+
   it("does not keep what makes every origin count", async () => {
     const file = dir();
     const code = new AgentCode();
