@@ -251,3 +251,53 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
   assert.doesNotMatch(noB.markdown, /undefined/);
   assert.match(gate(report(3, 1000), { results: [scan(0).results[0]] }).failures.join(), /secrets of build: no result/);
 });
+
+test("the gate fails a tool whose per-call median is 15% and 20 ms slower, and ignores tools with fewer than 5 calls", () => {
+  const cell = { ok: 3, runs: 3, wallMs: 1000, calls: 5, tokens: 400, observationTokens: 90, peakMiB: 1600 };
+  const tool = (medianMs, calls = 10) => ({ medianMs, calls });
+  const report = (a, b) => ({
+    rounds: 3,
+    configs: [{ name: "npm" }, { name: "build" }],
+    results: [],
+    summary: {
+      cells: { form: { npm: cell, build: cell } },
+      paired: {
+        all: Object.fromEntries(Object.keys(LIMITS).map((m) => [m, { n: 3, a: 1000, b: 1000, delta: 0 }])),
+      },
+      configs: { npm: { perTool: a }, build: { perTool: b } },
+    },
+  });
+  const scan = {
+    results: ["npm", "build"].map((config) => ({
+      config,
+      signedIn: true,
+      calls: 9,
+      errors: 0,
+      toolOutput: 0,
+      files: 0,
+      tooBigToScan: [],
+    })),
+  };
+  const failures = (a, b) => gate(report(a, b), scan).failures.join("\n");
+  // Slower by more than 15% and by more than 20 ms: fails, and says which tool.
+  assert.match(
+    failures({ browser_click: tool(100) }, { browser_click: tool(121) }),
+    /browser_click: median call 121 ms against 100 ms \(\+21\.00%, \+21 ms\), limit \+15\.00% and \+20 ms/,
+  );
+  // Exactly at a limit passes; a call under either limit passes.
+  assert.equal(failures({ browser_click: tool(100) }, { browser_click: tool(120) }), "");
+  assert.equal(failures({ browser_click: tool(200) }, { browser_click: tool(230) }), "");
+  assert.equal(failures({ browser_snapshot: tool(50) }, { browser_snapshot: tool(65) }), "");
+  assert.equal(failures({ browser_navigate: tool(400) }, { browser_navigate: tool(450) }), "");
+  // A faster tool passes, and so does a tool B has not got.
+  assert.equal(failures({ browser_click: tool(100), browser_tabs: tool(30) }, { browser_click: tool(60) }), "");
+  // Fewer than 5 calls in either arm is too few to tell from noise.
+  assert.equal(failures({ browser_tabs: tool(30, 4) }, { browser_tabs: tool(239, 10) }), "");
+  assert.equal(failures({ browser_tabs: tool(30, 10) }, { browser_tabs: tool(239, 4) }), "");
+  assert.match(
+    failures({ browser_tabs: tool(30, 5) }, { browser_tabs: tool(239, 5) }),
+    /browser_tabs: median call 239 ms/,
+  );
+  // A report without per-tool medians (a rerun of one task) has nothing to compare.
+  assert.equal(gate({ ...report({}, {}), summary: { ...report({}, {}).summary, configs: undefined } }, scan).ok, true);
+});

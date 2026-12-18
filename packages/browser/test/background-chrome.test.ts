@@ -356,9 +356,14 @@ describe.skipIf(reason !== undefined)(
       // The loop ends a fraction of a millisecond short of 180 ms when its start fell mid-millisecond.
       expect(Number(/^cpu: long tasks: 1, longest (\d+) ms/.exec(cpu[1]!)?.[1])).toBeGreaterThanOrEqual(175);
       expect(cpu[2]).toMatch(/^cpu: its renderer process, every tab in it: main thread busy \d+ ms, JS heap [+-]\d/);
+      // The call's phases come with it (`_meta.timing`): the click's own time and the wait after it.
+      const phase = (name: string) => Number(new RegExp(`\\b${name} (\\d+(?:\\.\\d)?) ms`).exec(click.stdout)?.[1]);
+      expect(phase("action")).toBeGreaterThanOrEqual(0);
+      expect(phase("settle")).toBeGreaterThanOrEqual(0);
       expect(tb("do", ID, "snapshot").stdout).not.toContain("cpu:");
       const json = JSON.parse(tb("do", ID, "snapshot", "--metrics", "--json").stdout);
       expect(json.cpu[1]).toBe("long tasks: none");
+      expect(json.timing.action).toBeGreaterThanOrEqual(0);
       // A dialog holds the page: the action still runs and returns, unmeasured.
       tb("do", ID, "open", pages.url("<title>ask</title><button onclick='alert(1)'>ask</button>"));
       const ask = /button "ask" \[ref=(\w+)\]/.exec(tb("do", ID, "snapshot").stdout)?.[1];

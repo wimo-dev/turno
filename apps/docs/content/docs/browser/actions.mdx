@@ -542,6 +542,16 @@ tasks count. A page a dialog holds does not answer within 2 s: the action runs, 
 `not measured`. It needs Chrome, attach mode included: on another engine, and before the session
 has a tab, the action does not run and the command says why.
 
+`--metrics` also prints a `timing:` line (`timing` in `--json`, the result's `_meta.timing` for a
+client that asks with `_meta.metrics`) that says where the call spent its time, in milliseconds
+rounded to 0.1: `guard` (the checks before the call and the ones after it: sensitive fields, the
+policy, the pace, the stored session values, a covered element), `paceHold` (the time the pace held
+a navigation for its slot), `action` (the tool itself), `settle` (the wait after an action for the
+page to be done with it), `observe` (what runs after the call), `serialize` (the redactor over the
+result) and `resultTokens` (the result's size, at four characters a token). A phase the call never
+ran is left out, and the phases leave out the time they do not cover, such as the wait for another
+call's turn on the tab.
+
 `pdf` calls `browser_pdf_save` with its [print options](#pdfs) as flags: `--format`, `--landscape`,
 `--margin` (one length for all four sides, or `top,right,bottom,left`), `--scale`, `--page-ranges`,
 `--media`, and `--background` and `--css-page-size` to turn on `printBackground` and

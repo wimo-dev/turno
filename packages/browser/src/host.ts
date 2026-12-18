@@ -197,6 +197,7 @@ import {
 import { DEFAULT_STEP_WAIT_MS, type OpenStep, StepTable } from "./step-wait.js";
 import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } from "./snapshot-compact.js";
 import { SnapshotDeltas } from "./snapshot-delta.js";
+import { CallClock, currentClock, resultTokens, timed, withClock } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
@@ -1682,11 +1683,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } catch (error) {
         return errorResult((error as Error).message, json);
       }
-      const result = await this.callTool(name, call, signal, session, sample, client, progress).catch((e) => {
+      // The call's phases come back with its CPU, under the result's `_meta` (`timing.ts`).
+      const clock = new CallClock();
+      const result = await withClock(clock, () =>
+        this.callTool(name, call, signal, session, sample, client, progress),
+      ).catch((e) => {
         meter.detach();
         throw e;
       });
-      return { ...result, content: [...(result.content ?? []), { type: "text", text: await meter.report() }] };
+      return {
+        ...result,
+        content: [...(result.content ?? []), { type: "text", text: await meter.report() }],
+        _meta: { ...(result._meta as object | undefined), timing: clock.snapshot() },
+      };
     }
     const { cpuRate, ...others } = (args._meta ?? {}) as { cpuRate?: unknown };
     if (name === "browser_emulate_media" && cpuRate !== undefined) {
@@ -1757,8 +1766,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // The call's script calls: once the watchdog answers, the agent moves on without them.
     const scriptCalls = new Set<ScriptCall>();
     const acting = this.acts(name) && this.callers.push(key) > 0;
+    // The call's clock: the one a measured call (`_meta.metrics`) made, or its own.
+    const clock = currentClock() ?? new CallClock();
     const work = answeredCalls.run(scriptCalls, () =>
-      calls.run(state, () => this.callUnwatched(name, args, signal, session, sample, client, progress)),
+      calls.run(state, () =>
+        withClock(clock, () => this.callUnwatched(name, args, signal, session, sample, client, progress)),
+      ),
     );
     void work.finally(() => acting && this.callers.splice(this.callers.indexOf(key), 1)).catch(() => {});
     const answered = await watchCall(
@@ -2173,6 +2186,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const started = performance.now();
     const at = Date.now();
     const trace: GateTrace = {};
+    const endGuard = currentClock()?.start("guard");
     // The vault's values join the redactor before anything this call returns can show one.
     await this.host.vaultRedaction?.refresh();
     // The arguments as the agent wrote them, masks and all: what the live view's timeline shows.
@@ -2184,10 +2198,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       refused = (error as Error).message;
     }
     refused ??= this.refusePolicy(name, args);
+    endGuard?.();
     // browser_navigate waits for its pace slot before it navigates (`pace-route.ts`), its first too.
     if (!refused && this.host.pace?.paces && name === "browser_navigate" && typeof args.url === "string") {
       this.waitNote = progress && ((message) => progress(0, message));
-      refused = await (await this.browser().catch(() => undefined))?.pace?.before(args.url, session ?? DIRECT_SESSION);
+      const running = await this.browser().catch(() => undefined);
+      const url = args.url;
+      refused = await timed("paceHold", async () => await running?.pace?.before(url, session ?? DIRECT_SESSION));
     }
     if (refused)
       return this.noteStep(
@@ -2197,7 +2214,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         at,
         started,
         trace,
-        this.host.redactor.result(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
+        this.sealed(errorResult(refused, !!(args._meta as { json?: boolean } | undefined)?.json)),
       );
     let result = await this.callLive(name, args, signal, session, sample, progress, trace);
     this.pending("the checks turno runs on the page after the call");
@@ -2214,9 +2231,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (name === HUMAN_STEP_TOOL) this.runs.reset();
       else this.runs.call();
       const json = !!(args._meta as { json?: boolean } | undefined)?.json;
-      result = await this.afterCall(name, args, result, session, started);
-      result = await this.afterPolicy(result, session, started, json);
-      result = await this.afterPace(name, result, session ?? DIRECT_SESSION, started, json);
+      result = await timed("observe", () => this.afterCall(name, args, result, session, started));
+      result = await timed("guard", async () => {
+        const policed = await this.afterPolicy(result, session, started, json);
+        return await this.afterPace(name, policed, session ?? DIRECT_SESSION, started, json);
+      });
       // After the policy: a call it turns into an error (the passkey page went to a host it does
       // not allow) still says how the passkey prompt went.
       const notes = (await this.current?.catch(() => undefined))?.passkeys?.takeNotes() ?? [];
@@ -2251,7 +2270,21 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         !!(args._meta as { json?: boolean } | undefined)?.json,
       );
     // Every result and error of this server leaves through the redactor.
-    return this.noteStep(name, shown, session, at, started, trace, this.host.redactor.result(result));
+    return this.noteStep(name, shown, session, at, started, trace, this.sealed(result));
+  }
+
+  /** The redactor over a result, timed as its `serialize`, with the size the model reads noted (`timing.ts`). */
+  private sealed(result: ToolResult): ToolResult {
+    const clock = currentClock();
+    const end = clock?.start("serialize");
+    let sealed: ToolResult;
+    try {
+      sealed = this.host.redactor.result(result);
+    } finally {
+      end?.();
+    }
+    clock?.add("resultTokens", resultTokens(sealed));
+    return sealed;
   }
 
   /** A browser call's line in the live view's timeline, from its redacted result. */
@@ -2269,6 +2302,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const key = session ?? DIRECT_SESSION;
     const client = this.clients.get(key) ?? this.clientInfo?.clientName;
     const ms = performance.now() - started;
+    const timing = currentClock()?.snapshot();
     live.timeline.call({
       // When it ended: a call held for the person lands after the hand-back, in order.
       at: at + ms,
@@ -2280,6 +2314,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       result,
       readOnly: this.readsOnly(name),
       ...(trace.held ? { held: trace.held } : {}),
+      ...(timing ? { timing } : {}),
     });
     return result;
   }
@@ -2582,7 +2617,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const saving = name === "browser_storage_state";
       let callArgs = args;
       if (STORAGE_WRITE_TOOLS.has(name)) {
-        const unmasked = await storage.unmaskWrite(name, args, browserContext, page());
+        const unmasked = await timed("guard", () => storage.unmaskWrite(name, args, browserContext, page()));
         if ("error" in unmasked)
           return errorResult(unmasked.error, !!(args._meta as { json?: boolean } | undefined)?.json);
         callArgs = unmasked.args;
@@ -2594,7 +2629,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (missing) return errorResult(missing, json);
       }
       // A file the call writes is redacted as it is written: the values must be known before.
-      if (saving || typeof args.filename === "string") await this.refreshStorage(browserContext, page());
+      if (saving || typeof args.filename === "string")
+        await timed("guard", () => this.refreshStorage(browserContext, page()));
       // browser_evaluate's file holds what the script returns, so it is written after the read
       // that follows the script, not by upstream during the call (`saveScriptResult`).
       let saveTo: string | undefined;
@@ -2628,7 +2664,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (saving) state--;
         }
         if (SCRIPT_TOOLS.has(name)) this.scriptReturned();
-        seen = await this.refreshStorage(browserContext, page(), scope);
+        seen = await timed("guard", () => this.refreshStorage(browserContext, page(), scope));
       } finally {
         scope?.stop();
       }
@@ -3267,7 +3303,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       } catch (error) {
         return errorResult((error as Error).message, !!(args._meta as { json?: boolean } | undefined)?.json);
       }
+    const endPolicy = currentClock()?.start("guard");
     const refusal = this.host.engine.refuse?.(name, this.host.identity) ?? this.refusePolicy(name, args);
+    endPolicy?.();
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
@@ -3283,7 +3321,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const opens = name === "browser_tabs" && args.action === "new";
     const to = (options.step && name === "browser_navigate") || opens ? args.url : back;
     if (running.pace?.on && typeof to === "string") {
-      const stopped = await running.pace.before(to, session ?? DIRECT_SESSION);
+      const pace = running.pace;
+      const stopped = await timed("paceHold", () => pace.before(to, session ?? DIRECT_SESSION));
       if (stopped) return errorResult(stopped, json);
     }
     // A step of a batch, a flow or a replay too: the agent's source runs under the pace's tag (`pace-route.ts`).
@@ -3332,7 +3371,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
       const refusedField =
         refuseDuringCeremony(running, name) ??
-        (await this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION));
+        (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION)));
       if (typeof refusedField === "string") result = errorResult(refusedField, json);
       else {
         const pending = await this.beforeStock(running, session, name, args, acting(), refusedField);
@@ -3347,11 +3386,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const refused =
           (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
           (moved ? errorResult(moved, json) : undefined) ??
-          (launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(page, name, args, json));
+          (launched.engine === "lightpanda"
+            ? undefined
+            : await timed("guard", () => coveredBeforeCall(page, name, args, json)));
         result =
           refused ??
           (await this.withCursor(running, name, page, () =>
-            onPinned(pin, backend, () => backend.callTool(name, args, signal)),
+            timed("action", () => onPinned(pin, backend, () => backend.callTool(name, args, signal))),
           ));
         // Only a call that ran has a result to withhold.
         if (!refused) result = (await this.withheldScript(name, page, json)) ?? result;
@@ -3375,7 +3416,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
         // The rules go before the route guards forget them (afterStock).
         result = await this.afterRewrites(running, key, name, args, result, json);
-        await this.afterStock(running, session, name, args, pending, result, shown);
+        await timed("observe", () => this.afterStock(running, session, name, args, pending, result, shown));
         await governor.afterCall();
         if (unchosen) {
           // The note once per tab: a browser_tabs list after it does not repeat it. A step of a
@@ -3457,7 +3498,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const acting = () => (pin ? pin.page : tabs.current());
           await governor.prepare(name, args, tabs);
           const refusedField =
-            refuseDuringCeremony(running, name) ?? (await this.refuseSensitive(name, args, acting(), options, key));
+            refuseDuringCeremony(running, name) ??
+            (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, key)));
           if (typeof refusedField === "string") result = errorResult(refusedField, json);
           else {
             const pending = await this.beforeStock(running, key, name, args, acting(), refusedField);
@@ -3471,11 +3513,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             const refused =
               (pending?.refused ? errorResult(pending.refused, json) : undefined) ??
               (moved ? errorResult(moved, json) : undefined) ??
-              (running.launched.engine === "lightpanda" ? undefined : await coveredBeforeCall(acted, name, args, json));
+              (running.launched.engine === "lightpanda"
+                ? undefined
+                : await timed("guard", () => coveredBeforeCall(acted, name, args, json)));
             result =
               refused ??
               (await this.withCursor(running, name, acted, () =>
-                onPinned(pin, backend, () => backend.callTool(name, args, signal)),
+                timed("action", () => onPinned(pin, backend, () => backend.callTool(name, args, signal))),
               ));
             // Only a call that ran has a result to withhold.
             if (!refused) result = (await this.withheldScript(name, acted, json)) ?? result;
@@ -3488,7 +3532,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
             }
             result = await this.afterRewrites(running, key, name, args, result, json);
-            await this.afterStock(running, key, name, args, pending, result, tabs.current());
+            await timed("observe", () => this.afterStock(running, key, name, args, pending, result, tabs.current()));
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);
             await governor.afterCall();

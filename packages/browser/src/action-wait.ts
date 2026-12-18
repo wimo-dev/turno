@@ -1,4 +1,5 @@
 import { answers, knownSilent, type ProbeFrame } from "./frame-answer.js";
+import { currentClock } from "./timing.js";
 import type { UpstreamTab } from "./upstream.js";
 
 /**
@@ -320,9 +321,12 @@ async function settleWith<T>(
     throw error;
   }
   let report: SettleReport;
+  // The call's clock (`timing.ts`) takes this wait as the call's `settle`, out of its `action`.
+  const settling = currentClock()?.start("settle");
   try {
     report = await watch.done(stop);
   } finally {
+    settling?.();
     watch.dispose();
   }
   onReport?.(report);

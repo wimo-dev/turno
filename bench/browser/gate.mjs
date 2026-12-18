@@ -9,7 +9,9 @@
 //   - the secrets scan of B finds a vault value in a tool result or a file, or B's sign-in did
 //     not happen, a call errored, a file was too big to scan (>= 64 MiB), or B has no result;
 //   - the median paired difference of the 11-task totals per round, relative to A, is above
-//     LIMITS (peak memory: the highest task of the round).
+//     LIMITS (peak memory: the highest task of the round);
+//   - the median call of a tool that both sides called at least 5 times is slower in B than in A
+//     by more than 15% and 20 ms (TOOL_LIMITS).
 //
 //   node bench/browser/gate.mjs --rerun-tasks eval.json                   (prints form,tabs)
 //   node bench/browser/gate.mjs eval.json secrets.json [--rerun rerun.json] >> "$GITHUB_STEP_SUMMARY"
@@ -25,6 +27,13 @@ import { parseArgs } from "node:util";
  * within -0.4% and +0.6%.
  */
 export const LIMITS = { wallMs: 0.1, calls: 0, tokens: 0.01, observationTokens: 0.01, peakMiB: 0.03 };
+
+/**
+ * A tool's median call in B fails when it is slower than A's by more than `relative` and by more
+ * than `ms` (a tool that jumps from 27 to 239 ms is caught, noise on a 5 ms call is not), and
+ * only when both sides have `minCalls` calls of it, which is too few to tell a median otherwise.
+ */
+const TOOL_LIMITS = { relative: 0.15, ms: 20, minCalls: 5 };
 
 const n = (x) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "-");
 // In hundredths of a percent, so the printed value and the comparison are the same number.
@@ -70,6 +79,17 @@ export function gate(evalReport, secretsReport, rerunReport) {
     else if (bp(p.delta / p.a) > bp(limit)) failures.push(`${m}: ${pct(p.delta / p.a)}, limit ${pct(limit)}`);
     return p.n ? `${n(p.a)} / ${n(p.b)} (${pct(p.delta / p.a)}, limit ${pct(limit)})` : "-";
   });
+  // A total can stay within its limit while one tool got much slower: each tool's median call too.
+  const perTool = (side) => evalReport.summary.configs?.[side]?.perTool ?? {};
+  for (const [tool, a] of Object.entries(perTool(A))) {
+    const b = perTool(B)[tool];
+    if (!b || Math.min(a.calls, b.calls) < TOOL_LIMITS.minCalls) continue;
+    const slower = b.medianMs - a.medianMs;
+    if (bp(slower / a.medianMs) > bp(TOOL_LIMITS.relative) && slower > TOOL_LIMITS.ms)
+      failures.push(
+        `${tool}: median call ${n(b.medianMs)} ms against ${n(a.medianMs)} ms (${pct(slower / a.medianMs)}, +${n(slower)} ms), limit ${pct(TOOL_LIMITS.relative)} and +${TOOL_LIMITS.ms} ms`,
+      );
+  }
   const ok = (side) => Object.values(cells).reduce((s, c) => s + c[side].ok, 0);
   const runs = (side) => Object.values(cells).reduce((s, c) => s + c[side].runs, 0);
   const scanned = secretsReport.results.find((r) => r.config === B) ?? { error: "no result" };

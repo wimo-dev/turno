@@ -1,5 +1,6 @@
 import { handedClick } from "./last-click.js";
 import type { Redactor } from "./redact.js";
+import type { ActionTiming } from "./timing.js";
 import type { ToolResult } from "./upstream.js";
 
 /**
@@ -38,6 +39,8 @@ export type TimelineEntry =
       /** When the call started (epoch ms). */
       at: number;
       ms: number;
+      /** Where those milliseconds went, by phase (`timing.ts`). */
+      timing?: ActionTiming;
       /** The agent's name ("Claude Code"), or "" when its client sent none. */
       agent: string;
       /** A short tag of the client session, so several sessions can be told apart. */
@@ -87,6 +90,7 @@ export interface Stuck {
 export interface CallRecord {
   at: number;
   ms: number;
+  timing?: ActionTiming;
   session: string;
   agent: string;
   tool: string;
@@ -232,6 +236,7 @@ export class Timeline {
       id: this.nextId++,
       at: r.at,
       ms: Math.max(0, Math.round(r.ms)),
+      ...(r.timing ? { timing: r.timing } : {}),
       agent: this.clean(r.agent, 40),
       session: r.session.slice(0, 8),
       tool: r.tool,

@@ -1053,7 +1053,9 @@ snapshot; take a new one after the page changes.
 instead of the identity's, with no restart; the next command is back at the identity's.
 --metrics prints the CPU the action cost (cpu: lines): the tab's script, layout and style time, its
 long tasks, and its renderer process's busy time and JS heap, from Chrome's DevTools Performance
-domain; other engines refuse it.
+domain; other engines refuse it. A timing: line says where the call spent its time: the checks
+before it (guard), the pace's hold, the action, the wait after it (settle), what ran after the call
+(observe), the redactor over the result (serialize) and the result's size in tokens.
 
 Session: the commands one agent or one terminal shell runs are one session, so they keep their
 tab and their place in the tab locks ("sharing": "tabs") or hold the identity's one-session lease
