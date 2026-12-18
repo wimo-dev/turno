@@ -94,16 +94,19 @@ const HCAPTCHA = `<div class="h-captcha" data-sitekey="10000000-test"><iframe sr
 /**
  * Friendly Captcha's first release started by its button (data-start="none"), with a field name of
  * its own: a trusted click starts its work, and the token comes 2 s later (never, with `stuck`).
- * `value` is what the field holds first; `v2` draws the second release's frame instead.
+ * `value` is what the field holds first; `v2` draws the second release's frame instead; `late`
+ * draws the button 1 s after load, as the widget starts on its own.
  */
+const FRC_BUTTON = '<button type="button" class="frc-button">Click to start verification</button>';
 const friendlyClick = (
   q: URLSearchParams,
 ) => `<title>Sign up</title><form><div class="frc-captcha" data-sitekey="FCMTEST"
-  data-start="none" data-solution-field-name="captcha">${q.has("v2") ? '<iframe class="frc-i-widget"></iframe>' : '<button type="button" class="frc-button">Click to start verification</button>'}
+  data-start="none" data-solution-field-name="captcha">${q.has("v2") ? '<iframe class="frc-i-widget"></iframe>' : q.has("late") ? "" : FRC_BUTTON}
   <input type="hidden" name="captcha" value="${q.get("value") ?? ".UNSTARTED"}"></div></form>
-  <script>const b = document.querySelector(".frc-button"), f = document.getElementsByName("captcha")[0];
-  b?.addEventListener("click", (e) => { if (!e.isTrusted) return; b.remove(); f.value = ".UNFINISHED";
-    ${q.has("stuck") ? "" : `setTimeout(() => { f.value = "${TOKEN}"; }, 2000);`} });</script>`;
+  <script>const f = document.getElementsByName("captcha")[0];
+  ${q.has("late") ? `setTimeout(() => { f.value = ".FETCHING"; f.insertAdjacentHTML("beforebegin", '${FRC_BUTTON}'); }, 1000);` : ""}
+  document.addEventListener("click", (e) => { const b = e.target.closest?.(".frc-button"); if (!e.isTrusted || !b) return;
+    b.remove(); f.value = ".UNFINISHED"; ${q.has("stuck") ? "" : `setTimeout(() => { f.value = "${TOKEN}"; }, 2000);`} });</script>`;
 const CHECKBOX = `<label><input type="checkbox" id="checkbox"> I am human</label>
   <script>document.addEventListener("click", (e) => { if (e.isTrusted) parent.postMessage(new URLSearchParams(location.search).get("say") ?? "token", "*"); }, { once: true });</script>`;
 
@@ -556,11 +559,12 @@ describe.skipIf(reason !== undefined)(
       };
       const solved = await solve("");
       expect(solved).toContain(
-        "Widget: Friendly Captcha\nClicked its checkbox with this browser's own input (consent)",
+        "Widget: Friendly Captcha\nClicked its start button with this browser's own input (consent)",
       );
       expect(solved).toContain("The widget put its token into the page.");
       expect(await solve(`value=${TOKEN}`)).toContain("The widget has its token already; no click was made.");
       expect(await solve("value=.UNFINISHED")).toContain("The widget is at work on its own");
+      expect(await solve("late")).toContain("The widget is at work on its own");
       expect(await solve("v2")).toContain(
         "no checkbox click (Friendly Captcha's second release keeps its button in a frame",
       );

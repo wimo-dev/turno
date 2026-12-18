@@ -337,6 +337,18 @@ function unclicked(widget: CaptchaWidget, text: string): ToolResult {
   };
 }
 
+/** The result when the widget has its token or is at work on its own: no click then. */
+function onItsOwn(widget: CaptchaWidget, state: "token" | "working" | "none"): ToolResult | undefined {
+  if (state === "token")
+    return unclicked(widget, "The widget has its token already; no click was made.\nNext: submit the form now.");
+  if (state === "working")
+    return unclicked(
+      widget,
+      "The widget is at work on its own (it starts when the form gets focus); no click was made. Call browser_solve_captcha again in a few seconds.",
+    );
+  return undefined;
+}
+
 /** The checkboxes clicked, per page: a document's time origin, the widget kind and its site key. */
 const clicked = new WeakMap<Page, Set<string>>();
 
@@ -358,16 +370,11 @@ async function localClick(
   if (found?.kind === "block" || found?.kind === "locked") return `a click does not answer a ${found.kind} page`;
   const names = await fieldNames(page, widget);
   // Friendly Captcha may start on the form's focus, or have finished on its own: no click then.
-  const state = widget.kind === "friendlycaptcha" ? await fieldState(page, names) : "none";
-  if (state === "token")
-    return unclicked(widget, "The widget has its token already; no click was made.\nNext: submit the form now.");
-  if (state === "working")
-    return unclicked(
-      widget,
-      "The widget is at work on its own (it starts when the form gets focus); no click was made. Call browser_solve_captcha again in a few seconds.",
-    );
+  const friendly = widget.kind === "friendlycaptcha";
+  const own = onItsOwn(widget, friendly ? await fieldState(page, names) : "none");
+  if (own) return own;
   // The second release's button is in a frame its API serves, not read yet.
-  if (widget.kind === "friendlycaptcha" && (await page.locator(".frc-captcha iframe").count()) > 0)
+  if (friendly && (await page.locator(".frc-captcha iframe").count()) > 0)
     return "Friendly Captcha's second release keeps its button in a frame this browser does not click yet";
   const host = new URL(page.url()).hostname;
   const site = siteKey(host);
@@ -381,6 +388,9 @@ async function localClick(
   if (!box && frameBox && widget.kind === "turnstile")
     box = { x: frameBox.x + 18, y: frameBox.y + frameBox.height / 2 - 12, width: 24, height: 24 };
   if (!box) return "its checkbox did not show";
+  // It may have started on its own while its button showed: read it again.
+  const late = onItsOwn(widget, friendly ? await fieldState(page, names) : "none");
+  if (late) return late;
   // From here to the click, nothing awaits.
   const done = clicked.get(page) ?? new Set<string>();
   clicked.set(page, done);
@@ -427,7 +437,7 @@ async function localClick(
   const text = [
     "### Captcha",
     `Widget: ${WIDGETS[widget.kind].label}`,
-    `Clicked its checkbox with this browser's own input (consent); no solver was asked. Logged in the reputation log of "${identity.id}".`,
+    `Clicked ${friendly ? "its start button" : "its checkbox"} with this browser's own input (consent); no solver was asked. Logged in the reputation log of "${identity.id}".`,
     ok
       ? "The widget put its token into the page.\nNext: submit the form now."
       : `Not passed: ${why}. ${next} to the person with browser_request_human.`,
