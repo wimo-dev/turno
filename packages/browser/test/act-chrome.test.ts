@@ -508,6 +508,8 @@ describe.skipIf(reason !== undefined)(
         [0o444, "cannot be written"],
         [0o200, "cannot be read"],
       ] as const) {
+        // On Windows chmod only sets the read-only attribute: a 0o200 file stays readable.
+        if (mode === 0o200 && process.platform === "win32") continue;
         chmodSync(reputationPath("own", sb.env), mode);
         expect((await call(client, "browser_solve_captcha")).text).toContain(
           `the reputation log, which counts the clicks, ${why}`,
