@@ -291,6 +291,65 @@ describe("the read after a page script, in the pages of its group", () => {
     expect((await read).complete).toBe(false);
   });
 
+  it("reads the script's page anew once its next document loaded, however late the read it left fails", async () => {
+    vi.useFakeTimers();
+    const own = fakePage(`${A}/`);
+    let reads = 0;
+    // The two reads sent before the post-back stay with the document it left, and fail well after
+    // the next one loaded: a loaded runner answers them late.
+    const items = () =>
+      ++reads <= 2
+        ? new Promise((_, reject) => setTimeout(() => reject(new Error("Execution context was destroyed")), 3_000))
+        : Promise.resolve([]);
+    Object.assign(own.page, {
+      localStorage: { items },
+      sessionStorage: { items },
+      waitForLoadState: async () => {},
+    });
+    let settled = false;
+    const read = readAfter({ own }).then((seen) => {
+      settled = true;
+      return seen;
+    });
+    own.emit("request", { isNavigationRequest: () => true, frame: () => own.main });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(settled, "the read did not wait for the post-back's document").toBe(false);
+    own.go(own.main, `${A}/posted`);
+    await vi.advanceTimersByTimeAsync(751);
+    expect(settled).toBe(true);
+    expect((await read).complete).toBe(true);
+    expect(reads).toBe(4);
+  });
+
+  it("leaves the setup of the next document's read out of the read's time", async () => {
+    vi.useFakeTimers();
+    const own = fakePage(`${A}/`);
+    let navigated = false;
+    // The reads sent before the post-back fail as its document arrives. The first call in turno's
+    // world on that document sets the world up, which a loaded runner takes a second to do.
+    const left: (() => void)[] = [];
+    let world: Promise<void> | undefined;
+    const ready = () => (world ??= new Promise((resolve) => setTimeout(resolve, 1_000)));
+    const items = () =>
+      navigated
+        ? ready().then(() => [])
+        : new Promise((_, reject) => left.push(() => reject(new Error("Execution context was destroyed"))));
+    Object.assign(own.page, {
+      localStorage: { items },
+      sessionStorage: { items },
+      waitForLoadState: async () => {},
+    });
+    Object.assign(own.main, { evaluate: async () => await ready() });
+    const read = readAfter({ own });
+    own.emit("request", { isNavigationRequest: () => true, frame: () => own.main });
+    await vi.advanceTimersByTimeAsync(1_000);
+    navigated = true;
+    for (const fail of left) fail();
+    own.go(own.main, `${A}/posted`);
+    await vi.advanceTimersByTimeAsync(1_751);
+    expect((await read).complete).toBe(true);
+  });
+
   it("counts a popup that closed before the read as not read", async () => {
     const seen = await readAfter({
       during: (open, opener) => {

@@ -54,22 +54,32 @@ async function webStorage(
   let missed = false;
   // A read of a page that is navigating waits for its next document: when the script's page
   // started a navigation, a read of that page (`own`) that runs out its time waits for that
-  // navigation to load (`ScriptStart.loaded`), once, and has its time again, so the limit holds
-  // for the read alone. A read of another page of the group does not wait.
+  // navigation to load (`ScriptStart.loaded`), once, and then reads the next document anew, with
+  // its time again, so the limit holds for the read alone. The read it sent before stays with the
+  // document it left, which a loaded machine fails late, after the next one loaded. A read of
+  // another page of the group does not wait.
   const timed = async <T>(
     work: (over: () => boolean) => Promise<T | undefined>,
     own = false,
   ): Promise<T | undefined> => {
     let timer: NodeJS.Timeout | undefined;
     let over = false;
-    const result = work(() => over);
+    // Each read stops once a later one starts.
+    let reads = 0;
+    const start = () => {
+      const mine = ++reads;
+      return work(() => over || reads !== mine);
+    };
+    let result = start();
     const late = Symbol("late");
     const byDialog = Symbol("byDialog");
     // The wait for a navigation also ends when the read itself answers.
-    const answered = result.then(
-      () => true,
-      () => true,
-    );
+    let pending = true;
+    const done = () => {
+      pending = false;
+      return true;
+    };
+    const answered = result.then(done, done);
     try {
       for (let waited = false; ; waited = true) {
         const found = await Promise.race([
@@ -87,6 +97,7 @@ async function webStorage(
           missed = true;
           return undefined;
         }
+        if (pending) result = start();
       }
     } finally {
       over = true;
@@ -294,10 +305,10 @@ export class ScriptStart {
 
   /**
    * Waits until a navigation of the page's main frame since the script started has brought its
-   * document to `domcontentloaded` or ended without one, for up to `NAVIGATION_CAP_MS` or until
-   * `held` resolves. The load of a document of another origin is not waited for, only its commit:
-   * the read refuses it. True when there was such a navigation, for the read to have its time
-   * again. The reads share one wait.
+   * document to `domcontentloaded`, and turno's world on it answers, or ended without one, for up
+   * to `NAVIGATION_CAP_MS` or until `held` resolves. The load of a document of another origin is
+   * not waited for, only its commit: the read refuses it. True when there was such a navigation,
+   * for the read to have its time again. The reads share one wait.
    */
   loaded(held?: Promise<void>): Promise<boolean> {
     this.waited ??= (async () => {
@@ -316,6 +327,16 @@ export class ScriptStart {
         if (this.committed && !this.navigating && originOf(page.url()) === (await this.ready)) {
           const timeout = Math.max(1, deadline - performance.now());
           await Promise.race([page.waitForLoadState("domcontentloaded", { timeout }).catch(() => {}), cut]);
+          // The first call in turno's world on a new document sets that world up, which takes most
+          // of a read's time on a loaded machine: made here, under this wait's limit, so the read
+          // after it has its time for itself.
+          await Promise.race([
+            page
+              .mainFrame()
+              .evaluate(() => 0, undefined, undefined, true)
+              .catch(() => {}),
+            cut,
+          ]);
         }
         return true;
       } finally {
