@@ -1249,6 +1249,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             ...(identity ? { identity: identity.id } : {}),
             blocked: (page) => this.dialogIn(page) !== undefined,
             ...(this.host.live ? { onMark: this.host.live.mark.bind(this.host.live) } : {}),
+            // A headless Chrome draws for the live view and the side panel, and for no one else: a
+            // call that begins while neither is connected draws nothing. `on` and a window always draw.
+            ...(tuning.cursor !== "on" && !seenWindow
+              ? { watched: () => (liveServer ? liveServer.viewerCount + liveServer.panelCount > 0 : false) }
+              : {}),
           })
         : undefined;
       const humanized = aim ? humanizeTools(stock, aim) : stock;

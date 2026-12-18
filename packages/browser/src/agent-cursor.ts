@@ -31,6 +31,12 @@ import type { UpstreamTool } from "./upstream.js";
  * document and kept out of the model's view: out of the accessibility tree (snapshots), out of
  * `document.body` (read), never a hit target, and hidden while the model's screenshot is taken
  * (`hiddenDuring`). Recordings and the live view keep it: they are for the person.
+ *
+ * Drawing costs round trips to Chrome, and a headless browser that no one watches (no live view
+ * open, no side panel) has nobody to draw for. There `watched` (set by the host for `auto`) says
+ * so at the start of each call, and a call that begins unwatched draws nothing: no box measured,
+ * no batch sent, the action runs as it is. A viewer that connects mid-call gets the cursor from
+ * the next call on.
  */
 
 /** What the policy needs to know about the browser being launched. */
@@ -151,9 +157,20 @@ export interface AgentCursorOptions {
   blocked?: (page: Page) => boolean;
   /** Told each mark the cursor makes on a page (the live view draws it); `key` is the session. */
   onMark?: (page: Page, key: string, mark: CursorMark) => void;
+  /**
+   * Whether someone can see the cursor now, read when each call begins. Without it the cursor
+   * always draws (`on`, and a browser with a window). A call that begins while it says no draws
+   * nothing.
+   */
+  watched?: () => boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Lets a drawing step go on by itself: nothing waits for it, and a failure of it is not the call's. */
+export function detach(step: Promise<unknown>): void {
+  step.catch(() => {});
+}
 
 /** The agent cursor of one running browser: its actors and what each page shows. */
 export class AgentCursor {
@@ -167,6 +184,8 @@ export class AgentCursor {
   private readonly maxGlideMs: number;
   private lastKey = "";
   private paused = false;
+  /** The sessions whose call in flight began with no one watching: they draw nothing. */
+  private readonly quiet = new Set<string>();
   /** The sessions with a call in flight on this browser, whatever their page. */
   private readonly busy = new Set<string>();
   /** The pages the overlay has been on, so a call starting elsewhere updates their badge. */
@@ -212,6 +231,16 @@ export class AgentCursor {
     return this.owners.get(page) ?? this.lastKey;
   }
 
+  /** Whether the call of this session began with no one watching: it draws nothing. */
+  protected isQuiet(key: string): boolean {
+    return this.quiet.has(key);
+  }
+
+  /** Whether the call acting on this page draws now: not one that began with no one watching. */
+  draws(page: Page): boolean {
+    return !this.isQuiet(this.ownerOf(page));
+  }
+
   /** Where the session's arrow is on this page, if it has been there. */
   pointOf(page: Page, key: string = this.ownerOf(page)): Point | undefined {
     return this.points.get(page)?.get(key);
@@ -232,7 +261,7 @@ export class AgentCursor {
     commands: OverlayCommand[],
     key: string = this.ownerOf(page),
   ): Promise<OverlayReport | undefined> {
-    if (page.isClosed() || this.options.blocked?.(page)) return undefined;
+    if (page.isClosed() || this.options.blocked?.(page) || this.isQuiet(key)) return undefined;
     // The direct session's key is "" (`DIRECT_SESSION`): every key, that one too, is an actor.
     const a = this.actor(key);
     const { working, workingAs, paused } = this.text;
@@ -253,7 +282,7 @@ export class AgentCursor {
     }
   }
 
-  private remember(page: Page, key: string, point: Point): void {
+  protected remember(page: Page, key: string, point: Point): void {
     let m = this.points.get(page);
     if (!m) {
       m = new Map();
@@ -276,7 +305,7 @@ export class AgentCursor {
       }
       if (page === except) continue;
       const owner = this.ownerOf(page);
-      void this.send(page, [], owner);
+      detach(this.send(page, [], owner));
     }
   }
 
@@ -287,11 +316,16 @@ export class AgentCursor {
   async begin(page: Page | undefined, key: string, client?: string): Promise<void> {
     this.actor(key, client);
     this.busy.add(key);
+    // Read at every call, so a viewer that connects mid-session gets the cursor from the next call on.
+    const draws = this.options.watched?.() !== false;
+    if (draws) this.quiet.delete(key);
+    else this.quiet.add(key);
+    // The sessions that do draw hear that this one is at work; a page of one that does not stays as it is.
     this.recount(page);
     if (!page) return;
     this.owners.set(page, key);
     this.lastKey = key;
-    await this.send(page, [{ op: "busy", key, on: true }], key);
+    if (draws) await this.send(page, [{ op: "busy", key, on: true }], key);
   }
 
   /** The call ended (on this page, which may be a new one): the frame fades after a moment. */
@@ -300,11 +334,14 @@ export class AgentCursor {
     this.recount(page);
     if (!page) return;
     this.owners.set(page, key);
+    // A call that began with no one watching drew nothing to take down.
+    if (this.isQuiet(key)) return;
     await this.send(page, [{ op: "busy", key, on: false, ...(failed ? { failed } : {}) }], key);
   }
 
   /** Glides the arrow to `to` and waits for it to arrive. */
   async glideTo(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     const report = this.reports.get(page);
     const ms = report?.reducedMotion ? 0 : glideMs(this.pointOf(page, key), to, this.maxGlideMs);
@@ -316,6 +353,7 @@ export class AgentCursor {
 
   /** Moves the arrow along with a pointer path someone else plays (humanize): a short ease per step. */
   async track(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     // Remembered first: the steps are sent without waiting, so the next step's batch must not
     // put the arrow back where this one started.
@@ -325,6 +363,7 @@ export class AgentCursor {
 
   /** Puts the arrow at `to` without a glide. */
   async place(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     await this.send(page, [{ op: "move", key, x: to.x, y: to.y, ms: 0 }], key);
     this.remember(page, key, to);
@@ -338,18 +377,21 @@ export class AgentCursor {
 
   /** Rings the target of an action of this kind (null takes the ring away). */
   async ring(page: Page, box: OverlayBox | null, kind?: "click" | "hover" | "type" | "drag"): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     const report = await this.send(page, [{ op: "ring", key, box, ...(kind ? { kind } : {}) }], key);
     if (box) this.marked(page, key, { mark: kind === "drag" ? "drag" : "box", box }, report);
   }
 
   async ripple(page: Page, at: Point): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     const report = await this.send(page, [{ op: "ripple", key, x: at.x, y: at.y }], key);
     this.marked(page, key, { mark: "click", point: at }, report);
   }
 
   async typing(page: Page, box: OverlayBox | null): Promise<void> {
+    if (!this.draws(page)) return;
     const key = this.ownerOf(page);
     const report = await this.send(page, [{ op: "typing", key, box }], key);
     if (box) this.marked(page, key, { mark: "type", box }, report);
@@ -366,7 +408,7 @@ export class AgentCursor {
 
   /** Runs `fn` with the page's overlay hidden: the model's screenshot shows the page alone. */
   async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
-    if (!page || !this.reports.has(page)) return await fn();
+    if (!page || !this.draws(page) || !this.reports.has(page)) return await fn();
     await this.send(page, [{ op: "visible", on: false }]);
     try {
       return await fn();
@@ -453,23 +495,28 @@ export class CursorInput {
   /** Marks the target of an action, runs it, and leaves the mark of its kind. */
   private async act<T>(page: Page, locator: Locator, kind: Kind, run: () => Promise<T>, to?: Locator): Promise<T> {
     const c = this.cursor;
+    if (!c.draws(page)) {
+      // No one watches: nothing to measure and nothing to draw, the action runs as it is.
+      this.moved.delete(page);
+      return await run();
+    }
     const followed = this.followed(page);
     let box = await this.boxOf(locator);
     const view = c.reportOf(page) ?? (await c.send(page, []));
     if (box && view && !inView(box, view)) box = null; // Playwright scrolls it in: mark it after
     if (box) {
       this.marked.set(page, box);
-      void c.ring(page, box, kind);
+      detach(c.ring(page, box, kind));
       if (!followed) await c.glideTo(page, centerOf(box));
-      if (kind === "type") void c.typing(page, box);
-      if (kind === "click" && !followed) void c.ripple(page, centerOf(box));
+      if (kind === "type") detach(c.typing(page, box));
+      if (kind === "click" && !followed) detach(c.ripple(page, centerOf(box)));
     }
     try {
       const result = await run();
       if (kind === "drag" && to) {
         const end = await this.boxOf(to, 200);
         if (end) {
-          void c.ring(page, end, "drag");
+          detach(c.ring(page, end, "drag"));
           await c.place(page, centerOf(end));
         }
       } else if (!box || (kind === "click" && followed)) {
@@ -479,16 +526,16 @@ export class CursorInput {
         const at = followed ? (c.pointOf(page) ?? center) : center;
         if (after && !box) {
           this.marked.set(page, after);
-          void c.ring(page, after, kind);
+          detach(c.ring(page, after, kind));
         }
         if (at) {
           if (!followed) await c.place(page, at);
-          if (kind === "click") void c.ripple(page, at);
+          if (kind === "click") detach(c.ripple(page, at));
         }
       }
       return result;
     } finally {
-      if (kind === "type") void c.typing(page, null);
+      if (kind === "type") detach(c.typing(page, null));
     }
   }
 
@@ -511,26 +558,29 @@ export class CursorInput {
     const c = this.cursor;
     return override(mouse, {
       move: async (x: number, y: number, options?: { steps?: number }) => {
+        if (!c.draws(page)) return await mouse.move(x, y, options);
         if (this.humanized()) {
           // A step of humanize's pointer path: the arrow follows it.
           this.moved.add(page);
-          void c.track(page, { x, y });
+          detach(c.track(page, { x, y }));
         } else await c.glideTo(page, { x, y });
         await mouse.move(x, y, options);
       },
       click: async (x: number, y: number, options?: Options) => {
+        if (!c.draws(page)) return await mouse.click(x, y, options);
         if (!this.followed(page)) await c.glideTo(page, { x, y });
-        void c.ripple(page, { x, y });
+        detach(c.ripple(page, { x, y }));
         await mouse.click(x, y, options);
       },
       dblclick: async (x: number, y: number, options?: Options) => {
+        if (!c.draws(page)) return await mouse.dblclick(x, y, options);
         if (!this.followed(page)) await c.glideTo(page, { x, y });
-        void c.ripple(page, { x, y });
+        detach(c.ripple(page, { x, y }));
         await mouse.dblclick(x, y, options);
       },
       down: async (options?: Options) => {
-        const at = c.pointOf(page);
-        if (at) void c.ripple(page, at);
+        const at = c.draws(page) ? c.pointOf(page) : undefined;
+        if (at) detach(c.ripple(page, at));
         await mouse.down(options);
       },
     });
@@ -539,13 +589,13 @@ export class CursorInput {
   /** Keys typed through the keyboard (humanize's typing, browser_press_key): a typing bubble a moment. */
   private keys(page: Page): void {
     const box = this.marked.get(page);
-    if (!box) return;
+    if (!box || !this.cursor.draws(page)) return;
     const old = this.typingTimers.get(page);
     if (old) clearTimeout(old);
-    else void this.cursor.typing(page, box);
+    else detach(this.cursor.typing(page, box));
     const timer = setTimeout(() => {
       this.typingTimers.delete(page);
-      void this.cursor.typing(page, null);
+      detach(this.cursor.typing(page, null));
     }, 900);
     timer.unref?.();
     this.typingTimers.set(page, timer);

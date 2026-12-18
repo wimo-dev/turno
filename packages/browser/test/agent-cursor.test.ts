@@ -1,9 +1,11 @@
 import type { Page } from "patchright-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BrowserDrawnCursor } from "../src/agent-cursor-cdp.js";
 import type { OverlayCommand, OverlayReport } from "../src/agent-cursor-overlay.js";
 import {
   AgentCursor,
   CURSOR_COLORS,
+  CursorInput,
   agentName,
   MAX_GLIDE_MS,
   centerOf,
@@ -218,6 +220,164 @@ describe("AgentCursor", () => {
     expect(b.batches).toEqual([]);
     const broken = { isClosed: () => false, evaluate: async () => Promise.reject(new Error("navigated")) };
     await expect(cursor.begin(broken as unknown as Page, "s1")).resolves.toBeUndefined();
+  });
+});
+
+/** What Chrome's `Page.getLayoutMetrics` answers for a 1200 by 800 page. */
+const METRICS = {
+  layoutViewport: { clientWidth: 1200, clientHeight: 800 },
+  cssLayoutViewport: { clientWidth: 1200, clientHeight: 800, pageX: 0, pageY: 0 },
+  cssVisualViewport: { clientWidth: 1200, clientHeight: 800, zoom: 1 },
+};
+
+/** A page with a protocol session that counts its calls; the methods in `hang` never answer. */
+function fakeChromePage(hang: readonly string[] = []) {
+  const calls: string[] = [];
+  let sessions = 0;
+  const cdp = {
+    send: (method: string) => {
+      calls.push(method);
+      if (hang.includes(method)) return new Promise<never>(() => {});
+      return Promise.resolve(method === "Page.getLayoutMetrics" ? METRICS : {});
+    },
+  };
+  const page = {
+    isClosed: () => false,
+    context: () => ({
+      newCDPSession: async () => {
+        sessions++;
+        return cdp;
+      },
+    }),
+  };
+  return { page: page as unknown as Page, calls, sessions: () => sessions };
+}
+
+/** A locator that counts how often it is measured and clicked. */
+function fakeLocator() {
+  const seen = { boxes: 0, clicks: 0 };
+  const locator = {
+    boundingBox: async () => {
+      seen.boxes++;
+      return { x: 100, y: 100, width: 120, height: 40 };
+    },
+    click: async () => {
+      seen.clicks++;
+    },
+  };
+  return { locator: locator as unknown as Parameters<CursorInput["wrapLocator"]>[0], seen };
+}
+
+/** Rejects when `work` is still going after `ms`: a step that waits for a drawing never ends. */
+async function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+describe("the cursor when no one watches", () => {
+  it("draws nothing headless while no one watches, and starts drawing on the next call after a viewer connects", async () => {
+    let watched = false;
+    const cursor = new BrowserDrawnCursor({ title: "Codex", watched: () => watched });
+    const p = fakeChromePage();
+    const { locator, seen } = fakeLocator();
+    const click = new CursorInput(cursor, false).wrapLocator(locator, p.page);
+
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    expect(await cursor.hiddenDuring(p.page, async () => "shot")).toBe("shot");
+    await cursor.end(p.page, "s1");
+    // The action ran as it is: nothing measured, no protocol session, no drawing call.
+    expect(seen).toEqual({ boxes: 0, clicks: 1 });
+    expect(p.sessions()).toBe(0);
+    expect(p.calls).toEqual([]);
+
+    // A viewer connects: the next call draws, the one after that too.
+    watched = true;
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    await cursor.end(p.page, "s1");
+    await vi.waitFor(() => expect(p.calls).toContain("Overlay.highlightRect"));
+    expect(seen).toEqual({ boxes: 1, clicks: 2 });
+    expect(p.sessions()).toBe(1);
+
+    // The viewer leaves: a call that begins now draws nothing again.
+    watched = false;
+    const before = p.calls.length;
+    await cursor.begin(p.page, "s1");
+    await click.click();
+    await cursor.end(p.page, "s1");
+    await new Promise((r) => setTimeout(r, 10));
+    expect(seen.boxes).toBe(1);
+    expect(p.calls).toHaveLength(before);
+  });
+
+  it("draws the page's overlay for no one either, and decides again at each call", async () => {
+    let watched = false;
+    const cursor = new AgentCursor({ title: "Codex", watched: () => watched });
+    const p = fakePage();
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    expect(p.batches).toEqual([]);
+    watched = true;
+    await cursor.begin(p.page, "s1");
+    await cursor.end(p.page, "s1");
+    expect(p.ops()).toContain("busy");
+  });
+
+  it.each([
+    [
+      "the cursor Chrome draws",
+      () => {
+        const p = fakeChromePage(["Page.setInputVisualization", "Overlay.highlightRect", "Overlay.hideHighlight"]);
+        return { page: p.page, cursor: new BrowserDrawnCursor({ title: "Codex" }), drawn: () => p.calls };
+      },
+      "Overlay.highlightRect",
+    ],
+    [
+      "the overlay in the page",
+      () => {
+        const batches: OverlayCommand[][] = [];
+        const report = { reducedMotion: false, width: 1200, height: 800, state: {} };
+        const page = {
+          isClosed: () => false,
+          evaluate: (_fn: unknown, commands: OverlayCommand[]) => {
+            batches.push(commands);
+            const visual = commands.some((c) => c.op === "ring" || c.op === "ripple");
+            return visual ? new Promise<never>(() => {}) : Promise.resolve(report);
+          },
+        };
+        return {
+          page: page as unknown as Page,
+          cursor: new AgentCursor({ title: "Codex" }),
+          drawn: () => batches.flat().map((c) => c.op),
+        };
+      },
+      "ring",
+    ],
+  ])("never waits for the ring or the ripple of %s", async (_, make, ring) => {
+    const { page, cursor, drawn } = make();
+    const { locator, seen } = fakeLocator();
+    const click = new CursorInput(cursor, false).wrapLocator(locator, page);
+    // The ring and the ripple never get an answer, and the call goes on to the action all the same.
+    await within(
+      1_000,
+      (async () => {
+        await cursor.begin(page, "s1");
+        await click.click();
+      })(),
+    );
+    expect(seen.clicks).toBe(1);
+    // They were asked for, not skipped.
+    await vi.waitFor(() => expect(drawn()).toContain(ring));
   });
 });
 

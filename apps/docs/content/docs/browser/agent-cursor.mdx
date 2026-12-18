@@ -41,7 +41,7 @@ During a [live view](/docs/browser/live-view) pause the frame turns dashed and t
 
 | Value | What it does |
 |---|---|
-| `auto` (default) | drawn by Chrome when the browser can be seen: Chrome has a window, or the live view is on |
+| `auto` (default) | drawn by Chrome when the browser can be seen: Chrome has a window, or someone has the live view or the side panel open |
 | `on` | the cursor in the page, always drawn |
 | `off` | never drawn: pages are left exactly as they are |
 
@@ -49,6 +49,8 @@ During a [live view](/docs/browser/live-view) pause the frame turns dashed and t
 turno-browser set school --cursor off
 turno-browser show school
 ```
+
+In a headless Chrome the live view is on by default, but a call that begins while no one has it open draws nothing and measures nothing, so the cursor costs no time there; once someone opens the view, the next call draws it.
 
 `turno-browser-mcp --cursor <mode>` sets it for one server and wins over `identity.json`. It is never drawn in [read mode](/docs/browser/engines#read-mode-lightpanda): Lightpanda lays out no page.
 

@@ -1,5 +1,5 @@
 import type { CDPSession, Page } from "patchright-core";
-import { AgentCursor, type AgentCursorOptions } from "./agent-cursor.js";
+import { AgentCursor, type AgentCursorOptions, type Point, detach } from "./agent-cursor.js";
 import type { OverlayBox, OverlayCommand, OverlayReport } from "./agent-cursor-overlay.js";
 import type { HumanCue } from "./live-effects.js";
 
@@ -112,9 +112,10 @@ export class BrowserDrawnCursor extends AgentCursor {
           const cdp = await page.context().newCDPSession(page);
           await cdp.send("DOM.enable");
           await cdp.send("Overlay.enable");
-          // Chrome 158's experimental ripple; an older Chrome still gets the highlight.
+          // Chrome 158's experimental ripple; an older Chrome still gets the highlight. Nothing waits
+          // for it: it is a drawing, and it is set long before the first click lands.
           const send = cdp.send.bind(cdp) as (method: string, params?: object) => Promise<unknown>;
-          await send("Page.setInputVisualization", { clicks: true }).catch(() => {});
+          detach(send("Page.setInputVisualization", { clicks: true }));
           return { cdp, box: null, tone: "agent" as Tone, outline: false };
         } catch {
           return false;
@@ -172,19 +173,19 @@ export class BrowserDrawnCursor extends AgentCursor {
     if (d.outline || d.tone === "human") return;
     const box = d.box;
     if (!box) {
-      void this.show(d, null);
+      detach(this.show(d, null));
       return;
     }
-    void this.show(d, box, "bad");
+    detach(this.show(d, box, "bad"));
     const timer = setTimeout(() => {
-      if (d.box === box && d.tone === "bad") void this.show(d, null);
+      if (d.box === box && d.tone === "bad") detach(this.show(d, null));
     }, FAILED_MS);
     timer.unref?.();
   }
 
   override async send(page: Page, commands: OverlayCommand[], key?: string): Promise<OverlayReport | undefined> {
     // A page's dialog holds its renderer, and the protocol calls with it.
-    if (page.isClosed() || this.blocked?.(page)) return undefined;
+    if (page.isClosed() || this.blocked?.(page) || this.isQuiet(key ?? this.ownerOf(page))) return undefined;
     const d = await this.session(page);
     if (!d) return await super.send(page, commands, key);
     for (const c of commands) {
@@ -195,7 +196,36 @@ export class BrowserDrawnCursor extends AgentCursor {
         else if (!d.outline) await this.show(d, null);
       } else if (c.op === "remove") await this.show(d, null);
     }
-    return await this.report(d);
+    // What the page reports (its viewport and scroll) is asked for by an empty batch, and goes with
+    // each mark to the live view. The arrow's moves and the frame draw nothing here and read nothing.
+    const reads =
+      commands.length === 0 || commands.some((c) => c.op === "ring" || c.op === "ripple" || c.op === "typing");
+    return reads ? await this.report(d) : undefined;
+  }
+
+  /** The arrow is not drawn here: a move is only remembered (it places the next ripple), unless the page draws it. */
+  private async arrowless(page: Page): Promise<boolean> {
+    // A closed page, or one a dialog holds, has no session to ask, and no overlay to draw either.
+    if (page.isClosed() || this.blocked?.(page)) return true;
+    return (await this.session(page)) !== false;
+  }
+
+  override async glideTo(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
+    if (await this.arrowless(page)) this.remember(page, this.ownerOf(page), to);
+    else await super.glideTo(page, to);
+  }
+
+  override async track(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
+    if (await this.arrowless(page)) this.remember(page, this.ownerOf(page), to);
+    else await super.track(page, to);
+  }
+
+  override async place(page: Page, to: Point): Promise<void> {
+    if (!this.draws(page)) return;
+    if (await this.arrowless(page)) this.remember(page, this.ownerOf(page), to);
+    else await super.place(page, to);
   }
 
   /**
@@ -225,6 +255,8 @@ export class BrowserDrawnCursor extends AgentCursor {
   }
 
   override async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
+    // A call that began with no one watching drew no box here, and opens no session for the shot.
+    if (page && !this.draws(page)) return await fn();
     const d = page ? await this.session(page) : false;
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;

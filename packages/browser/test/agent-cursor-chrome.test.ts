@@ -224,14 +224,15 @@ describe.skipIf(reason !== undefined)(
       expect(log.visibility).toEqual(["hidden", "visible"]);
     });
 
-    it("leaves the page alone with --cursor off, and with auto on a headless Chrome without the live view", async () => {
+    it("leaves the page alone with --cursor off, and with auto on a headless Chrome without the live view or with no one in it", async () => {
       const web = await site();
       onTestFinished(() => web.close());
       for (const [id, args] of [
         ["off", ["--cursor", "off"]],
         ["auto", []],
+        // The live view is on by default, but with no one in it nothing is drawn: the click lands as it is.
+        ["unwatched", []],
       ] as const) {
-        // The live view is on by default, and someone watching it sees the cursor.
         if (id === "auto") writeIdentitySettings(id, { live: { enabled: false } }, sb.env);
         const client = await start(id, [...args]);
         await call(client, "browser_navigate", { url: web.url });
@@ -244,7 +245,7 @@ describe.skipIf(reason !== undefined)(
           true,
         );
       }
-    });
+    }, 90_000);
 
     it("moves the arrow along humanize's pointer path to the point it clicks", async () => {
       const web = await site();
