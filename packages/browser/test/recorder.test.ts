@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import type { Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { flowPath, listFlows, readFlow } from "../src/flows.js";
+import { describeStep, flowPath, listFlows, readFlow } from "../src/flows.js";
 import { FlowRecorder, roleFromSelector } from "../src/recorder.js";
 import { secretField } from "../src/sensitive.js";
 import { Redactor } from "../src/redact.js";
@@ -79,6 +79,16 @@ const BUTTON: FakeElement = {
 };
 
 const page = fakePage({ e1: EMAIL, e2: PASSWORD, e3: NOTES, e4: BUTTON });
+
+/** A page whose frames (the main one first) answer the read of their focused field with `reads`. */
+function focusPage(...reads: (() => Promise<unknown>)[]): Page {
+  const frames = reads.map((read) => ({ evaluate: read }));
+  return {
+    url: () => "https://example.com/verify",
+    mainFrame: () => frames[0],
+    frames: () => frames,
+  } as unknown as Page;
+}
 
 function recorder(auto = false, redactor = new Redactor()): FlowRecorder {
   return new FlowRecorder({ id: "work", env: sb.env }, redactor, () => auto);
@@ -217,6 +227,31 @@ describe("a named recording", () => {
       [false, "ada@example.com"],
     ]);
     expect(readFileSync(file, "utf8")).not.toContain("6409");
+  });
+
+  it("keeps a key pressed into a secret field, or a focused field it cannot read, as a parameter with no default", async () => {
+    const plain = { type: "text", autocomplete: "", name: "notes", id: "" };
+    const code = { type: "text", autocomplete: "one-time-code", name: "otp", id: "" };
+    const unread = () => Promise.reject(new Error("read timed out"));
+    const pages: [string, Page][] = [
+      ["unread", focusPage(unread)],
+      ["frame", focusPage(async () => undefined, unread)],
+      ["code", focusPage(async () => code)],
+      ["none", focusPage(async () => undefined)],
+      ["plain", focusPage(async () => plain)],
+    ];
+    const kept: unknown[] = [];
+    for (const [name, page] of pages) {
+      const r = recorder();
+      r.start(name, undefined, false);
+      r.commit((await r.capture("browser_press_key", { key: "8" }, page))!);
+      const { flow, file } = r.stop();
+      kept.push([flow.steps[0]!.args.key, flow.params, describeStep(flow.steps[0]!)]);
+      if (flow.params.length) expect(readFileSync(file, "utf8")).not.toMatch(/"key": "8"/);
+    }
+    const asParam = [{ $param: "key" }, [{ name: "key", sensitive: true }], "browser_press_key {key}"];
+    const asIs = ["8", [], "browser_press_key 8"];
+    expect(kept).toEqual([asParam, asParam, asParam, asIs, asIs]);
   });
 
   it("keeps a navigation's address without its query, and no vault value in an element's names", async () => {

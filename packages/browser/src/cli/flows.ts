@@ -72,7 +72,9 @@ function stepLine(step: Flow["steps"][number]): string {
   const a = step.args as Record<string, unknown>;
   if (step.tool === "browser_login") return `browser_login site "${String(a.site)}"`;
   if (step.tool === "browser_replay") return `browser_replay flow "${String(a.flow)}"`;
-  const what = t ? (t.description ?? t.locators[0]?.selector) : (a.url ?? a.key ?? a.action ?? a.time);
+  const param = (v: unknown) => (v as { $param?: string } | undefined)?.$param;
+  const key = param(a.key) ? `{${param(a.key)}}` : a.key;
+  const what = t ? (t.description ?? t.locators[0]?.selector) : (a.url ?? key ?? a.action ?? a.time);
   const text = a.text as { $param?: string } | undefined;
   const submit = step.signInSubmit ? " (the sign-in's submit, skipped when browser_login submitted)" : "";
   return `${step.tool}${what === undefined ? "" : ` ${String(what)}`}${text?.$param ? ` with {${text.$param}}` : ""}${submit}`;

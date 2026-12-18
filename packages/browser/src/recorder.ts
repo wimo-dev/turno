@@ -22,7 +22,7 @@ import { existsSync } from "node:fs";
 import type { SecretStore } from "turno-core/secrets";
 import { ActionCache, actionCachePath, differences, fingerprintOf, redactFingerprint, refusal } from "./fingerprint.js";
 import type { Redactor } from "./redact.js";
-import { secretField } from "./sensitive.js";
+import { focusedField, secretField, typesCharacter } from "./sensitive.js";
 import { VaultValues, vaultValues } from "./vault.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -571,6 +571,13 @@ export class FlowRecorder {
       });
     };
     if (tool === "browser_type") typed("text", args.text, "target");
+    // A key into a secret field, or into a focused field that could not be read, may be part of a
+    // code: no default, as a typed value.
+    if (tool === "browser_press_key" && page && typesCharacter(args.key)) {
+      const field = await focusedField(page);
+      if (field === "unread" || (field !== "none" && secretField(field)))
+        slots.push({ path: "key", value: args.key as string, sensitive: true, label: "key" });
+    }
     if (tool === "browser_handle_dialog" && typeof args.promptText === "string") {
       slots.push({
         path: "promptText",

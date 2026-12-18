@@ -143,6 +143,9 @@ describe("turno-browser flows", () => {
     expect(existsSync(join(flowsFolder("school"), "sign-in.json"))).toBe(true);
     expect((await browser(["flows", "school", "sign-in", "--remove"])).code).toBe("0");
     expect(existsSync(join(flowsFolder("school"), "sign-in.json"))).toBe(false);
+    const key = { tool: "browser_press_key", args: { key: { $param: "key" } } };
+    saveFlow("school", { ...FLOW, name: "code", params: [{ name: "key", sensitive: true }], steps: [key] });
+    expect((await browser(["flows", "school", "code"])).out).toMatch(/1\. browser_press_key \{key\}/);
   });
 });
 

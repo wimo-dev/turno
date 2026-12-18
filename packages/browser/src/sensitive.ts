@@ -231,7 +231,7 @@ export function maskSnapshots(page: Page, onFields: (fields: PageField[]) => voi
 }
 
 /** Keys that put a character into the focused field (`a`, `Shift+A`), not `Enter` or `Tab`. */
-function typesCharacter(key: unknown): boolean {
+export function typesCharacter(key: unknown): boolean {
   if (typeof key !== "string") return false;
   const last = key.split("+").pop() ?? "";
   return last.length === 1 && !/^(Control|Meta|Alt)\+/i.test(key);
@@ -271,6 +271,24 @@ function focusedInfo(frame: Frame): Promise<FieldInfo | undefined> {
       id: el.id,
     };
   });
+}
+
+/**
+ * The text field that has the focus in one of `page`'s frames, `"none"` when no frame has one, or
+ * `"unread"` when none that was read has one and a frame could not be read (its read failed, or it
+ * did not answer): the focus may be in that frame.
+ */
+export async function focusedField(page: Page): Promise<FieldInfo | "none" | "unread"> {
+  const main = page.mainFrame();
+  let unread = false;
+  for (const frame of page.frames()) {
+    const read = () => focusedInfo(frame).catch(() => "unread" as const);
+    const info =
+      frame === main ? await read() : await unlessSilent(frame as unknown as ProbeFrame, read, "unread" as const);
+    if (info === "unread") unread = true;
+    else if (info) return info;
+  }
+  return unread ? "unread" : "none";
 }
 
 export type CodeWrite = { value: string; masked: string };

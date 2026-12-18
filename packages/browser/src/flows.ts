@@ -274,7 +274,8 @@ export function describeStep(step: FlowStep): string {
     const fields = Array.isArray(a.fields) ? (a.fields as { name?: string }[]).map((f) => f.name ?? "?") : [];
     return `browser_fill_form ${fields.join(", ")}`;
   }
-  const what = t ? (t.description ?? t.locators[0]?.selector) : (a.url ?? a.key ?? a.action ?? a.text ?? a.time);
+  const key = isParamRef(a.key) ? `{${a.key.$param}}` : a.key;
+  const what = t ? (t.description ?? t.locators[0]?.selector) : (a.url ?? key ?? a.action ?? a.text ?? a.time);
   const typed = isParamRef(a.text) ? ` with {${a.text.$param}}` : "";
   const submit = step.signInSubmit ? " (the sign-in's submit)" : "";
   return `${step.tool}${what === undefined ? "" : ` ${clip(String(what), 80)}`}${typed}${submit}`;
