@@ -80,7 +80,8 @@ pub enum Key {
     PageDown,
 }
 
-/// Coordinates are global screen points: macOS points, X11 pixels. Wheel deltas are notches.
+/// Coordinates are global screen points: macOS points, X11 pixels. The unit of `wheel` is one
+/// whole notch of the wheel: positive `dy` scrolls down, positive `dx` right.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase", deny_unknown_fields)]
 pub enum OsEvent {

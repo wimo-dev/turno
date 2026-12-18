@@ -56,6 +56,8 @@ pub trait Backend {
     /// The display the backend drives, which also names its input lock.
     fn display(&self) -> String;
     fn grants(&self) -> Grants;
+    /// Whether a window manager runs on the display.
+    fn wm(&mut self) -> Result<bool>;
     /// Posts the events in order and returns how many were posted. A request that cannot be
     /// carried out in full is refused before anything is posted.
     fn post(&mut self, events: &[OsEvent]) -> Result<usize>;
@@ -97,6 +99,10 @@ impl Backend for Record {
             accessibility: true,
             input_monitoring: true,
         }
+    }
+
+    fn wm(&mut self) -> Result<bool> {
+        Ok(false)
     }
 
     fn post(&mut self, events: &[OsEvent]) -> Result<usize> {

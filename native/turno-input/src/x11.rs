@@ -1,11 +1,10 @@
 //! The Linux backend: XTest posts the events, XInput2 raw events watch the person's input.
 //!
-//! The helper's own events are told apart by sequence number. The X server stamps an event with
-//! the last request it processed for the receiving connection, so an event caused by one of our
-//! XTest requests arrives stamped with that request's number. Every XTest request is followed by
-//! a round trip, so a later event from someone else carries a number that is not ours.
+//! A raw event names the slave device it came from. The helper's own events come from the XTest
+//! slaves ("Virtual core XTEST pointer" and "Virtual core XTEST keyboard"), so events from those
+//! devices are not the person's. Neither is input any other XTest client sends: the watcher is
+//! about a person at a physical device.
 
-use std::collections::VecDeque;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -29,9 +28,8 @@ use crate::protocol::{Button, Code, Error, Key, OsEvent, Pane, Result};
 
 /// XInput2's device id for "every master device".
 const ALL_MASTER_DEVICES: u16 = 1;
-/// How many of our own request numbers to remember. Each XTest request is followed by a round
-/// trip before the next one, so only the last few can still have events in flight.
-const OWN_SEQUENCES: usize = 64;
+/// XInput2's device id for "every device", which hierarchy changes are selected on.
+const ALL_DEVICES: u16 = 0;
 /// Escape twice within this time releases everything and sends `kill`.
 const DOUBLE_ESCAPE: Duration = Duration::from_millis(1000);
 
@@ -51,7 +49,9 @@ struct Inner {
     root: Window,
     net_wm_pid: u32,
     net_active_window: u32,
-    own: Mutex<VecDeque<u16>>,
+    net_supporting_wm_check: u32,
+    /// The XTest slave devices, read again when devices come or go.
+    xtest_devices: Mutex<Vec<u16>>,
     held: Mutex<Held>,
     watching: AtomicBool,
     taken_over: Mutex<bool>,
@@ -118,6 +118,7 @@ impl X11 {
         };
         let net_wm_pid = atom(b"_NET_WM_PID")?;
         let net_active_window = atom(b"_NET_ACTIVE_WINDOW")?;
+        let net_supporting_wm_check = atom(b"_NET_SUPPORTING_WM_CHECK")?;
         // Raw events reach the root window whatever holds a grab. They stay selected for the
         // helper's life, so the double Escape works with `watch` off.
         let mask = xinput::XIEventMask::RAW_MOTION
@@ -125,20 +126,28 @@ impl X11 {
             | xinput::XIEventMask::RAW_KEY_PRESS;
         conn.xinput_xi_select_events(
             root,
-            &[xinput::EventMask {
-                deviceid: ALL_MASTER_DEVICES,
-                mask: vec![mask],
-            }],
+            &[
+                xinput::EventMask {
+                    deviceid: ALL_MASTER_DEVICES,
+                    mask: vec![mask],
+                },
+                xinput::EventMask {
+                    deviceid: ALL_DEVICES,
+                    mask: vec![xinput::XIEventMask::HIERARCHY],
+                },
+            ],
         )
         .map_err(|e| e.to_string())?
         .check()
         .map_err(|e| format!("cannot select raw input events: {e}"))?;
+        let xtest = xtest_devices(&conn)?;
         let inner = Arc::new(Inner {
             conn,
             root,
             net_wm_pid,
             net_active_window,
-            own: Mutex::new(VecDeque::with_capacity(OWN_SEQUENCES)),
+            net_supporting_wm_check,
+            xtest_devices: Mutex::new(xtest),
             held: Mutex::new(Held::default()),
             watching: AtomicBool::new(false),
             taken_over: Mutex::new(false),
@@ -407,6 +416,29 @@ impl Keymap {
     }
 }
 
+/// The XTest slave devices: XTest posts through them, never a person.
+fn xtest_devices(conn: &RustConnection) -> std::result::Result<Vec<u16>, String> {
+    let reply = conn
+        .xinput_xi_query_device(ALL_DEVICES)
+        .map_err(|e| e.to_string())?
+        .reply()
+        .map_err(|e| format!("cannot list the input devices: {e}"))?;
+    let devices: Vec<u16> = reply
+        .infos
+        .iter()
+        .filter(|d| {
+            (d.type_ == xinput::DeviceType::SLAVE_POINTER && d.name.ends_with(b" XTEST pointer"))
+                || (d.type_ == xinput::DeviceType::SLAVE_KEYBOARD
+                    && d.name.ends_with(b" XTEST keyboard"))
+        })
+        .map(|d| d.deviceid)
+        .collect();
+    if devices.is_empty() {
+        return Err("the X server lists no XTEST device".into());
+    }
+    Ok(devices)
+}
+
 fn set_mapping(conn: &RustConnection, code: u8, columns: &[Keysym]) -> Result<()> {
     conn.change_keyboard_mapping(1, code, columns.len() as u8, columns)
         .map_err(helper_error)?
@@ -415,22 +447,13 @@ fn set_mapping(conn: &RustConnection, code: u8, columns: &[Keysym]) -> Result<()
 }
 
 impl Inner {
-    /// Sends one XTest event and waits for the server to process it. The request number is
-    /// recorded before the watcher can see the event it causes.
+    /// Sends one XTest event and waits for the server to process it.
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<()> {
-        let cookie = {
-            let mut own = lock(&self.own);
-            let cookie = self
-                .conn
-                .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)
-                .map_err(helper_error)?;
-            if own.len() == OWN_SEQUENCES {
-                own.pop_front();
-            }
-            own.push_back(cookie.sequence_number() as u16);
-            cookie
-        };
-        cookie.check().map_err(helper_error)?;
+        self.conn
+            .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)
+            .map_err(helper_error)?
+            .check()
+            .map_err(helper_error)?;
         let mut held = lock(&self.held);
         match kind {
             xproto::KEY_PRESS_EVENT => held.keys.push(detail),
@@ -467,10 +490,17 @@ impl Inner {
                     return;
                 }
             };
-            let (sequence, kind, key) = match &event {
-                Event::XinputRawMotion(e) => (e.sequence, "mouse", None),
+            let (source, kind, key) = match &event {
+                Event::XinputHierarchy(_) => {
+                    match xtest_devices(&self.conn) {
+                        Ok(devices) => *lock(&self.xtest_devices) = devices,
+                        Err(e) => eprintln!("turno-input: cannot read the devices again: {e}"),
+                    }
+                    continue;
+                }
+                Event::XinputRawMotion(e) => (e.sourceid, "mouse", None),
                 Event::XinputRawButtonPress(e) => (
-                    e.sequence,
+                    e.sourceid,
                     if (4..=7).contains(&e.detail) {
                         "wheel"
                     } else {
@@ -478,10 +508,10 @@ impl Inner {
                     },
                     None,
                 ),
-                Event::XinputRawKeyPress(e) => (e.sequence, "key", Some(e.detail)),
+                Event::XinputRawKeyPress(e) => (e.sourceid, "key", Some(e.detail)),
                 _ => continue,
             };
-            if lock(&self.own).contains(&sequence) {
+            if lock(&self.xtest_devices).contains(&source) {
                 continue;
             }
             if self.watching.load(Ordering::SeqCst) {
@@ -561,6 +591,23 @@ impl Backend for X11 {
             accessibility: true,
             input_monitoring: true,
         }
+    }
+
+    /// An EWMH window manager names its check window on the root.
+    fn wm(&mut self) -> Result<bool> {
+        let inner = &self.inner;
+        let reply = ask(inner.conn.get_property(
+            false,
+            inner.root,
+            inner.net_supporting_wm_check,
+            AtomEnum::WINDOW,
+            0,
+            1,
+        ))?;
+        Ok(reply
+            .value32()
+            .and_then(|mut v| v.next())
+            .is_some_and(|w| w != x11rb::NONE))
     }
 
     fn post(&mut self, events: &[OsEvent]) -> Result<usize> {

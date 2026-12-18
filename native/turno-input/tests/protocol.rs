@@ -66,6 +66,7 @@ fn hello_reports_the_version_and_platform() {
     assert_eq!(answer["ok"], true);
     assert_eq!(answer["result"]["version"], env!("CARGO_PKG_VERSION"));
     assert!(answer["result"]["platform"].is_string());
+    assert!(answer["result"]["wm"].is_boolean());
 }
 
 #[test]

@@ -9,7 +9,8 @@ mod x11;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -43,7 +44,19 @@ fn open_backend(out: Out) -> std::result::Result<Box<dyn Backend>, String> {
     }
 }
 
+enum Input {
+    Line(String),
+    /// stdin closed: turno-browser is gone.
+    End,
+    /// SIGTERM or SIGINT.
+    Signal(i32),
+}
+
 fn main() {
+    let (tx, rx) = mpsc::channel();
+    // First, before any thread starts, so that every thread inherits the blocked signals.
+    #[cfg(unix)]
+    forward_signals(tx.clone());
     let out = Out(Arc::new(Mutex::new(std::io::stdout())));
     let mut backend = match open_backend(out.clone()) {
         Ok(backend) => backend,
@@ -52,20 +65,58 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let lock_dir = std::env::var_os("TURNO_INPUT_LOCK_DIR").map(PathBuf::from);
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        if line.trim().is_empty() {
-            continue;
+    thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            let Ok(line) = line else { break };
+            if tx.send(Input::Line(line)).is_err() {
+                return;
+            }
         }
-        let (id, request) = protocol::parse(&line);
-        let result = request.and_then(|r| handle(backend.as_mut(), lock_dir.as_deref(), r));
-        out.send(&protocol::answer(id, result));
-    }
-    // turno-browser is gone: nothing stays held down.
+        let _ = tx.send(Input::End);
+    });
+    let lock_dir = std::env::var_os("TURNO_INPUT_LOCK_DIR").map(PathBuf::from);
+    let signal = loop {
+        match rx.recv() {
+            Ok(Input::Line(line)) if line.trim().is_empty() => {}
+            Ok(Input::Line(line)) => {
+                let (id, request) = protocol::parse(&line);
+                let result = request.and_then(|r| handle(backend.as_mut(), lock_dir.as_deref(), r));
+                out.send(&protocol::answer(id, result));
+            }
+            Ok(Input::Signal(signal)) => break Some(signal),
+            Ok(Input::End) | Err(_) => break None,
+        }
+    };
+    // Nothing stays held down, and the backend puts back what it changed when dropped.
     if let Err(e) = backend.release_all() {
         eprintln!("turno-input: release on exit failed: {}", e.message);
     }
+    drop(backend);
+    if let Some(signal) = signal {
+        std::process::exit(128 + signal);
+    }
+}
+
+/// Turns SIGTERM and SIGINT into an `Input::Signal`, so they end the helper through the same
+/// cleanup as a closed stdin. The signals are blocked here and taken by one waiting thread.
+#[cfg(unix)]
+fn forward_signals(tx: mpsc::Sender<Input>) {
+    // SAFETY: plain libc calls on a sigset_t this function owns, before any other thread exists.
+    let set = unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        libc::sigaddset(&mut set, libc::SIGTERM);
+        libc::sigaddset(&mut set, libc::SIGINT);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+        set
+    };
+    thread::spawn(move || {
+        let mut signal = 0;
+        // SAFETY: `set` lives in this thread and `signal` is a valid out pointer.
+        if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
+            let _ = tx.send(Input::Signal(signal));
+        }
+    });
 }
 
 fn handle(
@@ -78,6 +129,7 @@ fn handle(
             "version": env!("CARGO_PKG_VERSION"),
             "platform": backend.platform(),
             "display": backend.display(),
+            "wm": backend.wm()?,
             "grants": backend.grants(),
         }),
         Request::Post(args) => {
