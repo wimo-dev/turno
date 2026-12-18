@@ -15,7 +15,14 @@ pub struct DisplayLock {
 /// How often a waiting caller tries the lock again. `flock` has no timeout of its own.
 const RETRY: Duration = Duration::from_millis(20);
 
-pub fn acquire(dir: &Path, display: &str, wait: Duration) -> Result<DisplayLock> {
+/// Waits up to `wait` for the lock. `stop` is asked between two tries, so a takeover, a double
+/// Escape or a signal ends the wait with its own error.
+pub fn acquire(
+    dir: &Path,
+    display: &str,
+    wait: Duration,
+    stop: &dyn Fn() -> Result<()>,
+) -> Result<DisplayLock> {
     std::fs::create_dir_all(dir).map_err(|e| {
         Error::new(
             Code::Helper,
@@ -35,7 +42,10 @@ pub fn acquire(dir: &Path, display: &str, wait: Duration) -> Result<DisplayLock>
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(DisplayLock { _file: file }),
-            Err(TryLockError::WouldBlock) if Instant::now() < deadline => thread::sleep(RETRY),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                stop()?;
+                thread::sleep(RETRY);
+            }
             Err(TryLockError::WouldBlock) => {
                 return Err(Error::new(
                     Code::Busy,

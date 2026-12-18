@@ -223,6 +223,26 @@ fn assert_nothing_held(conn: &RustConnection, root: u32) {
     );
 }
 
+/// Waits until another process holds the lock file.
+fn wait_until_locked(path: &std::path::Path) {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .unwrap();
+        match file.try_lock() {
+            Err(std::fs::TryLockError::WouldBlock) => return,
+            Ok(()) => drop(file),
+            Err(e) => panic!("cannot try the lock: {e:?}"),
+        }
+        assert!(Instant::now() < until, "flock did not take the lock");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Every event the window got so far: the sync makes the server send what it has.
 fn drain(conn: &RustConnection) -> Vec<Event> {
     conn.sync().unwrap();
@@ -391,6 +411,59 @@ fn x11_backend_posts_types_and_watches() {
     assert_nothing_held(&conn, root);
     helper.request(json!({ "op": "watch", "on": false }));
     helper.events.clear();
+
+    // A post that waits for the display lock, which another process holds, is stopped by the
+    // person's move (`watch` on) or a double Escape (`watch` off) before the lock is free, and
+    // posts nothing.
+    let display = std::env::var("DISPLAY").unwrap();
+    assert!(!display.contains('.'), "the lock name is DISPLAY as is");
+    let lock_file = lock_dir.join(format!("{display}.lock"));
+    for watch in [true, false] {
+        helper.request(json!({ "op": "watch", "on": watch }));
+        drain(&conn);
+        // --no-fork: flock itself runs `sleep`, so killing it frees the lock.
+        let mut holder = Command::new("flock")
+            .arg("--no-fork")
+            .arg(&lock_file)
+            .args(["sleep", "5"])
+            .spawn()
+            .expect("flock");
+        wait_until_locked(&lock_file);
+        let started = Instant::now();
+        let id = helper.send(json!({ "op": "post", "waitMs": 10000, "events": [
+            { "type": "move", "x": 700, "y": 700 },
+            { "type": "down", "button": "left" },
+            { "type": "up", "button": "left" },
+        ] }));
+        // Time for the helper to read the request and start waiting for the lock.
+        thread::sleep(Duration::from_millis(300));
+        if watch {
+            conn.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, root, 650, 650, 0)
+                .unwrap()
+                .check()
+                .unwrap();
+        } else {
+            tap(&conn, root, escape);
+            tap(&conn, root, escape);
+        }
+        let answer = helper.answer(id);
+        assert_eq!(answer["code"], "INPUT_TAKEN_OVER", "{answer}");
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "it waited for the lock"
+        );
+        assert_ne!(
+            helper.request(json!({ "op": "cursor" })),
+            json!({ "x": 700, "y": 700 })
+        );
+        let pressed = drain(&conn)
+            .iter()
+            .any(|e| matches!(e, Event::ButtonPress(_)));
+        assert!(!pressed, "the post pressed a button");
+        let _ = holder.kill();
+        let _ = holder.wait();
+        helper.events.clear();
+    }
 
     // `wm` follows _NET_SUPPORTING_WM_CHECK on the root: none on bare Xvfb, then one set here.
     assert_eq!(helper.request(json!({ "op": "hello" }))["wm"], false);

@@ -63,6 +63,9 @@ struct Inner {
     net_supporting_wm_check: u32,
     /// The XTEST slaves of the helper's master devices, read again when devices come or go.
     xtest_devices: Mutex<Vec<u16>>,
+    /// Why the last read of `xtest_devices` failed. Until a read succeeds, the helper cannot
+    /// tell its own input from the person's, so it posts nothing and does not watch.
+    devices_unknown: Mutex<Option<String>>,
     /// The helper's last XTest request numbers.
     own_sequences: Mutex<VecDeque<u16>>,
     held: Mutex<Held>,
@@ -175,6 +178,7 @@ impl X11 {
             net_active_window,
             net_supporting_wm_check,
             xtest_devices: Mutex::new(xtest),
+            devices_unknown: Mutex::new(None),
             own_sequences: Mutex::new(VecDeque::with_capacity(OWN_SEQUENCES)),
             held: Mutex::new(Held::default()),
             releasing: Mutex::new(()),
@@ -514,8 +518,15 @@ fn xtest_devices(conn: &RustConnection) -> std::result::Result<Vec<u16>, String>
         })
         .map(|d| d.deviceid)
         .collect();
-    if xtest.is_empty() {
-        return Err("the helper's master devices have no XTEST slave".into());
+    let has = |kind| {
+        devices
+            .iter()
+            .any(|d| d.type_ == kind && xtest.contains(&d.deviceid))
+    };
+    if !has(xinput::DeviceType::SLAVE_POINTER) || !has(xinput::DeviceType::SLAVE_KEYBOARD) {
+        return Err(
+            "the helper's master devices have no attached XTEST pointer and keyboard".into(),
+        );
     }
     Ok(xtest)
 }
@@ -596,6 +607,17 @@ impl Inner {
         self.stop_changed.notify_all();
     }
 
+    /// Fails while the XTEST devices are unknown: the helper's events would read as the person's.
+    fn devices_known(&self) -> Result<()> {
+        match &*lock(&self.devices_unknown) {
+            None => Ok(()),
+            Some(why) => Err(Error::new(
+                Code::Helper,
+                format!("cannot tell the helper's input from the person's: {why}"),
+            )),
+        }
+    }
+
     fn stopped(&self) -> Option<Stop> {
         *lock(&self.stop)
     }
@@ -621,11 +643,13 @@ impl Inner {
             let (source, sequence, kind, key) = match &event {
                 Event::XinputHierarchy(_) => {
                     match xtest_devices(&self.conn) {
-                        Ok(devices) => *lock(&self.xtest_devices) = devices,
+                        Ok(devices) => {
+                            *lock(&self.xtest_devices) = devices;
+                            *lock(&self.devices_unknown) = None;
+                        }
                         Err(e) => {
-                            // An empty set takes nothing for the helper's: its own posts then
-                            // stop themselves, which is loud.
                             eprintln!("turno-input: cannot read the devices again: {e}");
+                            *lock(&self.devices_unknown) = Some(e);
                             lock(&self.xtest_devices).clear();
                         }
                     }
@@ -758,8 +782,7 @@ impl Backend for X11 {
             .is_some_and(|w| w != x11rb::NONE))
     }
 
-    fn post(&mut self, events: &[OsEvent]) -> Result<usize> {
-        let plan = self.plan(events)?;
+    fn arm(&mut self) -> Result<()> {
         let inner = &self.inner;
         {
             let mut stop = lock(&inner.stop);
@@ -767,6 +790,18 @@ impl Backend for X11 {
                 *stop = None;
             }
         }
+        inner.devices_known()
+    }
+
+    fn check_stop(&self) -> Result<()> {
+        check_stop(&self.inner, 0)
+    }
+
+    fn post(&mut self, events: &[OsEvent]) -> Result<usize> {
+        let plan = self.plan(events)?;
+        let inner = &self.inner;
+        // A stop that came while the post waited for the lock or was planned counts: `run`
+        // checks before the first step.
         let result = run(inner, &plan);
         // A post that does not finish leaves nothing held, whatever stopped it.
         if result.is_err()
@@ -850,6 +885,9 @@ impl Backend for X11 {
     }
 
     fn watch(&mut self, on: bool) -> Result<()> {
+        if on {
+            self.inner.devices_known()?;
+        }
         self.inner.watching.store(on, Ordering::SeqCst);
         Ok(())
     }

@@ -161,10 +161,13 @@ fn handle(
             "grants": backend.grants(),
         }),
         Request::Post(args) => {
+            // From here on the person's input stops this post, the lock wait included.
+            backend.arm()?;
             let dir = lock_dir
                 .ok_or_else(|| Error::new(Code::Helper, "TURNO_INPUT_LOCK_DIR is not set"))?;
-            let _lock =
-                lock::acquire(dir, &backend.display(), Duration::from_millis(args.wait_ms))?;
+            let display = backend.display();
+            let wait = Duration::from_millis(args.wait_ms);
+            let _lock = lock::acquire(dir, &display, wait, &|| backend.check_stop())?;
             json!({ "posted": backend.post(&args.events)? })
         }
         Request::Cursor => json!(backend.cursor()?),

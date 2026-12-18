@@ -58,6 +58,11 @@ pub trait Backend {
     fn grants(&self) -> Grants;
     /// Whether a window manager runs on the display.
     fn wm(&mut self) -> Result<bool>;
+    /// A post request arrived: stops asked for before it no longer count (an exit still does),
+    /// and a backend that cannot tell its own input from the person's refuses it.
+    fn arm(&mut self) -> Result<()>;
+    /// The error a stop asked for since `arm` ends the post with, if one was.
+    fn check_stop(&self) -> Result<()>;
     /// Posts the events in order and returns how many were posted. A request that cannot be
     /// carried out in full is refused before anything is posted.
     fn post(&mut self, events: &[OsEvent]) -> Result<usize>;
@@ -105,6 +110,14 @@ impl Backend for Record {
 
     fn wm(&mut self) -> Result<bool> {
         Ok(false)
+    }
+
+    fn arm(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    fn check_stop(&self) -> Result<()> {
+        Ok(())
     }
 
     fn post(&mut self, events: &[OsEvent]) -> Result<usize> {
