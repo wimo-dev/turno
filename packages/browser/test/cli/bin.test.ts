@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type FakeSecretStore, fakeSecretStore } from "../helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
 import { fakeProgram, pathWith, slashes } from "../helpers/programs.js";
+import { FEATURE_NAMES } from "../../src/policy.js";
 
 /**
  * The `turno-browser` program, run from dist/ in a throwaway HOME: the identity commands without
@@ -118,7 +119,11 @@ describe("turno-browser", () => {
     expect(run(["show", "nobody"]).err).toBe(
       'turno-browser: identity "nobody" does not exist (turno-browser add nobody)\n',
     );
-    expect(run(["set", "--help"]).out).toContain("(turno-browser doctor says how)");
+    const setHelp = run(["set", "--help"]).out;
+    expect(setHelp).toContain("(turno-browser doctor says how)");
+    // --disable lists the policy's features, in the policy's order.
+    const disable = /features that do not exist for it: ([\s\S]*?)\n {2}--/.exec(setHelp)?.[1];
+    expect(disable?.split(/,\s+/)).toEqual(FEATURE_NAMES);
     expect(run(["set", "school", "--resources", "low"]).code).toBe(0);
     expect(run(["show", "school"]).out).toMatch(/^ *resources +low: at most 2 tabs/m);
     expect(run(["set", "school", "--resources", "tiny"]).err).toContain(
@@ -217,8 +222,11 @@ describe("turno-browser", () => {
       expect(out.server).toBe("browser-school");
       expect(JSON.parse(out.config)).toEqual({ mcpServers: { "browser-school": entry } });
     }
-    // Not on the PATH: the full path of this install's server (run by Node on Windows).
-    const full = JSON.parse(runWith(["setup", "json", "--json"], { PATH: dirname(process.execPath) }).out);
+    // Not on the PATH: the full path of this install's server (run by Node on Windows). The PATH is an
+    // empty folder, so a turno-browser-mcp installed next to this Node does not count.
+    const empty = join(sb.home, "emptybin");
+    mkdirSync(empty);
+    const full = JSON.parse(runWith(["setup", "json", "--json"], { PATH: empty }).out);
     const script = fileURLToPath(new URL("../../dist/bin/mcp.js", import.meta.url));
     expect([full.command, ...full.args]).toEqual([
       ...(process.platform === "win32" ? [process.execPath] : []),

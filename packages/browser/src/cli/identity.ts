@@ -14,6 +14,7 @@ import {
   parseFlags,
   str,
   style,
+  wrap,
 } from "turno-core/cli";
 import { tildify } from "turno-core/paths";
 import type { BrowserFunctions } from "../api.js";
@@ -32,6 +33,7 @@ import { effectiveSettings, exitProblems, proxyInUse } from "../effective.js";
 import { sessionCookieSummary } from "../session-cookies-summary.js";
 import { findCamoufox } from "../engine-camoufox.js";
 import { findLightpanda } from "../engine-lightpanda.js";
+import { FEATURE_NAMES } from "../policy.js";
 import { type ActKey, describeAct } from "../act-chain.js";
 import { captchaSourceLabel, resolveCaptchaSource } from "../captcha.js";
 import type { CliNames, Ctx } from "./context.js";
@@ -994,6 +996,11 @@ export const SET_SYNOPSIS =
   "[--user-agent coherent|auto|off] [--proxy [<scheme>://]<user>@<host>:<port>|-] [--proxy-server <url>|off] [--proxy-username <name|keychain:item>] [--proxy-password keychain:<item>] [--no-proxy] [--component-updates proxy|off] " +
   "[--policy-file <file>] [--allowed-domains <host,...>] [--disable <feature,...>] [--auto-submit true|false] [--no-policy] [--consent full|off] [--type-codes] [--no-type-codes] [--browser chrome|edge|brave|chromium|chrome-for-testing|<path>] [--pace <host/path>=<n>/<window>]... [--pace-default <interval>~<jitter>%] [--no-pace] [--force] [--dry-run] [--json]";
 
+/** `--disable`'s help, from the policy's own list so it cannot drift: 61 columns after the flag column. */
+const DISABLE_HELP = wrap(`features that do not exist for it: ${FEATURE_NAMES.join(", ")}`, 61).join(
+  `\n${" ".repeat(34)}`,
+);
+
 /** More help for `set`: what each tuning flag writes to identity.json, with the host's command names. */
 export function setDetails(n: CliNames): string {
   const b = n.browser;
@@ -1165,9 +1172,7 @@ What the identity may do (a policy; only this command writes it, no agent tool c
                                   (subdomains), localhost:* (any port), host:8443; every
                                   navigation of every tab is checked, a page's own scripts,
                                   images and data are not
-  --disable <list>                features that do not exist for it: act, captcha, login, totp,
-                                  type_codes, consent, extensions, passkey, attach, evaluate,
-                                  run_code, storage, network, save
+  --disable <list>                ${DISABLE_HELP}
   --auto-submit false             browser_login never submits, whatever vault submit says
   --no-policy                     remove the policy
 Any policy turns browser_run_code_unsafe off, and allowedDomains the network tools. The server

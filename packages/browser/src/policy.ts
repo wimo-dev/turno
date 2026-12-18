@@ -88,7 +88,8 @@ const POLICY_FEATURES = {
 
 export type PolicyFeature = keyof typeof POLICY_FEATURES;
 
-const FEATURE_NAMES = Object.keys(POLICY_FEATURES) as PolicyFeature[];
+/** The features in `POLICY_FEATURES` order: the one order for errors, `set --help` and the docs. */
+export const FEATURE_NAMES = Object.keys(POLICY_FEATURES) as PolicyFeature[];
 
 export interface IdentityPolicy {
   /** Host patterns: `example.com`, `*.example.com` (subdomains only), `localhost:*`, `host:8443`. */
