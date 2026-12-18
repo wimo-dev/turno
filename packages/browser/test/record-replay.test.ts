@@ -111,7 +111,7 @@ function allText(dir: string): string {
   return out;
 }
 
-type Variant = "normal" | "moved" | "renamed" | "swapped";
+type Variant = "normal" | "moved" | "renamed" | "swapped" | "reveal";
 
 /** A sign-in page whose markup a test can change between runs; `posted` keeps form bodies. */
 async function site(): Promise<{ url: string; posted: string[]; variant: { v: Variant }; close(): Promise<void> }> {
@@ -125,7 +125,9 @@ async function site(): Promise<{ url: string; posted: string[]; variant: { v: Va
           ? `<button id="other">Log in</button>`
           : variant.v === "moved"
             ? `<div class="wrap"><span>Help</span><button id="submit-2">Sign in</button></div>`
-            : `<button id="go">Sign in</button>`;
+            : variant.v === "reveal"
+              ? `<button type="button" onclick="document.querySelector('input[name=password]').type = 'text'">Show password</button><button id="go">Sign in</button>`
+              : `<button id="go">Sign in</button>`;
     return `<title>Sign in</title><h1>Sign in</h1>
       <form method="post" action="/session">
         <label>Email <input name="email" type="email" autocomplete="username"></label>
@@ -473,11 +475,18 @@ describe.skipIf(reason !== undefined)(
         { env: sb.env },
       );
       vaultSetSubmit("rec", "confirm", { env: sb.env });
+      // The form shows the vault password only after a click on "Show password".
+      web.variant.v = "reveal";
       const client = await start("rec");
       await call(client, "browser_navigate", { url: `${web.url}/login` });
       const filled = await call(client, "browser_login", { site: "local" });
       expect(filled.error, filled.text).toBe(false);
       const snap = (await call(client, "browser_snapshot")).text;
+      const shown = await call(client, "browser_click", {
+        element: "Show password",
+        target: ref(snap, "button", "Show password"),
+      });
+      expect(shown.error, shown.text).toBe(false);
       const clicked = await call(client, "browser_click", {
         element: "Sign in",
         target: ref(snap, "button", "Sign in"),
@@ -511,10 +520,16 @@ describe.skipIf(reason !== undefined)(
       expect(rec!.discarded).toBeGreaterThanOrEqual(1);
       expect(rec!.screenshots).toBeGreaterThan(0);
       const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8")) as {
-        steps: { tool: string; screenshot?: string; note?: string }[];
+        steps: { n: number; tool: string; element?: string; screenshot?: string; note?: string }[];
       };
       const login = index.steps.find((s) => s.tool === "browser_login");
       expect(login?.screenshot).toBeUndefined();
+      // The click that showed the vault password on the held page has no shot, in the index or on disk.
+      const reveal = index.steps.find((s) => s.tool === "browser_click" && s.element === "Show password");
+      expect(reveal?.note).toMatch(/no screenshot: the page holds vault or sensitive values/);
+      expect(reveal?.screenshot).toBeUndefined();
+      const prefix = `${String(reveal!.n).padStart(3, "0")}-`;
+      expect(readdirSync(join(rec!.dir, "steps")).filter((f) => f.startsWith(prefix))).toEqual([]);
       // The refused call is no step of the recording.
       expect(index.steps.find((s) => s.tool === "browser_type")).toBeUndefined();
 

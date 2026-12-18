@@ -8,6 +8,7 @@ import { redactFields } from "../src/vault.js";
 import {
   type RecordPlan,
   Recording,
+  changesNothing,
   listRecordings,
   recordingsDir,
   traceLeaks,
@@ -63,6 +64,7 @@ function fakePage(url = "https://example.com/app?token=abc"): Page & { navigate(
   const listeners = new Map<string, ((arg: unknown) => void)[]>();
   const page = {
     url: () => url,
+    isClosed: () => false,
     screenshot: async () => Buffer.alloc(2048, 1),
     mainFrame: () => page,
     frames: () => [],
@@ -85,6 +87,32 @@ function fakePage(url = "https://example.com/app?token=abc"): Page & { navigate(
     },
   };
   return page as unknown as Page & { navigate(): void };
+}
+
+/**
+ * A page whose screenshot takes `ms`. Through a CDP session (`Page.captureScreenshot`) it logs
+ * when each capture starts and ends and the parameters it was asked with.
+ */
+function slowPage(ms: number, name: string, log: string[], params: unknown[] = []): Page {
+  const page = fakePage() as unknown as Record<string, unknown>;
+  page.screenshot = async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    return Buffer.alloc(1024, 2);
+  };
+  page.context = () => ({
+    newCDPSession: async () => ({
+      async send(method: string, p: unknown) {
+        if (method !== "Page.captureScreenshot") throw new Error(`unexpected ${method}`);
+        params.push(p);
+        log.push(`${name} start`);
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        log.push(`${name} end`);
+        return { data: Buffer.alloc(1024, 2).toString("base64") };
+      },
+      detach: async () => {},
+    }),
+  });
+  return page as unknown as Page;
 }
 
 /** A context whose tracing writes a zip holding whatever `content()` says the page shows. */
@@ -169,6 +197,51 @@ describe("a recording", () => {
     });
     expect(readdirSync(join(rec!.dir, "steps"))).toEqual(["001-browser_click.jpg"]);
     expect(index.ended).toBeTruthy();
+  });
+
+  it("takes no screenshot for browser_tabs list, and one for the tab actions that change what is shown", () => {
+    expect(changesNothing("browser_tabs", { action: "list" })).toBe(true);
+    for (const action of ["select", "new", "close"])
+      expect(changesNothing("browser_tabs", { action }), action).toBe(false);
+    expect(changesNothing("browser_click", { action: "list" })).toBe(false);
+  });
+
+  it("returns from a step before its screenshot is written, and stop waits for it", async () => {
+    const params: unknown[] = [];
+    const page = slowPage(200, "click", [], params);
+    const { context } = fakeContext([page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    const t0 = performance.now();
+    await r.afterStep({ tool: "browser_click", ok: true, page, screenshot: true });
+    expect(performance.now() - t0).toBeLessThan(50);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", screenshot: "steps/001-browser_click.jpg" });
+    expect(existsSync(join(rec!.dir, "steps", "001-browser_click.jpg"))).toBe(true);
+    expect(params).toEqual([{ format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false }]);
+  });
+
+  it("numbers the steps in call order when shots finish out of order", async () => {
+    const log: string[] = [];
+    const slow = slowPage(150, "first", log);
+    const fast = slowPage(5, "second", log);
+    const { context } = fakeContext([slow, fast], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page: slow, screenshot: true });
+    await r.afterStep({ tool: "browser_type", ok: true, page: fast, screenshot: true });
+    await r.settled();
+    // One shot at a time, in step order: the faster second shot waits for the first.
+    expect(log).toEqual(["first start", "first end", "second start", "second end"]);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(
+      index.steps.map((s: { n: number; tool: string; screenshot?: string }) => [s.n, s.tool, s.screenshot]),
+    ).toEqual([
+      [1, "browser_click", "steps/001-browser_click.jpg"],
+      [2, "browser_type", "steps/002-browser_type.jpg"],
+    ]);
   });
 
   it("stops the trace before a secret, keeps it stopped while the page holds it, and starts again after it navigates", async () => {

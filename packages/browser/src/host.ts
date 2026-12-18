@@ -125,7 +125,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
-import { Recording, tracesTmpDir } from "./recordings.js";
+import { Recording, changesNothing, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
@@ -3156,6 +3156,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     try {
       const scriptRefused = scriptView ? await this.refuseScript(name, scriptView.backend, script, signal) : undefined;
       if (scriptRefused) return errorResult(scriptRefused, json);
+      // The last step's screenshot is on disk before this call touches a page.
+      await recording?.settled();
       await recording?.beforeCall();
       const context = {
         config: this.host.config,
@@ -3582,6 +3584,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     codes?: CodeWrite[],
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
+    // The last step's screenshot, taken after its call returned, is on disk before this call acts.
+    await recording?.settled();
     // The agent's own trace or video and turno's trace use the same Playwright tracer.
     const starts = DEVTOOLS_START.get(name);
     if (starts) await recording?.yieldToDevtools(starts);
@@ -3694,7 +3698,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ok: !result.isError,
         ...(page ? { page } : {}),
         // Behind an open dialog the page paints nothing: the screenshot would wait out its 5 s.
-        screenshot: !(page && this.dialogIn(page)),
+        screenshot: !changesNothing(name, args) && !(page && this.dialogIn(page)),
       });
   }
 
