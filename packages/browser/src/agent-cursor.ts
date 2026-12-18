@@ -32,7 +32,7 @@ import type { UpstreamTool } from "./upstream.js";
  * `document.body` (read), never a hit target, and hidden while the model's screenshot is taken
  * (`hiddenDuring`). Recordings and the live view keep it: they are for the person, with one
  * exception: a headless browser that no one watches draws nothing (below), so its recordings show
- * no highlight, ripple or failure box.
+ * no highlight or failure box.
  *
  * Drawing costs round trips to Chrome, and a headless browser that no one watches (no live view
  * open, no side panel) has nobody to draw for. There `watched` (set by the host for `auto`) says

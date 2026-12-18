@@ -342,12 +342,18 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
         detail,
       ].join("\n");
     case "ok":
-      if (sentUnfinished(d, original))
+      if (sentUnfinished(d, original)) {
+        // Name the action by the tool, and the checks by what Playwright logged: a hover or a drag does not wait for "enabled".
+        const action = { browser_click: "click", browser_hover: "hover", browser_drag: "drag" }[tool] ?? "action";
+        const checks = /element is visible, enabled and stable/.test(stripAnsi(original))
+          ? "visible, enabled and stable"
+          : "visible and stable";
         return [
-          `Could not ${verb} ${what}${link} in time, although Playwright had found it visible, enabled and stable and was already sending the action: the page had not taken it when the time ran out (a busy machine, or a script of the page holding it). The action may still have run.`,
+          `Could not ${verb} ${what}${link} in time, although Playwright had found it ${checks} and was already sending the ${action}: the page had not taken the whole ${action} when the time ran out (a busy machine, or a script of the page holding it). The press may have landed and the ${action} may still have run.`,
           "Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.",
           detail,
         ].join("\n");
+      }
       return [
         neverStable(original)
           ? `Could not ${verb} ${what}${link} in time: it kept moving, and Playwright never saw it hold still (it is visible, enabled and not covered now).`

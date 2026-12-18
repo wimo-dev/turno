@@ -376,9 +376,9 @@ Call log:
     const text = textOf(res);
     expect(text).not.toMatch(/ELEMENT_|probably moving or covered/);
     expect(text).toContain(
-      'Could not click link "Sign in" (a#login), #login in time, although Playwright had found it visible, enabled and stable and was already sending the action',
+      'Could not click link "Sign in" (a#login), #login in time, although Playwright had found it visible, enabled and stable and was already sending the click: the page had not taken the whole click when the time ran out',
     );
-    expect(text).toContain("The action may still have run.");
+    expect(text).toContain("The press may have landed and the click may still have run.");
     expect(text).toContain("Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.");
     expect(text).toContain("Playwright: TimeoutError: locator.click: Timeout 4977ms exceeded.");
     expect(clicks).toEqual([]);
@@ -392,6 +392,22 @@ Call log:
     expect(errorCode(text.replace(/^### Error\n/, ""))).toBe("TIMEOUT");
     // No element code in JSON either: the target is fine, and a batch step reads TIMEOUT from the message.
     expect(JSON.parse(textOf(json))).toEqual({ isError: true, error: text.replace(/^### Error\n/, "") });
+  });
+
+  it("words a hover that stalled while it was being sent without claiming the target was enabled", async () => {
+    const STALLED = `TimeoutError: locator.hover: Timeout 4977ms exceeded.
+Call log:
+\u001b[2m  - waiting for locator('aria-ref=f1e20')\u001b[22m
+\u001b[2m  - attempting hover action\u001b[22m
+\u001b[2m    - waiting for element to be visible and stable\u001b[22m
+\u001b[2m    - element is visible and stable\u001b[22m
+\u001b[2m    - performing hover action\u001b[22m`;
+    const { page } = pageWith({ state: "ok", target }, true);
+    const res = await resolveFailure(page, "browser_hover", { target: "#login" }, result(STALLED), false);
+    const text = textOf(res);
+    expect(text).toContain("although Playwright had found it visible and stable and was already sending the hover");
+    expect(text).toContain("the page had not taken the whole hover when the time ran out");
+    expect(text).not.toContain("enabled");
   });
 
   it("clicks a moving target once where it is, with the call's button and modifiers", async () => {

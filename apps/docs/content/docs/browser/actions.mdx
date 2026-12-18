@@ -203,11 +203,12 @@ Another click, a hover or a drag under the target's own label is refused at once
 `ELEMENT_READONLY` is for typing only: a click on a read-only field (a date
 field that opens its picker) runs, and when it fails, the error says what kept it, as for any element.
 
-A click, a hover or a typing whose time runs out while Playwright is already sending it, on a target
-that had passed its checks (visible, enabled and stable), is not an element failure. The error says
-the page had not taken the action when the time ran out (a busy machine, or a script of the page
-holding it), that the action may still have run, and to take a snapshot (`browser_snapshot`) before
-trying again. It carries no element code, so a step of `browser_batch` reports it as `TIMEOUT`.
+A click, a hover or a drag whose time runs out while Playwright is already sending it, on a target
+that had passed its checks (visible and stable, and enabled for a click), is not an element failure.
+The error says the page had not taken the whole action when the time ran out (a busy machine, or a
+script of the page holding it), that the press may have landed and the action may still have run,
+and to take a snapshot (`browser_snapshot`) before trying again. It carries no element code, so a
+step of `browser_batch` reports it as `TIMEOUT`.
 
 Two timeouts are not failures, and are answered as done:
 
