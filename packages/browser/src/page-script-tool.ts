@@ -8,8 +8,8 @@ import { type ToolSchema, upstream } from "./upstream.js";
  * keeps in a variable, jQuery, the page's own functions (an ASP.NET `__doPostBack`) read
  * `undefined` there. This tool sees them.
  *
- * Listed only when the server's environment has `TURNO_BROWSER_PAGE_SCRIPTS=on`, and never for an
- * identity whose policy turns `evaluate` off. What keeps for it what keeps for browser_evaluate:
+ * Listed only when the server's environment has `TURNO_BROWSER_PAGE_SCRIPTS=on` or the identity
+ * has consent (`consent.ts`), and never for an identity whose policy turns `evaluate` off. What keeps for it what keeps for browser_evaluate:
  * the host refuses it on a page that holds values browser_login filled (`SCRIPT_TOOLS`), and its
  * result leaves through the redactor, with the cookies and web storage read again after the call,
  * so a session value the function read or set reads `[masked]`.

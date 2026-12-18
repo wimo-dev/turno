@@ -79,7 +79,7 @@ const ENVIRONMENT: readonly { title: string; rows: readonly (readonly [string, s
       ],
       [
         "TURNO_BROWSER_PAGE_SCRIPTS",
-        "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off)",
+        "on: turno-browser also lists browser_evaluate_page, which runs a function in the page's own context, where its globals and functions are (default: off; an identity with consent lists it too)",
       ],
       [
         "TURNO_BROWSER_BACKGROUND_IDLE",
