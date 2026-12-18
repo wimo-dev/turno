@@ -68,5 +68,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/494",
     "pr": null,
     "added": "2026-12-15"
+  },
+  {
+    "file": "packages/browser/test/call-watchdog.test.ts",
+    "name": "call watchdog and dialogs > reports the alert a form POST answered with in a Chrome with a window",
+    "tracking": "https://github.com/wimo-dev/turno/issues/630",
+    "pr": null,
+    "added": "2026-12-18"
   }
 ]
