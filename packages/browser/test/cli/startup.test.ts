@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import module from "node:module";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Sandbox, sandbox } from "../helpers/sandbox.js";
@@ -47,8 +47,9 @@ function run(args: string[]): { code: number | null; out: string; modules: strin
   const urls = existsSync(trace) ? readFileSync(trace, "utf8").split("\n").filter(Boolean) : [];
   const modules = urls
     .map((u) => fileURLToPath(u))
-    .filter((f) => f.startsWith(`${DIST}/`))
-    .map((f) => relative(DIST, f))
+    .filter((f) => f.startsWith(DIST + sep))
+    // The names are POSIX paths on every system, so the lists below read the same on Windows.
+    .map((f) => relative(DIST, f).split(sep).join("/"))
     .sort();
   return { code: r.status, out: r.stdout, modules };
 }
