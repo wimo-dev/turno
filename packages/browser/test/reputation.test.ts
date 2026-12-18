@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, assert, beforeEach, describe, expect, it } from "vitest";
+import { challengeNote } from "../src/host.js";
 import { addIdentity } from "../src/identities.js";
 import {
   needsPerson,
@@ -296,6 +297,37 @@ describe("who answers a challenge page", () => {
     // Only the account's owner has a one-time code, unless the vault keeps its secret (TOTP).
     expect(needsPerson("code", true)).toBe(true);
     expect(needsPerson("code", false, true)).toBe(false);
+  });
+
+  it("under consent, leaves a captcha, a check and a code page to the agent first, and a block or a lock to the person", () => {
+    for (const kind of ["captcha", "verify", "code"] as const)
+      expect(needsPerson(kind, false, false, true)).toBe(false);
+    for (const kind of ["block", "locked"] as const) expect(needsPerson(kind, false, false, true)).toBe(true);
+    const page = (kind: "captcha" | "verify" | "code" | "block" | "locked") => ({
+      kind,
+      site: "shop.example",
+      markers: [],
+    });
+    const codes = { codes: true, identity: "mine" };
+    expect(challengeNote(page("verify"), undefined, undefined, undefined, codes)).toMatch(
+      /consented to automate their own accounts: follow the steps the page asks for/,
+    );
+    expect(challengeNote(page("captcha"), undefined, undefined, undefined, codes)).toMatch(
+      /set mine --captcha-provider task-api --captcha-endpoint <url> --captcha-key keychain:<item>/,
+    );
+    expect(challengeNote(page("captcha"), "identity.json", undefined, undefined, codes)).toMatch(
+      /call browser_solve_captcha/,
+    );
+    expect(challengeNote(page("code"), undefined, undefined, undefined, codes)).toMatch(
+      /type it with browser_type\. Never type a guessed code/,
+    );
+    // The vault's TOTP and the code helper still come first; without code typing, the person.
+    expect(challengeNote(page("code"), undefined, "vault", undefined, codes)).toMatch(/call browser_login/);
+    expect(challengeNote(page("code"), undefined, undefined, undefined, { codes: false, identity: "mine" })).toMatch(
+      /ask the person/,
+    );
+    for (const kind of ["block", "locked"] as const)
+      expect(challengeNote(page(kind), undefined, undefined, undefined, codes)).not.toMatch(/consented/);
   });
 
   it("answers a code from the vault only for an app's code, with TOTP kept and not turned off", () => {

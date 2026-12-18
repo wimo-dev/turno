@@ -121,6 +121,8 @@ turno-browser set <id> --consent full    # --consent off removes it
 
 With consent on, the agent makes the [last click](/docs/browser/live-view#the-last-click-is-yours) itself (buy, send, publish, delete), types one-time codes, and has [`browser_evaluate_page`](/docs/browser/actions#scripts-in-the-pages-own-context) without `TURNO_BROWSER_PAGE_SCRIPTS`. A key you set yourself wins: `--last-click true` keeps the last click yours. The policy wins too: `type_codes` in `disabled` keeps codes off, and `consent` in `disabled` forbids consent altogether. `turno-browser show <id>` and `doctor` say which values come from consent (`auto: consent full`). The server reads it when it starts.
 
+On a captcha, a check that asks whether a person is there, or a one-time code page, the agent is told to try first instead of handing you the step: the [captcha solver](/docs/browser/natural-language-and-captchas#captcha-solving) when one is configured (it still needs its own key), the page's own button or checkbox, and for a code the vault's TOTP or your code helper first, then the code from your email or phone if the agent has a tool for that. It asks you only if that does not get through. A page that blocks the browser, or says the account is locked, still stops the agent and tells you.
+
 What consent never changes. These guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
 
 - values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees;

@@ -423,8 +423,10 @@ function sameSite(site: string, hosts: readonly string[]): boolean {
  * agent signs in to again with browser_login (it asks the person itself when the vault has no
  * credentials for the site).
  */
-export function needsPerson(kind: ChallengeKind, solver: boolean, codeByLogin = false): boolean {
+export function needsPerson(kind: ChallengeKind, solver: boolean, codeByLogin = false, consent = false): boolean {
   if (kind === "signed-out") return false;
+  // With consent (`consent.ts`), a captcha, a check or a code page is the agent's to try first.
+  if (consent && (kind === "captcha" || kind === "verify" || kind === "code")) return false;
   // A one-time code the vault keeps (TOTP), or one the person's helper finds, is browser_login's to type.
   if (kind === "code") return !codeByLogin;
   return kind !== "captcha" || !solver;

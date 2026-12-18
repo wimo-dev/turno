@@ -515,6 +515,17 @@ describe.skipIf(reason !== undefined)(
       );
       expect(code.text).toContain("never type a guessed code");
       expect(readChallenges("work", sb.env)).toHaveLength(1);
-    }, 90_000);
+
+      // With consent, the captcha and the code page are the agent's to try first.
+      const mine = await start("mine", false, false, true);
+      const tried = await call(mine, "browser_navigate", { url: `${site.url}/challenge` });
+      expect(tried.text).toMatch(
+        /shows a captcha\. No captcha solver is configured; only the person can configure one, .*set mine --captcha-provider task-api .* follow the steps the page asks for/,
+      );
+      const typed = await call(mine, "browser_navigate", { url: `${site.url}/mfa` });
+      expect(typed.text).toMatch(
+        /asks for a one-time code \(email\)\. The person consented .* type it with browser_type/,
+      );
+    }, 120_000);
   },
 );
