@@ -16,7 +16,10 @@ import type { UpstreamTab } from "./upstream.js";
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
  *   whichever comes first: a page behind its popup draws few frames; a hidden one draws none, so
- *   Node counts 16 ms ticks for it);
+ *   Node counts 16 ms ticks for it), leaving out what the page changes on its own: a part of a
+ *   node it kept changing before the action's first input (a clock, a ticker, a carousel), or,
+ *   in a document the action navigated to or opened, one that changes in more than three frames
+ *   in a row. Nodes the action adds always count (`stillFor`);
  * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
  *   `DOMContentLoaded`, through its redirects, and its DOM was still for two animation frames too.
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
@@ -32,15 +35,18 @@ import type { UpstreamTab } from "./upstream.js";
  * this page: `settle`, the request cap and `settle` again whenever the action started requests.
  * After a navigation that is one `settle` longer than upstream, which returns at `load`; a popup
  * gets the same ceiling, where upstream waits only its fixed `settle` and not for the popup. A page
- * whose DOM changes on every frame never looks still, so its wait runs to the ceiling.
+ * whose DOM changes on every frame settles on the action's own changes; one that starts changing
+ * only after the action, or a child frame that never stops, still holds the wait to the ceiling.
  * A request counts as the action's when it starts within `settle` of it, as upstream counts
  * them, so a page that polls in the background does not hold the wait open; so does a popup.
  * In the MCP server a dialog ends the wait: the tab's own, or one in a popup of the tab's family.
  * `settleAfter` ends early only for its signal.
  *
- * The DOM check runs in patchright's utility world (an isolated world), never in the page's own:
- * the page sees no global, no element and no wrapped function, and the observer is gone when the
- * check returns. On a Playwright page it runs in the page's world, and leaves nothing there either.
+ * The DOM check, and the sample of the page before the action, run in patchright's utility world
+ * (an isolated world), never in the page's own: the page sees no global, no element and no wrapped
+ * function, and the observers are gone when the check returns (the sample's at the action's first
+ * input or when the check starts, and 15 s after it started at the latest). On a Playwright page
+ * it runs in the page's world, and leaves nothing there either.
  *
  * Every wait ends with a `SettleReport`: how long it took after the action, and whether the page
  * was done (`settled`) or the ceiling came first (`unsettled`, with what was still going: the
@@ -312,7 +318,8 @@ async function settleWith<T>(
   // the watch from whenever the setup is done.
   const opens = windowOpens(page);
   if (opens && !opens.ready) await opens.settled(SESSION_WAIT_MS);
-  const watch = new ActionWatch(page, timings, opens);
+  const sample = await startSample(page, stop);
+  const watch = new ActionWatch(page, timings, opens, sample);
   let result: T;
   try {
     result = await callback();
@@ -503,6 +510,8 @@ class ActionWatch {
     private readonly page: SettlePage,
     private readonly timings: Timings,
     private readonly opens: WindowOpens | undefined,
+    /** The sample taken before the action (`startSample`), for the top document's DOM check. */
+    private readonly sample: number | undefined,
   ) {
     this.settle = timings.settle;
     page.on("request", this.onRequest);
@@ -676,7 +685,7 @@ class ActionWatch {
       if (stop()) return "quiet";
       this.phase = "dom";
       const quiet = await untilStop(
-        domQuiet(popup, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames, stop),
+        domQuiet(popup, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames, stop, NEW_DOCUMENT),
         stop,
       );
       if (stop()) return "quiet";
@@ -697,7 +706,13 @@ class ActionWatch {
       // within a few frames.
       const before = this.activity;
       this.phase = "requests";
-      const dom = domQuiet(this.page, Math.max(0, this.ceiling() - performance.now()), this.timings.quietFrames, stop);
+      const dom = domQuiet(
+        this.page,
+        Math.max(0, this.ceiling() - performance.now()),
+        this.timings.quietFrames,
+        stop,
+        this.sample,
+      );
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
         const grace = Math.min(this.timings.grace, this.settle);
@@ -744,6 +759,162 @@ const HIDDEN_TICK_MS = 16;
 let stillIds = 0;
 
 /**
+ * The longest an action waits for its sample (`sampleStart`) to start, as long as for the session
+ * that hears its popups: a head start, so the sample sees the frames before the action's first
+ * input. It starts in 1 to 3 ms in a document that ran a script in the utility world before, and
+ * in about 12 ms in a new one, where that world is made first (a loaded laptop). A sample that
+ * starts later still runs, and counts only if the action's input stopped it (`sampleStart`).
+ */
+const SAMPLE_WAIT_MS = SESSION_WAIT_MS;
+/** `stillFor`'s `sample` for a document no action of this page sampled: a popup's. */
+const NEW_DOCUMENT = 0;
+/** Sample ids, from a random start above `NEW_DOCUMENT`: a page outlives the process that sampled it. */
+let sampleIds = 1 + Math.floor(Math.random() * 2 ** 30);
+
+/**
+ * Starts the sample of the page's top document before an action (`sampleStart`), and gives it up
+ * to `SAMPLE_WAIT_MS` to start. Its id, or undefined when the page is closed or `stop` holds (a
+ * dialog shows, which the action may answer): then every change of the page counts.
+ */
+async function startSample(page: SettlePage, stop: () => boolean): Promise<number | undefined> {
+  let frame: SettleFrame;
+  try {
+    if (page.isClosed() || stop()) return undefined;
+    frame = page.mainFrame();
+  } catch {
+    return undefined;
+  }
+  const id = ++sampleIds;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    frame.evaluate(sampleStart, id, undefined, true).catch(() => {}),
+    new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, SAMPLE_WAIT_MS);
+    }),
+  ]);
+  clearTimeout(timer);
+  return id;
+}
+
+/**
+ * Runs in the utility world of the top document before an action: for each node, counts the
+ * frames in which each part of it changed (its children and text, or one of its attributes) until
+ * the first input event of the action reaches the page, a check of `stillFor` stops it, or 15 s
+ * pass. A part that changed in two frames or more is the page's own activity (a clock, a ticker, a
+ * carousel), which the checks after the action leave out. Only a sample an input event stopped
+ * counts (`input`): it saw nothing of the action, whenever it started. One that ran into the
+ * action without one (a sample that started late, an action with no click, key or fill) may have
+ * counted the action's own changes, and is left out. The counts stay in the utility world's
+ * global (`__turnoSample`), which the page's scripts cannot reach, for the checks of this action;
+ * once it stops, no observer, listener or timer is left. Self-contained, as Playwright serializes it.
+ */
+function sampleStart(id: number): void {
+  type Parts = WeakMap<Node, Map<string, { n: number; at: number }>>;
+  type Sample = { id: number; parts?: Parts; input?: boolean; stop(): void };
+  const g = globalThis as unknown as { __turnoSample?: Sample };
+  const old = g.__turnoSample;
+  // A check of this action got here first: it already runs without a sample, and none may start
+  // after the action reached the page.
+  if (old?.id === id) return;
+  old?.stop();
+  const parts: Parts = new WeakMap();
+  const sample: Sample = { id, parts, input: false, stop: () => stop() };
+  let frame = 0;
+  const count = (records: MutationRecord[]) => {
+    for (const r of records) {
+      const node = r.type === "characterData" ? r.target.parentNode : r.target;
+      if (!node) continue;
+      const part = r.type === "attributes" ? `a:${r.attributeName}` : "c";
+      let mine = parts.get(node);
+      if (!mine) {
+        mine = new Map();
+        parts.set(node, mine);
+      }
+      const seen = mine.get(part);
+      if (!seen) mine.set(part, { n: 1, at: frame });
+      else if (seen.at !== frame) {
+        seen.n++;
+        seen.at = frame;
+      }
+    }
+  };
+  const observer = new MutationObserver((records) => {
+    try {
+      count(records);
+    } catch {
+      stop();
+    }
+  });
+  // The events an action's input starts with: a click, a tap, a key, a wheel, a field filled.
+  const types = [
+    "pointerdown",
+    "mousedown",
+    "touchstart",
+    "wheel",
+    "keydown",
+    "beforeinput",
+    "input",
+    "click",
+    "focusin",
+  ];
+  let stopped = false;
+  let raf = 0;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  const onInput = () => {
+    sample.input = true;
+    stop();
+  };
+  function stop() {
+    if (stopped) return;
+    stopped = true;
+    try {
+      count(observer.takeRecords());
+    } catch {}
+    observer.disconnect();
+    for (const t of types) window.removeEventListener(t, onInput, true);
+    cancelAnimationFrame(raf);
+    clearTimeout(fallback);
+    clearTimeout(expiry);
+  }
+  // A frame as `stillFor` counts them: the next animation frame or a 50 ms timer, whichever first.
+  const next = () => {
+    let ticked = false;
+    const once = () => {
+      if (ticked || stopped) return;
+      ticked = true;
+      cancelAnimationFrame(raf);
+      clearTimeout(fallback);
+      frame++;
+      next();
+    };
+    fallback = setTimeout(once, 50);
+    raf = requestAnimationFrame(once);
+  };
+  try {
+    const options = { subtree: true, childList: true, attributes: true, characterData: true };
+    const roots: Node[] = [document];
+    while (roots.length) {
+      const root = roots.pop() as Node;
+      observer.observe(root, options);
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const shadow = (n as Element).shadowRoot;
+        if (shadow) roots.push(shadow);
+      }
+    }
+    for (const t of types) window.addEventListener(t, onInput, true);
+    next();
+    expiry = setTimeout(stop, 15_000);
+  } catch {
+    // Nothing is left running: the action's checks find no sample of it and count every change.
+    stop();
+    return;
+  }
+  g.__turnoSample = sample;
+}
+
+/**
  * Runs in the utility world of a frame: resolves `true` once no node of the document (or of an
  * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A frame is
  * the next animation frame or a 50 ms timer, whichever comes first: a page behind its own popup
@@ -751,13 +922,84 @@ let stillIds = 0;
  * second, so when the page is hidden, or goes hidden, it resolves `"hidden"` and leaves its
  * count of changes in the utility world (`__turnoStill`, under `id`) for Node to read every 16 ms
  * (`stillHidden`). Self-contained, as Playwright serializes it.
+ *
+ * With a `sample`, the top document's check leaves out the changes the page makes on its own, so
+ * a page that never stops changing still settles once the action's own changes are done:
+ *
+ * - in the document the sample (`sampleStart`, under that id) looked at, a part of a node that
+ *   changed in two frames or more before the action's first input;
+ * - in a document no action sampled (`NEW_DOCUMENT`, or a navigation replaced the one sampled), a
+ *   part that changed in more than three frames in a row;
+ * - never a change that adds nodes: a node that gained children in one batch of changes, net of
+ *   those it lost (a rotating item swapped for a new one gains none);
+ * - nothing when the sample did not end at an input event, or another sample is found: every
+ *   change counts, as without a sample.
+ *
+ * A part is a node's children and text, or one of its attributes: the action's change to an
+ * attribute the page's animation does not touch counts.
  */
-function stillFor({ frames, maxMs, id }: { frames: number; maxMs: number; id: number }): Promise<boolean | "hidden"> {
+function stillFor({
+  frames,
+  maxMs,
+  id,
+  sample,
+}: {
+  frames: number;
+  maxMs: number;
+  id: number;
+  sample?: number;
+}): Promise<boolean | "hidden"> {
   const FRAME_FALLBACK_MS = 50;
+  const SAMPLE_FRAMES = 2;
+  const STREAK_FRAMES = 3;
   return new Promise((resolve) => {
     const record = { changes: 0 };
-    const observer = new MutationObserver(() => {
-      record.changes++;
+    type Parts = WeakMap<Node, Map<string, { n: number }>>;
+    let mode: "all" | "sample" | "streak" = "all";
+    let parts: Parts | undefined;
+    if (sample !== undefined) {
+      const g = globalThis as unknown as {
+        __turnoSample?: { id: number; parts?: Parts; input?: boolean; stop(): void };
+      };
+      // No sample in this document: a new one. The mark keeps it new for the action's later checks,
+      // and keeps its sample from starting if that comes after this check.
+      if (!g.__turnoSample) g.__turnoSample = { id: sample, stop() {} };
+      const found = g.__turnoSample;
+      found.stop();
+      if (found.id === sample && !found.parts) mode = "streak";
+      else if (found.id === sample && found.input) {
+        mode = "sample";
+        parts = found.parts;
+      }
+    }
+    /** Whether a change since the last tick counts, and the parts that changed since then (`streak`). */
+    let real = false;
+    let changed = new Map<Node, Set<string>>();
+    let streak = new Map<Node, Map<string, number>>();
+    const observer = new MutationObserver((records) => {
+      if (mode === "all") {
+        record.changes++;
+        return;
+      }
+      const gained = new Map<Node, number>();
+      for (const r of records)
+        if (r.type === "childList")
+          gained.set(r.target, (gained.get(r.target) ?? 0) + r.addedNodes.length - r.removedNodes.length);
+      for (const r of records) {
+        const node = r.type === "characterData" ? r.target.parentNode : r.target;
+        if (!node || (r.type === "childList" && (gained.get(node) ?? 0) > 0)) {
+          real = true;
+          continue;
+        }
+        const part = r.type === "attributes" ? `a:${r.attributeName}` : "c";
+        if (mode === "sample") {
+          if ((parts?.get(node)?.get(part)?.n ?? 0) < SAMPLE_FRAMES) real = true;
+          continue;
+        }
+        const set = changed.get(node);
+        if (set) set.add(part);
+        else changed.set(node, new Set([part]));
+      }
     });
     const options = { subtree: true, childList: true, attributes: true, characterData: true };
     const roots: Node[] = [document];
@@ -787,6 +1029,10 @@ function stillFor({ frames, maxMs, id }: { frames: number; maxMs: number; id: nu
     function hide() {
       if (done || document.visibilityState !== "hidden") return;
       stop();
+      // Node's ticks see only a count of changes, with no frames to tell the page's own from the
+      // action's: from here every change counts, as without a sample.
+      if (real) record.changes++;
+      mode = "all";
       const g = globalThis as unknown as Record<string, Map<number, unknown>>;
       if (!g.__turnoStill) g.__turnoStill = new Map();
       g.__turnoStill.set(id, { record, observer });
@@ -798,6 +1044,24 @@ function stillFor({ frames, maxMs, id }: { frames: number; maxMs: number; id: nu
     let seen = 0;
     const tick = () => {
       if (done) return;
+      if (mode !== "all") {
+        // A part that changed in this tick counts for its first `STREAK_FRAMES` ticks in a row.
+        const next = new Map<Node, Map<string, number>>();
+        for (const [node, set] of changed) {
+          const before = streak.get(node);
+          const now = new Map<string, number>();
+          for (const part of set) {
+            const n = (before?.get(part) ?? 0) + 1;
+            now.set(part, n);
+            if (n <= STREAK_FRAMES) real = true;
+          }
+          next.set(node, now);
+        }
+        streak = next;
+        changed = new Map();
+        if (real) record.changes++;
+        real = false;
+      }
       if (record.changes !== seen) {
         seen = record.changes;
         calm = 0;
@@ -875,12 +1139,14 @@ async function stillHidden(
  * `busy` when one kept changing until `maxMs`, `gone` when a check could not run (a navigation
  * replaced the document). `stop` ends the polling of a hidden frame when the wait ended first;
  * the end of the check ends it too, for a child that counted as silent and answers later.
+ * `sample` is the top document's (`stillFor`); without it every change of every frame counts.
  */
 async function domQuiet(
   page: SettlePage,
   maxMs: number,
   quietFrames: number = QUIET_FRAMES,
   stop: () => boolean = () => false,
+  sample?: number,
 ): Promise<"quiet" | "busy" | "gone"> {
   if (page.isClosed()) return "gone";
   // A child frame that does not answer a trivial script (`frame-answer.ts`) is not asked again.
@@ -895,7 +1161,13 @@ async function domQuiet(
   const looks = await Promise.all(
     frames.map(async (frame, i) => {
       try {
-        const arg = { frames: quietFrames, maxMs: Math.max(1, Math.round(maxMs)), id: ++stillIds };
+        const arg = {
+          frames: quietFrames,
+          maxMs: Math.max(1, Math.round(maxMs)),
+          id: ++stillIds,
+          // Only the top document was sampled; a child frame counts every change.
+          ...(i === 0 && sample !== undefined ? { sample } : {}),
+        };
         // The fourth argument is patchright's: true runs it in the utility world.
         const check = frame
           .evaluate(stillFor, arg, undefined, true)

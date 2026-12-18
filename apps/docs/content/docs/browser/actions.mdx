@@ -289,12 +289,22 @@ fixed 500 ms. The most it can take is the longest Playwright's wait can ever be,
 Playwright would have waited on that page: `settle` (500 ms by default) when the action started
 no request; with requests, `settle`, up to 5 s for them and `settle` again; after a navigation,
 or once the action opened a popup, `settle`, up to 10 s and `settle` again (after a navigation
-one `settle` longer than Playwright, which returns once the page reaches `load`). A page that changes
-its DOM on every animation frame never looks done, so the wait runs to that limit. On a local
-page whose text changes every frame (2026-11-30, Chrome 158 headless, load average about 4, three clicks each, against
-612479e, the commit before this wait), a click that sent one quick request took about 6.1 s
-against Playwright's 1.1 s, and a click on a link to such a page about 11.2 s against 0.6 s; on
-calm pages the same clicks took about 0.24 s against 1.1 and 0.6 s
+one `settle` longer than Playwright, which returns once the page reaches `load`).
+
+What the page changes on its own does not count: a part of a node (its text and children, or one
+attribute) that the page kept changing before the action's first click, key, wheel or fill, such
+as a clock, a ticker or a carousel; and on a page the action navigated to or opened, a part that
+changes in more than three frames in a row. Nodes the action adds always count, and so does a
+change the action makes to another part of a node that was already changing. The sample of the
+page before the action and the check after it run in an isolated world the page cannot see.
+Every change counts in a child frame, on a
+hidden page, after an action with no click, key, wheel or fill (a hover), and on a page that
+starts changing only after the action: such a page that never stops changing runs the wait to
+that limit. Before this rule, on a local page whose text changes every frame (2026-11-30, Chrome
+158 headless, load average about 4, three clicks each, against 612479e, the commit before this
+wait), a click that sent one quick request took about 6.1 s against Playwright's 1.1 s, and a
+click on a link to such a page about 11.2 s against 0.6 s; on calm pages the same clicks took
+about 0.24 s against 1.1 and 0.6 s
 ([2026-11-30-m3-16gb-browser-wait-ceiling.json](https://github.com/wimo-dev/turno/blob/turno-browser%400.13.1/bench/results/2026-11-30-m3-16gb-browser-wait-ceiling.json),
 `bench/browser/wait-ceiling.mjs`). On nine of the evaluation suite's ten tasks (all but the
 dialog task), five rounds, the commit that brought this wait against its parent (e2e3b8c against
