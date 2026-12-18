@@ -1,9 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Locator } from "patchright-core";
-import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
+import { browserPaths as paths } from "turno-core/paths";
 import { assertIdentityId } from "./ids.js";
 import type { Redactor } from "./redact.js";
+import { writeLater } from "./write-queue.js";
 
 /**
  * What an element an action worked on was, so a later action that names it again by a selector
@@ -138,6 +139,14 @@ export function seenInPage(el: Element): { role: string; name: string; label: st
  */
 export async function fingerprintOf(locator: Locator, url: string): Promise<Fingerprint | undefined> {
   const seen = await locator.evaluate(seenInPage, undefined, { timeout: 2_000 }).catch(() => undefined);
+  return fingerprintFrom(seen, url);
+}
+
+/** The fingerprint of what `seenInPage` read on the page at `url`; undefined when it read nothing. */
+export function fingerprintFrom(
+  seen: Partial<ReturnType<typeof seenInPage>> | undefined,
+  url: string,
+): Fingerprint | undefined {
   if (typeof seen?.role !== "string" || typeof seen.name !== "string") return undefined;
   return {
     role: seen.role,
@@ -230,7 +239,8 @@ export function actionCachePath(id: string, env: NodeJS.ProcessEnv = process.env
 
 /**
  * The fingerprints of the elements an identity's actions worked on, by page and selector, on
- * disk (mode 600) so they outlive the session. Every write is redacted first.
+ * disk (mode 600) so they outlive the session. Every write is redacted first, and lands after the
+ * call's result (`write-queue.ts`); this process reads what it kept from memory meanwhile.
  */
 export class ActionCache {
   private static readonly open = new Map<string, ActionCache>();
@@ -271,14 +281,9 @@ export class ActionCache {
         delete data.pages[old.page]![old.s];
         if (!Object.keys(data.pages[old.page]!).length) delete data.pages[old.page];
       }
-    try {
-      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify(data)}\n`, { mode: 0o600 });
-      replaceFileSync(tmp, this.file);
-    } catch {
-      /* best effort: a full disk must not break a tool call */
-    }
+    // Written after the call's result, in order with this file's other writes (`write-queue.ts`):
+    // a full disk must not break a tool call.
+    writeLater(this.file, `${JSON.stringify(data)}\n`);
   }
 
   /** The fingerprint recorded for this selector on a page of this URL pattern. */

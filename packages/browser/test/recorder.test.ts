@@ -2,11 +2,13 @@ import { readFileSync } from "node:fs";
 import type { Page } from "patchright-core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeStep, flowPath, listFlows, readFlow } from "../src/flows.js";
-import { FlowRecorder, roleFromSelector } from "../src/recorder.js";
+import { seenInPage } from "../src/fingerprint.js";
+import { FlowRecorder, elementInfoInPage, roleFromSelector } from "../src/recorder.js";
 import { secretField } from "../src/sensitive.js";
 import { Redactor } from "../src/redact.js";
 import { addIdentity } from "../src/identities.js";
 import { vaultAdd } from "../src/vault.js";
+import { writesSettled } from "../src/write-queue.js";
 import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -22,23 +24,36 @@ interface FakeElement {
   generated: string;
   /** Undefined: the element is found but reading it fails, as a read that timed out. */
   info?: { tag: string; type: string; autocomplete: string; name: string; id: string; text: string; css: string };
+  /** What `seenInPage` reads: the fingerprint's input. */
+  seen?: { role: string; name: string; label: string; landmark: string };
 }
 
-/** A page whose refs resolve to the elements given. */
-function fakePage(elements: Record<string, FakeElement>, url = "https://example.com/login?next=%2Fhome"): Page {
+/**
+ * A page whose refs resolve to the elements given. Each evaluate answers as the page function it
+ * runs would, and is counted by element.
+ */
+function fakePage(
+  elements: Record<string, FakeElement>,
+  url = "https://example.com/login?next=%2Fhome",
+  evaluates: Record<string, number> = {},
+): Page {
   return {
     url: () => url,
     locator(selector: string) {
-      const el = elements[selector.replace(/^aria-ref=/, "")];
+      const key = selector.replace(/^aria-ref=/, "");
+      const el = elements[key];
       return {
         normalize: async () => {
           if (!el) throw new Error("no such ref");
           return { _selector: el.generated };
         },
-        evaluate: async () => {
+        evaluate: async (fn: unknown) => {
+          evaluates[key] = (evaluates[key] ?? 0) + 1;
           if (!el) throw new Error("no element");
           if (!el.info) throw new Error("read timed out");
-          return el.info;
+          if (fn === elementInfoInPage) return el.info;
+          if (fn === seenInPage) return el.seen;
+          return { info: el.info, seen: el.seen };
         },
       };
     },
@@ -389,6 +404,23 @@ describe("a named recording", () => {
     expect(r.cancel()).toBe(true);
   });
 
+  it("captures a target with one page evaluation, and its fingerprint as before", async () => {
+    const evaluates: Record<string, number> = {};
+    const button: FakeElement = {
+      ...BUTTON,
+      seen: { role: "button", name: "Sign in", label: "", landmark: 'form "Login"' },
+    };
+    const r = recorder();
+    r.start("one-read", undefined, false);
+    const pending = await r.capture("browser_click", { target: "e4" }, fakePage({ e4: button }, undefined, evaluates));
+    expect(evaluates).toEqual({ e4: 1 });
+    // The fingerprint the three round trips gave, byte for byte: the same fields, in the same order.
+    expect(JSON.stringify(pending?.step.targets?.target?.fingerprint)).toBe(
+      '{"role":"button","name":"Sign in","landmark":"form \\"Login\\"","url":"https://example.com/login"}',
+    );
+    r.cancel();
+  });
+
   it("does not keep steps while suspended (a replay is one step) or when the tool failed", async () => {
     const r = recorder();
     r.start("outer", undefined, false);
@@ -411,11 +443,27 @@ describe("identity recording (record.flows)", () => {
   it("writes an auto flow after each step, without passwords", async () => {
     const r = recorder(true);
     await act(r, "browser_type", { target: "e2", text: "Hunter2-secret!" });
+    await writesSettled();
     const [auto] = listFlows("work", sb.env);
     expect(auto?.name).toMatch(/^auto-\d{8}-\d{6}$/);
     expect(auto?.auto).toBe(true);
     const flow = readFlow("work", auto!.name, sb.env);
     expect(flow.steps).toHaveLength(1);
     expect(JSON.stringify(flow)).not.toContain("Hunter2-secret!");
+  });
+
+  it("writes the auto flow after the call, in call order, and close waits for it", async () => {
+    const r = recorder(true);
+    await act(r, "browser_navigate", { url: "https://example.com/login" });
+    await act(r, "browser_click", { target: "e4" });
+    // The call returned: the file is written after it, not during it.
+    expect(listFlows("work", sb.env)).toEqual([]);
+    // What the server's close awaits.
+    await writesSettled();
+    const [auto] = listFlows("work", sb.env);
+    expect(readFlow("work", auto!.name, sb.env).steps.map((s) => s.tool)).toEqual([
+      "browser_navigate",
+      "browser_click",
+    ]);
   });
 });

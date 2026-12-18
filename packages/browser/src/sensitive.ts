@@ -1,5 +1,6 @@
 import { type ProbeFrame, unlessSilent } from "./frame-answer.js";
 import type { ElementHandle, Frame, Page } from "patchright-core";
+import type { TargetReads } from "./target-read.js";
 
 /**
  * Sensitive fields: the one classifier for the inputs whose value the model must never read
@@ -241,7 +242,15 @@ function typingLocator(page: Page, target: string) {
   return page.locator(REF.test(target) ? `aria-ref=${target}` : target);
 }
 
-async function targetInfo(page: Page, target: string): Promise<FieldInfo | undefined> {
+/**
+ * What tells a typed field's kind. With `reads`, the call's one read of the field (`target-read.ts`),
+ * which each check before the action shares; the same four values either way.
+ */
+async function targetInfo(page: Page, target: string, reads?: TargetReads): Promise<FieldInfo | undefined> {
+  if (reads) {
+    const info = (await reads.read(page, target))?.info;
+    return info && { type: info.type, autocomplete: info.autocomplete, name: info.name, id: info.id };
+  }
   const locator = typingLocator(page, target);
   return await locator
     .evaluate(
@@ -332,13 +341,15 @@ export const TYPING_TOOLS: ReadonlySet<string> = new Set([
 
 /**
  * The field kind that blocks a typing call, or undefined. When given, `onCode` collects values
- * going into one-time code fields and the check continues to look for password fields.
+ * going into one-time code fields and the check continues to look for password fields. `reads`
+ * shares each field's read with the call's other checks (`target-read.ts`).
  */
 export async function typesIntoSensitive(
   page: Page,
   tool: string,
   args: Record<string, unknown>,
   onCode?: (write: CodeWrite) => void,
+  reads?: TargetReads,
 ): Promise<"password" | "one-time code" | undefined> {
   const passwordNamed = (info: FieldInfo) => [info.name, info.id].some((name) => nameKind(name) === "password");
   const check = async (
@@ -404,7 +415,7 @@ export async function typesIntoSensitive(
           ? entry.handle.evaluate(codeBoxes, { value, writes })
           : typingLocator(page, target).evaluate(codeBoxes, { value }, { timeout: 2_000 })
         ).catch(() => undefined);
-      const blocked = await check(await targetInfo(page, target), value, boxes);
+      const blocked = await check(await targetInfo(page, target, reads), value, boxes);
       if (blocked) return blocked;
     }
     return undefined;
@@ -421,13 +432,14 @@ export function sensitiveRefusal(tool: string, kind: "password" | "one-time code
 /**
  * The values `browser_type` or `browser_fill_form` would put into secret fields (`secretField`),
  * or that `also` tells as secret wherever they go (a vault value), so a recording can stop its
- * trace first.
+ * trace first. `reads` shares each field's read with the call's other checks (`target-read.ts`).
  */
 export async function secretValues(
   page: Page,
   tool: string,
   args: Record<string, unknown>,
   also?: (value: string) => boolean,
+  reads?: TargetReads,
 ): Promise<string[]> {
   const pairs: [unknown, unknown][] =
     tool === "browser_type"
@@ -444,7 +456,7 @@ export async function secretValues(
       out.push(value);
       continue;
     }
-    const info = await targetInfo(page, target);
+    const info = await targetInfo(page, target, reads);
     if (info && secretField(info)) out.push(value);
   }
   return out;

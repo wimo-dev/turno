@@ -231,7 +231,7 @@ export function classifyClick(target: ClickTarget): LastClick | undefined {
 }
 
 /** Reads the click target in the page (Playwright's utility world). Runs in the page. */
-function readClickTarget(el: Element): ClickTarget {
+export function readClickTarget(el: Element): ClickTarget {
   const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
   // What the person reads: the rendered text, without hidden parts or the contents of scripts.
   const shown = (n: Element): string =>

@@ -1,8 +1,18 @@
+import type { Page } from "patchright-core";
 import { describe, expect, it } from "vitest";
 import { REDACTED, credentialName, redactNetworkText } from "../src/network-redact.js";
 import { Redactor } from "../src/redact.js";
-import { SENSITIVE_MARK, fieldKind, maskSnapshot, maskSnapshotJSON, secretField } from "../src/sensitive.js";
+import {
+  SENSITIVE_MARK,
+  fieldKind,
+  maskSnapshot,
+  maskSnapshotJSON,
+  secretField,
+  secretValues,
+  typesIntoSensitive,
+} from "../src/sensitive.js";
 import { cookieMaskReason } from "../src/storage-mask.js";
+import { TargetReads } from "../src/target-read.js";
 
 const field = (o: Partial<{ type: string; autocomplete: string; name: string; id: string }>) => ({
   type: "text",
@@ -10,6 +20,37 @@ const field = (o: Partial<{ type: string; autocomplete: string; name: string; id
   name: "",
   id: "",
   ...o,
+});
+
+describe("the typed fields of a call", () => {
+  it("reads each typed field's info once", async () => {
+    const fields = {
+      e1: { tag: "input", type: "email", autocomplete: "username", name: "email", id: "", text: "", css: "#e" },
+      e2: { tag: "input", type: "text", autocomplete: "", name: "card_number", id: "", text: "", css: "#c" },
+    };
+    const evaluates: Record<string, number> = {};
+    const page = {
+      locator(selector: string) {
+        const key = selector.replace(/^aria-ref=/, "") as keyof typeof fields;
+        return {
+          evaluate: async () => {
+            evaluates[key] = (evaluates[key] ?? 0) + 1;
+            return { info: fields[key], seen: { role: "textbox", name: key, label: "", landmark: "" } };
+          },
+        };
+      },
+    } as unknown as Page;
+    const args = {
+      fields: [
+        { name: "Email", type: "textbox", target: "e1", value: "ada@example.com" },
+        { name: "Card", type: "textbox", target: "e2", value: "4242424242424242" },
+      ],
+    };
+    const reads = new TargetReads();
+    expect(await typesIntoSensitive(page, "browser_fill_form", args, undefined, reads)).toBeUndefined();
+    expect(await secretValues(page, "browser_fill_form", args, undefined, reads)).toEqual(["4242424242424242"]);
+    expect(evaluates).toEqual({ e1: 1, e2: 1 });
+  });
 });
 
 describe("the sensitive field classifier", () => {

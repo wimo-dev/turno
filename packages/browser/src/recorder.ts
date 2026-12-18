@@ -1,4 +1,4 @@
-import type { Locator, Page } from "patchright-core";
+import type { Page } from "patchright-core";
 import type { IdentityRef } from "./engine.js";
 import {
   AUTO_PREFIX,
@@ -17,12 +17,21 @@ import {
   rotateAutoFlows,
   setPath,
   writeFlow,
+  writeFlowLater,
 } from "./flows.js";
 import { existsSync } from "node:fs";
 import type { SecretStore } from "turno-core/secrets";
-import { ActionCache, actionCachePath, differences, fingerprintOf, redactFingerprint, refusal } from "./fingerprint.js";
+import {
+  ActionCache,
+  actionCachePath,
+  differences,
+  fingerprintFrom,
+  redactFingerprint,
+  refusal,
+} from "./fingerprint.js";
 import type { Redactor } from "./redact.js";
 import { focusedField, secretField, typesCharacter } from "./sensitive.js";
+import { type ElementInfo, type TargetRead, TargetReads } from "./target-read.js";
 import { VaultValues, vaultValues } from "./vault.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -72,22 +81,13 @@ const TARGETS: Record<string, readonly string[]> = {
   browser_fill_form: [],
 };
 
+export { type ElementInfo, elementInfoInPage } from "./target-read.js";
+
 /** True when a flow keeps calls of this tool. */
 function recordsTool(name: string, args: Record<string, unknown>): boolean {
   if (!(name in TARGETS)) return false;
   // Listing tabs changes nothing.
   return !(name === "browser_tabs" && (args.action ?? "list") === "list");
-}
-
-/** What the page says about an element, for its locators and to tell a secret field. */
-export interface ElementInfo {
-  tag: string;
-  type: string;
-  autocomplete: string;
-  name: string;
-  id: string;
-  text: string;
-  css: string;
 }
 
 /** Playwright's attribute value syntax: `"Sign in"s` (exact) for role and text selectors. */
@@ -116,61 +116,18 @@ const ROLE_SKIP = new Set(["generic", "text", "none", "presentation", "paragraph
 const REF = /^(f\d+)?e\d+$/;
 
 /**
- * What the page says about an element, for its locators and to tell a secret field. Runs in the
- * page (a locator's evaluate, or teach mode's isolated world): it must stay self-contained.
- */
-export function elementInfoInPage(el: Element): ElementInfo {
-  const input = el as HTMLInputElement;
-  const esc = (v: string) => CSS.escape(v);
-  const unique = (sel: string) => {
-    try {
-      return el.ownerDocument.querySelectorAll(sel).length === 1;
-    } catch {
-      return false;
-    }
-  };
-  let css = "";
-  const name = el.getAttribute("name");
-  if (el.id && unique(`#${esc(el.id)}`)) css = `#${esc(el.id)}`;
-  else if (name && unique(`${el.localName}[name="${esc(name)}"]`)) css = `${el.localName}[name="${esc(name)}"]`;
-  else {
-    const parts: string[] = [];
-    let node: Element | null = el;
-    while (node && node.localName !== "html") {
-      if (node.id && unique(`#${esc(node.id)}`)) {
-        parts.unshift(`#${esc(node.id)}`);
-        break;
-      }
-      const tag: string = node.localName;
-      const parent: Element | null = node.parentElement;
-      const same = parent ? Array.from(parent.children).filter((c) => c.localName === tag) : [];
-      parts.unshift(same.length > 1 ? `${tag}:nth-of-type(${same.indexOf(node) + 1})` : tag);
-      node = parent;
-    }
-    css = parts.join(" > ");
-  }
-  // What an editable element says is what was typed into it: never a locator.
-  const text = (el as HTMLElement).isContentEditable ? "" : (el.textContent ?? "").trim().replace(/\s+/g, " ");
-  return {
-    tag: el.localName,
-    type: (input.type || "").toLowerCase(),
-    autocomplete: el.getAttribute("autocomplete") ?? "",
-    name: name ?? "",
-    id: el.id,
-    text: text.length <= 80 ? text : "",
-    css,
-  };
-}
-
-/**
  * The element a target names, found again four ways: Playwright's own locator for it, its role
  * and accessible name, its visible text and a CSS path. Elements in a frame keep the frame hop
  * Playwright's locator starts with. Undefined when the element is not on the page.
+ *
+ * What the page says about it (its info and its fingerprint's input) is one read (`reads`), which
+ * the checks before the action share; a ref's generated locator is resolved beside it.
  */
 async function captureTarget(
   page: Page,
   target: string,
   element: string | undefined,
+  reads: TargetReads,
 ): Promise<{ target: FlowTarget; info?: ElementInfo; label?: string } | undefined> {
   const isRef = REF.test(target);
   const description = element?.trim() || undefined;
@@ -179,12 +136,13 @@ async function captureTarget(
     locators: [],
     ...(isRef ? { ref: target } : {}),
   };
-  let locator: Locator;
   let generated: string | undefined;
+  let reading: Promise<TargetRead | undefined>;
   if (isRef) {
-    locator = page.locator(`aria-ref=${target}`);
+    reading = reads.read(page, target);
     try {
-      generated = ((await locator.normalize()) as unknown as { _selector?: string })._selector;
+      generated = ((await page.locator(`aria-ref=${target}`).normalize()) as unknown as { _selector?: string })
+        ._selector;
     } catch {
       return undefined; // the ref is not in the current snapshot: upstream fails the call the same way
     }
@@ -192,10 +150,11 @@ async function captureTarget(
     // A selector or locator the agent wrote: upstream takes it again as is on replay.
     generated = target;
     try {
-      locator = page.locator(target);
+      page.locator(target);
     } catch {
       return { target: { ...out, locators: [{ kind: "generated", selector: target }] } };
     }
+    reading = reads.read(page, target);
   }
   let frame = "";
   if (generated) {
@@ -206,10 +165,11 @@ async function captureTarget(
   const aria = generated ? roleFromSelector(generated) : undefined;
   if (aria?.name && !ROLE_SKIP.has(aria.role))
     out.locators.push({ kind: "role", selector: `${frame}internal:role=${aria.role}[name=${quoteExact(aria.name)}]` });
-  const info = await locator.evaluate(elementInfoInPage, undefined, { timeout: 2_000 }).catch(() => undefined);
+  const read = await reading;
+  const info = read?.info;
   if (info) out.locators.push(...pageLocators(info, frame));
   out.locators = out.locators.filter((l, i) => out.locators.findIndex((m) => m.selector === l.selector) === i);
-  const fingerprint = await fingerprintOf(locator, page.url());
+  const fingerprint = fingerprintFrom(read?.seen, page.url());
   if (fingerprint) out.fingerprint = fingerprint;
   const label = aria?.name ?? info?.name ?? description;
   return { target: out, ...(info ? { info } : {}), ...(label ? { label } : {}) };
@@ -496,8 +456,16 @@ export class FlowRecorder {
     }
   }
 
-  /** A stock tool call about to run, as a step; undefined when it is not one a flow keeps. */
-  async capture(tool: string, args: Record<string, unknown>, page: Page | undefined): Promise<PendingStep | undefined> {
+  /**
+   * A stock tool call about to run, as a step; undefined when it is not one a flow keeps. `reads`
+   * holds what the call's checks already read of its targets (`target-read.ts`).
+   */
+  async capture(
+    tool: string,
+    args: Record<string, unknown>,
+    page: Page | undefined,
+    reads: TargetReads = new TargetReads(),
+  ): Promise<PendingStep | undefined> {
     if (!this.active || !recordsTool(tool, args)) return undefined;
     const { element: _element, startElement: _start, endElement: _end, ...rest } = args;
     const step: FlowStep = { tool, args: structuredClone(rest) };
@@ -529,7 +497,7 @@ export class FlowRecorder {
       const fieldName = path.startsWith("fields.")
         ? (getPath(args, path.replace(/target$/, "name")) as string)
         : undefined;
-      const captured = await captureTarget(page, value, describedBy[path] ?? fieldName);
+      const captured = await captureTarget(page, value, describedBy[path] ?? fieldName, reads);
       if (!captured) return undefined;
       const fp = captured.target.fingerprint;
       if (fp) captured.target.fingerprint = redactFingerprint(redactFingerprint(fp, this.redactor), vault);
@@ -632,11 +600,14 @@ export class FlowRecorder {
       this.auto = new Draft(`${AUTO_PREFIX}${stamp}`, "recorded by the identity (record.flows)");
     }
     if (!this.auto.add(pending)) return;
+    const { id, env } = this.identity;
+    const first = this.auto.steps.length === 1;
+    // The flow as it is now, written after the call's result (`write-queue.ts`): a full disk must
+    // not break a tool call.
     try {
-      writeFlow(this.identity.id, this.auto.flow(this.identity.id), this.identity.env);
-      if (this.auto.steps.length === 1) rotateAutoFlows(this.identity.id, KEEP_AUTO_FLOWS, this.identity.env);
+      writeFlowLater(id, this.auto.flow(id), env, first ? () => rotateAutoFlows(id, KEEP_AUTO_FLOWS, env) : undefined);
     } catch {
-      /* best effort: a full disk must not break a tool call */
+      /* a flow that does not validate is not written, as before */
     }
   }
 }

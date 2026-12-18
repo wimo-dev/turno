@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import type { Fingerprint } from "./fingerprint.js";
 import { assertIdentityId } from "./ids.js";
+import { writeLater } from "./write-queue.js";
 
 /**
  * Saved flows: the browser actions a session made on an identity, stored so that
@@ -285,16 +286,30 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 3)}...` : text;
 }
 
-/** Writes a flow (mode 600, through a rename). Validates first. */
-export function writeFlow(id: string, flow: Flow, env: NodeJS.ProcessEnv = process.env): string {
+/** A flow's file and text, validated. */
+function flowFile(id: string, flow: Flow, env: NodeJS.ProcessEnv): { path: string; text: string } {
   const problems = flowProblems(flow);
   if (problems.length) throw new FlowError(`flow "${flow.name}" ${problems.join("; ")}`);
-  const path = flowPath(id, flow.name, env);
+  return { path: flowPath(id, flow.name, env), text: `${JSON.stringify(flow, null, 2)}\n` };
+}
+
+/** Writes a flow (mode 600, through a rename). Validates first. */
+export function writeFlow(id: string, flow: Flow, env: NodeJS.ProcessEnv = process.env): string {
+  const { path, text } = flowFile(id, flow, env);
   mkdirSync(flowsDir(id, env), { recursive: true, mode: 0o700 });
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(flow, null, 2)}\n`, { mode: 0o600 });
+  writeFileSync(tmp, text, { mode: 0o600 });
   replaceFileSync(tmp, path);
   return path;
+}
+
+/**
+ * Writes a flow as it is now after the call's result, in order with the file's other writes
+ * (`write-queue.ts`), then runs `then`. Validates first, at once.
+ */
+export function writeFlowLater(id: string, flow: Flow, env: NodeJS.ProcessEnv = process.env, then?: () => void): void {
+  const { path, text } = flowFile(id, flow, env);
+  writeLater(path, text, then);
 }
 
 /** A saved flow; throws a FlowError when there is none or it cannot be used. */

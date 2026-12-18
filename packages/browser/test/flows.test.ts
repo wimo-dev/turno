@@ -1,6 +1,6 @@
-import { existsSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Flow,
   describeStep,
@@ -18,6 +18,7 @@ import {
 } from "../src/flows.js";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
+import { writeLater, writesSettled } from "../src/write-queue.js";
 
 /** Flow files: format, parameters, storage per identity. */
 
@@ -160,5 +161,31 @@ describe("parameters", () => {
   it("describes a step without its values", () => {
     expect(describeStep(flow("d").steps[1]!)).toBe("browser_type Email with {email}");
     expect(describeStep({ tool: "browser_login", args: { site: "mail" } })).toBe('browser_login site "mail"');
+  });
+});
+
+describe("writes after the result", () => {
+  it("logs a write that fails, and still lands the next write of the file", async () => {
+    const logged: string[] = [];
+    const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      logged.push(String(chunk));
+      return true;
+    });
+    try {
+      const blocker = join(sb.home, "not-a-dir");
+      writeFileSync(blocker, "");
+      const file = join(blocker, "cache.json");
+      writeLater(file, "first\n");
+      await writesSettled();
+      expect(logged.join("")).toContain(file);
+      rmSync(blocker);
+      writeLater(file, "second\n");
+      writeLater(file, "third\n");
+      await writesSettled();
+      expect(readFileSync(file, "utf8")).toBe("third\n");
+      expectMode(file, 0o600);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

@@ -1,8 +1,13 @@
 import { type Browser, type Page, chromium } from "patchright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { fingerprintOf } from "../src/fingerprint.js";
 import { type LastClickKind, classifyClick, clickTargetOf, lastClickRefusal } from "../src/last-click.js";
+import { FlowRecorder } from "../src/recorder.js";
+import { Redactor } from "../src/redact.js";
 import { chromeEnv } from "../src/settings.js";
+import { TargetReads } from "../src/target-read.js";
 import { chromeUnavailable } from "./helpers/chrome.js";
+import { memorySecretStore } from "./helpers/memory-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -387,6 +392,52 @@ describe.skipIf(reason)(`last click with a real Chrome${reason ? ` (skipped: ${r
       else if (f.consequence) expect(click?.consequence, f.name).toContain(f.consequence);
     }
     expect(missed).toEqual([]);
+  });
+
+  it("classifies a click from the same read the flow capture uses", async () => {
+    await page.route("https://shop.test/**", (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: `<!doctype html><body><form aria-label="Order">${CHECKOUT}<button>Place order</button></form></body>`,
+      }),
+    );
+    await page.goto("https://shop.test/checkout?step=2");
+    await page.unroute("https://shop.test/**");
+    const ref = /button "Place order" \[ref=(\w+)\]/.exec(await page.ariaSnapshot({ mode: "ai" }))?.[1];
+    expect(ref).toBeDefined();
+    // The page as the host hands it over, with each evaluate of a locator (or of one made from it) counted.
+    let evaluates = 0;
+    const counting = <T extends object>(locator: T): T =>
+      new Proxy(locator, {
+        get(l, k) {
+          const v = Reflect.get(l, k, l);
+          if (typeof v !== "function") return v;
+          if (k === "evaluate") evaluates++;
+          return (...a: unknown[]) => {
+            const out = v.apply(l, a);
+            return out && typeof out === "object" && "evaluate" in out ? counting(out) : out;
+          };
+        },
+      });
+    const counted = new Proxy(page, {
+      get(target, key) {
+        const v = Reflect.get(target, key, target);
+        if (key === "locator") return (selector: string) => counting(target.locator(selector));
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const reads = new TargetReads();
+    const click = await reads.click(counted, ref!);
+    expect(classifyClick(click!)?.kind).toBe("purchase");
+    const recorder = new FlowRecorder({ id: "shop", env: home.env }, new Redactor(), () => false, memorySecretStore());
+    recorder.start("order", undefined, false);
+    const pending = await recorder.capture("browser_click", { target: ref }, counted, reads);
+    recorder.cancel();
+    expect(evaluates).toBe(1);
+    // The fingerprint is the one its own read gives, byte for byte.
+    const own = await fingerprintOf(page.locator(`aria-ref=${ref}`), page.url());
+    expect(own?.landmark).toBe('form "Order"');
+    expect(JSON.stringify(pending?.step.targets?.target?.fingerprint)).toBe(JSON.stringify(own));
   });
 
   it("never stops a harmless click that shares the words", async () => {

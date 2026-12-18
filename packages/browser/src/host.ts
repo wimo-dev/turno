@@ -97,7 +97,7 @@ import {
 import { LiveServer } from "./live-server.js";
 import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
-import { type LastClick, classifyClick, clickTargetOf, lastClickRefusal } from "./last-click.js";
+import { type LastClick, classifyClick, lastClickRefusal } from "./last-click.js";
 import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
 import { MemoryWatch } from "./memory.js";
 import { PACKAGE_VERSION, runtimeReport } from "./runtime-stats.js";
@@ -125,6 +125,8 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
+import { TargetReads } from "./target-read.js";
+import { writesSettled } from "./write-queue.js";
 import { Recording, changesNothing, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
@@ -437,6 +439,13 @@ const calls = new AsyncLocalStorage<{
   part?: string;
   dialogCutoff?: ReturnType<typeof dialogRecheck>;
 }>();
+
+/**
+ * A stock call that is the tool call itself (not a step of a batch, a flow or an act run): the
+ * page `afterCall` reads the fields of after it, so the backend's hook reads them beside the
+ * storage read instead of after it (`fieldsAfterCall`).
+ */
+const fieldsAfter = new AsyncLocalStorage<() => Page | undefined>();
 
 /** A tool call's script tool, once let run (`refuseScript`): the page it runs on, and its call. */
 interface ScriptScope {
@@ -1266,6 +1275,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         dispose: async () => {
           gone();
           meter?.close();
+          // The flows and the action cache written after the last results are on disk first.
+          await writesSettled();
           await recording?.close().catch(() => {});
           await openers?.detach().catch(() => {});
           await launched.close();
@@ -2669,7 +2680,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (saving) state--;
         }
         if (SCRIPT_TOOLS.has(name)) this.scriptReturned();
+        // The read of the fields after the call runs beside the storage read, not after it; both
+        // end before the result goes on to be masked.
+        const fields = this.fieldsAfterCall();
         seen = await timed("guard", () => this.refreshStorage(browserContext, page(), scope));
+        if (fields) await timed("observe", () => fields);
       } finally {
         scope?.stop();
       }
@@ -2690,6 +2705,27 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
   }
 
+  /**
+   * The read of the fields `afterCall` would make, started now on the page it would read, when
+   * this backend call is the tool call itself (`fieldsAfter`) and nothing during the call read
+   * them (a snapshot). Its `fieldsRead` mark then spares `afterCall` its own read.
+   */
+  private fieldsAfterCall(): Promise<void> | undefined {
+    const page = fieldsAfter.getStore()?.();
+    const started = calls.getStore()?.started;
+    if (!page || started === undefined || (this.fieldsRead.get(page) ?? -1) >= started) return undefined;
+    return this.readFields(page);
+  }
+
+  /** Runs a stock call's backend call; one that is the tool call itself names the page `afterCall` reads. */
+  private backendCall(
+    step: boolean | undefined,
+    page: (() => Page | undefined) | undefined,
+    call: () => Promise<ToolResult>,
+  ): Promise<ToolResult> {
+    return step || !page ? call() : fieldsAfter.run(page, call);
+  }
+
   /** Refuses sensitive typing or returns the one-time codes the identity allows. */
   private async refuseSensitive(
     name: string,
@@ -2697,9 +2733,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     page: Page | undefined,
     options: { fromSecretStore?: boolean },
     session: string,
+    reads: TargetReads,
   ): Promise<string | CodeWrite[] | undefined> {
     if (!page) return undefined;
-    if (name === "browser_click") return await this.refuseLastClick(args, page);
+    if (name === "browser_click") return await this.refuseLastClick(args, page, reads);
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
     if (options.fromSecretStore) {
       // Its sites count as filled from now on (`AgentCode.filled`), before anything can await.
@@ -2709,15 +2746,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!TYPING_TOOLS.has(name)) return undefined;
     const codes: CodeWrite[] = [];
     const onCode = this.host.typeCodes ? (write: CodeWrite) => codes.push(write) : undefined;
-    const kind = await typesIntoSensitive(page, name, args, onCode).catch(() => undefined);
+    const kind = await typesIntoSensitive(page, name, args, onCode, reads).catch(() => undefined);
     return kind ? sensitiveRefusal(name, kind) : codes.length ? codes : undefined;
   }
 
   /** A click that buys, sends, publishes or deletes is left to the person (`last-click.ts`). */
-  private async refuseLastClick(args: Record<string, unknown>, page: Page): Promise<string | undefined> {
+  private async refuseLastClick(
+    args: Record<string, unknown>,
+    page: Page,
+    reads: TargetReads,
+  ): Promise<string | undefined> {
     const running = await this.current?.catch(() => undefined);
     if (!running?.lastClick || typeof args.target !== "string") return undefined;
-    const click = await this.lastClickOf(page, args.target);
+    const click = await this.lastClickOf(page, args.target, reads);
     if (!click) return undefined;
     return lastClickRefusal({
       click,
@@ -2727,8 +2768,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     });
   }
 
-  private async lastClickOf(page: Page, target: string): Promise<LastClick | undefined> {
-    const read = await clickTargetOf(page, target);
+  /** The click's read is the flow capture's too, for a ref (`TargetReads.click`). */
+  private async lastClickOf(page: Page, target: string, reads: TargetReads): Promise<LastClick | undefined> {
+    const read = await reads.click(page, target);
     return read ? classifyClick(read) : undefined;
   }
 
@@ -3376,12 +3418,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await governor.prepare(name, args);
       // A dialog in a popup of the call's tab (or in its opener) is answered where it shows.
       const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
+      // What the checks before the action read of its targets, read once for all of them.
+      const reads = new TargetReads();
       const refusedField =
         refuseDuringCeremony(running, name) ??
-        (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION)));
+        (await timed("guard", () =>
+          this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads),
+        ));
       if (typeof refusedField === "string") result = errorResult(refusedField, json);
       else {
-        const pending = await this.beforeStock(running, session, name, args, acting(), refusedField);
+        const pending = await this.beforeStock(running, session, name, args, acting(), refusedField, reads);
         if (tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs")
           await acting()
             ?.bringToFront()
@@ -3399,7 +3445,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         result =
           refused ??
           (await this.withCursor(running, name, page, () =>
-            timed("action", () => onPinned(pin, backend, () => backend.callTool(name, args, signal))),
+            timed("action", () =>
+              onPinned(pin, backend, () =>
+                // Attach mode: the tab after the call may be one of the person's that `afterCall` leaves alone.
+                this.backendCall(
+                  options.step,
+                  launched.userBrowser ? undefined : () => backendContext(backend)?.currentTab()?.page,
+                  () => backend.callTool(name, args, signal),
+                ),
+              ),
+            ),
           ));
         // Only a call that ran has a result to withhold.
         if (!refused) result = (await this.withheldScript(name, page, json)) ?? result;
@@ -3455,7 +3510,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     signal: AbortSignal | undefined,
-    options: { snapshot?: boolean; fromSecretStore?: boolean; outerCall?: number },
+    options: { snapshot?: boolean; fromSecretStore?: boolean; step?: boolean; outerCall?: number },
   ): Promise<ToolResult> {
     const { governor, tuning, idle } = running;
     const json = !!(args._meta as { json?: boolean } | undefined)?.json;
@@ -3504,12 +3559,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const tabs = sharing.tabView(view);
           const acting = () => (pin ? pin.page : tabs.current());
           await governor.prepare(name, args, tabs);
+          // What the checks before the action read of its targets, read once for all of them.
+          const reads = new TargetReads();
           const refusedField =
             refuseDuringCeremony(running, name) ??
-            (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, key)));
+            (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, key, reads)));
           if (typeof refusedField === "string") result = errorResult(refusedField, json);
           else {
-            const pending = await this.beforeStock(running, key, name, args, acting(), refusedField);
+            const pending = await this.beforeStock(running, key, name, args, acting(), refusedField, reads);
             if (tuning.backgroundThrottling && name !== "browser_tabs")
               await acting()
                 ?.bringToFront()
@@ -3526,7 +3583,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             result =
               refused ??
               (await this.withCursor(running, name, acted, () =>
-                timed("action", () => onPinned(pin, backend, () => backend.callTool(name, args, signal))),
+                timed("action", () =>
+                  onPinned(pin, backend, () =>
+                    this.backendCall(
+                      options.step,
+                      () => {
+                        // As `currentPageOf`: a tab another session works in is not this session's.
+                        const current = tabs.current();
+                        return current && !sharing.othersPage(key, current) ? current : undefined;
+                      },
+                      () => backend.callTool(name, args, signal),
+                    ),
+                  ),
+                ),
               ));
             // Only a call that ran has a result to withhold.
             if (!refused) result = (await this.withheldScript(name, acted, json)) ?? result;
@@ -3586,7 +3655,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     name: string,
     args: Record<string, unknown>,
     page: Page | undefined,
-    codes?: CodeWrite[],
+    codes: CodeWrite[] | undefined,
+    reads: TargetReads,
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
     // The last step's screenshot, taken after its call returned, is on disk before this call acts.
@@ -3611,12 +3681,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // A recorded flow keeps a URL's credentials masked, as the agent read them: not on disk.
     const pending =
       recorder?.active && !codes
-        ? await recorder.capture(name, withUrlsMasked(args, this.host.redactor), page).catch(() => undefined)
+        ? await recorder.capture(name, withUrlsMasked(args, this.host.redactor), page, reads).catch(() => undefined)
         : undefined;
     const secretHook = this.secretHook(recording);
     if (secretHook && page && (name === "browser_type" || name === "browser_fill_form")) {
       const vault = await recorder?.vaultValues();
-      const secrets = await secretValues(page, name, args, vault && ((v) => vault.holds(v)));
+      const secrets = await secretValues(page, name, args, vault && ((v) => vault.holds(v)), reads);
       if (secrets.length) {
         for (const v of secrets)
           if (!codes?.some((code) => code.value === v)) this.host.redactor.add(v, "sensitive value");
@@ -3823,7 +3893,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     // says what it does, whatever words the agent chose.
     const click =
       params.requireHumanClick && params.target
-        ? await this.lastClickOf(page, params.target).catch(() => undefined)
+        ? await this.lastClickOf(page, params.target, new TargetReads()).catch(() => undefined)
         : undefined;
     const said = uiStrings(running.locale).lastClick;
     // From these checks to `steps.open` below nothing awaits: a route asked for meanwhile sees the
@@ -4292,6 +4362,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     this.live = undefined;
     this.launched = undefined;
     if (current) await current.then(({ backend }) => backend.dispose()).catch(() => {});
+    // The flows and the action cache written after the last results land before the server ends.
+    await writesSettled();
   }
 }
 
