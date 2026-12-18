@@ -78,8 +78,11 @@ describe("the person's own extensions on the command line", () => {
     expect(changed).toContain(`${two} does not exist`);
     await json(["work", "--extension", one]);
     expect(await show()).not.toContain("changed since it was set");
-    chmodSync(join(one, "manifest.json"), 0o200);
-    expect(await show()).toMatch(/the manifest.json of .* cannot be read \(EACCES\)/);
+    // On Windows chmod only sets the read-only attribute: a 0o200 file stays readable.
+    if (process.platform !== "win32") {
+      chmodSync(join(one, "manifest.json"), 0o200);
+      expect(await show()).toMatch(/the manifest.json of .* cannot be read \(EACCES\)/);
+    }
   });
 
   it("a broken link, an unreadable folder or a looping link inside one never stops set or show", async () => {
