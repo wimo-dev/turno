@@ -424,6 +424,44 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
+  it("still waits for a part the action changes again after the one before it had changed it", async () => {
+    const page = await browser.newPage();
+    // Each click changes the text in every task for 900 ms from when the page gets it, with the
+    // loop of ENDLESS (`data-clicked-at` holds when).
+    await busySite(page, {
+      "/": `<p id="t">0</p><button onclick="const at = performance.now(); this.dataset.clickedAt = at; let n = 0; const end = at + 900; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (performance.now() < end) c.port2.postMessage(0); }; c.port2.postMessage(0)">Go</button>`,
+    });
+    await page.goto("https://app.test/");
+    await page.evaluate(() => 0);
+    // A waits its loop out; B, cut at 500 ms, leaves its loop running into C's sample.
+    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000 });
+    await settleAfter(page, () => page.click("button"));
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
+    const returnedAt = Date.now();
+    const clickedAt = await page.evaluate(
+      () => performance.timeOrigin + Number(document.querySelector("button")!.dataset.clickedAt),
+    );
+    // B changed the text fresh, so C still counts it as an action's, and waits for its own loop.
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(returnedAt - clickedAt).toBeGreaterThanOrEqual(800);
+    await page.close();
+  });
+
+  it("follows a link to a page that changes in every other frame without waiting for the cap", async () => {
+    const page = await browser.newPage();
+    // A 30 fps animation on a 60 fps page: its text changes in one frame and not the next.
+    const half = `<p id="t">0</p><script>let n = 0, k = 0; (function f() { if (k++ % 2) document.getElementById("t").textContent = ++n; requestAnimationFrame(f); })();</script>`;
+    await busySite(page, { "/": `<a href="/half">Go</a>`, "/half": half });
+    await page.goto("https://app.test/");
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
+    expect(page.url()).toBe("https://app.test/half");
+    expect(reports[0]).toMatchObject({ outcome: "settled", navigated: true });
+    expect(reports[0]!.ms).toBeLessThan(5_000);
+    await page.close();
+  });
+
   it("patchright's evaluate takes the fourth argument the sample runs in", async () => {
     const page = await browser.newPage();
     // Read from how they are declared (`isolates`): an upgrade that changes it fails here, rather

@@ -1017,7 +1017,7 @@ function sampleStart(id: number): boolean {
  * - in a document no action sampled (`NEW_DOCUMENT`, or a navigation replaced the one sampled), a
  *   part once it has changed in every frame, or every other one (a 30 fps animation), for
  *   `STREAK_MS`. The runs are kept on the document's mark, so the action's later checks go on with
- *   them;
+ *   them when the part last changed less than `RUN_GAP_MS` before;
  * - never a change that adds nodes: a node that gained children in one batch of changes, net of
  *   those it lost (a rotating item swapped for a new one gains none);
  * - nothing when the sample did not start in time, did not end at an input event, or another
@@ -1042,11 +1042,12 @@ function stillFor({
   const FRAME_FALLBACK_MS = 50;
   const SAMPLE_FRAMES = 2;
   const STREAK_MS = 500;
+  const RUN_GAP_MS = 150;
   return new Promise((resolve) => {
     const record = { changes: 0 };
     type Parts = WeakMap<Node, Map<string, { n: number }>>;
     type Own = WeakMap<Node, Set<string>>;
-    type Runs = WeakMap<Node, Map<string, { start: number; last: number }>>;
+    type Runs = WeakMap<Node, Map<string, { start: number; last: number; lastAt: number }>>;
     let mode: "all" | "sample" | "streak" = "all";
     let parts: Parts | undefined;
     let ownRead: Own | undefined;
@@ -1117,13 +1118,11 @@ function stillFor({
         }
         const part = r.type === "attributes" ? `a:${r.attributeName}` : "c";
         if (mode === "sample") {
-          if (ownRead?.get(node)?.has(part)) {
-            real = true;
-            continue;
-          }
+          // Still in the sample: this action's own change, for the next action too, even when the
+          // action before it had changed the same part.
           const n = parts?.get(node)?.get(part)?.n ?? 0;
-          if (n < SAMPLE_FRAMES) real = true;
           if (n === 0) keep(ownWrite, node, part);
+          if (n < SAMPLE_FRAMES || ownRead?.get(node)?.has(part)) real = true;
           continue;
         }
         const set = changed.get(node);
@@ -1177,7 +1176,8 @@ function stillFor({
       if (done) return;
       if (mode !== "all") {
         // A part that changed in this tick counts until its run is `STREAK_MS` long. A run goes on
-        // through one tick without a change (a 30 fps animation, a 33 ms timer); two end it.
+        // through one tick without a change (a 30 fps animation, a 33 ms timer); two end it, and so
+        // does a pause of `RUN_GAP_MS` between the action's checks, whose ticks it does not see.
         const now = performance.now();
         const n = ++ticks.n;
         for (const [node, set] of changed) {
@@ -1188,8 +1188,9 @@ function stillFor({
           }
           for (const part of set) {
             const run = mine.get(part);
-            const start = run && run.last >= n - 2 ? run.start : now;
-            mine.set(part, { start, last: n });
+            const goesOn = run && run.last >= n - 2 && now - run.lastAt < RUN_GAP_MS;
+            const start = goesOn ? run.start : now;
+            mine.set(part, { start, last: n, lastAt: now });
             if (now - start < STREAK_MS) {
               real = true;
               keep(counted, node, part);
