@@ -83,7 +83,8 @@ async function connect(options: {
 }
 
 /** The stock tools and the turno tools: what every identity lists before its opt-in tools. */
-const LISTED = TOOL_NAMES.length + TURNO_TOOLS.length;
+// With no capabilities, a turno tool of one (browser_route_rewrite, of network) is left out too.
+const LISTED = TOOL_NAMES.length + TURNO_TOOLS.filter((t) => !t.capability).length;
 
 const names = async (client: Client) => (await client.listTools()).tools.map((t) => t.name);
 
