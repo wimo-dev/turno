@@ -320,6 +320,28 @@ describe("the cursor when no one watches", () => {
     expect(p.calls).toHaveLength(before);
   });
 
+  it("still hides a box drawn earlier from the model's screenshot, when the call that takes it began unwatched", async () => {
+    let watched = true;
+    const cursor = new BrowserDrawnCursor({ title: "Codex", watched: () => watched });
+    const p = fakeChromePage();
+    // A call that fails leaves Chrome's red box on its target for a moment; then the viewer leaves.
+    await cursor.begin(p.page, "s1");
+    await cursor.ring(p.page, { x: 100, y: 100, width: 120, height: 40 }, "click");
+    await cursor.end(p.page, "s1", true);
+    await vi.waitFor(() => expect(p.calls.filter((c) => c === "Overlay.highlightRect")).toHaveLength(2));
+    watched = false;
+    await cursor.begin(p.page, "s1");
+    const seen: string[] = [];
+    const before = p.calls.length;
+    await cursor.hiddenDuring(p.page, async () => {
+      seen.push(...p.calls.slice(before));
+    });
+    // Hidden while the shot is taken, and put back after it, with no session opened for the shot.
+    expect(seen).toEqual(["Overlay.hideHighlight"]);
+    expect(p.calls.at(-1)).toBe("Overlay.highlightRect");
+    expect(p.sessions()).toBe(1);
+  });
+
   it("draws the page's overlay for no one either, and decides again at each call", async () => {
     let watched = false;
     const cursor = new AgentCursor({ title: "Codex", watched: () => watched });
@@ -393,7 +415,7 @@ describe("the cursor setting", () => {
     expect(on.version).toBe(12);
     expect(readIdentitySettings("school", sb.env)?.cursor).toBe("off");
     expect(() => writeIdentitySettings("school", { cursor: "maybe" as "on" }, sb.env)).toThrow(
-      'cursor must be "auto" (the default, when the browser can be seen), "on" or "off"',
+      'cursor must be "auto" (the default, while a window is shown or someone has the live view or panel open), "on" or "off"',
     );
     expect(writeIdentitySettings("school", { cursor: null }, sb.env).version).toBe(1);
   });

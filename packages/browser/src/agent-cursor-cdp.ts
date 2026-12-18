@@ -255,9 +255,12 @@ export class BrowserDrawnCursor extends AgentCursor {
   }
 
   override async hiddenDuring<T>(page: Page | undefined, fn: () => Promise<T>): Promise<T> {
-    // A call that began with no one watching drew no box here, and opens no session for the shot.
-    if (page && !this.draws(page)) return await fn();
-    const d = page ? await this.session(page) : false;
+    // A call that began with no one watching opens no session for the shot. A box drawn earlier on
+    // a session that exists (a failed call's red box after the viewer left, a person step's
+    // outline) is still hidden, so the model's screenshot shows the page alone.
+    const quiet = page !== undefined && !this.draws(page);
+    const d = page ? (quiet ? await this.sessions.get(page) : await this.session(page)) : false;
+    if (quiet && !(d && d.box)) return await fn();
     if (!d) return await super.hiddenDuring(page, fn);
     const { box, tone, outline } = d;
     if (box) await this.show(d, null);

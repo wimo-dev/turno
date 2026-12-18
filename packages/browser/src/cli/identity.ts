@@ -803,7 +803,7 @@ export function serverLine(s: ServerView): string {
 
 /** What each agent cursor mode does, for `show`. */
 const CURSOR_TEXT: Readonly<Record<string, string>> = {
-  auto: "drawn by Chrome when the browser can be seen: a window, or the live view (auto)",
+  auto: "drawn by Chrome while a window is shown or someone has the live view or panel open (auto)",
   on: "the named arrow and badge, drawn in each page (on)",
   off: "never shown: pages stay as they are (off)",
 };
@@ -1069,12 +1069,13 @@ Input:
                                   keys typed with human delays), full (plus overshoot, reading
                                   pauses, wheel scrolling) or adaptive (light, full after a
                                   challenge page)
-  --cursor auto|on|off            the agent cursor. auto (default): when the browser can be seen
-                                  (a window, or the live view), Chrome itself highlights what the
-                                  agent acts on and shows its clicks; nothing goes into the page.
-                                  on: an arrow with the agent's name that glides to what it acts
-                                  on, a ring, click ripples and a frame with a badge, drawn as an
-                                  element in each page that a page script can see. off: neither
+  --cursor auto|on|off            the agent cursor. auto (default): while a window is shown,
+                                  or someone has the live view or the side panel open, Chrome
+                                  itself highlights what the agent acts on and shows its clicks;
+                                  nothing goes into the page. on: an arrow with the agent's name
+                                  that glides to what it acts on, a ring, click ripples and a
+                                  frame with a badge, drawn as an element in each page that a
+                                  page script can see. off: neither
   --notify true|false             the system's notifications when the agent waits for you (a
                                   person step, a passkey, a captcha) or is done after a long
                                   run. true (default); TURNO_BROWSER_NOTIFY=off also turns them off

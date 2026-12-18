@@ -30,7 +30,9 @@ import type { UpstreamTool } from "./upstream.js";
  * What the page draws is the overlay of `agent-cursor-overlay.ts`, built on first use in each
  * document and kept out of the model's view: out of the accessibility tree (snapshots), out of
  * `document.body` (read), never a hit target, and hidden while the model's screenshot is taken
- * (`hiddenDuring`). Recordings and the live view keep it: they are for the person.
+ * (`hiddenDuring`). Recordings and the live view keep it: they are for the person, with one
+ * exception: a headless browser that no one watches draws nothing (below), so its recordings show
+ * no highlight, ripple or failure box.
  *
  * Drawing costs round trips to Chrome, and a headless browser that no one watches (no live view
  * open, no side panel) has nobody to draw for. There `watched` (set by the host for `auto`) says
@@ -168,8 +170,8 @@ export interface AgentCursorOptions {
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Lets a drawing step go on by itself: nothing waits for it, and a failure of it is not the call's. */
-export function detach(step: Promise<unknown>): void {
-  step.catch(() => {});
+export function detach(step: Promise<unknown> | undefined): void {
+  step?.catch(() => {});
 }
 
 /** The agent cursor of one running browser: its actors and what each page shows. */

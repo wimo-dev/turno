@@ -54,7 +54,7 @@ import {
   runHealthCheck,
   writeHealth,
 } from "./health.js";
-import { AgentCursor, CursorInput, agentName, cursorTools, resolveCursor } from "./agent-cursor.js";
+import { AgentCursor, CursorInput, agentName, cursorTools, detach, resolveCursor } from "./agent-cursor.js";
 import { BrowserDrawnCursor } from "./agent-cursor-cdp.js";
 import {
   HumanInput,
@@ -1523,7 +1523,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             endIdle?.();
             endIdle = undefined;
             tabs.endPause();
-            void cursor?.setPaused(launched.context.pages(), false);
+            detach(cursor?.setPaused(launched.context.pages(), false));
           },
         });
       }
@@ -3418,7 +3418,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const unchosen = launched.userBrowser ? unchosenUserTab(backend, governor, this.chosenUserTabs) : undefined;
         if (closed) result = await afterOwnClose(backend, args, unchosen !== undefined);
         const shown = unchosen ? undefined : backendContext(backend)?.currentTab()?.page;
-        void running.cursor?.end(shown, key, result.isError === true);
+        detach(running.cursor?.end(shown, key, result.isError === true));
         this.watch.follow(key, shown);
         if (result.isError) result = await resolveFailure(shown, name, args, result, json, this.heldModal(shown));
         // The rules go before the route guards forget them (afterStock).
@@ -3532,7 +3532,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (!refused) result = (await this.withheldScript(name, acted, json)) ?? result;
             if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
-            void running.cursor?.end(tabs.current(), key);
+            detach(running.cursor?.end(tabs.current(), key));
             this.watch.follow(key, tabs.current());
             if (result.isError) {
               const page = tabs.current();

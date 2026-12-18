@@ -171,7 +171,9 @@ function tuningValue(flag: keyof typeof TUNING_FLAGS, value: string, out: Tuning
     out.sharing = value;
   } else if (flag === "--cursor") {
     if (!(CURSOR_MODES as readonly string[]).includes(value))
-      throw new Error(`--cursor must be "auto" (when the browser can be seen), "on" or "off", not "${value}"`);
+      throw new Error(
+        `--cursor must be "auto" (while a window is shown or someone has the live view or panel open), "on" or "off", not "${value}"`,
+      );
     out.cursor = value as CursorMode;
   } else if (flag === "--resources") {
     if (!(RESOURCE_MODES as readonly string[]).includes(value))

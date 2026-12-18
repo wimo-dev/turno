@@ -67,10 +67,10 @@ import { parseDuration, parseSize } from "./units.js";
  * - `userAgent`, `proxy` (format 11), and the `"camoufox"` value of `engine`: opt-in network and
  *   user agent settings (`network.ts`) and Camoufox as an alternate engine
  *   (`engine-camoufox.ts`), all off by default.
- * - `cursor` (format 12): the agent cursor: `"auto"` (the default) lets Chrome draw it when
- *   someone can see the browser (a Chrome window, or someone in the live view or the side
- *   panel), with nothing in the page (`agent-cursor-cdp.ts`); `"on"` always draws the named arrow and badge in the page
- *   (`agent-cursor.ts`); `"off"` never draws.
+ * - `cursor` (format 12): the agent cursor: `"auto"` (the default) lets Chrome draw it while
+ *   someone can see the browser (a Chrome window is shown, or someone has the live view or the
+ *   side panel open), with nothing in the page (`agent-cursor-cdp.ts`); `"on"` always draws the
+ *   named arrow and badge in the page (`agent-cursor.ts`); `"off"` never draws.
  * - `resources` (format 13): `"low"` applies the low-resource preset (`tuning.ts`) for a
  *   machine short of memory; `"normal"` (the default) keeps the defaults. A key set on its own
  *   (`tabs`, `backgroundThrottling`) still wins over the preset.
@@ -332,7 +332,10 @@ export interface IdentitySettings {
   userAgent?: UserAgentMode | "auto" | false;
   /** A proxy for the identity's traffic; credentials only as `keychain:` references. `false`: none, not even the system's. */
   proxy?: ProxySettings | false;
-  /** The agent cursor: `"auto"` (the default, when the browser can be seen), `"on"` or `"off"`. */
+  /**
+   * The agent cursor: `"auto"` (the default, while a window is shown or someone has the live view
+   * or the side panel open), `"on"` or `"off"`.
+   */
   cursor?: CursorMode;
   /** `"low"`: the low-resource preset (fewer tabs, Chrome closed sooner); default `"auto"`. */
   resources?: ResourceMode;
@@ -506,7 +509,9 @@ function browserProblems(v: Record<string, unknown>, out: string[], enabling: Se
   if (v.sharing !== undefined && v.sharing !== "session" && v.sharing !== "tabs")
     out.push('sharing must be "tabs" (the default, each agent session in its own tabs) or "session" (one at a time)');
   if (v.cursor !== undefined && !(CURSOR_MODES as readonly unknown[]).includes(v.cursor))
-    out.push('cursor must be "auto" (the default, when the browser can be seen), "on" or "off"');
+    out.push(
+      'cursor must be "auto" (the default, while a window is shown or someone has the live view or panel open), "on" or "off"',
+    );
   for (const key of [...FORMAT_14_KEYS, "keepSessionCookies"] as const)
     if (v[key] !== undefined && typeof v[key] !== "boolean") out.push(`${key} must be true or false`);
   out.push(...permissionProblems(v.permissions));
