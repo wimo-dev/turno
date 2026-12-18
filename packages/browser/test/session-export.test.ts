@@ -5,6 +5,7 @@ import { type ProcTable, ensureProfileFree } from "../src/lifecycle.js";
 import { seal, unseal } from "../src/sealed.js";
 import {
   exportSession,
+  exportStorageState,
   importSession,
   profileOrigins,
   readSessionExport,
@@ -173,6 +174,11 @@ describe("the settings an import restores", () => {
       patch: { policy: { allowedDomains: ["example.org"] } },
       risky: ["policy"],
     });
+  });
+
+  it("refuses a storage state export under a policy that disables storage", async () => {
+    addIdentity("locked", sb.env, { policy: { disabled: ["storage"] } });
+    await expect(exportStorageState("locked", sb.env)).rejects.toThrow(/"storage" in its policy's disabled list/);
   });
 
   it("leaves out only a value this release refuses, and every setting of a newer format", () => {
@@ -349,6 +355,9 @@ describe.skipIf(reason !== undefined)(
       await page.waitForFunction(() => document.title === "stored");
       await ctx.close();
 
+      // The person's own unmasked copy, as Playwright reads it.
+      const state = await exportStorageState("source", sb.env);
+      expect(state.cookies.find((c) => c.name === "sid")?.value === "cookie-value-42").toBe(true);
       const { sealed, summary } = await exportSession("source", { passphrase: PASS, env: sb.env });
       expect(summary.cookies).toBeGreaterThanOrEqual(1);
       expect(summary.origins).toBe(1);

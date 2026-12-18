@@ -121,6 +121,10 @@ Usage:
                                         write an identity's cookies, site
                                         storage and settings to a file encrypted
                                         with a passphrase
+  turno browser storage-state <id> --out <file> [--force]
+                                        write an identity's cookies and site
+                                        storage, unmasked, as Playwright's
+                                        storage state
   turno browser import <file> [--as <id>] [--take-policy] [--yes]
       [--dry-run]
                                         replace an identity's session and
@@ -854,6 +858,20 @@ counts diverge; delete the file once it is imported.
 
 Examples:
   $ turno browser export school --out school.session --expires 2d
+```
+
+### turno browser storage-state
+
+```text
+Usage:
+  turno browser storage-state <id> --out <file> [--force]
+    write an identity's cookies and site storage, unmasked, as Playwright's
+    storage state
+
+Writes the identity's cookies, localStorage and IndexedDB to a JSON file in Playwright's
+storage state format, values as they are, with mode 600. It runs only in your own terminal: an
+agent session is refused, and the MCP tool browser_storage_state keeps masking session values. A
+policy with "storage" in its disabled list refuses it. Whoever reads the file is signed in as you.
 ```
 
 ### turno browser import

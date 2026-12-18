@@ -482,6 +482,8 @@ async function dispatch(c: Ctx, sub: string, rest: string[], io: Io): Promise<nu
         return await bench(c, rest, io);
       case "export":
         return await session.exportSession(c, rest, io);
+      case "storage-state":
+        return await session.storageState(c, rest, io);
       case "import":
         return await session.importSession(c, rest, io);
       case "show":
@@ -880,6 +882,16 @@ The live view's Hand back button does the same.`,
       details: EXPORT_DETAILS,
       flags: ["--out", "--expires", "--force", "--with-vault"],
       run: run("export"),
+    },
+    "storage-state": {
+      summary: "write an identity's cookies and site storage, unmasked, as Playwright's storage state",
+      synopsis: "<id> --out <file> [--force]",
+      details: `Writes the identity's cookies, localStorage and IndexedDB to a JSON file in Playwright's
+storage state format, values as they are, with mode 600. It runs only in your own terminal: an
+agent session is refused, and the MCP tool browser_storage_state keeps masking session values. A
+policy with "storage" in its disabled list refuses it. Whoever reads the file is signed in as you.`,
+      flags: ["--out", "--force"],
+      run: run("storage-state"),
     },
     import: {
       summary: "replace an identity's session and settings with an export (asks first), or create it",
