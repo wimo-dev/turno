@@ -327,8 +327,11 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const t = document.getElementById('t'); ${go}">Go</button>${BUSY}`,
     });
     await page.goto("https://app.test/");
-    await settleAfter(page, () => page.click("button"));
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#t", "data-state")).toBe("done");
+    // Settled: the page's own text left out, and not cut at the 3 s ceiling.
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
     await page.close();
   });
 
@@ -345,9 +348,25 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const r = document.getElementById('r'); ${go}">Go</button>${rotate}`,
     });
     await page.goto("https://app.test/");
-    await settleAfter(page, () => page.click("button"));
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
     expect(await page.locator("#r .added").count()).toBe(Number(await page.getAttribute("#r", "data-added")));
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    await page.close();
+  });
+
+  it("waits for a page the action navigates to that changes its text for a while, then stops", async () => {
+    const page = await browser.newPage();
+    // The new page counts up in every frame for 400 ms as it loads, then says it is done.
+    const count = `<p id="t">0</p><script>const t = document.getElementById("t"); const end = performance.now() + 400; let n = 0; (function f() { if (performance.now() < end) { t.textContent = ++n; requestAnimationFrame(f); } else document.body.dataset.state = "done"; })();</script>`;
+    await busySite(page, { "/": `<a href="/count">Go</a>`, "/count": count });
+    await page.goto("https://app.test/");
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
+    expect(page.url()).toBe("https://app.test/count");
+    expect(await page.getAttribute("body", "data-state")).toBe("done");
+    expect(reports[0]).toMatchObject({ outcome: "settled", navigated: true });
     await page.close();
   });
 
@@ -510,11 +529,6 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await settleAfter(page, () => page.click("button"), { onReport: (r) => cut.push(r) });
     expect(cut[0]).toMatchObject({ outcome: "unsettled", cause: "dom", requests: 0, ceilingMs: 500 });
 
-    // A still page again: text the first click's loop still changes before the second click is the
-    // page's own, to the wait, and the second click's loop changes the same text.
-    await page.waitForFunction(
-      () => performance.now() > Number(document.querySelector("button")!.dataset.clickedAt) + 950,
-    );
     const waited: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => waited.push(r) });
     const returnedAt = Date.now();
