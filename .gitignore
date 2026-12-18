@@ -31,3 +31,6 @@ bench/browser/.cache/
 # What Playwright MCP and its CLI write into the folder they run in
 .playwright-mcp/
 .playwright-cli/
+
+# Build output of the native input helper
+native/turno-input/target/
