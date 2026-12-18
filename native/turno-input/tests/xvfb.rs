@@ -75,23 +75,36 @@ impl Helper {
         self.child.wait().unwrap()
     }
 
-    fn request(&mut self, mut request: Value) -> Value {
+    /// Sends a request without waiting for its answer, and returns its id.
+    fn send(&mut self, mut request: Value) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         request["id"] = json!(id);
         writeln!(self.stdin, "{request}").unwrap();
         self.stdin.flush().unwrap();
+        id
+    }
+
+    /// The whole answer to request `id`; events read meanwhile are kept.
+    fn answer(&mut self, id: u64) -> Value {
         loop {
             let line = self
                 .lines
                 .recv_timeout(Duration::from_secs(10))
                 .expect("an answer from the helper");
             if line["id"] == json!(id) {
-                assert_eq!(line["ok"], true, "{request} was answered with {line}");
-                return line["result"].clone();
+                return line;
             }
             self.events.push(line);
         }
+    }
+
+    /// The result of a request that must succeed.
+    fn request(&mut self, request: Value) -> Value {
+        let id = self.send(request.clone());
+        let answer = self.answer(id);
+        assert_eq!(answer["ok"], true, "{request} was answered with {answer}");
+        answer["result"].clone()
     }
 
     /// Events that arrive within `window` after the first one, which must come within 5 s.
@@ -173,6 +186,41 @@ fn device_motion(conn: &RustConnection, root: u32, x: i32, y: i32) {
         .unwrap()
         .check()
         .expect("XTest takes the device motion");
+}
+
+/// A key press and release from this test's own connection: another XTest client.
+fn tap(conn: &RustConnection, root: u32, keycode: u8) {
+    for kind in [2, 3] {
+        conn.xtest_fake_input(kind, keycode, x11rb::CURRENT_TIME, root, 0, 0, 0)
+            .unwrap()
+            .check()
+            .unwrap();
+    }
+}
+
+/// The buttons held down on the core pointer, as a QueryPointer mask.
+fn pointer_buttons(conn: &RustConnection, root: u32) -> u16 {
+    let mask = conn.query_pointer(root).unwrap().reply().unwrap().mask;
+    u16::from(mask) & 0x1f00
+}
+
+/// Waits until the post in progress has pressed a button, so it is in its sleep.
+fn wait_for_button(conn: &RustConnection, root: u32) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while pointer_buttons(conn, root) == 0 {
+        assert!(Instant::now() < until, "the post did not press the button");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[track_caller]
+fn assert_nothing_held(conn: &RustConnection, root: u32) {
+    assert_eq!(pointer_buttons(conn, root), 0, "a button is held");
+    let keys = conn.query_keymap().unwrap().reply().unwrap().keys;
+    assert!(
+        keys.iter().all(|&byte| byte == 0),
+        "a key is held: {keys:?}"
+    );
 }
 
 /// Every event the window got so far: the sync makes the server send what it has.
@@ -276,26 +324,73 @@ fn x11_backend_posts_types_and_watches() {
         .collect();
     assert_eq!(typed, [0xf1, 0x40], "keysyms typed: {typed:x?}");
 
-    // With watch on, only a physical device is the person. The helper's own moves come through
-    // the XTest slave and give nothing, and so does another client's XTest move. A move from
-    // Xvfb's own pointer device gives one `user-input`.
+    // With `watch` off, a double Escape from another XTest client (the person through VNC,
+    // say) stops a post in its sleep: it answers an error and nothing stays held.
+    let escape = (min..=max)
+        .find(|&code| map.keysyms[usize::from(code - min) * per] == 0xff1b)
+        .expect("an Escape key");
+    let id = helper.send(json!({ "op": "post", "events": [
+        { "type": "down", "button": "left" },
+        { "type": "sleep", "ms": 3000 },
+        { "type": "key", "key": "Tab", "down": true },
+        { "type": "down", "button": "right" },
+    ] }));
+    wait_for_button(&conn, root);
+    for _ in 0..2 {
+        tap(&conn, root, escape);
+    }
+    let answer = helper.answer(id);
+    assert_eq!(answer["code"], "INPUT_TAKEN_OVER", "{answer}");
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap()
+            .contains("double Escape"),
+        "{answer}"
+    );
+    assert_nothing_held(&conn, root);
+    let events = helper.events_after_first(Duration::from_millis(300));
+    assert_eq!(events, [json!({ "event": "kill" })]);
+
+    // With `watch` on, the helper's own moves give nothing; another client's XTest move and a
+    // move from Xvfb's own pointer device (not XTest) each give one `user-input`.
     helper.request(json!({ "op": "watch", "on": true }));
     helper.request(json!({ "op": "post", "events": [{ "type": "move", "x": 200, "y": 200 }, { "type": "move", "x": 300, "y": 300 }] }));
     conn.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, root, 400, 400, 0)
         .unwrap()
         .check()
         .unwrap();
-    device_motion(&conn, root, 500, 500);
-    // A move wrongly taken for the person's would come before the device's, or within the window.
+    // A move wrongly taken for the person's would come before this one, or within the window.
     let events = helper.events_after_first(Duration::from_millis(500));
     assert_eq!(events.len(), 1, "events: {events:?}");
     assert_eq!(events[0]["event"], "user-input");
+    assert_eq!(events[0]["kind"], "mouse");
+    device_motion(&conn, root, 500, 500);
+    let events = helper.events_after_first(Duration::from_millis(500));
+    assert_eq!(events.len(), 1, "events: {events:?}");
     assert_eq!(events[0]["kind"], "mouse");
     assert_eq!(
         helper.request(json!({ "op": "cursor" })),
         json!({ "x": 500, "y": 500 }),
         "the device move did reach the pointer"
     );
+
+    // ...and the person's move stops a post in progress, which releases what it held.
+    let id = helper.send(json!({ "op": "post", "events": [
+        { "type": "down", "button": "left" },
+        { "type": "sleep", "ms": 3000 },
+        { "type": "down", "button": "right" },
+    ] }));
+    wait_for_button(&conn, root);
+    conn.xtest_fake_input(6, 0, x11rb::CURRENT_TIME, root, 600, 600, 0)
+        .unwrap()
+        .check()
+        .unwrap();
+    let answer = helper.answer(id);
+    assert_eq!(answer["code"], "INPUT_TAKEN_OVER", "{answer}");
+    assert_nothing_held(&conn, root);
+    helper.request(json!({ "op": "watch", "on": false }));
+    helper.events.clear();
 
     // `wm` follows _NET_SUPPORTING_WM_CHECK on the root: none on bare Xvfb, then one set here.
     assert_eq!(helper.request(json!({ "op": "hello" }))["wm"], false);
@@ -312,7 +407,16 @@ fn x11_backend_posts_types_and_watches() {
     assert_eq!(helper.request(json!({ "op": "hello" }))["wm"], true);
     conn.delete_property(root, check).unwrap().check().unwrap();
 
-    // SIGTERM puts back the keycode `ñ` was typed with.
+    // SIGTERM releases what a post left held and puts back the keycode `ñ` was typed with.
+    helper.request(json!({ "op": "post", "events": [
+        { "type": "down", "button": "left" },
+        { "type": "key", "key": "Tab", "down": true },
+    ] }));
+    assert_ne!(
+        pointer_buttons(&conn, root),
+        0,
+        "the post left the button held"
+    );
     let status = helper.terminate();
     assert_eq!(
         status.signal(),
@@ -326,6 +430,7 @@ fn x11_backend_posts_types_and_watches() {
         .reply()
         .unwrap();
     assert!(!map.keysyms.contains(&0xf1), "ñ is still mapped");
+    assert_nothing_held(&conn, root);
 
     let _ = std::fs::remove_dir_all(&lock_dir);
 }

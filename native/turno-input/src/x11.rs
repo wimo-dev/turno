@@ -1,10 +1,16 @@
 //! The Linux backend: XTest posts the events, XInput2 raw events watch the person's input.
 //!
-//! A raw event names the slave device it came from. The helper's own events come from the XTest
-//! slaves ("Virtual core XTEST pointer" and "Virtual core XTEST keyboard"), so events from those
-//! devices are not the person's. Neither is input any other XTest client sends: the watcher is
-//! about a person at a physical device.
+//! An event is the helper's own only when both hold:
+//! - its source is one of the XTEST slaves of the helper's ClientPointer master, the devices its
+//!   XTest requests go through;
+//! - its sequence number is one of the helper's own XTest requests. The X server stamps an event
+//!   with the last request it processed for the receiving connection, and XTest processes the
+//!   event inside the request, so the helper's event carries that request's number.
+//!
+//! A physical device fails the first check. Another XTest client (x11vnc, xdotool) fails the
+//! second, so the person's input through VNC still wins.
 
+use std::collections::VecDeque;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -30,6 +36,11 @@ use crate::protocol::{Button, Code, Error, Key, OsEvent, Pane, Result};
 const ALL_MASTER_DEVICES: u16 = 1;
 /// XInput2's device id for "every device", which hierarchy changes are selected on.
 const ALL_DEVICES: u16 = 0;
+/// How many of the helper's own request numbers to remember. Each XTest request is followed by a
+/// round trip before the next one, so only the last one can still have events in flight.
+const OWN_SEQUENCES: usize = 64;
+/// At most one `user-input` of each kind in this time: a mouse can report 1000 moves a second.
+const USER_INPUT_EVERY: Duration = Duration::from_millis(50);
 /// Escape twice within this time releases everything and sends `kill`.
 const DOUBLE_ESCAPE: Duration = Duration::from_millis(1000);
 
@@ -50,13 +61,29 @@ struct Inner {
     net_wm_pid: u32,
     net_active_window: u32,
     net_supporting_wm_check: u32,
-    /// The XTest slave devices, read again when devices come or go.
+    /// The XTEST slaves of the helper's master devices, read again when devices come or go.
     xtest_devices: Mutex<Vec<u16>>,
+    /// The helper's last XTest request numbers.
+    own_sequences: Mutex<VecDeque<u16>>,
     held: Mutex<Held>,
+    /// Held by a release from start to end, so a second one (the watcher's after a double
+    /// Escape, the post's) returns only when the keys and buttons are up.
+    releasing: Mutex<()>,
     watching: AtomicBool,
-    taken_over: Mutex<bool>,
-    taken_over_changed: Condvar,
+    /// Why the post in progress must stop, if it must.
+    stop: Mutex<Option<Stop>>,
+    stop_changed: Condvar,
     out: Out,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stop {
+    /// The person moved, clicked, scrolled or typed while `watch` was on.
+    Person,
+    /// The person pressed Escape twice.
+    Kill,
+    /// The helper is exiting. It outlasts the start of the next post.
+    Exit,
 }
 
 #[derive(Default)]
@@ -148,20 +175,20 @@ impl X11 {
             net_active_window,
             net_supporting_wm_check,
             xtest_devices: Mutex::new(xtest),
+            own_sequences: Mutex::new(VecDeque::with_capacity(OWN_SEQUENCES)),
             held: Mutex::new(Held::default()),
+            releasing: Mutex::new(()),
             watching: AtomicBool::new(false),
-            taken_over: Mutex::new(false),
-            taken_over_changed: Condvar::new(),
+            stop: Mutex::new(None),
+            stop_changed: Condvar::new(),
             out,
         });
-        let escape = Keymap::read(&inner.conn)?
-            .find(XK_ESCAPE)
-            .map(|(code, _)| code);
+        let escape = escape_keycode(&inner.conn)?;
         let watcher = Arc::clone(&inner);
         thread::spawn(move || watcher.watch_loop(escape));
         Ok(X11 {
             inner,
-            display,
+            display: lock_name(&display),
             remapped: Vec::new(),
         })
     }
@@ -296,6 +323,45 @@ impl X11 {
     }
 }
 
+/// Posts the steps of every event, and stops between two steps when asked to.
+fn run(inner: &Inner, plan: &[Vec<Step>]) -> Result<usize> {
+    for (posted, steps) in plan.iter().enumerate() {
+        for step in steps {
+            check_stop(inner, posted)?;
+            match *step {
+                Step::Fake(kind, detail, x, y) => inner.fake(kind, detail, x, y)?,
+                Step::Sleep(duration) => {
+                    let stop = lock(&inner.stop);
+                    drop(
+                        inner
+                            .stop_changed
+                            .wait_timeout_while(stop, duration, |stop| stop.is_none())
+                            .unwrap_or_else(|e| e.into_inner()),
+                    );
+                }
+            }
+        }
+    }
+    // A stop that came during the last step still fails the post, which then releases.
+    check_stop(inner, plan.len())?;
+    Ok(plan.len())
+}
+
+fn check_stop(inner: &Inner, posted: usize) -> Result<()> {
+    match inner.stopped() {
+        None => Ok(()),
+        Some(Stop::Person) => Err(Error::new(
+            Code::TakenOver,
+            format!("the person took over after {posted} events"),
+        )),
+        Some(Stop::Kill) => Err(Error::new(
+            Code::TakenOver,
+            format!("a double Escape stopped the post after {posted} events"),
+        )),
+        Some(Stop::Exit) => Err(Error::new(Code::Helper, "the helper is exiting")),
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Step {
     /// An XTest event: type, detail (button or keycode), x, y.
@@ -416,27 +482,57 @@ impl Keymap {
     }
 }
 
-/// The XTest slave devices: XTest posts through them, never a person.
+/// The XTEST slaves of the helper's ClientPointer master and of its paired keyboard: the
+/// devices the helper's XTest requests go through.
 fn xtest_devices(conn: &RustConnection) -> std::result::Result<Vec<u16>, String> {
-    let reply = conn
+    let pointer = conn
+        .xinput_xi_get_client_pointer(x11rb::NONE)
+        .map_err(|e| e.to_string())?
+        .reply()
+        .map_err(|e| format!("cannot read the client pointer: {e}"))?
+        .deviceid;
+    let devices = conn
         .xinput_xi_query_device(ALL_DEVICES)
         .map_err(|e| e.to_string())?
         .reply()
-        .map_err(|e| format!("cannot list the input devices: {e}"))?;
-    let devices: Vec<u16> = reply
-        .infos
+        .map_err(|e| format!("cannot list the input devices: {e}"))?
+        .infos;
+    let keyboard = devices
+        .iter()
+        .find(|d| d.deviceid == pointer)
+        .map(|d| d.attachment)
+        .ok_or_else(|| format!("the client pointer {pointer} is not listed"))?;
+    let xtest: Vec<u16> = devices
         .iter()
         .filter(|d| {
-            (d.type_ == xinput::DeviceType::SLAVE_POINTER && d.name.ends_with(b" XTEST pointer"))
+            (d.type_ == xinput::DeviceType::SLAVE_POINTER
+                && d.attachment == pointer
+                && d.name.ends_with(b" XTEST pointer"))
                 || (d.type_ == xinput::DeviceType::SLAVE_KEYBOARD
+                    && d.attachment == keyboard
                     && d.name.ends_with(b" XTEST keyboard"))
         })
         .map(|d| d.deviceid)
         .collect();
-    if devices.is_empty() {
-        return Err("the X server lists no XTEST device".into());
+    if xtest.is_empty() {
+        return Err("the helper's master devices have no XTEST slave".into());
     }
-    Ok(devices)
+    Ok(xtest)
+}
+
+fn escape_keycode(conn: &RustConnection) -> std::result::Result<Option<u8>, String> {
+    Ok(Keymap::read(conn)?.find(XK_ESCAPE).map(|(code, _)| code))
+}
+
+/// The display a lock file is named after: `:0` and `:0.0` are one display.
+fn lock_name(display: &str) -> String {
+    match display.rfind(':') {
+        Some(colon) => match display[colon..].find('.') {
+            Some(dot) => display[..colon + dot].to_string(),
+            None => display.to_string(),
+        },
+        None => display.to_string(),
+    }
 }
 
 fn set_mapping(conn: &RustConnection, code: u8, columns: &[Keysym]) -> Result<()> {
@@ -447,13 +543,26 @@ fn set_mapping(conn: &RustConnection, code: u8, columns: &[Keysym]) -> Result<()
 }
 
 impl Inner {
-    /// Sends one XTest event and waits for the server to process it.
+    /// Sends one XTest event and waits for the server to process it. The request number is
+    /// recorded under the same lock the watcher takes to classify an event, and the request
+    /// is sent while that lock is held: an event this request causes can only reach the
+    /// watcher after the request is sent, so the watcher sees the number recorded.
     fn fake(&self, kind: u8, detail: u8, x: i16, y: i16) -> Result<()> {
-        self.conn
-            .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)
-            .map_err(helper_error)?
-            .check()
-            .map_err(helper_error)?;
+        let cookie = {
+            let mut own = lock(&self.own_sequences);
+            let cookie = self
+                .conn
+                .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)
+                .map_err(helper_error)?;
+            if own.len() == OWN_SEQUENCES {
+                own.pop_front();
+            }
+            own.push_back(cookie.sequence_number() as u16);
+            cookie
+        };
+        // The round trip moves the connection past this request's number, so later events
+        // from anyone else carry another one.
+        cookie.check().map_err(helper_error)?;
         let mut held = lock(&self.held);
         match kind {
             xproto::KEY_PRESS_EVENT => held.keys.push(detail),
@@ -466,6 +575,7 @@ impl Inner {
     }
 
     fn release_all(&self) -> Result<()> {
+        let _releasing = lock(&self.releasing);
         let held = std::mem::take(&mut *lock(&self.held));
         for key in held.keys.into_iter().rev() {
             self.fake(xproto::KEY_RELEASE_EVENT, key, 0, 0)?;
@@ -476,54 +586,87 @@ impl Inner {
         Ok(())
     }
 
-    fn is_taken_over(&self) -> bool {
-        *lock(&self.taken_over)
+    /// Asks the post in progress to stop, and wakes it if it sleeps. A stop already asked for
+    /// keeps its reason.
+    fn request_stop(&self, why: Stop) {
+        let mut stop = lock(&self.stop);
+        if stop.is_none() {
+            *stop = Some(why);
+        }
+        self.stop_changed.notify_all();
     }
 
-    fn watch_loop(&self, escape: Option<u8>) {
+    fn stopped(&self) -> Option<Stop> {
+        *lock(&self.stop)
+    }
+
+    /// Whether the helper's own XTest request caused this event (see the module comment).
+    fn is_own(&self, source: u16, sequence: u16) -> bool {
+        let own = lock(&self.own_sequences);
+        lock(&self.xtest_devices).contains(&source) && own.contains(&sequence)
+    }
+
+    fn watch_loop(&self, mut escape: Option<u8>) {
         let mut last_escape: Option<Instant> = None;
+        let mut last_sent: [Option<Instant>; 3] = [None; 3];
         loop {
             let event = match self.conn.wait_for_event() {
                 Ok(event) => event,
                 Err(e) => {
+                    // Every later request would fail on this connection too.
                     eprintln!("turno-input: the X11 connection closed: {e}");
-                    return;
+                    std::process::exit(1);
                 }
             };
-            let (source, kind, key) = match &event {
+            let (source, sequence, kind, key) = match &event {
                 Event::XinputHierarchy(_) => {
                     match xtest_devices(&self.conn) {
                         Ok(devices) => *lock(&self.xtest_devices) = devices,
-                        Err(e) => eprintln!("turno-input: cannot read the devices again: {e}"),
+                        Err(e) => {
+                            // An empty set takes nothing for the helper's: its own posts then
+                            // stop themselves, which is loud.
+                            eprintln!("turno-input: cannot read the devices again: {e}");
+                            lock(&self.xtest_devices).clear();
+                        }
                     }
                     continue;
                 }
-                Event::XinputRawMotion(e) => (e.sourceid, "mouse", None),
+                Event::MappingNotify(_) => {
+                    match escape_keycode(&self.conn) {
+                        Ok(code) => escape = code,
+                        Err(e) => eprintln!("turno-input: cannot read the keyboard again: {e}"),
+                    }
+                    continue;
+                }
+                Event::XinputRawMotion(e) => (e.sourceid, e.sequence, 0, None),
                 Event::XinputRawButtonPress(e) => (
                     e.sourceid,
-                    if (4..=7).contains(&e.detail) {
-                        "wheel"
-                    } else {
-                        "mouse"
-                    },
+                    e.sequence,
+                    if (4..=7).contains(&e.detail) { 2 } else { 0 },
                     None,
                 ),
-                Event::XinputRawKeyPress(e) => (e.sourceid, "key", Some(e.detail)),
+                Event::XinputRawKeyPress(e) => (e.sourceid, e.sequence, 1, Some(e.detail)),
                 _ => continue,
             };
-            if lock(&self.xtest_devices).contains(&source) {
+            if self.is_own(source, sequence) {
                 continue;
             }
+            let now = Instant::now();
             if self.watching.load(Ordering::SeqCst) {
-                *lock(&self.taken_over) = true;
-                self.taken_over_changed.notify_all();
-                self.out
-                    .send(&json!({ "event": "user-input", "kind": kind, "at": now_ms() }));
+                self.request_stop(Stop::Person);
+                if last_sent[kind].is_none_or(|at| now.duration_since(at) >= USER_INPUT_EVERY) {
+                    last_sent[kind] = Some(now);
+                    let kind = ["mouse", "key", "wheel"][kind];
+                    self.out
+                        .send(&json!({ "event": "user-input", "kind": kind, "at": now_ms() }));
+                }
             }
             if key.is_some() && key == escape.map(u32::from) {
-                let now = Instant::now();
                 if last_escape.is_some_and(|at| now.duration_since(at) <= DOUBLE_ESCAPE) {
                     last_escape = None;
+                    // The stop comes first: a post that sends one more event after the release
+                    // below sees it and releases again.
+                    self.request_stop(Stop::Kill);
                     if let Err(e) = self.release_all() {
                         eprintln!(
                             "turno-input: release after the double Escape failed: {}",
@@ -567,8 +710,13 @@ fn clamp_i16(v: i32) -> i16 {
     v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
 }
 
+/// On every way out (stdin closed, a signal, a panic) nothing stays held down and the spare
+/// keycodes get their empty mapping back.
 impl Drop for X11 {
     fn drop(&mut self) {
+        if let Err(e) = self.inner.release_all() {
+            eprintln!("turno-input: release on exit failed: {}", e.message);
+        }
         for (code, _) in std::mem::take(&mut self.remapped) {
             if let Err(e) = set_mapping(&self.inner.conn, code, &[NO_SYMBOL]) {
                 eprintln!("turno-input: cannot restore keycode {code}: {}", e.message);
@@ -613,31 +761,28 @@ impl Backend for X11 {
     fn post(&mut self, events: &[OsEvent]) -> Result<usize> {
         let plan = self.plan(events)?;
         let inner = &self.inner;
-        *lock(&inner.taken_over) = false;
-        for (posted, steps) in plan.iter().enumerate() {
-            for step in steps {
-                if inner.is_taken_over() {
-                    inner.release_all()?;
-                    return Err(Error::new(
-                        Code::TakenOver,
-                        format!("the person took over after {posted} events"),
-                    ));
-                }
-                match *step {
-                    Step::Fake(kind, detail, x, y) => inner.fake(kind, detail, x, y)?,
-                    Step::Sleep(duration) => {
-                        let taken = lock(&inner.taken_over);
-                        drop(
-                            inner
-                                .taken_over_changed
-                                .wait_timeout_while(taken, duration, |taken| !*taken)
-                                .unwrap_or_else(|e| e.into_inner()),
-                        );
-                    }
-                }
+        {
+            let mut stop = lock(&inner.stop);
+            if *stop != Some(Stop::Exit) {
+                *stop = None;
             }
         }
-        Ok(events.len())
+        let result = run(inner, &plan);
+        // A post that does not finish leaves nothing held, whatever stopped it.
+        if result.is_err()
+            && let Err(e) = inner.release_all()
+        {
+            eprintln!(
+                "turno-input: release after a failed post failed: {}",
+                e.message
+            );
+        }
+        result
+    }
+
+    fn stopper(&self) -> Box<dyn Fn() + Send + Sync> {
+        let inner = Arc::clone(&self.inner);
+        Box::new(move || inner.request_stop(Stop::Exit))
     }
 
     fn cursor(&mut self) -> Result<Point> {
@@ -712,14 +857,10 @@ impl Backend for X11 {
     fn confirm(&mut self, title: &str, message: &str, timeout: Duration) -> Result<Confirmation> {
         let seconds = timeout.as_millis().div_ceil(1000).max(1);
         let status = Command::new("zenity")
-            .args([
-                "--question",
-                "--no-markup",
-                "--title",
-                title,
-                "--text",
-                message,
-            ])
+            // One argument each, so a message that starts with `-` is not read as an option.
+            .args(["--question", "--no-markup"])
+            .arg(format!("--title={title}"))
+            .arg(format!("--text={message}"))
             .arg(format!("--timeout={seconds}"))
             // stdin and stdout carry the protocol: the dialog gets neither.
             .stdin(Stdio::null())

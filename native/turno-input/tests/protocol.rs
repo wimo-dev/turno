@@ -45,6 +45,16 @@ impl Helper {
             .unwrap_or_else(|e| panic!("answer {answer:?} is not JSON: {e}"))
     }
 
+    fn send_bytes(&mut self, line: &[u8]) -> Value {
+        self.stdin.write_all(line).unwrap();
+        self.stdin.write_all(b"\n").unwrap();
+        self.stdin.flush().unwrap();
+        let mut answer = String::new();
+        self.stdout.read_line(&mut answer).unwrap();
+        serde_json::from_str(&answer)
+            .unwrap_or_else(|e| panic!("answer {answer:?} is not JSON: {e}"))
+    }
+
     fn send(&mut self, request: Value) -> Value {
         self.send_line(&request.to_string())
     }
@@ -97,11 +107,15 @@ fn refuses_an_unknown_op_and_a_key_outside_the_allowlist() {
 }
 
 #[test]
-fn a_malformed_line_is_refused_and_reading_goes_on() {
+fn a_malformed_or_non_utf8_line_is_refused_and_reading_goes_on() {
     let mut helper = Helper::start("malformed");
     let answer = helper.send_line("{ not json");
     assert_eq!(answer["id"], Value::Null);
     assert_eq!(answer["ok"], false);
+    assert_eq!(answer["code"], "INPUT_REFUSED");
+
+    let answer = helper.send_bytes(b"\xff\xfe");
+    assert_eq!(answer["id"], Value::Null);
     assert_eq!(answer["code"], "INPUT_REFUSED");
 
     let answer = helper.send(json!({ "id": 5, "op": "hello" }));

@@ -67,6 +67,8 @@ pub trait Backend {
     /// Turns the `user-input` events on or off. The double Escape that sends `kill` is always on.
     fn watch(&mut self, on: bool) -> Result<()>;
     fn confirm(&mut self, title: &str, message: &str, timeout: Duration) -> Result<Confirmation>;
+    /// A handle another thread calls to stop a post in progress because the helper is exiting.
+    fn stopper(&self) -> Box<dyn Fn() + Send + Sync>;
     /// Releases every key and button the helper holds down.
     fn release_all(&mut self) -> Result<()>;
     fn open_settings(&mut self, pane: Pane) -> Result<()>;
@@ -143,6 +145,10 @@ impl Backend for Record {
             ok: false,
             message: Some("the record backend shows no dialog".into()),
         })
+    }
+
+    fn stopper(&self) -> Box<dyn Fn() + Send + Sync> {
+        Box::new(|| {})
     }
 
     fn release_all(&mut self) -> Result<()> {

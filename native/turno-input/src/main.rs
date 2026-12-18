@@ -9,7 +9,7 @@ mod x11;
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -46,17 +46,24 @@ fn open_backend(out: Out) -> std::result::Result<Box<dyn Backend>, String> {
 
 enum Input {
     Line(String),
+    /// A line that is not UTF-8.
+    NotText,
     /// stdin closed: turno-browser is gone.
     End,
-    /// SIGTERM or SIGINT.
+    ReadError(std::io::Error),
+    /// SIGTERM, SIGINT or SIGHUP.
     Signal(i32),
 }
 
+/// The backend's stopper, for the signal thread, which starts before the backend opens.
+type Stopper = Arc<OnceLock<Box<dyn Fn() + Send + Sync>>>;
+
 fn main() {
     let (tx, rx) = mpsc::channel();
+    let stopper: Stopper = Arc::default();
     // First, before any thread starts, so that every thread inherits the blocked signals.
     #[cfg(unix)]
-    forward_signals(tx.clone());
+    forward_signals(tx.clone(), Arc::clone(&stopper));
     let out = Out(Arc::new(Mutex::new(std::io::stdout())));
     let mut backend = match open_backend(out.clone()) {
         Ok(backend) => backend,
@@ -65,17 +72,10 @@ fn main() {
             std::process::exit(2);
         }
     };
-    thread::spawn(move || {
-        for line in std::io::stdin().lock().lines() {
-            let Ok(line) = line else { break };
-            if tx.send(Input::Line(line)).is_err() {
-                return;
-            }
-        }
-        let _ = tx.send(Input::End);
-    });
+    let _ = stopper.set(backend.stopper());
+    thread::spawn(move || read_lines(tx));
     let lock_dir = std::env::var_os("TURNO_INPUT_LOCK_DIR").map(PathBuf::from);
-    let signal = loop {
+    let code = loop {
         match rx.recv() {
             Ok(Input::Line(line)) if line.trim().is_empty() => {}
             Ok(Input::Line(line)) => {
@@ -83,30 +83,55 @@ fn main() {
                 let result = request.and_then(|r| handle(backend.as_mut(), lock_dir.as_deref(), r));
                 out.send(&protocol::answer(id, result));
             }
-            Ok(Input::Signal(signal)) => break Some(signal),
-            Ok(Input::End) | Err(_) => break None,
+            Ok(Input::NotText) => {
+                let refused = Error::new(Code::Refused, "the line is not UTF-8");
+                out.send(&protocol::answer(None, Err(refused)));
+            }
+            Ok(Input::Signal(signal)) => break 128 + signal,
+            Ok(Input::ReadError(e)) => {
+                eprintln!("turno-input: cannot read stdin: {e}");
+                break 1;
+            }
+            Ok(Input::End) | Err(_) => break 0,
         }
     };
-    // Nothing stays held down, and the backend puts back what it changed when dropped.
-    if let Err(e) = backend.release_all() {
-        eprintln!("turno-input: release on exit failed: {}", e.message);
-    }
+    // Dropping the backend releases what is held and puts back what it changed.
     drop(backend);
-    if let Some(signal) = signal {
-        std::process::exit(128 + signal);
+    std::process::exit(code);
+}
+
+fn read_lines(tx: mpsc::Sender<Input>) {
+    let mut stdin = std::io::stdin().lock();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        let input = match stdin.read_until(b'\n', &mut buf) {
+            Ok(0) => Input::End,
+            Ok(_) => match std::str::from_utf8(&buf) {
+                Ok(line) => Input::Line(line.trim_end_matches(['\n', '\r']).to_string()),
+                Err(_) => Input::NotText,
+            },
+            Err(e) => Input::ReadError(e),
+        };
+        let last = matches!(input, Input::End | Input::ReadError(_));
+        if tx.send(input).is_err() || last {
+            return;
+        }
     }
 }
 
-/// Turns SIGTERM and SIGINT into an `Input::Signal`, so they end the helper through the same
-/// cleanup as a closed stdin. The signals are blocked here and taken by one waiting thread.
+/// Turns SIGTERM, SIGINT and SIGHUP into an `Input::Signal`, so they end the helper through
+/// the same cleanup as a closed stdin, after stopping a post in progress. The signals are
+/// blocked here and taken by one waiting thread.
 #[cfg(unix)]
-fn forward_signals(tx: mpsc::Sender<Input>) {
+fn forward_signals(tx: mpsc::Sender<Input>, stopper: Stopper) {
     // SAFETY: plain libc calls on a sigset_t this function owns, before any other thread exists.
     let set = unsafe {
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(&mut set);
         libc::sigaddset(&mut set, libc::SIGTERM);
         libc::sigaddset(&mut set, libc::SIGINT);
+        libc::sigaddset(&mut set, libc::SIGHUP);
         libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
         set
     };
@@ -114,6 +139,9 @@ fn forward_signals(tx: mpsc::Sender<Input>) {
         let mut signal = 0;
         // SAFETY: `set` lives in this thread and `signal` is a valid out pointer.
         if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
+            if let Some(stop) = stopper.get() {
+                stop();
+            }
             let _ = tx.send(Input::Signal(signal));
         }
     });
