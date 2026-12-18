@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import type { Fingerprint } from "./fingerprint.js";
 import { assertIdentityId } from "./ids.js";
-import { writeLater } from "./write-queue.js";
+import { dropWrites, fileWritten, writeLater } from "./write-queue.js";
 
 /**
  * Saved flows: the browser actions a session made on an identity, stored so that
@@ -312,6 +312,15 @@ export function writeFlowLater(id: string, flow: Flow, env: NodeJS.ProcessEnv = 
   writeLater(path, text, then);
 }
 
+/**
+ * Waits for the writes this process queued of an identity's flow (`name`), or of all its flows,
+ * so a read right after a step sees it. A reader in the server awaits this before `readFlow` or
+ * `listFlows`; another process (the CLI) reads what is on disk.
+ */
+export async function flowsWritten(id: string, env: NodeJS.ProcessEnv = process.env, name?: string): Promise<void> {
+  await fileWritten(name === undefined ? flowsDir(id, env) : flowPath(id, name, env));
+}
+
 /** A saved flow; throws a FlowError when there is none or it cannot be used. */
 export function readFlow(id: string, name: string, env: NodeJS.ProcessEnv = process.env): Flow {
   const path = flowPath(id, name, env);
@@ -369,10 +378,14 @@ export function listFlows(id: string, env: NodeJS.ProcessEnv = process.env): Flo
   return out.sort((a, b) => b.updated.localeCompare(a.updated) || a.name.localeCompare(b.name));
 }
 
-/** Deletes a flow; false when there was none. */
+/**
+ * Deletes a flow; false when there was none. A write of it this process has not landed yet (the
+ * identity's own recording, `writeFlowLater`) is dropped, so it is not written back.
+ */
 export function removeFlow(id: string, name: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const path = flowPath(id, name, env);
-  if (!existsSync(path)) return false;
+  const pending = dropWrites(path);
+  if (!existsSync(path)) return pending;
   rmSync(path, { force: true });
   return true;
 }
@@ -391,5 +404,6 @@ export function rotateAutoFlows(id: string, keep: number, env: NodeJS.ProcessEnv
 
 /** Removes every flow of an identity (when the identity goes). */
 export function removeFlows(id: string, env: NodeJS.ProcessEnv = process.env): void {
+  dropWrites(flowsDir(id, env));
   rmSync(flowsDir(id, env), { recursive: true, force: true });
 }

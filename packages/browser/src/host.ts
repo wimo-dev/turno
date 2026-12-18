@@ -2683,8 +2683,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         // The read of the fields after the call runs beside the storage read, not after it; both
         // end before the result goes on to be masked.
         const fields = this.fieldsAfterCall();
-        seen = await timed("guard", () => this.refreshStorage(browserContext, page(), scope));
-        if (fields) await timed("observe", () => fields);
+        try {
+          seen = await timed("guard", () => this.refreshStorage(browserContext, page(), scope));
+        } finally {
+          // A storage read that throws still leaves the field read ended (it never throws itself).
+          if (fields) await timed("observe", () => fields);
+        }
       } finally {
         scope?.stop();
       }

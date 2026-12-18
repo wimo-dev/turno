@@ -9,12 +9,14 @@ import {
   flowFormat,
   flowProblems,
   flowsDir,
+  flowsWritten,
   listFlows,
   readFlow,
   removeFlow,
   resolveParams,
   rotateAutoFlows,
   writeFlow,
+  writeFlowLater,
 } from "../src/flows.js";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
@@ -187,5 +189,18 @@ describe("writes after the result", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("a flow written after the result", () => {
+  it("is read once its pending write lands, and a removal is never written back", async () => {
+    writeFlow("work", flow("auto-1"), sb.env);
+    writeFlowLater("work", flow("auto-1", { description: "two steps" }), sb.env);
+    await flowsWritten("work", sb.env, "auto-1");
+    expect(readFlow("work", "auto-1", sb.env).description).toBe("two steps");
+    writeFlowLater("work", flow("auto-1", { description: "three steps" }), sb.env);
+    expect(removeFlow("work", "auto-1", sb.env)).toBe(true);
+    await writesSettled();
+    expect(existsSync(flowPath("work", "auto-1", sb.env))).toBe(false);
   });
 });

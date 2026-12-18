@@ -8,6 +8,7 @@ import {
   type FlowTarget,
   describeStep,
   fillParams,
+  flowsWritten,
   listFlows,
   paramRefs,
   readFlow,
@@ -181,6 +182,7 @@ async function runStep(
     const vault = ctx.vault!;
     let inner: Flow;
     try {
+      await flowsWritten(vault.identity.id, vault.identity.env, String(step.args.flow));
       inner = readFlow(vault.identity.id, String(step.args.flow), vault.identity.env);
     } catch (error) {
       return { ok: false, message: (error as Error).message };
@@ -410,6 +412,7 @@ export function replayTool(): TurnoTool {
       const stock = ctx.stock;
       if (!vault || !stock)
         throw new FlowError("browser_replay needs a browser identity: this server runs without --identity");
+      await flowsWritten(vault.identity.id, vault.identity.env, String(params.flow));
       const flow = readFlow(vault.identity.id, String(params.flow), vault.identity.env);
       const from = params.from === undefined ? 1 : Number(params.from);
       if (!Number.isInteger(from) || from < 1 || from > flow.steps.length)
@@ -500,6 +503,8 @@ export function flowsTool(): TurnoTool {
       const { id, env } = vault.identity;
       const describeParam = (p: { name: string; sensitive: boolean; hasDefault: boolean }) =>
         `${p.name}${p.sensitive ? " (sensitive, required)" : p.hasDefault ? "" : " (required)"}`;
+      // The identity's own recording is written after each result: what it wrote so far is shown.
+      await flowsWritten(id, env, typeof params.name === "string" ? params.name : undefined);
       if (typeof params.name === "string") {
         const flow = readFlow(id, params.name, env);
         const lines = [

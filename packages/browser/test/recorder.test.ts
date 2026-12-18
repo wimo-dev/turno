@@ -452,13 +452,13 @@ describe("identity recording (record.flows)", () => {
     expect(JSON.stringify(flow)).not.toContain("Hunter2-secret!");
   });
 
-  it("writes the auto flow after the call, in call order, and close waits for it", async () => {
+  it("writes the auto flow after the call, in call order, once the writes settle", async () => {
     const r = recorder(true);
     await act(r, "browser_navigate", { url: "https://example.com/login" });
     await act(r, "browser_click", { target: "e4" });
     // The call returned: the file is written after it, not during it.
     expect(listFlows("work", sb.env)).toEqual([]);
-    // What the server's close awaits.
+    // What the server's close awaits (`writesSettled`).
     await writesSettled();
     const [auto] = listFlows("work", sb.env);
     expect(readFlow("work", auto!.name, sb.env).steps.map((s) => s.tool)).toEqual([
