@@ -14,13 +14,6 @@
     "added": "2026-12-13"
   },
   {
-    "file": "packages/browser/test/background-chrome.test.ts",
-    "name": "background server with a real Chrome > do open --wait-server waits for a server that starts after the first try",
-    "tracking": "https://github.com/wimo-dev/turno/issues/433",
-    "pr": null,
-    "added": "2026-12-14"
-  },
-  {
     "file": "packages/browser/test/page-api.test.ts",
     "name": "turno-browser/page on a real Chrome > waits for the popup a page's first action opens, when that action is a mouse.click",
     "tracking": "https://github.com/wimo-dev/turno/issues/434",

@@ -229,7 +229,8 @@ describe("units", () => {
       parseDuration("1h"),
       parseDuration("0"),
       parseDuration("5"),
-    ]).toEqual([250, 90_000, 300_000, 3_600_000, 0, undefined]);
+      parseDuration(`${"9".repeat(310)}s`),
+    ]).toEqual([250, 90_000, 300_000, 3_600_000, 0, undefined, undefined]);
     expect([parseSize("100MB"), parseSize("512kb"), parseSize("1GB"), parseSize("12")]).toEqual([
       100 * 1024 ** 2,
       512 * 1024,

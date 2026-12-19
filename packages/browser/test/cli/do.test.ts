@@ -265,8 +265,22 @@ describe("do open --wait-server", () => {
     isError: true,
   };
   const page = { content: [{ type: "text", text: "### Page\n- Page URL: http://localhost:5173/\n- Page Title: app" }] };
+  /** Chrome reloads its own connection-error page; a try that runs into that reload is interrupted. */
+  const interrupted = (to: string, from = "http://localhost:5173/") => ({
+    content: [
+      {
+        type: "text",
+        text: `### Error\nError: tab._raceAgainstModalStates: Navigation to "${from}" is interrupted by another navigation to "${to}"`,
+      },
+    ],
+    isError: true,
+  });
   /** Answers refused `n` times, then the page; records when each call came. */
   function upAfter(n: number): { transport: DoTransport; at: number[] } {
+    return answers((i) => (i >= n ? page : refused));
+  }
+  /** Answers the `i`th call (from 0) with `answer(i)`; records when each call came. */
+  function answers(answer: (i: number) => object): { transport: DoTransport; at: number[] } {
     const at: number[] = [];
     const transport: DoTransport = {
       help: { intro: "", session: "", output: "" },
@@ -279,15 +293,15 @@ describe("do open --wait-server", () => {
         session: async (fn) =>
           await fn({
             resumed: false,
-            call: async () => (at.push(Date.now()), at.length > n ? page : refused),
+            call: async () => (at.push(Date.now()), answer(at.length - 1)),
             end: async () => {},
           }),
       }),
     };
     return { transport, at };
   }
-  const run = async (n: number, ...flags: string[]) => {
-    const { transport, at } = upAfter(n);
+  const run = async (n: number | ((i: number) => object), ...flags: string[]) => {
+    const { transport, at } = typeof n === "number" ? upAfter(n) : answers(n);
     const io = fakeIo({});
     const c = ctx({} as BrowserFunctions, {}, { ...standaloneHost(), doTransport: transport });
     const code = await browserDo(c, ["school", "open", "http://localhost:5173/", ...flags], io).catch(
@@ -315,11 +329,60 @@ describe("do open --wait-server", () => {
     ]);
   });
 
+  it("makes its last try at the end of the duration, with the last wait cut to what is left", async () => {
+    // Tries at 0, 250 and 750 ms are refused; the wait before the fourth is cut to the 250 ms left.
+    const r = await run(3, "--wait-server", "1s");
+    expect(r.code).toBe(0);
+    expect(r.gaps).toHaveLength(3);
+    expect(r.io.lines).toEqual(["url: http://localhost:5173/", "title: app"]);
+  });
+
+  it("tries once more when a try after a refusal runs into Chrome's own reload of that address", async () => {
+    const seq = [refused, refused, interrupted("http://localhost:5173/"), page];
+    const r = await run((i) => seq[i]!, "--wait-server", "30s");
+    expect(r.code).toBe(0);
+    expect(r.gaps).toHaveLength(3);
+    expect(r.io.lines).toEqual(["url: http://localhost:5173/", "title: app"]);
+  });
+
+  it("stops at an interruption by another address, or one with no refusal before it", async () => {
+    const elsewhere = [refused, interrupted("http://localhost:5173/login"), page];
+    const away = await run((i) => elsewhere[i]!, "--wait-server", "30s");
+    expect(away).toMatchObject({ code: 1, gaps: [expect.any(Number)] });
+    expect(away.io.errors[0]).toMatch(/interrupted by another navigation to "http:\/\/localhost:5173\/login"/);
+    const first = [interrupted("http://localhost:5173/"), page];
+    const unrefused = await run((i) => first[i]!, "--wait-server", "30s");
+    expect(unrefused).toMatchObject({ code: 1, gaps: [] });
+    expect(unrefused.io.errors[0]).toMatch(/interrupted by another navigation/);
+  });
+
+  it("takes two addresses as the same one when they differ only by the root's slash or the fragment", async () => {
+    const same: [string, string][] = [
+      ["http://localhost:5173", "http://localhost:5173/"],
+      ["http://localhost:5173/", "http://localhost:5173/#top"],
+      ["http://LOCALHOST:5173/app?a=1", "http://localhost:5173/app?a=1#x"],
+    ];
+    for (const [from, to] of same) {
+      const seq = [refused, interrupted(to, from), page];
+      expect(await run((i) => seq[i]!, "--wait-server", "30s"), `${from} ${to}`).toMatchObject({ code: 0 });
+    }
+    const other: [string, string][] = [
+      ["http://localhost:5173/app", "http://localhost:5173/app/"],
+      ["http://localhost:5173/?a=1", "http://localhost:5173/?a=2"],
+      ["http://localhost:5173/", "http://localhost:5174/"],
+    ];
+    for (const [from, to] of other) {
+      const seq = [refused, interrupted(to, from), page];
+      expect(await run((i) => seq[i]!, "--wait-server", "30s"), `${from} ${to}`).toMatchObject({ code: 1 });
+    }
+  });
+
   it("without the flag, one try; a bad duration is refused before any call", async () => {
     const r = await run(1);
     expect(r).toMatchObject({ code: 1, gaps: [] });
     expect(r.io.errors[0]).toMatch(/ERR_CONNECTION_REFUSED/);
     expect((await run(0, "--wait-server", "soon")).code).toMatch(/--wait-server takes a duration like 30s/);
+    expect((await run(0, "--wait-server", `${"9".repeat(310)}s`)).code).toMatch(/--wait-server takes a duration/);
   });
 });
 

@@ -528,14 +528,42 @@ const ACTIONS: Record<string, Action> = {
 /** A navigation's error when nothing listens at the address (Chrome's, then Firefox's). */
 const REFUSED = /net::ERR_CONNECTION_REFUSED|NS_ERROR_CONNECTION_REFUSED/;
 
+/**
+ * A navigation that ran into another one to the same address: after a refusal, Chrome reloads its
+ * own connection-error page by itself (about 1 s later, then after longer waits), and a try that
+ * starts as that reload does is interrupted by it.
+ */
+const SAME_ADDRESS_RELOAD = /Navigation to "([^"]+)" is interrupted by another navigation to "([^"]+)"/;
+
+/**
+ * Whether two addresses name the same resource: compared as parsed URLs without the fragment, so
+ * `http://host` and `http://host/` match, while the query and `/app` against `/app/` still differ.
+ * Two that do not parse match only when written alike.
+ */
+function sameResource(a: string, b: string): boolean {
+  const resource = (u: string) => {
+    try {
+      const url = new URL(u);
+      url.hash = "";
+      return url.href;
+    } catch {
+      return undefined;
+    }
+  };
+  const [x, y] = [resource(a), resource(b)];
+  return x !== undefined && y !== undefined ? x === y : a === b;
+}
+
 /** `open --wait-server`: the first wait before trying again, and the longest. */
 const WAIT_FIRST_MS = 250;
 const WAIT_MAX_MS = 2000;
 
 /**
  * Calls `call` again while its result says the connection was refused, waiting 250 ms, then twice
- * as long each time up to 2 s, until `waitMs` from now has passed. Returns the last result and how
- * many calls were made.
+ * as long each time up to 2 s, until `waitMs` from now has passed. The last wait is cut to what is
+ * left, so one last try lands at the end of the duration. After a refusal, a try that ran into
+ * Chrome's own reload of the same address (`SAME_ADDRESS_RELOAD`, `sameResource`) is one more try
+ * too. Returns the last result and how many calls were made.
  */
 async function whileRefused(
   call: () => Promise<ToolResult>,
@@ -544,10 +572,15 @@ async function whileRefused(
   const deadline = Date.now() + waitMs;
   let result = await call();
   let tries = 1;
+  let wasRefused = false;
   for (let delay = WAIT_FIRST_MS; ; delay = Math.min(delay * 2, WAIT_MAX_MS)) {
-    const refused = result.isError === true && REFUSED.test(textOf(contentOf(result)));
+    const text = result.isError === true ? textOf(contentOf(result)) : "";
+    const refused = REFUSED.test(text);
+    const reload = SAME_ADDRESS_RELOAD.exec(text);
+    const again = refused || (wasRefused && reload !== null && sameResource(reload[1]!, reload[2]!));
+    wasRefused ||= refused;
     const left = deadline - Date.now();
-    if (!refused || left <= 0) return { result, tries };
+    if (!again || left <= 0) return { result, tries };
     await new Promise((r) => setTimeout(r, Math.min(delay, left)));
     result = await call();
     tries++;
