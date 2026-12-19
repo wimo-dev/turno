@@ -1,3 +1,7 @@
+# Rust update checklist:
+# - when the pinned toolchain changes, read std's tree again: scripts/crate-licenses.mjs lists the
+#   folders of std's sources with license files of their own (STD_TREES), and does not see one that
+#   enters without a literal #[path].
 [toolchain]
 channel = "1.100.1"
 profile = "minimal"

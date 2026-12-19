@@ -313,6 +313,11 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - run: cargo test --locked
         if: steps.scope.outputs.run == 'true'
+      # The license query reads every target's crates and fetches nothing (--frozen), and the build
+      # above fetched only this platform's: fetch them all first.
+      - name: Fetch the crates of every target
+        if: steps.scope.outputs.run == 'true'
+        run: cargo fetch --locked
       # The THIRD_PARTY_LICENSES.txt a release would carry: every linked crate allowed, with its texts.
       - name: Crate licenses
         if: steps.scope.outputs.run == 'true'

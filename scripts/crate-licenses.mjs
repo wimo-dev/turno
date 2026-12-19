@@ -28,7 +28,8 @@ const TARGETS = [
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)/i;
 // The folders of the standard library's sources with license files of their own, relative to
 // library/. A Rust update that adds, moves or drops one fails here until someone reads its texts
-// and updates this list.
+// and updates this list. It does not see a tree that enters without a literal #[path] (through
+// include!, a macro or a build script), so when the pinned toolchain changes, read std's tree again.
 const STD_TREES = [
   "backtrace",
   "compiler-builtins",
