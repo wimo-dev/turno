@@ -21,7 +21,7 @@ import {
 import type { TabRow } from "./host.js";
 import { assertIdentityId } from "./ids.js";
 import { namesEnv } from "./names.js";
-import { playwrightSocketsDir } from "./playwright-sockets.js";
+import { serverTempEnv } from "./playwright-sockets.js";
 
 /**
  * The client of an identity's background server (`background.ts`): start it when it is not
@@ -141,15 +141,10 @@ export async function startBackground(id: string, options: StartBackgroundOption
   const env = envOf(options);
   const running = backgroundStatus(id, options);
   if (running) return { state: running, started: false };
-  // The server's own environment: a long TMPDIR would put Playwright's socket path over the limit.
-  // Chrome on Linux keeps its own socket under TMPDIR too (`SingletonSocket`, and it stops when the
-  // path is too long), so the server's temporary folder moves to the same short private folder.
+  // The server's own environment: a long TMPDIR would put Playwright's socket path, and Chrome's
+  // own on Linux, over the limit (`serverTempEnv`).
   const serverEnv = { ...namesEnv(), ...env };
-  const socketsDir = playwrightSocketsDir(serverEnv);
-  if (socketsDir) {
-    serverEnv.PWTEST_SOCKETS_DIR = socketsDir;
-    serverEnv.TMPDIR = socketsDir;
-  }
+  Object.assign(serverEnv, serverTempEnv(serverEnv));
   // Files the server saves (snapshots, downloads) land in its private folder, not where it was started.
   const dir = ensurePrivateDir(backgroundDir(id, env), env);
   const logFile = backgroundLogPath(id, env);

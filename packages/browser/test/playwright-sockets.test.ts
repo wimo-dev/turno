@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, statSync, symlinkSync, writeFileSync } from "node
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BackgroundError } from "../src/background-protocol.js";
-import { playwrightSocketsDir } from "../src/playwright-sockets.js";
+import { playwrightSocketsDir, serverTempEnv } from "../src/playwright-sockets.js";
 import { type Sandbox, expectMode, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -33,6 +33,13 @@ const options = (over: { platform?: NodeJS.Platform; uid?: number } = {}) => ({
 const mine = () => join(root, `turno-${UID}`);
 
 describe.skipIf(process.platform === "win32")("the socket folder of the background server's browser", () => {
+  it("moves the temporary folder, where Chrome on Linux keeps its own socket, even when someone chose Playwright's socket folder", () => {
+    expect(serverTempEnv({ TMPDIR: tmp(70) }, options())).toEqual({ PWTEST_SOCKETS_DIR: mine(), TMPDIR: mine() });
+    expect(serverTempEnv({ TMPDIR: tmp(70), PWTEST_SOCKETS_DIR: "/mine" }, options())).toEqual({ TMPDIR: mine() });
+    expect(serverTempEnv({ TMPDIR: tmp(58), PWTEST_SOCKETS_DIR: "/mine" }, options())).toEqual({});
+    expect(serverTempEnv({ TMPDIR: tmp(70) }, options({ platform: "win32" }))).toEqual({});
+  });
+
   it("is set only when the socket path would pass 100 bytes, nobody chose a folder, and the system has Unix sockets", () => {
     // tmpdir + "/pw-xxxxxxxx/browser/xxxxxxxxxxxxxxxx.sock" is 42 bytes longer than tmpdir.
     expect(playwrightSocketsDir({ TMPDIR: tmp(58) }, options())).toBeUndefined();

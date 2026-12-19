@@ -66,3 +66,20 @@ export function playwrightSocketsDir(env: NodeJS.ProcessEnv, options: SocketsDir
     );
   return dir;
 }
+
+/**
+ * What the background server's environment changes when the temporary folder of `env` is too
+ * long: Playwright's socket folder (`PWTEST_SOCKETS_DIR`), unless someone chose one, and the
+ * temporary folder itself, where Chrome on Linux keeps its own socket (`SingletonSocket`, and it
+ * stops when that path is too long). Both go to the short private folder of
+ * `playwrightSocketsDir`. Empty when the temporary folder is short enough, or on Windows.
+ */
+export function serverTempEnv(
+  env: NodeJS.ProcessEnv,
+  options: SocketsDirOptions = {},
+): { PWTEST_SOCKETS_DIR?: string; TMPDIR?: string } {
+  const { PWTEST_SOCKETS_DIR: chosen, ...rest } = env;
+  const dir = playwrightSocketsDir(rest, options);
+  if (!dir) return {};
+  return chosen ? { TMPDIR: dir } : { PWTEST_SOCKETS_DIR: dir, TMPDIR: dir };
+}
