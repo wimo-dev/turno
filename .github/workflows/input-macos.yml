@@ -1,0 +1,80 @@
+name: input macos
+
+# The macOS checklist of native/turno-input/MANUAL.md, run against the real helper on a
+# GitHub-hosted runner, which holds the Accessibility and Input Monitoring grants and has nobody
+# at it. It runs when native/turno-input changes, and the release calls it before it publishes a
+# helper version. The checklist posts real input, so its programs refuse to run anywhere but a
+# GitHub-hosted runner.
+on:
+  pull_request:
+    paths:
+      - native/turno-input/**
+      - .github/workflows/input-macos.yml
+  push:
+    branches: [main]
+    paths:
+      - native/turno-input/**
+      - .github/workflows/input-macos.yml
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: input-macos-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checklist:
+    name: turno-input (macos checklist)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the code
+    defaults:
+      run:
+        working-directory: native/turno-input
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - run: cargo build --locked --release
+      - name: Build the checklist window
+        run: swiftc -O ci/checklist.swift -o "$RUNNER_TEMP/checklist"
+      - name: Checklist
+        timeout-minutes: 5
+        run: |
+          mkdir -p "$RUNNER_TEMP/checklist-work"
+          python3 -I ci/checklist.py "$PWD/target/release/turno-input" "$RUNNER_TEMP/checklist" "$RUNNER_TEMP/checklist-work"
+      - name: Let every key and button go
+        if: always()
+        run: if [ -x "$RUNNER_TEMP/checklist" ]; then "$RUNNER_TEMP/checklist" release; fi
+
+  intel:
+    name: turno-input (macos intel)
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the code
+    defaults:
+      run:
+        working-directory: native/turno-input
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal
+      - run: cargo build --locked --release
+      - run: cargo test --locked --lib
+      - name: The x64 binary answers hello
+        run: |
+          file target/release/turno-input | grep -q x86_64
+          out=$(echo '{"id":1,"op":"hello"}' | target/release/turno-input)
+          echo "$out"
+          echo "$out" | grep -q '"platform":"darwin"'

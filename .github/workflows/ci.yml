@@ -275,7 +275,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Does the change touch the helper
+      - &input-scope
+        name: Does the change touch the helper
         id: scope
         working-directory: .
         env:
@@ -299,7 +300,8 @@ jobs:
             echo "Skipped: nothing under native/ changes."
           fi
       # The toolchain is the one rust-toolchain.toml pins, installed by the runner's rustup.
-      - name: Rust toolchain
+      - &input-toolchain
+        name: Rust toolchain
         if: steps.scope.outputs.run == 'true'
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
@@ -318,6 +320,43 @@ jobs:
         env:
           TURNO_INPUT_XVFB: "1"
         run: xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test xvfb -- --ignored
+
+  # The macOS backend of turno-input, scoped like the job above. It posts no events: the tests
+  # are the pure layout table and the protocol on the record backend, and the last step only asks
+  # the Quartz backend questions (grants, cursor, frontmost, the window at a point).
+  turno-input-macos:
+    name: turno-input (macos)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the code and diff it against the base
+    defaults:
+      run:
+        working-directory: native/turno-input
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *input-scope
+      - *input-toolchain
+      - run: cargo fmt --check
+        if: steps.scope.outputs.run == 'true'
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        if: steps.scope.outputs.run == 'true'
+      - run: cargo build --locked --release
+        if: steps.scope.outputs.run == 'true'
+      - run: cargo test --locked --lib
+        if: steps.scope.outputs.run == 'true'
+      - run: cargo test --locked --test protocol
+        if: steps.scope.outputs.run == 'true'
+      - name: The Quartz backend answers questions
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          out=$(printf '%s\n' '{"id":1,"op":"hello"}' '{"id":2,"op":"cursor"}' '{"id":3,"op":"frontmost"}' \
+            '{"id":4,"op":"windowAt","x":10,"y":10}' | target/release/turno-input)
+          echo "$out"
+          echo "$out" | grep -q '"platform":"darwin"'
+          [ "$(echo "$out" | grep -c '"ok":true')" -eq 4 ]
 
   # Title, changeset and dependency review are about the pull request, and a merge group has
   # none: there the job is skipped, which counts as passing, as short bench does on every pull

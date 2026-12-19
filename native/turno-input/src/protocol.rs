@@ -19,6 +19,9 @@ pub enum Code {
     Untypable,
     /// The person moved, clicked, scrolled or typed during the post.
     TakenOver,
+    /// The helper lacks an OS permission it needs (macOS: Accessibility, Input Monitoring).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    Grant,
     /// The backend failed.
     Helper,
 }
@@ -30,6 +33,7 @@ impl Code {
             Code::Busy => "INPUT_BUSY",
             Code::Untypable => "INPUT_UNTYPABLE",
             Code::TakenOver => "INPUT_TAKEN_OVER",
+            Code::Grant => "INPUT_GRANT",
             Code::Helper => "INPUT_HELPER",
         }
     }
