@@ -1,5 +1,479 @@
 {
   "note": "turno-browser 0.19.0 from npm (npm-0-19-0, before) against a build of commit 3bc9bf3cac9b7edab599a64b70564b4bfc043b92 (default, this build), whose package code is the same as in 0.20.0; its package.json still said 0.19.0. suite: the tasks of bench/browser/eval.mjs, three interleaved rounds. waitCeiling: three runs of bench/browser/wait-ceiling.mjs. Local paths are shortened.",
+  "suiteConditions": {
+    "note": "The suite ran on the machine, the Node and the Chrome below, the same as in waitCeiling, about half an hour later. They were noted by hand: the suite does not write them. loadAverage1m is from the suite's own log, read as each task run ended; the 1-minute load average was 1.15 when the suite started.",
+    "cpu": "AMD EPYC 7R13 Processor",
+    "cores": 8,
+    "memoryGiB": 31,
+    "node": "v26.13.0",
+    "browser": "Chrome 159.0.8154.107",
+    "headless": true,
+    "loadAverage1mAtStart": 1.15,
+    "loadAverage1m": [
+      {
+        "at": "2026-12-19T09:43:14.717Z",
+        "load": 1.1,
+        "round": 1,
+        "task": "form",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:17.424Z",
+        "load": 1.1,
+        "round": 1,
+        "task": "form",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:19.879Z",
+        "load": 1.0,
+        "round": 1,
+        "task": "popup",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:22.564Z",
+        "load": 1.0,
+        "round": 1,
+        "task": "popup",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:25.247Z",
+        "load": 1.0,
+        "round": 1,
+        "task": "overlay",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:28.209Z",
+        "load": 1.0,
+        "round": 1,
+        "task": "overlay",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:33.229Z",
+        "load": 2.1,
+        "round": 1,
+        "task": "slow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:38.239Z",
+        "load": 3.0,
+        "round": 1,
+        "task": "slow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:44.219Z",
+        "load": 4.2,
+        "round": 1,
+        "task": "tabs",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:52.057Z",
+        "load": 3.9,
+        "round": 1,
+        "task": "tabs",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:54.315Z",
+        "load": 3.9,
+        "round": 1,
+        "task": "shadow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:43:56.849Z",
+        "load": 3.7,
+        "round": 1,
+        "task": "shadow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:43:59.586Z",
+        "load": 3.5,
+        "round": 1,
+        "task": "frames",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:02.296Z",
+        "load": 3.5,
+        "round": 1,
+        "task": "frames",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:04.518Z",
+        "load": 3.2,
+        "round": 1,
+        "task": "dialog",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:06.768Z",
+        "load": 3.2,
+        "round": 1,
+        "task": "dialog",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:08.995Z",
+        "load": 3.2,
+        "round": 1,
+        "task": "find",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:11.246Z",
+        "load": 3.1,
+        "round": 1,
+        "task": "find",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:13.232Z",
+        "load": 3.1,
+        "round": 1,
+        "task": "count",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:15.318Z",
+        "load": 4.4,
+        "round": 1,
+        "task": "count",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:19.661Z",
+        "load": 4.2,
+        "round": 1,
+        "task": "clicks",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:24.720Z",
+        "load": 3.9,
+        "round": 1,
+        "task": "clicks",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:27.462Z",
+        "load": 3.9,
+        "round": 2,
+        "task": "form",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:29.906Z",
+        "load": 3.6,
+        "round": 2,
+        "task": "form",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:32.568Z",
+        "load": 3.6,
+        "round": 2,
+        "task": "popup",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:35.016Z",
+        "load": 3.5,
+        "round": 2,
+        "task": "popup",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:37.966Z",
+        "load": 3.5,
+        "round": 2,
+        "task": "overlay",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:40.693Z",
+        "load": 3.3,
+        "round": 2,
+        "task": "overlay",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:45.737Z",
+        "load": 3.3,
+        "round": 2,
+        "task": "slow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:44:50.535Z",
+        "load": 3.1,
+        "round": 2,
+        "task": "slow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:44:58.500Z",
+        "load": 3.3,
+        "round": 2,
+        "task": "tabs",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:04.441Z",
+        "load": 3.1,
+        "round": 2,
+        "task": "tabs",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:06.963Z",
+        "load": 3.1,
+        "round": 2,
+        "task": "shadow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:09.250Z",
+        "load": 3.1,
+        "round": 2,
+        "task": "shadow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:12.241Z",
+        "load": 3.0,
+        "round": 2,
+        "task": "frames",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:14.909Z",
+        "load": 2.8,
+        "round": 2,
+        "task": "frames",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:17.165Z",
+        "load": 2.8,
+        "round": 2,
+        "task": "dialog",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:19.395Z",
+        "load": 2.7,
+        "round": 2,
+        "task": "dialog",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:21.617Z",
+        "load": 2.7,
+        "round": 2,
+        "task": "find",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:23.847Z",
+        "load": 2.7,
+        "round": 2,
+        "task": "find",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:25.869Z",
+        "load": 2.5,
+        "round": 2,
+        "task": "count",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:27.886Z",
+        "load": 2.5,
+        "round": 2,
+        "task": "count",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:32.685Z",
+        "load": 2.6,
+        "round": 2,
+        "task": "clicks",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:37.224Z",
+        "load": 2.5,
+        "round": 2,
+        "task": "clicks",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:39.687Z",
+        "load": 2.3,
+        "round": 3,
+        "task": "form",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:42.399Z",
+        "load": 2.3,
+        "round": 3,
+        "task": "form",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:44.860Z",
+        "load": 2.5,
+        "round": 3,
+        "task": "popup",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:47.601Z",
+        "load": 2.5,
+        "round": 3,
+        "task": "popup",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:50.311Z",
+        "load": 2.3,
+        "round": 3,
+        "task": "overlay",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:45:53.270Z",
+        "load": 2.3,
+        "round": 3,
+        "task": "overlay",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:45:58.302Z",
+        "load": 4.2,
+        "round": 3,
+        "task": "slow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:03.342Z",
+        "load": 5.8,
+        "round": 3,
+        "task": "slow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:09.333Z",
+        "load": 6.2,
+        "round": 3,
+        "task": "tabs",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:16.947Z",
+        "load": 5.7,
+        "round": 3,
+        "task": "tabs",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:19.246Z",
+        "load": 5.7,
+        "round": 3,
+        "task": "shadow",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:21.765Z",
+        "load": 5.4,
+        "round": 3,
+        "task": "shadow",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:24.540Z",
+        "load": 5.5,
+        "round": 3,
+        "task": "frames",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:27.247Z",
+        "load": 5.5,
+        "round": 3,
+        "task": "frames",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:29.469Z",
+        "load": 5.2,
+        "round": 3,
+        "task": "dialog",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:31.740Z",
+        "load": 5.2,
+        "round": 3,
+        "task": "dialog",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:33.953Z",
+        "load": 5.2,
+        "round": 3,
+        "task": "find",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:36.245Z",
+        "load": 4.9,
+        "round": 3,
+        "task": "find",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:38.233Z",
+        "load": 4.9,
+        "round": 3,
+        "task": "count",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:40.267Z",
+        "load": 4.6,
+        "round": 3,
+        "task": "count",
+        "subject": "npm-0-19-0"
+      },
+      {
+        "at": "2026-12-19T09:46:44.630Z",
+        "load": 4.4,
+        "round": 3,
+        "task": "clicks",
+        "subject": "default"
+      },
+      {
+        "at": "2026-12-19T09:46:49.694Z",
+        "load": 4.0,
+        "round": 3,
+        "task": "clicks",
+        "subject": "npm-0-19-0"
+      }
+    ]
+  },
   "suite": {
     "kind": "speed-bench-compete",
     "startedAt": "2026-12-19T09:43:12.279Z",

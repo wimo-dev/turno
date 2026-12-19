@@ -250,7 +250,7 @@ The calls that act return sooner, and a call that only reads takes about as long
 
 ### turno-browser 0.20.0 against 0.19.0
 
-The suite again, one release against the next: 0.19.0 installed from npm, and a build of commit `3bc9bf3c`, whose package code is the same as in 0.20.0. Both in the default configuration, three rounds, the two builds in turn with the order changing from one round to the next. Node 26.13.0, Chrome 159 headless, the same devbox, 2026-12-19. The 1-minute load average was 1.15 at the start and at most 5.75 during the run, most of it the suite's own servers and Chrome. The task times are medians of three runs, and the last row is the median of the three round totals (raw output in [2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json)).
+The suite again, one release against the next: 0.19.0 installed from npm, and a build of commit `3bc9bf3c`, whose package code is the same as in 0.20.0. Both in the default configuration, three rounds, the two builds in turn with the order changing from one round to the next. Node 26.13.0, Chrome 159 headless, the same devbox, 2026-12-19. The 1-minute load average was 1.15 at the start and at most 6.2 as a task ended; the result file has it for every task run. The task times are medians of three runs, and the last row is the median of the three round totals (raw output in [2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json)).
 
 | Task | 0.19.0 | 0.20.0 |
 |---|---|---|
