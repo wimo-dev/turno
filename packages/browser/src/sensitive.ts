@@ -249,8 +249,10 @@ function typingLocator(page: Page, target: string) {
 async function targetInfo(page: Page, target: string, reads?: TargetReads): Promise<FieldInfo | undefined> {
   // A shared read drops the second look `secretValues` used to take after the refusal's: a field
   // that turns into a password field between the two (in `beforeStock`'s awaits) and the action
-  // is not seen again. That is the gap there always was between the last read and the action: the
-  // refusal is decided at the first read, which still happens before the action, as before.
+  // is not seen again, so the value is typed into it unrefused and the trace records it (a saved
+  // trace that holds a vault value is still deleted). That is the gap there always was
+  // between the last read and the action: the refusal is decided at the first read, which still
+  // happens before the action, as before.
   if (reads) {
     const info = (await reads.read(page, target))?.info;
     return info && { type: info.type, autocomplete: info.autocomplete, name: info.name, id: info.id };
