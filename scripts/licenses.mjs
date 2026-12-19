@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { FILE as CRATES } from "./crate-licenses.mjs";
 
 const root = new URL("..", import.meta.url).pathname;
 const FILE = join(root, "THIRD_PARTY_NOTICES.md");
@@ -45,7 +46,9 @@ for (const [license, list] of Object.entries(byLicense)) {
 }
 deps.sort((a, b) => a.name.localeCompare(b.name));
 
-const denied = deps.filter((d) => !allowed(d.license));
+// The crates inside the turno-input binaries, from scripts/crate-licenses.mjs.
+const crates = JSON.parse(readFileSync(CRATES, "utf8"));
+const denied = [...deps, ...crates.map((c) => ({ ...c, versions: [c.version] }))].filter((d) => !allowed(d.license));
 
 const lines = [
   "# Third-party notices",
@@ -60,6 +63,16 @@ const lines = [
   "| Package | Version | License | Homepage |",
   "|---|---|---|---|",
   ...deps.map((d) => `| ${d.name} | ${d.versions.join(", ")} | ${d.license} | ${d.homepage} |`),
+  "",
+  "## turno-input",
+  "",
+  "turno-browser bundles the binaries of the turno-input helper (`native/turno-input`). They contain",
+  "the Rust standard library (MIT OR Apache-2.0) and these crates, listed by",
+  "`node scripts/crate-licenses.mjs --write` from `cargo tree`:",
+  "",
+  "| Crate | Version | License | Repository |",
+  "|---|---|---|---|",
+  ...crates.map((c) => `| ${c.name} | ${c.version} | ${c.license} | ${c.repository} |`),
   "",
 ];
 const text = lines.join("\n");
@@ -79,4 +92,4 @@ if (process.argv.includes("--write")) {
 }
 for (const d of denied) console.error(`license not allowed: ${d.name}@${d.versions.join(",")} (${d.license})`);
 if (denied.length) process.exitCode = 1;
-else console.log(`ok  ${deps.length} production dependencies, all with allowed licenses`);
+else console.log(`ok  ${deps.length} production dependencies and ${crates.length} crates, all with allowed licenses`);

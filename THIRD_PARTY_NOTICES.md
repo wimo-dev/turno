@@ -104,3 +104,25 @@ The fonts in `packages/fonts` are bundled; their licenses and attributions are i
 | wrappy | 1.0.2 | ISC | https://github.com/npm/wrappy |
 | zod | 4.6.7 | MIT | https://zod.dev |
 | zod-to-json-schema | 3.25.2 | ISC | https://github.com/StefanTerdell/zod-to-json-schema#readme |
+
+## turno-input
+
+turno-browser bundles the binaries of the turno-input helper (`native/turno-input`). They contain
+the Rust standard library (MIT OR Apache-2.0) and these crates, listed by
+`node scripts/crate-licenses.mjs --write` from `cargo tree`:
+
+| Crate | Version | License | Repository |
+|---|---|---|---|
+| bitflags | 2.13.2 | MIT OR Apache-2.0 | https://github.com/bitflags/bitflags |
+| gethostname | 1.1.0 | Apache-2.0 | https://codeberg.org/swsnr/gethostname.rs.git |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | https://github.com/dtolnay/itoa |
+| libc | 0.2.191 | MIT OR Apache-2.0 | https://github.com/rust-lang/libc |
+| linux-raw-sys | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/sunfishcode/linux-raw-sys |
+| memchr | 2.8.4 | Unlicense OR MIT | https://github.com/BurntSushi/memchr |
+| rustix | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | https://github.com/bytecodealliance/rustix |
+| serde | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | https://github.com/serde-rs/serde |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | https://github.com/serde-rs/json |
+| x11rb | 0.14.0 | MIT OR Apache-2.0 | https://github.com/psychon/x11rb |
+| x11rb-protocol | 0.14.0 | MIT OR Apache-2.0 | https://github.com/psychon/x11rb |
+| zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |

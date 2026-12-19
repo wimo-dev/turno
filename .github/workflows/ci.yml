@@ -313,6 +313,10 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - run: cargo test --locked
         if: steps.scope.outputs.run == 'true'
+      # THIRD_PARTY_NOTICES.md lists the crates in the released binaries from this file.
+      - name: Crate licenses match cargo tree
+        if: steps.scope.outputs.run == 'true'
+        run: node ../../scripts/crate-licenses.mjs
       - name: X11 backend on Xvfb
         if: steps.scope.outputs.run == 'true'
         env:
