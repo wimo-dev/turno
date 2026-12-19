@@ -87,6 +87,10 @@ const LOCKFILES: [string, InstallMethod][] = [
   ["pnpm-lock.yaml", "pnpm"],
 ];
 
+/** <store>/vN/links/<@ or scope>/<name>/<version>/<hash>/node_modules: a package pnpm 11 links into a global group. */
+const pnpmStoreLink = (p: string, i: number, parts: string[]) =>
+  p === "links" && /^v\d+$/.test(parts[i - 1] ?? "") && parts[i - 2] === "store" && parts[i + 5] === "node_modules";
+
 /** How the running turno was installed, from where its files are. */
 export function detectInstall(root = packageInfo().root): Install {
   let real = root;
@@ -109,7 +113,8 @@ export function detectInstall(root = packageInfo().root): Install {
     if (locked) return { method: locked[1], root: real };
     const method: InstallMethod = real.includes(`${sep}.bun${sep}`)
       ? "bun"
-      : real.includes(`${sep}pnpm${sep}`) || parts.includes(".pnpm")
+      : // pnpm 11 and later link a global package from <store>/v11/links, wherever PNPM_HOME is.
+        real.includes(`${sep}pnpm${sep}`) || parts.includes(".pnpm") || parts.some(pnpmStoreLink)
         ? "pnpm"
         : real.includes(`${sep}yarn${sep}`) || real.includes(`${sep}.yarn${sep}`)
           ? "yarn"

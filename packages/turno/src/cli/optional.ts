@@ -2,11 +2,12 @@
  * Optional packages: installed apart from turno-cli and loaded only by the commands that need
  * them. turno-browser today; a turno-tui later goes in OPTIONAL the same way.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { detectInstall } from "../core/version.js";
 import { CliError } from "./io.js";
 
 /** An optional package: its npm name and how to install it. */
@@ -79,13 +80,36 @@ function npmGlobalRoot(env: NodeJS.ProcessEnv): string | undefined {
   }
 }
 
+/** `pnpm root --global`, asked at most once per command (one env object); why not, when it failed. */
+const pnpmAsked = new WeakMap<NodeJS.ProcessEnv, string | Error>();
+function pnpmGlobalRoot(env: NodeJS.ProcessEnv): string | Error {
+  if (!pnpmAsked.has(env)) {
+    const r = spawnSync("pnpm", ["root", "--global"], { env, encoding: "utf8", timeout: 5000 });
+    const dir = r.status === 0 ? r.stdout.trim() : "";
+    pnpmAsked.set(
+      env,
+      dir || new Error(`\`pnpm root --global\` failed (${r.error?.message ?? `exit ${r.status ?? r.signal}`})`),
+    );
+  }
+  return pnpmAsked.get(env)!;
+}
+
+/** Whether `root` is the node_modules folder of a pnpm 11 global group (global/vN/<group>/node_modules). */
+function isPnpmGroup(root: string): boolean {
+  const parts = root.split(sep);
+  const n = parts.length;
+  return parts[n - 1] === "node_modules" && /^v\d+$/.test(parts[n - 3] ?? "") && parts[n - 4] === "global";
+}
+
 /**
- * The node_modules folders of every pnpm global group, when `self` (this turno's package
- * folder) is in one. pnpm 11 and later install each global package in its own group
- * (`$PNPM_HOME/global/v11/<group>/node_modules`), so a package added with its own
- * `pnpm add --global` is not next to turno, and npm's global folder does not have it either.
+ * The node_modules folders of every pnpm global group. pnpm 11 and later install each global
+ * package in its own group (`$PNPM_HOME/global/v11/<group>/node_modules`), so a package added
+ * with its own `pnpm add --global` is not next to turno, and npm's global folder does not have it
+ * either. The groups are found from `self` (this turno's package folder) when its real path is in
+ * one; pnpm links a group's package from its shared store, so when it is not, and turno was
+ * installed with pnpm, from the folder `pnpm root --global` reports (`globalDir`).
  */
-export function pnpmGlobalRoots(self: string): string[] {
+export function pnpmGlobalRoots(self: string, globalDir?: () => string | undefined): string[] {
   let real = self;
   try {
     real = realpathSync(self);
@@ -96,8 +120,12 @@ export function pnpmGlobalRoots(self: string): string[] {
   const at = parts.findIndex(
     (p, i) => p === "global" && /^v\d+$/.test(parts[i + 1] ?? "") && parts[i + 3] === "node_modules",
   );
-  if (at < 0) return [];
-  const groups = parts.slice(0, at + 2).join(sep);
+  let groups = at < 0 ? undefined : parts.slice(0, at + 2).join(sep);
+  if (!groups && globalDir && detectInstall(self).method === "pnpm") {
+    const dir = globalDir();
+    if (dir && /^v\d+$/.test(basename(dir)) && basename(dirname(dir)) === "global") groups = dir;
+  }
+  if (!groups) return [];
   let names: string[];
   try {
     names = readdirSync(groups).sort();
@@ -125,6 +153,13 @@ export interface LoadOptions<T> {
   importer?: (specifier: string) => Promise<unknown>;
   /** For tests: the global npm folder. */
   globalRoot?: (env: NodeJS.ProcessEnv) => string | undefined;
+  /** For tests: the folder `pnpm root --global` reports, or why it did not. */
+  pnpmRoot?: (env: NodeJS.ProcessEnv) => string | Error | undefined;
+  /**
+   * Filled with what could not be looked at (`pnpm root --global` failed) when the package is
+   * found nowhere, so "not installed" can say why it may be wrong.
+   */
+  unchecked?: string[];
   /** For tests: this turno's package folder (where pnpm's global groups are looked for). */
   self?: string;
 }
@@ -155,42 +190,60 @@ export async function loadOptional<T>(pkg: OptionalPackage, options: LoadOptions
   }
   if (!options.global) return undefined;
   const self = options.self ?? fileURLToPath(new URL("../../", import.meta.url));
-  for (const root of pnpmGlobalRoots(self)) {
+  const env = options.env ?? process.env;
+  let pnpmFailed: Error | undefined;
+  const pnpmDir = () => {
+    const dir = (options.pnpmRoot ?? pnpmGlobalRoot)(env);
+    if (dir instanceof Error) pnpmFailed = dir;
+    return typeof dir === "string" ? dir : undefined;
+  };
+  for (const root of pnpmGlobalRoots(self, pnpmDir)) {
     const found = await loadFrom(root, pkg, load, checked);
     if (found !== undefined) return found;
   }
-  const root = (options.globalRoot ?? npmGlobalRoot)(options.env ?? process.env);
-  if (!root) return undefined;
-  return await loadFrom(root, pkg, load, checked);
+  const root = (options.globalRoot ?? npmGlobalRoot)(env);
+  const found = root ? await loadFrom(root, pkg, load, checked) : undefined;
+  if (found === undefined && pnpmFailed) options.unchecked?.push(pnpmFailed.message);
+  return found;
 }
 
 /**
  * Where the package `loadOptional` with `global` would load is installed, and its version, without
  * loading it: the node_modules folders above this install first, as Node looks (NODE_PATH aside),
- * then pnpm's global groups (only when turno is in one), then the global npm folder.
+ * then pnpm's global groups, then the global npm folder. `pnpmGroup` says it is in a pnpm group,
+ * turno's own included.
  */
 export function findOptional(
   pkg: OptionalPackage,
-  options: Pick<LoadOptions<unknown>, "env" | "globalRoot" | "self"> = {},
-): { dir: string; version: unknown } | undefined {
+  options: Pick<LoadOptions<unknown>, "env" | "globalRoot" | "pnpmRoot" | "self"> = {},
+): { dir: string; version: unknown; pnpmGroup?: boolean } | undefined {
   const self = options.self ?? fileURLToPath(new URL("../../", import.meta.url));
-  const roots: string[] = [];
-  for (let dir = self; dir !== dirname(dir); dir = dirname(dir))
-    roots.push(basename(dir) === "node_modules" ? dir : join(dir, "node_modules"));
-  roots.push(...pnpmGlobalRoots(self));
-  for (let i = 0; i <= roots.length; i++) {
-    // The global npm folder is asked for only when no nearer folder has the package.
-    const root = i < roots.length ? roots[i] : (options.globalRoot ?? npmGlobalRoot)(options.env ?? process.env);
+  const env = options.env ?? process.env;
+  const at = (root: string | undefined) => {
     if (!root) return undefined;
     const dir = join(root, pkg.name);
     try {
       const json = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
-      if (json.name === pkg.name) return { dir, version: json.version };
+      if (json.name === pkg.name) return { dir, version: json.version, pnpmGroup: isPnpmGroup(root) };
     } catch {
       /* not here */
     }
+    return undefined;
+  };
+  for (let dir = self; dir !== dirname(dir); dir = dirname(dir)) {
+    const found = at(basename(dir) === "node_modules" ? dir : join(dir, "node_modules"));
+    if (found) return found;
   }
-  return undefined;
+  // pnpm and npm are asked only when no nearer folder has the package.
+  const pnpmDir = () => {
+    const dir = (options.pnpmRoot ?? pnpmGlobalRoot)(env);
+    return typeof dir === "string" ? dir : undefined;
+  };
+  for (const root of pnpmGlobalRoots(self, pnpmDir)) {
+    const found = at(root);
+    if (found) return found;
+  }
+  return at((options.globalRoot ?? npmGlobalRoot)(env));
 }
 
 /** The package as installed in the node_modules folder `root`, undefined when it is not there. */

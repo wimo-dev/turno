@@ -1,12 +1,12 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runUpgrade } from "../src/cli/commands/upgrade.js";
 import { NPX_MESSAGE, refuseNpx, runningFromNpx } from "../src/cli/launchers.js";
-import { loadOptional, pnpmGlobalRoots } from "../src/cli/optional.js";
+import { findOptional, loadOptional, pnpmGlobalRoots } from "../src/cli/optional.js";
 import { detectInstall, oneOffRunner, upgradeCommand } from "../src/core/version.js";
-import { fakeIo } from "./helpers/cli.js";
+import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 /**
@@ -154,5 +154,83 @@ describe("turno-browser next to a pnpm install", () => {
     );
     expect(mod?.hello()).toBe("from pnpm");
     expect(seen.at(-1)).toBe(pathToFileURL(join(other, "index.js")).href);
+  });
+
+  /**
+   * pnpm 11 and later (measured with 11.29.1 and 12.30.1): each global package in its own group,
+   * linked from the store, so turno's real path is in the store and has no group.
+   */
+  function pnpm11(): { v11: string; self: string; example: string } {
+    const home = join(sb.home, "ci/pnpm-home");
+    const v11 = join(home, "global/v11");
+    const linked = (pkg: string, group: string): string => {
+      const real = join(home, "store/v11/links/@", pkg, "1.0.0/0a1b/node_modules", pkg);
+      mkdirSync(real, { recursive: true });
+      writeFileSync(join(real, "package.json"), JSON.stringify({ name: pkg, type: "module", exports: "./index.js" }));
+      writeFileSync(join(real, "index.js"), `export const hello = () => 'from ${group}';\n`);
+      mkdirSync(join(v11, group, "node_modules"), { recursive: true });
+      symlinkSync(real, join(v11, group, "node_modules", pkg));
+      return real;
+    };
+    const self = linked("turno-cli", "aaa-0");
+    linked("turno-example", "bbb-1");
+    return { v11, self, example: join(v11, "bbb-1/node_modules/turno-example") };
+  }
+  const EXAMPLE = { name: "turno-example", install: "npm install --global turno-example" };
+  const missing = () => Object.assign(new Error("missing"), { code: "ERR_MODULE_NOT_FOUND" });
+
+  it("finds the groups from pnpm root --global when turno's real path is in pnpm's store", async () => {
+    const { v11, self, example } = pnpm11();
+    expect(detectInstall(self).method).toBe("pnpm");
+    // An npm prefix that only looks like a store is npm's.
+    expect(detectInstall(join(sb.home, "opt/store/v11/links/lib/node_modules/turno-cli")).method).toBe("npm");
+    expect(pnpmGlobalRoots(self)).toEqual([]);
+    const groups = [join(v11, "aaa-0/node_modules"), join(v11, "bbb-1/node_modules")];
+    expect(pnpmGlobalRoots(self, () => v11)).toEqual(groups);
+    expect(pnpmGlobalRoots(self, () => join(v11, "aaa-0/node_modules"))).toEqual([]);
+    expect(pnpmGlobalRoots("/usr/lib/node_modules/turno-cli", () => v11)).toEqual([]);
+    const opts = { env: sb.env, self, pnpmRoot: () => v11, globalRoot: () => undefined };
+    expect(findOptional(EXAMPLE, opts)).toEqual({ dir: example, version: undefined, pnpmGroup: true });
+    const mod = await loadOptional<{ hello(): string }>(EXAMPLE, {
+      ...opts,
+      global: true,
+      importer: async (s) => (s.startsWith("file:") ? import(s) : Promise.reject(missing())),
+    });
+    expect(mod?.hello()).toBe("from bbb-1");
+  });
+
+  it("says pnpm could not be asked when the package is found nowhere", async () => {
+    const { self } = pnpm11();
+    fakeCommand(sb, "pnpm", "exit 1");
+    const unchecked: string[] = [];
+    const none = await loadOptional(EXAMPLE, {
+      env: sb.env,
+      self,
+      global: true,
+      globalRoot: () => join(sb.home, "npm/lib/node_modules"),
+      importer: async () => Promise.reject(missing()),
+      unchecked,
+    });
+    expect([none, unchecked]).toEqual([undefined, ["`pnpm root --global` failed (exit 1)"]]);
+  });
+
+  it("asks pnpm only when no nearer folder has the package, and once per command", async () => {
+    const { v11, self } = pnpm11();
+    const asked = join(sb.home, "pnpm-asked");
+    fakeCommand(sb, "pnpm", `echo root >> "${asked}"; echo "${v11}"`);
+    const beside = join(self, "..", "turno-example");
+    mkdirSync(beside);
+    writeFileSync(join(beside, "package.json"), JSON.stringify({ name: "turno-example" }));
+    const opts = { env: sb.env, self, globalRoot: () => undefined };
+    const hello = { hello: () => "beside" };
+    expect(findOptional(EXAMPLE, opts)?.dir).toBe(beside);
+    expect(await loadOptional(EXAMPLE, { ...opts, global: true, importer: async () => hello })).toBe(hello);
+    expect(existsSync(asked)).toBe(false);
+    rmSync(beside, { recursive: true });
+    expect(findOptional(EXAMPLE, opts)?.pnpmGroup).toBe(true);
+    expect(findOptional(EXAMPLE, opts)?.pnpmGroup).toBe(true);
+    const importer = async (s: string) => (s.startsWith("file:") ? import(s) : Promise.reject(missing()));
+    expect(await loadOptional(EXAMPLE, { ...opts, global: true, importer })).toBeDefined();
+    expect(readFileSync(asked, "utf8")).toBe("root\n");
   });
 });

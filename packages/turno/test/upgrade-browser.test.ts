@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BROWSER_API } from "../src/cli/commands/browser.js";
@@ -104,6 +104,64 @@ describe("upgrade --finish and turno-browser", () => {
     expect(out).toEqual([expect.stringMatching(/; update it: bun add --global turno-browser@0\.30\.0$/)]);
   });
 
+  it("prints the pnpm command for one in its own pnpm 11 group, which pnpm root --global does not name", async () => {
+    // pnpm 11 and later: each global package in its own group under global/v11, linked from the store.
+    const store = "pnpm-home/store/v11/links/@";
+    const self = turno(`${store}/turno-cli/0.20.0/aa/node_modules`);
+    browser(`${store}/turno-browser/0.19.0/bb/node_modules`, "0.19.0");
+    const v11 = join(sb.home, "pnpm-home/global/v11");
+    for (const [group, pkg, real] of [
+      ["aaa-0", "turno-cli", self],
+      ["bbb-1", "turno-browser", join(sb.home, store, "turno-browser/0.19.0/bb/node_modules/turno-browser")],
+    ] as const) {
+      mkdirSync(join(v11, group, "node_modules"), { recursive: true });
+      symlinkSync(real, join(v11, group, "node_modules", pkg));
+    }
+    const pnpmRoot = (method: string) => (method === "pnpm" ? v11 : undefined);
+    const { out, ran, ok } = await finish({ self, install: { method: "pnpm", root: self }, globalFolder: pnpmRoot });
+    expect(ran).toEqual([]);
+    expect(out).toEqual([
+      expect.stringMatching(/ is older than 0\.30\.0, .*; update it: pnpm add --global turno-browser@0\.30\.0$/),
+    ]);
+    expect(ok).toBe(true);
+    // pnpm cannot say where its groups are, and npm's folder has no copy: one line, exit 0.
+    const failed = (method: string) =>
+      method === "pnpm" ? new Error("`pnpm root --global` failed (exit 1)") : join(sb.home, NPM);
+    expect(await finish({ self, install: { method: "pnpm", root: self }, globalFolder: failed })).toEqual({
+      out: ["turno-browser: `pnpm root --global` failed (exit 1), so turno did not look there"],
+      ran: [],
+      ok: true,
+    });
+  });
+
+  it("prints the pnpm command for one in turno's own pnpm group, and installs in pnpm 10's one folder", async () => {
+    const group = "pnpm/global/v11/aaa-0/node_modules";
+    const self = turno(group);
+    browser(group, "0.30.0");
+    const asked: string[] = [];
+    const v11 = (method: string) => {
+      asked.push(method);
+      return method === "pnpm" ? join(sb.home, "pnpm/global/v11") : undefined;
+    };
+    const install = { method: "pnpm" as const, root: self };
+    // As new as the pin beside turno: no tool is asked anything.
+    expect(await finish({ self, install, globalFolder: v11 })).toEqual({ out: [], ran: [], ok: true });
+    expect(asked).toEqual([]);
+    browser(group, "0.19.0");
+    const r = await finish({ self, install, globalFolder: v11 });
+    expect([r.ran, r.out]).toEqual([
+      [],
+      [expect.stringMatching(/; update it: pnpm add --global turno-browser@0\.30\.0$/)],
+    ]);
+    // pnpm 10 keeps every global package in one folder, which it names: the update runs there.
+    const flat = "pnpm/global/5/node_modules";
+    const old = turno(flat);
+    browser(flat, "0.19.0");
+    const pnpm10 = (method: string) => (method === "pnpm" ? join(sb.home, flat) : undefined);
+    const { ran } = await finish({ self: old, install: { method: "pnpm", root: old }, globalFolder: pnpm10 });
+    expect(ran).toEqual([["pnpm", "add", "--global", "turno-browser@0.30.0"]]);
+  });
+
   it("prints, without a global command, for one in a project's node_modules", async () => {
     const self = turno("project/node_modules");
     browser("project/node_modules", "0.19.0");
@@ -133,13 +191,14 @@ describe("upgrade --finish and turno-browser", () => {
       fakeCommand(sb, "pnpm", `echo "$HOME/other-pnpm/node_modules"`);
       let r = await finish(deps);
       expect(r.ran).toEqual([]);
-      expect(r.out).toEqual([expect.stringMatching(/; update it to 0\.30\.0 with the tool that installed it$/)]);
+      // A copy in a pnpm group gets the command, printed: the group is not the folder pnpm names.
+      expect(r.out).toEqual([expect.stringMatching(/; update it: pnpm add --global turno-browser@0\.30\.0$/)]);
       fakeCommand(sb, "pnpm", "exit 1");
       r = await finish(deps);
       expect(r.ran).toEqual([]);
       expect(r.out).toEqual([
         expect.stringMatching(
-          /; `pnpm root --global` failed \(exit 1\), so turno cannot tell where it installs: update it to 0\.30\.0 with the tool that installed it$/,
+          /; `pnpm root --global` failed \(exit 1\), so turno cannot tell where it installs: update it: pnpm add --global turno-browser@0\.30\.0$/,
         ),
       ]);
       // No copy found anywhere, and npm cannot say where its global folder is: one line, exit 0.

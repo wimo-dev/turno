@@ -64,7 +64,7 @@ function isBrowserPackage(mod: unknown): mod is BrowserPackage {
  * package whose API_VERSION does not fit is refused with one message that says what to update.
  */
 export async function loadBrowser(
-  options: Pick<LoadOptions<BrowserPackage>, "global" | "env" | "importer" | "globalRoot"> = {},
+  options: Pick<LoadOptions<BrowserPackage>, "global" | "env" | "importer" | "globalRoot" | "unchecked"> = {},
 ): Promise<BrowserApi | undefined> {
   const mod = await loadOptional(OPTIONAL.browser, { ...options, api: BROWSER_API, guard: isBrowserPackage });
   return mod?.api;
@@ -91,7 +91,12 @@ async function askOnTerminal(question: string): Promise<boolean> {
 }
 
 export const defaultDeps: BrowserDeps = {
-  load: (io) => loadBrowser({ global: true, env: io.env }),
+  load: async (io) => {
+    const unchecked: string[] = [];
+    const mod = await loadBrowser({ global: true, env: io.env, unchecked });
+    for (const why of unchecked) io.err(`turno: ${why}, so turno did not look in pnpm's global folders`);
+    return mod;
+  },
   interactive: (io) => Boolean(io.ask),
   confirm: (question) => askOnTerminal(question),
 };
@@ -276,7 +281,9 @@ export function browserCommand(
 /** turno-browser when it loads without a word, for the registry: undefined when it does not. */
 export async function preload(): Promise<BrowserApi | null | undefined> {
   try {
-    return (await loadBrowser({ global: true, env: process.env })) ?? null;
+    const unchecked: string[] = [];
+    // Not found with a folder unchecked: the command looks again when it runs, and says which.
+    return (await loadBrowser({ global: true, env: process.env, unchecked })) ?? (unchecked.length ? undefined : null);
   } catch {
     // An API that does not fit: the command loads it again when it runs, and says what to update.
     return undefined;

@@ -208,10 +208,10 @@ export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, previe
     const f = folder("npm");
     return typeof f === "string" ? f : undefined;
   };
-  const found = findOptional(pkg, { env: io.env, self, globalRoot: npmRoot });
-  const npmFailed = asked.get("npm");
-  // Nothing was tried, so nothing failed; but the global folder went unchecked.
-  if (!found && npmFailed instanceof Error) io.out(`${pkg.name}: ${npmFailed.message}, so turno did not look there`);
+  const found = findOptional(pkg, { env: io.env, self, globalRoot: npmRoot, pnpmRoot: () => folder("pnpm") });
+  // Nothing was tried, so nothing failed; but a global folder went unchecked.
+  for (const failed of found ? [] : asked.values())
+    if (failed instanceof Error) io.out(`${pkg.name}: ${failed.message}, so turno did not look there`);
   if (!found || !isSemver(found.version)) return true;
   const compared = plain(found.version) && plain(pin);
   if (compared && compareVersions(found.version, pin) >= 0) return true;
@@ -228,8 +228,9 @@ export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, previe
     }
   };
   const there = typeof root === "string" && real(root) === real(dirname(found.dir));
-  // bun cannot say where it installs, so its command is only printed.
-  const line = there || theirs.method === "bun" ? steps?.map((s) => s.join(" ")).join(" && ") : undefined;
+  // bun cannot say where it installs, nor pnpm into which of its groups: their command is only printed.
+  const line =
+    there || theirs.method === "bun" || found.pnpmGroup ? steps?.map((s) => s.join(" ")).join(" && ") : undefined;
   const turno = preview ? "the new turno" : "this turno";
   const why = compared
     ? `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} is older than ${pin}, which ${turno} was published with`
