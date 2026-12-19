@@ -83,7 +83,24 @@ class FakePage {
   url() {
     return this.href;
   }
+  /** The window's size; null as on a page with no fixed viewport, which is read with `evaluate`. */
+  size: { width: number; height: number } | null = { width: 1000, height: 800 };
+  /** The queries with no box read: the window's size, `evaluate`, `count`, `scrollIntoViewIfNeeded`, each with the clock it ran at. */
+  queries: [string, number][] = [];
+  /** How long each of those queries takes on the test's clock. */
+  queryTakes = 0;
+  now: () => number = () => 0;
+  tick: (ms: number) => void = () => {};
+  query(name: string) {
+    this.queries.push([name, this.now()]);
+    this.tick(this.queryTakes);
+  }
   viewportSize() {
+    this.query("viewportSize");
+    return this.size;
+  }
+  async evaluate() {
+    this.query("evaluate");
     return { width: 1000, height: 800 };
   }
   moves() {
@@ -136,8 +153,11 @@ class FakeLocator {
     this.tick(this.boxTakes);
     return this.box;
   }
-  async scrollIntoViewIfNeeded() {}
+  async scrollIntoViewIfNeeded() {
+    this.page.query("scrollIntoViewIfNeeded");
+  }
   async count() {
+    this.page.query("count");
     return this.gone || this.absent ? 0 : 1;
   }
   async evaluate(fn: (el: unknown) => unknown) {
@@ -231,6 +251,8 @@ function setup(level: HumanizeLevel, seed = 1, options: HumanInputOptions = {}) 
   locator.tick = (ms) => {
     t += ms;
   };
+  page.tick = locator.tick;
+  page.now = () => t;
   const input = new HumanInput(
     { level, seed },
     {
@@ -376,18 +398,22 @@ describe("a humanized click", () => {
     }
   });
 
-  it("leaves a 1 ms click to Playwright at once, with no read, pause or path", async () => {
-    for (const level of ["full", "off"] as const) {
+  it("leaves a 1 ms click to Playwright at once, with no query, read, pause or path", async () => {
+    const cases = [
+      ["full", { width: 1000, height: 800 }],
+      ["full", null],
+      ["off", { width: 1000, height: 800 }],
+    ] as const;
+    const got: unknown[] = [];
+    for (const [level, size] of cases) {
       const s = setup(level);
+      s.page.size = size;
+      // Each query takes 50 ms here: one asked before the click would show in the time taken too.
+      s.page.queryTakes = 50;
       await s.wrapped.click({ timeout: 1 });
-      expect([level, s.locator.calls, s.page.moves(), s.sleeps, s.elapsed()]).toEqual([
-        level,
-        [["click", { timeout: 1 }]],
-        [],
-        [],
-        0,
-      ]);
+      got.push([level, size, s.locator.calls, s.page.queries, s.page.moves(), s.sleeps, s.elapsed()]);
     }
+    expect(got).toEqual(cases.map(([level, size]) => [level, size, [["click", { timeout: 1 }]], [], [], [], 0]));
   });
 
   it("leaves the element to Playwright once the wheel took what came before the click's half", async () => {
@@ -398,11 +424,18 @@ describe("a humanized click", () => {
     s.locator.boxTakes = 1;
     const t0 = s.elapsed();
     const wheels = s.page.log.length;
+    const queries = s.page.queries.length;
     await s.wrapped.click({ timeout: 400 });
     const [, o] = s.locator.calls.at(-1) as [string, { timeout: number; position?: unknown }];
     expect(s.page.log.slice(wheels).some((c) => c[0] === "wheel")).toBe(true);
-    // No read or move after the wheel: the click keeps its 200 ms, and the call fits its 400.
-    expect([o.timeout >= 200, o.position, s.elapsed() - t0 + o.timeout <= 400]).toEqual([true, undefined, true]);
+    // No read, scroll or move after the wheel: the click keeps its 200 ms, and the call fits its 400.
+    const scrolls = s.page.queries.slice(queries).filter(([name]) => name === "scrollIntoViewIfNeeded");
+    expect([o.timeout >= 200, o.position, scrolls, s.elapsed() - t0 + o.timeout <= 400]).toEqual([
+      true,
+      undefined,
+      [],
+      true,
+    ]);
   });
 
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {

@@ -308,13 +308,16 @@ const LATE_FIELD_MS = 1000;
 /**
  * One call's deadline. When the call gives a `timeout`, turno-browser's own steps (reading the
  * element's box, bringing it into view, the pauses and the pointer's path) and Playwright's action
- * after them share it, so the call takes no longer than it asked for. The steps end where the
- * action's reserve begins (`ACTION_RESERVE_MS`): each read and each pause is cut to what is left
- * before it. Without a timeout, each read is capped at `PREPARE_TIMEOUT_MS`, the pauses run in
- * full and the action keeps Playwright's default.
+ * after them share it. The steps end where the action's reserve begins (`ACTION_RESERVE_MS`):
+ * each read and each pause is cut to what is left before it. Without a timeout, each read is
+ * capped at `PREPARE_TIMEOUT_MS`, the pauses run in full and the action keeps Playwright's
+ * default.
  */
 interface Deadline {
-  /** How long one of the call's own reads may take: what is left before the reserve, at most `PREPARE_TIMEOUT_MS`. */
+  /**
+   * How long one of the call's own reads may take: what is left before the reserve, at most
+   * `PREPARE_TIMEOUT_MS`.
+   */
   wait(): number;
   /** `ms` of pause, cut to what is left before the reserve (0 once there). */
   pause(ms: number): number;
@@ -562,6 +565,8 @@ export class HumanInput {
     by: Deadline = this.deadline(),
   ): Promise<{ point: Point; box: Box } | undefined> {
     try {
+      // Nothing fits before the reserve: not even the window's size or the wheel, so Playwright's action goes at once.
+      if (by.spent()) return undefined;
       if (level === "full") await this.wheelIntoView(page, locator, by);
       // No read fits before the reserve any more: Playwright's own action finds the element.
       if (by.spent()) return undefined;
@@ -727,6 +732,8 @@ export class HumanInput {
   ): Promise<Record<string, unknown> | undefined> {
     if (options?.position !== undefined) return options;
     const by = this.deadline(options);
+    // Nothing fits before the reserve: not even counting the element, so Playwright's click goes at once.
+    if (by.spent()) return by.rest(options);
     if ((await locator.count().catch(() => 0)) === 0) return by.rest(options);
     if (by.spent()) return by.rest(options);
     const box = await locator.boundingBox({ timeout: by.wait() }).catch(() => null);
