@@ -146,7 +146,20 @@ whose name carries an earlier local date; its `startedAt` is in UTC)
 kept Chrome's default, a screenshot after each `browser_navigate`, and measured 64, 257 and 127 ms
 for Chrome against 25, 205 and 97 ms; memory was about the same (1,126 against 81 MB). An earlier,
 undated run (macOS 26.5, Chrome 157, Lightpanda 1.1.0 nightly, a busy machine) measured 913
-against 64 MB after the pages. Times move with how busy the machine is, so read them as a rough
+against 64 MB after the pages.
+
+The screenshot is now taken after the call returns, so `browser_navigate` with Chrome's default
+returns sooner than in that run. With the screenshots on, the same three pages and calls as
+`bench/browser/engines.mjs`, Chrome only, five runs of five opens each, interleaved, at background
+priority (which keeps the benchmark on the efficiency cores), the build before that change
+(`ec447d92`) against the build with it, `browser_navigate` alone took 292 and 96 ms (article), 971
+and 738 ms (2,000 links) and 411 and 327 ms (500 rows). A `browser_snapshot` sent right after it
+waits for the screenshot first, so open and snapshot took 324 and 245 ms, 1,530 and 1,615 ms, and
+598 and 662 ms; a caller that pauses between the two, as a model does while it reads the result,
+does not wait. With the screenshots off the two builds took 116 and 127 ms, 1,392 and 1,211 ms, and
+452 and 492 ms.
+
+Times move with how busy the machine is, so read them as a rough
 ratio, not a promise. Your numbers will differ.
 
 On the evaluation suite (`pnpm bench:browser --a lightpanda`, nine of its ten scripted tasks, all

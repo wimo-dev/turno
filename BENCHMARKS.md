@@ -75,3 +75,20 @@ sessions; `mcpd` stayed between 59 and 96 MiB and most of the spread was in the 
   never calls them.
 - Run it on your own machine with your own servers before quoting a number: `turno mcp list`
   shows what you run, and the script's `SERVERS` list is easy to edit.
+
+## turno-browser evaluation suite
+
+The browser server has its own benchmarks in `bench/browser`; [the docs page](https://turno.wimo.dev/docs/benchmarks#turno-browser) describes each of them. The evaluation suite runs eleven scripted tasks on local pages, the same calls in every configuration, and checks the result from what the page received.
+
+### Results
+
+Apple M3 laptop with 16 GB, Chrome 158 headless, three rounds in one run with the configurations in turn and the order rotating each round, the whole benchmark at background priority (`taskpolicy -c background`, which keeps it on the efficiency cores, so compare these times with each other only). A run started only while the 1-minute load average was under 15 and no build ran. The build before the changes that make a call return sooner is commit `ec447d92`.
+
+| Configuration | Suite, median of three round totals | Passed | Actions on another element than the one named |
+|---|---|---|---|
+| `default`, build before | 63,351 ms | 32 of 33 | 0 of 105 |
+| `default`, build with the changes | 46,547 ms | 33 of 33 | 0 of 111 |
+| `lean`, build before | 30,707 ms | 33 of 33 | 0 of 111 |
+| `lean`, build with the changes | 34,335 ms | 33 of 33 | 0 of 111 |
+
+`lean` is the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`. The one run that did not pass lost an element while another process loaded the machine. A click took 980 ms at the median before the changes and 772 ms with them, `browser_fill_form` 1,347 and 772 ms, and a click on a link to a page that changes every frame 11,923 and 1,331 ms. A call that only reads, sent right after an action, takes longer: it waits for the screenshot the action's recording is still taking (`browser_snapshot` 40 and 207 ms). The per-task and per-tool times are in the docs page; the busy-page times come from `node bench/browser/wait-ceiling.mjs --before <build> --runs 5`.
