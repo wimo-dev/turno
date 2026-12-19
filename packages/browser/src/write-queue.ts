@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import { replaceFileSync } from "turno-core/paths";
@@ -15,13 +15,23 @@ import { replaceFileSync } from "turno-core/paths";
  * logged and dropped alone: it is never thrown into a later call, and the next write of the file
  * still runs. A reader of this process waits for the file's writes first (`fileWritten`), a
  * removal drops them (`dropWrites`), and the server's close waits for every write (`writesSettled`).
+ * A process that exits before its writes land (the shutdown deadline) writes the newest text of
+ * each file on its way out (`flushWritesNow`), so a result's flow is not lost with the queue.
  */
+
+interface Write {
+  text: string;
+  tidy: (() => void)[];
+  generation: number;
+}
 
 interface FileQueue {
   /** The last write of the file, settled when it landed, failed or was dropped. */
   tail: Promise<void>;
   /** The write still waiting its turn: a later write replaces its text. */
-  waiting?: { text: string; tidy: (() => void)[] };
+  waiting?: Write;
+  /** The newest write asked for that has not landed: what an exit writes at once. */
+  last?: Write;
   /** Bumped by `dropWrites`: a write of an earlier generation does not land. */
   generation: number;
 }
@@ -29,23 +39,48 @@ interface FileQueue {
 const queues = new Map<string, FileQueue>();
 
 async function writeNow(file: string, text: string, current: () => boolean): Promise<boolean> {
-  await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+  const made = await mkdir(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
-  await writeFile(tmp, text, { mode: 0o600 });
+  try {
+    await writeFile(tmp, text, { mode: 0o600 });
+  } catch (error) {
+    // The folder went with a removal while it was being made: nothing to write any more.
+    if (!current()) return false;
+    throw error;
+  }
   // Checked with the rename in one step: a removal in between cannot be written over.
   if (!current()) {
     rmSync(tmp, { force: true });
+    if (made) removeEmptyFolders(dirname(file), made);
     return false;
   }
   replaceFileSync(tmp, file);
   return true;
 }
 
+/** Removes `dir` and its parents up to `top` while they are empty: the folders a dropped write made. */
+function removeEmptyFolders(dir: string, top: string): void {
+  for (let at = dir; ; at = dirname(at)) {
+    try {
+      rmdirSync(at);
+    } catch {
+      return; // not empty (a later write's file), or gone already
+    }
+    if (at === top || dirname(at) === at) return;
+  }
+}
+
+let flushOnExit = false;
+
 /**
  * Writes `text` to `file` after what is queued for it, then runs `then` (tidying after the write:
  * best effort, and quiet). Returns at once.
  */
 export function writeLater(file: string, text: string, then?: () => void): void {
+  if (!flushOnExit) {
+    flushOnExit = true;
+    process.once("exit", flushWritesNow);
+  }
   const queue: FileQueue = queues.get(file) ?? { tail: Promise.resolve(), generation: 0 };
   queues.set(file, queue);
   if (queue.waiting) {
@@ -53,14 +88,16 @@ export function writeLater(file: string, text: string, then?: () => void): void 
     if (then) queue.waiting.tidy.push(then);
     return;
   }
-  const write = { text, tidy: then ? [then] : [] };
-  queue.waiting = write;
   const generation = queue.generation;
+  const write: Write = { text, tidy: then ? [then] : [], generation };
+  queue.waiting = write;
+  queue.last = write;
   const current = () => queue.generation === generation;
   const tail = queue.tail
     .then(async () => {
       if (queue.waiting === write) queue.waiting = undefined;
       if (!current() || !(await writeNow(file, write.text, current))) return;
+      if (queue.last === write) queue.last = undefined;
       for (const tidy of write.tidy)
         try {
           tidy();
@@ -99,8 +136,31 @@ export function dropWrites(path: string): boolean {
   for (const [, queue] of pending) {
     queue.generation++;
     queue.waiting = undefined;
+    queue.last = undefined;
   }
   return pending.length > 0;
+}
+
+/**
+ * Writes the newest text of each file whose write has not landed, now and synchronously: what the
+ * process runs as it exits, when it does not wait for the queue. A dropped write is not written.
+ */
+export function flushWritesNow(): void {
+  for (const [file, queue] of queues) {
+    const last = queue.last;
+    if (!last || last.generation !== queue.generation) continue;
+    queue.last = undefined;
+    try {
+      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+      const tmp = `${file}.${process.pid}.exit.tmp`;
+      writeFileSync(tmp, last.text, { mode: 0o600 });
+      replaceFileSync(tmp, file);
+    } catch (error) {
+      process.stderr.write(
+        `turno-browser-mcp: could not write ${file}: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
+  }
 }
 
 /** Waits until every write asked for so far, and any asked for meanwhile, has landed or failed. */

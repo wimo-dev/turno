@@ -20,7 +20,7 @@ import {
 } from "../src/flows.js";
 import { addIdentity, removeIdentity } from "../src/identities.js";
 import { type Sandbox, sandbox, expectMode } from "./helpers/sandbox.js";
-import { writeLater, writesSettled } from "../src/write-queue.js";
+import { dropWrites, flushWritesNow, writeLater, writesSettled } from "../src/write-queue.js";
 
 /** Flow files: format, parameters, storage per identity. */
 
@@ -189,6 +189,48 @@ describe("writes after the result", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("writes after the result, queued behind one another", () => {
+  it("collapses the writes asked for while one is under way into one with the latest text", async () => {
+    const file = join(sb.home, "queue", "cache.json");
+    const seen: string[] = [];
+    const tidy = (n: string) => () => seen.push(`${n}: ${readFileSync(file, "utf8")}`);
+    writeLater(file, "1\n", tidy("1"));
+    // The first write is under way: the next two wait behind it, as one.
+    await Promise.resolve();
+    writeLater(file, "2\n", tidy("2"));
+    writeLater(file, "3\n", tidy("3"));
+    await writesSettled();
+    expect(seen).toEqual(["1: 1\n", "2: 3\n", "3: 3\n"]);
+  });
+
+  it("writes what has not landed at once when the process exits, but not a write dropped before", async () => {
+    const kept = join(sb.home, "exit", "kept.json");
+    const dropped = join(sb.home, "exit", "dropped.json");
+    writeLater(kept, "kept\n");
+    writeLater(dropped, "dropped\n");
+    dropWrites(dropped);
+    // What the exit handler runs: nothing of the queue has landed yet.
+    flushWritesNow();
+    expect(readFileSync(kept, "utf8")).toBe("kept\n");
+    expectMode(kept, 0o600);
+    expect(existsSync(dropped)).toBe(false);
+    await writesSettled();
+    expect(readFileSync(kept, "utf8")).toBe("kept\n");
+    expect(existsSync(dropped)).toBe(false);
+  });
+
+  it("leaves no folder behind when the files under it are removed while a write makes it", async () => {
+    const dir = join(sb.home, "flows-of-gone");
+    writeLater(join(dir, "auto-1.json"), "{}\n");
+    // The removal comes while the write's folder is being made.
+    await Promise.resolve();
+    dropWrites(dir);
+    rmSync(dir, { recursive: true, force: true });
+    await writesSettled();
+    expect(existsSync(dir)).toBe(false);
   });
 });
 
