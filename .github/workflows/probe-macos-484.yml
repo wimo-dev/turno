@@ -1,0 +1,36 @@
+name: probe-macos-484
+
+# Throwaway: A's own-change test (page-api.test.ts, the one that failed on main's macOS node 24
+# run) 30 times on 94331ae4 and 30 times on the posted-tick change, with the settle check's trace.
+on:
+  push:
+    branches: [probe/macos-484]
+
+permissions: {}
+
+jobs:
+  probe:
+    name: probe 484 (macos-latest, node 24)
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: checkouts (main 94331ae4, B 2bd02243), instrumented
+        run: |
+          git worktree add ../main 94331ae4d1da24e3a9ce86a771d879be7ac46388
+          git worktree add ../b 2bd0224309238029dbefc0cc48b9a2ad527f9dbc
+          for side in main b; do
+            node probe/m484/patch.mjs ../$side
+            (cd ../$side && pnpm install --frozen-lockfile && pnpm --filter turno-core --filter turno-browser run build)
+          done
+      - run: bash probe/m484/loop.sh 3
