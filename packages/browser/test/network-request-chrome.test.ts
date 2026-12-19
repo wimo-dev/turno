@@ -306,7 +306,11 @@ describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => 
     let text = await capture("list");
     for (
       let i = 0;
-      i < 50 && !["page=own", "page=srcdoc", "page=blank", "page=hash"].every((p) => text.includes(p));
+      // Until each request is listed with its answer, not only sent.
+      i < 50 &&
+      !["page=own&token=[redacted]", "page=srcdoc", "page=blank", "page=hash"].every((p) =>
+        text.includes(`${p} => [200]`),
+      );
       i++
     )
       text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
