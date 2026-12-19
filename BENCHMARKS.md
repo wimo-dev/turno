@@ -82,13 +82,13 @@ The browser server has its own benchmarks in `bench/browser`; [the docs page](ht
 
 ### Results
 
-Apple M3 laptop with 16 GB, Chrome 158 headless, three rounds in one run with the configurations in turn and the order rotating each round, the whole benchmark at background priority (`taskpolicy -c background`, which keeps it on the efficiency cores, so compare these times with each other only). A run started only while the 1-minute load average was under 15 and no build ran. The build before the changes that make a call return sooner is commit `ec447d92`.
+A devbox (Linux, 8 cores, AMD EPYC 7R13, 31 GB), Chrome 159 headless, at normal priority, three rounds in one run with the configurations in turn and the order rotating each round. Each part of the run started only while the 1-minute load average was under 2. The build before the changes that make a call return sooner is commit `96874153`.
 
 | Configuration | Suite, median of three round totals | Passed | Actions on another element than the one named |
 |---|---|---|---|
-| `default`, build before | 63,351 ms | 32 of 33 | 0 of 105 |
-| `default`, build with the changes | 46,547 ms | 33 of 33 | 0 of 111 |
-| `lean`, build before | 30,707 ms | 33 of 33 | 0 of 111 |
-| `lean`, build with the changes | 34,335 ms | 33 of 33 | 0 of 111 |
+| `default`, build before | 16,643 ms | 33 of 33 | 0 of 111 |
+| `default`, build with the changes | 13,348 ms | 33 of 33 | 0 of 111 |
+| `lean`, build before | 11,380 ms | 33 of 33 | 0 of 111 |
+| `lean`, build with the changes | 11,811 ms | 33 of 33 | 0 of 111 |
 
-`lean` is the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`. The one run that did not pass lost an element while another process loaded the machine. A click took 980 ms at the median before the changes and 772 ms with them, `browser_fill_form` 1,347 and 772 ms, and a click on a link to a page that changes every frame 11,923 and 1,331 ms. A call that only reads, sent right after an action, takes longer: it waits for the screenshot the action's recording is still taking (`browser_snapshot` 40 and 207 ms). The per-task and per-tool times are in the docs page; the busy-page times come from `node bench/browser/wait-ceiling.mjs --before <build> --runs 5`.
+`lean` is the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`. A click took 266 ms at the median before the changes and 226 ms with them, `browser_fill_form` 337 and 193 ms, and a click on a link to a page that changes every frame 11,167 and 703 ms. A call that only reads takes about as long as before (`browser_snapshot` 14 and 14 ms): it does not wait for the screenshot of the action before it. With a pause of 1 s before each call, one round of every task spent 11,173 ms in calls with `default` after the changes and 10,253 ms with `lean` before them. The per-task and per-tool times are in the docs page; the busy-page times come from `node bench/browser/wait-ceiling.mjs --before <build> --runs 5`.

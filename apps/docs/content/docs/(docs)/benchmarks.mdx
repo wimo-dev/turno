@@ -212,41 +212,41 @@ Every run of both configurations succeeded, with the same calls and tokens: a sh
 
 ### Evaluation suite, build against build
 
-The suite ran on two builds in one run: the build before the changes that make a call return sooner (commit `ec447d92`, "before") and the build with them ("after"). Each ran in two configurations: `default`, the server as installed, and `lean`, the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`, which turn off what a call does besides its action. Every task, three rounds, the four configurations in turn with the order rotating from one round to the next. Chrome 158 headless on an Apple M3 laptop with 16 GB, with the whole benchmark at background priority (`taskpolicy -c background`), which keeps it on the four efficiency cores and makes CPU work about two to three times slower than at normal priority: compare these times with each other, not with times from elsewhere. A run started only while the 1-minute load average was under 15 and no build ran on the machine. The task times are medians of three runs, and the last row is the median of the three round totals.
+The suite ran on two builds in one run: the build before the changes that make a call return sooner (commit `96874153`, "before") and the build with them ("after"). Each ran in two configurations: `default`, the server as installed, and `lean`, the `identity.json` keys `"cursor": "off"`, `"live": {"enabled": false}` and `"record": {"screenshots": false, "flows": false}`, which turn off what a call does besides its action. Every task, three rounds, the four configurations in turn with the order rotating from one round to the next. Chrome 159 headless on a devbox, a Linux server with 8 cores (AMD EPYC 7R13) and 31 GB, at normal priority. Each part of the run started only while the 1-minute load average was under 2. The task times are medians of three runs, and the last row is the median of the three round totals.
 
 | Task | `default` before | `default` after | `lean` before | `lean` after |
 |---|---|---|---|---|
-| `form` | 2,659 ms | 2,514 ms | 1,494 ms | 1,471 ms |
-| `popup` | 3,668 ms | 2,331 ms | 1,662 ms | 1,819 ms |
-| `overlay` | 2,794 ms | 3,565 ms | 1,978 ms | 2,058 ms |
-| `slow` | 3,941 ms | 3,708 ms | 3,847 ms | 3,460 ms |
-| `tabs` | 20,618 ms | 15,041 ms | 8,994 ms | 11,012 ms |
-| `shadow` | 2,096 ms | 2,222 ms | 965 ms | 925 ms |
-| `frames` | 3,324 ms | 4,002 ms | 2,613 ms | 2,521 ms |
-| `dialog` | 1,874 ms | 1,314 ms | 820 ms | 1,150 ms |
-| `find` | 1,118 ms | 995 ms | 979 ms | 764 ms |
-| `count` | 628 ms | 966 ms | 429 ms | 513 ms |
-| `clicks` | 11,483 ms | 10,748 ms | 6,570 ms | 6,334 ms |
-| All eleven | 63,351 ms | 46,547 ms | 30,707 ms | 34,335 ms |
+| `form` | 741 ms | 535 ms | 428 ms | 448 ms |
+| `popup` | 812 ms | 587 ms | 464 ms | 498 ms |
+| `overlay` | 1,013 ms | 855 ms | 758 ms | 791 ms |
+| `slow` | 3,033 ms | 2,962 ms | 2,903 ms | 2,915 ms |
+| `tabs` | 5,803 ms | 4,025 ms | 3,182 ms | 3,265 ms |
+| `shadow` | 485 ms | 398 ms | 343 ms | 335 ms |
+| `frames` | 917 ms | 755 ms | 622 ms | 645 ms |
+| `dialog` | 419 ms | 332 ms | 264 ms | 293 ms |
+| `find` | 326 ms | 326 ms | 310 ms | 311 ms |
+| `count` | 180 ms | 177 ms | 154 ms | 158 ms |
+| `clicks` | 2,917 ms | 2,408 ms | 1,926 ms | 2,139 ms |
+| All eleven | 16,643 ms | 13,348 ms | 11,380 ms | 11,811 ms |
 
-Every task passed in every run, except one run of `tabs` on the `default` build before, which lost an element while another process loaded the machine. No action landed on another element than the one the call named, in 111 actions per configuration (105 for `default` before). The task times move by 10% or more from run to run on this machine, so read the totals: the total of `default` was lower after the changes in each of the three rounds, and an earlier run of the same two builds in the `default` configuration, three rounds, took 61,076 ms before and 44,921 ms after. `lean` has no screenshot, flows or cursor for the changes to move, so it is not faster after them: its calls below take the same time, and its totals differ by 12% the other way here (34,335 ms after, 30,707 ms before) and by 9% the other way in a first run of the `lean` configurations (37,178 ms after, 40,759 ms before), which is the noise of three rounds.
+Every task passed in every run, and no action landed on another element than the one the call named, in 111 actions per configuration. The total of `default` was lower after the changes in each of the three rounds (16,630 to 16,705 ms before, 13,326 to 13,402 ms after). `lean` has no screenshot, flows or cursor for the changes to move; its total was 3.8% higher after them (11,336 to 11,428 ms before, 11,744 to 11,838 ms after).
 
 By tool, the median call in the same run, in ms:
 
 | Tool | Calls, `default` after | `default` before | `default` after | `lean` before | `lean` after |
 |---|---|---|---|---|---|
-| `browser_click` | 102 | 980 | 772 | 563 | 552 |
-| `browser_type` | 9 | 606 | 166 | 106 | 143 |
-| `browser_fill_form` | 3 | 1,347 | 772 | 517 | 402 |
-| `browser_navigate` | 33 | 375 | 397 | 220 | 222 |
-| `browser_tabs` | 129 | 237 | 59 | 36 | 35 |
-| `browser_handle_dialog` | 3 | 529 | 195 | 222 | 324 |
-| `browser_snapshot` | 33 | 40 | 207 | 40 | 39 |
-| `browser_find` | 33 | 49 | 197 | 43 | 38 |
-| `browser_wait_for` | 24 | 81 | 226 | 46 | 48 |
-| `browser_read` | 3 | 120 | 365 | 148 | 155 |
+| `browser_click` | 102 | 266 | 226 | 186 | 198 |
+| `browser_type` | 9 | 120 | 70 | 54 | 55 |
+| `browser_fill_form` | 3 | 337 | 193 | 157 | 155 |
+| `browser_navigate` | 33 | 83 | 74 | 55 | 53 |
+| `browser_tabs` | 129 | 63 | 19 | 14 | 13 |
+| `browser_handle_dialog` | 3 | 189 | 125 | 127 | 125 |
+| `browser_snapshot` | 33 | 14 | 14 | 12 | 13 |
+| `browser_find` | 33 | 16 | 16 | 15 | 15 |
+| `browser_wait_for` | 24 | 17 | 23 | 15 | 14 |
+| `browser_read` | 3 | 55 | 60 | 55 | 53 |
 
-The calls that act return sooner, and a call that only reads takes longer. After an action, the recording takes its screenshot once the result has been sent, and a call that begins before the screenshot is done waits for it first. The suite has no model between its calls, so it sends the next call at once and every read after an action pays for the screenshot. An agent whose model takes a second or more to answer does not wait. The per-call timing (`do --metrics`, `_meta.timing`) shows the wait as `observe`. Over three runs of the `clicks` task with one feature off at a time, the `observe` time of a run summed to 2,568 ms with the defaults, 15 ms with `record.screenshots` off, 1,966 ms with `record.flows` off, 1,643 ms with `live.enabled` off and 1,677 ms with `cursor` off, against 2 ms for `lean`.
+The calls that act return sooner, and a call that only reads takes about as long as before. After an action, the recording takes its screenshot once the result has been sent. The next call that acts waits for that screenshot first (the per-call timing, `do --metrics` or `_meta.timing`, shows the wait as `observe`); a call that only reads (`browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_tabs` list, the console and network reads) goes on meanwhile. The suite has no model between its calls, so it sends the next call at once. With a pause of 1 s before each call, as a model takes to answer, one more round of every task summed the time spent in calls, pauses left out: 15,393 ms before and 11,173 ms after with `default`, 10,253 ms before and 10,901 ms after with `lean`. Every run passed there too.
 
 ### Per-call storage work
 

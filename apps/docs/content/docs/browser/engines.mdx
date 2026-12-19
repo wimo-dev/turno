@@ -150,14 +150,12 @@ against 64 MB after the pages.
 
 The screenshot is now taken after the call returns, so `browser_navigate` with Chrome's default
 returns sooner than in that run. With the screenshots on, the same three pages and calls as
-`bench/browser/engines.mjs`, Chrome only, five runs of five opens each, interleaved, at background
-priority (which keeps the benchmark on the efficiency cores), the build before that change
-(`ec447d92`) against the build with it, `browser_navigate` alone took 292 and 96 ms (article), 971
-and 738 ms (2,000 links) and 411 and 327 ms (500 rows). A `browser_snapshot` sent right after it
-waits for the screenshot first, so open and snapshot took 324 and 245 ms, 1,530 and 1,615 ms, and
-598 and 662 ms; a caller that pauses between the two, as a model does while it reads the result,
-does not wait. With the screenshots off the two builds took 116 and 127 ms, 1,392 and 1,211 ms, and
-452 and 492 ms.
+`bench/browser/engines.mjs`, Chrome 159 only, five runs of five opens each, interleaved, on a
+devbox (Linux, 8 cores), the build before that change (`96874153`) against the build with it,
+`browser_navigate` alone took 86 and 71 ms (article), 377 and 341 ms (2,000 links) and 159 and
+127 ms (500 rows). A `browser_snapshot` sent right after it does not wait for the screenshot, so
+open and snapshot took 99 and 83 ms, 614 and 572 ms, and 245 and 219 ms. With the screenshots off
+the two builds took 60 and 56 ms, 595 and 603 ms, and 213 and 212 ms.
 
 Times move with how busy the machine is, so read them as a rough
 ratio, not a promise. Your numbers will differ.
