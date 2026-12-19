@@ -256,8 +256,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
 
   # turno-input, the native input helper: its tests, then the X11 backend on an Xvfb display of
-  # its own. A pull request or a merge group runs it only when it changes native/ or this
-  # workflow, compared with the base as in macos-scope; otherwise the steps are skipped, which
+  # its own. A pull request or a merge group runs it only when it changes native/, this workflow
+  # or the crate license scripts, compared with the base as in macos-scope; otherwise the steps are skipped, which
   # counts as passing. Pushes to main always run it.
   turno-input:
     name: turno-input (linux)
@@ -293,7 +293,7 @@ jobs:
             echo "The base could not be read: the helper is checked."
             exit 0
           fi
-          if echo "$changed" | grep -qE '^(native/|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(native/|\.github/workflows/ci\.yml$|scripts/(crate|allowed)-licenses\.mjs$)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Skipped: nothing under native/ changes."
@@ -303,7 +303,7 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         run: |
           channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy
+          rustup toolchain install "$channel" --profile minimal --component rustfmt,clippy,rust-src
       - name: Xvfb
         if: steps.scope.outputs.run == 'true'
         run: command -v xvfb-run || { sudo apt-get update && sudo apt-get install -y xvfb; }
@@ -313,10 +313,10 @@ jobs:
         if: steps.scope.outputs.run == 'true'
       - run: cargo test --locked
         if: steps.scope.outputs.run == 'true'
-      # THIRD_PARTY_NOTICES.md lists the crates in the released binaries from this file.
-      - name: Crate licenses match cargo tree
+      # The THIRD_PARTY_LICENSES.txt a release would carry: every linked crate allowed, with its texts.
+      - name: Crate licenses
         if: steps.scope.outputs.run == 'true'
-        run: node ../../scripts/crate-licenses.mjs
+        run: node ../../scripts/crate-licenses.mjs --out "$RUNNER_TEMP/THIRD_PARTY_LICENSES.txt"
       - name: X11 backend on Xvfb
         if: steps.scope.outputs.run == 'true'
         env:
