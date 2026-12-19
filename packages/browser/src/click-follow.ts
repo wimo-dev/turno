@@ -22,7 +22,11 @@ export const CLOSE_PREVIOUS_SHARED =
 
 const indexOf = (context: Tabs, page: Page) => context.tabs().findIndex((t) => t.page === page);
 
-/** The stock tools with browser_click's `follow` and `closePrevious`. */
+/** What browser_click's description adds to upstream's. */
+export const LATER_CHANGE =
+  " A change the page makes later on a timer may not be in the result: wait for it with browser_wait_for.";
+
+/** The stock tools with browser_click's `follow` and `closePrevious`, and a word in its description on later changes. */
 export function clickFollowTools<T extends UpstreamTool>(tools: readonly T[]): T[] {
   const { z } = upstream().utils;
   return tools.map((tool) => {
@@ -77,6 +81,12 @@ export function clickFollowTools<T extends UpstreamTool>(tools: readonly T[]): T
       follow: z.boolean().optional().describe("Switch to the tab the click opens; with none within 2 s, stay"),
       closePrevious: z.boolean().optional().describe("With follow, close the tab the click came from"),
     };
-    return { ...tool, schema: { ...tool.schema, inputSchema: tool.schema.inputSchema.extend(options) }, handle };
+    // The result shows the page once the click's own changes settle (`action-wait.ts`).
+    const description = `${tool.schema.description}${LATER_CHANGE}`;
+    return {
+      ...tool,
+      schema: { ...tool.schema, description, inputSchema: tool.schema.inputSchema.extend(options) },
+      handle,
+    };
   });
 }

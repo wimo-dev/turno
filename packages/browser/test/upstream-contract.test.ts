@@ -8,6 +8,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { TUNING_FLAGS, buildArgv } from "../src/argv.js";
+import { LATER_CHANGE } from "../src/click-follow.js";
 import { mcpEntryPath } from "../src/patchright.js";
 import { TURNO_TOOLS, checkTurnoTools } from "../src/tools.js";
 import { BACKGROUND_SWITCHES } from "../src/tuning.js";
@@ -160,8 +161,11 @@ describe("upstream contract (patchright-core 1.64.3)", () => {
       const { filename, ...options } = pdf.inputSchema.properties as Record<string, unknown>;
       expect(Object.keys(options)).toContain("pageRanges");
       pdf.inputSchema.properties = { filename };
-      // browser_click takes `follow` and `closePrevious` besides upstream's (`click-follow.ts`).
-      const click = tools.find((t) => t.name === "browser_click")!;
+      // browser_click takes `follow` and `closePrevious` besides upstream's, and its description
+      // says a later change may not be in the result (`click-follow.ts`).
+      const click = tools.find((t) => t.name === "browser_click")! as (typeof tools)[number] & { description: string };
+      expect(click.description.endsWith(LATER_CHANGE)).toBe(true);
+      click.description = click.description.slice(0, -LATER_CHANGE.length);
       const { follow, closePrevious, ...clickStock } = click.inputSchema.properties as Record<string, unknown>;
       expect(follow).toBeDefined();
       expect(closePrevious).toBeDefined();

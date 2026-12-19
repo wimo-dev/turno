@@ -323,7 +323,8 @@ while a dialog is open (the dialog task was left out, so that one never runs).
 `"settle": "100ms"` in `identity.json`
 (`turno-browser set school --settle 100ms`) lowers that limit (Playwright's own
 `--timeout-settle` wins over it). A change a page makes later on a timer, with no request, may
-not be in the result yet: wait for it with `browser_wait_for`. Camoufox and read mode keep
+not be in the result yet: wait for it with `browser_wait_for`, as `browser_click`'s description
+tells the agent. Camoufox and read mode keep
 Playwright's wait.
 
 On the same pages with the rule above (`node bench/browser/wait-ceiling.mjs --before <build> --runs

@@ -240,6 +240,8 @@ async function site(): Promise<{
       <a id="file" href="/api/file">Export</a>
       <button id="ask" onclick="if (confirm('Delete it?')) document.title = 'confirmed'">Delete</button>
       <script>new MutationObserver(() => { document.title = "mutated"; }).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });</script>`,
+    // A click whose change the page writes 150 ms later, on a timer, with no request.
+    "/later-text": `<title>later</title><button id="go" onclick="setTimeout(() => { document.getElementById('out').textContent = 'Saved'; }, 150)">Go</button><p id="out">Draft</p>`,
     // A confirm whose message holds an address with a token, and a prompt.
     "/dialogs": `<title>dialogs</title><button id="confirm" onclick="confirm('Go to http://next.test/a?token=tok_live_9f8e7d6c5b4a now?')">Confirm</button>
       <button id="prompt" onclick="document.title = 'name:' + prompt('Name?')">Prompt</button>
@@ -746,6 +748,20 @@ describe.skipIf(reason !== undefined)(
       expect(await call(client, "browser_click", { target: "#load" })).toContain("- Page Title: loaded");
       // A link that downloads a file navigates nowhere: its request never finishes as a page.
       expect((await elapsed("#file")).ms).toBeLessThan(limit);
+    }, 90_000);
+
+    it("lets browser_wait_for see a change the page writes on a timer after the click returned", async () => {
+      const web = await site();
+      onTestFinished(() => web.close());
+      const client = await start("later");
+      const { tools } = await client.listTools();
+      expect(tools.find((t) => t.name === "browser_click")?.description).toMatch(/later on a timer.*browser_wait_for/);
+      await call(client, "browser_navigate", { url: `${web.url}/later-text` });
+      await call(client, "browser_click", { target: "#go" });
+      // The click may return before the timer: the wait for the text the agent expects sees it.
+      // ("Go" and "Draft" read as "GoDraft" to a text match: no word the page will show.)
+      expect(await call(client, "browser_wait_for", { text: "Saved" })).not.toMatch(/### Error/);
+      expect(await call(client, "browser_snapshot")).toContain("paragraph: Saved");
     }, 90_000);
 
     it("says in a JSON result how the wait after the action ended, and leaves the text result as it was", async () => {
