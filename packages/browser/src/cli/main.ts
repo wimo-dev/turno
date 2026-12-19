@@ -30,9 +30,9 @@ import type { CliDeps } from "./context.js";
  * differ. The MCP server itself is the other program of this package, `turno-browser-mcp`.
  *
  * This file loads only what every run needs. `--version` loads nothing more, `do` (and its short
- * form `<id> <action>`) loads its own modules (`do-entry.ts`), and the other commands load the whole table (`commands.ts`, and the
- * `api` it is called with) when one of them runs, so a call from an agent does not wait for the
- * host, the doctor, the vault and the engines to load.
+ * form `<id> <action>`) loads its own modules (`do-entry.ts`), and the other commands load the
+ * whole table (`commands.ts`, and the `api` it is called with) when one of them runs, so a call
+ * from an agent does not wait for the host, the doctor, the vault and the engines to load.
  */
 
 const PROGRAM = "turno-browser";
