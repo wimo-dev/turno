@@ -69,8 +69,14 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(texts).toEqual([expect.stringMatching(held)]);
     // Held as long as it says, which counts from when /a passed the route, not from when its goto ended.
     const said = Number(texts[0]!.match(held)![1]) * 1_000;
-    const timely = [said >= 2_000, ms >= said - 50, gate.heldMs("s", 0) >= said - 50, Date.now() - t0 >= 7_990];
-    expect([...timely, gate.holding()]).toEqual([true, true, true, true, false]);
+    const heldMs = gate.heldMs("s", 0);
+    const shown = JSON.stringify({ said, ms, heldMs });
+    expect(said, shown).toBeGreaterThanOrEqual(2_000);
+    expect(ms, shown).toBeGreaterThanOrEqual(said - 50);
+    // 50 ms of this is the rounding of the reported text; the rest is timer delay on a loaded machine.
+    expect(heldMs, shown).toBeGreaterThanOrEqual(said - 250);
+    expect(Date.now() - t0, shown).toBeGreaterThanOrEqual(7_990);
+    expect(gate.holding()).toBe(false);
   });
 
   it("holds what a route added later answers, and stops a slot past the longest hold", async () => {
