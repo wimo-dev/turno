@@ -59,7 +59,7 @@ jobs:
           git diff -z --no-renames --name-only "$BASE" HEAD > "$RUNNER_TEMP/changed"
           why=""
           if [ "$LABELED" = "true" ]; then why="the macos label"; fi
-          always='^(packages/(turno|core)/src/|scripts/|bench/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|(packages/[^/]+/)?tsconfig[^/]*\.json$|(packages/[^/]+/)?vitest\.config\.[mc]?[jt]s$|\.github/workflows/ci\.yml$)'
+          always='^(packages/(turno|core)/src/|scripts/|bench/|package\.json$|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|(packages/[^/]+/)?tsconfig[^/]*\.json$|(packages/[^/]+/)?vitest\.config\.[mc]?[jt]s$|packages/browser/src/action-wait\.ts$|\.github/workflows/ci\.yml$)'
           platform='process\.platform|os\.platform\(|NodeJS\.Platform|"(darwin|linux|win32)"|darwin|launchctl|keychain|lstart|osascript|scutil|sysctl|networksetup|\.plist|/Applications|Library/|getuid'
           while IFS= read -r -d '' f; do
             [ -n "$why" ] && break

@@ -17,7 +17,9 @@ Other helpers:
   first on the sandbox `PATH`.
 - `e2e.ts`: `realBinEnv(sb, extra)` is the env for a real agent binary (claude, codex,
   cursor-agent), built from the sandbox env; `hasBinary(cmd)` probes `cmd --version` inside a
-  throwaway sandbox. `networkE2e` is true with `TURNO_E2E_NETWORK=1`.
+  throwaway sandbox. `needBuiltCli(file)` fails a test that needs the built CLI before its
+  agent starts, naming `pnpm --filter turno-cli run build`. `networkE2e` is true with
+  `TURNO_E2E_NETWORK=1`.
 - `fake-secret-store.ts`: `fakeSecretStore(sb)` puts file-backed `security` and `secret-tool`
   stand-ins first on the sandbox `PATH` (items under `<sandbox>/fake-secrets/`), with
   `failWrites(true)` to act like a Keychain that refuses writes. Never the real Keychain.

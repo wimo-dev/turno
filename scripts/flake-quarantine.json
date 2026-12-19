@@ -68,5 +68,19 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/630",
     "pr": null,
     "added": "2026-12-18"
+  },
+  {
+    "file": "packages/browser/test/pace-route-chrome.test.ts",
+    "name": "the pace's route in Chrome > takes what a popup asks for before it is watched as its own at once, and drops Chrome's news of it",
+    "tracking": "https://github.com/wimo-dev/turno/issues/663",
+    "pr": null,
+    "added": "2026-12-19"
+  },
+  {
+    "file": "packages/browser/test/pace-route-chrome.test.ts",
+    "name": "the pace's route in Chrome > waits for Chrome's news of a request, takes none as the page's own, and drops what comes after",
+    "tracking": "https://github.com/wimo-dev/turno/issues/667",
+    "pr": null,
+    "added": "2026-12-19"
   }
 ]
