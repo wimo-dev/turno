@@ -125,7 +125,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
-import { type Deadline, TargetReads, deadlineIn } from "./target-read.js";
+import { DEFAULT_ACTION_TIMEOUT_MS, type Deadline, TargetReads } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
 import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -551,9 +551,6 @@ function errorResult(message: string, json: boolean): ToolResult {
 const FIELD_CODE_MS = 10 * 60_000;
 /** Longest a result waits for the challenge check of the page it ended on. */
 const CHALLENGE_WAIT_MS = 2_000;
-
-/** Playwright's action timeout when the config gives none (upstream's default, `timeouts.action`). */
-const DEFAULT_ACTION_TIMEOUT_MS = 5_000;
 
 /** One line per wait after an action: its time and how it ended. */
 function waitNote(reports: readonly SettleReport[]): string {
@@ -2761,7 +2758,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const checked = (name === "browser_click" && lastClick) || TYPING_TOOLS.has(name);
     if (!page) return checked && namesTarget(args) ? noPageRefusal(name) : undefined;
     // One time for the call's checks, however many targets they read (`Deadline`).
-    const by = deadlineIn(this.actionTimeout());
+    const by = reads.deadline(this.actionTimeout());
     if (name === "browser_click") return lastClick ? await this.refuseLastClick(args, page, reads, by) : undefined;
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
     if (options.fromSecretStore) {

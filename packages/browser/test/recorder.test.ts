@@ -102,6 +102,7 @@ function focusPage(...reads: (() => Promise<unknown>)[]): Page {
     url: () => "https://example.com/verify",
     mainFrame: () => frames[0],
     frames: () => frames,
+    isClosed: () => false,
   } as unknown as Page;
 }
 
@@ -244,15 +245,16 @@ describe("a named recording", () => {
     expect(readFileSync(file, "utf8")).not.toContain("6409");
   });
 
-  it("keeps a key pressed into a secret field, or a focused field it cannot read, as a parameter with no default", async () => {
+  it("keeps a key pressed into a secret field, or a focus it cannot read, as a parameter with no default, and reads no frame off the focus", async () => {
     const plain = { type: "text", autocomplete: "", name: "notes", id: "" };
     const code = { type: "text", autocomplete: "one-time-code", name: "otp", id: "" };
     const unread = () => Promise.reject(new Error("read timed out"));
     const pages: [string, Page][] = [
       ["unread", focusPage(unread)],
-      ["frame", focusPage(async () => undefined, unread)],
       ["code", focusPage(async () => code)],
-      ["none", focusPage(async () => undefined)],
+      // The main frame has no focused field: a frame off the focus is not read, answer or not.
+      ["sibling", focusPage(async () => "none", unread)],
+      ["none", focusPage(async () => "none")],
       ["plain", focusPage(async () => plain)],
     ];
     const kept: unknown[] = [];
@@ -266,7 +268,7 @@ describe("a named recording", () => {
     }
     const asParam = [{ $param: "key" }, [{ name: "key", sensitive: true }], "browser_press_key {key}"];
     const asIs = ["8", [], "browser_press_key 8"];
-    expect(kept).toEqual([asParam, asParam, asParam, asIs, asIs]);
+    expect(kept).toEqual([asParam, asParam, asIs, asIs, asIs]);
   });
 
   it("keeps a navigation's address without its query, and no vault value in an element's names", async () => {

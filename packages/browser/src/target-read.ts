@@ -128,6 +128,9 @@ export type Judged = { read: TargetRead } | { error: string } | { unread: string
 /** How long a target the agent named has to show on the page, as the check waited before. */
 export const SHOW_MS = 2_000;
 
+/** Upstream's action timeout when `--timeout-action` does not set one. */
+export const DEFAULT_ACTION_TIMEOUT_MS = 5_000;
+
 /**
  * The times of one call's checks, counted once from its start and shared by every read they make:
  * the target the call names has until `showBy` to show, and the page until `until` (the action's
@@ -312,8 +315,16 @@ async function judgeTarget(page: Page, target: string, click: boolean, by: Deadl
  */
 export class TargetReads {
   private readonly reads = new WeakMap<Page, Map<string, Promise<TargetRead | undefined>>>();
+  private by: Deadline | undefined;
+
   /** What the last-click check judged a selector's click by (its first match), for the flow capture. */
   private readonly clicks = new WeakMap<Page, Map<string, ClickTarget>>();
+
+  /** The call's one time (`Deadline`): the first asked for is kept, so each read of the call shares it. */
+  deadline(timeoutMs: number): Deadline {
+    this.by ??= deadlineIn(timeoutMs);
+    return this.by;
+  }
 
   /** The element a target names: its info and its fingerprint's input. */
   read(page: Page, target: string): Promise<TargetRead | undefined> {

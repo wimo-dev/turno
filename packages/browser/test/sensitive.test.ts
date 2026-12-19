@@ -11,6 +11,7 @@ import {
   secretField,
   secretValues,
   typesIntoSensitive,
+  writesText,
 } from "../src/sensitive.js";
 import { cookieMaskReason } from "../src/storage-mask.js";
 import { TargetReads, deadlineIn } from "../src/target-read.js";
@@ -102,6 +103,83 @@ describe("the fields a form writes to", () => {
     expect(await typesIntoSensitive(pageOf([]), "browser_fill_form", missing, deadlineIn(5_000))).toMatchObject({
       error: expect.stringContaining("e8"),
     });
+  });
+});
+
+describe("the keys that write text", () => {
+  it("weighs every modifier, in any order, as the engine does", () => {
+    const writes = [
+      "a",
+      "Space",
+      "Shift+a",
+      "Shift+KeyA",
+      "Digit4",
+      "+",
+      "Shift++",
+      "Control+v",
+      "ControlOrMeta+v",
+      "Meta+v",
+      "Control+Shift+v",
+      "Shift+Insert",
+      "AltGraph+q",
+      "a+Control",
+    ];
+    const silent = [
+      "Control+a",
+      "Shift+Control+a",
+      "Control+Shift+a",
+      "Alt+a",
+      "Control+Alt+a",
+      "Control++",
+      "Control+Alt+v",
+      "Enter",
+      "Tab",
+      "Backspace",
+      "Delete",
+      "ArrowLeft",
+      "Insert",
+      "Control+Insert",
+      "",
+    ];
+    expect(writes.filter((key) => !writesText(key))).toEqual([]);
+    expect(silent.filter((key) => writesText(key))).toEqual([]);
+  });
+
+  it("resolves a side's name to its modifier as the engine does, and reads a Numpad digit always", () => {
+    const writes = [
+      "ShiftLeft+a",
+      "ShiftRight+KeyA",
+      "ShiftLeft+Insert",
+      "ControlLeft+v",
+      "MetaRight+v",
+      "Shift+Numpad1",
+      "ShiftLeft+NumpadDecimal",
+      // A Numpad digit is read with or without Shift: a Shift left down by a failed press writes it.
+      "Numpad1",
+      "NumpadDecimal",
+      "Numpad0",
+      "Control+Numpad1",
+      "NumpadAdd",
+      "NumpadDivide",
+      // A name the check does not know is taken to write: the key waits for a read.
+      "Unidentified",
+      "Dead",
+    ];
+    const silent = [
+      "ControlLeft+a",
+      "AltRight+a",
+      "MetaLeft+Shift+a",
+      "ControlRight+Insert",
+      "NumpadEnter",
+      "Escape",
+      "ArrowUp",
+      "Home",
+      "PageDown",
+      "F5",
+      "ShiftLeft",
+    ];
+    expect(writes.filter((key) => !writesText(key))).toEqual([]);
+    expect(silent.filter((key) => writesText(key))).toEqual([]);
   });
 });
 

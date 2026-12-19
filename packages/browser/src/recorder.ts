@@ -30,8 +30,8 @@ import {
   refusal,
 } from "./fingerprint.js";
 import type { Redactor } from "./redact.js";
-import { focusedField, secretField, typesCharacter } from "./sensitive.js";
-import { type ElementInfo, type TargetRead, TargetReads } from "./target-read.js";
+import { focusedField, secretField, writesText } from "./sensitive.js";
+import { DEFAULT_ACTION_TIMEOUT_MS, type ElementInfo, type TargetRead, TargetReads } from "./target-read.js";
 import { VaultValues, vaultValues } from "./vault.js";
 import type { TurnoTool } from "./tools.js";
 import { type ToolSchema, upstream } from "./upstream.js";
@@ -541,8 +541,9 @@ export class FlowRecorder {
     if (tool === "browser_type") typed("text", args.text, "target");
     // A key into a secret field, or into a focused field that could not be read, may be part of a
     // code: no default, as a typed value.
-    if (tool === "browser_press_key" && page && typesCharacter(args.key)) {
-      const field = await focusedField(page);
+    if (tool === "browser_press_key" && page && writesText(args.key)) {
+      // The check's walk of the focus, within the call's time: no frame off the focus is read.
+      const field = await focusedField(page, reads.deadline(DEFAULT_ACTION_TIMEOUT_MS));
       if (field === "unread" || (field !== "none" && secretField(field)))
         slots.push({ path: "key", value: args.key as string, sensitive: true, label: "key" });
     }
