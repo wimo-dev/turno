@@ -215,6 +215,7 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
           ]),
         ),
       },
+      configs: { npm: { perTool: {} }, build: { perTool: {} } },
     },
   });
   const rerun = (okB) => ({
@@ -298,6 +299,9 @@ test("the gate fails a tool whose per-call median is 15% and 20 ms slower, and i
     failures({ browser_tabs: tool(30, 5) }, { browser_tabs: tool(239, 5) }),
     /browser_tabs: median call 239 ms/,
   );
-  // A report without per-tool medians (a rerun of one task) has nothing to compare.
-  assert.equal(gate({ ...report({}, {}), summary: { ...report({}, {}).summary, configs: undefined } }, scan).ok, true);
+  // A report without per-tool medians (eval.mjs always writes them) fails instead of passing unchecked.
+  assert.match(
+    gate({ ...report({}, {}), summary: { ...report({}, {}).summary, configs: undefined } }, scan).failures.join("\n"),
+    /per-tool medians: the report has none for npm\nper-tool medians: the report has none for build/,
+  );
 });

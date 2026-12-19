@@ -80,9 +80,10 @@ export function gate(evalReport, secretsReport, rerunReport) {
     return p.n ? `${n(p.a)} / ${n(p.b)} (${pct(p.delta / p.a)}, limit ${pct(limit)})` : "-";
   });
   // A total can stay within its limit while one tool got much slower: each tool's median call too.
-  const perTool = (side) => evalReport.summary.configs?.[side]?.perTool ?? {};
-  for (const [tool, a] of Object.entries(perTool(A))) {
-    const b = perTool(B)[tool];
+  const perTool = (side) => evalReport.summary.configs?.[side]?.perTool;
+  for (const side of [A, B]) if (!perTool(side)) failures.push(`per-tool medians: the report has none for ${side}`);
+  for (const [tool, a] of Object.entries(perTool(A) ?? {})) {
+    const b = perTool(B)?.[tool];
     if (!b || Math.min(a.calls, b.calls) < TOOL_LIMITS.minCalls) continue;
     const slower = b.medianMs - a.medianMs;
     if (bp(slower / a.medianMs) > bp(TOOL_LIMITS.relative) && slower > TOOL_LIMITS.ms)
