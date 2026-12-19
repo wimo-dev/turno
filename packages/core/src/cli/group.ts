@@ -72,7 +72,8 @@ export function group(
         io.out(usage);
         return 0;
       }
-      const s = subs[sub];
+      // Its own names only: `constructor` or `toString` is no subcommand of a group.
+      const s = Object.hasOwn(subs, sub) ? subs[sub] : undefined;
       if (!s) {
         const near = closest(
           sub,
