@@ -123,7 +123,9 @@ function tokenCheck(env: NodeJS.ProcessEnv): McpdCheck | undefined {
 }
 
 async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
-  const { daemonFiles, loadConfigSafe, mcpdPort, readLock, readStartError, readToken } = await import("./state.js");
+  const { daemonFiles, isMcpdProcess, loadConfigSafe, mcpdPort, readLock, readStartError, readToken } = await import(
+    "./state.js"
+  );
   const { connectMcpd } = await import("./hello.js");
   const { describeOwner } = await import("./peerpid.js");
   const out: McpdCheck[] = [];
@@ -216,7 +218,10 @@ async function portChecks(env: NodeJS.ProcessEnv): Promise<McpdCheck[]> {
   if (lock)
     out.push({
       level: "info",
-      text: `mcpd: stale lock from pid ${lock.pid} in ${tildify(daemonFiles(env).lock, env)} (the next start clears it)`,
+      text:
+        lock.stopping && isMcpdProcess(lock.pid)
+          ? `mcpd: still stopping (pid ${lock.pid})`
+          : `mcpd: stale lock from pid ${lock.pid} in ${tildify(daemonFiles(env).lock, env)} (the next start clears it)`,
     });
   return out;
 }

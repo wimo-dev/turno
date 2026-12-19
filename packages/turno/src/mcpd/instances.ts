@@ -252,6 +252,10 @@ const LIST_NOTIFICATIONS: [keyof ServerDescription, string][] = [
 export class InstanceManager {
   private instances = new Map<string, Instance>();
   private starting = new Map<string, Promise<Instance>>();
+  /** mcpd is stopping (`shutdown`): no server starts any more. */
+  private stopping = false;
+  /** Servers being stopped (a reap, a reload, stopAll): a stopping mcpd waits for their close. */
+  private readonly closing = new Set<Promise<void>>();
   private describing = new Map<string, Promise<ServerDescription>>();
   private clients = new Set<ClientHandle>();
   /** Sessions that ended (`detach`), so one whose request waited on a start does not join after. */
@@ -555,6 +559,7 @@ export class InstanceManager {
 
   /** The running instance for this client, started when needed; the client joins it in `acquire`. */
   private async instanceFor(client: ClientHandle): Promise<Instance> {
+    if (this.stopping) throw new Error("mcpd is stopping");
     const k = this.keyOf(client.ctx);
     const existing = this.instances.get(k.key);
     if (existing && !existing.upstream.isClosed) return existing;
@@ -654,6 +659,11 @@ export class InstanceManager {
       ...(k.pid ? { pid: k.pid } : {}),
     };
     await upstream.start();
+    if (this.stopping) {
+      // It began before mcpd started to stop: stop it now, nobody else will.
+      await upstream.close("mcpd is stopping");
+      throw new Error("mcpd is stopping");
+    }
     this.instances.set(k.key, inst);
     this.starts.set(k.key, (this.starts.get(k.key) ?? 0) + 1);
     this.opts.log?.(`started ${upstream.label} pid=${upstream.pid ?? "-"} key=${k.key}`);
@@ -796,7 +806,7 @@ export class InstanceManager {
         this.instances.delete(inst.key);
         // That key never comes back (dead PID, old definition): forget its start count.
         if (ownerDead || stale) this.starts.delete(inst.key);
-        await inst.upstream.close();
+        await this.close(inst);
         stopped.push(`${inst.upstream.label}: ${why}`);
       }
     }
@@ -838,17 +848,34 @@ export class InstanceManager {
     return this.opts.connector.unsavedLogins?.() ?? [];
   }
 
+  /** Calls in flight, servers still starting included: what a stopping mcpd waits for. */
+  busy(): boolean {
+    return this.starting.size > 0 || [...this.instances.values()].some((i) => i.upstream.inflight > 0);
+  }
+
+  /** mcpd is stopping: nothing starts from now on; stops every server, a starting one once it is up. */
+  async shutdown(): Promise<void> {
+    this.stopping = true;
+    await Promise.allSettled([this.stopAll(), ...this.starting.values(), ...this.closing]);
+  }
+
+  private close(inst: Instance): Promise<void> {
+    const closed: Promise<void> = inst.upstream.close().finally(() => this.closing.delete(closed));
+    this.closing.add(closed);
+    return closed;
+  }
+
   async stopAll(): Promise<void> {
     const all = [...this.instances.values()];
     this.instances.clear();
-    await Promise.all(all.map((i) => i.upstream.close()));
+    await Promise.all(all.map((i) => this.close(i)));
   }
 
   async stop(key: string): Promise<boolean> {
     const inst = this.instances.get(key);
     if (!inst) return false;
     this.instances.delete(key);
-    await inst.upstream.close();
+    await this.close(inst);
     return true;
   }
 }

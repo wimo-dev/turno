@@ -20,7 +20,7 @@ import { keychainResolver } from "../core/secrets.js";
 import { packageInfo } from "../core/version.js";
 import { DescriptionCache } from "./cache.js";
 import { createCallLog } from "./calllog.js";
-import { type BuiltinFactory, DefaultConnector } from "./connectors.js";
+import { type BuiltinFactory, DefaultConnector, SDK_STEP_MS } from "./connectors.js";
 import { Gateway, type GatewayOptions } from "./gateway.js";
 import { ClientNames } from "./client-names.js";
 import { InstanceManager, descriptionFingerprint } from "./instances.js";
@@ -42,6 +42,37 @@ import {
 } from "./state.js";
 
 export { daemonFiles, loadConfigSafe, masterToken, mcpdPort, readStartError, readToken, rotateToken } from "./state.js";
+
+/*
+ * How mcpd stops, well under the 90 s systemd waits before SIGKILL: it takes no new call and starts
+ * no server; calls in flight get STOP_DRAIN_MS; each stdio server gets its own stop (stdin closed,
+ * its stop_grace, SIGTERM, 2 s, SIGKILL), one already under way included, so mcpd waits the longest
+ * stop_grace among those running plus SERVER_STEPS_MS; a server process still there gets SIGTERM,
+ * STOP_KILL_MS later SIGKILL, and STOP_KILL_MS more to be gone. `turno mcp daemon run` gives up
+ * ABORT_MS before the bound (SIGKILL, ABORT_MS to be gone, exit): 15 s with no stop_grace, 73 s
+ * with the 60 s maximum. launchd waits 20 s (ExitTimeOut, the plist sets none for mcpd) before its
+ * SIGKILL, so there a stop_grace over 7 s can be cut short, as it could before.
+ */
+const STOP_DRAIN_MS = 3000;
+const SERVER_STEPS_MS = 2 * SDK_STEP_MS;
+const STOP_KILL_MS = 2000;
+const STOP_MARGIN_MS = 2000;
+const ABORT_MS = 1000;
+
+/** How long a stop may take when the longest stop_grace among the running servers is `graceMs`. */
+export function stopBound(graceMs: number): number {
+  return STOP_DRAIN_MS + graceMs + SERVER_STEPS_MS + 2 * STOP_KILL_MS + STOP_MARGIN_MS;
+}
+
+/** Resolves true once `done()` holds, false after `ms`. The timer is not unref'd: a stop ends its steps. */
+async function waitUntil(done: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() >= end) return false;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return true;
+}
 
 /** Another mcpd already holds the lock or answers on the port. Not a failure for a supervisor. */
 export class AlreadyRunningError extends Error {
@@ -171,8 +202,14 @@ export function createLogger(
       return undefined;
     }
   };
+  // Streams a rotation ended whose writes may still be queued: close() waits for them too.
+  const ending = new Set<Promise<void>>();
+  const end = (s: WriteStream) => new Promise<void>((resolve) => s.end(() => resolve()));
   const rotate = () => {
-    stream?.end();
+    if (stream) {
+      const ended = end(stream).finally(() => ending.delete(ended));
+      ending.add(ended);
+    }
     try {
       for (let i = keep - 1; i >= 1; i--)
         if (existsSync(`${file}.${i}`)) renameSync(`${file}.${i}`, `${file}.${i + 1}`);
@@ -195,7 +232,9 @@ export function createLogger(
     stream?.write(text);
     size += n;
   }) as Logger;
-  log.close = () => new Promise<void>((resolve) => (stream ? stream.end(() => resolve()) : resolve()));
+  log.close = async () => {
+    await Promise.all([...ending, stream && end(stream)]);
+  };
   return log;
 }
 
@@ -325,6 +364,10 @@ export interface RunningDaemon {
   gateway: Gateway;
   manager: InstanceManager;
   log: (line: string) => void;
+  /** When to give up on a stop that begins now, by the stop_grace of the servers running now. */
+  abortAfterMs(): number;
+  /** The stop took too long: SIGKILL to what is left of the servers, then the lock goes. */
+  abort(): Promise<void>;
   stop(): Promise<void>;
 }
 
@@ -388,20 +431,23 @@ export async function startDaemon(
     // The call log follows `[mcpd] call_log`, also when config.toml changes while mcpd runs.
     let calls = config.mcpd.callLog ? createCallLog(files.calls, { onError: (m) => log(m) }) : undefined;
     const sampler = new RssSampler(files.rss, { env });
+    const connector = new DefaultConnector({
+      resolve: keychainResolver(env),
+      serversDir: p.serversDir,
+      logsDir: p.logsDir,
+      vars: env,
+      builtins: await loadBuiltins(),
+      baseEnv: Object.fromEntries(
+        ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"].flatMap((k) =>
+          env[k] ? [[k, env[k] as string]] : [],
+        ),
+      ),
+    });
+    /** How long the servers running now get to stop on their own. */
+    const serversMs = () => connector.longestGraceMs() + SERVER_STEPS_MS;
     const manager = new InstanceManager({
       cache: new DescriptionCache(p.mcpdCacheDir),
-      connector: new DefaultConnector({
-        resolve: keychainResolver(env),
-        serversDir: p.serversDir,
-        logsDir: p.logsDir,
-        vars: env,
-        builtins: await loadBuiltins(),
-        baseEnv: Object.fromEntries(
-          ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"].flatMap((k) =>
-            env[k] ? [[k, env[k] as string]] : [],
-          ),
-        ),
-      }),
+      connector,
       home: p.home,
       log,
       pressure: memoryPressureProbe(),
@@ -600,6 +646,12 @@ export async function startDaemon(
       gateway,
       manager,
       log,
+      abortAfterMs: () => stopBound(connector.longestGraceMs()) - ABORT_MS,
+      async abort() {
+        connector.signalAll("SIGKILL");
+        await waitUntil(() => connector.running() === 0, ABORT_MS);
+        releaseLock(env, port);
+      },
       async stop() {
         if (stopped) return;
         stopped = true;
@@ -609,14 +661,39 @@ export async function startDaemon(
         clearTimeout(configDebounce);
         watcher?.close();
         process.off("SIGHUP", onHup);
-        // Rotated OAuth tokens the secret store refused so far: one last try before they are gone.
-        await flushBeforeExit(manager, log);
-        await manager.stopAll();
+        // `turno mcp daemon status` tells a stopping mcpd from one that is down.
+        const stopping = new Date().toISOString();
+        try {
+          writeFileSync(files.lock, `${JSON.stringify({ pid: process.pid, port, startedAt, stopping })}\n`);
+        } catch {
+          /* status then says not running */
+        }
+        const waitServers = serversMs();
+        connector.refuseStarts();
+        gateway.stopTaking();
+        // Calls in flight end meanwhile. Rotated OAuth tokens the secret store refused so far: one
+        // last try before they are gone, within the same time.
+        await Promise.all([
+          waitUntil(() => !manager.busy(), STOP_DRAIN_MS),
+          flushBeforeExit(manager, log, STOP_DRAIN_MS),
+        ]);
+        let ended = false;
+        void manager.shutdown().finally(() => {
+          ended = true;
+        });
+        await waitUntil(() => ended, waitServers);
+        for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+          if (connector.running() === 0) break;
+          log(`${connector.running()} server processes still run: ${signal}`);
+          connector.signalAll(signal);
+          await waitUntil(() => connector.running() === 0, STOP_KILL_MS);
+        }
         await gateway.close();
-        releaseLock(env, port);
         calls?.close();
         log("mcpd stopped");
         await log.close();
+        // Last: until here `turno mcp daemon status` says stopping.
+        releaseLock(env, port);
       },
     };
   } catch (err) {

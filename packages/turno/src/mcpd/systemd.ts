@@ -123,6 +123,13 @@ function makeBackend(def: ServiceDef): ServiceBackend {
         return false;
       }
     },
+    async isStopping(env) {
+      try {
+        return (await ctl(env, 5000, "show", "-p", "ActiveState", "--value", def.unit)).trim() === "deactivating";
+      } catch {
+        return false;
+      }
+    },
     async load(env) {
       await ctl(env, undefined, "daemon-reload");
       await ctl(env, undefined, "enable", def.unit);

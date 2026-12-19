@@ -1,6 +1,10 @@
+import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:net";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.js";
 import { finishUpgrade } from "../src/cli/commands/upgrade.js";
@@ -12,6 +16,7 @@ import {
   AlreadyRunningError,
   PortBusyError,
   type RunningDaemon,
+  stopBound,
   createLogger,
   daemonFiles,
   installCrashGuards,
@@ -35,6 +40,7 @@ import {
   serviceBackend,
 } from "../src/mcpd/service.js";
 import { systemd, unit, unitPath, unitProgram } from "../src/mcpd/systemd.js";
+import { profileToken } from "../src/mcpd/tokens.js";
 import { fakeCommand, fakeIo } from "./helpers/cli.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -611,4 +617,192 @@ describe("registry versions", () => {
     expect(s.error).toContain("invalid version");
     expect(await main(["upgrade", "--to", "git+https://example.com/x.git", "--dry-run"], fakeIo(sb.env))).toBe(2);
   });
+});
+
+describe("stopping", () => {
+  const DIST_MAIN = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
+  /**
+   * A stdio server that writes its pid to $DIR/pid and answers initialize after $INIT_MS. With
+   * IGNORE_TERM it ignores SIGTERM, else it writes $DIR/signal and exits. It ignores its stdin
+   * closing (it writes $DIR/eof), unless STDIN_END_MS says how long it then takes to write
+   * $DIR/ended and exit.
+   */
+  const SERVER = `const fs = require("node:fs");
+const out = (name, text) => fs.writeFileSync(require("node:path").join(process.env.DIR, name), text);
+out("pid", String(process.pid));
+process.on("SIGTERM", () => {
+  if (process.env.IGNORE_TERM) return;
+  out("signal", "SIGTERM");
+  process.exit(1);
+});
+setInterval(() => {}, 1000);
+process.stdin.on("end", () => {
+  out("eof", "");
+  if (process.env.STDIN_END_MS === undefined) return;
+  setTimeout(() => { out("ended", "clean"); process.exit(0); }, Number(process.env.STDIN_END_MS));
+});
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d;
+  for (let i = buf.indexOf("\\n"); i >= 0; i = buf.indexOf("\\n")) {
+    const m = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+    if (m.id === undefined) continue;
+    const reply = (result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }) + "\\n");
+    if (m.method === "initialize")
+      setTimeout(() => reply({ protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "s", version: "1" } }), Number(process.env.INIT_MS ?? 0));
+    else if (m.method === "tools/list") reply({ tools: [{ name: "wait", inputSchema: { type: "object" } }] });
+    else if (m.method !== "tools/call") reply({});
+  }
+});
+`;
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const runsDist = process.platform === "linux" && existsSync(DIST_MAIN);
+
+  /**
+   * Runs `turno mcp daemon run` with the server above as "s" (its env and mcp.toml lines from
+   * the arguments), starts it through a session, SIGTERMs mcpd once the server wrote its pid (or
+   * once the session is up, with `connected`; with `reload`, once a changed definition made mcpd
+   * close the server's stdin), and returns mcpd's exit code (or "timeout" past `boundMs`) and
+   * whether the server still runs 1 s after mcpd exited. The server is SIGKILLed at the end.
+   */
+  async function stopWith(
+    vars: Record<string, string>,
+    opts: { toml?: string; connected?: boolean; reload?: boolean; boundMs: number },
+  ): Promise<{ code: number | null | "timeout"; left: boolean }> {
+    const dir = join(sb.home, "server");
+    mkdirSync(dir, { recursive: true });
+    const script = sb.write("server.cjs", SERVER);
+    const write = (more: Record<string, string> = {}) => {
+      const env = Object.entries({ DIR: dir, ...vars, ...more })
+        .map(([k, v]) => `${k} = ${JSON.stringify(v)}`)
+        .join(", ");
+      sb.write(
+        ".config/turno/mcp.toml",
+        `[server.s]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(script)}]\nenv = { ${env} }\n${opts.toml ?? ""}`,
+      );
+    };
+    write();
+    const daemon = spawn(process.execPath, [DIST_MAIN, "mcp", "daemon", "run", "--port", "0"], {
+      env: sb.env,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const exited = new Promise<number | null>((r) => daemon.once("exit", (code) => r(code)));
+    const pid = () => (existsSync(join(dir, "pid")) ? Number(readFileSync(join(dir, "pid"), "utf8")) : 0);
+    try {
+      const port = await new Promise<number>((resolve, reject) => {
+        let text = "";
+        daemon.stderr?.on("data", (d: Buffer) => {
+          text += String(d);
+          const m = /listening on 127\.0\.0\.1:(\d+)/.exec(text);
+          if (m) resolve(Number(m[1]));
+        });
+        daemon.once("exit", () => reject(new Error(`mcpd exited: ${text}`)));
+      });
+      const master = readFileSync(state("mcpd.token"), "utf8").trim();
+      const client = new Client({ name: "test", version: "1" });
+      const transport = new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp/s`), {
+        requestInit: { headers: { Authorization: `Bearer ${profileToken(master, "default")}` } },
+      });
+      const connecting = client.connect(transport);
+      if (opts.connected) await connecting;
+      else void connecting.catch(() => {});
+      await vi.waitFor(() => expect(existsSync(join(dir, "pid"))).toBe(true), { timeout: 10_000, interval: 50 });
+      if (opts.reload) {
+        write({ CHANGED: "1" });
+        daemon.kill("SIGHUP");
+        await vi.waitFor(() => expect(existsSync(join(dir, "eof"))).toBe(true), { timeout: 5000, interval: 50 });
+      }
+      daemon.kill("SIGTERM");
+      const code = await Promise.race([exited, new Promise<"timeout">((r) => setTimeout(r, opts.boundMs, "timeout"))]);
+      void client.close().catch(() => {});
+      const end = Date.now() + 1000;
+      while (alive(pid()) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      return { code, left: alive(pid()) };
+    } finally {
+      if (daemon.exitCode === null) daemon.kill("SIGKILL");
+      if (pid() && alive(pid())) process.kill(pid(), "SIGKILL");
+    }
+  }
+
+  it.runIf(runsDist)(
+    "exits within its bound on SIGTERM and ends a server that was still starting and ignores SIGTERM",
+    async () => {
+      // The session starts the server; SIGTERM comes while it is still starting.
+      const { code, left } = await stopWith({ IGNORE_TERM: "1", INIT_MS: "1500" }, { boundMs: stopBound(2000) });
+      expect(code).toBe(0);
+      expect(left).toBe(false);
+    },
+    40_000,
+  );
+
+  it.runIf(runsDist)(
+    "gives a server its stop_grace: one that needs 7 s of its 8 s ends by itself, without a signal",
+    async () => {
+      const { code } = await stopWith(
+        { STDIN_END_MS: "7000" },
+        { toml: 'stop_grace = "8s"\n', connected: true, boundMs: stopBound(8000) },
+      );
+      expect(code).toBe(0);
+      const dir = join(sb.home, "server");
+      expect(existsSync(join(dir, "signal"))).toBe(false);
+      expect(readFileSync(join(dir, "ended"), "utf8")).toBe("clean");
+    },
+    60_000,
+  );
+
+  it.runIf(runsDist)(
+    "waits for a stop already under way: a server a reload is stopping keeps its full stop_grace",
+    async () => {
+      const { code } = await stopWith(
+        { STDIN_END_MS: "7000" },
+        { toml: 'stop_grace = "8s"\n', connected: true, reload: true, boundMs: stopBound(8000) },
+      );
+      expect(code).toBe(0);
+      const dir = join(sb.home, "server");
+      expect(existsSync(join(dir, "signal"))).toBe(false);
+      expect(readFileSync(join(dir, "ended"), "utf8")).toBe("clean");
+    },
+    60_000,
+  );
+
+  it("status says mcpd is stopping, with no start hint, while its process or its systemd unit still stops", async () => {
+    const lock = daemonFiles(sb.env).lock;
+    mkdirSync(dirname(lock), { recursive: true });
+    const at = new Date().toISOString();
+    writeFileSync(lock, `${JSON.stringify({ pid: process.pid, port: 0, startedAt: at, stopping: at })}\n`);
+    let io = fakeIo(sb.env);
+    expect(await main(["mcp", "daemon", "status"], io)).toBe(5);
+    expect(io.lines).toEqual([`mcpd is stopping (pid ${process.pid})`]);
+    io = fakeIo(sb.env);
+    await main(["mcp", "daemon", "status", "--json"], io);
+    expect(JSON.parse(io.lines.join("\n"))).toMatchObject({ running: false, stopping: true });
+    if (process.platform !== "linux") return;
+    // The process is gone, and systemd still stops the unit.
+    rmSync(lock);
+    sb.write(unitPath(sb.env).slice(sb.home.length + 1), "[Service]\nExecStart=/usr/bin/turno mcp daemon run\n");
+    fakeCommand(sb, "systemctl", `case "$*" in *ActiveState*) echo deactivating;; esac`);
+    io = fakeIo(sb.env);
+    expect(await main(["mcp", "daemon", "status"], io)).toBe(5);
+    expect(io.lines).toEqual(["mcpd is stopping"]);
+  });
+
+  it.runIf(process.platform === "linux")(
+    "upgrade --finish says systemd starts mcpd again when the restart outlasts its wait",
+    async () => {
+      sb.write(unitPath(sb.env).slice(sb.home.length + 1), "[Service]\nExecStart=/old/node\n");
+      fakeCommand(sb, "systemctl", `case "$*" in *ActiveState*) echo deactivating;; *restart*) exit 1;; esac`);
+      const io = fakeIo(sb.env);
+      expect(await finishUpgrade(io)).toBe(0);
+      expect(io.errors).toContain("turno: mcpd is still stopping; systemd starts it again when it exits");
+      expect(io.errors.join("\n")).not.toContain("turno mcp daemon start");
+    },
+  );
 });

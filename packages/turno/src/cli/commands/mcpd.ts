@@ -42,7 +42,9 @@ function mb(bytes: number): string {
 
 /** Why mcpd is down, as far as the files and the port can tell (also shown by `turno status`). */
 export async function downReasons(env: NodeJS.ProcessEnv): Promise<string[]> {
-  const { daemonFiles, loadConfigSafe, readLock, readStartError, readToken } = await import("../../mcpd/state.js");
+  const { daemonFiles, isMcpdProcess, loadConfigSafe, readLock, readStartError, readToken } = await import(
+    "../../mcpd/state.js"
+  );
   const { describeOwner, portOwner } = await import("../../mcpd/peerpid.js");
   const { ROTATE_HINT } = await import("../../mcpd/hello.js");
   const out: string[] = [];
@@ -57,14 +59,41 @@ export async function downReasons(env: NodeJS.ProcessEnv): Promise<string[]> {
   const e = readStartError(env);
   if (e) out.push(`last start failed at ${localTime(e.at)}: ${e.message}`);
   const lock = readLock(env);
-  if (lock)
+  if (lock?.stopping && isMcpdProcess(lock.pid)) out.push(`mcpd (pid ${lock.pid}) is still stopping`);
+  else if (lock)
     out.push(`stale lock from pid ${lock.pid} (${tildify(daemonFiles(env).lock, env)}); the next start clears it`);
   return out;
 }
 
-/** `turno mcp daemon status --json`: mcpd's /status, or `{ running: false, problems }`. */
+/**
+ * The pid of an mcpd that is still stopping (its lock says so), 0 when only the systemd unit
+ * still stops, or undefined.
+ */
+export async function stoppingPid(env: NodeJS.ProcessEnv): Promise<number | undefined> {
+  const { liveLock } = await import("../../mcpd/state.js");
+  const lock = liveLock(env);
+  if (lock?.stopping) return lock.pid;
+  const { installedBackend } = await import("../../mcpd/service.js");
+  return (await (await installedBackend(env))?.isStopping?.(env)) ? 0 : undefined;
+}
+
+/** After a restart that failed: true, and says so, when mcpd only takes long to stop. */
+export async function saidStillStopping(io: Io, kind: "launchd" | "systemd"): Promise<boolean> {
+  if ((await stoppingPid(io.env)) === undefined) return false;
+  // launchd does not start a job again after a clean exit, and a bootout or kickstart that timed
+  // out may not have reached the start.
+  io.err(
+    kind === "systemd"
+      ? "turno: mcpd is still stopping; systemd starts it again when it exits"
+      : "turno: mcpd is still stopping; once it has exited, turno mcp daemon status says whether to run turno mcp daemon start",
+  );
+  return true;
+}
+
+/** `turno mcp daemon status --json`: mcpd's /status, or `{ running: false, stopping, problems }`. */
 const STATUS_JSON = jsonOutput([
   "running",
+  "stopping",
   "problems",
   "pid",
   "version",
@@ -84,6 +113,13 @@ const STATUS_JSON = jsonOutput([
 async function status(args: string[], io: Io): Promise<number> {
   const p = parseFlags(args, JSON_FLAG, 0);
   const s = await fetchStatus(io.env);
+  const stopping = s ? undefined : await stoppingPid(io.env);
+  if (stopping !== undefined) {
+    // No start hint: the service manager starts it again once it exits, or `stop` asked for it.
+    if (bool(p, "json")) emit(io, p, STATUS_JSON, { running: false, stopping: true, problems: [] });
+    else io.out(`mcpd is stopping${stopping ? ` (pid ${stopping})` : ""}`);
+    return Exit.gatewayDown;
+  }
   if (!s) {
     const reasons = await downReasons(io.env);
     if (bool(p, "json")) emit(io, p, STATUS_JSON, { running: false, problems: reasons });
@@ -202,20 +238,26 @@ async function runDaemon(args: string[], io: Io): Promise<number> {
       io.err(`mcpd listening on 127.0.0.1:${d.port}`);
       const unguard = installCrashGuards(d.log, () => d.stop());
       await new Promise<void>((resolve) => {
+        let stopping = false;
         const stop = () => {
-          process.off("SIGINT", stop);
-          process.off("SIGTERM", stop);
-          void d.stop().then(resolve, resolve);
+          // A second SIGTERM or SIGINT changes nothing: the stop already runs within its bound.
+          if (stopping) return;
+          stopping = true;
+          // Whatever still holds the process (a stop step, a server's pipe), mcpd ends within its
+          // bound, after SIGKILL to what is left of the servers it started.
+          setTimeout(() => void d.abort().finally(() => process.exit(0)), d.abortAfterMs()).unref();
+          void d.stop().finally(resolve);
         };
-        process.once("SIGINT", stop);
-        process.once("SIGTERM", stop);
+        process.on("SIGINT", stop);
+        process.on("SIGTERM", stop);
         homeGone = () => {
           io.err("turno: mcpd stopped: its home folder was removed");
           stop();
         };
       });
       unguard();
-      return 0;
+      // Exit now: a descriptor still open would keep the process, without its lock, until the bound.
+      process.exit(0);
     } catch (err) {
       if (err instanceof AlreadyRunningError) {
         io.err(`turno: ${err.message}`);
@@ -377,7 +419,12 @@ async function restart(args: string[], io: Io): Promise<number> {
       io.err("turno: the mcpd service is not installed (turno mcp daemon start)");
       return 1;
     }
-    await backend.restart(io.env);
+    try {
+      await backend.restart(io.env);
+    } catch (err) {
+      if (await saidStillStopping(io, backend.kind)) return 1;
+      throw err;
+    }
     io.out("mcpd restarted; open sessions reconnect on their next call");
     return 0;
   });

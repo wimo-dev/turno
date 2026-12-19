@@ -115,7 +115,7 @@ export interface ConnectorOptions {
 const MAX_LOG = 5 * 1024 * 1024;
 
 /** What the MCP SDK waits after closing stdin, and again after SIGTERM, in milliseconds. */
-const SDK_STEP_MS = 2000;
+export const SDK_STEP_MS = 2000;
 
 /**
  * Replaces the SDK's close of a stdio server (stdin closed, 2 s, SIGTERM, 2 s, SIGKILL) with one
@@ -236,8 +236,31 @@ function tailFile(file: string, lines = 10): string | undefined {
 export class DefaultConnector implements Connector {
   private oauthSessions?: OAuthSessions;
   private oauthLogs = new Map<string, RotatingLog>();
+  /** Every stdio server process this connector started that has not exited yet, with its stop_grace. */
+  private readonly children = new Map<ChildProcess, number>();
+  private refusing = false;
 
   constructor(private readonly opts: ConnectorOptions) {}
+
+  /** mcpd is stopping: from now on no server process starts. */
+  refuseStarts(): void {
+    this.refusing = true;
+  }
+
+  /** How many server processes it started still run. */
+  running(): number {
+    return this.children.size;
+  }
+
+  /** The longest stop_grace among them, in milliseconds. */
+  longestGraceMs(): number {
+    return Math.max(0, ...this.children.values());
+  }
+
+  /** Sends `signal` to every server process it started that still runs (mcpd stopping). */
+  signalAll(signal: NodeJS.Signals): void {
+    for (const proc of this.children.keys()) proc.kill(signal);
+  }
 
   private sessions(): OAuthSessions {
     this.oauthSessions ??=
@@ -339,7 +362,17 @@ export class DefaultConnector implements Connector {
     for (const w of warnings) log.write(`turno: ${w}\n`);
     const origStart = transport.start.bind(transport);
     transport.start = async () => {
-      await origStart();
+      // Checked right before the spawn: a start that began before the stop does not spawn after it.
+      if (this.refusing) throw new Error("mcpd is stopping");
+      const started = origStart();
+      // The SDK keeps the child private (as in withStopGrace): without it, signalAll misses it.
+      // It is set as the spawn returns, before the start resolves.
+      const proc = (transport as unknown as { _process?: ChildProcess })._process;
+      if (proc?.pid !== undefined) {
+        this.children.set(proc, graceMs);
+        proc.once("exit", () => this.children.delete(proc));
+      }
+      await started;
       const err = transport.stderr as NodeJS.ReadableStream | null;
       if (err) {
         err.on("data", (chunk: Buffer) => log.write(chunk));

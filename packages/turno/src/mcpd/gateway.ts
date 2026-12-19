@@ -416,6 +416,8 @@ export class Gateway {
   private peers = new WeakMap<Socket, Promise<boolean>>();
   private recreating = new Map<string, Promise<ClientSession | undefined>>();
   private http?: HttpServer;
+  /** Resolves once the port is closed and every connection ended (`stopTaking`). */
+  private closed?: Promise<void>;
   /** MCP 2026-07-28 stateless requests. */
   private readonly front: StatelessFront;
 
@@ -444,6 +446,11 @@ export class Gateway {
 
   listen(port: number, host = "127.0.0.1"): Promise<number> {
     this.http = createServer((req, res) => {
+      if (this.closed) {
+        res.setHeader("connection", "close");
+        json(res, 503, { error: "mcpd is stopping" });
+        return;
+      }
       this.handle(req, res).catch((err) => {
         this.opts.log?.(`request failed: ${(err as Error).stack ?? err}`);
         if (!res.headersSent) json(res, 500, { error: "internal error" });
@@ -458,15 +465,23 @@ export class Gateway {
     });
   }
 
+  /** mcpd is stopping: the port closes, and a request on a connection already open gets 503. */
+  stopTaking(): void {
+    const http = this.http;
+    this.closed ??= new Promise<void>((r) => (http?.listening ? http.close(() => r()) : r()));
+  }
+
   async close(): Promise<void> {
+    this.stopTaking();
     this.front.close();
     for (const s of this.sessions.values()) {
       s.close();
       await s.transport.close().catch(() => {});
     }
     this.sessions.clear();
-    await new Promise<void>((r) => (this.http ? this.http.close(() => r()) : r()));
-    this.http?.closeAllConnections?.();
+    // A request still open would keep the port's close waiting.
+    this.http?.closeAllConnections();
+    await this.closed;
   }
 
   sessionCount(): number {

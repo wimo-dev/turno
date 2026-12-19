@@ -112,6 +112,8 @@ export interface LockInfo {
   pid: number;
   port: number;
   startedAt: string;
+  /** When its stop began: mcpd is still there, stopping. */
+  stopping?: string;
 }
 
 const isLockInfo = (v: unknown): v is LockInfo =>

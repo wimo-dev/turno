@@ -163,9 +163,10 @@ async function refreshDaemonService(io: Io): Promise<void> {
   io.out(
     `mcpd: rewriting the ${backend.noun} for turno ${packageInfo().version} and restarting it; open sessions reconnect on their next call`,
   );
-  const { installDaemonService } = await import("./mcpd.js");
+  const { installDaemonService, saidStillStopping } = await import("./mcpd.js");
   const code = await installDaemonService(io, { command: "upgrade --finish" });
-  if (code) io.err("turno: mcpd was not restarted; run turno mcp daemon start");
+  if (code && !(await saidStillStopping(io, backend.kind)))
+    io.err("turno: mcpd was not restarted; run turno mcp daemon start");
 }
 
 export const command: Command = {

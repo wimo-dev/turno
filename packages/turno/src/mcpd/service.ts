@@ -100,6 +100,8 @@ export interface ServiceBackend {
   isLoaded(env: NodeJS.ProcessEnv): Promise<boolean>;
   /** Whether the service manager runs it now (loaded and not stopped or failed). */
   isRunning(env: NodeJS.ProcessEnv): Promise<boolean>;
+  /** systemd only: the unit is still stopping (deactivating). */
+  isStopping?(env: NodeJS.ProcessEnv): Promise<boolean>;
   /** The commands `load` runs, as a person would type them, for `--dry-run`. */
   loadCommands(env: NodeJS.ProcessEnv): string[];
   /** The commands `unload` runs, same form. */
@@ -163,7 +165,9 @@ export async function runTool(
     const e = err as NodeJS.ErrnoException & { stderr?: string };
     if (e.code === "ENOENT")
       throw new ServiceError(`${tool} was not found on PATH; it is needed to manage the ${name} service`);
-    const detail = (e.stderr ?? "").trim().split("\n")[0] || e.message.split("\n")[0];
+    const detail = (e as { killed?: boolean }).killed
+      ? `did not finish within ${timeout / 1000} s`
+      : (e.stderr ?? "").trim().split("\n")[0] || e.message.split("\n")[0];
     throw new ServiceError(`${tool} ${args.join(" ")} failed: ${detail}`);
   }
 }
