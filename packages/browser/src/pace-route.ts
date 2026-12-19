@@ -39,12 +39,16 @@ const WAIT_MS = 1_500;
 /** How long the route keeps what Chrome told of a request, and a request it stopped waiting for. */
 const TELL_MS = 3_000;
 /**
- * How far this process's clock may run behind the one Chrome stamps its news with (`wallTime`), which
- * the route compares with `Date.now()` as it saw a request. On Windows, V8's Date.now() extrapolates a
- * sample of the system clock taken at the timer's granularity (15.6 ms by default) for up to a minute,
- * while Chrome samples it precisely: a request's own news can carry a time after the route saw it.
+ * The margin the route pairs Chrome's news of a request with it by: news stamped (`wallTime`, Chrome's
+ * clock) more than this many ms after `Date.now()` was as the route saw a request is a later
+ * request's. It is one-sided: how far this process's clock may run behind Chrome's at that moment.
+ * On Windows, V8's Date.now() extrapolates a sample of the system clock taken at the timer's
+ * granularity (15.6 ms by default) for up to a minute, while Chrome samples it precisely, so a
+ * request's own news can carry a time up to a tick after the route saw it: 20 ms there, 2 ms
+ * elsewhere. A wider margin has a cost: a request Chrome never tells of can take the news of a later
+ * one to the same URL that began within it (network.mdx says what follows).
  */
-const SKEW_MS = 20;
+export const skewFor = (platform: NodeJS.Platform): number => (platform === "win32" ? 20 : 2);
 /**
  * Workers and frames in other processes tell of their requests on their own targets, attached
  * unflattened (this session cannot route a flat one's events). Playwright holds a new one until it
@@ -164,6 +168,8 @@ export class PaceRoute {
     private readonly holding: () => (() => void) | undefined = () => undefined,
     /** A navigation that is not the pace's: the policy's guard takes its tab back to an allowed page. */
     private readonly exempt: (page: Page, url: string) => boolean = () => false,
+    /** How far behind Chrome's clock this process's may run as it sees a request (`skewFor`). */
+    private readonly skewMs = skewFor(process.platform),
   ) {
     // A closed context needs no route: its cool-down's timer goes, and a sync after does nothing.
     context.once("close", () => {
@@ -416,10 +422,10 @@ export class PaceRoute {
     // never tells of some (a new tab's first moment). Those are the page's own, and their place goes.
     const began = e.wallTime * 1_000;
     const late = this.fresh(this.late, url);
-    while (late.length && late[0]!.wall + SKEW_MS < began) late.shift();
+    while (late.length && late[0]!.wall + this.skewMs < began) late.shift();
     if (late.shift()) return;
     const queue = this.waiting.get(url) ?? [];
-    while (queue.length && queue[0]!.wall + SKEW_MS < began) queue.shift()!.tell(false);
+    while (queue.length && queue[0]!.wall + this.skewMs < began) queue.shift()!.tell(false);
     // Chrome gives one frame, the frame that called fetch (the Runtime agent, which would give more, is off).
     const scripted = !!e.initiator.stack?.callFrames[0]?.url.startsWith(TAG);
     const waiting = queue.shift();

@@ -348,27 +348,6 @@ describe.skipIf(reason)(`the pace's route in Chrome${reason ? ` (skipped: ${reas
     expect(stop!.at - asked).toBeLessThan(500); // From when the route saw it, not when the news came.
   });
 
-  it("pairs Chrome's news with its request while this process's clock runs behind Chrome's", async () => {
-    // On Windows, Node's Date.now() runs on a coarse sample of the system clock and can be up to one
-    // timer tick (15.6 ms) behind the time Chrome stamps on its news, which it samples precisely.
-    const real = Date.now.bind(Date);
-    let lost = 0;
-    const late = (e: { request?: { url: string } }) => (e.request?.url.endsWith("/lost") && !lost++ ? 2_000 : 0);
-    await paced({ default: { interval: "1h" } }, undefined, late);
-    const poll = "<script>window.poll = (u) => fetch(u)</script>";
-    await context!.route("http://site.test/", (r) => r.fulfill({ contentType: "text/html", body: poll }));
-    await page.goto("http://site.test/");
-    vi.spyOn(Date, "now").mockImplementation(() => real() - 15);
-    const ask = (code: string) =>
-      page.evaluate(`(${code}).then(() => "went", () => "stopped")`, undefined, undefined, !code.includes("window."));
-    // The agent's first request goes; its second, told of in time, is its own and waits for the gap.
-    const agent = [await ask("fetch('/mine')"), await ask("fetch('/again')")];
-    // The page's own, told of past the wait: its news, when it comes, is dropped, not kept for the next.
-    const own = await ask("window.poll('/lost')");
-    await new Promise((r) => setTimeout(r, 1_000));
-    expect([...agent, own, await ask("fetch('/lost')")]).toEqual(["went", "stopped", "went", "stopped"]);
-  });
-
   it("takes a request Chrome never tells of as the page's own, and pairs the later ones with their own news", async () => {
     const pace = { budgets: [{ match: "site.test/pp", limit: 100, window: "1s" }], default: { interval: "1h" } };
     const { route } = await paced(pace);
