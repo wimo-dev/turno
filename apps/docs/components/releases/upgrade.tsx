@@ -21,7 +21,8 @@ export function Upgrade({ after = "After upgrading", children }: { after?: strin
         <DynamicCodeBlock lang="sh" code="turno upgrade" />
         <p className="d-up-note">
           Updates turno with the tool that installed it (npm, pnpm, yarn, bun, Volta, Homebrew or a git checkout), then rewrites the
-          launchers.
+          launchers. It does not update turno-browser: if you use it, also run{" "}
+          <code>npm install --global turno-browser@latest</code>, or the same with the tool that installed it.
         </p>
       </div>
       <div className="d-up-way">
