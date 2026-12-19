@@ -8,7 +8,7 @@ import { parseManifest } from "../src/core/manifest.js";
 import { type RunningDaemon, startDaemon } from "../src/mcpd/daemon.js";
 import { headersHelper, writeHeadersShim } from "../src/cli/launchers.js";
 import { profileServers } from "../src/mcpd/sync.js";
-import { hasBinary, realBinEnv, skipE2e } from "./helpers/e2e.js";
+import { hasBinary, needBuiltCli, realBinEnv, skipE2e } from "./helpers/e2e.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fixture-server.mjs", import.meta.url));
@@ -28,6 +28,7 @@ describe.skipIf(skipE2e || !hasBinary("claude"))("Claude Code against mcpd", () 
   });
 
   it("connects through the gateway and lists tools without starting the server twice", async () => {
+    needBuiltCli(MAIN);
     const log = join(sb.home, "spawns.log");
     const toml = `[server.fx]\ncommand = ${JSON.stringify(process.execPath)}\nargs = [${JSON.stringify(FIXTURE)}]\nenv = { FIXTURE_LOG = ${JSON.stringify(log)} }\n`;
     sb.write(".config/turno/mcp.toml", toml);

@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { type Sandbox, sandbox } from "./sandbox.js";
 
 /**
@@ -24,6 +25,15 @@ export function hasBinary(cmd: string): boolean {
   } finally {
     sb.cleanup();
   }
+}
+
+/**
+ * Throw unless the built CLI at `file` is there. An agent config's helper runs it for the
+ * gateway token: without a build the agent connects with no token, and the test would fail on
+ * the gateway's 401 instead of the reason. Call it before the agent starts.
+ */
+export function needBuiltCli(file: string): void {
+  if (!existsSync(file)) throw new Error(`${file} is missing: run pnpm --filter turno-cli run build first`);
 }
 
 /** Tests that need the network (Cursor talks to its servers) run only with TURNO_E2E_NETWORK=1. */
