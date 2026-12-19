@@ -255,7 +255,11 @@ stay. The allow lists only apply on `main`, so a change shows up on the first pu
 ## How users update
 
 `turno upgrade` updates with the tool that installed turno (npm, pnpm, yarn, bun, volta) or
-pulls and rebuilds a git checkout, then `turno upgrade --finish` rewrites the launchers and
+pulls and rebuilds a git checkout, then `turno upgrade --finish` rewrites the launchers,
+updates turno-browser when its plain x.y.z version is lower than the one the new turno-cli was
+published with (its `devDependencies` pin) and it sits in the global folder the same tool
+reports, with npm, pnpm or yarn (else it prints the command, or says to update it with the
+tool that installed it), and
 shows the changelog since the previous version. `turno upgrade --check` only asks the
 registry. Interactive commands mention a new version at most once a day. The check sends only
 the package name, and it is off in CI, outside a terminal, with `update_check = false` in

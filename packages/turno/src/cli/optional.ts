@@ -3,9 +3,9 @@
  * them. turno-browser today; a turno-tui later goes in OPTIONAL the same way.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { CliError } from "./io.js";
 
@@ -162,6 +162,35 @@ export async function loadOptional<T>(pkg: OptionalPackage, options: LoadOptions
   const root = (options.globalRoot ?? npmGlobalRoot)(options.env ?? process.env);
   if (!root) return undefined;
   return await loadFrom(root, pkg, load, checked);
+}
+
+/**
+ * Where the package `loadOptional` with `global` would load is installed, and its version, without
+ * loading it: the node_modules folders above this install first, as Node looks (NODE_PATH aside),
+ * then pnpm's global groups (only when turno is in one), then the global npm folder.
+ */
+export function findOptional(
+  pkg: OptionalPackage,
+  options: Pick<LoadOptions<unknown>, "env" | "globalRoot" | "self"> = {},
+): { dir: string; version: unknown } | undefined {
+  const self = options.self ?? fileURLToPath(new URL("../../", import.meta.url));
+  const roots: string[] = [];
+  for (let dir = self; dir !== dirname(dir); dir = dirname(dir))
+    roots.push(basename(dir) === "node_modules" ? dir : join(dir, "node_modules"));
+  roots.push(...pnpmGlobalRoots(self));
+  for (let i = 0; i <= roots.length; i++) {
+    // The global npm folder is asked for only when no nearer folder has the package.
+    const root = i < roots.length ? roots[i] : (options.globalRoot ?? npmGlobalRoot)(options.env ?? process.env);
+    if (!root) return undefined;
+    const dir = join(root, pkg.name);
+    try {
+      const json = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name?: unknown; version?: unknown };
+      if (json.name === pkg.name) return { dir, version: json.version };
+    } catch {
+      /* not here */
+    }
+  }
+  return undefined;
 }
 
 /** The package as installed in the node_modules folder `root`, undefined when it is not there. */
