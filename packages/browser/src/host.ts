@@ -127,7 +127,7 @@ import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { TargetReads } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
-import { DIALOG_NOTE, Recording, changesNothing, tracesTmpDir } from "./recordings.js";
+import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
@@ -3219,11 +3219,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const scriptRefused = scriptView ? await this.refuseScript(name, scriptView.backend, script, signal) : undefined;
       if (scriptRefused) return errorResult(scriptRefused, json);
       // The last step's screenshot is on disk before this call touches a page, unless it only
-      // reads (`settledFor`). Timed as observe.
+      // reads (`settledFor`) and its engine reads without page events (`engineMoves`). Timed as observe.
       if (recording) {
         this.pending(SHOTS_BEFORE);
         try {
-          await timed("observe", () => recording.settledFor(name, args));
+          await timed("observe", () => recording.settledFor(name, args, engineMoves(engine, name, args)));
         } finally {
           this.pending();
         }
@@ -3689,8 +3689,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * taken after their calls returned (`Recording.settledFor`), so the checks, what they classify
    * and the action all see the page as it is after the wait. A call that only reads goes on,
    * unless what the host does around it changes what a page shows: it opens a tab (`page` is
-   * undefined), loads a parked one, brings a tab to front (`front`) while another tab's shot is
-   * taken, or reads text on Camoufox. Timed as observe: the shot's cost stays in `_meta.timing`.
+   * undefined), loads a parked one or brings a tab to front (`front`) while another tab's shot is
+   * taken. A read on the engine's own events (`engineMoves`) is a turno tool and waits on its own
+   * path. Timed as observe: the shot's cost stays in `_meta.timing`.
    */
   private async shotsBefore(
     running: Running,
@@ -3699,13 +3700,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     page: Page | undefined,
     front: boolean,
   ): Promise<void> {
-    const { recording, governor, launched } = running;
+    const { recording, governor } = running;
     if (!recording) return;
-    const moves =
-      !page ||
-      governor.parkedUrl(page) !== undefined ||
-      (front && recording.shootingBesides(page)) ||
-      (launched.engine === "camoufox" && name === "browser_read" && args.text === true);
+    const moves = !page || governor.parkedUrl(page) !== undefined || (front && recording.shootingBesides(page));
     this.pending(SHOTS_BEFORE);
     try {
       await timed("observe", () => recording.settledFor(name, args, moves));

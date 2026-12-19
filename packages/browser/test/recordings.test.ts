@@ -11,6 +11,7 @@ import {
   Recording,
   type RecordingOptions,
   changesNothing,
+  engineMoves,
   listRecordings,
   recordingsDir,
   traceLeaks,
@@ -176,6 +177,16 @@ async function open(
   if (!r) throw new Error("no recording");
   return { r, redactor, guard };
 }
+
+describe("a read the engine turns into page events", () => {
+  it("is browser_read of the text on Camoufox, and nothing on Chrome", () => {
+    expect(engineMoves("camoufox", "browser_read", { text: true })).toBe(true);
+    expect(engineMoves("camoufox", "browser_read", {})).toBe(false);
+    expect(engineMoves("camoufox", "browser_snapshot", {})).toBe(false);
+    expect(engineMoves("chrome", "browser_read", { text: true })).toBe(false);
+    expect(engineMoves(undefined, "browser_read", { text: true })).toBe(false);
+  });
+});
 
 describe("zip reading", () => {
   it("reads the text of deflated entries and leaves images out", () => {

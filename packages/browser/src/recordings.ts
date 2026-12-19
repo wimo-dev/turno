@@ -78,6 +78,15 @@ export function changesNothing(tool: string, args: Record<string, unknown>): boo
 }
 
 /**
+ * A read the engine turns into events the page can answer, so it waits for the last step's
+ * screenshot as an action does: browser_read of the text on Camoufox, which has no CDP to read it
+ * with (`settledFor`'s `moves`).
+ */
+export function engineMoves(engine: string | undefined, tool: string, args: Record<string, unknown>): boolean {
+  return engine === "camoufox" && tool === "browser_read" && args.text === true;
+}
+
+/**
  * The calls that do not wait for the last step's screenshot: they read the page or what the
  * session logged, and none of them fills a value or changes what the page shows. What the host
  * does around such a call can: bringing another tab to front, opening a tab or loading a parked
