@@ -127,7 +127,7 @@ import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
 import { TargetReads } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
-import { Recording, changesNothing, tracesTmpDir } from "./recordings.js";
+import { DIALOG_NOTE, Recording, changesNothing, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
 import { Redactor, redactStream, SCRIPT_TOOLS, VaultGuard } from "./redact.js";
 import { relayRejections } from "./rejection-relay.js";
@@ -427,6 +427,7 @@ const answeredCalls = new AsyncLocalStorage<Set<ScriptCall>>();
 
 /** The pending part of a call held by the read of the page's fields before it. */
 const FIELDS_BEFORE = "the read of the page's fields before the call";
+const SHOTS_BEFORE = "the screenshot of the last step";
 
 /**
  * The tool call that runs: a script tool's limit (`ScriptLimit`), told when its script starts and
@@ -3124,7 +3125,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const call = running.sharing.locks.begin(key, name);
         try {
           view = await running.sharing.view(key);
-          const refused = await running.sharing.before(key, call, name, {}, view, signal);
+          const refused = await running.sharing.before(key, call, name, {}, view, signal, () => shotsTaken(running));
           if (refused) {
             running.sharing.locks.end(key, call);
             endCall?.();
@@ -3219,7 +3220,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (scriptRefused) return errorResult(scriptRefused, json);
       // The last step's screenshot is on disk before this call touches a page, unless it only
       // reads (`settledFor`). Timed as observe.
-      if (recording) await timed("observe", () => recording.settledFor(name, args));
+      if (recording) {
+        this.pending(SHOTS_BEFORE);
+        try {
+          await timed("observe", () => recording.settledFor(name, args));
+        } finally {
+          this.pending();
+        }
+      }
       await recording?.beforeCall();
       const context = {
         config: this.host.config,
@@ -3429,6 +3437,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     let result: ToolResult;
     try {
       await governor.quiet();
+      const front = tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs";
+      await this.shotsBefore(running, name, args, acting(), front);
       // A parked tab loads again first, so the field a call would type into is the one it reaches.
       await governor.prepare(name, args);
       // A dialog in a popup of the call's tab (or in its opener) is answered where it shows.
@@ -3443,7 +3453,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       if (typeof refusedField === "string") result = errorResult(refusedField, json);
       else {
         const pending = await this.beforeStock(running, session, name, args, acting(), refusedField, reads);
-        if (tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs")
+        if (front)
           await acting()
             ?.bringToFront()
             .catch(() => {});
@@ -3544,10 +3554,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refused =
         name === "browser_close"
           ? undefined
-          : await sharing.before(key, options.outerCall ?? call, name, args, view, signal);
+          : await sharing.before(key, options.outerCall ?? call, name, args, view, signal, () => shotsTaken(running));
       if (refused) result = errorResult(refused, json);
-      else if (name === "browser_close") result = await sharing.close(key);
-      else {
+      else if (name === "browser_close") {
+        // The last steps' screenshots are taken before the session's tabs close.
+        await this.shotsBefore(running, name, args, undefined, false);
+        result = await sharing.close(key);
+      } else {
         // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
         if (options.outerCall !== undefined) sharing.stepStarted(call);
         let why = await this.refuseScript(name, backend, script, signal);
@@ -3573,6 +3586,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
           const tabs = sharing.tabView(view);
           const acting = () => (pin ? pin.page : tabs.current());
+          const front = tuning.backgroundThrottling && name !== "browser_tabs";
+          await this.shotsBefore(running, name, args, acting(), front);
           await governor.prepare(name, args, tabs);
           // What the checks before the action read of its targets, read once for all of them.
           const reads = new TargetReads();
@@ -3582,7 +3597,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           if (typeof refusedField === "string") result = errorResult(refusedField, json);
           else {
             const pending = await this.beforeStock(running, key, name, args, acting(), refusedField, reads);
-            if (tuning.backgroundThrottling && name !== "browser_tabs")
+            if (front)
               await acting()
                 ?.bringToFront()
                 .catch(() => {});
@@ -3661,6 +3676,36 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   }
 
   /**
+   * Before a stock call, before its checks read the page: waits for the last steps' screenshots,
+   * taken after their calls returned (`Recording.settledFor`), so the checks, what they classify
+   * and the action all see the page as it is after the wait. A call that only reads goes on,
+   * unless what the host does around it changes what a page shows: it opens a tab (`page` is
+   * undefined), loads a parked one, brings a tab to front (`front`) while another tab's shot is
+   * taken, or reads text on Camoufox. Timed as observe: the shot's cost stays in `_meta.timing`.
+   */
+  private async shotsBefore(
+    running: Running,
+    name: string,
+    args: Record<string, unknown>,
+    page: Page | undefined,
+    front: boolean,
+  ): Promise<void> {
+    const { recording, governor, launched } = running;
+    if (!recording) return;
+    const moves =
+      !page ||
+      governor.parkedUrl(page) !== undefined ||
+      (front && recording.shootingBesides(page)) ||
+      (launched.engine === "camoufox" && name === "browser_read" && args.text === true);
+    this.pending(SHOTS_BEFORE);
+    try {
+      await timed("observe", () => recording.settledFor(name, args, moves));
+    } finally {
+      this.pending();
+    }
+  }
+
+  /**
    * Before a stock call: the flow step it may become (`recorder.ts`), and a trace stopped and
    * saved before a value goes into a secret field, as before a vault fill (`recordings.ts`).
    */
@@ -3674,10 +3719,6 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     reads: TargetReads,
   ): Promise<PendingStep | undefined> {
     const { recording } = running;
-    // The last step's screenshot, taken after its call returned, is on disk before this call acts;
-    // a call that only reads goes on meanwhile (`settledFor`). Timed as observe: the shot's cost
-    // stays in `_meta.timing`.
-    if (recording) await timed("observe", () => recording.settledFor(name, args));
     // The agent's own trace or video and turno's trace use the same Playwright tracer.
     const starts = DEVTOOLS_START.get(name);
     if (starts) await recording?.yieldToDevtools(starts);
@@ -3783,15 +3824,19 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       running.recording?.devtoolsDone(stops);
     }
     const type = this.host.stockTypes.get(name);
-    if (running.recording && type !== "readOnly" && type !== "assertion")
+    if (running.recording && type !== "readOnly" && type !== "assertion") {
+      const shot = !changesNothing(name, args);
+      // Behind an open dialog the page paints nothing: the screenshot would wait out its 5 s.
+      const held = shot && page !== undefined && this.dialogIn(page) !== undefined;
       await running.recording.afterStep({
         tool: name,
         element: args.element ?? args.startElement,
         ok: !result.isError,
         ...(page ? { page } : {}),
-        // Behind an open dialog the page paints nothing: the screenshot would wait out its 5 s.
-        screenshot: !changesNothing(name, args) && !(page && this.dialogIn(page)),
+        screenshot: shot && !held,
+        ...(held ? { note: DIALOG_NOTE } : {}),
       });
+    }
   }
 
   /**
@@ -4354,7 +4399,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     for (const [pattern, rule] of rules ?? []) await running.launched.context.unroute(pattern, rule).catch(() => {});
     const media = launchMedia(this.host.config.browser?.contextOptions);
     // A page a dialog holds does not answer: each tab gets 1 s, and one it misses keeps what it had.
+    // The last steps' screenshots are taken before the tabs are reset or closed.
     const reset = async (pages: Page[]) => {
+      await shotsTaken(running);
       await Promise.all(
         pages.map((page) =>
           settledWithin(
@@ -4364,7 +4411,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         ),
       );
     };
-    if (running.sharing) await running.sharing.endSession(session, reset);
+    if (running.sharing) await running.sharing.endSession(session, reset, () => shotsTaken(running));
     else if (everyTab) await reset(running.launched.context.pages());
   }
 
@@ -4696,6 +4743,11 @@ function userTabSelected(
     "personTab",
     { index: args.index, url: page.url() },
   );
+}
+
+/** Waits for the screenshots the recording takes in the background, when there is one. */
+async function shotsTaken(running: Running): Promise<void> {
+  await running.recording?.settled();
 }
 
 /**

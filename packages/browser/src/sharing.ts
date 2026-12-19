@@ -268,6 +268,7 @@ export class TabSharing {
   /**
    * Before a stock call of `session`: points its backend at its own tab and locks the tab the call
    * acts on. Returns the error for the call when another session holds that tab past the wait.
+   * `beforeNewTab` runs before a tab is opened for a session that has none.
    */
   async before(
     session: string,
@@ -276,6 +277,7 @@ export class TabSharing {
     args: Record<string, unknown>,
     view: SessionView,
     signal?: AbortSignal,
+    beforeNewTab?: () => Promise<void>,
   ): Promise<string | undefined> {
     const ctx = backendContext(view.backend);
     if (!ctx) return undefined;
@@ -306,6 +308,7 @@ export class TabSharing {
       this.noteOpened(session, page);
     if (!page) {
       if (name === "browser_evaluate") return `${name}: ${NO_TAB_YET}`;
+      await beforeNewTab?.();
       page = (await ctx.newTab()).page;
       this.noteOpened(session, page, true);
     }
@@ -359,9 +362,13 @@ export class TabSharing {
    * mcpd said the session ended: its tabs are free. They stay open (the tab governor parks and
    * closes them, and no new session starts in them), or, with `tabLocks.ended: "close"`, the
    * tabs the session opened close. With `"keep"`, those it opened itself that never started loading
-   * a page close too.
+   * a page close too. `beforeClose` runs before the first of them closes.
    */
-  async endSession(session: string, before?: (pages: Page[]) => Promise<void>): Promise<void> {
+  async endSession(
+    session: string,
+    before?: (pages: Page[]) => Promise<void>,
+    beforeClose?: () => Promise<void>,
+  ): Promise<void> {
     this.locks.sessionEnded(session);
     const opened = this.opened.get(session) ?? new Set<Page>();
     const close = this.options.policy.ended === "close";
@@ -381,8 +388,8 @@ export class TabSharing {
     this.working.delete(session);
     this.opening.delete(session);
     this.opened.delete(session);
-    if (close) await this.closeEnded(session, opened, false);
-    else if (closing.size) await this.closeEnded(session, closing, true);
+    if (close) await this.closeEnded(session, opened, false, beforeClose);
+    else if (closing.size) await this.closeEnded(session, closing, true, beforeClose);
     await this.dropView(session);
   }
 
@@ -405,12 +412,18 @@ export class TabSharing {
    * session ends); calls that begin meanwhile wait for the closes. Each wait is bounded by the lock
    * wait (`tabLocks.waitMs`), and the log says which one ran over.
    */
-  private async closeEnded(session: string, opened: Set<Page>, blankOnly: boolean): Promise<void> {
+  private async closeEnded(
+    session: string,
+    opened: Set<Page>,
+    blankOnly: boolean,
+    beforeClose?: () => Promise<void>,
+  ): Promise<void> {
     const { waitMs } = this.options.policy;
     const label = sessionLabel(session);
     const from = this.locks.nextCall;
     const inFlight = this.locks.othersInFlight(session);
     const closes = async () => {
+      await beforeClose?.();
       const failed: string[] = [];
       for (const page of opened) {
         if (page.isClosed() || this.openedBy.get(page) !== session) continue;

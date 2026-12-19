@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { redactFields } from "../src/vault.js";
 import {
+  DIALOG_NOTE,
   type RecordPlan,
   Recording,
   type RecordingOptions,
@@ -302,6 +303,29 @@ describe("a recording", () => {
     await r.close();
   });
 
+  it("makes a read wait too when the host around it changes what a tab shows, and tells whose shot is pending", async () => {
+    const log: string[] = [];
+    const { page, release } = heldPage("click", log);
+    const other = fakePage("https://example.com/other");
+    const { context } = fakeContext([page, other], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page, screenshot: true });
+    // Bringing the shot's own tab to front changes nothing it shows; another tab would.
+    expect(r.shootingBesides(page)).toBe(false);
+    expect(r.shootingBesides(other)).toBe(true);
+    expect(r.shootingBesides(undefined)).toBe(true);
+    let read = false;
+    const reading = r.settledFor("browser_snapshot", {}, true).then(() => {
+      read = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(read).toBe(false);
+    release();
+    await reading;
+    expect(r.shootingBesides(other)).toBe(false);
+    await r.close();
+  });
+
   it("returns from a step before its screenshot is written, and stop waits for it", async () => {
     const params: unknown[] = [];
     const page = slowPage(200, "click", [], params);
@@ -318,10 +342,11 @@ describe("a recording", () => {
     expect(params).toEqual([{ format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false }]);
   });
 
-  it("skips the shot when Chrome's capture fails, and opens the session again for the next", async () => {
+  it("skips the shot when Chrome's capture fails, detaches that session and opens another for the next", async () => {
     const page = fakePage() as unknown as Record<string, unknown>;
     let sessions = 0;
     const sent: string[] = [];
+    const detached: number[] = [];
     page.context = () => ({
       newCDPSession: async () => {
         const n = ++sessions;
@@ -331,7 +356,9 @@ describe("a recording", () => {
             if (n === 1) throw new Error("Target closed");
             return { data: Buffer.alloc(512, 3).toString("base64") };
           },
-          detach: async () => {},
+          detach: async () => {
+            detached.push(n);
+          },
         };
       },
     });
@@ -341,6 +368,8 @@ describe("a recording", () => {
     await r.afterStep({ tool: "browser_type", ok: true, page: page as unknown as Page, screenshot: true });
     await r.close();
     expect(sent).toEqual(["session 1", "session 2"]);
+    // The session that failed is let go of, not left attached to the page.
+    expect(detached).toEqual([1]);
     const [rec] = listRecordings("work", sb.env);
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
     expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([
@@ -418,6 +447,20 @@ describe("a recording", () => {
     const [rec] = listRecordings("work", sb.env);
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
     expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([undefined, undefined]);
+    // The index says why, as for a page the vault holds.
+    expect(index.steps.map((s: { note?: string }) => s.note)).toEqual([DIALOG_NOTE, DIALOG_NOTE]);
+  });
+
+  it("notes a step the host gives no shot because a dialog holds its page", async () => {
+    const { context } = fakeContext([], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    const page = fakePage() as unknown as Page;
+    await r.afterStep({ tool: "browser_click", ok: true, page, screenshot: false, note: DIALOG_NOTE });
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", note: DIALOG_NOTE });
+    expect(index.steps[0].screenshot).toBeUndefined();
   });
 
   it("takes the shots one at a time in step order, so a slow shot keeps the next one waiting", async () => {
@@ -464,7 +507,7 @@ describe("a recording", () => {
     expect(index.steps[1].screenshot).toBeUndefined();
   });
 
-  it("decides at the call: a page free then is shot even when held before the shot runs", async () => {
+  it("looks again when the shot runs: a page free at the call but held by then gets no shot", async () => {
     const log: string[] = [];
     const first = slowPage(150, "first", log);
     const later = slowPage(5, "later", log);
@@ -472,15 +515,16 @@ describe("a recording", () => {
     const { r, guard } = await open({ screenshots: true }, context);
     await r.afterStep({ tool: "browser_click", ok: true, page: first, screenshot: true });
     await r.afterStep({ tool: "browser_type", ok: true, page: later, screenshot: true });
-    // Held while its shot waits behind the first one. The host never gets here: a call that
-    // marks a page first waits for the pending shot (`settled`).
+    // Held while its shot waits behind the first one. The host's calls that mark a page wait for
+    // the pending shot first (`settled`); the shot checks again all the same.
     guard.mark(later);
     await r.settled();
-    expect(log).toEqual(["first start", "first end", "later start", "later end"]);
+    expect(log).toEqual(["first start", "first end"]);
     await r.close();
     const [rec] = listRecordings("work", sb.env);
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
-    expect(index.steps[1]).toMatchObject({ n: 2, screenshot: "steps/002-browser_type.jpg" });
+    expect(index.steps[1].note).toMatch(/no screenshot: the page holds vault or sensitive values/);
+    expect(index.steps[1].screenshot).toBeUndefined();
   });
 
   it("stops the trace before a secret, keeps it stopped while the page holds it, and starts again after it navigates", async () => {
