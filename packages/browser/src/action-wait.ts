@@ -1002,11 +1002,12 @@ function sampleStart(id: number): boolean {
 /**
  * Runs in the utility world of a frame: resolves `true` once no node of the document (or of an
  * open shadow root in it) changed for `frames` animation frames, `false` at `maxMs`. A frame is
- * the next animation frame or a 50 ms timer, whichever comes first: a page behind its own popup
- * may get one frame a second. A hidden page draws no frames and Chrome runs its timers once a
- * second, so when the page is hidden, or goes hidden, it resolves `"hidden"` and leaves its
- * count of changes in the utility world (`__turnoStill`, under `id`) for Node to read every 16 ms
- * (`stillHidden`). Self-contained, as Playwright serializes it.
+ * the next animation frame or a 50 ms timer, whichever comes first, then a message the check
+ * posts to itself (`next`): a page behind its own popup may get one frame a second. A hidden page
+ * draws no frames and Chrome runs its timers once a second, so when the page is hidden, or goes
+ * hidden, it resolves `"hidden"` and leaves its count of changes in the utility world
+ * (`__turnoStill`, under `id`) for Node to read every 16 ms (`stillHidden`). Self-contained, as
+ * Playwright serializes it.
  *
  * With a `sample` that started in time, the top document's check leaves out the changes the page
  * makes on its own, so a page that never stops changing still settles once the action's own
@@ -1106,6 +1107,27 @@ function stillFor({
     let changed = new Map<Node, Set<string>>();
     /** In a new document: the parts counted as the action's, kept once the check ends quiet. */
     const counted = new Map<Node, Set<string>>();
+    // What a tick waits for (`next`): a message the check posts to itself. Made before anything
+    // observes: on a page of stock Playwright the check runs in the page's world, whose
+    // MessageChannel the page may have replaced. Without a usable one a tick runs at its frame or
+    // timer, as it did before.
+    // Each port on its own: a replaced channel may lack one, or throw when one closes.
+    const closeChannel = (c: MessageChannel | undefined) => {
+      try {
+        c?.port1.close();
+      } catch {}
+      try {
+        c?.port2.close();
+      } catch {}
+    };
+    let posted: MessageChannel | undefined;
+    try {
+      posted = new MessageChannel();
+      posted.port1.onmessage = () => tick();
+    } catch {
+      closeChannel(posted);
+      posted = undefined;
+    }
     const observer = new MutationObserver((records) => {
       if (mode === "all") {
         record.changes++;
@@ -1160,6 +1182,7 @@ function stillFor({
     let fallback: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
       done = true;
+      closeChannel(posted);
       document.removeEventListener("visibilitychange", hide);
       clearTimeout(timer);
       clearTimeout(fallback);
@@ -1227,13 +1250,23 @@ function stillFor({
       if (calm >= frames) finish(true);
       else next();
     };
-    // The next frame or a 50 ms timer, whichever comes first.
+    // A tick runs once a message the check posts to itself has run, after the next frame or a
+    // 50 ms timer, whichever comes first. The page's messages posted before it (`postMessage`,
+    // and the next one of each MessageChannel) have run by then, so a renderer that draws the
+    // frames a long task held back first cannot make two ticks with none of them in between. Not
+    // covered: work the page defers with a timer (`setTimeout`), which has its own queue, and the
+    // later messages queued at once on one MessageChannel, which Chrome runs one per task.
     const next = () => {
       let ticked = false;
       const once = () => {
-        if (ticked) return;
+        if (ticked || done) return;
         ticked = true;
         clearTimeout(fallback);
+        if (posted)
+          try {
+            posted.port2.postMessage(0);
+            return;
+          } catch {}
         tick();
       };
       fallback = setTimeout(once, FRAME_FALLBACK_MS);

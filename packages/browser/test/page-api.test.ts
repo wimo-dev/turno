@@ -697,6 +697,103 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
+  it("waits for the message a long task of the page posted, though the frames it held back run first", async () => {
+    const page = await browser.newPage();
+    // The click posts a message that holds the thread for 200 ms and then starts the loop of
+    // ENDLESS for 700 ms (`startedAt` holds when the page got the click). After a long task the
+    // renderer draws the frames it held back before it runs the loop's first message.
+    await page.setContent(
+      `<p id="t">0</p><button onclick="go()">Go</button><script>function go() { window.startedAt = performance.now(); window.onmessage = () => { const t = performance.now(); while (performance.now() - t < 200); const at = performance.now(); let n = 0; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById("t").textContent = ++n; if (performance.now() < at + 700) c.port2.postMessage(0); }; c.port2.postMessage(0); }; window.postMessage(0, "*"); }</script>`,
+    );
+    await page.evaluate(() => 0);
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
+    const returnedAt = Date.now();
+    const clickedAt = await page.evaluate(
+      () => performance.timeOrigin + (window as unknown as { startedAt: number }).startedAt,
+      undefined,
+      undefined,
+      false,
+    );
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(returnedAt - clickedAt).toBeGreaterThanOrEqual(900);
+    await page.close();
+  });
+
+  it("on a page of stock Playwright whose MessageChannel throws, ticks at its frames and leaves no observer", async () => {
+    const page = await browser.newPage();
+    // The page replaces MessageChannel with one that throws, and counts the observers connected.
+    await page.setContent(
+      `<button onclick="this.textContent = 'Done'">Go</button><script>window.MessageChannel = function () { throw new Error("no channel"); }; let live = 0; const Base = MutationObserver; window.MutationObserver = class extends Base { observe(...a) { if (!this.on) { this.on = true; live++; } return super.observe(...a); } disconnect() { if (this.on) { this.on = false; live--; } return super.disconnect(); } }; window.liveObservers = () => live;</script>`,
+    );
+    const main = page.mainFrame();
+    // Declared as stock Playwright's `evaluate(pageFunction, arg, options)`: the check runs in the
+    // page's world (`isolates`).
+    const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, undefined, false) };
+    expect(isolates(frame as unknown as SettleFrame)).toBe(false);
+    const stock = new Proxy(page, {
+      get: (target, key) => {
+        if (key === "mainFrame") return () => frame;
+        if (key === "frames") return () => [frame];
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const reports: SettleReport[] = [];
+    await settleAfter(stock, () => page.click("button"), { onReport: (r) => reports.push(r) });
+    const live = await main.evaluate(
+      () => (window as unknown as { liveObservers(): number }).liveObservers(),
+      undefined,
+      undefined,
+      false,
+    );
+    expect(live).toBe(0);
+    expect(await page.textContent("button")).toBe("Done");
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(reports[0]!.ms).toBeLessThan(450);
+    await page.close();
+  });
+
+  it("on a page of stock Playwright, closes the check's second port once though closing the first throws", async () => {
+    // A replaced MessageChannel with no first port (the check's setup fails at it), or with one
+    // whose close throws (the check's stop fails at it). Each second port counts its closes.
+    const firsts = {
+      missing: "",
+      throwing: `const port1 = { set onmessage(f) { this.f = f; }, close() { throw new Error("no close"); } }; port2.postMessage = () => setTimeout(() => port1.f()); return { port1, port2 };`,
+    };
+    for (const [kind, first] of Object.entries(firsts)) {
+      const page = await browser.newPage();
+      await page.setContent(
+        `<button onclick="this.textContent = 'Done'">Go</button><script>window.closes = []; window.MessageChannel = function () { const i = closes.push(0) - 1; const port2 = { postMessage() {}, close() { closes[i]++; } }; ${first} return { port2 }; };</script>`,
+      );
+      const main = page.mainFrame();
+      const frame = { evaluate: (fn: never, arg?: unknown) => main.evaluate(fn, arg, undefined, false) };
+      const stock = new Proxy(page, {
+        get: (target, key) => {
+          if (key === "mainFrame") return () => frame;
+          if (key === "frames") return () => [frame];
+          const value = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+      const reports: SettleReport[] = [];
+      await settleAfter(stock, () => page.click("button"), { onReport: (r) => reports.push(r) });
+      const closes = await main.evaluate(
+        () => (window as unknown as { closes: number[] }).closes,
+        undefined,
+        undefined,
+        false,
+      );
+      expect(closes.length, kind).toBeGreaterThan(0);
+      expect(
+        closes.every((n) => n === 1),
+        `${kind}: ${closes}`,
+      ).toBe(true);
+      expect(reports[0], kind).toMatchObject({ outcome: "settled" });
+      await page.close();
+    }
+  });
+
   it("waits for a popup the action opens until it loaded, however late its page answers", async () => {
     const page = await browser.newPage();
     // Routed on the context: a popup's requests are not the opener page's.
