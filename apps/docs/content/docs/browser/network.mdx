@@ -93,7 +93,11 @@ own at once, the agent's script's too; from then on, its requests and its frames
 report like any other's, so a burst the agent's script starts once the tab has loaded is paced in
 full. A request Chrome never reports counts as the page's own once a later request to the same URL
 is reported, or after the 1.5 s. The report's time is compared with turno-browser's clock, so the
-pace takes Chrome on the same machine. A worker's request, a page function that the
+pace takes Chrome on the same machine; the two clocks may be up to 20 ms apart (on Windows, Node's
+clock can run one timer tick behind Chrome's), so a later request to the same URL that starts within
+20 ms of one Chrome never reports can be taken for it, and then counts as the page's own. On a
+machine too busy for the report to come within the 1.5 s, the agent's request counts as the page's
+own as well: its budgets hold it, and the default gap does not stop it. A worker's request, a page function that the
 agent's script calls, a script added with `addScriptTag` or `addInitScript`, and an `eval` or a
 `new Function` in the agent's script count as the page's own too. Camoufox has no report, so every
 fetch/XHR request there is the page's own at once; the lightpanda engine refuses a pace.
