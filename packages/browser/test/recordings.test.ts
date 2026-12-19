@@ -115,6 +115,27 @@ function slowPage(ms: number, name: string, log: string[], params: unknown[] = [
   return page as unknown as Page;
 }
 
+/** A page whose screenshot (through CDP) is held until `release()`; `log` notes when it starts and ends. */
+function heldPage(name: string, log: string[]): { page: Page; release(): void } {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const page = fakePage() as unknown as Record<string, unknown>;
+  page.context = () => ({
+    newCDPSession: async () => ({
+      async send() {
+        log.push(`${name} start`);
+        await held;
+        log.push(`${name} end`);
+        return { data: Buffer.alloc(1024, 2).toString("base64") };
+      },
+      detach: async () => {},
+    }),
+  });
+  return { page: page as unknown as Page, release: () => release() };
+}
+
 /** A context whose tracing writes a zip holding whatever `content()` says the page shows. */
 function fakeContext(pages: Page[], content: () => string) {
   const calls: string[] = [];
@@ -204,6 +225,78 @@ describe("a recording", () => {
     for (const action of ["select", "new", "close"])
       expect(changesNothing("browser_tabs", { action }), action).toBe(false);
     expect(changesNothing("browser_click", { action: "list" })).toBe(false);
+  });
+
+  it("lets a call that only reads go on while the last step's shot is held, and an acting call after it waits for that shot", async () => {
+    const log: string[] = [];
+    const { page, release } = heldPage("click", log);
+    const { context } = fakeContext([page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page, screenshot: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(log).toEqual(["click start"]);
+    // A snapshot returns while the shot is held.
+    const read = await Promise.race([
+      r.settledFor("browser_snapshot", {}).then(() => "returned"),
+      new Promise((resolve) => setTimeout(resolve, 200, "waited")),
+    ]);
+    expect(read).toBe("returned");
+    // A click after it still waits for the same shot, and goes on once it is on disk.
+    let acted = false;
+    const acting = r.settledFor("browser_click", { target: "e2" }).then(() => {
+      acted = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(acted).toBe(false);
+    release();
+    await acting;
+    expect(acted).toBe(true);
+    expect(log).toEqual(["click start", "click end"]);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps).toHaveLength(1);
+    expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", screenshot: "steps/001-browser_click.jpg" });
+  });
+
+  it("waits for the last shot before every call but the reads on its list", async () => {
+    const log: string[] = [];
+    const { page, release } = heldPage("click", log);
+    const { context } = fakeContext([page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page, screenshot: true });
+    const returns = async (tool: string, args: Record<string, unknown> = {}) =>
+      await Promise.race([
+        r.settledFor(tool, args).then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(resolve, 50, false)),
+      ]);
+    const reads: [string, Record<string, unknown>][] = [
+      ["browser_snapshot", {}],
+      ["browser_find", { text: "Sign in" }],
+      ["browser_read", { target: "e3" }],
+      ["browser_wait_for", { text: "Done" }],
+      ["browser_tabs", { action: "list" }],
+      ["browser_console_messages", {}],
+      ["browser_network_requests", {}],
+      ["browser_network_request", { index: 1 }],
+    ];
+    for (const [tool, args] of reads) expect(await returns(tool, args), tool).toBe(true);
+    const others: [string, Record<string, unknown>][] = [
+      ["browser_click", { target: "e2" }],
+      ["browser_type", { target: "e1", text: "x" }],
+      ["browser_hover", { target: "e2" }],
+      ["browser_tabs", { action: "select", index: 1 }],
+      ["browser_navigate", { url: "https://example.com" }],
+      ["browser_take_screenshot", {}],
+      ["browser_evaluate", { function: "() => 1" }],
+      ["browser_run_code_unsafe", { code: "1" }],
+      ["browser_batch", { actions: [] }],
+      ["browser_close", {}],
+      ["browser_extract", {}],
+    ];
+    for (const [tool, args] of others) expect(await returns(tool, args), tool).toBe(false);
+    release();
+    await r.close();
   });
 
   it("returns from a step before its screenshot is written, and stop waits for it", async () => {

@@ -72,6 +72,27 @@ export function changesNothing(tool: string, args: Record<string, unknown>): boo
   return tool === "browser_tabs" && args.action === "list";
 }
 
+/**
+ * The calls that do not wait for the last step's screenshot: they read the page or what the
+ * session logged, and none can fill a value or change what the page shows, so the shot shows the
+ * page the step left either way. Every other call waits for it, as stop, saving a trace and close
+ * do. browser_tabs is on it only as the list (`changesNothing`).
+ */
+const READS_ONLY: ReadonlySet<string> = new Set([
+  "browser_snapshot",
+  "browser_find",
+  "browser_read",
+  "browser_wait_for",
+  "browser_console_messages",
+  "browser_network_requests",
+  "browser_network_request",
+]);
+
+/** A call that goes on while the last step's screenshot is still being taken (`READS_ONLY`). */
+function goesOnDuringShot(tool: string, args: Record<string, unknown>): boolean {
+  return READS_ONLY.has(tool) || changesNothing(tool, args);
+}
+
 export function recordingsDir(id: string, env: NodeJS.ProcessEnv = process.env): string {
   return join(identityStateDir(id, env), "recordings");
 }
@@ -573,6 +594,14 @@ export class Recording {
     }
     this.index.steps.push(entry);
     this.writeLater();
+  }
+
+  /**
+   * Before a tool call: waits for the screenshots taken in the background (`settled`), unless the
+   * call only reads (`goesOnDuringShot`). A call that waits after such a read waits for the same shots.
+   */
+  async settledFor(tool: string, args: Record<string, unknown>): Promise<void> {
+    if (!goesOnDuringShot(tool, args)) await this.settled();
   }
 
   /** Waits for every screenshot taken in the background and the index write after them. */
