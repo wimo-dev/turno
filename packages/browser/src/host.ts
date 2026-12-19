@@ -3642,8 +3642,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, !own());
             detach(running.cursor?.end(own(), key));
             this.watch.follow(key, own());
+            // A failure is diagnosed on the session's own tab only (none: no diagnosis); another
+            // session's could be acted on (an unstable click is retried there).
             if (result.isError) {
-              const page = tabs.current();
+              const page = own();
               result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
             }
             result = await this.afterRewrites(running, key, name, args, result, json);
