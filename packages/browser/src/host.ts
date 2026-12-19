@@ -3630,15 +3630,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             // Only a call that ran has a result to withhold.
             if (!refused) result = (await this.withheldScript(name, acted, json)) ?? result;
             if (movedTo) result = withTrailer(result, "Tabs", movedTo, "tabs", json);
-            if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, false);
-            detach(running.cursor?.end(tabs.current(), key));
-            this.watch.follow(key, tabs.current());
+            // As `currentPageOf`: after its own tab closed, the backend may point at another session's.
+            const own = () => {
+              const current = tabs.current();
+              return current && !sharing.othersPage(key, current) ? current : undefined;
+            };
+            if (await closedOwnTab(acted, name, result)) result = await afterOwnClose(backend, args, !own());
+            detach(running.cursor?.end(own(), key));
+            this.watch.follow(key, own());
             if (result.isError) {
               const page = tabs.current();
               result = await resolveFailure(page, name, args, result, json, this.heldModal(page));
             }
             result = await this.afterRewrites(running, key, name, args, result, json);
-            await timed("observe", () => this.afterStock(running, key, name, args, pending, result, tabs.current()));
+            await timed("observe", () => this.afterStock(running, key, name, args, pending, result, own()));
             // The tab the call left current is the session's before the cap counts its tabs.
             sharing.after(key, view);
             await governor.afterCall();

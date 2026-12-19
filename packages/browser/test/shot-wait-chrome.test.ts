@@ -274,5 +274,26 @@ describe.skipIf(reason !== undefined)(
       expect(await waitFor(() => shotOf() !== undefined, 5_000)).toBe(true);
       expect(await waitFor(() => held.shot[0]!.isClosed(), 5_000)).toBe(true);
     }, 90_000);
+
+    it("keeps no other session's page for a call whose own tab closed itself", async () => {
+      const client = await start("tabs");
+      await ok(client, B, "browser_navigate", { url: `${web.url}/b` });
+      await ok(client, A, "browser_navigate", { url: `${web.url}/opener` });
+      const opener = await ok(client, A, "browser_snapshot");
+      await ok(client, A, "browser_click", { target: ref(opener, "link", "Open popup") });
+      // A keeps only the popup: once it closes, the tab next to it is B's.
+      const list = await ok(client, A, "browser_tabs", { action: "list" });
+      const index = /- (\d+):[^\n]*\[opener\]/.exec(list)?.[1];
+      expect(index, list).toBeDefined();
+      await ok(client, A, "browser_tabs", { action: "close", index: Number(index) });
+      const popup = await ok(client, A, "browser_snapshot");
+      const closed = await as(client, A, "browser_click", { element: "Close", target: ref(popup, "button", "Close") });
+      expect(closed.text).not.toContain("Page b");
+      const clicks = () => steps().filter((s) => s.tool === "browser_click");
+      expect(await waitFor(() => clicks().length === 2, 5_000)).toBe(true);
+      const last = clicks().at(-1);
+      expect(last?.url ?? "").not.toContain("/b");
+      expect(last?.screenshot).toBeUndefined();
+    }, 90_000);
   },
 );
