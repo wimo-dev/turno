@@ -279,8 +279,8 @@ export async function loginIdentity(id: string, options: LoginOptions = {}): Pro
           /* a hint for show and status; the sign-in itself worked */
         }
       }
-      // This Chrome's client hints, read once per version, so a headless server of the identity
-      // gets the coherent user agent by default from its next launch (`network-chrome.ts`).
+      // This Chrome's client hints, read once per version, so the next headless launch of the
+      // identity has them for the coherent user agent without reading them first (`network-chrome.ts`).
       if (settings?.userAgent !== false && settings?.engine === undefined)
         await readChromeMetadata(
           { browser: { launchOptions: identityBrowserLaunch(settings, env, names().browser) } } as unknown as McpConfig,

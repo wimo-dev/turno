@@ -106,9 +106,9 @@ function cachedMetadata(env: NodeJS.ProcessEnv, version: string): UserAgentMetad
 }
 
 /**
- * Reads and keeps this Chrome's client hints metadata, so the default coherent user agent applies
- * from the next headless launch (`turno-browser login` calls it once the person is done).
- * Best effort: false when Chrome could not be read.
+ * Reads and keeps this Chrome's client hints metadata, so the next headless launch does not read
+ * it first (`turno-browser login` calls it once the person is done). Best effort: false when
+ * Chrome could not be read.
  */
 export async function readChromeMetadata(config: McpConfig, env: NodeJS.ProcessEnv): Promise<boolean> {
   const version = chromeVersion(config, env);
@@ -169,11 +169,6 @@ export async function chromeNetwork(
   config: McpConfig,
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
-  /**
-   * The coherent user agent comes from the defaults, not identity.json: it applies only when
-   * this Chrome's metadata was read before (no extra launch now), and is left out otherwise.
-   */
-  byDefault = false,
 ): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
@@ -195,12 +190,7 @@ export async function chromeNetwork(
   }
   // Chrome's own component downloads: through the proxy like the rest (the default), or none.
   out.args.push(...componentUpdateArgs(settings.componentUpdates));
-  const defaultVersion = byDefault ? chromeVersion(config, env) : undefined;
-  const ready =
-    !byDefault ||
-    !config.browser.launchOptions.headless ||
-    (defaultVersion !== undefined && cachedMetadata(env, defaultVersion));
-  if (settings.userAgent === "coherent" && ready) {
+  if (settings.userAgent === "coherent") {
     if (config.browser.contextOptions?.userAgent !== undefined || hasArg(userArgs, "--user-agent"))
       throw new Error(
         'identity.json userAgent "coherent" and a user agent of the server\'s own (--user-agent, --device, or the config) are both set: keep one',
