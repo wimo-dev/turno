@@ -3376,8 +3376,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         return errorResult((error as Error).message, !!(args._meta as { json?: boolean } | undefined)?.json);
       }
     const endPolicy = currentClock()?.start("guard");
-    const refusal = this.host.engine.refuse?.(name, this.host.identity) ?? this.refusePolicy(name, args);
-    endPolicy?.();
+    let refusal: string | undefined;
+    try {
+      refusal = this.host.engine.refuse?.(name, this.host.identity) ?? this.refusePolicy(name, args);
+    } finally {
+      endPolicy?.();
+    }
     if (refusal) return errorResult(refusal, !!(args._meta as { json?: boolean } | undefined)?.json);
     const running = await this.browser();
     const { governor, tuning, idle, sharing, launched } = running;
