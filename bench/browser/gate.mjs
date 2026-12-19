@@ -81,7 +81,16 @@ export function gate(evalReport, secretsReport, rerunReport) {
   });
   // A total can stay within its limit while one tool got much slower: each tool's median call too.
   const perTool = (side) => evalReport.summary.configs?.[side]?.perTool;
-  for (const side of [A, B]) if (!perTool(side)) failures.push(`per-tool medians: the report has none for ${side}`);
+  const callsOf = (side) => Object.values(cells).reduce((s, c) => s + (c[side].calls ?? 0), 0);
+  for (const side of [A, B]) {
+    const tools = perTool(side);
+    if (!tools) failures.push(`per-tool medians: the report has none for ${side}`);
+    else if (!Object.keys(tools).length && callsOf(side) > 0)
+      failures.push(`per-tool medians: none for ${side}, which made ${n(callsOf(side))} calls`);
+    for (const [tool, t] of Object.entries(tools ?? {}))
+      if (!Number.isFinite(t?.calls) || !Number.isFinite(t?.medianMs))
+        failures.push(`per-tool medians: ${tool} of ${side} is not a number of calls and a median`);
+  }
   for (const [tool, a] of Object.entries(perTool(A) ?? {})) {
     const b = perTool(B)?.[tool];
     if (!b || Math.min(a.calls, b.calls) < TOOL_LIMITS.minCalls) continue;

@@ -201,6 +201,7 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
     observationTokens: 90,
     peakMiB: 1600,
   });
+  const clicks = { browser_click: { medianMs: 100, calls: 9 } };
   const report = (okB, wallB, results = []) => ({
     rounds: 3,
     configs: [{ name: "npm" }, { name: "build" }],
@@ -215,7 +216,7 @@ test("the gate fails on 2 runs fewer at once, on 1 fewer only if its re-run drop
           ]),
         ),
       },
-      configs: { npm: { perTool: {} }, build: { perTool: {} } },
+      configs: { npm: { perTool: clicks }, build: { perTool: clicks } },
     },
   });
   const rerun = (okB) => ({
@@ -303,5 +304,18 @@ test("the gate fails a tool whose per-call median is 15% and 20 ms slower, and i
   assert.match(
     gate({ ...report({}, {}), summary: { ...report({}, {}).summary, configs: undefined } }, scan).failures.join("\n"),
     /per-tool medians: the report has none for npm\nper-tool medians: the report has none for build/,
+  );
+  // Empty medians for a side that made calls fail too, and so does an entry that is not a number.
+  assert.match(
+    failures({}, {}),
+    /per-tool medians: none for npm, which made 5 calls\nper-tool medians: none for build/,
+  );
+  assert.match(
+    failures({ browser_click: tool(100) }, { browser_click: { medianMs: Number.NaN, calls: 10 } }),
+    /per-tool medians: browser_click of build is not a number of calls and a median/,
+  );
+  assert.match(
+    failures({ browser_click: { medianMs: 100 } }, { browser_click: tool(100) }),
+    /per-tool medians: browser_click of npm is not a number of calls and a median/,
   );
 });
