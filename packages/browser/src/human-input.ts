@@ -75,10 +75,13 @@ const PREPARE_TIMEOUT_MS = 3000;
 
 /**
  * What a humanized action keeps of its call's timeout for Playwright's own action (its checks and
- * the press), at most half the timeout: the way to the target (reading pause, wheel, pointer path)
- * stops short and goes straight there once only this much is left, and the action gets at least
- * this much even when a slow browser made the way take longer. Without it, a busy machine left the
- * press a few milliseconds and the click timed out halfway, its button maybe already down.
+ * the press): min(1000 ms, timeout / 2), so half the timeout below 2 s. The way to the target
+ * (reads, reading pause, wheel, pointer path, the pause before the press) is cut to end where the
+ * reserve begins, and goes straight to the target once there. Without it, a busy machine left the
+ * press a few milliseconds and the click timed out halfway, its button maybe already down. Only a
+ * step that takes no timeout of its own (a pointer move, a wheel notch, `count()`, the window's
+ * size) can still eat into it when the browser answers it late: the action then gets what is left
+ * of the call, at least 1 ms.
  */
 const ACTION_RESERVE_MS = 1000;
 
@@ -301,17 +304,21 @@ const QUICK_FIELD_MS = 250;
 const LATE_FIELD_MS = 1000;
 
 /**
- * One call's deadline. When the call gives a `timeout`, turno-browser's own waits (reading the
- * element's box, bringing it into view) and Playwright's action after them share it, so the call
- * takes no longer than it asked for. Without one, each wait is capped at `PREPARE_TIMEOUT_MS` and
- * the action keeps Playwright's default.
+ * One call's deadline. When the call gives a `timeout`, turno-browser's own steps (reading the
+ * element's box, bringing it into view, the pauses and the pointer's path) and Playwright's action
+ * after them share it, so the call takes no longer than it asked for. The steps end where the
+ * action's reserve begins (`ACTION_RESERVE_MS`): each read and each pause is cut to what is left
+ * before it. Without a timeout, each read is capped at `PREPARE_TIMEOUT_MS`, the pauses run in
+ * full and the action keeps Playwright's default.
  */
 interface Deadline {
-  /** How long one of the call's own waits may take: what is left past the action's reserve, at most `PREPARE_TIMEOUT_MS`. */
+  /** How long one of the call's own reads may take: what is left before the reserve, at most `PREPARE_TIMEOUT_MS`. */
   wait(): number;
+  /** `ms` of pause, cut to what is left before the reserve (0 once there). */
+  pause(ms: number): number;
   /** True once only the action's reserve is left: the way to the target goes straight there. */
   spent(): boolean;
-  /** The options for Playwright's action, with `timeout` cut to what is left, never below the reserve. */
+  /** The options for Playwright's action, with `timeout` cut to what is left of the call. */
   rest<T extends Record<string, unknown> | undefined>(options: T): T;
 }
 
@@ -432,10 +439,16 @@ export class HumanInput {
     return this.pointers.get(page);
   }
 
-  /** Waits `ms`, or until the plan's clock catches up (each mouse event takes time of its own). */
-  private async waitUntil(start: number, at: number): Promise<void> {
+  /** Waits until the plan's clock catches up (each mouse event takes time of its own), within `by`. */
+  private async waitUntil(start: number, at: number, by?: Deadline): Promise<void> {
     const lag = at - (this.now() - start);
-    if (lag > 0.5) await this.sleep(lag);
+    if (lag > 0.5) await this.pause(lag, by);
+  }
+
+  /** Sleeps `ms`, cut to what `by` leaves before the action's reserve. */
+  private async pause(ms: number, by?: Deadline): Promise<void> {
+    const cut = by ? by.pause(ms) : ms;
+    if (cut > 0) await this.sleep(cut);
   }
 
   private async viewport(page: Page): Promise<{ width: number; height: number }> {
@@ -455,8 +468,7 @@ export class HumanInput {
 
   /** Moves the pointer along a planned path to `to`; straight there once `by` is spent. */
   async travel(page: Page, to: Point, targetWidth: number, level: "light" | "full", by?: Deadline): Promise<void> {
-    if (level === "full" && this.seen.get(page) !== page.url() && !by?.spent())
-      await this.sleep(readingPause(this.rng));
+    if (level === "full" && this.seen.get(page) !== page.url()) await this.pause(readingPause(this.rng), by);
     this.seen.set(page, page.url());
     let from = this.pointers.get(page);
     if (!from) {
@@ -473,7 +485,11 @@ export class HumanInput {
         break;
       }
       at += step.wait;
-      await this.waitUntil(start, at);
+      await this.waitUntil(start, at, by);
+      if (by?.spent()) {
+        await page.mouse.move(to.x, to.y);
+        break;
+      }
       await page.mouse.move(step.x, step.y);
       this.pointers.set(page, { x: step.x, y: step.y });
     }
@@ -496,11 +512,13 @@ export class HumanInput {
       for (const step of planWheel(0, dy, this.rng)) {
         if (by.spent()) return;
         at += step.wait;
-        await this.waitUntil(start, at);
+        await this.waitUntil(start, at, by);
+        if (by.spent()) return;
         await page.mouse.wheel(step.dx, step.dy);
       }
       // Chrome animates a wheel scroll for about 150 ms.
-      await this.sleep(200);
+      await this.pause(200, by);
+      if (by.spent()) return;
       const after = await locator.boundingBox({ timeout: by.wait() });
       if (!after || Math.abs(after.y - box.y) < 1) return; // the wheel does not scroll it: Playwright will
     }
@@ -516,11 +534,13 @@ export class HumanInput {
     const start = this.now();
     const left = () => Math.max(1, (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start));
     const reserve = total === undefined ? 0 : Math.min(ACTION_RESERVE_MS, total / 2);
+    // What the call's own steps may still take before the reserve.
+    const before = () => (total === undefined ? Number.POSITIVE_INFINITY : left() - reserve);
     return {
-      wait: () =>
-        total === undefined ? PREPARE_TIMEOUT_MS : Math.min(PREPARE_TIMEOUT_MS, Math.max(1, left() - reserve)),
-      spent: () => total !== undefined && left() <= reserve,
-      rest: (o) => (total === undefined ? o : ({ ...o, timeout: Math.max(left(), reserve) } as typeof o)),
+      wait: () => Math.min(PREPARE_TIMEOUT_MS, Math.max(1, before())),
+      pause: (ms) => Math.max(0, Math.min(ms, before())),
+      spent: () => before() <= 0,
+      rest: (o) => (total === undefined ? o : ({ ...o, timeout: left() } as typeof o)),
     };
   }
 
@@ -717,7 +737,7 @@ export class HumanInput {
         const at = await this.aim(page, original, l, by);
         if (!at) return await original.click(by.rest(options));
         const timing = clickTiming(l, this.rng);
-        if (!by.spent()) await this.sleep(timing.beforePress);
+        await this.pause(timing.beforePress, by);
         await original.click(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       dblclick: async (options?: Options) => {
@@ -727,7 +747,7 @@ export class HumanInput {
         const at = await this.aim(page, original, l, by);
         if (!at) return await original.dblclick(by.rest(options));
         const timing = clickTiming(l, this.rng);
-        if (!by.spent()) await this.sleep(timing.beforePress);
+        await this.pause(timing.beforePress, by);
         await original.dblclick(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       hover: async (options?: Options) => {

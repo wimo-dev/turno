@@ -352,11 +352,28 @@ describe("a humanized click", () => {
 
   it("leaves the click itself time to press, however long the way to the target took", async () => {
     // A busy machine: each read of the box takes 1.9 s of the call's 5 s, before the pointer's path.
-    const s = setup("full");
-    s.locator.boxTakes = 1_900;
-    await s.wrapped.click({ timeout: 5_000 });
-    const [name, o] = s.locator.calls.at(-1) as [string, { timeout: number; position?: unknown }];
-    expect([name, o.position !== undefined, o.timeout >= 1_000]).toEqual(["click", true, true]);
+    const slow = setup("full");
+    slow.locator.boxTakes = 1_900;
+    await slow.wrapped.click({ timeout: 5_000 });
+    const [name, o] = slow.locator.calls.at(-1) as [string, { timeout: number; position?: unknown }];
+    expect([name, o.position !== undefined]).toEqual(["click", true]);
+    // The click keeps its 1 s and the call its 5 s: the path is cut short, straight to the target.
+    expect(o.timeout).toBeGreaterThanOrEqual(1_000);
+    expect(slow.elapsed() + o.timeout).toBeLessThanOrEqual(5_000);
+    expect(slow.page.moves().length).toBe(1);
+    const quick = setup("full");
+    await quick.wrapped.click({ timeout: 5_000 });
+    expect(quick.page.moves().length).toBeGreaterThan(5);
+  });
+
+  it("fits the reading pause, the path and the pause before the press in a short timeout, with half of it for the click", async () => {
+    // 400 ms: a full click's reading pause alone can take 800 ms.
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = setup("full", seed);
+      await s.wrapped.click({ timeout: 400 });
+      const [, o] = s.locator.calls.at(-1) as [string, { timeout: number }];
+      expect([seed, s.elapsed() + o.timeout <= 400, o.timeout >= 200]).toEqual([seed, true, true]);
+    }
   });
 
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {
