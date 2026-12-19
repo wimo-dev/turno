@@ -348,8 +348,10 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
         const checks = /element is visible, enabled and stable/.test(stripAnsi(original))
           ? "visible, enabled and stable"
           : "visible and stable";
+        // A hover presses nothing: what may have reached the page is the pointer.
+        const landed = action === "hover" ? "The pointer may have reached it" : "The press may have landed";
         return [
-          `Could not ${verb} ${what}${link} in time, although Playwright had found it ${checks} and was already sending the ${action}: the page had not taken the whole ${action} when the time ran out (a busy machine, or a script of the page holding it). The press may have landed and the ${action} may still have run.`,
+          `Could not ${verb} ${what}${link} in time, although Playwright had found it ${checks} and was already sending the ${action}: the page had not taken the whole ${action} when the time ran out (a busy machine, or a script of the page holding it). ${landed} and the ${action} may still have run.`,
           "Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.",
           detail,
         ].join("\n");
@@ -465,7 +467,7 @@ export function actionWasDone(error: string): boolean {
  * True when the time ran out while Playwright was sending the action: the call log says
  * "performing click action" and never "click action done". Sending the press and release waits for
  * the page to take each one, so a handler that holds the page (or a busy machine) keeps the log
- * there: the press may have reached the page, and the action may have run.
+ * there: the press (for a hover, the pointer) may have reached the page, and the action may have run.
  */
 export function actionUnfinished(error: string): boolean {
   const log = stripAnsi(error);

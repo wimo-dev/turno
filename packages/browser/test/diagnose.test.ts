@@ -407,7 +407,9 @@ Call log:
     const text = textOf(res);
     expect(text).toContain("although Playwright had found it visible and stable and was already sending the hover");
     expect(text).toContain("the page had not taken the whole hover when the time ran out");
-    expect(text).not.toContain("enabled");
+    // A hover presses nothing: the pointer may have reached the target.
+    expect(text).toContain("The pointer may have reached it and the hover may still have run.");
+    expect(text).not.toMatch(/enabled|press/);
   });
 
   it("clicks a moving target once where it is, with the call's button and modifiers", async () => {

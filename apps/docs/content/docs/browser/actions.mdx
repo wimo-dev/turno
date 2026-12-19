@@ -206,9 +206,9 @@ field that opens its picker) runs, and when it fails, the error says what kept i
 A click, a hover or a drag whose time runs out while Playwright is already sending it, on a target
 that had passed its checks (visible and stable, and enabled for a click), is not an element failure.
 The error says the page had not taken the whole action when the time ran out (a busy machine, or a
-script of the page holding it), that the press may have landed and the action may still have run,
-and to take a snapshot (`browser_snapshot`) before trying again. It carries no element code, so a
-step of `browser_batch` reports it as `TIMEOUT`.
+script of the page holding it), that the press (for a hover, the pointer) may have reached the page
+and the action may still have run, and to take a snapshot (`browser_snapshot`) before trying again.
+It carries no element code, so a step of `browser_batch` reports it as `TIMEOUT`.
 
 Two timeouts are not failures, and are answered as done:
 
