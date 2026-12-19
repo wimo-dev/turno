@@ -75,13 +75,15 @@ const PREPARE_TIMEOUT_MS = 3000;
 
 /**
  * What a humanized action keeps of its call's timeout for Playwright's own action (its checks and
- * the press): min(1000 ms, timeout / 2), so half the timeout below 2 s. The way to the target
- * (reads, reading pause, wheel, pointer path, the pause before the press) is cut to end where the
- * reserve begins, and goes straight to the target once there. Without it, a busy machine left the
- * press a few milliseconds and the click timed out halfway, its button maybe already down. Only a
- * step that takes no timeout of its own (a pointer move, a wheel notch, `count()`, the window's
- * size) can still eat into it when the browser answers it late: the action then gets what is left
- * of the call, at least 1 ms.
+ * the press): min(1000 ms, timeout / 2), so half the timeout below 2 s, and at least 1 ms. Each
+ * read and each pause of the way to the target (reads, reading pause, wheel, pointer path, the
+ * pause before the press) is cut to end where the reserve begins; once less than 1 ms is left
+ * before it, the path goes straight to the target and an element not yet read is left to
+ * Playwright. The action's timeout is what is left of the call. Without it, a busy machine left
+ * the press a few milliseconds and the click timed out halfway, its button maybe already down.
+ * This shares the budget; it is not a bound in real time: a pause that resumes late, or a step
+ * that takes no timeout of its own (a pointer move, a wheel notch, `count()`, the window's size)
+ * answered late, takes from the action, which then gets what is left, at least 1 ms.
  */
 const ACTION_RESERVE_MS = 1000;
 
@@ -316,7 +318,10 @@ interface Deadline {
   wait(): number;
   /** `ms` of pause, cut to what is left before the reserve (0 once there). */
   pause(ms: number): number;
-  /** True once only the action's reserve is left: the way to the target goes straight there. */
+  /**
+   * True once less than 1 ms is left before the action's reserve: no read or pause fits, the path
+   * goes straight to the target, and an element not yet read is left to Playwright's own action.
+   */
   spent(): boolean;
   /** The options for Playwright's action, with `timeout` cut to what is left of the call. */
   rest<T extends Record<string, unknown> | undefined>(options: T): T;
@@ -532,15 +537,17 @@ export class HumanInput {
   private deadline(options?: Record<string, unknown>): Deadline {
     const total = typeof options?.timeout === "number" && options.timeout > 0 ? options.timeout : undefined;
     const start = this.now();
-    const left = () => Math.max(1, (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start));
-    const reserve = total === undefined ? 0 : Math.min(ACTION_RESERVE_MS, total / 2);
+    // What is left of the call, with no floor: a step that overran leaves less than nothing.
+    const left = () => (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start);
+    const reserve = total === undefined ? 0 : Math.max(1, Math.min(ACTION_RESERVE_MS, total / 2));
     // What the call's own steps may still take before the reserve.
     const before = () => (total === undefined ? Number.POSITIVE_INFINITY : left() - reserve);
     return {
+      // Asked only while a read fits (`spent` false), so never below 1 ms.
       wait: () => Math.min(PREPARE_TIMEOUT_MS, Math.max(1, before())),
       pause: (ms) => Math.max(0, Math.min(ms, before())),
-      spent: () => before() <= 0,
-      rest: (o) => (total === undefined ? o : ({ ...o, timeout: left() } as typeof o)),
+      spent: () => before() < 1,
+      rest: (o) => (total === undefined ? o : ({ ...o, timeout: Math.max(1, left()) } as typeof o)),
     };
   }
 
@@ -556,7 +563,10 @@ export class HumanInput {
   ): Promise<{ point: Point; box: Box } | undefined> {
     try {
       if (level === "full") await this.wheelIntoView(page, locator, by);
+      // No read fits before the reserve any more: Playwright's own action finds the element.
+      if (by.spent()) return undefined;
       await locator.scrollIntoViewIfNeeded({ timeout: by.wait() });
+      if (by.spent()) return undefined;
       const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box || box.width < 1 || box.height < 1) return undefined;
       const point = pickPoint(box, this.rng);
@@ -718,6 +728,7 @@ export class HumanInput {
     if (options?.position !== undefined) return options;
     const by = this.deadline(options);
     if ((await locator.count().catch(() => 0)) === 0) return by.rest(options);
+    if (by.spent()) return by.rest(options);
     const box = await locator.boundingBox({ timeout: by.wait() }).catch(() => null);
     if (!box || box.width < MIN_AIM_PX || box.height < MIN_AIM_PX) return by.rest(options);
     const point = pickPoint({ x: 0, y: 0, width: box.width, height: box.height }, this.rng);

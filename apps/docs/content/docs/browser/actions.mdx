@@ -858,13 +858,18 @@ include the wait after the action, so `off` is not zero
 
 The way to the target counts toward the action's timeout (5 s by default): reading the target,
 the reading pause, the wheel, the pointer's path and the pause before the press, then Playwright's
-own action. The action keeps min(1 s, half the timeout) of it, so half of a timeout under 2 s.
-Each read and each pause before it is cut to end where that reserve begins; once there, the wheel
-stops, the pointer goes straight to the target and the press comes without its pause. A click,
-double click, hover, check or option pick, at any level (`off` reads the target's size), stays
-within its timeout. The one exception is a browser too slow to answer one of the few steps that
-take no timeout of their own (a pointer move, a wheel notch, counting the target, reading the
-window's size): the action then gets what is left of the call, at least 1 ms, and may time out.
+own action. The action keeps min(1 s, half the timeout) of it, so half of a timeout under 2 s, and
+at least 1 ms. Each read and each pause is cut to end where that reserve begins; once no read
+fits before it, the wheel stops, the pointer goes straight to the target, the press comes without
+its pause, and a target not yet read is left to Playwright's action, which finds it itself. The
+action's timeout is what is left of the call. Double clicks, hovers, checks, option picks and the
+off-center click of level `off` share their timeout the same way.
+
+This shares the timeout between the steps; it does not bound the call in real time. On a busy
+machine a pause can resume late, and a few steps take no timeout of their own (a pointer move, a
+wheel notch, counting the target, reading the window's size): when the browser answers one of
+them late, or a pause resumes late, the action gets what is left of the call, at least 1 ms, and
+may time out.
 
 What it does not do: it does not solve captchas (that is a separate opt-in, [Captcha
 solving](/docs/browser/natural-language-and-captchas#captcha-solving)), change what the browser reports about itself or hide that a page is

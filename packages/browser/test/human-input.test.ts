@@ -376,14 +376,43 @@ describe("a humanized click", () => {
     }
   });
 
+  it("leaves a 1 ms click to Playwright at once, with no read, pause or path", async () => {
+    for (const level of ["full", "off"] as const) {
+      const s = setup(level);
+      await s.wrapped.click({ timeout: 1 });
+      expect([level, s.locator.calls, s.page.moves(), s.sleeps, s.elapsed()]).toEqual([
+        level,
+        [["click", { timeout: 1 }]],
+        [],
+        [],
+        0,
+      ]);
+    }
+  });
+
+  it("leaves the element to Playwright once the wheel took what came before the click's half", async () => {
+    // The pointer is on the page already; the target is far below the view, so the wheel goes first.
+    const s = setup("full");
+    await s.wrapped.click();
+    s.locator.box = { x: 400, y: 2_400, width: 120, height: 40 };
+    s.locator.boxTakes = 1;
+    const t0 = s.elapsed();
+    const wheels = s.page.log.length;
+    await s.wrapped.click({ timeout: 400 });
+    const [, o] = s.locator.calls.at(-1) as [string, { timeout: number; position?: unknown }];
+    expect(s.page.log.slice(wheels).some((c) => c[0] === "wheel")).toBe(true);
+    // No read or move after the wheel: the click keeps its 200 ms, and the call fits its 400.
+    expect([o.timeout >= 200, o.position, s.elapsed() - t0 + o.timeout <= 400]).toEqual([true, undefined, true]);
+  });
+
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {
     const { page, locator, wrapped, sleeps } = setup("off");
-    await wrapped.click({ timeout: 1 });
+    await wrapped.click({ timeout: 5_000 });
     await wrapped.fill("abc");
     const [click, fill] = locator.calls;
     expect(fill).toEqual(["fill", "abc", undefined]);
     const { position, ...rest } = click![1] as { position: { x: number; y: number } };
-    expect(rest).toEqual({ timeout: 1 });
+    expect(rest).toEqual({ timeout: 5_000 });
     // Inside the 120x40 box's inner 60 percent, and not its center.
     expect(position.x).toBeGreaterThanOrEqual(24);
     expect(position.x).toBeLessThanOrEqual(96);
