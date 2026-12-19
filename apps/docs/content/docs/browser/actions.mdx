@@ -208,7 +208,9 @@ that had passed its checks (visible and stable, and enabled for a click), is not
 The error says the page had not taken the whole action when the time ran out (a busy machine, or a
 script of the page holding it), that the press (for a hover, the pointer) may have reached the page
 and the action may still have run, and to take a snapshot (`browser_snapshot`) before trying again.
-It carries no element code, so a step of `browser_batch` reports it as `TIMEOUT`.
+When an element covers the target by then (one the action may have opened, such as a dialog), the
+error names it instead of reporting `ELEMENT_COVERED`. It carries no element code, so a step of
+`browser_batch` reports it as `TIMEOUT`.
 
 Two timeouts are not failures, and are answered as done:
 

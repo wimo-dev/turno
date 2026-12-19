@@ -394,6 +394,35 @@ Call log:
     expect(JSON.parse(textOf(json))).toEqual({ isError: true, error: text.replace(/^### Error\n/, "") });
   });
 
+  it("does not call a stalled click covered when what covers the target came after it passed its checks", () => {
+    const STALLED = `TimeoutError: locator.click: Timeout 4977ms exceeded.
+Call log:
+  - waiting for locator('aria-ref=e7')
+  - attempting click action
+    - waiting for element to be visible, enabled and stable
+    - element is visible, enabled and stable
+    - scrolling into view if needed
+    - done scrolling
+    - performing click action`;
+    const d: Diagnosis = {
+      state: "covered",
+      target,
+      cover: { role: "dialog", name: "Saved", selector: "div.modal" },
+      buttons: ["Close"],
+    };
+    const text = failureMessage("browser_click", "e7", d, STALLED);
+    expect(text).not.toMatch(/ELEMENT_|would get the click instead/);
+    expect(text).toContain(
+      'Could not click link "Sign in" (a#login), e7 in time, although Playwright had found it visible, enabled and stable and was already sending the click',
+    );
+    expect(text).toContain('dialog "Saved" (div.modal) covers it now, which the click may have opened.');
+    expect(text).toContain("Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.");
+    expect(errorCode(text)).toBe("TIMEOUT");
+    // When Playwright saw the cover take the click, it is the cover's failure.
+    const intercepted = `${STALLED}\n    - <div class="modal"> intercepts pointer events`;
+    expect(failureMessage("browser_click", "e7", d, intercepted)).toMatch(/^ELEMENT_COVERED: /);
+  });
+
   it("words a hover that stalled while it was being sent without claiming the target was enabled", async () => {
     const STALLED = `TimeoutError: locator.hover: Timeout 4977ms exceeded.
 Call log:

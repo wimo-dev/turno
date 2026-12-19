@@ -295,11 +295,16 @@ export function failureMessage(
 
 /**
  * True when the time ran out while Playwright was sending the action to a target that had passed
- * its checks (visible, enabled, stable) and is fine now: the page had not taken the press, which
- * says nothing about the element. Not an element failure, so it gets no element code.
+ * its checks (visible, enabled, stable) and is fine now, or covered now by an element Playwright
+ * never saw take the action (one the action may have opened): the page had not taken the press,
+ * which says nothing about the element. Not an element failure, so it gets no element code.
  */
 function sentUnfinished(d: Diagnosis | undefined, original: string): boolean {
-  return d?.state === "ok" && actionUnfinished(original) && !/intercepts pointer events/.test(original);
+  return (
+    (d?.state === "ok" || d?.state === "covered") &&
+    actionUnfinished(original) &&
+    !/intercepts pointer events/.test(original)
+  );
 }
 
 function explanation(tool: string, target: string, d: Diagnosis | undefined, original: string, link: string): string {
@@ -314,6 +319,21 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
     ].join("\n");
   }
   const what = `${named(d.target)}, ${target}`;
+  if (sentUnfinished(d, original)) {
+    // Name the action by the tool, and the checks by what Playwright logged: a hover or a drag does not wait for "enabled".
+    const action = { browser_click: "click", browser_hover: "hover", browser_drag: "drag" }[tool] ?? "action";
+    const checks = /element is visible, enabled and stable/.test(stripAnsi(original))
+      ? "visible, enabled and stable"
+      : "visible and stable";
+    // A hover presses nothing: what may have reached the page is the pointer.
+    const landed = action === "hover" ? "The pointer may have reached it" : "The press may have landed";
+    const cover = d.state === "covered" ? ` ${named(d.cover)} covers it now, which the ${action} may have opened.` : "";
+    return [
+      `Could not ${verb} ${what}${link} in time, although Playwright had found it ${checks} and was already sending the ${action}: the page had not taken the whole ${action} when the time ran out (a busy machine, or a script of the page holding it). ${landed} and the ${action} may still have run.${cover}`,
+      "Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.",
+      detail,
+    ].join("\n");
+  }
   switch (d.state) {
     case "covered":
       return [
@@ -342,20 +362,6 @@ function explanation(tool: string, target: string, d: Diagnosis | undefined, ori
         detail,
       ].join("\n");
     case "ok":
-      if (sentUnfinished(d, original)) {
-        // Name the action by the tool, and the checks by what Playwright logged: a hover or a drag does not wait for "enabled".
-        const action = { browser_click: "click", browser_hover: "hover", browser_drag: "drag" }[tool] ?? "action";
-        const checks = /element is visible, enabled and stable/.test(stripAnsi(original))
-          ? "visible, enabled and stable"
-          : "visible and stable";
-        // A hover presses nothing: what may have reached the page is the pointer.
-        const landed = action === "hover" ? "The pointer may have reached it" : "The press may have landed";
-        return [
-          `Could not ${verb} ${what}${link} in time, although Playwright had found it ${checks} and was already sending the ${action}: the page had not taken the whole ${action} when the time ran out (a busy machine, or a script of the page holding it). ${landed} and the ${action} may still have run.`,
-          "Next: take a snapshot (browser_snapshot) to see whether it worked before trying again.",
-          detail,
-        ].join("\n");
-      }
       return [
         neverStable(original)
           ? `Could not ${verb} ${what}${link} in time: it kept moving, and Playwright never saw it hold still (it is visible, enabled and not covered now).`
