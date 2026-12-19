@@ -310,17 +310,25 @@ const chromeEngine: Engine = {
     // in a headless Chrome. A default one that cannot be applied (this Chrome's client hints
     // could not be read, or the launch check failed) is dropped with a note on stderr, never fatal.
     const userAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
-    const asked = settings ? { ...settings, userAgent } : undefined;
+    // An identity whose profile has no identity.json gets the defaults too.
+    const base = settings ?? (identity ? { created: "", updated: "" } : undefined);
+    const asked = base ? { ...base, userAgent } : undefined;
     const byDefault = tuning?.userAgent === "coherent" && settings?.userAgent !== "coherent";
     const plain = asked ? { ...asked, userAgent: undefined } : undefined;
     // Proxy credentials and the coherent user agent are settled before the lock: a missing
     // secret or an unknown Chrome version stops here, with nothing to undo.
     const networkOf = (s: IdentitySettings | undefined) =>
       s ? chromeNetwork(s, config, identity!.env, secret ?? (() => {})) : Promise.resolve(undefined);
-    let network = await networkOf(asked).catch((error: unknown) => {
+    const dropped = (error: unknown) =>
+      process.stderr.write(
+        `turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without the default coherent user agent\n`,
+      );
+    let network = await networkOf(asked).catch(async (error: unknown) => {
       if (!byDefault) throw error;
-      process.stderr.write(`turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without it\n`);
-      return networkOf(plain);
+      // Without the user agent: a failure that is not its own (a proxy secret) stops here, unnoted.
+      const without = await networkOf(plain);
+      dropped(error);
+      return without;
     });
     const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;
     let context: BrowserContext;
@@ -412,7 +420,7 @@ const chromeEngine: Engine = {
         await browser.close().catch(() => {});
         if (!byDefault) throw err;
         // The default coherent user agent did not check out on this Chrome: launch as it is.
-        process.stderr.write(`turno-browser-mcp: ${(err as Error).message.split("\n")[0]}; launching without it\n`);
+        dropped(err);
         network = await networkOf(plain);
         const userAgentArgs = new Set(launchOptions.args.filter((a) => a.startsWith("--user-agent=")));
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });

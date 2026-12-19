@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "patchright-core";
-import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths } from "turno-core/paths";
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, browserPaths as paths, replaceFileSync } from "turno-core/paths";
 import { findBrowser, readVersion } from "./browsers.js";
 import { findChrome } from "./doctor.js";
 import {
@@ -149,7 +149,10 @@ async function realMetadata(config: McpConfig, env: NodeJS.ProcessEnv, version: 
       'userAgent "coherent": this Chrome reports no client hints metadata, so turno cannot present it coherently headless',
     );
   mkdirSync(dirname(file), { recursive: true, mode: PRIVATE_DIR_MODE });
-  writeFileSync(file, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
+  // Through a rename: another server reading the file sees the whole of it or nothing.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(metadata, null, 2)}\n`, { mode: PRIVATE_FILE_MODE });
+  replaceFileSync(tmp, file);
   return metadata;
 }
 
