@@ -2,12 +2,13 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import type { BrowserContext, Page } from "patchright-core";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Redactor, VaultGuard } from "../src/redact.js";
 import { redactFields } from "../src/vault.js";
 import {
   type RecordPlan,
   Recording,
+  type RecordingOptions,
   changesNothing,
   listRecordings,
   recordingsDir,
@@ -160,6 +161,7 @@ async function open(
   context: BrowserContext,
   redactor = new Redactor(),
   guard = new VaultGuard(),
+  dialogs?: RecordingOptions["dialogs"],
 ) {
   const r = await Recording.open({
     identity: { id: "work", env: sb.env },
@@ -168,6 +170,7 @@ async function open(
     redactor,
     guard,
     title: "test client",
+    ...(dialogs ? { dialogs } : {}),
   });
   if (!r) throw new Error("no recording");
   return { r, redactor, guard };
@@ -313,6 +316,108 @@ describe("a recording", () => {
     expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", screenshot: "steps/001-browser_click.jpg" });
     expect(existsSync(join(rec!.dir, "steps", "001-browser_click.jpg"))).toBe(true);
     expect(params).toEqual([{ format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false }]);
+  });
+
+  it("skips the shot when Chrome's capture fails, and opens the session again for the next", async () => {
+    const page = fakePage() as unknown as Record<string, unknown>;
+    let sessions = 0;
+    const sent: string[] = [];
+    page.context = () => ({
+      newCDPSession: async () => {
+        const n = ++sessions;
+        return {
+          async send() {
+            sent.push(`session ${n}`);
+            if (n === 1) throw new Error("Target closed");
+            return { data: Buffer.alloc(512, 3).toString("base64") };
+          },
+          detach: async () => {},
+        };
+      },
+    });
+    const { context } = fakeContext([page as unknown as Page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page: page as unknown as Page, screenshot: true });
+    await r.afterStep({ tool: "browser_type", ok: true, page: page as unknown as Page, screenshot: true });
+    await r.close();
+    expect(sent).toEqual(["session 1", "session 2"]);
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([
+      undefined,
+      "steps/002-browser_type.jpg",
+    ]);
+    expect(readFileSync(join(rec!.dir, "steps", "002-browser_type.jpg"))).toEqual(Buffer.alloc(512, 3));
+  });
+
+  it("does not wait on Playwright's screenshot when Chrome's capture fails, as behind an open dialog", async () => {
+    const page = fakePage() as unknown as Record<string, unknown>;
+    let playwright = 0;
+    page.screenshot = () => {
+      playwright++;
+      return new Promise(() => {}); // what a page an open dialog holds does
+    };
+    page.context = () => ({
+      newCDPSession: async () => ({
+        async send() {
+          throw new Error("Unable to capture screenshot");
+        },
+        detach: async () => {},
+      }),
+    });
+    const { context } = fakeContext([page as unknown as Page], () => "");
+    const { r } = await open({ screenshots: true }, context);
+    await r.afterStep({ tool: "browser_click", ok: true, page: page as unknown as Page, screenshot: true });
+    const t0 = performance.now();
+    await r.settledFor("browser_type", {});
+    expect(performance.now() - t0).toBeLessThan(1_000);
+    expect(playwright).toBe(0);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([undefined]);
+  });
+
+  it("skips the shot of a page a dialog holds, one open before the shot or one that opens during it", async () => {
+    const page = fakePage() as unknown as Record<string, unknown>;
+    let sends = 0;
+    page.context = () => ({
+      newCDPSession: async () => ({
+        send() {
+          sends++;
+          return new Promise(() => {}); // Chrome's capture behind an open dialog
+        },
+        detach: async () => {},
+      }),
+    });
+    let held = false;
+    const opened = new Set<() => void>();
+    const dialogs = {
+      holds: () => held,
+      opens: (_page: Page, then: () => void) => {
+        opened.add(then);
+        return () => opened.delete(then);
+      },
+    };
+    const { context } = fakeContext([page as unknown as Page], () => "");
+    const { r } = await open({ screenshots: true }, context, undefined, undefined, dialogs);
+    // A dialog opens while the shot is taken: the shot ends there, not after 5 s.
+    await r.afterStep({ tool: "browser_click", ok: true, page: page as unknown as Page, screenshot: true });
+    await vi.waitFor(() => expect(sends).toBe(1));
+    held = true;
+    for (const then of opened) then();
+    const t0 = performance.now();
+    await r.settledFor("browser_type", {});
+    expect(performance.now() - t0).toBeLessThan(1_000);
+    expect(opened.size).toBe(0);
+    // The dialog is still open at the next step: no capture is tried.
+    await r.afterStep({ tool: "browser_type", ok: true, page: page as unknown as Page, screenshot: true });
+    await r.settled();
+    expect(sends).toBe(1);
+    await r.close();
+    const [rec] = listRecordings("work", sb.env);
+    const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
+    expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([undefined, undefined]);
   });
 
   it("takes the shots one at a time in step order, so a slow shot keeps the next one waiting", async () => {

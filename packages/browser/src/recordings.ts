@@ -326,6 +326,16 @@ export interface RecordingOptions {
    * the person typed since the last tool call joins the redactor and the search below finds it.
    */
   beforeSave?: () => Promise<void>;
+  /**
+   * The dialogs the host tracks: a page an open dialog holds (its own, or one of its popup or
+   * opener) cannot be captured until someone answers it, so its shot is skipped.
+   */
+  dialogs?: {
+    /** Whether a dialog holds `page` now. */
+    holds(page: Page): boolean;
+    /** Calls `then` when a dialog that holds `page` opens; returns what stops listening. */
+    opens(page: Page, then: () => void): () => void;
+  };
   now?: () => Date;
 }
 
@@ -642,16 +652,25 @@ export class Recording {
     });
   }
 
-  /** The page's viewport as a JPEG; undefined when it fails or takes over 5 s. */
+  /**
+   * The page's viewport as a JPEG; undefined when it fails, takes over 5 s, or a dialog holds the
+   * page (one open now, or one that opens while the shot is taken): the capture would wait until
+   * someone answers it, and the next call that acts with it.
+   */
   private async capture(page: Page): Promise<Buffer | undefined> {
+    const dialogs = this.o.dialogs;
+    if (dialogs?.holds(page)) return undefined;
     let timer: NodeJS.Timeout | undefined;
+    let stopListening: (() => void) | undefined;
     const timeout = new Promise<undefined>((resolve) => {
       timer = setTimeout(resolve, SHOT_TIMEOUT_MS, undefined);
+      stopListening = dialogs?.opens(page, () => resolve(undefined));
     });
     try {
       return await Promise.race([this.shoot(page).catch(() => undefined), timeout]);
     } finally {
       clearTimeout(timer);
+      stopListening?.();
     }
   }
 
@@ -670,7 +689,9 @@ export class Recording {
       const { data } = await cdp.send("Page.captureScreenshot", SHOT);
       return Buffer.from(data, "base64");
     } catch {
-      // A session that failed is opened again for the next shot.
+      // A session that failed is opened again for the next shot. This shot is skipped, not taken
+      // through Playwright's screenshot: on a page an open dialog holds, Chrome's capture fails
+      // at once and Playwright's would wait out the 5 s, and the next call that acts with it.
       this.cdp.delete(page);
       return undefined;
     }

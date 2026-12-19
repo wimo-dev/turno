@@ -1412,6 +1412,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
             beforeSave: async () => {
               await Promise.all(launched.context.pages().map((page) => this.readFields(page)));
             },
+            dialogs: {
+              holds: (page) => this.dialogIn(page) !== undefined,
+              opens: (page, then) => {
+                const listener = (p: Page) => {
+                  if (this.family(p, page)) then();
+                };
+                this.dialogListeners.add(listener);
+                return () => this.dialogListeners.delete(listener);
+              },
+            },
           });
       } catch (error) {
         await launched.close();
