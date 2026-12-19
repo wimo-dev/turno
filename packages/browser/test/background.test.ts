@@ -656,6 +656,23 @@ describe("the background server as a program, through the client", () => {
       expect(liveBackground(ID, env, () => old)?.pid).toBe(server.pid);
       expect(existsSync(backgroundStatePath(ID, env))).toBe(true);
     });
+
+    it("answers a status from the reading it is given, as do's client asks for it", () => {
+      // A program that is no server: only the reading given calls it one.
+      const other = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+      children.push(other);
+      writeStateOf(other.pid!);
+      let reads = 0;
+      const given = () => {
+        reads++;
+        return reading(other.pid!, "node turno-browser-mcp --identity work --background");
+      };
+      expect(backgroundStatus(ID, { env, procTable: given })?.pid).toBe(other.pid);
+      expect(reads).toBe(1);
+      // Read anew, the table shows no server there, and the state goes.
+      expect(backgroundStatus(ID, { env })).toBeUndefined();
+      expect(existsSync(backgroundStatePath(ID, env))).toBe(false);
+    });
   });
 
   it("refuses --background without --identity", async () => {
