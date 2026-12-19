@@ -556,6 +556,65 @@ function Remove() {
   );
 }
 
+/** The yes comes from your own terminal; the click it unlocks is then the agent's. */
+function Consent() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="26" width="72" height="44" className={g.ink} />
+      <path d="M18 36 H90" className={g.line} />
+      <rect x="24" y="29" width="4" height="4" className={g.toneFill} />
+      <path d="M28 46 L34 51 L28 56" className={g.ink} />
+      <path d="M42 51 H74" className={g.line} />
+      <path d="M98 48 H138 M132 42 L138 48 L132 54" className={g.blue} />
+      <rect x="146" y="34" width="76" height="28" className={g.ink} />
+      <path d="M158 49 L164 55 L174 43" className={g.blue} />
+      <path d="M184 48 H210" className={g.ink} />
+    </svg>
+  );
+}
+
+/** A map pin over a light grid of latitude and longitude lines, its point in blue. */
+function Geolocation() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="10" width="204" height="76" className={g.line} />
+      <path d="M80 10 V86 M160 10 V86 M18 76 H222" className={g.dashed} />
+      <path d="M120 76 L106 52 A16 16 0 1 1 134 52 Z" className={g.ink} />
+      <circle cx="120" cy="44" r="4" className={g.ink} />
+      <rect x="117" y="73" width="6" height="6" className={g.blueFill} />
+    </svg>
+  );
+}
+
+/** A browser window with its toolbar, and one puzzle piece docked at the toolbar's right end. */
+function Extensions() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="18" y="8" width="204" height="80" className={g.ink} />
+      <path d="M18 36 H222" className={g.ink} />
+      <rect x="28" y="15" width="150" height="14" className={g.line} />
+      <path d="M194 15 H198 A3 3 0 0 1 204 15 H208 V19 A3 3 0 0 1 208 25 V29 H194 V25 A3 3 0 0 0 194 19 Z" className={g.blue} />
+      <path d="M30 52 H150 M30 62 H128 M30 72 H140" className={g.line} />
+    </svg>
+  );
+}
+
+/** One site as a box: a request asked for one URL (dashed) and is sent to another of the same site (blue). */
+function Rewrite() {
+  return (
+    <svg viewBox="0 0 240 96" className={g.svg}>
+      <rect x="14" y="53" width="6" height="6" className={g.fill} />
+      <path d="M20 56 H64" className={g.ink} />
+      <rect x="146" y="14" width="76" height="72" className={g.ink} />
+      <path d="M146 26 H222" className={g.line} />
+      <path d="M64 56 C 86 56, 86 42, 108 42 H196" className={g.dashed} />
+      <path d="M64 56 C 86 56, 86 70, 108 70 H196" className={g.blue} />
+      <rect x="194" y="39" width="6" height="6" className={g.fill} />
+      <rect x="194" y="67" width="6" height="6" className={g.blueFill} />
+    </svg>
+  );
+}
+
 /** A card whose own picture is not drawn yet: one hairline square, the same for each. Exported, so it stays at hand for the next new card. */
 export function Pending() {
   return (
@@ -579,6 +638,7 @@ const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
   storage: Storage,
   passkeys: Passkeys,
   policy: Policy,
+  consent: Consent,
   health: Health,
   pace: Pace,
   leaves: Leaves,
@@ -587,12 +647,15 @@ const GLYPHS: Record<BoxId, (props: GlyphProps) => ReactNode> = {
   read: Read,
   camoufox: Camoufox,
   network: Network,
+  geolocation: Geolocation,
+  extensions: Extensions,
   lighter: Lighter,
   humanize: Humanize,
   export: Export,
   shell: Shell,
   checks: Checks,
   capture: Capture,
+  rewrite: Rewrite,
   record: Record,
   remove: Remove,
 };
