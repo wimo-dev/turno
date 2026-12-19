@@ -35,7 +35,7 @@ turno-browser do school click e12 --metrics
 
 On the evaluation suite, the build before these changes took 16,818 ms and the build with them 13,502 ms: median of three rounds, headless Chrome 159, a devbox with 8 cores. Every task passed, and no action landed on another element than the one named. A call that only reads takes about as long as before. The method and every task are on the benchmarks page.
 
-- **Recordings**: the screenshot of an acting call is taken right after the call returns. The next call that acts waits for it. A call that only reads goes on meanwhile, unless it opens a tab or brings another one to front.
+- **Recordings**: the screenshot of an acting call is taken right after the call returns. The next call that acts waits for it. A call that only reads usually goes on meanwhile. It waits when turno opens a tab, reloads a parked one or brings one to front around it, and for `browser_read` with `text: true` on Camoufox.
 - **Flows**: the flow an identity records by itself is written after the result. `browser_flows` and `browser_replay` wait for a pending write, so they see the step just taken.
 - **Pages that keep changing**: once turno has seen a part of the page change again and again on its own, such as a clock or a carousel, the wait after an action leaves it out. A click on a link to a page that changes every frame took 11,167 ms and then 703 ms. A hover, a hidden page and the frames inside a page still count every change. See [the wait after an action](/docs/browser/actions#actions).
 - **The agent cursor**: with `cursor: "auto"`, a headless Chrome draws it only while someone has the live view or the side panel open. Someone who opens one gets it from the next call on.
@@ -129,7 +129,7 @@ An identity loads your own unpacked Manifest V3 extensions each time turno opens
 
 - **`turno-browser do` with a long `TMPDIR`**: the background server starts Chrome with a short private folder, `/tmp/turno-<uid>`, instead of failing on the length of a socket path. It refuses that folder when another user owns it.
 - **Scripts that leave the page**: after a `browser_evaluate` or `browser_evaluate_page` script that sends its page to the next document, turno reads the page's storage again once that document loaded, so a busy machine withholds the script's result less often.
-- **Popups and dialogs**: turno withholds the result of a script call that opened a window, also while that window's first page is loading; read it in another call. A pending storage check finishes when a popup's dialog stays open.
+- **Popups and dialogs**: in Chrome, turno withholds a script's result when a window opens during the call, also while that window's first page is loading. In a separate call, read the new window or, if it has closed, the original page. A pending storage check finishes when a popup's dialog stays open.
 - **Recorded flows**: a key or a value typed into a secret field, or into a field that cannot be read, is recorded as sensitive, so a replay asks for it. Steps that type a one-time code are left out.
 - **One-time codes typed one character per box** are masked once every box has its character. A call that fills several boxes at once can still show the code; see [password fields](/docs/browser/vault#password-fields-and-credentials).
 - **Block pages**: DataDome's and PerimeterX's challenge pages count as a vendor's block page.
