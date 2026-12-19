@@ -1,5 +1,16 @@
 # turno-cli
 
+## 0.13.1
+
+### Patch Changes
+
+- a6d5606: mcpd starts every turno-browser-mcp with `TURNO_BROWSER_NAMES=turno` (a value set in mcp.toml wins), and the mcp.toml block `turno browser add` prints and `turno browser serve` writes carries it, so those servers name commands the way turno types them. After the upgrade mcpd fetches each turno-browser server's tool list once more, because the launch env is part of the key of its cached description.
+- cdafca5: turno-browser-mcp names commands the way turno types them (`turno browser live <id>`, `turno identity set browser:<id>`) when `TURNO_BROWSER_NAMES` is exactly `turno`. turno's names now live in turno-core, shared by turno's host and the server.
+- c9edba5: On Linux without a display, a server that is not headless now starts its own virtual display (Xvfb) by default when Xvfb is installed, so Chrome runs headed; without Xvfb it runs headless as before and says so. `TURNO_BROWSER_VIRTUAL_DISPLAY=off` turns it off. DataDome's and PerimeterX's challenge pages are now recognized by their markup and count as a vendor's block page.
+- Updated dependencies [cdafca5]
+- Updated dependencies [3bc9bf3]
+  - turno-core@0.7.2
+
 ## 0.13.0
 
 ### Minor Changes

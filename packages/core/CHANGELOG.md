@@ -1,5 +1,12 @@
 # turno-core
 
+## 0.7.2
+
+### Patch Changes
+
+- cdafca5: turno-browser-mcp names commands the way turno types them (`turno browser live <id>`, `turno identity set browser:<id>`) when `TURNO_BROWSER_NAMES` is exactly `turno`. turno's names now live in turno-core, shared by turno's host and the server.
+- 3bc9bf3: A command group takes only its own subcommands: a subcommand named like a property every object has (`constructor`, `toString`, `__proto__`) is now reported as unknown, with the group's usage, instead of crashing.
+
 ## 0.7.1
 
 ### Patch Changes
