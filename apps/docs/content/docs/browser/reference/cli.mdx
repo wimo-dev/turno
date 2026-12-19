@@ -353,8 +353,9 @@ Network and user agent (for your own accounts and sites you may automate):
                                   hints, with this identity's languages and time zone, checked
                                   at every launch (a headless Chrome stops saying
                                   HeadlessChrome). auto (default): coherent in a headless Chrome
-                                  only, dropped when the check fails. off: Chrome's own. turno
-                                  never takes a typed user agent
+                                  only, dropped when its client hints cannot be read or the
+                                  check fails. off: Chrome's own. turno never takes a typed user
+                                  agent
   --proxy-server <url>            send this identity's traffic through a proxy: http://,
                                   https://, socks4:// or socks5://host:port; its operator sees
                                   where you go, and sites see its address; off: no

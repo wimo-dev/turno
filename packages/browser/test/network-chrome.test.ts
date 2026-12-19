@@ -166,15 +166,28 @@ function allText(dir: string): string {
 }
 
 describe.skipIf(reason)("identity.json userAgent with a real Chrome", () => {
-  it("a headless Chrome says HeadlessChrome by default, and presents the headed Chrome's own user agent with coherent", async () => {
+  it("a headless Chrome presents the headed Chrome's own user agent by default and with coherent, and says HeadlessChrome with off", async () => {
     const zone =
       Intl.DateTimeFormat().resolvedOptions().timeZone === "Pacific/Auckland" ? "Europe/Berlin" : "Pacific/Auckland";
     addIdentity("plain", sb.env);
+    writeIdentitySettings("plain", { userAgent: false }, sb.env);
     const plain = await probeSite();
     const before = await start("plain");
     expect((await call(before, "browser_navigate", { url: plain.url })).error).toBe(false);
     await plain.until(2);
     expect(plain.reports.find((r) => r.where === "page")?.userAgent).toMatch(/HeadlessChrome\//);
+
+    // No userAgent in identity.json and no login before: the default reads this Chrome's client
+    // hints at launch, and the launch check passes.
+    addIdentity("fresh", sb.env);
+    const fresh = await probeSite();
+    const byDefault = await start("fresh");
+    expect((await call(byDefault, "browser_navigate", { url: fresh.url })).error).toBe(false);
+    await fresh.until(2);
+    const freshPage = fresh.reports.find((r) => r.where === "page")!;
+    expect(freshPage.userAgent).not.toMatch(/HeadlessChrome/);
+    expect(fresh.headers.get("/probe")?.["user-agent"]).toBe(freshPage.userAgent);
+    expect(freshPage.high).toEqual(plain.reports.find((r) => r.where === "page")!.high);
 
     addIdentity("same", sb.env);
     writeIdentitySettings("same", { userAgent: "coherent", timezone: zone }, sb.env);

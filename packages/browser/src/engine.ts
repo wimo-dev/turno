@@ -307,7 +307,8 @@ const chromeEngine: Engine = {
     const tracesDir = resolve(tools.outputDir({ config, cwd: clientInfo.cwd }), "traces");
     const settings = identity ? readIdentitySettings(identity.id, identity.env) : undefined;
     // The user agent the defaults resolved (`defaults.ts`): identity.json's choice, or coherent
-    // in a headless Chrome. A default one that cannot be applied is dropped, never fatal.
+    // in a headless Chrome. A default one that cannot be applied (this Chrome's client hints
+    // could not be read, or the launch check failed) is dropped with a note on stderr, never fatal.
     const userAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
     const asked = settings ? { ...settings, userAgent } : undefined;
     const byDefault = tuning?.userAgent === "coherent" && settings?.userAgent !== "coherent";
@@ -315,9 +316,10 @@ const chromeEngine: Engine = {
     // Proxy credentials and the coherent user agent are settled before the lock: a missing
     // secret or an unknown Chrome version stops here, with nothing to undo.
     const networkOf = (s: IdentitySettings | undefined) =>
-      s ? chromeNetwork(s, config, identity!.env, secret ?? (() => {}), byDefault) : Promise.resolve(undefined);
+      s ? chromeNetwork(s, config, identity!.env, secret ?? (() => {})) : Promise.resolve(undefined);
     let network = await networkOf(asked).catch((error: unknown) => {
       if (!byDefault) throw error;
+      process.stderr.write(`turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without it\n`);
       return networkOf(plain);
     });
     const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;

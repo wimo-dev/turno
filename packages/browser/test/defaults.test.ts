@@ -178,6 +178,30 @@ describe("identity.json wins over a default", () => {
   });
 });
 
+describe("the user agent", () => {
+  it("is coherent in a headless Chrome, Chrome's own with a window, and identity.json's in both", () => {
+    const headed = { ...HEADLESS, headless: false };
+    expect(resolveDefaults(undefined, HEADLESS).userAgent).toEqual({
+      value: "coherent",
+      origin: { from: "auto", because: "headless Chrome" },
+    });
+    expect(resolveDefaults(undefined, headed).userAgent).toEqual({
+      value: "off",
+      origin: { from: "auto", because: "Chrome has a window" },
+    });
+    for (const ctx of [HEADLESS, headed]) {
+      expect(resolveDefaults({ ...FILE, userAgent: false }, ctx).userAgent).toEqual({
+        value: "off",
+        origin: { from: "file" },
+      });
+      expect(resolveDefaults({ ...FILE, userAgent: "coherent" }, ctx).userAgent).toEqual({
+        value: "coherent",
+        origin: { from: "file" },
+      });
+    }
+  });
+});
+
 describe("consent", () => {
   it("turns the last click off and code typing on, below a key of the file and the policy", () => {
     const lifted = (settings: object, ctx: Partial<DefaultsContext> = {}) => {

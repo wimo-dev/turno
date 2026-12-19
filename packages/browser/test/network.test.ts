@@ -549,6 +549,8 @@ describe("the chrome engine's network launch options", () => {
     );
     expect(headed.args).toEqual([]);
     expect(headed.pin).toBeUndefined();
+    // A headed Chrome keeps its own user agent, and the launch check still runs.
+    expect(headed.verify).toEqual({});
   });
 
   it("refuses a second user agent or proxy from the server's own flags or config", async () => {
