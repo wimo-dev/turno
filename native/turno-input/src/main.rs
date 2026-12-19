@@ -3,6 +3,8 @@
 
 mod backend;
 mod lock;
+#[cfg(target_os = "macos")]
+mod macos;
 mod protocol;
 #[cfg(target_os = "linux")]
 mod x11;
@@ -35,8 +37,10 @@ fn open_backend(out: Out) -> std::result::Result<Box<dyn Backend>, String> {
         Some("record") => Ok(Box::new(Record::default())),
         #[cfg(target_os = "linux")]
         None | Some("x11") => Ok(Box::new(x11::X11::open(out)?)),
+        #[cfg(target_os = "macos")]
+        None | Some("macos") => Ok(Box::new(macos::Mac::open(out)?)),
         Some(other) => Err(format!("unknown backend {other:?}")),
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
         None => {
             let _ = out;
             Err(format!("no input backend for {} yet", std::env::consts::OS))
@@ -64,12 +68,29 @@ fn main() {
     // First, before any thread starts, so that every thread inherits the blocked signals.
     #[cfg(unix)]
     forward_signals(tx.clone(), Arc::clone(&stopper));
+    // AppKit and the keyboard layout calls need the main thread: on macOS it runs the main run
+    // loop, and the requests are served on a thread of their own. A panic there still unwinds
+    // through the backend's cleanup before the exit.
+    #[cfg(target_os = "macos")]
+    {
+        thread::spawn(move || {
+            let serve = std::panic::AssertUnwindSafe(|| serve(tx, rx, stopper));
+            std::process::exit(std::panic::catch_unwind(serve).unwrap_or(101));
+        });
+        macos::run_main_loop();
+    }
+    #[cfg(not(target_os = "macos"))]
+    std::process::exit(serve(tx, rx, stopper));
+}
+
+/// Answers requests until stdin closes or a signal comes, and returns the exit code.
+fn serve(tx: mpsc::Sender<Input>, rx: mpsc::Receiver<Input>, stopper: Stopper) -> i32 {
     let out = Out(Arc::new(Mutex::new(std::io::stdout())));
     let mut backend = match open_backend(out.clone()) {
         Ok(backend) => backend,
         Err(e) => {
             eprintln!("turno-input: {e}");
-            std::process::exit(2);
+            return 2;
         }
     };
     let _ = stopper.set(backend.stopper());
@@ -97,7 +118,7 @@ fn main() {
     };
     // Dropping the backend releases what is held and puts back what it changed.
     drop(backend);
-    std::process::exit(code);
+    code
 }
 
 fn read_lines(tx: mpsc::Sender<Input>) {

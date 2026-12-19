@@ -122,6 +122,114 @@ fn single(text: &str) -> Option<char> {
     chars.next().is_none().then_some(ch)
 }
 
+/// The active layout, read with the Text Input Sources and `UCKeyTranslate`.
+#[cfg(target_os = "macos")]
+pub mod current {
+    use std::ffi::c_void;
+
+    use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+    use core_foundation::data::{CFData, CFDataRef};
+    use core_foundation::string::CFStringRef;
+
+    use super::{Layer, Output};
+
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        static kTISPropertyUnicodeKeyLayoutData: CFStringRef;
+        fn TISCopyCurrentKeyboardLayoutInputSource() -> CFTypeRef;
+        fn TISGetInputSourceProperty(source: CFTypeRef, key: CFStringRef) -> *const c_void;
+        fn LMGetKbdType() -> u8;
+        fn UCKeyTranslate(
+            layout: *const c_void,
+            keycode: u16,
+            action: u16,
+            modifiers: u32,
+            keyboard_type: u32,
+            options: u32,
+            dead_state: *mut u32,
+            max_length: usize,
+            length: *mut usize,
+            text: *mut u16,
+        ) -> i32;
+    }
+
+    const KEY_ACTION_DOWN: u16 = 0;
+
+    /// A copy of the active layout's key table, so that probing it can run on any thread.
+    pub struct KeyLayout {
+        /// The 'uchr' data, in `u32` words for its alignment.
+        data: Vec<u32>,
+        keyboard_type: u32,
+    }
+
+    impl KeyLayout {
+        /// Reads the active layout. Text Input Sources must be called on the main thread.
+        pub fn read() -> Option<KeyLayout> {
+            // SAFETY: the source is released below; the property is borrowed from it and copied
+            // before the release.
+            unsafe {
+                let source = TISCopyCurrentKeyboardLayoutInputSource();
+                if source.is_null() {
+                    return None;
+                }
+                let data = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+                let layout = (!data.is_null()).then(|| {
+                    let bytes = CFData::wrap_under_get_rule(data as CFDataRef);
+                    let bytes = bytes.bytes();
+                    let mut words = vec![0u32; bytes.len().div_ceil(4)];
+                    for (word, chunk) in words.iter_mut().zip(bytes.chunks(4)) {
+                        let mut le = [0u8; 4];
+                        le[..chunk.len()].copy_from_slice(chunk);
+                        *word = u32::from_ne_bytes(le);
+                    }
+                    KeyLayout {
+                        data: words,
+                        keyboard_type: u32::from(LMGetKbdType()),
+                    }
+                });
+                CFRelease(source);
+                layout
+            }
+        }
+
+        pub fn probe(&self, keycode: u16, layer: Layer, dead_state: u32) -> Output {
+            // Carbon's modifier bits (shiftKey 0x200, optionKey 0x800) shifted right by 8.
+            let modifiers = match layer {
+                Layer::Plain => 0,
+                Layer::Shift => 0x02,
+                Layer::Option => 0x08,
+                Layer::ShiftOption => 0x0a,
+            };
+            let mut state = dead_state;
+            let mut text = [0u16; 8];
+            let mut length = 0usize;
+            // SAFETY: `data` holds a whole 'uchr' table, and the out pointers are valid for
+            // the lengths given.
+            let status = unsafe {
+                UCKeyTranslate(
+                    self.data.as_ptr().cast(),
+                    keycode,
+                    KEY_ACTION_DOWN,
+                    modifiers,
+                    self.keyboard_type,
+                    0,
+                    &mut state,
+                    text.len(),
+                    &mut length,
+                    text.as_mut_ptr(),
+                )
+            };
+            if status != 0 {
+                return Output::default();
+            }
+            Output {
+                text: String::from_utf16_lossy(&text[..length.min(text.len())]),
+                dead_state: state,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
