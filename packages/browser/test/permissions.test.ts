@@ -178,11 +178,11 @@ describe.skipIf(reason !== undefined)(
         proxy: origin,
         country: "MX",
         timezone: "America/Mexico_City",
-        latitude: 19.43,
-        longitude: -99.13,
+        latitude: 48.86,
+        longitude: 2.35,
       };
       writeFileSync(join(dir, "exit-geo.json"), JSON.stringify({ ...exit, checkedAt: Date.now() }));
-      expect(await states(web.url, LOCATED)).toContain("at 19.43,-99.13");
+      expect(await states(web.url, LOCATED)).toContain("at 48.86,2.35");
       rmSync(join(dir, "exit-geo.json"));
       expect(await states(web.url, LOCATED)).toContain("error 1");
     }, 180_000);

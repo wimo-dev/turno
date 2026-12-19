@@ -248,6 +248,54 @@ By tool, the median call in the same run, in ms:
 
 The calls that act return sooner, and a call that only reads takes about as long as before. After an action, the recording takes its screenshot once the result has been sent. The next call that acts waits for that screenshot before its checks read the page (the per-call timing, `do --metrics` or `_meta.timing`, shows the wait as `observe`); a call that only reads (`browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_tabs` list, the console and network reads) goes on meanwhile, unless turno brings another tab to front, opens a tab or loads a parked one around it. The suite has no model between its calls, so it sends the next call at once. With a pause of 1 s before each call, as a model takes to answer, one more round of every task summed the time spent in calls, pauses left out: 15,384 ms before and 11,237 ms after with `default`, 10,269 ms before and 11,017 ms after with `lean`. Every run passed there too.
 
+### turno-browser 0.20.0 against 0.19.0
+
+The suite again, one release against the next: 0.19.0 installed from npm, and a build of commit `3bc9bf3c`, whose package code is the same as in 0.20.0. Both in the default configuration, three rounds, the two builds in turn with the order changing from one round to the next. Node 26.13.0, Chrome 159 headless, the same devbox, 2026-12-19. The 1-minute load average was 1.15 at the start and at most 5.75 during the run, most of it the suite's own servers and Chrome. The task times are medians of three runs, and the last row is the median of the three round totals (raw output in [2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json](https://github.com/wimo-dev/turno/blob/main/bench/results/2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json)).
+
+| Task | 0.19.0 | 0.20.0 |
+|---|---|---|
+| `form` | 743 ms | 542 ms |
+| `popup` | 827 ms | 571 ms |
+| `overlay` | 1,012 ms | 904 ms |
+| `slow` | 3,032 ms | 2,965 ms |
+| `tabs` | 5,815 ms | 4,146 ms |
+| `shadow` | 552 ms | 431 ms |
+| `frames` | 918 ms | 773 ms |
+| `dialog` | 432 ms | 318 ms |
+| `find` | 332 ms | 323 ms |
+| `count` | 208 ms | 181 ms |
+| `clicks` | 3,149 ms | 2,504 ms |
+| All eleven | 16,969 ms | 13,676 ms |
+
+The total is 19.4% lower (16,914 to 17,191 ms with 0.19.0, 13,569 to 13,694 ms with 0.20.0). All 33 task runs passed with each build, and no action landed on another element than the one the call named, in 111 actions per build.
+
+By tool, the median call in the same run:
+
+| Tool | Calls per build | 0.19.0 | 0.20.0 |
+|---|---|---|---|
+| `browser_click` | 102 | 266.5 ms | 233 ms |
+| `browser_type` | 9 | 143 ms | 79 ms |
+| `browser_fill_form` | 3 | 336 ms | 192 ms |
+| `browser_navigate` | 33 | 98 ms | 72 ms |
+| `browser_tabs` | 129 | 63 ms | 20 ms |
+| `browser_handle_dialog` | 3 | 187 ms | 126 ms |
+| `browser_snapshot` | 33 | 15 ms | 14 ms |
+| `browser_find` | 33 | 17 ms | 16 ms |
+| `browser_wait_for` | 24 | 17 ms | 24.5 ms |
+| `browser_read` | 3 | 60 ms | 61 ms |
+
+The calls that act return sooner. The reads take about as long as before, and `browser_wait_for` took 7.5 ms longer at the median.
+
+One click on a page whose text changes in every frame, with `bench/browser/wait-ceiling.mjs` on the same two builds, nine clicks per case (median, then the lowest and the highest):
+
+| Click | 0.19.0 | 0.20.0 |
+|---|---|---|
+| A link to a page that changes every frame | 11,166 ms (11,149 to 11,168) | 705 ms (687 to 727) |
+| One quick request, the page changes every frame | 6,135 ms (6,134 to 6,153) | 236 ms (233 to 254) |
+| No request, the page changes every frame | 635 ms (634 to 682) | 220 ms (208 to 256) |
+| One quick request, a calm page | 252 ms (251 to 268) | 236 ms (234 to 236) |
+| A link to a calm page | 266 ms (249 to 267) | 256 ms (236 to 275) |
+
 ### Per-call storage work
 
 After every browser call the server reads the context's cookies and the page's web storage so that cookie and storage values never reach the model, and a call that ends on a page that just loaded waits, up to 2 s, for that page's challenge check. `pnpm bench:storage` measures both on a throwaway identity seeded with 0, 1,000 and 5,000 cookies (`--cookies` for other counts): the wall time of `browser_tabs list`, a call with no browser work of its own; `context.cookies()` alone; the masking step on the same cookies, first and then warm; and the challenge check on the blank page and the 400-row catalog.

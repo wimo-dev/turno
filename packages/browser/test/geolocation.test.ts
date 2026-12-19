@@ -24,7 +24,7 @@ const write =
     writeIdentitySettings("work", { geolocation, ...more } as never, sb.env);
 
 it("identity.json geolocation is format 18, in range, only with the Chrome turno launches, and never exported", () => {
-  expect(write({ latitude: 19.43, longitude: -99.13, accuracy: 50 })()).toMatchObject({ version: 18 });
+  expect(write({ latitude: 48.86, longitude: 2.35, accuracy: 50 })()).toMatchObject({ version: 18 });
   expect(write("exit")()).toMatchObject({ geolocation: "exit" });
   expect(write({ latitude: 91, longitude: 0 })).toThrow(/geolocation must be "exit" or/);
   expect(write({ latitude: 0, longitude: 0, accuracy: 0 })).toThrow(/accuracy must be 1 to 100000 meters/);
@@ -46,9 +46,9 @@ it("exit denies the location to every site, over any grant, without a proxy or a
   });
   const at = (latitude: number, longitude: number) => () =>
     Promise.resolve({ country: "MX", timezone: "America/Mexico_City", latitude, longitude });
-  expect(await exitPoint(id, proxy, at(19.43, -99.13))).toEqual({ latitude: 19.43, longitude: -99.13 });
+  expect(await exitPoint(id, proxy, at(48.86, 2.35))).toEqual({ latitude: 48.86, longitude: 2.35 });
   // The point is kept: the next launch does not ask again.
-  expect(await exitPoint(id, proxy, failing)).toEqual({ latitude: 19.43, longitude: -99.13 });
+  expect(await exitPoint(id, proxy, failing)).toEqual({ latitude: 48.86, longitude: 2.35 });
   // Another user name on the same gateway can exit elsewhere: asked again, and never kept in clear.
   const other = { ...proxy, username: "cust-country-de", password: "pw" };
   expect(await exitPoint(id, other, at(52.52, 13.4))).toEqual({ latitude: 52.52, longitude: 13.4 });

@@ -27,17 +27,17 @@ Read [Changed behavior](#changed-behavior) if a script sets a proxy or reads tur
 
 ## Highlights
 
-<Highlight area="Browser" title="Calls return sooner" href="/docs/benchmarks" more="Benchmarks">
+<Highlight area="Browser" title="Calls return sooner" href="/docs/benchmarks#turno-browser-0200-against-0190" more="Benchmarks">
 
 ```sh
 turno-browser do school click e12 --metrics
 ```
 
-On the evaluation suite, the build before these changes took 16,818 ms and the build with them 13,502 ms: median of three rounds, headless Chrome 159, a devbox with 8 cores. Every task passed, and no action landed on another element than the one named. A call that only reads takes about as long as before. The method and every task are on the benchmarks page.
+On the evaluation suite, 0.19.0 took 16,969 ms and 0.20.0 took 13,676 ms, 19.4% less: median of three rounds, headless Chrome 159, a devbox with 8 cores. Every task passed, and no action landed on another element than the one named. A call that only reads takes about as long as before. The method and every task are on the benchmarks page.
 
 - **Recordings**: the screenshot of an acting call is taken right after the call returns. The next call that acts waits for it. A call that only reads usually goes on meanwhile. It waits when turno opens a tab, reloads a parked one or brings one to front around it, and for `browser_read` with `text: true` on Camoufox.
 - **Flows**: the flow an identity records by itself is written after the result. `browser_flows` and `browser_replay` wait for a pending write, so they see the step just taken.
-- **Pages that keep changing**: once turno has seen a part of the page change again and again on its own, such as a clock or a carousel, the wait after an action leaves it out. A click on a link to a page that changes every frame took 11,167 ms and then 703 ms. A hover, a hidden page and the frames inside a page still count every change. See [the wait after an action](/docs/browser/actions#actions).
+- **Pages that keep changing**: once turno has seen a part of the page change again and again on its own, such as a clock or a carousel, the wait after an action leaves it out. A click on a link to a page that changes every frame took 11,166 ms with 0.19.0 and 705 ms with 0.20.0. A hover, a hidden page and the frames inside a page still count every change. See [the wait after an action](/docs/browser/actions#actions).
 - **The agent cursor**: with `cursor: "auto"`, a headless Chrome draws it only while someone has the live view or the side panel open. Someone who opens one gets it from the next call on.
 - **`--metrics`**: it also prints a `timing:` line with where the call spent its time: the checks, the pace's hold, the action, the wait after it, what ran after the call and the redactor, plus the result's size in tokens.
 

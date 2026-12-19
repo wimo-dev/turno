@@ -22,13 +22,13 @@ const refused = (args: string[], message: RegExp, env = sb.env) =>
   expect(cli(api).run("set", args, fakeIo(env))).rejects.toThrow(message);
 
 it("set --geolocation stores coordinates or exit in format 18, only from the person's own terminal", async () => {
-  expect(await json(["work", "--geolocation", "19.43,-99.13,50"])).toMatchObject({
-    geolocation: { latitude: 19.43, longitude: -99.13, accuracy: 50 },
+  expect(await json(["work", "--geolocation", "48.86,2.35,50"])).toMatchObject({
+    geolocation: { latitude: 48.86, longitude: 2.35, accuracy: 50 },
     version: 18,
   });
   expect((await json(["work", "--geolocation", "exit"])).geolocation).toBe("exit");
   await refused(["work", "--geolocation", "91,0"], /geolocation must be "exit" or/);
-  await refused(["work", "--geolocation", "19.43,-99.13,0"], /accuracy must be 1 to 100000 meters/);
+  await refused(["work", "--geolocation", "48.86,2.35,0"], /accuracy must be 1 to 100000 meters/);
   await refused(["work", "--geolocation", "here"], /takes <latitude>,<longitude>/);
   await refused(["work", "--engine", "lightpanda"], /geolocation does not go with the lightpanda engine/);
   const agent = { ...sb.env, CLAUDECODE: "1" };
