@@ -73,6 +73,15 @@ export const HUMANIZED_TOOLS: ReadonlySet<string> = new Set([
  */
 const PREPARE_TIMEOUT_MS = 3000;
 
+/**
+ * What a humanized action keeps of its call's timeout for Playwright's own action (its checks and
+ * the press), at most half the timeout: the way to the target (reading pause, wheel, pointer path)
+ * stops short and goes straight there once only this much is left, and the action gets at least
+ * this much even when a slow browser made the way take longer. Without it, a busy machine left the
+ * press a few milliseconds and the click timed out halfway, its button maybe already down.
+ */
+const ACTION_RESERVE_MS = 1000;
+
 /** Below this many pixels a side, the center is the only point to aim at. */
 const MIN_AIM_PX = 6;
 
@@ -298,9 +307,11 @@ const LATE_FIELD_MS = 1000;
  * the action keeps Playwright's default.
  */
 interface Deadline {
-  /** How long one of the call's own waits may take: what is left, at most `PREPARE_TIMEOUT_MS`. */
+  /** How long one of the call's own waits may take: what is left past the action's reserve, at most `PREPARE_TIMEOUT_MS`. */
   wait(): number;
-  /** The options for Playwright's action, with `timeout` cut to what is left. */
+  /** True once only the action's reserve is left: the way to the target goes straight there. */
+  spent(): boolean;
+  /** The options for Playwright's action, with `timeout` cut to what is left, never below the reserve. */
   rest<T extends Record<string, unknown> | undefined>(options: T): T;
 }
 
@@ -442,9 +453,10 @@ export class HumanInput {
     await page.mouse.click(point.x, point.y, { delay: timing.press });
   }
 
-  /** Moves the pointer along a planned path to `to`. */
-  async travel(page: Page, to: Point, targetWidth: number, level: "light" | "full"): Promise<void> {
-    if (level === "full" && this.seen.get(page) !== page.url()) await this.sleep(readingPause(this.rng));
+  /** Moves the pointer along a planned path to `to`; straight there once `by` is spent. */
+  async travel(page: Page, to: Point, targetWidth: number, level: "light" | "full", by?: Deadline): Promise<void> {
+    if (level === "full" && this.seen.get(page) !== page.url() && !by?.spent())
+      await this.sleep(readingPause(this.rng));
     this.seen.set(page, page.url());
     let from = this.pointers.get(page);
     if (!from) {
@@ -456,6 +468,10 @@ export class HumanInput {
     const start = this.now();
     let at = 0;
     for (const step of steps) {
+      if (by?.spent()) {
+        await page.mouse.move(to.x, to.y);
+        break;
+      }
       at += step.wait;
       await this.waitUntil(start, at);
       await page.mouse.move(step.x, step.y);
@@ -467,17 +483,18 @@ export class HumanInput {
   /** Scrolls the element into view in wheel notches, with the pointer over the page (`full`). */
   private async wheelIntoView(page: Page, locator: Locator, by: Deadline): Promise<void> {
     const vp = await this.viewport(page);
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < 3 && !by.spent(); round++) {
       const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box) return;
       const center = box.y + box.height / 2;
       if (center >= vp.height * 0.1 && center <= vp.height * 0.9) return;
       const dy = Math.round(center - vp.height * this.rng.range(0.35, 0.55));
       if (Math.abs(dy) > MAX_WHEEL_PX) return;
-      if (!this.pointers.has(page)) await this.travel(page, this.inside(vp), 200, "full");
+      if (!this.pointers.has(page)) await this.travel(page, this.inside(vp), 200, "full", by);
       const start = this.now();
       let at = 0;
       for (const step of planWheel(0, dy, this.rng)) {
+        if (by.spent()) return;
         at += step.wait;
         await this.waitUntil(start, at);
         await page.mouse.wheel(step.dx, step.dy);
@@ -498,9 +515,12 @@ export class HumanInput {
     const total = typeof options?.timeout === "number" && options.timeout > 0 ? options.timeout : undefined;
     const start = this.now();
     const left = () => Math.max(1, (total ?? PREPARE_TIMEOUT_MS) - (this.now() - start));
+    const reserve = total === undefined ? 0 : Math.min(ACTION_RESERVE_MS, total / 2);
     return {
-      wait: () => (total === undefined ? PREPARE_TIMEOUT_MS : Math.min(PREPARE_TIMEOUT_MS, left())),
-      rest: (o) => (total === undefined ? o : ({ ...o, timeout: left() } as typeof o)),
+      wait: () =>
+        total === undefined ? PREPARE_TIMEOUT_MS : Math.min(PREPARE_TIMEOUT_MS, Math.max(1, left() - reserve)),
+      spent: () => total !== undefined && left() <= reserve,
+      rest: (o) => (total === undefined ? o : ({ ...o, timeout: Math.max(left(), reserve) } as typeof o)),
     };
   }
 
@@ -520,7 +540,7 @@ export class HumanInput {
       const box = await locator.boundingBox({ timeout: by.wait() });
       if (!box || box.width < 1 || box.height < 1) return undefined;
       const point = pickPoint(box, this.rng);
-      await this.travel(page, point, Math.min(box.width, box.height), level);
+      await this.travel(page, point, Math.min(box.width, box.height), level, by);
       return { point, box };
     } catch {
       return undefined;
@@ -697,7 +717,7 @@ export class HumanInput {
         const at = await this.aim(page, original, l, by);
         if (!at) return await original.click(by.rest(options));
         const timing = clickTiming(l, this.rng);
-        await this.sleep(timing.beforePress);
+        if (!by.spent()) await this.sleep(timing.beforePress);
         await original.click(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       dblclick: async (options?: Options) => {
@@ -707,7 +727,7 @@ export class HumanInput {
         const at = await this.aim(page, original, l, by);
         if (!at) return await original.dblclick(by.rest(options));
         const timing = clickTiming(l, this.rng);
-        await this.sleep(timing.beforePress);
+        if (!by.spent()) await this.sleep(timing.beforePress);
         await original.dblclick(by.rest({ ...options, position: HumanInput.position(at), delay: timing.press }));
       },
       hover: async (options?: Options) => {

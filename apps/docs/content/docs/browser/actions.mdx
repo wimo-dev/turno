@@ -856,6 +856,12 @@ include the wait after the action, so `off` is not zero
 | `browser_type`, 14 characters | 41 ms | 1.8 s | 2.7 s |
 | `browser_type`, 60 characters | 35 ms | 7.1 s | 10.2 s |
 
+The way to the target counts toward the action's timeout (5 s by default): the reading pause,
+the wheel and the pointer's path, then Playwright's own click. The click always keeps 1 s of it
+(half of a shorter timeout): once only that is left, the wheel stops, the pointer goes straight to
+the target and the press comes without its pause. On a machine slow enough to take more than 4 s
+to reach a far target, the path is cut short, not the click.
+
 What it does not do: it does not solve captchas (that is a separate opt-in, [Captcha
 solving](/docs/browser/natural-language-and-captchas#captcha-solving)), change what the browser reports about itself or hide that a page is
 automated from a site that asks. No public study measures how much human-like

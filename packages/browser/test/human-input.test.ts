@@ -341,12 +341,22 @@ describe("a humanized click", () => {
     full.locator.boxTakes = 1500;
     await full.wrapped.click({ timeout: 1000 });
     expect(full.elapsed()).toBeLessThanOrEqual(1000);
-    expect(full.locator.calls.at(-1)).toEqual(["click", { timeout: 1 }]);
+    // The reads stop at what the action keeps (half of a 1 s call): Playwright's click still gets it.
+    expect(full.locator.calls.at(-1)).toEqual(["click", { timeout: 500 }]);
     // An element not on the page yet goes to Playwright's own click, which waits for it.
     const absent = setup("off");
     absent.locator.absent = true;
     await absent.wrapped.click({ timeout: 1000 });
     expect(absent.locator.calls).toEqual([["click", { timeout: 1000 }]]);
+  });
+
+  it("leaves the click itself time to press, however long the way to the target took", async () => {
+    // A busy machine: each read of the box takes 1.9 s of the call's 5 s, before the pointer's path.
+    const s = setup("full");
+    s.locator.boxTakes = 1_900;
+    await s.wrapped.click({ timeout: 5_000 });
+    const [name, o] = s.locator.calls.at(-1) as [string, { timeout: number; position?: unknown }];
+    expect([name, o.position !== undefined, o.timeout >= 1_000]).toEqual(["click", true, true]);
   });
 
   it("at level off, only moves the click off the exact center, with no pause and no pointer path", async () => {
