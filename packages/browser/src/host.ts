@@ -199,7 +199,7 @@ import {
 import { DEFAULT_STEP_WAIT_MS, type OpenStep, StepTable } from "./step-wait.js";
 import { type SnapshotForm, compactResultText, compactSnapshot, snapshotForm } from "./snapshot-compact.js";
 import { SnapshotDeltas } from "./snapshot-delta.js";
-import { CallClock, currentClock, resultTokens, timed, withClock } from "./timing.js";
+import { CallClock, currentClock, resultTokens, timed, withClock, withLastText } from "./timing.js";
 import { type Tuning, type TuningFlags, resolveTuning } from "./tuning.js";
 import { type UiLocale, uiLocale, uiStrings } from "./ui-strings.js";
 import { codeHelper } from "./code-helper.js";
@@ -1679,7 +1679,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const { dialog: _, ...rest } = meta;
       const result = await this.callTool(name, { ...args, _meta: rest }, signal, session, sample, client, progress);
       const section = await this.dialogSection(session);
-      return section ? { ...result, content: [...(result.content ?? []), { type: "text", text: section }] } : result;
+      return section ? withLastText(result, section) : result;
     }
     if (name === "browser_handle_dialog" && typeof args.promptText === "string") {
       const page = await this.currentPageOf(session ?? DIRECT_SESSION).catch(() => undefined);
@@ -1707,11 +1707,8 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         meter.detach();
         throw e;
       });
-      return {
-        ...result,
-        content: [...(result.content ?? []), { type: "text", text: await meter.report() }],
-        _meta: { ...(result._meta as object | undefined), timing: clock.snapshot() },
-      };
+      const measured = { ...result, _meta: { ...(result._meta as object | undefined), timing: clock.snapshot() } };
+      return withLastText(measured, await meter.report());
     }
     const { cpuRate, ...others } = (args._meta ?? {}) as { cpuRate?: unknown };
     if (name === "browser_emulate_media" && cpuRate !== undefined) {
@@ -2202,19 +2199,22 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     const started = performance.now();
     const at = Date.now();
     const trace: GateTrace = {};
-    const endGuard = currentClock()?.start("guard");
-    // The vault's values join the redactor before anything this call returns can show one.
-    await this.host.vaultRedaction?.refresh();
     // The arguments as the agent wrote them, masks and all: what the live view's timeline shows.
     const shown = args;
     let refused: string | undefined;
+    const endGuard = currentClock()?.start("guard");
     try {
-      args = withUrlsRestored(args, this.host.redactor);
-    } catch (error) {
-      refused = (error as Error).message;
+      // The vault's values join the redactor before anything this call returns can show one.
+      await this.host.vaultRedaction?.refresh();
+      try {
+        args = withUrlsRestored(args, this.host.redactor);
+      } catch (error) {
+        refused = (error as Error).message;
+      }
+      refused ??= this.refusePolicy(name, args);
+    } finally {
+      endGuard?.();
     }
-    refused ??= this.refusePolicy(name, args);
-    endGuard?.();
     // browser_navigate waits for its pace slot before it navigates (`pace-route.ts`), its first too.
     if (!refused && this.host.pace?.paces && name === "browser_navigate" && typeof args.url === "string") {
       this.waitNote = progress && ((message) => progress(0, message));

@@ -129,6 +129,24 @@ export function resultTokens(result: { content: readonly { type: string; [key: s
   return Math.ceil(chars / 4);
 }
 
+/**
+ * `result` with `text` as its last part. When it carries its timing (`_meta.timing`), the
+ * timing's `resultTokens` counts the part too: the size is of the result as it leaves.
+ */
+export function withLastText<
+  R extends { content?: readonly { type: string; [key: string]: unknown }[]; _meta?: unknown },
+>(result: R, text: string): R {
+  const content = [...(result.content ?? []), { type: "text", text }];
+  const meta = result._meta as { timing?: ActionTiming } | undefined;
+  return {
+    ...result,
+    content,
+    ...(meta?.timing
+      ? { _meta: { ...meta, timing: { ...meta.timing, resultTokens: resultTokens({ content }) } } }
+      : {}),
+  };
+}
+
 /** A call's timing as `do --metrics` prints it: `guard 0.4 ms, action 12.1 ms, ..., result 310 tokens`. */
 export function describeTiming(timing: ActionTiming): string {
   return PHASES.flatMap((phase) => {
