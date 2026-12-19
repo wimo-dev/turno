@@ -327,7 +327,12 @@ describe.skipIf(reason !== undefined)("browser_capture on a real Chrome", () => 
     await capture("start", "all");
     await call(client, "browser_navigate", { url: `${url}/mixed` });
     text = await capture("list");
-    for (let i = 0; i < 50 && !(text.includes("page=frame&") && text.includes("page=framedoc")); i++)
+    // Until both requests are listed with their answers, not only sent.
+    for (
+      let i = 0;
+      i < 50 && !["page=frame&token=[redacted]", "page=framedoc"].every((p) => text.includes(`${p} => [200]`));
+      i++
+    )
       text = await new Promise((r) => setTimeout(r, 200)).then(() => capture("list"));
     expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=frame&token=\[redacted\] => \[200\] \(fetch\)/);
     expect(text).toMatch(/\[GET\] http:\/\/localhost:\d+\/api\?page=framedoc => \[200\] \(fetch\)/);
