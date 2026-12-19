@@ -274,7 +274,7 @@ describe.skipIf(reason)("the launch check of the coherent user agent with a real
     const site = await probeSite();
     const byDefault = await start("auto");
     expect((await call(byDefault, "browser_navigate", { url: site.url })).error).toBe(false);
-    await site.until(1);
+    await site.until(2);
     expect(site.reports.find((r) => r.where === "page")?.userAgent).toMatch(/HeadlessChrome\//);
     expect(stderr).toMatch(
       /this Chrome would not present one coherent identity.*; launching without the default coherent user agent/,
@@ -340,6 +340,28 @@ describe.skipIf(reason)("identity.json proxy with a real Chrome and a local prox
     // The missing secret is not the default user agent's to drop: no note says it was.
     expect(stderr).not.toMatch(/launching without/);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "stops on a proxy secret the store refuses once, reading it once and with no note on the user agent",
+    async () => {
+      const proxy = await localProxy("alice", PASSWORD, listen);
+      store.write("proxy-pass", PASSWORD);
+      store.failNextRead();
+      addIdentity("flaky", sb.env);
+      writeIdentitySettings(
+        "flaky",
+        { proxy: { server: proxy.server, username: "alice", password: "keychain:proxy-pass" } },
+        sb.env,
+      );
+      const site = await probeSite();
+      const r = await call(await start("flaky"), "browser_navigate", { url: site.url });
+      expect(r.error).toBe(true);
+      expect(r.text).toMatch(/the secret store could not read the proxy password \(keychain:proxy-pass\)/);
+      expect(store.reads("proxy-pass")).toBe(1);
+      expect(stderr).not.toMatch(/launching without/);
+      expect(site.reports).toEqual([]);
+    },
+  );
 
   // Two navigations through the proxy, then up to 15 s for the recording to end: a Windows
   // runner has taken 33 s for the whole test, past the 30 s default, so it gets 60 s there.

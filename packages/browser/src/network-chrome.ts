@@ -173,6 +173,16 @@ export async function chromeNetwork(
   env: NodeJS.ProcessEnv,
   secret: (value: string, label: string) => void,
 ): Promise<ChromeNetwork> {
+  return chromeUserAgent(await chromeProxy(settings, config, env, secret), settings, config, env);
+}
+
+/** identity.json's proxy, with its credentials read once, and Chrome's component downloads. */
+export async function chromeProxy(
+  settings: IdentitySettings,
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+  secret: (value: string, label: string) => void,
+): Promise<ChromeNetwork> {
   const out: ChromeNetwork = { args: [] };
   const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
   if (settings.proxy) {
@@ -193,6 +203,18 @@ export async function chromeNetwork(
   }
   // Chrome's own component downloads: through the proxy like the rest (the default), or none.
   out.args.push(...componentUpdateArgs(settings.componentUpdates));
+  return out;
+}
+
+/** `network` with identity.json's coherent user agent added; `network` itself stays as it is. */
+export async function chromeUserAgent(
+  network: ChromeNetwork,
+  settings: IdentitySettings,
+  config: McpConfig,
+  env: NodeJS.ProcessEnv,
+): Promise<ChromeNetwork> {
+  const out: ChromeNetwork = { ...network, args: [...network.args] };
+  const userArgs = (config.browser.launchOptions.args as string[] | undefined) ?? [];
   if (settings.userAgent === "coherent") {
     if (config.browser.contextOptions?.userAgent !== undefined || hasArg(userArgs, "--user-agent"))
       throw new Error(

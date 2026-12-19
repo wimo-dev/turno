@@ -8,7 +8,7 @@ import { createCamoufoxEngine } from "./engine-camoufox.js";
 import { capsEngineClash } from "./defaults.js";
 import { createLightpandaEngine } from "./engine-lightpanda.js";
 import { type ProfileChrome, findProfileChrome, startedChromePid, waitForEndingChrome } from "./lifecycle.js";
-import { chromeNetwork, pinUserAgent, verifyCoherence } from "./network-chrome.js";
+import { chromeProxy, chromeUserAgent, pinUserAgent, verifyCoherence } from "./network-chrome.js";
 import { type ResolvedProxy, componentUpdatesEngineClash, networkEngineClash } from "./network.js";
 import { policyEngineClash } from "./policy.js";
 import { type BrowserId, type ResolvedBrowser, launchedBrowser, resolveBrowser } from "./browsers.js";
@@ -312,24 +312,23 @@ const chromeEngine: Engine = {
     const userAgent = tuning ? tuning.userAgent : settings?.userAgent === "coherent" ? "coherent" : undefined;
     // An identity whose profile has no identity.json gets the defaults too.
     const base = settings ?? (identity ? { created: "", updated: "" } : undefined);
-    const asked = base ? { ...base, userAgent } : undefined;
     const byDefault = tuning?.userAgent === "coherent" && settings?.userAgent !== "coherent";
-    const plain = asked ? { ...asked, userAgent: undefined } : undefined;
     // Proxy credentials and the coherent user agent are settled before the lock: a missing
-    // secret or an unknown Chrome version stops here, with nothing to undo.
-    const networkOf = (s: IdentitySettings | undefined) =>
-      s ? chromeNetwork(s, config, identity!.env, secret ?? (() => {})) : Promise.resolve(undefined);
+    // secret or an unknown Chrome version stops here, with nothing to undo. The proxy is
+    // resolved once, and its failure is never the user agent's to drop.
+    const proxied = base ? await chromeProxy(base, config, identity!.env, secret ?? (() => {})) : undefined;
     const dropped = (error: unknown) =>
       process.stderr.write(
         `turno-browser-mcp: ${(error as Error).message.split("\n")[0]}; launching without the default coherent user agent\n`,
       );
-    let network = await networkOf(asked).catch(async (error: unknown) => {
-      if (!byDefault) throw error;
-      // Without the user agent: a failure that is not its own (a proxy secret) stops here, unnoted.
-      const without = await networkOf(plain);
-      dropped(error);
-      return without;
-    });
+    let network =
+      proxied && base
+        ? await chromeUserAgent(proxied, { ...base, userAgent }, config, identity!.env).catch((error: unknown) => {
+            if (!byDefault) throw error;
+            dropped(error);
+            return proxied;
+          })
+        : proxied;
     const held = identity ? acquireRuntimeLock(identity.id, identity.env, { holder: "mcp" }) : undefined;
     let context: BrowserContext;
     let browser: Browser;
@@ -421,7 +420,7 @@ const chromeEngine: Engine = {
         if (!byDefault) throw err;
         // The default coherent user agent did not check out on this Chrome: launch as it is.
         dropped(err);
-        network = await networkOf(plain);
+        network = proxied;
         const userAgentArgs = new Set(launchOptions.args.filter((a) => a.startsWith("--user-agent=")));
         context = await open({ ...launchOptions, args: launchOptions.args.filter((a) => !userAgentArgs.has(a)) });
         browser = context.browser() as Browser;
