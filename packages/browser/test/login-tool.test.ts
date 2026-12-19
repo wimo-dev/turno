@@ -819,7 +819,8 @@ describe.skipIf(reason !== undefined)(
         sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
         // The secret store answers after 400 ms: a script sent once the replay's browser_login
         // step asked it arrives while that step fills. Windows has the real store, which says
-        // nothing: there the script goes 150 ms after the replay starts.
+        // nothing: there the script goes 150 ms after the replay starts, and on a slow runner it
+        // can arrive before the step fills. Then it runs, and the step must refuse the page.
         sb.env.FAKE_SECRETS_SLOW_MS = "400";
         const calls = join(sb.home, "secret-calls.txt");
         sb.env.FAKE_SECRETS_CALLS = calls;
@@ -844,11 +845,28 @@ describe.skipIf(reason !== undefined)(
         if (process.platform === "win32") await sleep(150);
         else expect(await waitFor(() => existsSync(calls), 10_000)).toBe(true);
         const ran = await call(client, "browser_evaluate", { function: WATCH });
-        expect(ran.error, ran.text).toBe(true);
-        expect(ran.text).toMatch(/is refused while browser_login fills a page/);
         const replayed = await replay;
-        expect(replayed.error, replayed.text).toBe(false);
-        for (const text of [replayed.text, ...(await shown(client))]) assertClean(text, [codes]);
+        if (ran.error || process.platform !== "win32") {
+          expect(ran.error, ran.text).toBe(true);
+          expect(ran.text).toMatch(/is refused while browser_login fills a page/);
+          expect(replayed.error, replayed.text).toBe(false);
+        } else {
+          expect(replayed.error, replayed.text).toBe(true);
+          expect(replayed.text).toMatch(/Nothing was filled/);
+          // The script ran and copies the field into the title: read both now, in one step.
+          const now = await call(client, "browser_evaluate", {
+            function: `() => ({ field: document.querySelector("[type=password]").value, title: document.title })`,
+          });
+          expect(now.error, now.text).toBe(false);
+          expect(now.text).toMatch(/"field": ?""/);
+          assertClean(now.text, [codes]);
+        }
+        const snapshot = await call(client, "browser_snapshot");
+        const tabs = await call(client, "browser_tabs", { action: "list" });
+        expect(snapshot.error, snapshot.text).toBe(false);
+        expect(tabs.error, tabs.text).toBe(false);
+        expect(tabs.text).toContain(`${web.url}/login`);
+        for (const text of [ran.text, replayed.text, snapshot.text, tabs.text]) assertClean(text, [codes]);
         expect(web.posted).toEqual([]);
       }, 120_000);
 
