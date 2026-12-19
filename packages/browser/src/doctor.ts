@@ -470,7 +470,7 @@ function describeSettings(s: IdentitySettings): string {
   if (s.region) parts.push(`region ${s.region}`);
   const fixed = parts.length ? parts.join(", ") : "no fixed time zone or languages";
   const base = s.resources === "low" ? `${fixed}; low-resource preset` : fixed;
-  // The agent cursor is on when the browser can be seen (auto): say so only when set otherwise.
+  // The agent cursor draws while someone can see the browser (auto): say so only when set otherwise.
   if (s.cursor === "on") return `${base}; agent cursor always shown`;
   if (s.cursor === "off") return `${base}; agent cursor off`;
   return base;
