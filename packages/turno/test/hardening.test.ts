@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { appendAudit } from "../src/accounts/audit.js";
 import { command as accounts } from "../src/cli/commands/accounts.js";
 import { doctor } from "../src/cli/commands/doctor.js";
-import { command as identity } from "../src/cli/commands/identity.js";
+import { command as identity, setBrowserDeps } from "../src/cli/commands/identity.js";
 import { inflightText } from "../src/cli/commands/mcpd.js";
 import { renderUsage } from "../src/cli/commands/usage.js";
 import { main } from "../src/cli/main.js";
@@ -360,6 +360,70 @@ describe("one-line errors", () => {
     expect(err).toContain("turno: no secret store found");
     expect(err).not.toMatch(/\n\s+at /);
     expect(err).not.toContain(GH);
+  });
+
+  it("tells a UsageError or CliError of another turno-core copy (turno-browser's) by name", async () => {
+    // Separate classes with the same names, as turno-browser's own turno-core throws them.
+    class UsageError extends Error {
+      override name = "UsageError";
+    }
+    class CliError extends Error {
+      override name = "CliError";
+      constructor(
+        message: string,
+        readonly code: unknown,
+      ) {
+        super(message);
+      }
+    }
+    const thrown = async (err: Error) => {
+      const fake = { cli: () => ({ run: () => Promise.reject(err) }) };
+      const prev = setBrowserDeps({
+        load: async () => fake as never,
+        interactive: () => false,
+        confirm: async () => false,
+      });
+      const io = fakeIo(sb.env);
+      try {
+        return { code: await main(["identity", "show", "browser:nope"], io), err: io.errors };
+      } finally {
+        setBrowserDeps(prev);
+      }
+    };
+    const missing = 'identity "nope" does not exist (turno identity add browser:nope)';
+    expect(await thrown(new UsageError(missing))).toEqual({ code: 2, err: [`turno: ${missing}`] });
+    expect(await thrown(new CliError("the profile is in use", 3))).toEqual({
+      code: 3,
+      err: ["turno: the profile is in use"],
+    });
+    // A code a process cannot exit with is 1; so is a rejection that is not an error at all.
+    const odd: [string, unknown][] = [
+      ["EPIPE", new CliError("closed", "EPIPE")],
+      ["NaN", new CliError("closed", Number.NaN)],
+      ["Infinity", new CliError("closed", Number.POSITIVE_INFINITY)],
+      ["2.5", new CliError("closed", 2.5)],
+      ["-3", new CliError("closed", -3)],
+      ["0", new CliError("closed", 0)],
+      ["256", new CliError("closed", 256)],
+      ["255", new CliError("closed", 255)],
+      ["null", null],
+      ["undefined", undefined],
+    ];
+    const got: Record<string, unknown> = {};
+    for (const [name, err] of odd) got[name] = await thrown(err as never).catch((e) => `threw ${e}`);
+    const one = { code: 1, err: ["turno: closed"] };
+    expect(got).toEqual({
+      EPIPE: one,
+      NaN: one,
+      Infinity: one,
+      "2.5": one,
+      "-3": one,
+      "0": one,
+      "256": one,
+      "255": { code: 255, err: ["turno: closed"] },
+      null: { code: 1, err: ["turno: null"] },
+      undefined: { code: 1, err: ["turno: undefined"] },
+    });
   });
 });
 

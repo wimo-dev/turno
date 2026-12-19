@@ -160,9 +160,15 @@ function wantsJson(argv: string[]): boolean {
 /** Print an error the way the run asked (a `turno:` line, or JSON under --json) and return its exit code. */
 async function report(err: unknown, io: Io, json: boolean): Promise<number> {
   const e = err as Error;
-  const code = err instanceof UsageError ? Exit.usage : err instanceof CliError ? err.code : Exit.failure;
+  // turno-browser throws the classes of its own copy of turno-core, so they are told by name too.
+  const usage = err instanceof UsageError || e?.name === "UsageError";
+  const cli = err instanceof CliError || e?.name === "CliError";
+  // A CliError's code is an exit code only when a process can exit with it (1 to 255).
+  const own = cli ? (err as { code?: unknown }).code : undefined;
+  const exits = typeof own === "number" && Number.isInteger(own) && own >= 1 && own <= 255;
+  const code = usage ? Exit.usage : exits ? own : Exit.failure;
   // Errors that explain themselves in one line; anything else is a bug and keeps its stack.
-  const known = err instanceof UsageError || err instanceof CliError || ONE_LINE_ERRORS.has(e?.name);
+  const known = usage || cli || ONE_LINE_ERRORS.has(e?.name);
   if (json) {
     const { jsonError } = await import("./output.js");
     const fields = (err as { fields?: unknown }).fields;
