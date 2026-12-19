@@ -373,8 +373,10 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     // The page swaps the list's spinning item for a new one in every frame (a remove and an add);
     // for 300 ms after the click, the action adds an item to the same list in every frame.
     const rotate = `<ul id="r"><li class="spin">0</li></ul><script>let n = 0; const r = document.getElementById("r"); (function f() { r.querySelector(".spin").remove(); const li = document.createElement("li"); li.className = "spin"; li.textContent = ++n; r.append(li); requestAnimationFrame(f); })();</script>`;
+    // The count stays out of the page: an attribute set in every frame would be a change of its
+    // own for the wait to follow, and the test would pass without the added nodes.
     const go = forFrames(
-      "const li = document.createElement('li'); li.className = 'added'; r.append(li); r.dataset.added = ++i",
+      "const li = document.createElement('li'); li.className = 'added'; r.append(li); window.added = ++i",
       "r.dataset.state = 'done'",
     );
     await busySite(page, {
@@ -386,7 +388,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("button"), { settle: 3_000, onReport: (r) => reports.push(r) });
     expect(await page.getAttribute("#r", "data-state")).toBe("done");
-    expect(await page.locator("#r .added").count()).toBe(Number(await page.getAttribute("#r", "data-added")));
+    const added = await page.evaluate(
+      () => (window as unknown as { added: number }).added,
+      undefined,
+      undefined,
+      false,
+    );
+    expect(await page.locator("#r .added").count()).toBe(added);
     expect(reports[0]).toMatchObject({ outcome: "settled" });
     await page.close();
   });

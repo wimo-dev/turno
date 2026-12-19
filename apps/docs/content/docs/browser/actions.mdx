@@ -296,8 +296,11 @@ one `settle` longer than Playwright, which returns once the page reaches `load`)
 What the page changes on its own does not count: a part of a node (its text and children, or one
 attribute) that the page kept changing before the action's first click, key, wheel or fill, such
 as a clock, a ticker or a carousel; and on a page the action navigated to or opened, a part once
-it has changed in every frame, or every other one, for 500 ms. Nodes the action adds always count, and so does a
-change the action makes to another part of a node that was already changing. A part the action
+it has changed in every frame, or every other one, for 500 ms. Nodes the action adds to a node's
+children always count, and so does a change the action makes to another part of a node that was
+already changing. An action that only replaces children of a node the page was already changing,
+one removed for each one added, as a list that rotates its items does, looks like the page's own
+change: wait for what it shows with `browser_wait_for`. A part the action
 before started changing still counts for the next one, so a click that goes on changing what the
 click before it started is still waited for; the action after that leaves it out. The sample of the page before the action and the check
 after it run in an isolated world the page cannot see. A part that a hover animation changes

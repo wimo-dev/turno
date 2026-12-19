@@ -20,7 +20,8 @@ import type { UpstreamTab } from "./upstream.js";
  *   node it kept changing before the action's first input (a clock, a ticker, a carousel) and the
  *   previous action's checks did not count as that action's, or, in a document the action
  *   navigated to or opened, one that has changed in every frame (or every other one) for 500 ms.
- *   Nodes the action adds always count (`stillFor`);
+ *   Nodes the action adds to a node's children count (`stillFor`); a replacement, one child removed
+ *   for each added, on a part the page was already changing does not;
  * - a popup the action opened (`window.open`, a link with `target="_blank"`) has reached
  *   `DOMContentLoaded`, through its redirects, and its DOM was still for two animation frames too.
  *   The page says it opens one (`Page.windowOpen`) before the popup's first request starts, and
