@@ -69,6 +69,8 @@ turno upgrade --check
 turno upgrade
 ```
 
+Si turno-browser está instalado y es más viejo que el que se publicó con el nuevo turno, `turno upgrade` también lo actualiza cuando la misma herramienta (npm, pnpm 10 o yarn) instaló los dos. Si no, muestra el comando o dice que lo actualices con la herramienta que lo instaló. Nunca reemplaza uno más nuevo, y no encuentra el que se instaló con Volta: ese lo actualizas tú.
+
 Los comandos interactivos le preguntan al registro de npm si hay una versión más nueva, como máximo una vez al día, y solo envían el nombre del paquete. Lo apagas con `update_check = false` en config.toml o con `TURNO_NO_UPDATE_CHECK=1`.
 
 ## Desinstalar
