@@ -37,6 +37,14 @@ function folder(name: string, version = 3, release = "1.0"): string {
   return dir;
 }
 
+/** Replaces `from` in a file with `to`, read literally; throws when the file has no `from`. */
+function edit(file: string, from: string, to: string): void {
+  const text = readFileSync(file, "utf8");
+  const edited = text.replace(from, () => to);
+  if (edited === text) throw new Error(`${file} has no ${from}`);
+  writeFileSync(file, edited);
+}
+
 async function show(host = standaloneHost()): Promise<string> {
   const io = fakeIo(sb.env);
   expect(await cli(api, {}, host).run("show", ["work"], io)).toBe(0);
@@ -135,7 +143,8 @@ describe("the person's own extensions on the command line", () => {
     const one = folder("one");
     await json(["work", "--extension", one]);
     const records = join(identityStateDir("work", sb.env), "extensions.json");
-    writeFileSync(records, readFileSync(records, "utf8").replace(`"${one}"`, `"${one}/"`));
+    // As JSON spells them: a Windows folder's backslashes are escaped in the file.
+    edit(records, JSON.stringify(one), JSON.stringify(`${one}/`));
     api.writeIdentitySettings("work", { extensions: [`${one}/`] }, sb.env);
     expect(await show()).toContain(`one 1.0 (${one}/)`);
     expect(await show()).not.toContain("is not recorded");
@@ -148,7 +157,7 @@ describe("the person's own extensions on the command line", () => {
     const file = api.checkIdentitySettings("work", sb.env).path;
     // As JSON spells them: a Windows folder's backslashes are escaped in the file.
     const [plain, slashed] = [JSON.stringify(one), JSON.stringify(`${one}/`)];
-    writeFileSync(file, readFileSync(file, "utf8").replace(plain, `${plain}, ${slashed}`));
+    edit(file, plain, `${plain}, ${slashed}`);
     expect(api.checkIdentitySettings("work", sb.env).problems).toContain("extensions names a folder twice");
   });
 
@@ -191,7 +200,8 @@ describe("the person's own extensions on the command line", () => {
   it("the hint quotes a folder whose path has a ~, as a Windows short name such as RUNNER~1 has", async () => {
     const short = folder("RUNNER~1");
     api.writeIdentitySettings("work", { extensions: [short] }, sb.env);
-    expect(shellLine([short])).toBe(`'${short}'`);
+    expect(shellLine([short], "win32")).toBe(`'${short}'`);
+    expect(shellLine([short], "linux")).toBe(`'${short}'`);
     expect(await show()).toContain(`run${pasteIn()} turno-browser set work --extension '${short}' to record it`);
   });
 
@@ -208,8 +218,9 @@ describe("the person's own extensions on the command line", () => {
       `warn extension ${two} does not exist`,
     ]);
     // On Windows chmod only sets the read-only attribute: a 0o200 file stays readable.
-    if (process.platform === "win32") return;
-    chmodSync(join(one, "manifest.json"), 0o200);
-    expect((await doctor())[0]).toMatch(/^warn extension the manifest.json of .* cannot be read \(EACCES\)/);
+    if (process.platform !== "win32") {
+      chmodSync(join(one, "manifest.json"), 0o200);
+      expect((await doctor())[0]).toMatch(/^warn extension the manifest.json of .* cannot be read \(EACCES\)/);
+    }
   });
 });
