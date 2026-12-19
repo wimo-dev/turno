@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import module from "node:module";
 import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { BrowserFunctions } from "../../src/api.js";
 import { SUBCOMMANDS } from "../../src/cli/main.js";
@@ -41,7 +41,7 @@ afterEach(() => sb.cleanup());
 function run(args: string[]): { code: number | null; out: string; err: string; modules: string[] } {
   const hook = sb.write("hook.mjs", HOOK);
   const trace = join(sb.home, "trace.txt");
-  const r = spawnSync(process.execPath, ["--import", hook, DIST_MAIN, ...args], {
+  const r = spawnSync(process.execPath, ["--import", pathToFileURL(hook).href, DIST_MAIN, ...args], {
     env: { ...sb.env, TURNO_NO_INPUT: "1", TRACE_OUT: trace },
     encoding: "utf8",
     timeout: 30_000,

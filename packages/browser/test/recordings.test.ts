@@ -271,7 +271,11 @@ describe("a recording", () => {
     const [rec] = listRecordings("work", sb.env);
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
     expect(index.steps).toHaveLength(1);
-    expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", screenshot: "steps/001-browser_click.jpg" });
+    expect(index.steps[0]).toMatchObject({
+      n: 1,
+      tool: "browser_click",
+      screenshot: join("steps", "001-browser_click.jpg"),
+    });
   });
 
   it("waits for the last shot before every call but the reads on its list", async () => {
@@ -348,7 +352,11 @@ describe("a recording", () => {
     await r.close();
     const [rec] = listRecordings("work", sb.env);
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
-    expect(index.steps[0]).toMatchObject({ n: 1, tool: "browser_click", screenshot: "steps/001-browser_click.jpg" });
+    expect(index.steps[0]).toMatchObject({
+      n: 1,
+      tool: "browser_click",
+      screenshot: join("steps", "001-browser_click.jpg"),
+    });
     expect(existsSync(join(rec!.dir, "steps", "001-browser_click.jpg"))).toBe(true);
     expect(params).toEqual([{ format: "jpeg", quality: 60, optimizeForSpeed: true, captureBeyondViewport: false }]);
   });
@@ -385,7 +393,7 @@ describe("a recording", () => {
     const index = JSON.parse(readFileSync(join(rec!.dir, "index.json"), "utf8"));
     expect(index.steps.map((s: { screenshot?: string }) => s.screenshot)).toEqual([
       undefined,
-      "steps/002-browser_type.jpg",
+      join("steps", "002-browser_type.jpg"),
     ]);
     expect(readFileSync(join(rec!.dir, "steps", "002-browser_type.jpg"))).toEqual(Buffer.alloc(512, 3));
   });
@@ -491,8 +499,8 @@ describe("a recording", () => {
     expect(
       index.steps.map((s: { n: number; tool: string; screenshot?: string }) => [s.n, s.tool, s.screenshot]),
     ).toEqual([
-      [1, "browser_click", "steps/001-browser_click.jpg"],
-      [2, "browser_type", "steps/002-browser_type.jpg"],
+      [1, "browser_click", join("steps", "001-browser_click.jpg")],
+      [2, "browser_type", join("steps", "002-browser_type.jpg")],
     ]);
   });
 
