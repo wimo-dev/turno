@@ -1,0 +1,25 @@
+name: input macos probe
+
+# Opt-in: runs only on a pull request that changes the probe. It posts real input, so the probe
+# itself also refuses to run anywhere but a GitHub-hosted runner.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/input-macos-probe.yml
+      - native/turno-input/ci/**
+
+permissions: {}
+
+jobs:
+  probe:
+    name: turno-input (macos probe)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # check out the code
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Probe the runner's input grants
+        run: native/turno-input/ci/probe.sh
