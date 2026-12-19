@@ -1,5 +1,5 @@
 import type { Frame, Locator, Page } from "patchright-core";
-import { type PasskeyReport, createPasskeyProbe } from "./passkey.js";
+import { PasskeyArmTimeout, type PasskeyReport, createPasskeyProbe } from "./passkey.js";
 import { type IdentityPolicy, hostPatterns, navigationVerdict } from "./policy.js";
 import type { ToolResult } from "./upstream.js";
 import {
@@ -373,7 +373,13 @@ export async function signInWithPasskey(o: PasskeySignIn, usable: PasskeyCredent
   let disarm: (() => void) | undefined;
   const arm = async () => {
     disarm?.();
-    disarm = await probe.arm(page, (f) => originAllowed(site, f.url())).catch(() => undefined);
+    // A watch past its bound stops the sign-in (the catch below); another failure leaves it unwatched.
+    disarm = await probe
+      .arm(page, (f) => originAllowed(site, f.url()))
+      .catch((error: unknown) => {
+        if (error instanceof PasskeyArmTimeout) throw error;
+        return undefined;
+      });
   };
   let outcome: Outcome;
   try {

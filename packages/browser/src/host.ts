@@ -110,7 +110,14 @@ import { CAPTURE_TOOL, type CaptureAccess, type SessionCapture, endCapture } fro
 import { SAVE_TOOL, type SaveAccess } from "./save-page.js";
 import { REWRITE_TOOL, type RewriteAccess, type RewriteHandler } from "./route-rewrite.js";
 import { finishedRequests, missingResponse, unreadableBody } from "./network-response.js";
-import { type PasskeyNote, type PasskeyProbe, PasskeyWatch, createPasskeyProbe } from "./passkey.js";
+import {
+  ARM_STEPS,
+  type PasskeyNote,
+  PasskeyArmTimeout,
+  type PasskeyProbe,
+  PasskeyWatch,
+  createPasskeyProbe,
+} from "./passkey.js";
 import { skipInjectRoute } from "./patchright.js";
 import {
   type IdentityPolicy,
@@ -843,6 +850,9 @@ const UNTOLD_ASK_MS = 1_500;
 interface GateTrace {
   held?: { ran: boolean };
 }
+
+/** The part of a call its passkey watch is, before the action (`armPasskeys`), for the watchdog's answer. */
+const PASSKEY_WATCH = "the passkey watch turno sets on the page, before the call";
 
 /** Calls that act on no page's content, or leave it: the passkey probe stays out of them. */
 const NO_PASSKEY_ARM: ReadonlySet<string> = new Set([
@@ -2889,9 +2899,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     };
     try {
       if (outcome.kind === "open") {
-        this.pending("the passkey watch turno sets on the page, before the call");
-        const disarm = step ? undefined : await this.armPasskeys(name, key);
+        this.pending(PASSKEY_WATCH);
+        const armed = step ? undefined : await this.armPasskeys(name, key);
         this.pending();
+        if (typeof armed === "string") return errorResult(armed, json);
+        const disarm = armed;
         let result: ToolResult;
         try {
           result = await this.callAny(name, args, signal, session, sample, progress);
@@ -3000,14 +3012,30 @@ class SessionBackend extends EventEmitter implements ServerBackend {
    * leaves the page (the next document starts unwrapped). Returns what ends the action, or
    * undefined when nothing was wrapped.
    */
-  private async armPasskeys(name: string, key: string): Promise<(() => void) | undefined> {
+  private async armPasskeys(name: string, key: string): Promise<(() => void) | string | undefined> {
     if (this.readsOnly(name) || NO_PASSKEY_ARM.has(name)) return undefined;
+    // Each wait is named in the call's pending part: a call the watchdog answers says which one held it.
+    this.pending(`${PASSKEY_WATCH}: waiting for the browser to start`);
     const running = await this.current?.catch(() => undefined);
     if (!running?.passkeyProbe || !running.launched.isOpen()) return undefined;
+    this.pending(`${PASSKEY_WATCH}: finding the call's tab`);
     const page = await this.currentPageOf(key);
     // Behind an open dialog the page runs no script: wrapping would wait until it is answered.
     if (!page || this.dialogIn(page)) return undefined;
-    return await running.passkeyProbe.arm(page).catch(() => undefined);
+    // This call's own state: a step can come from the context of another call that shares the arming.
+    const call = calls.getStore();
+    try {
+      return await running.passkeyProbe.arm(page, undefined, {
+        onStep: (step) => {
+          if (call) call.part = `${PASSKEY_WATCH}: ${ARM_STEPS[step]}`;
+        },
+      });
+    } catch (error) {
+      // The action would run unwatched: it does not run.
+      if (error instanceof PasskeyArmTimeout)
+        return `${name} was not run: turno could not set its passkey watch on the page within ${Math.round(error.ms / 1000)} s, as the page did not answer${error.step ? ` (${ARM_STEPS[error.step]})` : ""}. Nothing was done. Look at the page with browser_snapshot, then call it again.`;
+      return undefined;
+    }
   }
 
   /** False for a tool that only reads or waits, or a person's step: what the page does meanwhile is not the agent's. */

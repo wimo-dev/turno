@@ -92,6 +92,20 @@ const PAGES: Record<string, (q: URLSearchParams, other: string) => string> = {
   </script>`,
 };
 
+/**
+ * A script that holds the page's main thread `busy` ms on the `busyAt`-th read of its
+ * `CredentialsContainer`, as a passkey watch wraps it: the host's own watch reads it first on a
+ * sign-in page, the sign-in's or registration's watch next.
+ */
+const busyPage = (q: URLSearchParams) => `<script>
+  const real = window.CredentialsContainer;
+  let reads = 0;
+  Object.defineProperty(window, "CredentialsContainer", { configurable: true, get() {
+    if (++reads === ${Number(q.get("busyAt") ?? 1)}) { const t = Date.now(); while (Date.now() - t < ${Number(q.get("busy"))}); }
+    return real;
+  } });
+</script>`;
+
 /** The relying party: its users' credentials, shared by every origin it serves. */
 interface Rp {
   credentials: Map<string, { user: string; credential: WebAuthnCredential }>;
@@ -178,6 +192,7 @@ async function relyingParty(): Promise<Rp> {
         let html = page ? page(url.searchParams, rp.other) : "<title>404</title>";
         if (url.pathname === "/signin" && url.searchParams.has("auto"))
           html += "<script>setTimeout(() => signIn({}), 1500)</script>";
+        if (url.searchParams.has("busy")) html += busyPage(url.searchParams);
         res.end(`<!doctype html>${html}`);
       }
     } catch (error) {
@@ -435,6 +450,29 @@ describe.skipIf(reason !== undefined)(
       expect(refused.text).toMatch(/offers no ES256/);
       expect(await statusSoon(/failed/)).toContain("failed: NotSupportedError");
       expect((await readCredential("pk", "reg", { env: sb.env })).passkeys!.length).toBe(before);
+    }, 90_000);
+
+    it("stops a passkey sign-in before its click when the page does not let its watch be set within 10 s", async () => {
+      await call("browser_navigate", { url: `${rp.site}/signin?busy=14000&busyAt=2` });
+      const ref = await refOf("Sign in with a passkey");
+      const login = await call("browser_login", { site: "local", ref, _meta: { json: true } });
+      expect(login.error, login.text).toBe(true);
+      expect(login.text).toContain("the passkey watch could not be set on the page within 10 s");
+      // The page frees at 14 s: the click the sign-in did not make does not come then.
+      const status = await statusSoon(/signed in as|failed/, 6_000);
+      expect(status).toContain("waiting");
+    }, 90_000);
+
+    it("stops a registration before its click when the page does not let its watch be set within 10 s", async () => {
+      const before = (await readCredential("pk", "reg", { env: sb.env })).passkeys?.length ?? 0;
+      await call("browser_navigate", { url: `${rp.site}/add?busy=14000&busyAt=1` });
+      const ref = await refOf("Add a passkey");
+      const added = await call("browser_passkey_register", { site: "reg", ref, label: "turno busy" });
+      expect(added.error, added.text).toBe(true);
+      expect(added.text).toContain("Nothing was clicked: the passkey watch could not be set on the page within 10 s");
+      const status = await statusSoon(/registered|failed/, 6_000);
+      expect(status).toContain("new");
+      expect((await readCredential("pk", "reg", { env: sb.env })).passkeys?.length ?? 0).toBe(before);
     }, 90_000);
   },
 );

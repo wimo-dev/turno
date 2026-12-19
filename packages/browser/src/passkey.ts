@@ -262,9 +262,16 @@ export interface PasskeyProbe {
    * Wraps the methods in the frames of `page` that show a sign-in page, for an action the agent
    * is about to run. Returns what to call when the action is over: the originals go back after
    * `graceMs`, unless another action armed the page again. With `only`, the frames it accepts are
-   * wrapped whatever they show, and no other.
+   * wrapped whatever they show, and no other. Rejects with `PasskeyArmTimeout` when the main
+   * frame's arming does not finish within `ms` (`MAIN_ARM_MS`): the action must not run then.
+   * `Infinity` waits as long as it takes, for a caller with no action to hold back. `onStep` hears
+   * each step of the main frame's arming.
    */
-  arm(page: Page, only?: (frame: Frame) => boolean): Promise<() => void>;
+  arm(
+    page: Page,
+    only?: (frame: Frame) => boolean,
+    o?: { ms?: number; onStep?: (step: ArmStep) => void },
+  ): Promise<() => void>;
   /** Whether a request is still pending in what a frame shows now. */
   pending: PasskeyPending;
 }
@@ -278,8 +285,38 @@ const PASSKEY_GRACE_MS = 3000;
  */
 const CHILD_ARM_MS = 2_000;
 
-/** Whether `promise` settles within `ms`. */
+/** How long an action waits for the main frame's arming: a page busy a few seconds as it loads is ordinary. */
+const MAIN_ARM_MS = 10_000;
+
+/** The round trip to the page the main frame's arming is in: a call that does not finish names it. */
+export type ArmStep = "again" | "signal" | "wrap" | "check";
+
+/** How an arming step reads in an error. */
+export const ARM_STEPS: Record<ArmStep, string> = {
+  again: "setting it again in the page's main world",
+  signal: "asking the page whether it shows a sign-in, in turno's isolated world",
+  wrap: "wrapping the page's passkey methods, in its main world",
+  check: "checking the wrapper, in the page's main world",
+};
+
+/** The main frame's arming did not finish within its bound: the action must not run unwatched. */
+export class PasskeyArmTimeout extends Error {
+  constructor(
+    readonly ms: number,
+    readonly step: ArmStep | undefined,
+  ) {
+    super(
+      `the passkey watch could not be set on the page within ${Math.round(ms / 1000)} s${
+        step ? ` (${ARM_STEPS[step]})` : ""
+      }`,
+    );
+    this.name = "PasskeyArmTimeout";
+  }
+}
+
+/** Whether `promise` settles within `ms`; with no bound (`Infinity`), once it settles. */
 async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  if (ms === Number.POSITIVE_INFINITY) return await promise.then(() => true);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<false>((resolve) => {
     timer = setTimeout(() => resolve(false), ms);
@@ -289,6 +326,13 @@ async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boo
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** One frame's arming under way: the step it is in, told to each action until its own wait ends. */
+interface Arming {
+  done: Promise<void>;
+  step?: ArmStep;
+  waiting: Set<(step: ArmStep) => void>;
 }
 
 interface ArmedFrame {
@@ -332,9 +376,15 @@ export function createPasskeyProbe(
     }
   };
 
-  const armFrame = async (page: Page, frame: Frame, only?: (frame: Frame) => boolean): Promise<void> => {
+  const armFrame = async (
+    page: Page,
+    frame: Frame,
+    only?: (frame: Frame) => boolean,
+    step: (step: ArmStep) => void = () => {},
+  ): Promise<void> => {
     const known = frames.get(frame);
     if (known) {
+      step("again");
       const again = await known.handle
         .evaluate((s) => {
           s?.arm();
@@ -345,14 +395,17 @@ export function createPasskeyProbe(
       // The frame shows another document now.
       frames.delete(frame);
     }
+    if (!only) step("signal");
     if (only ? !only(frame) : !(await frame.evaluate(signInSignal, undefined, undefined, true).catch(() => false)))
       return;
+    step("wrap");
     // The main world (false): the page's own methods.
     const arg = { mark, ...(onlyAlgorithm !== undefined ? { alg: onlyAlgorithm } : {}) };
     const handle = (await frame.evaluateHandle(armProbe, arg, undefined, false).catch(() => undefined)) as
       | JSHandle<ProbeState | undefined>
       | undefined;
     if (!handle) return;
+    step("check");
     if (!(await handle.evaluate((s) => !!s).catch(() => false))) {
       await handle.dispose().catch(() => {});
       return;
@@ -366,16 +419,35 @@ export function createPasskeyProbe(
   // script never yields, `frame-answer.ts`), or whose arming does not finish within
   // `CHILD_ARM_MS`, is not waited for: its arming stays queued in the frame and runs when the frame
   // answers again, instead of one more queuing up per action.
-  const arming = new Map<Frame, Promise<void>>();
-  const armOnce = (page: Page, frame: Frame, only?: (frame: Frame) => boolean): Promise<void> => {
+  const arming = new Map<Frame, Arming>();
+  const armOnce = (
+    page: Page,
+    frame: Frame,
+    only?: (frame: Frame) => boolean,
+    onStep?: (step: ArmStep) => void,
+  ): { done: Promise<void>; step: () => ArmStep | undefined; leave: () => void } => {
     let running = arming.get(frame);
     if (!running) {
-      running = armFrame(page, frame, only)
+      const entry: Arming = { done: Promise.resolve(), waiting: new Set() };
+      entry.done = armFrame(page, frame, only, (step) => {
+        entry.step = step;
+        for (const told of entry.waiting) told(step);
+      })
         .catch(() => {})
-        .finally(() => arming.delete(frame));
-      arming.set(frame, running);
+        .finally(() => {
+          if (arming.get(frame) === entry) arming.delete(frame);
+        });
+      arming.set(frame, entry);
+      running = entry;
     }
-    return running;
+    const entry = running;
+    // An action that waits on an arming already under way hears its steps from where it is, each
+    // action its own, until it leaves (its wait ended).
+    if (onStep) {
+      entry.waiting.add(onStep);
+      if (entry.step) onStep(entry.step);
+    }
+    return { done: entry.done, step: () => entry.step, leave: () => onStep && entry.waiting.delete(onStep) };
   };
 
   /** The armings that ran past their action's wait: each puts the originals back once, when idle. */
@@ -402,7 +474,7 @@ export function createPasskeyProbe(
   };
 
   return {
-    async arm(page, only) {
+    async arm(page, only, { ms = MAIN_ARM_MS, onStep } = {}) {
       if (page.isClosed()) return () => {};
       let entry = pages.get(page);
       if (!entry) {
@@ -415,18 +487,20 @@ export function createPasskeyProbe(
       own.timer = undefined;
       own.actions++;
       const main = page.mainFrame();
+      let mainLate: { step: ArmStep | undefined } | undefined;
       await Promise.all(
         page
           .frames()
           .filter((f) => !only || only(f))
           .map(async (f) => {
-            const started = armOnce(page, f, only);
-            if (f === main) return await started;
-            const answered = await unlessSilent(
-              f as unknown as ProbeFrame,
-              () => settlesWithin(started, CHILD_ARM_MS),
-              false,
-            );
+            const run = armOnce(page, f, only, f === main ? onStep : undefined);
+            const started = run.done;
+            // The main frame is waited for, as an action there must be watched, up to its bound.
+            const answered = await (f === main
+              ? settlesWithin(started, ms)
+              : unlessSilent(f as unknown as ProbeFrame, () => settlesWithin(started, CHILD_ARM_MS), false)
+            ).finally(run.leave);
+            if (f === main && !answered) mainLate = { step: run.step() };
             // Armed late, once the frame answers: by then the action may be over and disarmed.
             if (!answered && !lateArms.has(started)) {
               lateArms.add(started);
@@ -435,7 +509,7 @@ export function createPasskeyProbe(
           }),
       );
       let done = false;
-      return () => {
+      const release = () => {
         if (done) return;
         done = true;
         if (--own.actions > 0) return;
@@ -445,6 +519,14 @@ export function createPasskeyProbe(
         }, graceMs);
         own.timer.unref?.();
       };
+      if (mainLate) {
+        // No action runs. It ends as an action does, so the frames armed in time, and those an
+        // earlier action left armed (whose restore this one cancelled), go back after the grace;
+        // the main frame's arming puts its originals back once it finishes (`lateArms`).
+        release();
+        throw new PasskeyArmTimeout(ms, mainLate.step);
+      }
+      return release;
     },
     async pending(frame, id) {
       const armed = frames.get(frame);

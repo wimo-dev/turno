@@ -763,7 +763,8 @@ export class TeachSession {
     const probe = this.passkeyProbe;
     if (!probe || this.stopped || page.isClosed()) return;
     const disarm = await probe
-      .arm(page, (f) => this.passkeySites.some((s) => originAllowed(s, f.url())))
+      // The person acts here, not turno: no action waits on it, so it has no bound.
+      .arm(page, (f) => this.passkeySites.some((s) => originAllowed(s, f.url())), { ms: Number.POSITIVE_INFINITY })
       .catch(() => undefined);
     if (!disarm) return;
     this.passkeyDisarms.get(page)?.();

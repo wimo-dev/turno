@@ -439,7 +439,10 @@ Before an action on a sign-in page, turno prepares each frame to notice a passke
 that does not answer within a second, or is not prepared within two, is prepared once it answers
 again, and set back at once when the action is over by then. A silent frame runs none of its
 scripts, so it starts no passkey request meanwhile, but one it starts in the moment between
-answering again and being prepared goes unnoticed.
+answering again and being prepared goes unnoticed. The page's own frame is waited for up to 10
+seconds. Past that the action is not run, and the error names the step the page did not answer, as
+does the call limit's answer while the watch is under way. `browser_login` with a passkey and
+`browser_passkey_register` stop the same way, at the watch that ran past its bound.
 
 ### Scripts in the page's own context
 

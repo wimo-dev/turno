@@ -1,5 +1,5 @@
 import type { Frame, Page } from "patchright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { StepRun, StepSettle } from "../src/human-step.js";
 import { passkeyResult, recordedLoginMethod } from "../src/login-passkey.js";
 import { PasskeyWatch, createPasskeyProbe, parseReport, passkeyKind, passkeyOutcome } from "../src/passkey.js";
@@ -145,7 +145,12 @@ describe("createPasskeyProbe with a frame that does not answer", () => {
    * ignores the value, and the sign-in check reads it as a sign-in page) once `answering` settles;
    * its probe state runs the wrapper's calls on fake methods, and `restore` waits for `restoring`.
    */
-  function signInFrame(answering: Promise<unknown>, arming: Promise<unknown>, restoring: () => Promise<unknown>) {
+  function signInFrame(
+    answering: Promise<unknown>,
+    arming: Promise<unknown>,
+    restoring: () => Promise<unknown>,
+    held: () => Promise<unknown> | undefined = () => undefined,
+  ) {
     const seen = { armed: 0, restored: 0 };
     const state = {
       next: () => new Promise(() => {}),
@@ -157,7 +162,10 @@ describe("createPasskeyProbe with a frame that does not answer", () => {
       },
     };
     const handle = {
-      evaluate: async (fn: (s: typeof state, arg?: unknown) => unknown, arg?: unknown) => await fn(state, arg),
+      evaluate: async (fn: (s: typeof state, arg?: unknown) => unknown, arg?: unknown) => {
+        await held();
+        return await fn(state, arg);
+      },
       dispose: () => Promise.resolve(),
     };
     const frame = {
@@ -239,6 +247,127 @@ describe("createPasskeyProbe with a frame that does not answer", () => {
     await expect.poll(() => main.seen.restored).toBe(1);
     expect(child.seen.restored).toBe(1);
   });
+
+  it("waits for a main frame whose arming takes a few seconds, and the action runs", async () => {
+    const later = gate();
+    const main = signInFrame(Promise.resolve(), later.opened, async () => {});
+    const probe = createPasskeyProbe(() => {}, 50);
+    const arming = probe.arm(pageOf(main.frame, noSignIn), undefined, { ms: 1_000 });
+    setTimeout(later.open, 100);
+    const done = await arming;
+    expect(main.seen.armed).toBe(1);
+    done();
+    await expect.poll(() => main.seen.restored).toBe(1);
+  });
+
+  /** What `arm` came to, read as the fake clock moves: "pending", "armed", or its error. */
+  const outcomeOf = (arming: Promise<unknown>) => {
+    const seen: { now: unknown } = { now: "pending" };
+    void arming.then(
+      () => {
+        seen.now = "armed";
+      },
+      (error: unknown) => {
+        seen.now = error;
+      },
+    );
+    return seen;
+  };
+  const timeout = (step: string) => ({
+    name: "PasskeyArmTimeout",
+    message: `the passkey watch could not be set on the page within 10 s (${step})`,
+  });
+  const fake = async (run: () => Promise<void>) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await run();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  it("refuses the action when the main frame's arming does not finish within 10 s, and puts the originals back once it does", () =>
+    fake(async () => {
+      // The main frame answers a script, then its arming stalls: the action must not wait the
+      // call's whole limit, nor run unwatched.
+      const late = gate();
+      const main = signInFrame(Promise.resolve(), late.opened, async () => {});
+      const probe = createPasskeyProbe(() => {}, 50);
+      const outcome = outcomeOf(probe.arm(pageOf(main.frame, noSignIn)));
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(outcome.now).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(outcome.now).toMatchObject(timeout("wrapping the page's passkey methods, in its main world"));
+      // Armed late: no action holds the page, so its originals go back after the grace.
+      late.open();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(main.seen.armed).toBe(1);
+      expect(main.seen.restored).toBe(1);
+    }));
+
+  it("puts back a child armed in time when the main frame's arming runs past its bound", () =>
+    fake(async () => {
+      const late = gate();
+      const main = signInFrame(Promise.resolve(), late.opened, async () => {});
+      const child = signInFrame(Promise.resolve(), Promise.resolve(), async () => {});
+      const probe = createPasskeyProbe(() => {}, 50);
+      const outcome = outcomeOf(probe.arm(pageOf(main.frame, child.frame)));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(outcome.now).toMatchObject(timeout("wrapping the page's passkey methods, in its main world"));
+      expect(child.seen.armed).toBe(1);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(child.seen.restored).toBe(1);
+      late.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(main.seen.restored).toBe(1);
+    }));
+
+  it("keeps the frames of an action under way armed past another's timeout, and puts them back after both", () =>
+    fake(async () => {
+      // The main frame arms at once the first time; a second arming of it stalls until `free`.
+      const free = gate();
+      let holding = false;
+      const main = signInFrame(
+        Promise.resolve(),
+        Promise.resolve(),
+        async () => {},
+        () => (holding ? free.opened : undefined),
+      );
+      const child = signInFrame(Promise.resolve(), Promise.resolve(), async () => {});
+      const probe = createPasskeyProbe(() => {}, 50);
+      const page = pageOf(main.frame, child.frame);
+      const first = await probe.arm(page);
+      holding = true;
+      // A second call while the first is under way: its main frame stalls past the bound.
+      const second = outcomeOf(probe.arm(page));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(second.now).toMatchObject(timeout("setting it again in the page's main world"));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(child.seen.restored).toBe(0);
+      // The first call ends; a third comes 30 ms into its grace and cancels the restore: the child
+      // the first armed stays armed, and the third does not arm it again.
+      first();
+      await vi.advanceTimersByTimeAsync(30);
+      const armedBefore = child.seen.armed;
+      const third = outcomeOf(probe.arm(page));
+      // Past the first call's grace: nothing goes back while the third waits.
+      await vi.advanceTimersByTimeAsync(20);
+      expect(child.seen.restored).toBe(0);
+      expect(child.seen.armed).toBe(armedBefore);
+      // The third times out at its bound: the frames go back once its own grace is over.
+      await vi.advanceTimersByTimeAsync(9_980);
+      expect(third.now).toMatchObject(timeout("setting it again in the page's main world"));
+      expect(child.seen.restored).toBe(0);
+      await vi.advanceTimersByTimeAsync(49);
+      expect(child.seen.restored).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(child.seen.restored).toBe(1);
+      expect(child.seen.armed).toBe(armedBefore);
+      holding = false;
+      free.open();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(main.seen.restored).toBeGreaterThanOrEqual(1);
+    }));
 });
 
 describe("recordedLoginMethod", () => {

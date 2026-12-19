@@ -4,7 +4,7 @@ import { allowedFor, namedElement } from "./login-passkey.js";
 import { recordingReason } from "./login-tool.js";
 import { loginIdentity } from "./login.js";
 import { names as commandNames } from "./names.js";
-import { type PasskeyReport, createPasskeyProbe, passkeyKind } from "./passkey.js";
+import { PasskeyArmTimeout, type PasskeyReport, createPasskeyProbe, passkeyKind } from "./passkey.js";
 import type { IdentityPolicy } from "./policy.js";
 import { readIdentitySettings } from "./settings.js";
 import type { TurnoTool } from "./tools.js";
@@ -339,9 +339,14 @@ async function register(
   };
   let over = false;
   const disarms = new Map<Page, () => void>();
-  const arm = async (p: Page): Promise<void> => {
+  // The first arming, before the click, has the action's bound: past it the registration stops. A
+  // frame or popup that loads later has no click to hold back: it waits as long as the page takes.
+  const arm = async (p: Page, first = false): Promise<void> => {
     if (over || p.isClosed()) return;
-    const disarm = await probe.arm(p, only).catch(() => undefined);
+    const disarm = await probe.arm(p, only, first ? {} : { ms: Number.POSITIVE_INFINITY }).catch((error: unknown) => {
+      if (error instanceof PasskeyArmTimeout) throw error;
+      return undefined;
+    });
     if (!disarm) return;
     // The latest arming of a page replaces the one before; none outlives the registration.
     disarms.get(p)?.();
@@ -349,7 +354,7 @@ async function register(
     else disarms.set(p, disarm);
   };
   const offs: (() => void)[] = [];
-  const track = async (p: Page): Promise<void> => {
+  const track = async (p: Page, first = false): Promise<void> => {
     const frame = (f: Frame) => {
       if (only(f)) void arm(p);
     };
@@ -362,10 +367,11 @@ async function register(
       p.off("frameattached", frame);
       p.off("popup", popup);
     });
-    await arm(p);
+    await arm(p, first);
   };
-  await track(page);
   try {
+    const late = await track(page, true).catch((error: Error) => error.message);
+    if (late) return { kind: "failed", message: `Nothing was clicked: ${late}. Take a snapshot.`, why: "error" };
     if (ceremony.end)
       return { kind: "failed", message: "The tab left the site before the authenticator was on.", why: "left" };
     await o.start();
