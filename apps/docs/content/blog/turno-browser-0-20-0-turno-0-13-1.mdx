@@ -1,0 +1,116 @@
+---
+title: "turno-browser 0.20.0 and turno 0.13.1: consent on your own accounts, calls that return sooner, and a geolocation and extensions per identity"
+description: "turno-browser 0.20.0 adds consent, which lets the agent make the last click and type one-time codes on your own accounts, returns calls sooner, and gives each identity its own geolocation and extensions. turno 0.13.1 goes with it."
+date: 2026-12-20
+tags: [research]
+releases: ["turno-browser@0.20.0", "turno-cli@0.13.1"]
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity, such as `school`, that you sign in to once by hand. turno switches accounts in your coding agents and keeps the conversation, the MCP sign-ins and the browser session. [turno-browser 0.20.0](/releases/browser/0-20-0) adds consent for your own accounts, returns calls sooner, and gives an identity its own geolocation and extensions; [turno 0.13.1](/releases/cli/0-13-1) goes with it.
+
+## Consent, on your own accounts
+
+Out of the box, turno-browser leaves two kinds of step to you: a click that would buy, send, publish or delete is left for you to make, and a one-time code the vault cannot make is typed by you. Those steps protect you from your own agent. Consent is for when you automate your own accounts and want the agent to finish them. Turn it on from your own terminal:
+
+```sh
+turno-browser set school --consent full
+turno-browser show school
+```
+
+With consent on, the agent makes the last click itself and types one-time codes. `show school` lists a `consent` row with `full (identity.json)`, and among its defaults `lastClick: off (auto: consent full)` and `typeCodes: on (auto: consent full)`. `doctor`, when it has no problems to report, lists the same two values among those decided at launch, so you can see which ones come from consent. `--consent off` removes it.
+
+In Chrome, with consent on, `browser_solve_captcha` first clicks a Turnstile or hCaptcha checkbox with the browser's own input, once per widget and page load and at most twice per site every 30 minutes; each click is logged first, and the rest goes to your solver or to you.
+
+### Who can turn it on
+
+Only you, from your own terminal. `set --consent full` is refused inside an agent session. `--consent off` works anywhere. A session export never carries consent, and an import never sets it: you give it on each machine.
+
+### What wins over it
+
+A key you set yourself wins: `--last-click true` keeps the last click yours with consent on. A policy wins too: `type_codes` in its `disabled` list keeps code typing off, and `consent` there forbids consent altogether, so `set --consent full` is refused and a stored one has no effect. If you want the codes and not the last click, `--type-codes` lets the agent type one-time codes without the rest of consent.
+
+Consent applies when the server starts. A server that is already running keeps what it started with, so restart it after you turn consent or code typing on or off.
+
+### What consent never changes
+
+These stay in place, because they guard against a page that steers the agent into sending your secrets elsewhere, which your consent does not cover:
+
+- values from the vault, the values of password and code fields, cookies, and tokens in URLs and network requests stay masked in what the agent sees;
+- scripts stay refused on a page the vault filled, and on another tab of its site;
+- `browser_run_code_unsafe` stays off for an identity with vault credentials and in attach mode;
+- a route the agent adds is still refused where a vault value went in;
+- traces and screenshots still pause while a page holds vault values;
+- the agent's typing tools still refuse a password field, which `browser_login` fills;
+- a tool's file arguments still cannot point inside turno's own folders;
+- sessions sharing a browser stay apart.
+
+Like a policy, consent is a guard, not a sandbox. Its known limits: the check for an agent session reads environment variables, so it recognizes an agent's command only by them; and code that `browser_run_code_unsafe` runs in the server process, or an agent with a shell or a file-editing tool, can change the identity's `identity.json` like any program of yours. Any policy turns `browser_run_code_unsafe` off, and so does an identity with vault credentials.
+
+## Calls return sooner
+
+In 0.20.0 the recording's screenshot, the flow write and the drawn cursor sit outside the call's result. The screenshot of an acting call is taken right after the call returns, the flow an identity records by itself is written after the result, and with `cursor: "auto"` a headless Chrome draws the cursor only while someone has the live view or the side panel open. The wait after an action leaves out a part of the page that keeps changing on its own, such as a clock or a carousel. On the [evaluation suite](/docs/benchmarks#turno-browser-0200-against-0190), 0.19.0 took 16,969 ms and 0.20.0 took 13,676 ms, 19.4% less, median of three rounds, measured on 2026-12-19. A call that only reads takes about as long as before, and `browser_wait_for` took 7.5 ms longer at the median. Content a page adds later on a timer may not be in a click's result, so wait for it with `browser_wait_for`.
+
+`turno-browser do school click e12 --metrics` prints a `timing:` line that says where the call spent its time: the checks, the pace's hold, the action, the wait after it, what ran after the call and the redactor, plus the result's size in tokens. [Work moved out of the call](/blog/work-moved-out-of-the-call) explains each change and the measurement.
+
+## A geolocation per identity, and your own extensions
+
+```sh
+turno-browser set app --permissions geolocation=grant@https://example.com
+turno-browser set app --geolocation 48.86,2.35
+turno-browser set app --geolocation exit
+turno-browser set app --geolocation none
+```
+
+`--geolocation` sets where the identity's pages are told they are, for the sites `--permissions` lets ask; it grants nothing by itself. It needs the Chrome turno launches, and a change applies the next time turno opens the identity's Chrome, the `login` window included. `exit` takes the point from where the proxy exits; with no proxy, it denies the location to every site. `none` leaves the system's. Only you set it, from your own terminal. See [Geolocation](/docs/browser/identities#geolocation).
+
+```sh
+turno-browser set app --extension /home/you/extensions/notes
+turno-browser set app --no-extensions
+```
+
+An identity loads your own unpacked Manifest V3 extensions each time turno opens its Chrome for an agent; the `login` window opens without them. Only you add one, from your own terminal: `set --extension` is refused in an agent session. An extension sees every page of the identity, the fields `browser_login` fills included, so add only ones you trust. `show` and `doctor` name each extension and its version, and say when its folder changed since you added it. `extensions` in a policy's `disabled` list makes a stored list load nothing, and a session export never carries them. See [Your own extensions](/docs/browser/identities#your-own-extensions).
+
+## Rewriting a page's requests, and bodies in a capture
+
+`browser_route_rewrite` sends the requests a pattern matches to another URL of the same site, sets or removes request headers, and edits a text POST body, inside Chrome. It never sets or removes `Cookie`, `Authorization`, `Proxy-Authorization` or `Host`. A request in which turno finds a vault value, or that a rule would take to another site or from https to http, goes on unchanged. A rule is held by the identity's pace, changes only its own session's requests and ends with the session; `browser_route_list` shows what each rule changed. See [Rewriting requests](/docs/browser/network#rewriting-requests).
+
+`browser_capture` started with `bodies: true` keeps text request and response bodies, and its `get` action shows one request's bodies by its number in `list`, or saves them to a file with `filename`. `get` masks the text before cutting a preview of at most 256 KB, and a capture keeps 32 MB of bodies: past that its oldest ones go and their requests stay listed.
+
+`turno-browser do school save` saves the tab's screenshot, masked HTML and PDF into one new folder and prints the paths. The screenshot and the PDF are not masked: they show what the page shows. See [Saving a page](/docs/browser/actions#saving-a-page).
+
+## Changed behavior to know before you upgrade
+
+- A proxy is set only from your own terminal: `set` and `add` refuse every proxy flag in an agent session, and `import` refuses a file that changes the proxy there, even with `--yes`.
+- `set --proxy` refuses an ambiguous line: one without a user whose host is a single word other than `localhost`, such as `name:12345`, could be a user and a password. Give a one-word host with `--proxy-server`.
+- On Linux without a display, a server that is not headless starts its own virtual display when Xvfb is installed, so Chrome runs headed. `TURNO_BROWSER_VIRTUAL_DISPLAY=off` turns it off. See [a headed Chrome on a server without a display](/docs/browser/engines#a-headed-chrome-on-a-server-without-a-display).
+- A click, a hover or a drag that ran out of time while it was being sent, after its target passed its checks, says the action may still have run and to take a snapshot before trying again. Its error carries no element code such as `ELEMENT_COVERED`, and a `browser_batch` step reports `TIMEOUT`.
+
+The [release page](/releases/browser/0-20-0) lists the other changes, the fixes and the output that gained fields.
+
+## turno 0.13.1
+
+turno 0.13.1 goes with turno-browser 0.20.0. Servers started by turno name commands the way turno types them, such as `turno browser live <id>`.
+
+## Upgrading
+
+Update `turno-cli` and `turno-browser` together. `turno upgrade` updates turno only, so if you use it, also update turno-browser with npm, or with the tool that installed it:
+
+```sh
+turno upgrade
+npm install --global turno-browser@latest
+```
+
+A background server started before the upgrade picks up the new version with:
+
+```sh
+turno-browser background restart school --when-idle
+```
+
+If that command reports that the running server does not know the option, restart it without `--when-idle` once its calls end. An agent's `turno-browser-mcp` keeps its version until the agent session that started it ends.
+
+## Sources
+
+- Release pages: [turno-browser 0.20.0](/releases/browser/0-20-0) and [turno 0.13.1](/releases/cli/0-13-1).
+- Docs: [Consent](/docs/browser/policy#consent), [Geolocation](/docs/browser/identities#geolocation), [Your own extensions](/docs/browser/identities#your-own-extensions), [Rewriting requests](/docs/browser/network#rewriting-requests), [Actions](/docs/browser/actions#actions), [From the shell](/docs/browser/actions#from-the-shell), [Saving a page](/docs/browser/actions#saving-a-page), [a headed Chrome on a server without a display](/docs/browser/engines#a-headed-chrome-on-a-server-without-a-display) and [turno-browser 0.20.0 against 0.19.0](/docs/benchmarks#turno-browser-0200-against-0190).
+- At turno-browser 0.20.0: [`consent.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/consent.ts), [`defaults.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/defaults.ts), [`cli/identity.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/cli/identity.ts), [`session-export.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/session-export.ts), [`sensitive.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/sensitive.ts), [`doctor.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/doctor.ts), [`capture.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/capture.ts) and [`cli/do.ts`](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/cli/do.ts).
+- At turno-cli 0.13.1: [`commands/upgrade.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.1/packages/turno/src/cli/commands/upgrade.ts) and [`core/src/paths.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.13.1/packages/core/src/paths.ts).
