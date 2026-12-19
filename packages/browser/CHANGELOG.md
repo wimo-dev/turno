@@ -1,5 +1,15 @@
 # turno-browser
 
+## 0.20.1
+
+### Patch Changes
+
+- 9d75da8: `turno-browser do open --wait-server` tries once more when a try after a refusal runs into Chrome's own reload of its connection-error page for the same address ("interrupted by another navigation"). Chrome reloads that page by itself about 1 s after a refusal, which is about when the retry that waited 1 s starts. An interruption by another address, or one with no refusal before it, still fails.
+  
+  The two addresses are compared as URLs without the fragment, so `http://localhost:5173` and `http://localhost:5173/` are the same address, while a different query, or `/app` against `/app/`, is not. As before, the last wait is cut to what is left, so one last try lands at the end of the `--wait-server` duration. A duration too long to count is refused.
+- 94331ae: The wait after an action no longer ends early when the action changes a part of the page that the action before it had changed while its wait counted every change (one with no usable sample, such as a script call with no input event). That wait now marks what it saw change, so the next action's wait still counts it as an action's; a part the page changes on its own may then hold the next action once.
+- 390a60a: The wait after an action now counts a frame of its check as still only after a message the check posts to itself has run. In headless Chrome, as measured, a message the page posted before it, with `postMessage` or as the next message of a MessageChannel, has run by then: after a long task, the check no longer counts two still frames before the page's queued message runs. Work a page defers with a timer, and the later messages queued at once on one MessageChannel, are not covered. A page of stock Playwright whose MessageChannel throws gets the frames of before.
+
 ## 0.20.0
 
 ### Minor Changes
