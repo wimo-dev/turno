@@ -433,27 +433,44 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   });
 
   it("still waits for a part the action changes again after the one before it had changed it", async () => {
-    const page = await browser.newPage();
     // Each click changes the text in every task for 900 ms from when the page gets it, with the
     // loop of ENDLESS (`data-clicked-at` holds when).
-    await busySite(page, {
+    const site = {
       "/": `<p id="t">0</p><button onclick="const at = performance.now(); this.dataset.clickedAt = at; let n = 0; const end = at + 900; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (performance.now() < end) c.port2.postMessage(0); }; c.port2.postMessage(0)">Go</button>`,
-    });
-    await page.goto("https://app.test/");
-    await page.evaluate(() => 0);
-    // A waits its loop out; B, cut at 500 ms, leaves its loop running into C's sample.
-    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000 });
-    await settleAfter(page, () => page.click("button"));
-    const reports: SettleReport[] = [];
-    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
-    const returnedAt = Date.now();
-    const clickedAt = await page.evaluate(
-      () => performance.timeOrigin + Number(document.querySelector("button")!.dataset.clickedAt),
-    );
-    // B changed the text fresh, so C still counts it as an action's, and waits for its own loop.
-    expect(reports[0]).toMatchObject({ outcome: "settled" });
-    expect(returnedAt - clickedAt).toBeGreaterThanOrEqual(800);
-    await page.close();
+    };
+    /** How long after the page got the last click the wait returned. */
+    const sinceClick = async (page: Page, returnedAt: number) =>
+      returnedAt -
+      (await page.evaluate(() => performance.timeOrigin + Number(document.querySelector("button")!.dataset.clickedAt)));
+    // A starved page can run a click's handler after the wait ended (the documented limit): its
+    // loop then looks like the page's own to the next action. Such a round proves nothing, so it
+    // runs again on a fresh page.
+    for (let round = 1; ; round++) {
+      const page = await browser.newPage();
+      await busySite(page, site);
+      await page.goto("https://app.test/");
+      await page.evaluate(() => 0);
+      // A waits its loop out; B, cut at 500 ms, leaves its loop running into C's sample.
+      const a: SettleReport[] = [];
+      await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => a.push(r) });
+      const aWaited = await sinceClick(page, Date.now());
+      const b: SettleReport[] = [];
+      await settleAfter(page, () => page.click("button"), { onReport: (r) => b.push(r) });
+      if (!(aWaited >= 800) || b[0]?.outcome !== "unsettled") {
+        await page.close();
+        if (round < 3) continue;
+        throw new Error(
+          `in 3 rounds the first two clicks were never waited for (last: ${Math.round(aWaited)} ms after the first, the second ${b[0]?.outcome})`,
+        );
+      }
+      const reports: SettleReport[] = [];
+      await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
+      // B changed the text fresh, so C still counts it as an action's, and waits for its own loop.
+      expect(reports[0]).toMatchObject({ outcome: "settled" });
+      expect(await sinceClick(page, Date.now())).toBeGreaterThanOrEqual(800);
+      await page.close();
+      return;
+    }
   });
 
   it("still waits for a part the action changes again after one whose checks counted every change had changed it", async () => {
@@ -627,10 +644,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   });
   it("reports how the wait ended: settled, with the requests it counted and the telemetry it left out", async () => {
     const page = await browser.newPage();
+    // When `/orders` was answered, on the clock `reportedAt` reads too.
+    let answeredAt = Number.NaN;
     await page.route("https://app.test/**", async (route) => {
       if (route.request().url().endsWith("/orders")) {
         await new Promise((r) => setTimeout(r, 300));
         await route.fulfill({ contentType: "application/json", body: '{"count":4}' });
+        answeredAt = performance.now();
         return;
       }
       await route.fulfill({
@@ -648,14 +668,20 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.goto("https://app.test/");
 
     const reports: SettleReport[] = [];
+    let reportedAt = Number.NaN;
     await settleAfter(page, () => page.click("button"), {
       ignoreRequests: TELEMETRY_REQUESTS,
-      onReport: (r) => reports.push(r),
+      onReport: (r) => {
+        reports.push(r);
+        reportedAt = performance.now();
+      },
     });
     expect(await page.textContent("#n")).toBe("4 open orders.");
     expect(reports).toHaveLength(1);
     expect(reports[0]).toMatchObject({ outcome: "settled", requests: 1, ignored: 1, pending: 0, navigated: false });
-    expect(reports[0]!.ms).toBeGreaterThanOrEqual(250);
+    // The wait outlasted the request: `/orders` was answered before the report came. (Its `ms`
+    // runs from when the click returned, which a slow runner makes late.)
+    expect(answeredAt).toBeLessThan(reportedAt);
     expect(reports[0]!.ms).toBeLessThan(2_000);
 
     // Without the list, the beacon stays open: the wait ends at a shorter request cap, and says why.
@@ -796,11 +822,14 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("waits for a popup the action opens until it loaded, however late its page answers", async () => {
     const page = await browser.newPage();
+    // When `/quote` was answered, on the clock `reportedAt` reads too.
+    let answeredAt = Number.NaN;
     // Routed on the context: a popup's requests are not the opener page's.
     await page.context().route("https://app.test/**", async (route) => {
       if (route.request().url().endsWith("/quote")) {
         await new Promise((r) => setTimeout(r, 700));
         await route.fulfill({ contentType: "text/html", body: "<title>Quote</title><p>Quote ready.</p>" });
+        answeredAt = performance.now();
         return;
       }
       await route.fulfill({
@@ -811,13 +840,19 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.goto("https://app.test/");
     const popup = page.waitForEvent("popup");
     const reports: SettleReport[] = [];
-    await settleAfter(page, () => page.click("button"), { onReport: (r) => reports.push(r) });
-    // Answered 700 ms after the click, past `settle`: the wait ended once the popup had loaded.
+    let reportedAt = Number.NaN;
+    await settleAfter(page, () => page.click("button"), {
+      onReport: (r) => {
+        reports.push(r);
+        reportedAt = performance.now();
+      },
+    });
+    // Answered 700 ms after it was asked for, past `settle`: the wait ended once the popup had loaded.
     const opened = await popup;
     expect(opened.url()).toBe("https://app.test/quote");
     expect(await opened.title()).toBe("Quote");
     expect(reports[0]).toMatchObject({ outcome: "settled", requests: 0, popups: 1, navigated: false });
-    expect(reports[0]!.ms).toBeGreaterThanOrEqual(600);
+    expect(answeredAt).toBeLessThan(reportedAt);
     expect(reports[0]!.ceilingMs).toBe(500 + 10_000 + 500);
 
     // A popup the page opens on its own, later, is not the action's.
@@ -834,11 +869,22 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
   /**
    * A site on a real HTTP server: `/hop/<n>` redirects n times before `/quote`, which answers after
    * 300 ms; `/empty` answers 204; `/slow` answers after 1.5 s; `/alerting` shows an alert as it
-   * loads, 300 ms after it is asked for.
+   * loads, 300 ms after it is asked for. `answeredAt` is when a path's last answer was sent, on
+   * the test's `performance.now()`.
    */
-  async function popupSite(): Promise<{ url: string; asked: (path: string) => Promise<void>; close(): Promise<void> }> {
+  async function popupSite(): Promise<{
+    url: string;
+    asked: (path: string) => Promise<void>;
+    answeredAt: (path: string) => number;
+    close(): Promise<void>;
+  }> {
     const waiting = new Map<string, () => void>();
     const seen = new Set<string>();
+    const answered = new Map<string, number>();
+    const answer = (path: string, res: { end(body: string): void }, body: string) => {
+      res.end(body);
+      answered.set(path, performance.now());
+    };
     const server: Server = createServer((req, res) => {
       const path = req.url ?? "/";
       seen.add(path);
@@ -850,8 +896,8 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
         res.statusCode = 302;
         res.setHeader("location", n > 1 ? `/hop/${n - 1}` : "/quote");
         res.end();
-      } else if (path === "/quote") setTimeout(() => res.end("<title>Quote</title><p>Quote ready.</p>"), 300);
-      else if (path === "/slow") setTimeout(() => res.end("<title>Slow</title>"), 1_500);
+      } else if (path === "/quote") setTimeout(() => answer(path, res, "<title>Quote</title><p>Quote ready.</p>"), 300);
+      else if (path === "/slow") setTimeout(() => answer(path, res, "<title>Slow</title>"), 1_500);
       else if (path === "/alerting")
         setTimeout(() => res.end(`<title>Alert</title><script>alert("Held")</script>`), 300);
       else if (path === "/empty") {
@@ -868,6 +914,7 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     return {
       url: `http://127.0.0.1:${(server.address() as { port: number }).port}`,
       asked: (path) => (seen.has(path) ? Promise.resolve() : new Promise((r) => waiting.set(path, r))),
+      answeredAt: (path) => answered.get(path) ?? Number.NaN,
       close: () => new Promise((r) => server.close(() => r())),
     };
   }
@@ -884,17 +931,23 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       const box = (await page.locator("#slow").boundingBox())!;
       if (how === "keyboard.press") await page.focus("#slow");
       const waited: SettleReport[] = [];
+      let reportedAt = Number.NaN;
       await settleAfter(
         page,
         () =>
           how === "mouse.click"
             ? page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
             : page.keyboard.press("Enter"),
-        { onReport: (r) => waited.push(r) },
+        {
+          onReport: (r) => {
+            waited.push(r);
+            reportedAt = performance.now();
+          },
+        },
       );
-      // `/slow` answers 1.5 s after it is asked for, long after `settle`.
+      // `/slow` answers 1.5 s after it is asked for, long after `settle`: sent before the report came.
       expect(waited[0]).toMatchObject({ outcome: "settled", popups: 1 });
-      expect(waited[0]!.ms).toBeGreaterThanOrEqual(1_400);
+      expect(site.answeredAt("/slow")).toBeLessThan(reportedAt);
       await context.close();
       await site.close();
     },
@@ -912,10 +965,20 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     ] as const) {
       const popup = page.waitForEvent("popup");
       const reports: SettleReport[] = [];
-      await settleAfter(page, () => page.click(button), { onReport: (r) => reports.push(r) });
+      let reportedAt = Number.NaN;
+      const before = performance.now();
+      await settleAfter(page, () => page.click(button), {
+        onReport: (r) => {
+          reports.push(r);
+          reportedAt = performance.now();
+        },
+      });
       expect(await (await popup).title(), label).toBe("Quote");
       expect(reports[0], label).toMatchObject({ outcome: "settled", popups: 1 });
-      expect(reports[0]!.ms, label).toBeGreaterThanOrEqual(250);
+      // `/quote`, at the end of the redirects, was answered for this click before the report came.
+      const answeredAt = site.answeredAt("/quote");
+      expect(answeredAt, label).toBeGreaterThan(before);
+      expect(answeredAt, label).toBeLessThan(reportedAt);
       // Bounded well below the 11 s a popup left waiting for its redirects took before.
       expect(reports[0]!.ms, label).toBeLessThan(8_000);
     }
