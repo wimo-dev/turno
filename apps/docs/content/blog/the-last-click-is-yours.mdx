@@ -2,6 +2,9 @@
 title: The last click is yours
 description: In turno-browser the agent can fill a cart or write a message, but a click the rule reads as placing an order, paying, sending, publishing or deleting is refused and handed to the person. Since 0.13.1 the rule lets the agent click a button whose name says the order outright, such as "Submit order", only on a page where it finds no sign of money and nothing it counts as unreadable.
 date: 2026-12-09
+changes:
+  - date: 2026-12-20
+    note: "Added that from turno-browser 0.20.0 a person can let the agent make this click on their own accounts with consent, and that without consent the rule is unchanged."
 tags: [research]
 product: browser
 releases: ["turno-browser@0.11.0", "turno-browser@0.12.0", "turno-browser@0.13.1"]
@@ -95,6 +98,10 @@ turno-browser set <id> --last-click false
 ```
 
 In read mode (the engine for reading pages fast) it is off by default; as the code puts it, "read mode has no person to hand a click to".
+
+<Aside label="Since 0.20.0">
+From turno-browser 0.20.0, [consent](/docs/browser/policy#consent) lets the agent make this click itself on your own accounts. Only you turn it on, from your own terminal, with `turno-browser set <id> --consent full`. Without consent the rule above still applies: unless you turned it off, the last click stays yours.
+</Aside>
 
 ## What the rule cannot know
 

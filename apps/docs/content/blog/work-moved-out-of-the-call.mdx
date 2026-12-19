@@ -1,0 +1,148 @@
+---
+title: "Work moved out of the call: how turno-browser 0.20.0 returns sooner"
+description: "turno-browser 0.20.0 takes the recording's screenshot and the flow write off the path of a call, draws the cursor in a headless Chrome only for someone watching, and leaves out of the wait after an action what a page keeps changing on its own. Eleven scripted tasks took 19.4% less time; the large gains are on pages that never stop changing, and an ordinary click gains 33.5 ms at the median."
+date: 2026-12-20
+tags: [performance, benchmarks]
+product: browser
+releases: ["turno-browser@0.20.0"]
+measured: 2026-12-19
+method: /docs/benchmarks#turno-browser-0200-against-0190
+environment: "Linux x64 devbox, 8 cores, Node 26.13.0, Chrome 159 headless; 0.19.0 from npm against a build of 3bc9bf3c"
+stat:
+  value: "-19.4%"
+  label: "eleven scripted tasks, 0.20.0 against 0.19.0"
+---
+
+turno-browser is an MCP server that lets a coding agent drive the Chrome installed on your machine (or Brave or Edge), with one persistent profile per identity: you sign in to a site once, by hand, and the agent works in that same signed-in browser afterwards. Version 0.20.0 does the work that does not change a call's result after the result, or only while someone is watching, and its wait after an action leaves out what the page changes on its own.
+
+On eleven scripted tasks the total went from 16,969 ms to 13,676 ms, 19.4% less. That was measured on 2026-12-19 on a devbox (Linux x64, 8 cores), Node 26.13.0, headless Chrome 159, default configuration: turno-browser 0.19.0 from npm against a build of main at commit 3bc9bf3c, whose package code is the same as 0.20.0, called 0.20.0 below. An ordinary click gains little: the median click took 266.5 ms with 0.19.0 and 233 ms with 0.20.0, 33.5 ms less. The gains of seconds per click are on pages that never stop changing.
+
+## Where a call spends its time
+
+`--metrics` on `turno-browser do` adds a `timing:` line after the result:
+
+```sh
+turno-browser do school click e12 --metrics
+```
+
+The line lists the phases the call ran, in the order a call goes through them, each in milliseconds rounded to 0.1, and ends with the size of the result:
+
+```ts title="packages/browser/src/timing.ts (turno-browser 0.20.0)"
+/** A call's timing as `do --metrics` prints it: `guard 0.4 ms, action 12.1 ms, ..., result 310 tokens`. */
+export function describeTiming(timing: ActionTiming): string {
+  return PHASES.flatMap((phase) => {
+    const value = timing[phase];
+    if (value === undefined) return [];
+    return [phase === "resultTokens" ? `result ${value} tokens` : `${phase} ${value} ms`];
+  }).join(", ");
+}
+```
+
+The phases are `guard`, the checks that stand between the agent and the page, before and after the call (the policy and a covered element among them); `paceHold`, the pace's hold, where the pace is a limit you set for your own sessions on a site; `action`, the tool itself; `settle`, the wait after an action for the page to be done with it; `observe`, what runs after the call, such as the recording, plus the wait for the previous step's screenshot; and `serialize`, the redactor every result leaves through. A phase that runs inside another is taken out of the outer one, so the phases add up instead of counting a stretch twice. `--metrics` needs Chrome, since its `cpu:` lines come from Chrome's DevTools Performance domain. 0.19.0 prints no `timing:` line.
+
+## What moved after the result
+
+**The recording's screenshot.** With an identity, the default configuration keeps a recording with a screenshot of each call that acts, and records the session's steps as a flow. In 0.19.0 a call took that screenshot and wrote it to disk before it returned. In 0.20.0 the step gets its number when the call ends, and its screenshot is queued as the call ends and taken in the background, one at a time in step order, so the result does not wait for it. The next call that acts waits for it before its checks read the page, so the checks and the action see the page as it is after the screenshot. That wait is counted in the next call's `observe`.
+
+A call that only reads usually goes on meanwhile: `browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_console_messages`, `browser_network_requests`, `browser_network_request`, and `browser_tabs` when it lists the tabs. Such a read waits too when what turno does around it changes what a page shows: when it opens a tab, loads a parked one, or brings a tab to front while another tab's screenshot is taken. On Camoufox, `browser_read` with `text: true` waits as well.
+
+```ts title="packages/browser/src/recordings.ts (turno-browser 0.20.0)"
+  /**
+   * Before a tool call: waits for the screenshots taken in the background (`settled`), unless the
+   * call only reads (`goesOnDuringShot`) and `moves` is false: true when what the host does around
+   * the call changes what a page shows (`READS_ONLY`). A call that waits after such a read waits
+   * for the same shots.
+   */
+  async settledFor(tool: string, args: Record<string, unknown>, moves = false): Promise<void> {
+    if (moves || !goesOnDuringShot(tool, args)) await this.settled();
+  }
+```
+
+**The flow write.** In 0.19.0 the flow an identity records by itself was written to disk inside the call. 0.20.0 writes it after the result. Each file's writes run one at a time, and writes still waiting their turn collapse into one with the latest text, so the file ends with the last call's steps. A write that fails is logged and dropped. `browser_flows` and `browser_replay` wait for a pending write first, so they see the step just taken.
+
+**The drawn cursor.** With `cursor: "auto"`, 0.19.0 drew the agent cursor in a headless Chrome whenever the live view was on, and before a click, typing or hover it measured the target to draw on it. In 0.20.0 a headless Chrome draws the cursor only while someone has the live view or the side panel open. A call that begins with no one watching measures no element and sends no batch of drawing commands.
+
+## The wait after an action, on a page that keeps changing
+
+[The wait after every click](/blog/the-wait-after-every-click) explains how turno-browser ends the wait after an action once the page is done, capped at Playwright's longest wait. In 0.19.0 a page whose DOM changed on every frame never looked still, so the wait ran to that ceiling.
+
+Before the action, turno samples the top document. For each node it counts the frames in which each part of it changed, a part being its children and text, or one of its attributes. The sample stops at the first input event of the action: a click, a tap, a key, a wheel or a filled field. A part that changed in two frames or more by then is the page's own activity, such as a clock, a ticker or a carousel, and the check after the action leaves it out. A document the action navigated to or opened was never sampled, so there a part is left out once it has changed in every frame, or every other one, for 500 ms.
+
+Some changes count however the page behaved before:
+
+- a change that adds nodes to a node's children, net of the ones it removes;
+- a change the action makes to another part of a node that was already changing;
+- a change to a part the previous action started changing, for the action right after it.
+
+Every change counts, as in 0.19.0, in a child frame, on a hidden page, after an action with no click, key, wheel or fill (a hover), when the sample started late, and on a page that starts changing only after the action. Such a page that never stops changing still runs the wait to its ceiling.
+
+`bench/browser/wait-ceiling.mjs` times one whole `browser_click` on five local pages. On the three busy pages a script changes the text in every frame. Nine clicks per case and build, median, then the lowest and the highest:
+
+| Click | 0.19.0 | 0.20.0 |
+|---|---:|---:|
+| A link to a page that changes every frame | 11,166 ms (11,149 to 11,168) | 705 ms (687 to 727) |
+| One quick request, the page changes every frame | 6,135 ms (6,134 to 6,153) | 236 ms (233 to 254) |
+| No request, the page changes every frame | 635 ms (634 to 682) | 220 ms (208 to 256) |
+| One quick request, a calm page | 252 ms (251 to 268) | 236 ms (234 to 236) |
+| A link to a calm page | 266 ms (249 to 267) | 256 ms (236 to 275) |
+
+On the busy pages, 0.19.0 waited out the ceiling and 0.20.0 returned once the click's own changes settled. The link stays the slowest of the three, which fits the rule for a new document: turno has to see a part change for 500 ms before it leaves it out. The calm pages show what the same clicks cost on a page with no activity of its own. With one request the click went from 252 to 236 ms, and the nine clicks of each build do not overlap. For the link they overlap, and the run cannot tell the two builds apart.
+
+## What was measured
+
+The scripted suite is the repository's evaluation suite: eleven fixed scripts of tool calls on local fixture pages, so both builds get the same calls, with success read from what the fixture site received. The run had three rounds with the two builds in turn, the order changing from one round to the next. All 33 task runs passed with each build, and the benchmarks page reports that no action landed on another element than the one the call named, in 111 actions per build. The 1-minute load average was 1.15 at the start and at most 6.2 as a task ended; the result file has it for every task run.
+
+<Bench
+  title="Eleven scripted tasks, total"
+  unit="ms"
+  better="lower"
+  rows={[
+    { label: "0.20.0", note: "a build of 3bc9bf3c", value: 13676, min: 13569, max: 13694 },
+    { label: "0.19.0", note: "from npm", value: 16969, min: 16914, max: 17191, tone: "base" },
+  ]}
+  method="Eleven fixed scripts of tool calls on local pages, three rounds with the two builds in turn; the bar is the median of the round totals and the whisker the lowest and highest."
+  env="Linux x64 devbox, 8 cores, Node 26.13.0, Chrome 159 headless"
+  runs="median of 3 round totals"
+  measured="2026-12-19"
+  reproduce="/docs/benchmarks#turno-browser-0200-against-0190"
+  caption="The three round totals of each build: 16,914 to 17,191 ms with 0.19.0 and 13,569 to 13,694 ms with 0.20.0. The two ranges do not overlap."
+/>
+
+By tool, the median call in the same run:
+
+| Tool | Calls per build | 0.19.0 | 0.20.0 |
+|---|---:|---:|---:|
+| `browser_click` | 102 | 266.5 ms | 233 ms |
+| `browser_type` | 9 | 143 ms | 79 ms |
+| `browser_fill_form` | 3 | 336 ms | 192 ms |
+| `browser_navigate` | 33 | 98 ms | 72 ms |
+| `browser_tabs` | 129 | 63 ms | 20 ms |
+| `browser_handle_dialog` | 3 | 187 ms | 126 ms |
+| `browser_snapshot` | 33 | 15 ms | 14 ms |
+| `browser_find` | 33 | 17 ms | 16 ms |
+| `browser_wait_for` | 24 | 17 ms | 24.5 ms |
+| `browser_read` | 3 | 60 ms | 61 ms |
+
+`browser_fill_form`, `browser_handle_dialog` and `browser_read` ran once per round, so each of their medians is the middle of three calls. The calls that only read take about as long as before: `browser_snapshot` went from 15 to 14 ms, `browser_find` from 17 to 16 ms and `browser_read` from 60 to 61 ms. `browser_wait_for` took 7.5 ms longer at the median, over 24 calls per build.
+
+The run compares two builds, not the parts of the change. It does not say how much of the 33.5 ms of a click is the screenshot, the flow write, the cursor or the wait. `--metrics` on your own calls shows where the time of one call goes. The clicks can be repeated after `pnpm build`, with `--before` set to the server of the build to compare with. The table's nine clicks per case are three runs of this command:
+
+```sh
+node bench/browser/wait-ceiling.mjs --before <bin> --runs 3
+```
+
+## What you give up
+
+A click now returns once its own changes settle. Content a page adds later, on a timer, may not be in the click's result: wait for it with `browser_wait_for`. turno leaves a part of the page out of the wait only after it has seen that part change again and again on its own, by the two rules above. An action that only replaces children of a node the page was already changing, one removed for each one added, as a list that rotates its items does, looks like the page's own change: wait for what it shows with `browser_wait_for` too.
+
+A recording's screenshot of a step is taken in the background as the call returns, and the call does not wait for it. A `browser_tabs` list step has no screenshot. A step whose page a dialog held has none either, and 0.20.0 says so in the recording's index. With `cursor: "auto"`, headless calls that no one watches no longer show Chrome's highlight or the red box of a failed step in their recordings.
+
+## Sources
+
+- Release page: [turno-browser 0.20.0](/releases/browser/0-20-0).
+- Every number: [turno-browser 0.20.0 against 0.19.0](/docs/benchmarks#turno-browser-0200-against-0190) on the benchmarks page, with its raw output in `bench/results/2026-12-19-devbox-browser-0-20-0-vs-0-19-0.json`.
+- Docs: [Actions](/docs/browser/actions#actions) and [From the shell](/docs/browser/actions#from-the-shell).
+- Commit [3bc9bf3c](https://github.com/wimo-dev/turno/commit/3bc9bf3c), "perf(browser): return calls sooner, with the screenshot after the call and reads that do not wait for it".
+- Source at `turno-browser@0.20.0`: [action-wait.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/action-wait.ts), [timing.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/timing.ts), [recordings.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/recordings.ts), [write-queue.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/write-queue.ts), [flows.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/flows.ts), [agent-cursor.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/agent-cursor.ts), [host.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/host.ts) and [cli/do.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/packages/browser/src/cli/do.ts).
+- Bench scripts at `turno-browser@0.20.0`: [wait-ceiling.mjs](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/bench/browser/wait-ceiling.mjs) and [eval.mjs](https://github.com/wimo-dev/turno/blob/turno-browser%400.20.0/bench/browser/eval.mjs).
+- Source at `turno-browser@0.19.0`: [action-wait.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/action-wait.ts), [recordings.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/recordings.ts) and [agent-cursor.ts](https://github.com/wimo-dev/turno/blob/turno-browser%400.19.0/packages/browser/src/agent-cursor.ts).
