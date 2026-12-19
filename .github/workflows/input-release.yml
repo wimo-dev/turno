@@ -1,0 +1,172 @@
+name: turno-input release
+
+# Builds the turno-input helper once per version and attaches the binaries to a GitHub release of
+# their own, turno-input-v<version of native/turno-input/Cargo.toml>. turno-browser never rebuilds
+# them: its prepack downloads these files and checks each sha256 against
+# packages/browser/turno-input.json (scripts/input-binaries.mjs). A rebuilt ad-hoc signed binary is
+# a new program to macOS, and the person would have to grant its permissions again.
+#   plan     reads the version and stops when its release (or tag) already exists.
+#   build    one binary per platform on its own runner; the darwin ones are ad-hoc signed.
+#   release  creates the tag and the release with the binaries and SHA256SUMS. Never "latest",
+#            which stays turno-browser's.
+# It runs by hand, or when Cargo.toml changes on main. Never on a pull request.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [native/turno-input/Cargo.toml]
+
+permissions: {}
+
+concurrency:
+  group: input-release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # check out Cargo.toml and read the releases
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      exists: ${{ steps.plan.outputs.exists }}
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' native/turno-input/Cargo.toml | head -n 1)
+          if [ -z "$version" ]; then echo "::error::no version in native/turno-input/Cargo.toml"; exit 1; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tag="turno-input-v$version"
+          # A 404 means "not there"; any other failure stops the run.
+          found() { if out=$(gh api "$1" 2>&1); then echo true; elif grep -q 'HTTP 404' <<<"$out"; then echo false; else echo "$out" >&2; return 1; fi; }
+          release=$(found "repos/$REPO/releases/tags/$tag")
+          ref=$(found "repos/$REPO/git/ref/tags/$tag")
+          if [ "$release" = false ] && [ "$ref" = true ]; then
+            echo "::error::the tag $tag exists without a release; look at it before building again"
+            exit 1
+          fi
+          echo "exists=$release" >> "$GITHUB_OUTPUT"
+          if [ "$release" = true ]; then echo "$tag is already released: nothing to build."; fi
+
+  build:
+    name: build (${{ matrix.platform }})
+    needs: plan
+    if: needs.plan.outputs.exists == 'false'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { platform: darwin-arm64, target: aarch64-apple-darwin, os: macos-15 }
+          - { platform: darwin-x64, target: x86_64-apple-darwin, os: macos-15-intel }
+          # The oldest Ubuntu runners: the binary needs no newer glibc than theirs.
+          - { platform: linux-x64, target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
+          - { platform: linux-arm64, target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the code
+    defaults:
+      run:
+        working-directory: native/turno-input
+    steps:
+      # Block mode on Linux; on GitHub's macOS runners Harden-Runner can only audit.
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: ${{ runner.os == 'Linux' && 'block' || 'audit' }}
+          allowed-endpoints: >
+            github.com:443
+            static.rust-lang.org:443
+            index.crates.io:443
+            static.crates.io:443
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The toolchain rust-toolchain.toml pins, installed by the runner's rustup, as in ci.yml.
+      - name: Rust toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$channel" --profile minimal --target "$TARGET"
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          cargo build --release --locked --target "$TARGET"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "target/$TARGET/release/turno-input" "$RUNNER_TEMP/out/turno-input-$PLATFORM"
+      - name: Ad-hoc sign
+        if: runner.os == 'macOS'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          codesign -s - --force "$RUNNER_TEMP/out/turno-input-$PLATFORM"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/out/turno-input-$PLATFORM"
+      # The binary as released answers hello (the record backend posts no real input).
+      - name: Smoke
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TURNO_INPUT_BACKEND: record
+        run: echo '{"id":1,"op":"hello"}' | "$RUNNER_TEMP/out/turno-input-$PLATFORM" | grep '"ok":true'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: turno-input-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out/turno-input-${{ matrix.platform }}
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: release
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the tag and the release
+    steps:
+      - uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            uploads.github.com:443
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: turno-input-*
+          path: out
+          merge-multiple: true
+      - name: Create the release
+        working-directory: out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          files=(turno-input-darwin-arm64 turno-input-darwin-x64 turno-input-linux-x64 turno-input-linux-arm64)
+          sha256sum "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
+          {
+            echo "The turno-input helper $VERSION, built and ad-hoc signed by $RUN."
+            echo "turno-browser packs these files unchanged; their sha256:"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+          } > notes.md
+          gh release create "turno-input-v$VERSION" --repo "$REPO" --target "$SHA" --latest=false \
+            --title "turno-input $VERSION" --notes-file notes.md "${files[@]}" SHA256SUMS
