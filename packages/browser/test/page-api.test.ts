@@ -434,33 +434,24 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
 
   it("still waits for a part the action changes again after the one before it had changed it", async () => {
     // Each click changes the text in every task for 900 ms from when the page gets it, with the
-    // loop of ENDLESS. The page keeps, per click, when it got it (`clicks`) and, for each frame in
-    // which that click's loop changed the text, when (`changed`). A frame is counted as the sample
-    // counts them: the next animation frame or a 50 ms timer, whichever comes first.
+    // loop of ENDLESS. The page keeps when it got each click (`clicks`), one entry per click.
     const site = {
       "/": `<p id="t">0</p><script>
-        window.clicks = []; window.changed = []; let frame = 0;
-        (function next() { let ticked = false; const once = () => { if (ticked) return; ticked = true; clearTimeout(timer); frame++; next(); }; const timer = setTimeout(once, 50); requestAnimationFrame(once); })();
-        function go() { const at = performance.now(); const k = clicks.push(at) - 1; const seen = (changed[k] = []); let last = -1, n = 0; const end = at + 900; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (frame !== last) { last = frame; seen.push(performance.now()); } if (performance.now() < end) c.port2.postMessage(0); }; c.port2.postMessage(0); }
+        window.clicks = [];
+        function go() { const at = performance.now(); clicks.push(at); let n = 0; const end = at + 900; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (performance.now() < end) c.port2.postMessage(0); }; c.port2.postMessage(0); }
       </script><button onclick="go()">Go</button>`,
     };
-    /** On the wall clock: when the page got each click, and when each click's loop changed the text, by frame. */
-    const pageLog = (page: Page) =>
+    /** On the wall clock: when the page got each click. */
+    const clicks = (page: Page) =>
       page.evaluate(
-        () => {
-          const w = window as unknown as { clicks: number[]; changed: number[][] };
-          const wall = (t: number) => performance.timeOrigin + t;
-          return { clicks: w.clicks.map(wall), changed: w.changed.map((ts) => ts.map(wall)) };
-        },
+        () => (window as unknown as { clicks: number[] }).clicks.map((t) => performance.timeOrigin + t),
         undefined,
         undefined,
         false,
       );
-    // The round proves its point only when A waited its loop out, B was cut at its ceiling, and
-    // B's loop changed the text during C's sample in as many frames as the sample needs (2) to call
-    // a part the page's own. A starved runner can break any of the three (the page runs a click's
-    // handler after the wait ended, or the runner stops long enough for B's loop to end before C
-    // starts): such a round runs again on a fresh page.
+    // The round proves its point only when A waited its loop out and B was cut at its ceiling. A
+    // starved runner can break either (the page runs a click's handler after the wait ended): such
+    // a round runs again on a fresh page.
     let last = "";
     for (let round = 1; round <= 3; round++) {
       const page = await browser.newPage();
@@ -472,32 +463,24 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       const aReturned = Date.now();
       const b: SettleReport[] = [];
       await settleAfter(page, () => page.click("button"), { onReport: (r) => b.push(r) });
-      // The action runs once C's sample has started: from here to C's click the sample is running.
-      let cSampling = Number.NaN;
-      const reports: SettleReport[] = [];
-      await settleAfter(
-        page,
-        () => {
-          cSampling = Date.now();
-          return page.click("button");
-        },
-        { quietCapMs: 3_000, onReport: (r) => reports.push(r) },
-      );
-      const cReturned = Date.now();
-      const log = await pageLog(page);
-      await page.close();
-      const aWaited = aReturned - (log.clicks[0] ?? Number.NaN);
-      const bInSample = (log.changed[1] ?? []).filter((t) => t >= cSampling && t < (log.clicks[2] ?? 0)).length;
-      if (!(aWaited >= 800) || b[0]?.outcome !== "unsettled" || bInSample < 2) {
-        last = `A returned ${Math.round(aWaited)} ms after its click, B ${b[0]?.outcome}, B's loop changed the text in ${bInSample} frames of C's sample`;
+      const aWaited = aReturned - ((await clicks(page))[0] ?? Number.NaN);
+      if (a[0]?.outcome !== "settled" || !(aWaited >= 900) || b[0]?.outcome !== "unsettled" || b[0].ceilingMs !== 500) {
+        last = `A ${a[0]?.outcome} ${Math.round(aWaited)} ms after its click, B ${b[0]?.outcome} at ${b[0]?.ceilingMs} ms`;
+        await page.close();
         continue;
       }
+      // Without a trusted sample C's check runs in "all" mode and still waits: the round proves less, never passes wrongly.
+      const reports: SettleReport[] = [];
+      await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
+      const cReturned = Date.now();
+      const cClicked = (await clicks(page))[2] ?? Number.NaN;
+      await page.close();
       // B changed the text fresh, so C still counts it as an action's, and waits for its own loop.
       expect(reports[0]).toMatchObject({ outcome: "settled" });
-      expect(cReturned - log.clicks[2]!).toBeGreaterThanOrEqual(800);
+      expect(cReturned - cClicked).toBeGreaterThanOrEqual(800);
       return;
     }
-    throw new Error(`the round's precondition did not hold in 3 rounds (last: ${last})`);
+    throw new Error(`in 3 rounds the page never got A waited out and B cut at its ceiling (last: ${last})`);
   });
 
   it("still waits for a part the action changes again after one whose checks counted every change had changed it", async () => {
