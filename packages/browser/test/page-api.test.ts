@@ -462,6 +462,20 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
+  it("follows a link to a page that changes every frame and holds its thread for 200 ms now and then, without waiting for the cap", async () => {
+    const page = await browser.newPage();
+    // Hydration-like long tasks: a 200 ms stretch with no frame every 300 ms, which is not a pause
+    // between two checks, so the text's run of changes goes on through it.
+    const hydrating = `${BUSY}<script>setInterval(() => { const t = performance.now(); while (performance.now() - t < 200); }, 300);</script>`;
+    await busySite(page, { "/": `<a href="/hydrating">Go</a>`, "/hydrating": hydrating });
+    await page.goto("https://app.test/");
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("a"), { settle: 4_000, onReport: (r) => reports.push(r) });
+    expect(page.url()).toBe("https://app.test/hydrating");
+    expect(reports[0]).toMatchObject({ outcome: "settled", navigated: true });
+    await page.close();
+  });
+
   it("patchright's evaluate takes the fourth argument the sample runs in", async () => {
     const page = await browser.newPage();
     // Read from how they are declared (`isolates`): an upgrade that changes it fails here, rather

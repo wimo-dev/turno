@@ -1017,7 +1017,8 @@ function sampleStart(id: number): boolean {
  * - in a document no action sampled (`NEW_DOCUMENT`, or a navigation replaced the one sampled), a
  *   part once it has changed in every frame, or every other one (a 30 fps animation), for
  *   `STREAK_MS`. The runs are kept on the document's mark, so the action's later checks go on with
- *   them when the part last changed less than `RUN_GAP_MS` before;
+ *   them when the part last changed less than `RUN_GAP_MS` before (within one check, a long task
+ *   of the page does not end a run);
  * - never a change that adds nodes: a node that gained children in one batch of changes, net of
  *   those it lost (a rotating item swapped for a new one gains none);
  * - nothing when the sample did not start in time, did not end at an input event, or another
@@ -1091,6 +1092,8 @@ function stillFor({
         }
       }
     }
+    /** This check's first tick: a run that ended before it was carried from an earlier check. */
+    const firstTick = ticks.n + 1;
     const keep = (into: Map<Node, Set<string>> | Own | undefined, node: Node, part: string) => {
       const mine = into?.get(node);
       if (mine) mine.add(part);
@@ -1178,6 +1181,7 @@ function stillFor({
         // A part that changed in this tick counts until its run is `STREAK_MS` long. A run goes on
         // through one tick without a change (a 30 fps animation, a 33 ms timer); two end it, and so
         // does a pause of `RUN_GAP_MS` between the action's checks, whose ticks it does not see.
+        // Within one check a long task of the page (hydration) is no such pause: the run goes on.
         const now = performance.now();
         const n = ++ticks.n;
         for (const [node, set] of changed) {
@@ -1188,7 +1192,8 @@ function stillFor({
           }
           for (const part of set) {
             const run = mine.get(part);
-            const goesOn = run && run.last >= n - 2 && now - run.lastAt < RUN_GAP_MS;
+            const carried = run && run.last < firstTick;
+            const goesOn = run && run.last >= n - 2 && (!carried || now - run.lastAt < RUN_GAP_MS);
             const start = goesOn ? run.start : now;
             mine.set(part, { start, last: n, lastAt: now });
             if (now - start < STREAK_MS) {
