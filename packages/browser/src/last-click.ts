@@ -438,6 +438,14 @@ export function handedClick(text: string): string | undefined {
   return "";
 }
 
+/**
+ * What the agent reads when the last-click check had no read of the target (`TargetReads.judge`):
+ * a click it cannot judge is not made, since the target could be one the person must click.
+ */
+export function unreadClickRefusal(why: string): string {
+  return `browser_click was not run: the last-click check could not read its target (${why}), and a click it cannot check is not made. Nothing was clicked. Look at the page with browser_snapshot, then click again once it answers.`;
+}
+
 /** What the agent reads instead of the click: why, and the person step to ask for. */
 export function lastClickRefusal(o: {
   click: LastClick;

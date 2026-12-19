@@ -576,8 +576,9 @@ describe.skipIf(reason !== undefined)(
       const home = pages.url(
         `<title>home</title><a href="${target("linked", stray)}" target="_blank">link</a><button onclick="window.open('${target("scripted")}')">open</button><button onclick="new BroadcastChannel('s').postMessage(1)">stay</button>`,
       );
+      // A button the last click focused reads `button "stay" [active] [ref=f1e4]`.
       const ref = (name: string) =>
-        new RegExp(`"${name}" \\[ref=(\\w+)\\]`).exec(tb("do", ID, "snapshot").stdout)?.[1] ?? "";
+        new RegExp(`"${name}"(?: \\[[^\\]]*\\])* \\[ref=(\\w+)\\]`).exec(tb("do", ID, "snapshot").stdout)?.[1] ?? "";
       const tabs = () => tb("tabs", ID).stdout.trim().split("\n");
       tb("do", ID, "open", home);
       // A link to a new tab: the session works there from then on.

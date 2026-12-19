@@ -97,7 +97,7 @@ import {
 import { LiveServer } from "./live-server.js";
 import { SidePanel } from "./side-panel.js";
 import { appWindowCommand } from "./cli/app-window.js";
-import { type LastClick, classifyClick, lastClickRefusal } from "./last-click.js";
+import { type LastClick, classifyClick, lastClickRefusal, unreadClickRefusal } from "./last-click.js";
 import { Notifier, RunWatch, notifyOffByEnv } from "./notify.js";
 import { MemoryWatch } from "./memory.js";
 import { PACKAGE_VERSION, runtimeReport } from "./runtime-stats.js";
@@ -125,7 +125,7 @@ import { NavigationGuard } from "./policy-guard.js";
 import { PaceGate } from "./pace-gate.js";
 import { PaceRoute, tagSource, untag } from "./pace-route.js";
 import { FlowRecorder, type PendingStep } from "./recorder.js";
-import { TargetReads } from "./target-read.js";
+import { type Deadline, TargetReads, deadlineIn } from "./target-read.js";
 import { writesSettled } from "./write-queue.js";
 import { DIALOG_NOTE, Recording, changesNothing, engineMoves, tracesTmpDir } from "./recordings.js";
 import { capOutputFolders } from "./output-cap.js";
@@ -161,7 +161,10 @@ import {
   maskSnapshots,
   secretValues,
   sensitiveFields,
+  namesTarget,
+  noPageRefusal,
   sensitiveRefusal,
+  unreadFieldRefusal,
   typesIntoSensitive,
 } from "./sensitive.js";
 import {
@@ -548,6 +551,9 @@ function errorResult(message: string, json: boolean): ToolResult {
 const FIELD_CODE_MS = 10 * 60_000;
 /** Longest a result waits for the challenge check of the page it ended on. */
 const CHALLENGE_WAIT_MS = 2_000;
+
+/** Playwright's action timeout when the config gives none (upstream's default, `timeouts.action`). */
+const DEFAULT_ACTION_TIMEOUT_MS = 5_000;
 
 /** One line per wait after an action: its time and how it ended. */
 function waitNote(reports: readonly SettleReport[]): string {
@@ -2749,9 +2755,14 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     options: { fromSecretStore?: boolean },
     session: string,
     reads: TargetReads,
+    lastClick: boolean,
   ): Promise<string | CodeWrite[] | undefined> {
-    if (!page) return undefined;
-    if (name === "browser_click") return await this.refuseLastClick(args, page, reads);
+    // A check that has no page to read its target on lets nothing through it would have read.
+    const checked = (name === "browser_click" && lastClick) || TYPING_TOOLS.has(name);
+    if (!page) return checked && namesTarget(args) ? noPageRefusal(name) : undefined;
+    // One time for the call's checks, however many targets they read (`Deadline`).
+    const by = deadlineIn(this.actionTimeout());
+    if (name === "browser_click") return lastClick ? await this.refuseLastClick(args, page, reads, by) : undefined;
     // A flow's value from the secret store goes nowhere code of the agent may reach, as browser_login's.
     if (options.fromSecretStore) {
       // Its sites count as filled from now on (`AgentCode.filled`), before anything can await.
@@ -2761,7 +2772,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     if (!TYPING_TOOLS.has(name)) return undefined;
     const codes: CodeWrite[] = [];
     const onCode = this.host.typeCodes ? (write: CodeWrite) => codes.push(write) : undefined;
-    const kind = await typesIntoSensitive(page, name, args, onCode, reads).catch(() => undefined);
+    // A check that fails is not a field found harmless: nothing is typed (`unreadFieldRefusal`).
+    const kind = await typesIntoSensitive(page, name, args, by, onCode, reads).catch((error: unknown) => ({
+      unread: error instanceof Error ? error.message.split("\n")[0]! : String(error),
+    }));
+    if (typeof kind === "object") return "error" in kind ? kind.error : unreadFieldRefusal(name, kind.unread);
     return kind ? sensitiveRefusal(name, kind) : codes.length ? codes : undefined;
   }
 
@@ -2770,10 +2785,15 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     args: Record<string, unknown>,
     page: Page,
     reads: TargetReads,
+    by: Deadline,
   ): Promise<string | undefined> {
-    const running = await this.current?.catch(() => undefined);
-    if (!running?.lastClick || typeof args.target !== "string") return undefined;
-    const click = await this.lastClickOf(page, args.target, reads);
+    if (typeof args.target !== "string") return undefined;
+    // No read, no click (`TargetReads.judge`): a target that is not on the page gets the click's
+    // own error, one the page does not let be read is refused, and neither is clicked.
+    const judged = await reads.judge(page, args.target, true, by);
+    if ("error" in judged) return judged.error;
+    if ("unread" in judged) return unreadClickRefusal(judged.unread);
+    const click = judged.read.click ? classifyClick(judged.read.click) : undefined;
     if (!click) return undefined;
     return lastClickRefusal({
       click,
@@ -2781,6 +2801,13 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(typeof args.element === "string" ? { element: args.element } : {}),
       identity: this.host.identity?.id,
     });
+  }
+
+  /** How long Playwright's action waits for its element (`--timeout-action`, 5 s by default). */
+  private actionTimeout(): number {
+    // Upstream's config has it (`--timeout-action`); the type this package declares for it does not.
+    const ms = (this.host.config.timeouts as { action?: unknown } | undefined)?.action;
+    return typeof ms === "number" && ms > 0 ? ms : DEFAULT_ACTION_TIMEOUT_MS;
   }
 
   /** The click's read is the flow capture's too, for a ref (`TargetReads.click`). */
@@ -3452,7 +3479,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refusedField =
         refuseDuringCeremony(running, name) ??
         (await timed("guard", () =>
-          this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads),
+          this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads, running.lastClick),
         ));
       if (typeof refusedField === "string") result = errorResult(refusedField, json);
       else {
@@ -3597,7 +3624,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const reads = new TargetReads();
           const refusedField =
             refuseDuringCeremony(running, name) ??
-            (await timed("guard", () => this.refuseSensitive(name, args, acting(), options, key, reads)));
+            (await timed("guard", () =>
+              this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
+            ));
           if (typeof refusedField === "string") result = errorResult(refusedField, json);
           else {
             const pending = await this.beforeStock(running, key, name, args, acting(), refusedField, reads);

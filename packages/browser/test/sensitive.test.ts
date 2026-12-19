@@ -7,12 +7,13 @@ import {
   fieldKind,
   maskSnapshot,
   maskSnapshotJSON,
+  namesTarget,
   secretField,
   secretValues,
   typesIntoSensitive,
 } from "../src/sensitive.js";
 import { cookieMaskReason } from "../src/storage-mask.js";
-import { TargetReads } from "../src/target-read.js";
+import { TargetReads, deadlineIn } from "../src/target-read.js";
 
 const field = (o: Partial<{ type: string; autocomplete: string; name: string; id: string }>) => ({
   type: "text",
@@ -29,16 +30,15 @@ describe("the typed fields of a call", () => {
       e2: { tag: "input", type: "text", autocomplete: "", name: "card_number", id: "", text: "", css: "#c" },
     };
     const evaluates: Record<string, number> = {};
+    const read = (selector: string) => {
+      const key = selector.replace(/^aria-ref=/, "") as keyof typeof fields;
+      evaluates[key] = (evaluates[key] ?? 0) + 1;
+      return { info: fields[key], seen: { role: "textbox", name: key, label: "", landmark: "" } };
+    };
     const page = {
-      locator(selector: string) {
-        const key = selector.replace(/^aria-ref=/, "") as keyof typeof fields;
-        return {
-          evaluate: async () => {
-            evaluates[key] = (evaluates[key] ?? 0) + 1;
-            return { info: fields[key], seen: { role: "textbox", name: key, label: "", landmark: "" } };
-          },
-        };
-      },
+      locator: (selector: string) => ({ evaluate: async () => read(selector) }),
+      // The checks' look at a target (`TargetReads.judge`).
+      $$eval: async (selector: string) => ({ count: 1, read: { ...read(selector), only: true } }),
     } as unknown as Page;
     const args = {
       fields: [
@@ -47,9 +47,70 @@ describe("the typed fields of a call", () => {
       ],
     };
     const reads = new TargetReads();
-    expect(await typesIntoSensitive(page, "browser_fill_form", args, undefined, reads)).toBeUndefined();
+    expect(
+      await typesIntoSensitive(page, "browser_fill_form", args, deadlineIn(5_000), undefined, reads),
+    ).toBeUndefined();
     expect(await secretValues(page, "browser_fill_form", args, undefined, reads)).toEqual(["4242424242424242"]);
     expect(evaluates).toEqual({ e1: 1, e2: 1 });
+  });
+});
+
+describe("the fields a form writes to", () => {
+  const fields = {
+    e1: { tag: "input", type: "text", autocomplete: "username", name: "user", id: "", text: "", css: "#u" },
+    e2: { tag: "input", type: "password", autocomplete: "", name: "pw", id: "", text: "", css: "#p" },
+    e3: { tag: "select", type: "select-one", autocomplete: "", name: "plan", id: "", text: "", css: "#s" },
+  };
+  const pageOf = (looked: string[]) =>
+    ({
+      locator: () => ({ evaluate: async () => undefined }),
+      $$eval: async (selector: string) => {
+        const key = selector.replace(/^aria-ref=/, "");
+        looked.push(key);
+        const info = fields[key as keyof typeof fields];
+        return info
+          ? { count: 1, read: { info, seen: { role: "textbox", name: key, label: "", landmark: "" }, only: true } }
+          : { count: 0 };
+      },
+    }) as unknown as Page;
+
+  it("checks a slider as the text upstream fills into it, and keeps its value out of a recording", async () => {
+    const args = { fields: [{ name: "Password", type: "slider", target: "e2", value: "hunter2" }] };
+    const page = pageOf([]);
+    const reads = new TargetReads();
+    const refused = await typesIntoSensitive(page, "browser_fill_form", args, deadlineIn(5_000), undefined, reads);
+    expect(refused).toBe("password");
+    // What a recording masks: a vault password the call may fill there.
+    expect(await secretValues(page, "browser_fill_form", args, undefined, reads)).toEqual(["hunter2"]);
+  });
+
+  it("judges every target it writes to, whatever its value, and none it only empties", async () => {
+    const looked: string[] = [];
+    const args = {
+      fields: [
+        { name: "User", type: "textbox", target: "e1", value: "ada" },
+        { name: "Plan", type: "combobox", target: "e3", value: "Pro" },
+        { name: "Note", type: "textbox", target: "e9", value: "" },
+      ],
+    };
+    expect(await typesIntoSensitive(pageOf(looked), "browser_fill_form", args, deadlineIn(5_000))).toBeUndefined();
+    expect(looked.sort()).toEqual(["e1", "e3"]);
+    // A box it checks that is not there: refused, and nothing of the form is written.
+    const missing = {
+      fields: [...args.fields, { name: "Terms", type: "checkbox", target: "e8", value: "true" }],
+    };
+    expect(await typesIntoSensitive(pageOf([]), "browser_fill_form", missing, deadlineIn(5_000))).toMatchObject({
+      error: expect.stringContaining("e8"),
+    });
+  });
+});
+
+describe("a call with no page to check its targets on", () => {
+  it("is refused when it names a target, browser_fill_form's fields included", () => {
+    expect(namesTarget({ target: "#pw", text: "hunter2" })).toBe(true);
+    expect(namesTarget({ fields: [{ name: "Password", type: "textbox", target: "#pw", value: "x" }] })).toBe(true);
+    expect(namesTarget({ key: "a" })).toBe(false);
+    expect(namesTarget({ fields: [] })).toBe(false);
   });
 });
 

@@ -341,7 +341,20 @@ is stopped.
 
 What it does not see: a key press that submits a form, and a click through the script tools
 (`browser_evaluate`, `browser_evaluate_page`, `browser_run_code_unsafe`). A click that `browser_batch` or `browser_act`
-makes goes through the same check. `turno-browser set <id> --last-click false` lets the agent
+makes goes through the same check. The check reads the button before the click. A button the page
+shows within 2 s is read and judged. One that is not there then gets the click's own error ("does
+not match any elements") and is not clicked. No look is sent after the 2 s, but a look sent within
+them that a busy page answers later is read and judged as the page shows it then, so it can find a
+button the page added in the meantime. A page that does not answer is waited for up to the action
+timeout (`--timeout-action`, 5 s by default), then nothing is clicked, and the agent is told so.
+Both times count once from the start of the call, for every target it names. A ref's first lookup
+is a single look, as the click makes it. A navigation that cuts the read within the 2 s reads a
+selector again on the new page; a ref, which names an element of the page that went, is refused.
+The check for
+password and code fields reads the field a typing call names the same way, and `browser_fill_form`
+has every field it writes to looked for first, a box to check or an option to pick included, so a
+form is refused whole when a field is not on the page yet: a field that shows only after another is
+filled takes a second call. A slider is checked as the text it types. `turno-browser set <id> --last-click false` lets the agent
 make these clicks for that identity, and so does [consent](/docs/browser/policy#consent) unless
 `--last-click true` is set; read mode does not check.
 

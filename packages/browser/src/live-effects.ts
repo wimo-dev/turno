@@ -216,7 +216,7 @@ function typedChars(tool: string, args: Record<string, unknown>): number | undef
   if (tool === "browser_fill_form" && Array.isArray(args.fields)) {
     let n = 0;
     for (const f of args.fields as { type?: unknown; value?: unknown }[])
-      if (f?.type === "textbox" && typeof f.value === "string") n += [...f.value].length;
+      if ((f?.type === "textbox" || f?.type === "slider") && typeof f.value === "string") n += [...f.value].length;
     return n;
   }
   return undefined;
