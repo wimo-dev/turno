@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { addIdentity } from "../src/identities.js";
 import { base32Decode, totp } from "../src/totp.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { vaultAdd, vaultSetSubmit } from "../src/vault.js";
-import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
+import { chromeUnavailable, stopSandboxProcesses, waitFor } from "./helpers/chrome.js";
 import { fakeSecretStore } from "./helpers/fake-secret-store.js";
 import { type Sandbox, sandbox } from "./helpers/sandbox.js";
 
@@ -817,9 +817,12 @@ describe.skipIf(reason !== undefined)(
         await store("flowfill", web.url);
         vaultSetSubmit("flowfill", "confirm", { env: sb.env });
         sb.env.TURNO_BROWSER_PAGE_SCRIPTS = "on";
-        // The secret store answers after 400 ms: a script sent 150 ms after the replay starts
-        // arrives while its browser_login step fills.
+        // The secret store answers after 400 ms: a script sent once the replay's browser_login
+        // step asked it arrives while that step fills. Windows has the real store, which says
+        // nothing: there the script goes 150 ms after the replay starts.
         sb.env.FAKE_SECRETS_SLOW_MS = "400";
+        const calls = join(sb.home, "secret-calls.txt");
+        sb.env.FAKE_SECRETS_CALLS = calls;
         const at = new Date().toISOString();
         writeFlow(
           "flowfill",
@@ -836,8 +839,10 @@ describe.skipIf(reason !== undefined)(
         );
         const client = await start("flowfill");
         await call(client, "browser_navigate", { url: `${web.url}/login` });
+        rmSync(calls, { force: true });
         const replay = call(client, "browser_replay", { flow: "sign-in", snapshot: false });
-        await sleep(150);
+        if (process.platform === "win32") await sleep(150);
+        else expect(await waitFor(() => existsSync(calls), 10_000)).toBe(true);
         const ran = await call(client, "browser_evaluate", { function: WATCH });
         expect(ran.error, ran.text).toBe(true);
         expect(ran.text).toMatch(/is refused while browser_login fills a page/);
