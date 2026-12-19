@@ -1,0 +1,160 @@
+---
+title: What a localhost MCP gateway refuses, and in what order
+description: turno's MCP gateway listens on a port on 127.0.0.1, which every local process can reach and which the MCP specification warns remote websites can aim at. These are the requests turno-cli 0.6.4 refuses, in the order it checks them, what turno's own commands check before a token goes out, and what the rules do not cover.
+date: 2026-12-19
+tags: [research]
+product: cli
+releases: ["turno-cli@0.1.1", "turno-cli@0.2.0", "turno-cli@0.6.4", "turno-cli@0.7.0", "turno-cli@0.8.0", "turno-cli@0.12.1"]
+---
+
+turno (`turno-cli` on npm) switches accounts in your coding agents and keeps the conversation, the MCP sign-ins and the browser session. A profile is one account of one agent, as a folder and a launcher. Its gateway, mcpd, is one local process that every session of every agent reaches, and that starts each MCP server once. `turno mcp sync` writes each server that goes through the gateway into the agent config of every profile it is enabled for, as an HTTP entry that points at `http://127.0.0.1:47821/mcp/<server>` (47821 is the default port). Each profile gets its own gateway token, derived from a master token that never goes into an agent config. In turno-cli 0.6.4, on npm since 2026-12-02, mcpd refuses any request with an `Origin` header, connections from other users' processes where the system can tell, and requests a token does not cover; turno's commands check who holds the port before a token goes out. 0.6.4 is the fix for a security advisory, and, in the words of its [release page](/releases/cli/0-6-4), an agent connected through an older mcpd "may need to reconnect its MCP servers once after the upgrade."
+
+A port on 127.0.0.1 is not private: any process on the machine can connect to it. The MCP specification adds the browser: its Streamable HTTP security warning is about "DNS rebinding to interact with local MCP servers from remote websites".
+
+## What the specification asks
+
+The [2025-11-25 transport page](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) says "Servers MUST validate the `Origin` header on all incoming connections to prevent DNS rebinding attacks", with 403 "If the `Origin` header is present and invalid"; that local servers "SHOULD bind only to localhost (127.0.0.1)"; and that they "SHOULD implement proper authentication for all connections". The [2026-07-28 page](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), the other revision mcpd speaks, keeps all three. Neither says which `Origin` is valid; for mcpd, none is.
+
+## The order of the checks
+
+mcpd binds to 127.0.0.1 only. Every request enters `handle`, which begins like this in turno-cli 0.6.4:
+
+```ts title="packages/turno/src/mcpd/gateway.ts"
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const remote = this.refuseRemote(req);
+    if (remote) {
+      json(res, remote.status, { error: remote.error });
+      return;
+    }
+    if (!(await this.peerAllowed(req.socket))) {
+      // The verdict is kept for this connection: closing it lets the client's next one be checked afresh.
+      res.setHeader("connection", "close");
+      json(res, 403, { error: "this mcpd belongs to another user" });
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    // No token: clients ask this before they send one (hello.ts).
+    if (url.pathname === HELLO_PATH && req.method === "GET") {
+      const nonce = url.searchParams.get("nonce");
+      if (!isHelloNonce(nonce) || !req.socket.localPort) json(res, 400, { error: "bad nonce" });
+      else json(res, 200, { pid: process.pid, proof: helloProof(this.opts.token, nonce, req.socket.localPort) });
+      return;
+    }
+    const caller = this.authenticate(req);
+    if ("status" in caller) {
+      json(res, caller.status, { error: caller.error });
+      return;
+    }
+    // ...
+```
+
+`refuseRemote` checks that the peer address is 127.0.0.1 (also its IPv4-mapped form, `::ffff:127.0.0.1`) or ::1; that the `Host` header names 127.0.0.1, `localhost` or `[::1]`, with an optional port; and that there is no `Origin` header. Any `Origin` gets 403 `{"error":"browser origin"}`.
+
+After the user check, mcpd answers the one path that needs no token, `GET /hello`; a nonce of the wrong shape gets 400 `bad nonce`. Everything else goes to `authenticate`: the master token makes the caller an admin, a valid profile token makes it that profile, and anything else gets 401, with a hint to run `turno mcp sync`.
+
+The local, host, origin and token checks were in this order in turno-cli 0.1.1, the first tagged release; 0.6.4 put the user check and the hello between them.
+
+## Connections from other users
+
+Since 0.6.4, mcpd asks the system which user each connection comes from, once per connection, before reading any token: `/proc/net/tcp` on Linux, `netstat` and `ps` on macOS. mcpd's own user is let in, and so is root where the full socket list names it. Any other user gets 403, the hello included, and the connection is closed. On Linux a connection still missing from `/proc/net/tcp` after a second read is refused; on macOS, when `netstat` leaves the row out, `lsof`, limited to the user's own processes, decides.
+
+At start, mcpd tests the check on a connection to itself; if the system cannot name mcpd's own user for that connection, the check turns off and mcpd relies on the tokens alone. After a passing test, a connection whose user cannot be told because the system lists failed is let in and logged.
+
+## One token per profile
+
+In 0.1.1 mcpd had one token, and a session's profile came from its `X-Turno-Profile` header. Per-profile tokens came with [commit 43beccc](https://github.com/wimo-dev/turno/commit/43beccc) (pull request 26), released in [turno-cli 0.2.0](/releases/cli/0-2-0). In turno-cli 0.6.4:
+
+```ts title="packages/turno/src/mcpd/tokens.ts"
+/** The token profile `profile` uses to reach mcpd. */
+export function profileToken(master: string, profile: string): string {
+  const mac = createHmac("sha256", master).update(`profile:${profile}`).digest("base64url");
+  return `${PREFIX}.${profile}.${mac}`;
+}
+
+/** The profile a token was issued for under this master token, or undefined. */
+export function tokenProfile(master: string, token: string): string | undefined {
+  const m = SHAPE.exec(token);
+  if (!m) return undefined;
+  const want = Buffer.from(profileToken(master, m[1]!));
+  const got = Buffer.from(token);
+  return want.length === got.length && timingSafeEqual(want, got) ? m[1] : undefined;
+}
+```
+
+The profile name travels in clear. The secret part is a MAC (message authentication code): a checksum keyed with the master token, here HMAC-SHA256 over `profile:` and the name. mcpd keeps no list of tokens: it recomputes the MAC and compares in constant time, so an edited name fails and `turno mcp token rotate` invalidates every profile token. The master token is 32 random bytes in a mode 600 file.
+
+Then mcpd checks the request against the token:
+
+- A profile token on the admin endpoints (`GET /status`, `POST /refresh`, `POST /refresh/<server>` and `POST /logout/<server>`; since [0.7.0](/releases/cli/0-7-0) also `POST /login/<server>`) gets 403.
+- The master token on `/mcp/<server>` gets 403 with a message ending "run: turno mcp sync". Its holder can compute every profile's token; a config that sends it predates 0.2.0.
+- An `X-Turno-Profile` header that names another profile gets 403. In a code comment's words, such a header "is a config copied across profiles or a forgery, and is refused rather than ignored."
+- A request for a server mcpd does not serve gets 404 `unknown server`.
+- A server whose `profiles` in `mcp.toml` leave the token's profile out gets 403, and so does a request for an open session of another profile.
+
+## Sessions after a restart
+
+Since [commit c877e8a](https://github.com/wimo-dev/turno/commit/c877e8a) (pull request 22, in 0.2.0), mcpd rebuilds a session under its old id after a restart. Through 0.6.3, in the advisory's words, "a client holding a valid profile token that presented a known session id could rebuild that session under its own profile". In 0.6.4 the second half of each new session id is a MAC under the master token over its random half, the profile and the server, so mcpd rebuilds an id only for that profile and server, and not one made by an older mcpd, which has no MAC. Any other id it does not hold gets 404 with mcpd's message "Session not found"; the 404 is the 2025-11-25 transport page's answer for an ended session and makes a client start a new one.
+
+## A cap on request bodies
+
+mcpd reads a body only on the MCP endpoints, up to `max_request_body` in `config.toml`: 32 MiB by default, between 1 MiB and 1 GiB. A 2026-07-28 request over the limit gets 413 from mcpd; a 2025-era request goes to the MCP SDK's transport, which turno gives the same limit.
+
+## The refusals above, in the order mcpd checks them
+
+| Request | Answer |
+| --- | --- |
+| From a peer address other than 127.0.0.1 (also its IPv4-mapped form) or ::1 | 403 `not local` |
+| `Host` other than 127.0.0.1, `localhost` or `[::1]` | 403 `bad host` |
+| Any `Origin` header | 403 `browser origin` |
+| From another user's process, where the system can tell (0.6.4) | 403, connection closed |
+| `GET /hello` with a nonce of the wrong shape | 400 `bad nonce` |
+| No token, a wrong one, or one from a rotated master | 401, run `turno mcp sync` |
+| Profile token on `GET /status`, `POST /refresh`, `POST /refresh/<server>` or `POST /logout/<server>`; since [0.7.0](/releases/cli/0-7-0) also `POST /login/<server>` | 403 |
+| Master token on `/mcp/<server>` | 403, run `turno mcp sync` |
+| `X-Turno-Profile` naming another profile | 403 |
+| `/mcp/<server>` for a server mcpd does not serve | 404 `unknown server` |
+| A server not enabled for the token's profile | 403 |
+| An open session of another profile | 403 |
+| A 2026-07-28 body over `max_request_body` | 413 |
+| After a restart, a session id made for another profile or server (0.6.4) | 404 `Session not found` |
+
+## What turno checks before it sends a token
+
+Since [commit 26577d5](https://github.com/wimo-dev/turno/commit/26577d5) (pull request 20, in 0.2.0), mcpd listens only on `mcpd.port`, because "every synced profile points at this one". A fixed port does not tell turno who is listening.
+
+turno-cli 0.6.3 already asked the system who owned the port. In 0.6.4, a starting mcpd whose port is busy, `turno doctor`, `turno status`, `turno mcp daemon status`, `turno mcp refresh`, `turno mcp logout`, `turno mcp call` and `turno browser do` run that check and a hello first; a starting mcpd and `turno status` then send no token at all, and the others send one only after both. The check asks the system which user owns the listening socket; another user's process, or one whose owner the system cannot name, gets nothing. Then, on a fresh connection, the client sends `GET /hello` with a random nonce. mcpd answers with an HMAC-SHA256 under the master token over the nonce and the port, which only a holder of that token can compute, and the client checks it. Admin requests stay on that connection; `turno mcp call` and `turno browser do` repeat the hello on every connection they open.
+
+A process that fails the owner check or the first hello is named in the message; for an mcpd of the same user that cannot give the proof, the hint is `turno mcp daemon restart`.
+
+[turno-cli 0.7.0](/releases/cli/0-7-0) changes two things here: `POST /login/<server>` joins the admin endpoints (a profile token gets 403 there too), and `turno mcp login`, which now tells a running mcpd about a new login, runs the same owner check and hello before it sends the master token. The other checks in this post are unchanged in 0.7.0.
+
+[turno-cli 0.8.0](/releases/cli/0-8-0) brings the same check to the agents. Claude Code and Codex get their gateway token from `turno mcp headers <profile>` (Codex needs 0.148.0 or newer; an older Codex gets no token, and its gateway servers fail): `turno mcp sync` writes their entries with `headersHelper` and `http_headers_helper`, both pointing at a `turno-mcp-headers` script in turno's bin folder, so the token is no longer in `.claude.json` or the Codex config, and these agents run the check before each connection. The command prints the token only once the process on the port has proved it is your mcpd; otherwise it prints nothing, says why and exits 5. The launchers of Copilot CLI and Cursor CLI run the same check when they start and export `TURNO_MCPD_TOKEN` only when it passes. When the check fails the agent gets no token: Codex does not connect, and Claude Code, Copilot CLI and Cursor CLI may still connect without it, which `turno doctor` and the status line show. The status line uses the check too, sends no token, and shows a process on the port that is not your mcpd as `mcpd port taken`. mcpd's own refusals are unchanged in 0.8.0, and the same in [turno-cli 0.12.1](/releases/cli/0-12-1).
+
+## The advisory
+
+Before 0.6.4, when turno checked whether mcpd was already running, it sent the gateway's master token to whatever process was listening on the gateway port. Advisory [GHSA-2m8f-6cxp-gmh9](https://github.com/wimo-dev/turno/security/advisories/GHSA-2m8f-6cxp-gmh9) (medium; turno-cli 0.2.0 to 0.6.3, patched in 0.6.4) has the details. Upgrade, and on a machine shared with other users run this once:
+
+```sh
+turno mcp token rotate && turno mcp sync
+```
+
+## What the rules do not cover
+
+- **A process running as the same user.** It can read turno's token files, so it passes every check. turno's security model puts this out of scope: "turno does not defend against local malware."
+- **What a token holder says about itself.** The session headers `X-Turno-Pid` and `X-Turno-Cwd-B64` are the client's claims; folder server sets read them and are, in SECURITY.md's words, "a convenience, not a boundary".
+- **The servers behind the gateway.** They run as the user, unsandboxed. mcpd passes no token it receives on to them.
+- **Token age.** Tokens do not expire; `turno doctor --security` warns when the master token is older than its limit.
+
+## Sources
+
+- Advisory [GHSA-2m8f-6cxp-gmh9](https://github.com/wimo-dev/turno/security/advisories/GHSA-2m8f-6cxp-gmh9), published 2026-12-02, read on 2026-12-13.
+- MCP specification, Streamable HTTP: [revision 2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#streamable-http) (security warning and session management) and [revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http), both read on 2026-12-02.
+- Code at turno-cli 0.6.4: [`gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/gateway.ts) (`handle`, `refuseRemote`, `peerAllowed`, `authenticate`, `sessionIdBelongsTo`), [`peer-check.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/peer-check.ts), [`hello.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/hello.ts) (`connectMcpd`, `verifiedFetch`), [`tokens.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/tokens.ts), [`sync.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/sync.ts), [`modern.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/modern.ts) (`readJsonBody`), [`daemon.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/mcpd/daemon.ts) (`startDaemon`), [`config.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/core/config.ts), [`security.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/src/cli/security.ts).
+- Tests at turno-cli 0.6.4: [`mcpd-hello.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/test/mcpd-hello.test.ts), [`mcpd.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/test/mcpd.test.ts), [`profile-token.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/test/profile-token.test.ts), [`hardening.test.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/packages/turno/test/hardening.test.ts).
+- The port checks at turno-cli 0.6.3: [`health.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.3/packages/turno/src/mcpd/health.ts) (`portChecks`), [`daemon.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.3/packages/turno/src/mcpd/daemon.ts) (`startDaemon`) and [`security.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.3/packages/turno/src/cli/security.ts) (`portCheck`).
+- The gateway at turno-cli 0.1.1: [`gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.1.1/packages/turno/src/mcpd/gateway.ts) and [`daemon.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.1.1/packages/turno/src/mcpd/daemon.ts).
+- Commits [26577d5](https://github.com/wimo-dev/turno/commit/26577d5) (pull request 20), [c877e8a](https://github.com/wimo-dev/turno/commit/c877e8a) (22), [43beccc](https://github.com/wimo-dev/turno/commit/43beccc) (26) and [a84e56c](https://github.com/wimo-dev/turno/commit/a84e56c) (29), all in [turno-cli 0.2.0](/releases/cli/0-2-0); [d6107f4](https://github.com/wimo-dev/turno/commit/d6107f4) (pull request 230) in [turno-cli 0.6.4](/releases/cli/0-6-4).
+- The release page of [turno-cli 0.1.1](/releases/cli/0-1-1), the first release, whose gateway the order of the checks starts from.
+- At [turno-cli 0.7.0](/releases/cli/0-7-0): [`gateway.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.7.0/packages/turno/src/mcpd/gateway.ts), [`hello.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.7.0/packages/turno/src/mcpd/hello.ts) (`connectMcpd`), [`mcp.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.7.0/packages/turno/src/cli/commands/mcp.ts) (`mcpdAsk`), [`mcp-oauth.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.7.0/packages/turno/src/cli/commands/mcp-oauth.ts) (`loginNote`) and commit [c3fe893](https://github.com/wimo-dev/turno/commit/c3fe893) (pull request 239).
+- At [turno-cli 0.8.0](/releases/cli/0-8-0): [`mcp-headers.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.8.0/packages/turno/src/cli/commands/mcp-headers.ts) (`gatewayHeaders`), [`launchers.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.8.0/packages/turno/src/cli/launchers.ts) (`headersHelper`, `launcherText`), [`statusline.ts`](https://github.com/wimo-dev/turno/blob/turno-cli%400.8.0/packages/turno/src/cli/commands/statusline.ts) (`healthWorker`), [`SECURITY.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.8.0/SECURITY.md) and commit [8c03cf4](https://github.com/wimo-dev/turno/commit/8c03cf4) (pull request 241).
+- [`SECURITY.md`](https://github.com/wimo-dev/turno/blob/turno-cli%400.6.4/SECURITY.md) at turno-cli 0.6.4; the troubleshooting pages [the gateway cannot tell which user a connection comes from](/docs/troubleshooting/peer-check-off), [another user's process holds the gateway port](/docs/troubleshooting/port-foreign-mcpd), [the gateway on the port cannot prove it is yours](/docs/troubleshooting/port-mcpd-outdated) and [another user holds the gateway's port](/docs/troubleshooting/port-held-by-other-user).
