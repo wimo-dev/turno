@@ -456,6 +456,35 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
+  it("still waits for a part the action changes again after one whose checks counted every change had changed it", async () => {
+    const page = await browser.newPage();
+    // `go(ms)` changes the text in every task for `ms` from its call, with the loop of ENDLESS
+    // (`startedAt` holds when). The button runs it for 900 ms.
+    await busySite(page, {
+      "/": `<p id="t">0</p><button onclick="go(900)">Go</button><script>function go(ms) { const at = performance.now(); window.startedAt = at; let n = 0; const c = new MessageChannel(); c.port1.onmessage = () => { document.getElementById('t').textContent = ++n; if (performance.now() < at + ms) c.port2.postMessage(0); }; c.port2.postMessage(0); }</script>`,
+    });
+    await page.goto("https://app.test/");
+    await page.evaluate(() => 0);
+    const inPage = <R>(fn: () => R) => page.evaluate(fn, undefined, undefined, false);
+    // A calls the page's script with no input event: its sample does not count, so its checks
+    // count every change. Cut at its ceiling, it leaves its loop running into B's sample.
+    const first: SettleReport[] = [];
+    await settleAfter(page, () => inPage(() => (window as unknown as { go(ms: number): void }).go(1_500)), {
+      onReport: (r) => first.push(r),
+    });
+    expect(first[0]).toMatchObject({ outcome: "unsettled", cause: "dom" });
+    // B changes the same text: A changed it, so B still counts it as an action's, and waits.
+    const reports: SettleReport[] = [];
+    await settleAfter(page, () => page.click("button"), { quietCapMs: 3_000, onReport: (r) => reports.push(r) });
+    const returnedAt = Date.now();
+    const clickedAt = await inPage(
+      () => performance.timeOrigin + (window as unknown as { startedAt: number }).startedAt,
+    );
+    expect(reports[0]).toMatchObject({ outcome: "settled" });
+    expect(returnedAt - clickedAt).toBeGreaterThanOrEqual(800);
+    await page.close();
+  });
+
   it("follows a link to a page that changes in every other frame without waiting for the cap", async () => {
     const page = await browser.newPage();
     // A 30 fps animation on a 60 fps page: its text changes in one frame and not the next.

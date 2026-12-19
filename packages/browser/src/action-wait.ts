@@ -1028,7 +1028,8 @@ function sampleStart(id: number): boolean {
  * A part is a node's children and text, or one of its attributes: the action's change to an
  * attribute the page's animation does not touch counts. The parts a check counts as the action's
  * own and that were still before it (`ownWrite`) are read by the next action's checks only: in a
- * new document, once the check ends quiet, not cut at its ceiling or hidden.
+ * new document, once the check ends quiet, not cut at its ceiling or hidden. A check that counts
+ * every change keeps every part it saw change.
  */
 function stillFor({
   frames,
@@ -1108,6 +1109,15 @@ function stillFor({
     const observer = new MutationObserver((records) => {
       if (mode === "all") {
         record.changes++;
+        // Every change counts as the action's, so the next action's checks count it too: without
+        // the mark they would leave out a part this action changed in every frame, and end before
+        // the next action's own change to it. The cost: a part the page changes on its own holds
+        // the next action once, as one this action started.
+        if (ownWrite)
+          for (const r of records) {
+            const node = r.type === "characterData" ? r.target.parentNode : r.target;
+            if (node) keep(ownWrite, node, r.type === "attributes" ? `a:${r.attributeName}` : "c");
+          }
         return;
       }
       const gained = new Map<Node, number>();
