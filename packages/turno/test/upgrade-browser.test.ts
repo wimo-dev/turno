@@ -1,0 +1,195 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { BROWSER_API } from "../src/cli/commands/browser.js";
+import { type BrowserUpdateDeps, finishUpgrade, runUpgrade, updateBrowser } from "../src/cli/commands/upgrade.js";
+import { paths } from "../src/core/paths.js";
+import { packageInfo } from "../src/core/version.js";
+import { fakeCommand, fakeIo } from "./helpers/cli.js";
+import { type Sandbox, sandbox } from "./helpers/sandbox.js";
+
+let sb: Sandbox;
+beforeEach(() => {
+  sb = sandbox();
+});
+afterEach(() => sb.cleanup());
+
+const NPM = "npm/lib/node_modules";
+const OLD_API = { major: BROWSER_API.major, minor: BROWSER_API.minor - 1 };
+
+/** turno-cli in the node_modules folder `rel` (relative to HOME), published with turno-browser `pin`. */
+function turno(rel = NPM, pin = "0.30.0"): string {
+  sb.write(
+    `${rel}/turno-cli/package.json`,
+    JSON.stringify({ name: "turno-cli", version: "0.20.0", devDependencies: { "turno-browser": pin } }),
+  );
+  return join(sb.home, rel, "turno-cli");
+}
+
+/** A turno-browser of this version and API in the node_modules folder `rel`. */
+function browser(rel: string, version: string, api = OLD_API): void {
+  sb.write(
+    `${rel}/turno-browser/package.json`,
+    JSON.stringify({ name: "turno-browser", version, type: "module", main: "index.js" }),
+  );
+  sb.write(`${rel}/turno-browser/index.js`, `export const API_VERSION = ${JSON.stringify(api)};\n`);
+}
+
+/** Each tool's global folder, as the tool would say: npm's only, unless the test says otherwise. */
+const npmOnly = (method: string) => (method === "npm" ? join(sb.home, NPM) : undefined);
+
+async function finish(deps: BrowserUpdateDeps, status = 0): Promise<{ out: string[]; ran: string[][]; ok: boolean }> {
+  const ran: string[][] = [];
+  const io = fakeIo(sb.env);
+  const ok = await updateBrowser(io, {
+    globalFolder: npmOnly,
+    run: (step) => {
+      ran.push(step);
+      return status;
+    },
+    ...deps,
+  });
+  return { out: [...io.lines, ...io.errors], ran, ok };
+}
+
+describe("upgrade --finish and turno-browser", () => {
+  it("updates a turno-browser in the global folder of turno's tool when it is older than turno's", async () => {
+    const self = turno();
+    browser(NPM, "0.19.0");
+    const { out, ran, ok } = await finish({ self, install: { method: "npm", root: self } });
+    expect(ran).toEqual([["npm", "install", "--global", "turno-browser@0.30.0"]]);
+    expect(out[0]).toMatch(/^turno-browser 0\.19\.0 in .* is older than 0\.30\.0, which this turno was published with/);
+    expect(out).toContain("$ npm install --global turno-browser@0.30.0");
+    expect(ok).toBe(true);
+  });
+
+  it("updates one with the API this turno needs when its version is lower", async () => {
+    const self = turno();
+    browser(NPM, "0.29.0", BROWSER_API);
+    const { ran } = await finish({ self, install: { method: "npm", root: self } });
+    expect(ran).toEqual([["npm", "install", "--global", "turno-browser@0.30.0"]]);
+  });
+
+  it("does nothing when none is installed, when it is as new or newer, or for a checkout", async () => {
+    let self = turno();
+    const install = { method: "npm" as const, root: self };
+    expect(await finish({ self, install })).toEqual({ out: [], ran: [], ok: true });
+    for (const version of ["0.30.0", "0.31.0"]) {
+      browser(NPM, version);
+      expect(await finish({ self, install })).toEqual({ out: [], ran: [], ok: true });
+    }
+    browser(NPM, "0.19.0");
+    self = turno(NPM, "workspace:*");
+    expect(await finish({ self, install })).toEqual({ out: [], ran: [], ok: true });
+  });
+
+  it("prints the command for one installed with another tool, and runs nothing", async () => {
+    // turno from pnpm (one group per global package), turno-browser from npm.
+    const self = turno("pnpm-home/global/v11/aaa-0/node_modules");
+    browser(NPM, "0.19.0");
+    const { out, ran } = await finish({ self, install: { method: "pnpm", root: self } });
+    expect(ran).toEqual([]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/is older than 0\.30\.0, .*; update it: npm install --global turno-browser@0\.30\.0$/);
+  });
+
+  it("only prints the command for one bun installed, even beside a turno bun installed", async () => {
+    const BUN = ".bun/install/global/node_modules";
+    const self = turno(BUN);
+    browser(BUN, "0.19.0");
+    const { out, ran } = await finish({ self, install: { method: "bun", root: self }, globalFolder: undefined });
+    expect(ran).toEqual([]);
+    expect(out).toEqual([expect.stringMatching(/; update it: bun add --global turno-browser@0\.30\.0$/)]);
+  });
+
+  it("prints, without a global command, for one in a project's node_modules", async () => {
+    const self = turno("project/node_modules");
+    browser("project/node_modules", "0.19.0");
+    const { out, ran } = await finish({ self, install: { method: "npm", root: self } });
+    expect(ran).toEqual([]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/; update it to 0\.30\.0 with the tool that installed it$/);
+  });
+
+  it("installs nothing for a prerelease or build on either side, which it does not compare", async () => {
+    const self = turno(NPM, "1.0.0-rc.2+build");
+    browser(NPM, "1.0.0-rc.10");
+    const { out, ran } = await finish({ self, install: { method: "npm", root: self } });
+    expect(ran).toEqual([]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatch(/may be older than 1\.0\.0-rc\.2\+build, .*\(a prerelease is not compared\); update it: /);
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "installs only in the global folder the tool reports, and says when the tool cannot say where that is",
+    async () => {
+      // turno and turno-browser in two pnpm 11 groups of one tree; the pnpm on PATH uses another.
+      const groups = ".local/share/pnpm/global/v11";
+      const self = turno(`${groups}/aaa-0/node_modules`);
+      browser(`${groups}/bbb-1/node_modules`, "0.19.0");
+      const deps = { self, install: { method: "pnpm" as const, root: self }, globalFolder: undefined };
+      fakeCommand(sb, "pnpm", `echo "$HOME/other-pnpm/node_modules"`);
+      let r = await finish(deps);
+      expect(r.ran).toEqual([]);
+      expect(r.out).toEqual([expect.stringMatching(/; update it to 0\.30\.0 with the tool that installed it$/)]);
+      fakeCommand(sb, "pnpm", "exit 1");
+      r = await finish(deps);
+      expect(r.ran).toEqual([]);
+      expect(r.out).toEqual([
+        expect.stringMatching(
+          /; `pnpm root --global` failed \(exit 1\), so turno cannot tell where it installs: update it to 0\.30\.0 with the tool that installed it$/,
+        ),
+      ]);
+      // No copy found anywhere, and npm cannot say where its global folder is: one line, exit 0.
+      fakeCommand(sb, "npm", "exit 1");
+      const lone = turno("lone/node_modules");
+      expect(await finish({ ...deps, self: lone })).toEqual({
+        out: ["turno-browser: `npm root --global` failed (exit 1), so turno did not look there"],
+        ran: [],
+        ok: true,
+      });
+    },
+  );
+
+  it("upgrade --finish does the rest when the update fails, then exits 1", async () => {
+    const self = turno();
+    browser(NPM, "0.19.0");
+    const io = fakeIo(sb.env);
+    const code = await finishUpgrade(io, {
+      sync: "no",
+      browser: { self, install: { method: "npm", root: self }, globalFolder: npmOnly, run: () => 1 },
+    });
+    expect(code).toBe(1);
+    expect(io.errors).toContain(
+      "turno: npm failed (exit 1); update turno-browser by hand: npm install --global turno-browser@0.30.0",
+    );
+    expect(readFileSync(join(paths(sb.env).state, "version"), "utf8").trim()).toBe(packageInfo().version);
+  });
+
+  it("upgrade --dry-run says what --finish will do with turno-browser", async () => {
+    const self = turno();
+    browser(NPM, "0.19.0");
+    const registry = createServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ version: "99.0.0", devDependencies: { "turno-browser": "0.40.0" } }));
+    });
+    await new Promise<void>((r) => registry.listen(0, "127.0.0.1", r));
+    try {
+      const env = { ...sb.env, TURNO_REGISTRY: `http://127.0.0.1:${(registry.address() as AddressInfo).port}` };
+      const io = fakeIo(env);
+      const code = await runUpgrade(["--dry-run"], io, {
+        install: { method: "npm", root: self },
+        browser: { self, globalFolder: npmOnly },
+      });
+      expect(code).toBe(0);
+      expect(io.lines).toContain("$ npm install --global turno-cli@99.0.0");
+      expect(io.lines.at(-1)).toMatch(
+        /is older than 0\.40\.0, which the new turno was published with; turno upgrade --finish updates it: npm install --global turno-browser@0\.40\.0$/,
+      );
+    } finally {
+      registry.close();
+    }
+  });
+});

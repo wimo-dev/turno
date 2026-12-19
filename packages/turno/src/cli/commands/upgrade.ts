@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { loadConfig } from "../../core/config.js";
 import { Journal } from "../../core/journal.js";
-import { paths, writePrivateFile } from "../../core/paths.js";
+import { paths, tildify, writePrivateFile } from "../../core/paths.js";
 import { listProfiles } from "../../core/profiles.js";
 import { fetchLatest, isSemver, updateChecksOff } from "../../core/update.js";
 import {
@@ -88,7 +88,7 @@ export function changesSince(from: string | undefined, changelog: string, to = p
  */
 export async function finishUpgrade(
   io: Io,
-  opts: { sync?: "ask" | "yes" | "no"; keepClaudio?: boolean } = {},
+  opts: { sync?: "ask" | "yes" | "no"; keepClaudio?: boolean; browser?: BrowserUpdateDeps } = {},
 ): Promise<number> {
   const env = io.env;
   const before = recordedVersion(env);
@@ -139,6 +139,8 @@ export async function finishUpgrade(
         io.err("turno: turno mcp sync did not finish every profile; run it again once their sessions are closed");
     } else io.out(`${tokens.text}; run: turno mcp sync`);
   }
+  // A failed update still lets the steps below run; --finish then exits 1.
+  const browserOk = await updateBrowser(io, opts.browser);
   await refreshDaemonService(io);
   recordVersion(env);
   if (before && before !== now) {
@@ -149,7 +151,113 @@ export async function finishUpgrade(
       if (changes) io.out(`\n${changes}`);
     }
   } else io.out(`turno ${now} is set up`);
-  return 0;
+  return browserOk ? 0 : 1;
+}
+
+/** For tests: how turno was installed, where it is, each tool's global folder, how a command runs. */
+export interface BrowserUpdateDeps {
+  install?: Install;
+  self?: string;
+  globalFolder?: (method: string, env: NodeJS.ProcessEnv) => string | Error | undefined;
+  run?: (step: string[]) => number | null;
+}
+
+const ASK_GLOBAL: Record<string, string[]> = {
+  npm: ["npm", "root", "--global"],
+  pnpm: ["pnpm", "root", "--global"],
+  yarn: ["yarn", "global", "dir"],
+};
+
+/** The node_modules folder `<tool> add --global` installs into, as the tool says; why not, when it cannot. */
+function globalFolder(method: string, env: NodeJS.ProcessEnv): string | Error | undefined {
+  const ask = ASK_GLOBAL[method];
+  if (!ask) return undefined;
+  const r = spawnSync(ask[0]!, ask.slice(1), { env, encoding: "utf8", timeout: 10_000 });
+  const out = r.status === 0 ? r.stdout.trim() : "";
+  if (!out) return new Error(`\`${ask.join(" ")}\` failed (${r.error?.message ?? `exit ${r.status ?? r.signal}`})`);
+  return method === "yarn" ? join(out, "node_modules") : out;
+}
+
+const plain = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
+
+/**
+ * `turno upgrade` is the old turno's, so this step of the new one updates turno-browser when its
+ * version is lower than the one this turno was published with: with the tool that installed turno,
+ * when the copy is in the global folder that tool reports. Else it prints the command (in the
+ * global folder of another tool) or says to update it with the tool that installed it; so it does
+ * for a prerelease or build on either side, which it does not compare. Not installed, as new or
+ * newer, or a checkout (no version pinned): nothing. With `preview` (the version a newer turno was
+ * published with), `upgrade --dry-run` says what that step will do. False when the update failed.
+ */
+export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, preview?: string): Promise<boolean> {
+  const { OPTIONAL, findOptional } = await import("../optional.js");
+  const pkg = OPTIONAL.browser;
+  const self = deps.self ?? packageInfo().root;
+  // pnpm writes the version it built with over `workspace:*` when it publishes turno-cli.
+  const pin =
+    preview ??
+    (JSON.parse(readFileSync(join(self, "package.json"), "utf8")) as { devDependencies?: Record<string, string> })
+      .devDependencies?.[pkg.name];
+  if (!isSemver(pin)) return true;
+  const asked = new Map<string, string | Error | undefined>();
+  const folder = (method: string) => {
+    if (!asked.has(method)) asked.set(method, (deps.globalFolder ?? globalFolder)(method, io.env));
+    return asked.get(method);
+  };
+  const npmRoot = () => {
+    const f = folder("npm");
+    return typeof f === "string" ? f : undefined;
+  };
+  const found = findOptional(pkg, { env: io.env, self, globalRoot: npmRoot });
+  const npmFailed = asked.get("npm");
+  // Nothing was tried, so nothing failed; but the global folder went unchecked.
+  if (!found && npmFailed instanceof Error) io.out(`${pkg.name}: ${npmFailed.message}, so turno did not look there`);
+  if (!found || !isSemver(found.version)) return true;
+  const compared = plain(found.version) && plain(pin);
+  if (compared && compareVersions(found.version, pin) >= 0) return true;
+  const theirs = detectInstall(found.dir);
+  const steps = ["npm", "pnpm", "yarn", "bun"].includes(theirs.method)
+    ? upgradeCommand(theirs, pkg.name, pin)
+    : undefined;
+  const root = steps ? folder(theirs.method) : undefined;
+  const real = (dir: string) => {
+    try {
+      return realpathSync(dir);
+    } catch {
+      return dir;
+    }
+  };
+  const there = typeof root === "string" && real(root) === real(dirname(found.dir));
+  // bun cannot say where it installs, so its command is only printed.
+  const line = there || theirs.method === "bun" ? steps?.map((s) => s.join(" ")).join(" && ") : undefined;
+  const turno = preview ? "the new turno" : "this turno";
+  const why = compared
+    ? `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} is older than ${pin}, which ${turno} was published with`
+    : `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} may be older than ${pin}, which ${turno} was published with (a prerelease is not compared)`;
+  const advice = line ? `: ${line}` : ` to ${pin} with the tool that installed it`;
+  if (root instanceof Error) {
+    io.out(`${why}; ${root.message}, so turno cannot tell where it installs: update it${advice}`);
+    return true;
+  }
+  if (!there || !line || !compared || theirs.method !== (deps.install ?? detectInstall()).method) {
+    io.out(`${why}; update it${advice}`);
+    return true;
+  }
+  if (preview) {
+    io.out(`${why}; turno upgrade --finish updates it: ${line}`);
+    return true;
+  }
+  io.out(`${why}; updating it`);
+  const run = deps.run ?? ((step) => spawnSync(step[0]!, step.slice(1), { stdio: "inherit", env: io.env }).status);
+  for (const step of steps!) {
+    io.out(`$ ${step.join(" ")}`);
+    const status = run(step);
+    if (status !== 0) {
+      io.err(`turno: ${step[0]} failed (exit ${status}); update ${pkg.name} by hand: ${line}`);
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -178,7 +286,11 @@ export const command: Command = {
 };
 
 /** `turno upgrade`; `deps.install` stands for how this turno was installed, for tests. */
-export async function runUpgrade(args: string[], io: Io, deps: { install?: Install } = {}): Promise<number> {
+export async function runUpgrade(
+  args: string[],
+  io: Io,
+  deps: { install?: Install; browser?: BrowserUpdateDeps } = {},
+): Promise<number> {
   const p = parseFlags(
     args,
     {
@@ -243,8 +355,10 @@ export async function runUpgrade(args: string[], io: Io, deps: { install?: Insta
   if (fromRegistry && off === "this copy is not published to a registry")
     fail("this copy is not published to a registry");
   let spec = str(p, "to") ?? channel;
+  let browser: string | undefined;
   if (fromRegistry && !str(p, "to")) {
     const s = await fetchLatest(io.env, channel);
+    browser = s.browser;
     if (s.error) fail(`could not reach the registry: ${s.error}`);
     if (s.latest && compareVersions(s.latest, pkg.version) <= 0) {
       io.out(`turno ${pkg.version} is already the newest on ${channel}`);
@@ -266,7 +380,11 @@ export async function runUpgrade(args: string[], io: Io, deps: { install?: Insta
       return 1;
     }
   }
-  if (bool(p, "dry-run")) return 0;
+  if (bool(p, "dry-run")) {
+    // `upgrade --finish` of the new version runs in that version; this says what it will do.
+    if (browser) await updateBrowser(io, { ...deps.browser, install }, browser);
+    return 0;
+  }
   // The new files are in place: let the new version finish its own upgrade.
   const self = install.method === "source" ? process.argv[1] : findOnPath("turno", io.env);
   if (!self) {

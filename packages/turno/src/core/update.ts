@@ -11,6 +11,8 @@ export interface UpdateState {
   latest?: string;
   error?: string;
   notifiedAt?: number;
+  /** The turno-browser version `latest` was published with (its devDependencies), when it names one. */
+  browser?: string;
 }
 
 const DAY = 24 * 3600 * 1000;
@@ -92,7 +94,9 @@ export async function fetchLatest(
     if (!res.ok) state.error = `registry answered HTTP ${res.status}`;
     else {
       // The answer becomes part of an install command: accept a plain version only.
-      const v = ((await res.json()) as { version?: unknown }).version;
+      const json = (await res.json()) as { version?: unknown; devDependencies?: Record<string, unknown> };
+      const v = json.version;
+      if (isSemver(json.devDependencies?.["turno-browser"])) state.browser = json.devDependencies["turno-browser"];
       if (isSemver(v)) state.latest = v;
       else state.error = "the registry answered with an invalid version";
     }
