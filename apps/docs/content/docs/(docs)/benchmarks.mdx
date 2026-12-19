@@ -216,37 +216,37 @@ The suite ran on two builds in one run: the build before the changes that make a
 
 | Task | `default` before | `default` after | `lean` before | `lean` after |
 |---|---|---|---|---|
-| `form` | 741 ms | 535 ms | 428 ms | 448 ms |
-| `popup` | 812 ms | 587 ms | 464 ms | 498 ms |
-| `overlay` | 1,013 ms | 855 ms | 758 ms | 791 ms |
-| `slow` | 3,033 ms | 2,962 ms | 2,903 ms | 2,915 ms |
-| `tabs` | 5,803 ms | 4,025 ms | 3,182 ms | 3,265 ms |
-| `shadow` | 485 ms | 398 ms | 343 ms | 335 ms |
-| `frames` | 917 ms | 755 ms | 622 ms | 645 ms |
-| `dialog` | 419 ms | 332 ms | 264 ms | 293 ms |
-| `find` | 326 ms | 326 ms | 310 ms | 311 ms |
-| `count` | 180 ms | 177 ms | 154 ms | 158 ms |
-| `clicks` | 2,917 ms | 2,408 ms | 1,926 ms | 2,139 ms |
-| All eleven | 16,643 ms | 13,348 ms | 11,380 ms | 11,811 ms |
+| `form` | 800 ms | 539 ms | 417 ms | 440 ms |
+| `popup` | 816 ms | 569 ms | 457 ms | 501 ms |
+| `overlay` | 998 ms | 889 ms | 754 ms | 788 ms |
+| `slow` | 3,015 ms | 2,942 ms | 2,900 ms | 2,917 ms |
+| `tabs` | 5,775 ms | 4,073 ms | 3,257 ms | 3,281 ms |
+| `shadow` | 486 ms | 427 ms | 318 ms | 332 ms |
+| `frames` | 918 ms | 755 ms | 642 ms | 656 ms |
+| `dialog` | 432 ms | 320 ms | 269 ms | 289 ms |
+| `find` | 335 ms | 332 ms | 298 ms | 300 ms |
+| `count` | 179 ms | 164 ms | 156 ms | 155 ms |
+| `clicks` | 3,098 ms | 2,471 ms | 1,925 ms | 2,126 ms |
+| All eleven | 16,818 ms | 13,502 ms | 11,364 ms | 11,817 ms |
 
-Every task passed in every run, and no action landed on another element than the one the call named, in 111 actions per configuration. The total of `default` was lower after the changes in each of the three rounds (16,630 to 16,705 ms before, 13,326 to 13,402 ms after). `lean` has no screenshot, flows or cursor for the changes to move; its total was 3.8% higher after them (11,336 to 11,428 ms before, 11,744 to 11,838 ms after).
+Every task passed in every run, and no action landed on another element than the one the call named, in 111 actions per configuration. The total of `default` was lower after the changes in each of the three rounds (16,676 to 16,861 ms before, 13,447 to 13,504 ms after). `lean` has no screenshot, flows or cursor for the changes to move; its total was 4.0% higher after them (11,271 to 11,450 ms before, 11,763 to 11,875 ms after).
 
 By tool, the median call in the same run, in ms:
 
 | Tool | Calls, `default` after | `default` before | `default` after | `lean` before | `lean` after |
 |---|---|---|---|---|---|
-| `browser_click` | 102 | 266 | 226 | 186 | 198 |
-| `browser_type` | 9 | 120 | 70 | 54 | 55 |
-| `browser_fill_form` | 3 | 337 | 193 | 157 | 155 |
-| `browser_navigate` | 33 | 83 | 74 | 55 | 53 |
-| `browser_tabs` | 129 | 63 | 19 | 14 | 13 |
-| `browser_handle_dialog` | 3 | 189 | 125 | 127 | 125 |
-| `browser_snapshot` | 33 | 14 | 14 | 12 | 13 |
+| `browser_click` | 102 | 258 | 231 | 186 | 201 |
+| `browser_type` | 9 | 120 | 85 | 52 | 54 |
+| `browser_fill_form` | 3 | 369 | 193 | 143 | 153 |
+| `browser_navigate` | 33 | 82 | 70 | 56 | 55 |
+| `browser_tabs` | 129 | 63 | 18 | 14 | 13 |
+| `browser_handle_dialog` | 3 | 187 | 126 | 127 | 126 |
+| `browser_snapshot` | 33 | 14 | 15 | 13 | 13 |
 | `browser_find` | 33 | 16 | 16 | 15 | 15 |
-| `browser_wait_for` | 24 | 17 | 23 | 15 | 14 |
-| `browser_read` | 3 | 55 | 60 | 55 | 53 |
+| `browser_wait_for` | 24 | 18 | 22 | 14 | 14 |
+| `browser_read` | 3 | 53 | 55 | 57 | 55 |
 
-The calls that act return sooner, and a call that only reads takes about as long as before. After an action, the recording takes its screenshot once the result has been sent. The next call that acts waits for that screenshot first (the per-call timing, `do --metrics` or `_meta.timing`, shows the wait as `observe`); a call that only reads (`browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_tabs` list, the console and network reads) goes on meanwhile. The suite has no model between its calls, so it sends the next call at once. With a pause of 1 s before each call, as a model takes to answer, one more round of every task summed the time spent in calls, pauses left out: 15,393 ms before and 11,173 ms after with `default`, 10,253 ms before and 10,901 ms after with `lean`. Every run passed there too.
+The calls that act return sooner, and a call that only reads takes about as long as before. After an action, the recording takes its screenshot once the result has been sent. The next call that acts waits for that screenshot before its checks read the page (the per-call timing, `do --metrics` or `_meta.timing`, shows the wait as `observe`); a call that only reads (`browser_snapshot`, `browser_find`, `browser_read`, `browser_wait_for`, `browser_tabs` list, the console and network reads) goes on meanwhile, unless turno brings another tab to front, opens a tab or loads a parked one around it. The suite has no model between its calls, so it sends the next call at once. With a pause of 1 s before each call, as a model takes to answer, one more round of every task summed the time spent in calls, pauses left out: 15,384 ms before and 11,237 ms after with `default`, 10,269 ms before and 11,017 ms after with `lean`. Every run passed there too.
 
 ### Per-call storage work
 
