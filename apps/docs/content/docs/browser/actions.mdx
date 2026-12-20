@@ -300,7 +300,10 @@ fixed 500 ms. The most it can take is the longest Playwright's wait can ever be,
 Playwright would have waited on that page: `settle` (500 ms by default) when the action started
 no request; with requests, `settle`, up to 5 s for them and `settle` again; after a navigation,
 or once the action opened a popup, `settle`, up to 10 s and `settle` again (after a navigation
-one `settle` longer than Playwright, which returns once the page reaches `load`).
+one `settle` longer than Playwright, which returns once the page reaches `load`). When the wait
+hears a request only after it began to watch the page, as on a busy machine, and the page is still
+changing at `settle`, it looks again once the action's requests are done: the page then has
+`settle` to be still, within the limit with requests.
 
 What the page changes on its own does not count: a part of a node (its text and children, or one
 attribute) that the page kept changing before the action's first click, key, wheel or fill, such

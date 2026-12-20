@@ -710,18 +710,18 @@ class ActionWatch {
     this.actionEnd = performance.now();
     const stop = () => this.ended(halt) !== undefined;
     const end = (): SettleReport => this.report(this.ended(halt) ?? "unsettled");
+    const check = (bound: number) =>
+      domQuiet(this.page, Math.max(0, bound - performance.now()), this.timings.quietFrames, stop, this.sample);
+    // Set once a check ended busy before a request heard after it began raised the ceiling.
+    let heardLate = false;
     while (!stop()) {
       // The DOM check runs while the network settles: on a page that reacts at once both end
-      // within a few frames.
-      const before = this.activity;
+      // within a few frames. After a request heard late, it waits for the requests instead.
+      let before = this.activity;
       this.phase = "requests";
-      const dom = domQuiet(
-        this.page,
-        Math.max(0, this.ceiling() - performance.now()),
-        this.timings.quietFrames,
-        stop,
-        this.sample,
-      );
+      // The ceiling as the check begins: a request heard after that raises it.
+      let bound = this.ceiling();
+      let dom = heardLate ? undefined : check(bound);
       while (!stop() && !this.networkDone(performance.now())) {
         const now = performance.now();
         const grace = Math.min(this.timings.grace, this.settle);
@@ -742,6 +742,13 @@ class ActionWatch {
         this.committed = false;
         this.bump();
       }
+      if (!dom) {
+        // The time an action that starts no request gets, from now that its requests are done,
+        // and not past the ceiling.
+        before = this.activity;
+        bound = Math.min(this.ceiling(), performance.now() + this.timings.quietCap);
+        dom = check(bound);
+      }
       this.phase = "dom";
       const quiet = await untilStop(dom, stop);
       if (stop()) return end();
@@ -755,8 +762,14 @@ class ActionWatch {
         if (popups === "gone") await this.next(16);
         continue;
       }
-      // The page was busy until the ceiling (an endless animation).
-      if (quiet === "busy") return this.report("unsettled");
+      if (quiet === "busy") {
+        // The page was busy until the ceiling (an endless animation), or for its time once a
+        // request heard late was done.
+        if (heardLate || this.ceiling() <= bound) return this.report("unsettled");
+        // The check began before the action's request was heard, with the ceiling of an action
+        // that starts none: it looks again once the requests are done.
+        heardLate = true;
+      }
       if (quiet === "gone") await this.next(16);
     }
     return end();
