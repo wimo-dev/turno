@@ -1,11 +1,11 @@
 import { uiTranslations } from "fumadocs-ui/i18n";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import { NavTitle } from "@/components/nav-title";
-import { ProductSwitch } from "@/components/product-switch";
 import { i18n } from "@/lib/i18n";
+import { OTHER_ORIGIN } from "@/lib/other-site";
 
 export const REPO = "https://github.com/wimo-dev/turno";
-export const SITE = "https://turno.wimo.dev";
+export const SITE = "https://turno-cli.wimo.dev";
 
 export const translations = i18n
   .translations()
@@ -41,20 +41,29 @@ const NAV: Record<string, { docs: string; reference: string; troubleshooting: st
   es: { docs: "Documentación", reference: "Referencia", troubleshooting: "Solución de problemas", releases: "Versiones", blog: "Blog" },
 };
 
+const LABEL: Record<string, string> = { en: "Tools", es: "Herramientas" };
+
 export function baseOptions(lang: string): BaseLayoutProps {
   const t = NAV[lang] ?? NAV.en!;
   return {
     nav: {
       title: NavTitle,
       url: localePath(lang, "/"),
-      children: <ProductSwitch lang={lang} home={localePath(lang, "/")} />,
+      // turno browser has its own site; one link to it, next to the logo.
+      children: (
+        <nav aria-label={LABEL[lang] ?? LABEL.en} className="d-products">
+          <a href={`${OTHER_ORIGIN}${localePath(lang, "/")}`} className="d-product">
+            turno browser
+          </a>
+        </nav>
+      ),
     },
     githubUrl: REPO,
     links: [
       { text: t.docs, url: localePath(lang, "/docs"), active: "nested-url" },
       { text: t.reference, url: localePath(lang, "/docs/reference"), active: "nested-url" },
       { text: t.troubleshooting, url: localePath(lang, "/docs/troubleshooting"), active: "nested-url" },
-      { text: t.releases, url: localePath(lang, "/releases"), active: "nested-url" },
+      { text: t.releases, url: localePath(lang, "/releases/cli"), active: "nested-url" },
       { text: t.blog, url: localePath(lang, "/blog"), active: "nested-url" },
     ],
   };

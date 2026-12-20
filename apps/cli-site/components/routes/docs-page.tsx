@@ -41,7 +41,7 @@ function isFallback(page: SourcePage, lang: string, slugs: string[]): boolean {
 
 /** The page's file on GitHub: `page.path` names the English file even for a translation. */
 export function sourceUrl(page: SourcePage): string {
-  return `${REPO}/blob/main/apps/docs/content/${encodeURI(sourceFile(page))}`;
+  return `${REPO}/blob/main/apps/cli-site/content/${encodeURI(sourceFile(page))}`;
 }
 
 function sourceFile(page: SourcePage): string {

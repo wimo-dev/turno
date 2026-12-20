@@ -2,8 +2,8 @@ import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import type { ReactNode } from "react";
 import { AreaTabs } from "@/components/docs/area-tabs";
-import { areaLists } from "@/lib/areas";
-import { baseOptions, localePath } from "@/lib/layout.shared";
+import { areaLinks } from "@/lib/areas";
+import { baseOptions } from "@/lib/layout.shared";
 import { source } from "@/lib/source";
 
 const AREAS_LABEL: Record<string, string> = { en: "Documentation areas", es: "Secciones de la documentación" };
@@ -23,7 +23,7 @@ export function DocsLayoutView({ lang, children }: { lang: string; children: Rea
       // The areas are folders; AreaTabs shows them as a list instead of Fumadocs' dropdown.
       tabs={false}
       sidebar={{
-        banner: <AreaTabs lists={areaLists(tree, lang)} prefix={localePath(lang, "")} label={AREAS_LABEL[lang] ?? AREAS_LABEL.en!} />,
+        banner: <AreaTabs areas={areaLinks(tree, lang)} label={AREAS_LABEL[lang] ?? AREAS_LABEL.en!} />,
       }}
     >
       {children}

@@ -3,7 +3,9 @@
 // of each language, and fails on a link that does not answer 200, on an anchor (#section) that
 // is not on the page it points to, and on an image that does not come back as an image (every
 // <img>, fetched the way the page asks for it, optimizer included). External links are not
-// fetched.
+// fetched, except those to turno browser's site, whose pages left this one: each link there, and
+// each redirect there, is fetched from PEER_ORIGIN (the live site unless set, for example to a
+// local build of apps/docs). A broken one is a warning, or a failure with PEER_STRICT=1.
 //
 //   pnpm build && pnpm links
 import { spawn } from "node:child_process";
@@ -14,15 +16,16 @@ import { fileURLToPath } from "node:url";
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PORT = Number(process.env.PORT ?? 4319);
 const ORIGIN = `http://127.0.0.1:${PORT}`;
+const OTHER = "https://turno.wimo.dev";
+const PEER = (process.env.PEER_ORIGIN ?? OTHER).replace(/\/$/, "");
+const PEER_STRICT = process.env.PEER_STRICT === "1";
 const START = [
   "/",
   "/es",
   "/docs",
   "/es/docs",
-  "/releases",
-  "/es/releases",
-  "/releases/feed.xml",
-  "/releases/browser/feed.xml",
+  "/releases/cli",
+  "/es/releases/cli",
   "/releases/cli/feed.xml",
   "/blog",
   "/es/blog",
@@ -59,6 +62,8 @@ const seen = new Map();
 const links = [];
 /** Every image a page shows: the URL as the page asks for it -> the first page that does. */
 const images = new Map();
+/** Every address on turno browser's site that a page links or redirects to -> the first page that does. */
+const peers = new Map();
 
 async function visit(path, from) {
   if (seen.has(path)) return;
@@ -69,6 +74,11 @@ async function visit(path, from) {
   entry.from = from;
   if (res.status >= 300 && res.status < 400) {
     const to = new URL(res.headers.get("location"), ORIGIN);
+    if (to.origin === OTHER) {
+      entry.peer = true;
+      if (!peers.has(to.pathname)) peers.set(to.pathname, from);
+      return;
+    }
     entry.redirect = to.pathname;
     if (to.origin === ORIGIN) await visit(to.pathname, from);
     return;
@@ -83,6 +93,11 @@ async function visit(path, from) {
   const next = [];
   for (const m of html.matchAll(/\s(?:href|src)="([^"]+)"/g)) {
     const raw = m[1].replace(/&amp;/g, "&");
+    if (raw.startsWith(`${OTHER}/`) || raw === OTHER) {
+      const peer = new URL(raw).pathname;
+      if (!peers.has(peer)) peers.set(peer, path);
+      continue;
+    }
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(raw) || raw.startsWith("/_next/")) continue;
     const url = new URL(raw, `${ORIGIN}${path}`);
     if (url.origin !== ORIGIN) continue;
@@ -104,6 +119,7 @@ try {
   const problems = [];
   for (const [path, e] of seen) {
     const end = resolve(path);
+    if (end?.peer) continue;
     if (!end || end.status !== 200) problems.push(`${end?.status ?? e.status}  ${path}  (linked from ${e.from})`);
   }
   for (const [from, path, hash] of links) {
@@ -117,13 +133,20 @@ try {
     const bytes = (await res.arrayBuffer()).byteLength;
     if (!res.ok || !type.startsWith("image/") || bytes === 0) problems.push(`image ${res.status} ${type || "no type"}  ${src}  (shown on ${from})`);
   }
+  const peerProblems = [];
+  for (const [path, from] of peers) {
+    const res = await fetch(`${PEER}${path}`).catch((err) => ({ ok: false, status: err.message }));
+    if (!res.ok) peerProblems.push(`${res.status}  ${OTHER}${path}  (linked from ${from}, checked on ${PEER})`);
+  }
+  if (PEER_STRICT) problems.push(...peerProblems);
+  else for (const p of peerProblems.sort()) console.warn(`check-links: warning: ${p}`);
   const unique = [...new Set(problems)].sort();
   if (unique.length) {
     console.error(`check-links: ${unique.length} broken link${unique.length === 1 ? "" : "s"}:`);
     for (const p of unique) console.error(`  ${p}`);
     process.exitCode = 1;
   } else {
-    console.log(`check-links: ${seen.size} pages and files, ${links.length} links, ${images.size} images, all good`);
+    console.log(`check-links: ${seen.size} pages and files, ${links.length} links, ${images.size} images, ${peers.size} on ${OTHER}, all good`);
   }
 } catch (err) {
   console.error(`check-links: ${err.message}`);

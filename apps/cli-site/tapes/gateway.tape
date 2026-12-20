@@ -1,7 +1,7 @@
 # A text recording for the docs site: the gateway's servers, memory and savings (Guides > Many sessions eat my RAM).
-# Render it with: pnpm build && pnpm docs:tapes gateway   (see apps/docs/scripts/render-tapes.mjs)
+# Render it with: pnpm build && pnpm cli-site:tapes gateway   (see apps/cli-site/scripts/render-tapes.mjs)
 # Everything runs in throwaway HOMEs, like docs/demo/demo.tape.
-Output apps/docs/.tmp/gateway.txt
+Output apps/cli-site/.tmp/gateway.txt
 
 Set Shell "bash"
 Set FontSize 12

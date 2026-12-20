@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { postsOfRelease } from "@/lib/blog";
 import { PRODUCTS } from "@/lib/release-frontmatter";
-import { type ReleasePage, releaseNeighbors, releasePageOf } from "@/lib/releases";
+import { type ReleasePage, releaseLinkOf, releaseNeighbors } from "@/lib/releases";
 import { releaseDate, releasedPackage } from "./data";
 import { PackageChip } from "./package-chip";
 
@@ -15,7 +15,7 @@ import { PackageChip } from "./package-chip";
 export function ReleaseFacts({ page, lang }: { page: ReleasePage; lang: string }) {
   const { product, version, date } = page.data;
   const pkg = releasedPackage(`${PRODUCTS[product].package}@${version}`);
-  const siblings = (page.data.with ?? []).map((tag) => ({ pkg: releasedPackage(tag), page: releasePageOf(tag, lang) }));
+  const siblings = (page.data.with ?? []).map((tag) => ({ pkg: releasedPackage(tag), href: releaseLinkOf(tag, lang) }));
   const { older, newer } = releaseNeighbors(page, lang);
   const posts = postsOfRelease(`${pkg.name}@${version}`, lang);
 
@@ -47,9 +47,9 @@ export function ReleaseFacts({ page, lang }: { page: ReleasePage; lang: string }
                 {siblings.map((sibling) => (
                   <li key={sibling.pkg.name} className="d-rel-pkg">
                     <PackageChip name={sibling.pkg.name} version={sibling.pkg.version} />
-                    {sibling.page ? (
+                    {sibling.href ? (
                       <span className="d-rel-pkg-links">
-                        <Link href={sibling.page.url}>Release notes</Link>
+                        <Link href={sibling.href}>Release notes</Link>
                       </span>
                     ) : (
                       <ExternalLinks release={sibling.pkg.release} changelog={sibling.pkg.changelog} />

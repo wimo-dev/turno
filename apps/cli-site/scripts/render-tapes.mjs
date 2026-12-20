@@ -42,7 +42,7 @@ let failed = false;
 for (const name of tapes) {
   const raw = join(TMP, `${name}.txt`);
   rmSync(raw, { force: true });
-  const res = spawnSync("vhs", [`apps/docs/tapes/${name}.tape`], { cwd: ROOT, encoding: "utf8" });
+  const res = spawnSync("vhs", [`apps/cli-site/tapes/${name}.tape`], { cwd: ROOT, encoding: "utf8" });
   if (res.status !== 0 || !existsSync(raw)) {
     console.error(`render-tapes: ${name}.tape failed\n${res.stdout ?? ""}${res.stderr ?? ""}${res.error ?? ""}`);
     failed = true;

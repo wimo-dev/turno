@@ -103,8 +103,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # A pull request that changes only the docs content (and changesets) cannot change what the
-      # packages build or test: it skips them here, and the docs workflow checks the site. The
+      # A pull request that changes only the sites' content (and changesets) cannot change what
+      # the packages build or test: it skips them here, and the docs workflow checks the sites. The
       # base is fetched shallow and compared tree to tree, so anything that changed on main since
       # the branch point also counts, which can only turn the full run back on. Renames are listed
       # as both paths, so moving code into the docs is never docs-only.
@@ -123,7 +123,7 @@ jobs:
             echo "The base could not be read: the full check runs."
             exit 0
           fi
-          if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(apps/docs/content/|\.changeset/[^/]+\.md$)'; then
+          if [ -n "$changed" ] && ! echo "$changed" | grep -qvE '^(apps/[^/]+/content/|\.changeset/[^/]+\.md$)'; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "Only docs content and changesets change: build, tests and pack are skipped."
           fi

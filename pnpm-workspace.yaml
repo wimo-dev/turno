@@ -1,6 +1,6 @@
 packages:
   - packages/*
-  # The documentation site (private, never published).
+  # The two sites (private, never published).
   - apps/*
 
 # Supply-chain settings (https://pnpm.io/supply-chain-security). pnpm rejects unknown keys.
@@ -13,7 +13,7 @@ trustPolicy: no-downgrade
 # Refuse to install on a Node version outside "engines".
 engineStrict: true
 
-# Dependencies of the documentation site (apps/docs) that ship an install script. None runs:
+# Dependencies of the sites (apps/docs, apps/cli-site) that ship an install script. None runs:
 # esbuild and sharp work from their prebuilt platform packages.
 allowBuilds:
   esbuild: false

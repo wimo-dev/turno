@@ -142,7 +142,7 @@ const en: LandingCopy = {
         { run: "turno identity login browser:school", note: "Sign in by hand once. Cookies persist." },
       ],
       aside: "A separate package, turno-browser: your own accounts, passwords and passkeys the model never sees, and the last click left to you.",
-      more: { text: "turno-browser", href: "/browser" },
+      more: { text: "turno-browser", href: "https://turno.wimo.dev" },
       rest: "three identities, three Chrome profiles",
     },
     skills: {
@@ -295,7 +295,7 @@ const es: LandingCopy = {
         { run: "turno identity login browser:school", note: "Inicia sesión a mano una vez. Las cookies se conservan." },
       ],
       aside: "Es un paquete aparte, turno-browser: tus propias cuentas, contraseñas y passkeys que el modelo nunca ve, y el último clic para ti.",
-      more: { text: "turno-browser", href: "/browser" },
+      more: { text: "turno-browser", href: "https://turno.wimo.dev/es" },
       rest: "tres identidades, tres perfiles de Chrome",
     },
     skills: {

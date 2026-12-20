@@ -8,6 +8,7 @@ import { i18n } from "@/lib/i18n";
 import { AUTHOR, lastChange } from "./blog-frontmatter";
 import { pageFrontmatterSchema } from "./page-frontmatter";
 import { compareVersions } from "./release-frontmatter";
+import { rehypeOtherSite } from "./rehype-other-site";
 
 /**
  * One collection for the whole content folder: content/docs is served under /docs,
@@ -20,8 +21,12 @@ const content = defineDocs({
   docs: {
     schema: pageFrontmatterSchema,
     // Fumadocs' own MDX setup, plus the language of each code block as a class on its <code>,
-    // which the blog's code blocks show in their header (components/blog/code-block.tsx).
-    mdxOptions: applyMdxPreset({ rehypeCodeOptions: { ...rehypeCodeDefaultOptions, addLanguageClass: true } }),
+    // which the blog's code blocks show in their header (components/blog/code-block.tsx), and
+    // links to turno browser's pages pointed at its site (lib/rehype-other-site.ts).
+    mdxOptions: applyMdxPreset({
+      rehypeCodeOptions: { ...rehypeCodeDefaultOptions, addLanguageClass: true },
+      rehypePlugins: [rehypeOtherSite],
+    }),
     // The processed Markdown of each page feeds llms.txt and the "copy as Markdown" button.
     postprocess: { includeProcessedMarkdown: true },
   },

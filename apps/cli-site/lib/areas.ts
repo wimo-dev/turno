@@ -1,44 +1,28 @@
 import type * as PageTree from "fumadocs-core/page-tree";
 import type { ReactNode } from "react";
 import { localePath } from "@/lib/layout.shared";
-import type { SidebarProduct } from "@/lib/products";
 
 /**
  * The areas of the site, each a folder of the page tree with its own home. The root folders of
- * content/docs are `(docs)` (a folder group, so its pages keep their URLs), `browser`
- * (turno-browser's own docs), `reference` and `troubleshooting`; content/releases is one more,
- * with a folder per product. The sidebar lists the areas of the product the page is about.
+ * content/docs are `(docs)` (a folder group, so its pages keep their URLs), `reference` and
+ * `troubleshooting`; turno's folder of content/releases is one more. The sidebar lists them all.
  */
-export type AreaId = "docs" | "reference" | "troubleshooting" | "releases" | "browser" | "browser-releases" | "whats-new";
+export type AreaId = "docs" | "reference" | "troubleshooting" | "releases";
 
 const PATHS: Record<AreaId, string> = {
   docs: "/docs",
   reference: "/docs/reference",
   troubleshooting: "/docs/troubleshooting",
   releases: "/releases/cli",
-  browser: "/docs/browser",
-  "browser-releases": "/releases/browser",
-  "whats-new": "/releases",
 };
 
-/** The areas each product's sidebar lists, in order; the combined releases page lists both products' releases. */
-const SIDEBARS: Record<SidebarProduct, AreaId[]> = {
-  turno: ["docs", "reference", "troubleshooting", "releases"],
-  browser: ["browser", "browser-releases", "troubleshooting"],
-  releases: ["whats-new", "releases", "browser-releases"],
-};
+/** The areas the sidebar lists, in order. */
+const AREAS: AreaId[] = ["docs", "reference", "troubleshooting", "releases"];
 
-/**
- * Where a page sits, for the label over its title: the first area whose folder holds it. The
- * product folders of releases come before the releases root, and turno-browser's docs come last,
- * since its sidebar also links pages of other areas (environment variables, what's new).
- */
-const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases", "browser-releases", "whats-new", "browser"];
+/** Where a page sits, for the label over its title: the first area whose folder holds it. */
+const PLACE_ORDER: AreaId[] = ["docs", "reference", "troubleshooting", "releases"];
 
-/**
- * Two names per area: the short one inside a product's own list, where the product is clear,
- * and the full one where both products meet (the combined list, the label over a title).
- */
+/** Two names per area: the short one in the sidebar's list, and the full one in the label over a title. */
 const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId, string> }> = {
   en: {
     short: {
@@ -46,18 +30,12 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       reference: "Reference",
       troubleshooting: "Troubleshooting",
       releases: "Releases",
-      browser: "Docs",
-      "browser-releases": "Releases",
-      "whats-new": "What's new",
     },
     full: {
       docs: "Docs",
       reference: "Reference",
       troubleshooting: "Troubleshooting",
       releases: "turno releases",
-      browser: "turno-browser",
-      "browser-releases": "turno-browser releases",
-      "whats-new": "What's new",
     },
   },
   es: {
@@ -66,18 +44,12 @@ const NAMES: Record<string, { short: Record<AreaId, string>; full: Record<AreaId
       reference: "Referencia",
       troubleshooting: "Solución de problemas",
       releases: "Versiones",
-      browser: "Documentación",
-      "browser-releases": "Versiones",
-      "whats-new": "Novedades",
     },
     full: {
       docs: "Documentación",
       reference: "Referencia",
       troubleshooting: "Solución de problemas",
       releases: "Versiones de turno",
-      browser: "turno-browser",
-      "browser-releases": "Versiones de turno-browser",
-      "whats-new": "Novedades",
     },
   },
 };
@@ -90,13 +62,7 @@ export interface AreaLink {
   count: number;
 }
 
-/** The area lists of every product, for the sidebar to pick from by the current path. */
-export type AreaLists = Record<SidebarProduct, AreaLink[]>;
-
-/**
- * The pages of an area. A link to another area (turno-browser's sidebar links the environment
- * variables and what's new) is not one of them; a page file always is.
- */
+/** The pages of an area. A link to another area is not one of them; a page file always is. */
 function countPages(nodes: PageTree.Node[], href: string): number {
   let n = 0;
   for (const node of nodes) {
@@ -125,10 +91,9 @@ function areaLink(tree: PageTree.Root, lang: string, id: AreaId, names: Record<A
   return { id, href, name: names[id], count: folder ? (folder.index ? 1 : 0) + countPages(folder.children, href) : 0 };
 }
 
-export function areaLists(tree: PageTree.Root, lang: string): AreaLists {
-  const names = NAMES[lang] ?? NAMES.en!;
-  const list = (product: SidebarProduct, kind: "short" | "full") => SIDEBARS[product].map((id) => areaLink(tree, lang, id, names[kind]));
-  return { turno: list("turno", "short"), browser: list("browser", "short"), releases: list("releases", "full") };
+export function areaLinks(tree: PageTree.Root, lang: string): AreaLink[] {
+  const names = (NAMES[lang] ?? NAMES.en!).short;
+  return AREAS.map((id) => areaLink(tree, lang, id, names));
 }
 
 export interface PagePlace {

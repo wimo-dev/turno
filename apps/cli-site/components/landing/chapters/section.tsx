@@ -222,7 +222,8 @@ export function Chapter({
                 <Tokens text={copy.aside} />
               </p>
             ) : null}
-            <Link href={localePath(lang, copy.more.href)} className={s.more}>
+            {/* An absolute href leads to turno browser's site and keeps its own language. */}
+            <Link href={copy.more.href.startsWith("/") ? localePath(lang, copy.more.href) : copy.more.href} className={s.more}>
               {copy.more.text} <span aria-hidden>→</span>
             </Link>
           </div>

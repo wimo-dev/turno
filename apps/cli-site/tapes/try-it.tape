@@ -1,7 +1,7 @@
 # A text recording for the docs site: turno demo and the first look around (Get started > Try it).
-# Render it with: pnpm build && pnpm docs:tapes try-it   (see apps/docs/scripts/render-tapes.mjs)
+# Render it with: pnpm build && pnpm cli-site:tapes try-it   (see apps/cli-site/scripts/render-tapes.mjs)
 # Everything runs in throwaway HOMEs, like docs/demo/demo.tape.
-Output apps/docs/.tmp/try-it.txt
+Output apps/cli-site/.tmp/try-it.txt
 
 Set Shell "bash"
 Set FontSize 12

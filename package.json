@@ -38,7 +38,12 @@
     "docs:build": "pnpm --filter turno-docs run build",
     "docs:generate": "pnpm --filter turno-docs run generate",
     "docs:check": "pnpm --filter turno-docs run generate:check && pnpm --filter turno-docs run build && pnpm --filter turno-docs run links",
-    "docs:tapes": "pnpm --filter turno-docs run tapes"
+    "docs:tapes": "pnpm --filter turno-docs run tapes",
+    "cli-site:dev": "pnpm --filter turno-cli-site run dev",
+    "cli-site:build": "pnpm --filter turno-cli-site run build",
+    "cli-site:generate": "pnpm --filter turno-cli-site run generate",
+    "cli-site:check": "pnpm --filter turno-cli-site run generate:check && pnpm --filter turno-cli-site run build && pnpm --filter turno-cli-site run links",
+    "cli-site:tapes": "pnpm --filter turno-cli-site run tapes"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

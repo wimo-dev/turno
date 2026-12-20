@@ -1,7 +1,7 @@
 # A text recording for the docs site: profiles, the rule of a folder and usage (Guides > Work and personal accounts).
-# Render it with: pnpm build && pnpm docs:tapes accounts   (see apps/docs/scripts/render-tapes.mjs)
+# Render it with: pnpm build && pnpm cli-site:tapes accounts   (see apps/cli-site/scripts/render-tapes.mjs)
 # Everything runs in throwaway HOMEs, like docs/demo/demo.tape.
-Output apps/docs/.tmp/accounts.txt
+Output apps/cli-site/.tmp/accounts.txt
 
 Set Shell "bash"
 Set FontSize 12

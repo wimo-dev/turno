@@ -122,6 +122,57 @@ importers:
         specifier: 6.44.2
         version: 6.44.2
 
+  apps/cli-site:
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@types/mdx':
+        specifier: 2.0.14
+        version: 2.0.14
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.6
+      '@types/react':
+        specifier: 19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 19.2.7
+        version: 19.2.7(@types/react@19.2.18)
+      fumadocs-core:
+        specifier: 16.19.0
+        version: 16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(lucide-react@1.73.0(@types/react@19.2.18)(react@19.2.9))(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(zod@4.6.7)
+      fumadocs-mdx:
+        specifier: 15.6.1
+        version: 15.6.1(@types/mdast@4.0.4)(@types/mdx@2.0.14)(@types/react@19.2.18)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(lucide-react@1.73.0(@types/react@19.2.18)(react@19.2.9))(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(zod@4.6.7))(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react@19.2.9)(rolldown@1.2.18)(vite@8.3.7(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      fumadocs-ui:
+        specifier: 16.19.0
+        version: 16.19.0(@types/mdx@2.0.14)(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(fumadocs-core@16.19.0(@mdx-js/mdx@3.1.1)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react@19.2.18)(lucide-react@1.73.0(@types/react@19.2.18)(react@19.2.9))(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(zod@4.6.7))(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(tailwindcss@4.3.5)
+      geist:
+        specifier: 1.9.2
+        version: 1.9.2(next@16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9))
+      lucide-react:
+        specifier: 1.73.0
+        version: 1.73.0(@types/react@19.2.18)(react@19.2.9)
+      next:
+        specifier: 16.4.6
+        version: 16.4.6(@types/node@26.6.6)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      postcss:
+        specifier: 8.5.32
+        version: 8.5.32
+      react:
+        specifier: 19.2.9
+        version: 19.2.9
+      react-dom:
+        specifier: 19.2.9
+        version: 19.2.9(react@19.2.9)
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   apps/docs:
     devDependencies:
       '@tailwindcss/postcss':

@@ -12,10 +12,11 @@ const root = new URL("..", import.meta.url).pathname;
 const FILE = join(root, "THIRD_PARTY_NOTICES.md");
 const OWN = new Set(["turno", "turno-cli", "turno-browser", "turno-fonts"]);
 
-/** Other products' logos and marks on the website: name, file, owner. Keep in step with REUSE.toml. */
+/** Other products' logos and marks on the sites: name, file, owner. Keep in step with REUSE.toml. */
 const LOGOS = "apps/docs/public/browser/logos";
 const INLINE = "apps/docs/components/browser-landing/marks-data.ts";
 const HEADER = "apps/docs/components/site/github-mark.ts";
+const CLI_HEADER = "apps/cli-site/lib/layout.shared.tsx";
 const MARKS = [
   ["Brave", `${LOGOS}/brave.png`, "Brave Software, Inc."],
   ["Browser Use", `${LOGOS}/browser-use.png`, "Browser Use"],
@@ -27,6 +28,7 @@ const MARKS = [
   ["Edge", `${LOGOS}/edge.png`, "Microsoft Corporation"],
   ["Gemini", INLINE, "Google LLC"],
   ["GitHub", HEADER, "GitHub, Inc."],
+  ["GitHub", CLI_HEADER, "GitHub, Inc."],
   ["GitHub Copilot", INLINE, "GitHub, Inc."],
   ["Lightpanda", `${LOGOS}/lightpanda.png`, "Lightpanda (Selecy SAS)"],
   ["OpenAI (for Codex)", `${LOGOS}/openai.png`, "OpenAI"],
@@ -58,7 +60,7 @@ const lines = [
   "The fonts in `packages/fonts` are bundled; their licenses and attributions are in",
   "`packages/fonts/LICENSE.txt`.",
   "",
-  "The website's social cards draw with Instrument Serif (`apps/docs/app/og/_fonts`), copyright",
+  "The turno browser site's social cards draw with Instrument Serif (`apps/docs/app/og/_fonts`), copyright",
   "2022 The Instrument Serif Project Authors, under the SIL Open Font License 1.1 (`OFL.txt` beside",
   "the font).",
   "",
@@ -70,15 +72,18 @@ const lines = [
   "",
   "## Logos and marks of other products",
   "",
-  "The turno browser page of the website and the diagrams of its browser docs show the logos and",
-  "marks of the products they name: the agents it works with, the driver, the browsers it drives and",
-  "the projects its comparison lists. They are the files in `apps/docs/public/browser/logos/` and",
-  "the drawings in `apps/docs/components/browser-landing/marks-data.ts` (their path data, drawn by",
-  "`marks.tsx`). The site header also draws the GitHub mark on its link to the repository, from the",
-  "path data in `apps/docs/components/site/github-mark.ts` (the `mark-github-16` icon of",
-  "primer/octicons, unmodified). Each is a trademark of its owner, shown only to identify the",
-  "product the page names or the repository it links to, and is not covered by this project's",
-  "license (`LicenseRef-Trademarks` in `REUSE.toml`, text in `LICENSES/LicenseRef-Trademarks.txt`).",
+  "The turno browser site and the diagrams of its browser docs show the logos and marks of the",
+  "products they name: the agents it works with, the driver, the browsers it drives and the projects",
+  "its comparison lists. They are the files in `apps/docs/public/browser/logos/` and the drawings in",
+  "`apps/docs/components/browser-landing/marks-data.ts` (their path data, drawn by `marks.tsx`). The",
+  "header of that site also draws the GitHub mark on its link to the repository, from the path data",
+  "in `apps/docs/components/site/github-mark.ts` (the `mark-github-16` icon of primer/octicons,",
+  "unmodified). The header of the turno CLI site shows the GitHub mark on the same link: Fumadocs'",
+  "layout (`fumadocs-ui`, a dependency of that site) draws it for the `githubUrl` set in",
+  "`apps/cli-site/lib/layout.shared.tsx`, and the repository holds no copy of it. Each is a trademark",
+  "of its owner, shown only to identify the product the page names or the repository it links to,",
+  "and is not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in",
+  "`LICENSES/LicenseRef-Trademarks.txt`).",
   "",
   "| Mark | Where | Owner |",
   "|---|---|---|",

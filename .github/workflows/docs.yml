@@ -1,12 +1,14 @@
 name: docs
 
-# The documentation site (apps/docs). It runs only when the site, the docs it is written from,
-# or the code its reference is generated from change, so it never slows the main checks down.
+# The two sites: apps/docs (turno.wimo.dev) and apps/cli-site (turno-cli.wimo.dev). It runs only
+# when a site, the docs it is written from, or the code its reference is generated from change,
+# so it never slows the main checks down.
 on:
   push:
     branches: [main]
     paths: &paths
       - "apps/docs/**"
+      - "apps/cli-site/**"
       - "docs/**"
       - "packages/*/src/**"
       - "packages/*/package.json"
@@ -36,6 +38,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # One job for both sites, so a queued runner is taken once. On a pull request each site is
+      # checked only when its folder or the inputs of its generated pages change; the base is
+      # fetched shallow and compared tree to tree, as in ci.yml. A base that cannot be read, and
+      # every push to main, checks both.
+      - name: Sites to check
+        id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          docs=true
+          cli=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
+            git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
+            inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
+            echo "$changed" | grep -qE "^(apps/docs/|$inputs)" || docs=false
+            echo "$changed" | grep -qE "^(apps/cli-site/|$inputs)" || cli=false
+          fi
+          echo "docs=$docs" >> "$GITHUB_OUTPUT"
+          echo "cli=$cli" >> "$GITHUB_OUTPUT"
+          echo "apps/docs: $docs, apps/cli-site: $cli"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -44,12 +66,67 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The reference is generated from the built CLI.
       - run: pnpm build
-      - name: Generated pages match the code
+        if: steps.scope.outputs.docs == 'true' || steps.scope.outputs.cli == 'true'
+      - name: Generated pages match the code (apps/docs)
+        if: steps.scope.outputs.docs == 'true'
         run: pnpm --filter turno-docs run generate:check
-      - name: Build the site
+      - name: Build the site (apps/docs)
+        if: steps.scope.outputs.docs == 'true'
         run: pnpm docs:build
-      - name: Internal links and anchors
+      - name: Internal links and anchors (apps/docs)
+        if: steps.scope.outputs.docs == 'true'
         run: pnpm --filter turno-docs run links
+      - name: Generated pages match the code (apps/cli-site)
+        if: steps.scope.outputs.cli == 'true'
+        run: pnpm --filter turno-cli-site run generate:check
+      - name: Build the site (apps/cli-site)
+        if: steps.scope.outputs.cli == 'true'
+        run: pnpm cli-site:build
+      # Links to turno.wimo.dev are checked too. On a pull request they are checked on the live
+      # site and a broken one is a warning; on main both sites are built, so they are checked on
+      # the build of apps/docs, served on a second port, and a broken one fails.
+      - name: Internal links and anchors, and links to turno.wimo.dev (apps/cli-site)
+        if: steps.scope.outputs.cli == 'true'
+        env:
+          STRICT: ${{ github.event_name == 'push' && steps.scope.outputs.docs == 'true' }}
+        run: |
+          if [ "$STRICT" != true ]; then
+            pnpm --filter turno-cli-site run links
+            exit 0
+          fi
+          PORT=4320 pnpm --filter turno-docs run start > /dev/null 2>&1 &
+          peer=$!
+          for _ in $(seq 1 100); do curl -sf -o /dev/null http://127.0.0.1:4320/llms.txt && break; sleep 0.2; done
+          status=0
+          PEER_ORIGIN=http://127.0.0.1:4320 PEER_STRICT=1 pnpm --filter turno-cli-site run links || status=$?
+          kill "$peer"
+          exit "$status"
+      # Until turno's pages leave apps/docs, apps/cli-site holds a copy of them. A page changed in
+      # one folder and not in the other is a warning here, never a failure: the copy is made
+      # again when the pages move.
+      - name: turno's pages are the same in both sites (advisory)
+        run: |
+          cd apps
+          known='concepts: browser-identities\.mdx$|concepts/meta\.json and |troubleshooting/(meta\.json|index\.mdx) and |^Only in docs/content/docs/troubleshooting: browser-'
+          {
+            for tree in "docs/(docs)" docs/reference docs/troubleshooting releases/cli recordings; do
+              diff -rq "docs/content/$tree" "cli-site/content/$tree" || true
+            done | grep -vE "$known" || true
+            for post in cli-site/content/blog/*.mdx; do
+              name=$(basename "$post")
+              case "$name" in index.mdx) continue ;; esac
+              cmp -s "$post" "docs/content/blog/$name" || echo "Files docs/content/blog/$name and $post differ"
+            done
+            for post in $(grep -l '^product: cli$' docs/content/blog/*.mdx); do
+              [ -e "cli-site/content/blog/$(basename "$post")" ] || echo "Only in docs/content/blog: $(basename "$post")"
+            done
+          } > "$RUNNER_TEMP/copies.txt"
+          if [ -s "$RUNNER_TEMP/copies.txt" ]; then
+            while IFS= read -r line; do echo "::warning title=turno's pages in apps/cli-site::$line"; done < "$RUNNER_TEMP/copies.txt"
+            echo "Copy these changes to apps/cli-site/content as well, or leave them for the move of turno's pages."
+          else
+            echo "apps/cli-site/content matches apps/docs/content."
+          fi
 
   recordings:
     name: recordings (VHS tapes still run)

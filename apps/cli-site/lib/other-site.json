@@ -1,0 +1,30 @@
+{
+  "origin": "https://turno.wimo.dev",
+  "posts": [
+    "a-policy-the-agent-cannot-rewrite",
+    "a-session-in-one-sealed-file",
+    "a-side-panel-with-one-permission",
+    "agent-cursor-drawn-by-chrome",
+    "attach-to-your-own-chrome",
+    "checking-the-element-before-a-replayed-action",
+    "closing-an-idle-chrome",
+    "compact-snapshots-contents-and-changes-only",
+    "defaults-resolved-at-launch",
+    "hiding-typed-passwords-from-results",
+    "highlight-at-twice-its-place",
+    "paired-runs-for-a-browser-benchmark",
+    "person-step-within-client-timeout",
+    "policy-guard-back-forward-cache",
+    "read-mode-on-lightpanda-measured",
+    "remove-then-check-nothing-is-left",
+    "teach-mode-what-is-kept",
+    "the-last-click-is-yours",
+    "the-wait-after-every-click",
+    "tokens-in-urls-and-vault-values-in-files",
+    "turno-browser-0-19-0-turno-0-13-0",
+    "turno-browser-0-20-0-turno-0-13-1",
+    "what-flaky-browser-tests-measured",
+    "what-lowered-chromes-memory",
+    "work-moved-out-of-the-call"
+  ]
+}

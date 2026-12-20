@@ -5,7 +5,8 @@ import { type PostPage, postNeighbors, readingMinutes } from "@/lib/blog";
 import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
 import { localePath } from "@/lib/layout.shared";
 import { PRODUCTS } from "@/lib/release-frontmatter";
-import { releasePageOf } from "@/lib/releases";
+import { siteHref } from "@/lib/other-site";
+import { releaseLinkOf } from "@/lib/releases";
 import { PostActions } from "./post-actions";
 
 /*
@@ -19,21 +20,21 @@ export const EVIDENCE_ID = "post-evidence";
 
 const FEED = "/blog/feed.xml";
 
-/** The releases a post is about, each with its page on this site, or its GitHub release when the package has none. */
+/** The releases a post is about, each with its page on this site or on turno browser's, or its GitHub release when the package has none. */
 function postReleases(page: PostPage, lang: string) {
   return (page.data.releases ?? []).map((tag) => {
     const pkg = releasedPackage(tag);
-    return { pkg, page: releasePageOf(tag, lang) };
+    return { pkg, href: releaseLinkOf(tag, lang) };
   });
 }
 
 function ReleaseChips({ page, lang }: { page: PostPage; lang: string }) {
   return (
     <ul className="b-chips">
-      {postReleases(page, lang).map(({ pkg, page: release }) => (
+      {postReleases(page, lang).map(({ pkg, href }) => (
         <li key={pkg.name + pkg.version}>
-          {release ? (
-            <Link href={release.url} className="b-chip-link" title="Release notes">
+          {href ? (
+            <Link href={href} className="b-chip-link" title="Release notes">
               <PackageChip name={pkg.name} version={pkg.version} />
             </Link>
           ) : (
@@ -50,7 +51,9 @@ function ReleaseChips({ page, lang }: { page: PostPage; lang: string }) {
   );
 }
 
-function MethodLink({ method }: { method: string }) {
+function MethodLink({ method: written }: { method: string }) {
+  // A path of turno browser's site leads there (lib/other-site.ts).
+  const method = siteHref(written);
   return method.startsWith("/") ? (
     <Link href={method} className="b-link">
       Method

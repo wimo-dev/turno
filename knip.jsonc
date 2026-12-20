@@ -32,8 +32,8 @@
     },
     "packages/fonts": {}
   },
-  // The documentation site is a Next.js app with its own build and checks (docs.yml).
-  "ignoreWorkspaces": ["apps/docs"],
+  // The two sites are Next.js apps with their own builds and checks (docs.yml).
+  "ignoreWorkspaces": ["apps/docs", "apps/cli-site"],
   // The Codex end-to-end test runs the real binary when it is installed; the memory benches
   // read macOS footprint; doctor counts fonts with fc-list; doctor --security asks the system's getent who is in a group; the
   // virtual display test asks xdpyinfo, when installed, whether the cookie opens the display,

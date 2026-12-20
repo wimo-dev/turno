@@ -1,4 +1,6 @@
 import { compareVersions, PRODUCTS, type Product, parseTag, type ReleaseFrontmatter } from "@/lib/release-frontmatter";
+import { localePath } from "@/lib/layout.shared";
+import { otherSiteUrl } from "@/lib/other-site";
 import { type SourcePage, source } from "@/lib/source";
 
 /*
@@ -43,4 +45,17 @@ export function releasePageOf(tag: string, lang: string): ReleasePage | undefine
   const product = (Object.keys(PRODUCTS) as Product[]).find((p) => PRODUCTS[p].package === parsed?.name);
   if (!parsed || !product) return undefined;
   return releasePages(lang, product).find((page) => page.data.version === parsed.version);
+}
+
+/**
+ * Where the release notes of a package written as its git tag are: its page on this site; for a
+ * version of turno browser, its page on turno browser's site; otherwise undefined, and the caller
+ * links the GitHub release.
+ */
+export function releaseLinkOf(tag: string, lang: string): string | undefined {
+  const local = releasePageOf(tag, lang);
+  if (local) return local.url;
+  const parsed = parseTag(tag);
+  if (parsed?.name !== PRODUCTS.browser.package) return undefined;
+  return otherSiteUrl(localePath(lang, `/releases/browser/${parsed.version.replaceAll(".", "-")}`));
 }
