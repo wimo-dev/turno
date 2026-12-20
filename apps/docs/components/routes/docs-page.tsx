@@ -151,7 +151,9 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
             <div>
               {place ? (
                 <p className="d-crumb tb-in" style={step(0)}>
-                  <Link href={place.area.href}>{place.area.name}</Link>
+                  <Link href={place.area.href} aria-current={place.area.href === page.url ? "page" : undefined}>
+                    {place.area.name}
+                  </Link>
                   {place.groups.map((group) => (
                     <span key={group}>
                       <span aria-hidden className="d-crumb-sep">
@@ -160,11 +162,14 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
                       {group}
                     </span>
                   ))}
-                  {/* The page itself closes the trail on screen; its heading says it right after. */}
-                  <span aria-hidden>
-                    <span className="d-crumb-sep">/</span>
-                    <span className="d-crumb-here">{page.data.title}</span>
-                  </span>
+                  {/* The page itself closes the trail on screen; its heading says it right after. The
+                      index of a section is the section itself, so its name is not said twice. */}
+                  {place.area.href === page.url || (place.groups.at(-1) ?? place.area.name) === page.data.title ? null : (
+                    <span aria-hidden>
+                      <span className="d-crumb-sep">/</span>
+                      <span className="d-crumb-here">{page.data.title}</span>
+                    </span>
+                  )}
                 </p>
               ) : null}
               <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)} data-long={page.data.title.length > 18 ? "" : undefined}>
