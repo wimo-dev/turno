@@ -18,6 +18,8 @@
 .foot a {
   color: inherit;
   text-decoration: none;
+  /* A link wraps as a whole: on a narrow screen the row breaks between links, never inside one. */
+  white-space: nowrap;
 }
 .foot a:hover {
   color: var(--at);
