@@ -22,6 +22,8 @@
   --b-flow: 22px;
   flex: 1;
   padding-bottom: 96px;
+  /* Nothing scrolls the page sideways; clip, unlike hidden, keeps the rail and the bar sticky. */
+  overflow-x: clip;
   background: var(--page);
   color: var(--ink);
   font: 400 15.5px/1.65 var(--sans);
