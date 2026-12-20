@@ -1,0 +1,925 @@
+/*
+ * The hero (hero.tsx), with the values of the Main board (hero-head.html, hero-tail.html,
+ * extra.css). Container queries measure the landing's shell (shell.module.css). The opening is
+ * CSS here, with the timings of the canvas timeline (logic.js, build()); hero-motion.ts plays the
+ * change of moment over the same elements, on the individual transform properties.
+ */
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  min-height: 840px;
+  padding: 14px 0 44px;
+}
+.grow {
+  flex: 1;
+}
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glass {
+  -webkit-backdrop-filter: blur(22px) saturate(1.7);
+  backdrop-filter: blur(22px) saturate(1.7);
+}
+
+.tagline {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+.tagline em {
+  color: var(--ink);
+  font: italic 400 22px/1 var(--serif);
+}
+
+.top {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  padding: 8px 0 0;
+}
+
+/* The wordmark, large and fading to the bottom, behind the window. */
+.wm {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 0.04em 0 0.12em;
+  color: var(--ink);
+  text-align: center;
+  font: 400 clamp(56px, 15.8cqw, 236px) / 1 var(--serif);
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+  opacity: 0.94;
+  user-select: none;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(180deg, #000 28%, transparent 94%);
+  mask-image: linear-gradient(180deg, #000 28%, transparent 94%);
+}
+.wm :global(.tb-wm) {
+  letter-spacing: -0.045em;
+}
+
+.stage {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  width: 100%;
+  margin-top: clamp(70px, 15.2cqw, 220px);
+  perspective: 1800px;
+}
+.halo {
+  grid-area: 1 / 1;
+  width: min(88%, 900px);
+  height: 86%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--a) 46%, transparent), color-mix(in srgb, var(--a2) 22%, transparent) 55%, transparent);
+  filter: blur(34px);
+  transition: background 0.6s ease;
+}
+
+/* The orb behind the window: seen in the opening and while the window is away. */
+.orb {
+  grid-area: 1 / 1;
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-bottom: 70px;
+  border-radius: 50%;
+  opacity: 0;
+}
+.orb::after {
+  content: "";
+  position: absolute;
+  inset: -46px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line);
+  pointer-events: none;
+}
+.orb :global(.tb-orb.tb-orb-l) {
+  --tb-orb-size: clamp(150px, 20cqw, 236px);
+  box-shadow:
+    0 0 110px 12px color-mix(in srgb, var(--a) 55%, transparent),
+    inset 0 -22px 46px color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 12px 30px rgba(255, 255, 255, 0.55);
+}
+.orb :global(.tb-orb.tb-orb-l > .tb-dial) {
+  --tb-dial-t: 8px;
+  inset: -18px;
+}
+.orb :global(.tb-orb-cursor) {
+  width: 38%;
+  margin: 6% 0 0 8%;
+}
+
+/* Your request, in a dark pill under the window while it is away. */
+.ask {
+  grid-area: 1 / 1;
+  align-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  max-width: 92%;
+  margin-bottom: 34px;
+  padding: 0 8px 0 20px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #0c0b14;
+  color: #fff;
+  font: 400 16px/1.2 var(--sans);
+  box-shadow:
+    0 24px 50px -22px rgba(0, 0, 0, 0.7),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  opacity: 0;
+}
+.askWho {
+  color: rgba(255, 255, 255, 0.5);
+  font: 400 13px/1 var(--mono);
+}
+.askText {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.askSend {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #fff;
+  color: #0c0b14;
+}
+
+/* The small windows around the main one, one per moment; the one shown in the window hides. */
+.sat {
+  position: absolute;
+  z-index: 1;
+  width: 178px;
+}
+.sat[data-m="signed"] {
+  left: -38px;
+  top: 2%;
+  rotate: -6deg;
+  --sx: 404px;
+  --sy: 135px;
+}
+.sat[data-m="vault"] {
+  left: -64px;
+  top: 36%;
+  rotate: 4deg;
+  --sx: 425px;
+  --sy: 8px;
+}
+.sat[data-m="click"] {
+  left: -22px;
+  top: 70%;
+  rotate: -4deg;
+  --sx: 391px;
+  --sy: -114px;
+}
+.sat[data-m="tabs"] {
+  right: -52px;
+  top: 24%;
+  rotate: 6deg;
+  --sx: -415px;
+  --sy: 58px;
+}
+.sat[data-m="replay"] {
+  right: -30px;
+  top: 62%;
+  rotate: -5deg;
+  --sx: -398px;
+  --sy: -89px;
+}
+.sat[data-on] {
+  opacity: 0;
+  scale: 0.86;
+}
+.sw {
+  border-radius: 13px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 22px 44px -22px rgba(18, 12, 40, 0.5);
+  overflow: hidden;
+  /* Each one floats 9 px up or down and leans 1.4 degrees (--fy and --fr, set per window). */
+  animation: float calc(3.1s + var(--n) * 0.5s) ease-in-out infinite alternate;
+}
+@keyframes float {
+  to {
+    translate: 0 var(--fy);
+    rotate: var(--fr);
+  }
+}
+.sb {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  background: var(--bar);
+}
+.sb i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.sb b {
+  margin-left: 6px;
+  color: var(--muted);
+  font: 500 10px/1 var(--mono);
+}
+.ln {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.fd {
+  display: block;
+  height: 18px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.fd.fdOn {
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
+.tb1 {
+  height: 24px;
+  border-radius: 6px;
+  background: var(--chip);
+}
+.tb1.tb1On {
+  background: color-mix(in srgb, var(--a) 22%, var(--win));
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
+.tb1.tb1Ok {
+  box-shadow: inset 0 0 0 1px var(--ok);
+}
+.ck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ck > i:first-child {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.satProfile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px;
+}
+.satAvatar {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--a2), var(--a) 60%, var(--a3));
+}
+.satLines {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+}
+.satText {
+  display: grid;
+  gap: 6px;
+  padding: 0 12px 13px;
+}
+.satGrid7 {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+}
+.satVault {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--at);
+  font: 500 10px/1 var(--mono);
+}
+.satVault i {
+  width: 44px;
+  height: 16px;
+  border-radius: 5px;
+  background: var(--ink);
+}
+.satRow {
+  display: flex;
+  justify-content: space-between;
+}
+.satPay {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+.satPay i {
+  width: 62px;
+  height: 20px;
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+}
+.satPay span {
+  color: var(--warn);
+  font: 500 10px/1 var(--mono);
+}
+.satTabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 12px;
+}
+.satChecks {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+}
+
+/* The window. */
+.win {
+  grid-area: 1 / 1;
+  position: relative;
+  z-index: 2;
+  width: min(100%, 820px);
+  border-radius: 18px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 4px rgba(18, 12, 40, 0.06),
+    0 28px 56px -22px rgba(18, 12, 40, 0.4),
+    0 70px 130px -46px color-mix(in srgb, var(--a) 78%, transparent);
+  overflow: hidden;
+  text-align: left;
+  transition: box-shadow 0.6s ease;
+}
+.tabbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--bar);
+}
+.lights {
+  align-self: center;
+  display: flex;
+  gap: 7px;
+  margin-right: 10px;
+}
+.lights i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff5f57;
+}
+.lights i:nth-child(2) {
+  background: #febc2e;
+}
+.lights i:nth-child(3) {
+  background: #28c840;
+}
+.tabOn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  min-width: 0;
+  max-width: 232px;
+  padding: 0 12px;
+  border-radius: 11px 11px 0 0;
+  background: var(--win);
+  font: 500 12.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.favicon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--a2), var(--a));
+}
+.close {
+  flex: none;
+  opacity: 0.5;
+}
+.tabOff {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  color: var(--muted);
+  font: 400 12.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.tabOff i {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--line);
+}
+.plus {
+  align-self: center;
+  margin-left: 6px;
+  color: var(--muted);
+}
+.idChip {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px 0 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--a) 13%, var(--win));
+  color: var(--at);
+  font: 500 12.5px/1 var(--mono);
+  transition:
+    background 0.6s ease,
+    color 0.6s ease;
+}
+.idChip i {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--a2), var(--a) 60%, var(--a3));
+}
+.urlbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+.url {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 400 12.5px/1 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.lock {
+  flex: none;
+  opacity: 0.6;
+}
+.driving {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 12px/1 var(--sans);
+  white-space: nowrap;
+}
+.live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: glow 1.8s ease-in-out infinite;
+}
+@keyframes glow {
+  50% {
+    opacity: 0.35;
+  }
+}
+.body {
+  display: flex;
+  height: 384px;
+}
+.pane {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  padding: 24px 26px;
+  box-sizing: border-box;
+}
+
+/* The agent's cursor, with its name; it moves to the next place in 0.9 s. */
+.cursor {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  pointer-events: none;
+  transition:
+    left 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ping {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a) 70%, transparent);
+  animation: ping 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+@keyframes ping {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.cursorName {
+  margin-top: 14px;
+  padding: 5px 9px;
+  border-radius: 4px 10px 10px 10px;
+  background: var(--a);
+  color: #fff;
+  font: 500 11.5px/1 var(--sans);
+  white-space: nowrap;
+  transition: background 0.6s ease;
+}
+
+/* The side panel with the agent's steps. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: none;
+  width: 216px;
+  padding: 14px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bar) 55%, var(--win));
+  font: 400 12px/1.35 var(--sans);
+}
+.stepsHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stepsMark {
+  width: 16px;
+  height: 13px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, var(--a2), var(--a) 55%, var(--a3));
+}
+.stepsTitle {
+  font: 500 12.5px/1 var(--sans);
+}
+.pause {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 11px/1 var(--sans);
+}
+.stepList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.step {
+  display: flex;
+  gap: 9px;
+  padding: 9px 10px;
+  border-radius: 10px;
+}
+.step[data-last] {
+  background: color-mix(in srgb, var(--a) 10%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 34%, transparent);
+}
+.step > i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+}
+.step > i[data-k="nav"] {
+  background: var(--a2);
+}
+.step > i[data-k="read"] {
+  background: var(--muted);
+}
+.step > i[data-k="act"] {
+  background: var(--at);
+}
+.step > i[data-k="you"] {
+  background: var(--warn);
+}
+.step > i[data-k="ok"] {
+  background: var(--ok);
+}
+.stepText {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.stepTool {
+  font: 500 11.5px/1.2 var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stepNote {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.stepsNote {
+  margin-top: auto;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* What the agent says, at the top right corner of the window. */
+.bubble {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: end;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(340px, 86%);
+  min-height: 44px;
+  margin: -58px clamp(0px, 9cqw - 80px, 90px) 0 0;
+  padding: 8px 18px 8px 8px;
+  box-sizing: border-box;
+  border-radius: 22px 22px 22px 6px;
+  background: var(--glass);
+  font-size: 14.5px;
+  line-height: 1.35;
+  box-shadow:
+    0 18px 40px -18px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+}
+
+/* The moments and the identity dial. */
+.controls {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 18px;
+  padding: 8px 10px;
+  border-radius: 28px;
+  background: var(--glass);
+  box-shadow:
+    0 24px 60px -24px rgba(40, 20, 80, 0.35),
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+}
+.moments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+.moment {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 14px/1 var(--sans);
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+.moment[aria-selected="true"] {
+  background: var(--ink);
+  color: var(--page);
+}
+.divider {
+  width: 1px;
+  height: 26px;
+  background: var(--line);
+}
+.identities {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink);
+  font: 500 13px/1 var(--mono);
+}
+.identity[aria-pressed="true"] {
+  background: var(--chip);
+}
+/* Each dot carries data-id, so it takes the palette of its own identity. */
+.identity i {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--a2), var(--a) 55%, var(--a3));
+}
+.identity[aria-pressed="true"] i {
+  box-shadow:
+    0 0 0 2px var(--page),
+    0 0 0 3.5px var(--ink);
+}
+
+/* The install command and the docs. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.install {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 8px 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font: 400 14px/1 var(--mono);
+  white-space: nowrap;
+}
+.install > .wide {
+  opacity: 0.55;
+}
+.copy {
+  display: inline-grid;
+  place-items: center;
+  min-width: 58px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--page) 16%, transparent);
+  font: 500 12.5px/1 var(--sans);
+}
+.docs {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 20px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 500 14px/1 var(--sans);
+  text-decoration: none;
+}
+.platforms {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* The opening, as the canvas timeline plays it (seconds from the first paint). */
+.hIn {
+  animation: rise 0.9s var(--tb-ease-expo) calc(0.5s + var(--i, 0) * 0.09s) backwards;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 22px;
+  }
+}
+.orb {
+  animation: orbIn 2.44s linear;
+}
+@keyframes orbIn {
+  0%,
+  2.05% {
+    opacity: 0;
+    scale: 0.2;
+    animation-timing-function: var(--tb-ease-back);
+  }
+  43%,
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.sat {
+  animation: satIn 1.2s var(--tb-ease-expo) calc(0.4s + var(--n) * 0.08s) backwards;
+}
+@keyframes satIn {
+  from {
+    opacity: 0;
+    scale: 0.2;
+    translate: var(--sx) var(--sy);
+  }
+}
+.win {
+  animation: winIn 1.2s var(--tb-ease-expo) 1s backwards;
+}
+@keyframes winIn {
+  from {
+    opacity: 0;
+    scale: 0.16;
+    rotate: x 22deg;
+  }
+}
+.bubble {
+  animation: bubbleIn 0.6s var(--tb-ease-back) 1.75s backwards;
+}
+@keyframes bubbleIn {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.9;
+  }
+}
+.cursor {
+  animation: fadeIn 0.3s var(--tb-ease-expo) 1.7s backwards;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Below 1280 px the small windows go; below 760 px the window loses its extras and the
+   bubble moves under it. */
+@container (max-width: 1280px) {
+  .sat {
+    display: none;
+  }
+}
+@container (max-width: 760px) {
+  .wide {
+    display: none !important;
+  }
+  .wm {
+    font-size: 19.4cqw;
+  }
+  .stage {
+    margin-top: 17cqw;
+    margin-bottom: 84px;
+  }
+  .moment {
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+  .install {
+    gap: 8px;
+    padding-left: 14px;
+    font-size: 11.5px;
+  }
+  .ask {
+    min-height: 46px;
+    font-size: 13.5px;
+  }
+  .bubble {
+    align-self: end;
+    justify-self: center;
+    max-width: 94%;
+    margin: 0 0 -66px;
+  }
+}

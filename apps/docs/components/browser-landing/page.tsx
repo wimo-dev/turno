@@ -1,0 +1,22 @@
+import { BROWSER_AGENTS, joinList } from "@/lib/browser-agents";
+import { localePath } from "@/lib/layout.shared";
+import { fill, landingCopy } from "./copy";
+import { Hero } from "./hero";
+import { LandingShell } from "./shell";
+
+/**
+ * The turno browser landing, in the order of the Main board. Each section is its own component
+ * and takes its part of copy.ts; links are made here, with the locale of the page.
+ */
+export function BrowserLanding({ lang }: { lang: string }) {
+  const t = landingCopy(lang);
+  return (
+    <LandingShell>
+      <Hero
+        copy={t.hero}
+        docsHref={localePath(lang, "/docs/browser")}
+        platforms={fill(t.hero.platforms, { agents: joinList(BROWSER_AGENTS, t.hero.and) })}
+      />
+    </LandingShell>
+  );
+}
