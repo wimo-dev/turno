@@ -293,7 +293,9 @@ no request; with requests, `settle`, up to 5 s for them and `settle` again; afte
 or once the action opened a popup, `settle`, up to 10 s and `settle` again (after a navigation
 one `settle` longer than Playwright, which returns once the page reaches `load`). A request
 that fails after its answer came is done when it fails, as when the page aborts a body after its
-headers or a child frame navigates away from its own request.
+headers or a child frame navigates away from its own request. Without a request or popup, if the
+action keeps changing the DOM every frame past the wait's limit (`settle`, 500 ms by default), the
+wait ends `unsettled`.
 
 What the page changes on its own does not count: a part of a node (its text and children, or one
 attribute) that the page kept changing before the action's first click, key, wheel or fill, such
@@ -329,7 +331,9 @@ while a dialog is open (the dialog task was left out, so that one never runs).
 (`turno-browser set school --settle 100ms`) lowers that limit (Playwright's own
 `--timeout-settle` wins over it). A change a page makes later on a timer, with no request, may
 not be in the result yet: wait for it with `browser_wait_for`, as `browser_click`'s description
-tells the agent. Camoufox and read mode keep
+tells the agent. After the last request finishes, two still frames can be enough for the wait to
+end once the grace period has passed, so the result may show only the first step of a series of
+updates. Use `browser_wait_for` to wait for the last step. Camoufox and read mode keep
 Playwright's wait.
 
 On the same pages with the rule above (`node bench/browser/wait-ceiling.mjs --before <build> --runs
