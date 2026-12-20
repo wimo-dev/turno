@@ -54,7 +54,7 @@ export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: 
 
   return (
     <header>
-      <nav className="b-crumb tb-in" aria-label="Breadcrumb" style={step(0)}>
+      <nav className="b-crumb tb-in" aria-label={t.breadcrumb} style={step(0)}>
         <Link href={localePath(lang, "/blog")}>Blog</Link>
         <span aria-hidden>/</span>
         {tags.map((tag) => (
