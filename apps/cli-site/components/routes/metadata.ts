@@ -53,9 +53,9 @@ export function withLinks(metadata: Metadata, lang: string, links: PageLinks): M
 }
 
 /**
- * The metadata of a landing page (the home page, the turno-browser page): each one is written in
- * every language at the same path, so it links its own address and the other languages, with
- * English as the default for readers of any other language.
+ * The metadata of a landing page (the home page): it is written in every language at the same
+ * path, so it links its own address and the other languages, with English as the default for
+ * readers of any other language.
  */
 export function landingMetadata(lang: string, path: string, metadata: Metadata = {}): Metadata {
   const languages: Record<string, string> = Object.fromEntries(i18n.languages.map((code) => [code, localePath(code, path)]));

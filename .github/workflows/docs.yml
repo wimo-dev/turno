@@ -40,8 +40,9 @@ jobs:
           persist-credentials: false
       # One job for both sites, so a queued runner is taken once. On a pull request each site is
       # checked only when its folder or the inputs of its generated pages change; the base is
-      # fetched shallow and compared tree to tree, as in ci.yml. A base that cannot be read, and
-      # every push to main, checks both.
+      # fetched shallow and compared tree to tree, as in ci.yml. apps/cli-site also links the pages
+      # of turno browser that live in apps/docs, so a change to them checks both sites. A base that
+      # cannot be read, and every push to main, checks both.
       - name: Sites to check
         id: scope
         env:
@@ -52,8 +53,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && [ -n "$BASE" ] &&
             git fetch --no-tags --depth=1 origin "$BASE" && changed=$(git diff --no-renames --name-only "$BASE" HEAD); then
             inputs='docs/|packages/[^/]+/src/|packages/[^/]+/package\.json$|pnpm-lock\.yaml$|\.github/workflows/docs\.yml$'
+            browser='apps/docs/content/(docs/browser/|releases/browser/|docs/troubleshooting/browser-)'
             echo "$changed" | grep -qE "^(apps/docs/|$inputs)" || docs=false
-            echo "$changed" | grep -qE "^(apps/cli-site/|$inputs)" || cli=false
+            echo "$changed" | grep -qE "^(apps/cli-site/|$browser|$inputs)" || cli=false
           fi
           echo "docs=$docs" >> "$GITHUB_OUTPUT"
           echo "cli=$cli" >> "$GITHUB_OUTPUT"
@@ -82,13 +84,14 @@ jobs:
       - name: Build the site (apps/cli-site)
         if: steps.scope.outputs.cli == 'true'
         run: pnpm cli-site:build
-      # Links to turno.wimo.dev are checked too. On a pull request they are checked on the live
-      # site and a broken one is a warning; on main both sites are built, so they are checked on
-      # the build of apps/docs, served on a second port, and a broken one fails.
+      # Links to turno.wimo.dev are checked too. When both sites were built in this job (every push
+      # to main, and a pull request that changes both or changes turno browser's pages), they are
+      # checked on the build of apps/docs, served on a second port, and a broken one fails.
+      # Otherwise they are checked on the live site and a broken one is a warning.
       - name: Internal links and anchors, and links to turno.wimo.dev (apps/cli-site)
         if: steps.scope.outputs.cli == 'true'
         env:
-          STRICT: ${{ github.event_name == 'push' && steps.scope.outputs.docs == 'true' }}
+          STRICT: ${{ steps.scope.outputs.docs == 'true' && steps.scope.outputs.cli == 'true' }}
         run: |
           if [ "$STRICT" != true ]; then
             pnpm --filter turno-cli-site run links
@@ -103,11 +106,14 @@ jobs:
           exit "$status"
       # Until turno's pages leave apps/docs, apps/cli-site holds a copy of them. A page changed in
       # one folder and not in the other is a warning here, never a failure: the copy is made
-      # again when the pages move.
+      # again when the pages move. The findings of turno browser exist only in apps/docs, on
+      # purpose: they are listed as information, so a finding of turno's own whose id starts with
+      # browser- does not go unseen among them.
       - name: turno's pages are the same in both sites (advisory)
         run: |
           cd apps
-          known='concepts: browser-identities\.mdx$|concepts/meta\.json and |troubleshooting/(meta\.json|index\.mdx) and |^Only in docs/content/docs/troubleshooting: browser-'
+          known='concepts: browser-identities\.mdx$|concepts/meta\.json and |troubleshooting/(meta\.json|index\.mdx) and '
+          stays='^Only in docs/content/docs/troubleshooting: browser-'
           {
             for tree in "docs/(docs)" docs/reference docs/troubleshooting releases/cli recordings; do
               diff -rq "docs/content/$tree" "cli-site/content/$tree" || true
@@ -120,7 +126,15 @@ jobs:
             for post in $(grep -l '^product: cli$' docs/content/blog/*.mdx); do
               [ -e "cli-site/content/blog/$(basename "$post")" ] || echo "Only in docs/content/blog: $(basename "$post")"
             done
-          } > "$RUNNER_TEMP/copies.txt"
+          } > "$RUNNER_TEMP/all.txt"
+          grep -E "$stays" "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/stays.txt" || true
+          grep -vE "$stays" "$RUNNER_TEMP/all.txt" > "$RUNNER_TEMP/copies.txt" || true
+          if [ -s "$RUNNER_TEMP/stays.txt" ]; then
+            echo "::group::Findings of turno browser, only in apps/docs on purpose ($(wc -l < "$RUNNER_TEMP/stays.txt" | tr -d ' ') files)"
+            sed 's|^Only in docs/content/docs/troubleshooting: ||' "$RUNNER_TEMP/stays.txt"
+            echo "::endgroup::"
+            echo "If one of these is turno's own finding, add its id to OWN_BROWSER_FINDINGS in apps/cli-site/lib/other-site.ts and copy it to apps/cli-site/content."
+          fi
           if [ -s "$RUNNER_TEMP/copies.txt" ]; then
             while IFS= read -r line; do echo "::warning title=turno's pages in apps/cli-site::$line"; done < "$RUNNER_TEMP/copies.txt"
             echo "Copy these changes to apps/cli-site/content as well, or leave them for the move of turno's pages."

@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import type { AreaLink } from "@/lib/areas";
 
 /**
- * The areas of the site, at the top of the sidebar. Each area is a folder with its own sidebar, so this is how a reader moves between them; the
- * current one is filled with turno's blue, like the section rail of the landing page.
+ * The areas of the site, at the top of the sidebar. Each area is a folder with its own sidebar, so
+ * this is how a reader moves between them; the current one is filled with turno's blue, like the
+ * section rail of the landing page.
  */
 export function AreaTabs({ areas, label }: { areas: AreaLink[]; label: string }) {
   const pathname = usePathname();

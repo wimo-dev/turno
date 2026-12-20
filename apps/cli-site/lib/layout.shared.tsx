@@ -50,8 +50,8 @@ export function baseOptions(lang: string): BaseLayoutProps {
     nav: {
       title: NavTitle,
       url: localePath(lang, "/"),
-      // The two tools, next to the logo: turno is this site; turno browser has its own, so it is a
-      // plain link to it (no prefetch: it is another origin).
+      // The two tools, next to the logo: turno is this site, so its link is marked as current and
+      // is not prefetched; turno browser has its own site, so it is a plain link to it.
       children: (
         <nav aria-label={LABEL[lang] ?? LABEL.en} className="d-products">
           <Link href={localePath(lang, "/")} prefetch={false} className="d-product" aria-current="true">

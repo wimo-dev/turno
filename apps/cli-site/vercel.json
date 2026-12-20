@@ -7,5 +7,5 @@
       "preview/**": true
     }
   },
-  "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . ../../pnpm-lock.yaml ../../package.json"
+  "ignoreCommand": "git diff --quiet \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" HEAD -- . ../../pnpm-lock.yaml ../../pnpm-workspace.yaml ../../package.json"
 }

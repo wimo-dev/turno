@@ -17,6 +17,8 @@ const MOVED: Record<string, string> = {
   // turno browser's landing page is the other site's home.
   "/browser": "/",
   "/docs/concepts/browser-identities": "/docs/browser/identities",
+  "/docs/browser-alternatives": "/docs/browser/alternatives",
+  "/docs/reference/turno-browser": "/docs/browser/reference/cli",
 };
 
 /** turno's own doctor findings whose id starts with browser-; every other browser- finding is turno browser's. */
