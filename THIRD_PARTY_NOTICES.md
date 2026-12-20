@@ -22,10 +22,11 @@ file next to the binaries, as `turno-input/THIRD_PARTY_LICENSES.txt`.
 The turno browser page of the website shows the logos and marks of the products it names: the
 agents it works with, the browsers it drives and the projects its comparison lists. They are the
 files in `apps/docs/public/browser/logos/` and the drawings in
-`apps/docs/components/browser-landing/marks.tsx`. The site header also draws the GitHub mark, in
-`apps/docs/components/site/site-header.tsx`, on its link to the repository. Each is a trademark of
-its owner, shown only to identify the product the page names or the repository it links to, and is
-not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in
+`apps/docs/components/browser-landing/marks-data.ts` (their path data, drawn by `marks.tsx`). The
+site header also draws the GitHub mark on its link to the repository, from the path data in
+`apps/docs/components/site/github-mark.ts`. Each is a trademark of its owner, shown only to
+identify the product the page names or the repository it links to, and is not covered by this
+project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in
 `LICENSES/LicenseRef-Trademarks.txt`).
 
 | Mark | Where | Owner |
@@ -35,12 +36,12 @@ not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, 
 | Browserbase (also for Stagehand) | `apps/docs/public/browser/logos/browserbase.png` | Browserbase, Inc. |
 | Chrome | `apps/docs/public/browser/logos/chrome.png` | Google LLC |
 | Chrome DevTools | `apps/docs/public/browser/logos/chrome-devtools.png` | Google LLC |
-| Claude | `apps/docs/components/browser-landing/marks.tsx` | Anthropic, PBC |
-| Cursor | `apps/docs/components/browser-landing/marks.tsx` | Anysphere, Inc. |
+| Claude | `apps/docs/components/browser-landing/marks-data.ts` | Anthropic, PBC |
+| Cursor | `apps/docs/components/browser-landing/marks-data.ts` | Anysphere, Inc. |
 | Edge | `apps/docs/public/browser/logos/edge.png` | Microsoft Corporation |
-| Gemini | `apps/docs/components/browser-landing/marks.tsx` | Google LLC |
-| GitHub | `apps/docs/components/site/site-header.tsx` | GitHub, Inc. |
-| GitHub Copilot | `apps/docs/components/browser-landing/marks.tsx` | GitHub, Inc. |
+| Gemini | `apps/docs/components/browser-landing/marks-data.ts` | Google LLC |
+| GitHub | `apps/docs/components/site/github-mark.ts` | GitHub, Inc. |
+| GitHub Copilot | `apps/docs/components/browser-landing/marks-data.ts` | GitHub, Inc. |
 | Lightpanda | `apps/docs/public/browser/logos/lightpanda.png` | Lightpanda (Selecy SAS) |
 | OpenAI (for Codex) | `apps/docs/public/browser/logos/openai.png` | OpenAI |
 | Playwright | `apps/docs/public/browser/logos/playwright.png` | Microsoft Corporation |

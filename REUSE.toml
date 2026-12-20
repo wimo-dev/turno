@@ -84,25 +84,21 @@ precedence = "override"
 SPDX-FileCopyrightText = "Vercel, Inc."
 SPDX-License-Identifier = "LicenseRef-Trademarks"
 
-# The component's code is the project's; the four agent marks drawn in it are their owners'.
+# Path data of the marks drawn in the site's components. The components' code is the project's; the
+# marks are their owners'.
 [[annotations]]
-path = "apps/docs/components/browser-landing/marks.tsx"
+path = "apps/docs/components/browser-landing/marks-data.ts"
 precedence = "override"
 SPDX-FileCopyrightText = [
-  "2026 William Frank Monroy Mamani",
   "Anthropic, PBC (the Claude mark)",
   "Anysphere, Inc. (the Cursor mark)",
   "GitHub, Inc. (the Copilot mark)",
   "Google LLC (the Gemini mark)",
 ]
-SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-Trademarks"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
 
-# The header's code is the project's; the GitHub mark drawn in it is GitHub, Inc.'s.
 [[annotations]]
-path = "apps/docs/components/site/site-header.tsx"
+path = "apps/docs/components/site/github-mark.ts"
 precedence = "override"
-SPDX-FileCopyrightText = [
-  "2026 William Frank Monroy Mamani",
-  "GitHub, Inc. (the GitHub mark)",
-]
-SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-Trademarks"
+SPDX-FileCopyrightText = "GitHub, Inc."
+SPDX-License-Identifier = "LicenseRef-Trademarks"
