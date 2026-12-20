@@ -1,3 +1,5 @@
+import { SITE_NAME } from "@/lib/layout.shared";
+
 /*
  * The web manifest: the site's name, the icons of the root metadata (components/routes/metadata.ts)
  * and the colors of the light page (app/global.css).
@@ -7,8 +9,8 @@ export const revalidate = false;
 
 export function GET() {
   const manifest = {
-    name: "turno",
-    short_name: "turno",
+    name: SITE_NAME,
+    short_name: SITE_NAME,
     start_url: "/",
     display: "browser",
     background_color: "#ffffff",

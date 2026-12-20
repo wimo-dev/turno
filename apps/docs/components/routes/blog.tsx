@@ -16,6 +16,7 @@ import { HomeLayoutView } from "@/components/routes/layouts";
 import { INDEX_CARD, isPostPage, type PostPage, postCard, postJsonLd, postPages } from "@/lib/blog";
 import { AUTHOR, lastChange, TAGS } from "@/lib/blog-frontmatter";
 import { i18n } from "@/lib/i18n";
+import { SITE_NAME } from "@/lib/layout.shared";
 import { type SourcePage, source } from "@/lib/source";
 
 /*
@@ -120,12 +121,12 @@ export function blogMetadata(lang: string, slugs: string[]): Metadata {
 
 /**
  * The list of posts' own social card, description and address in place of the home page's.
- * The title is left out so it keeps the page title ("Blog · turno") that Next gives it.
+ * The title is left out so it keeps the page title ("Blog · turno browser") that Next gives it.
  */
 function indexSocial(page: SourcePage): Metadata {
   const images = [{ url: INDEX_CARD, width: 1200, height: 630, alt: page.data.description ?? page.data.title }];
   return {
-    openGraph: { siteName: "turno", type: "website", description: page.data.description, url: page.url, images },
+    openGraph: { siteName: SITE_NAME, type: "website", description: page.data.description, url: page.url, images },
     twitter: { card: "summary_large_image", description: page.data.description, images },
   };
 }
@@ -136,7 +137,7 @@ function postSocial(page: PostPage): Metadata {
   return {
     authors: [{ name: AUTHOR.name, url: AUTHOR.url }],
     openGraph: {
-      siteName: "turno",
+      siteName: SITE_NAME,
       type: "article",
       title: page.data.title,
       description: page.data.description,

@@ -10,16 +10,14 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { Orb } from "@/components/brand/orb";
 import { Wordmark } from "@/components/brand/wordmark";
 import type { SiteLink, SiteLinkKey } from "@/lib/layout.shared";
-import { withoutPrefix } from "@/lib/products";
 import { PRODUCTS, type Product } from "@/lib/release-frontmatter";
 import { GITHUB_MARK } from "./github-mark";
-import { currentProduct, ProductSwitch } from "./product-switch";
 import s from "./site-header.module.css";
 
 /*
- * The header of every page: the orb and the wordmark at the
- * left with the switch between the two tools, the search notch hanging from the top edge, and at
- * the right the version chip, the sections, GitHub, the theme and the language. As the window
+ * The header of every page: the orb and the turno browser wordmark at the left, the search notch
+ * hanging from the top edge, and at the right the version chip of turno browser, the sections,
+ * GitHub, the theme and the language. As the window
  * narrows, Reference and Troubleshooting move into the menu first (below 1280 px), then
  * everything but the wordmark and the search does (below 900 px). Styles: site-header.module.css.
  */
@@ -43,12 +41,18 @@ export interface SiteHeaderProps {
   repo: string;
 }
 
+/** A link's path without its #fragment. */
+const pathOf = (url: string) => url.split("#")[0]!;
+
 /** The link of the section a path is in: the longest one that holds it, so Reference wins over Docs. */
 function currentLink(pathname: string, links: SiteLink[]): SiteLink | undefined {
   return links
-    .filter((link) => pathname === link.url || pathname.startsWith(`${link.url}/`))
-    .sort((a, b) => b.url.length - a.url.length)[0];
+    .filter((link) => pathname === pathOf(link.url) || pathname.startsWith(`${pathOf(link.url)}/`))
+    .sort((a, b) => pathOf(b.url).length - pathOf(a.url).length)[0];
 }
+
+/** The chip always shows the latest turno browser, the tool of this site. */
+const CHIP_PRODUCT: Product = "browser";
 
 export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps) {
   const t = COPY[lang] ?? COPY.en!;
@@ -58,10 +62,7 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
   const bar = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
 
-  const product = currentProduct(withoutPrefix(pathname, home === "/" ? "" : home));
-  // The chip shows the tool the page is about; turno browser where the page is about both.
-  const chipProduct: Product = product === "turno" ? "cli" : "browser";
-  const chip = latest[chipProduct];
+  const chip = latest[CHIP_PRODUCT];
   const active = currentLink(pathname, links);
 
   // A new page closes the menu: the path is what changes.
@@ -86,7 +87,7 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
   }, [open]);
 
   const versionChip = chip ? (
-    <Link href={chip.url} prefetch={false} className="tb-ver" aria-label={`${t.latest}: ${PRODUCTS[chipProduct].name} ${chip.version}`}>
+    <Link href={chip.url} prefetch={false} className="tb-ver" aria-label={`${t.latest}: ${PRODUCTS[CHIP_PRODUCT].name} ${chip.version}`}>
       <i aria-hidden="true" />
       {chip.version}
     </Link>
@@ -104,9 +105,8 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
           {/* No prefetch: the home page's own styles would be preloaded on every other page. */}
           <Link href={home} prefetch={false} className={s.brand}>
             <Orb size="s" />
-            <Wordmark className={s.wordmark} />
+            <Wordmark product="browser" className={s.wordmark} />
           </Link>
-          <ProductSwitch lang={lang} home={home} className={s.wide} />
         </div>
         <SearchNotch label={t.search} />
         <div className={s.end}>
@@ -139,7 +139,6 @@ export function SiteHeader({ lang, home, links, latest, repo }: SiteHeaderProps)
         </div>
       </div>
       <div id={panelId} className={s.panel} hidden={!open}>
-        <ProductSwitch lang={lang} home={home} className={s.panelProducts} />
         <nav aria-label={t.menu} className={s.panelLinks}>
           {links.map((link) => (
             <Link key={link.key} {...linkProps(link)} className={`tb-tl ${s.panelLink}`}>

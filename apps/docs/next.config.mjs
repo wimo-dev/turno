@@ -16,6 +16,10 @@ const config = {
   // Pages that moved keep their old address.
   async redirects() {
     return [
+      // The turno browser landing is the home page. Its old address keeps any #fragment, which
+      // the browser carries over to the new location.
+      { source: "/browser", destination: "/", permanent: true },
+      { source: "/es/browser", destination: "/es", permanent: true },
       ...moved("/docs/browser-alternatives", "/docs/browser/alternatives"),
       ...moved("/docs/reference/turno-browser", "/docs/browser/reference/cli"),
       ...moved("/docs/releases", "/releases"),

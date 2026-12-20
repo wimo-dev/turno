@@ -49,39 +49,6 @@
   letter-spacing: -0.01em;
 }
 
-/* The two tools, as a segmented pill: the current one on a raised chip. */
-.products {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 32px;
-  padding: 3px;
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: var(--chip);
-}
-.product {
-  display: inline-flex;
-  align-items: center;
-  height: 26px;
-  padding: 0 11px;
-  border-radius: 999px;
-  color: var(--muted);
-  font: 500 12px/1 var(--mono);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.product:hover {
-  color: var(--ink);
-}
-.product[aria-current="true"] {
-  background: var(--win);
-  color: var(--ink);
-  box-shadow:
-    0 1px 3px rgba(18, 12, 40, 0.2),
-    inset 0 0 0 1px var(--line);
-}
-
 /* The search: a black notch hanging from the top edge, between the two ends of the bar. */
 .notch {
   container-type: inline-size;
@@ -178,9 +145,6 @@
 }
 .panel[hidden] {
   display: none;
-}
-.panelProducts {
-  justify-self: start;
 }
 .panelLinks {
   display: grid;

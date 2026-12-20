@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { LandingPage } from "@/components/landing/landing";
-import { landingMetadata } from "@/components/routes/metadata";
+import { browserMetadata } from "@/components/browser-landing/metadata";
+import { BrowserLanding } from "@/components/browser-landing/page";
 
-export const metadata: Metadata = landingMetadata("es", "/");
+export const metadata: Metadata = browserMetadata("es");
 
 export default function Page() {
-  return <LandingPage lang="es" />;
+  return <BrowserLanding lang="es" />;
 }

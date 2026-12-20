@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
+import { landingCopy } from "@/components/browser-landing/copy";
 import { i18n } from "@/lib/i18n";
-import { localePath, SITE } from "@/lib/layout.shared";
+import { localePath, SITE, SITE_NAME } from "@/lib/layout.shared";
 
 /*
  * The metadata shared by every page: the root layout's fields and the links that place a page
@@ -8,22 +9,21 @@ import { localePath, SITE } from "@/lib/layout.shared";
  * page can use it without importing the layout's styles.
  */
 
-const DESCRIPTION: Record<string, string> = {
-  en: "Switch accounts. Keep everything else. The same session continues on your other account, with all its context, its MCP servers already signed in and its browser still logged in.",
-  es: "Cambia de cuenta. Conserva todo lo demás. La misma sesión continúa en tu otra cuenta, con todo su contexto, sus servidores MCP ya con sesión iniciada y su navegador todavía con la sesión abierta.",
-};
+/** The site's description: the home page's, turno browser's landing. */
+function description(lang: string): string {
+  return landingCopy(lang).meta.description;
+}
 
 /** The Open Graph fields of the whole site, which a page without its own card shows. */
 function siteOpenGraph(lang: string): NonNullable<Metadata["openGraph"]> {
-  const description = DESCRIPTION[lang] ?? DESCRIPTION.en!;
-  return { siteName: "turno", type: "website", description, images: ["/social-preview.png"] };
+  return { siteName: SITE_NAME, type: "website", description: description(lang), images: ["/social-preview.png"] };
 }
 
 export function rootMetadata(lang: string): Metadata {
   return {
     metadataBase: new URL(SITE),
-    title: { default: "turno", template: "%s · turno" },
-    description: DESCRIPTION[lang] ?? DESCRIPTION.en!,
+    title: { default: SITE_NAME, template: `%s · ${SITE_NAME}` },
+    description: description(lang),
     icons: {
       icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
       apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
@@ -65,9 +65,9 @@ export function withLinks(metadata: Metadata, lang: string, links: PageLinks): M
 }
 
 /**
- * The metadata of a landing page (the home page, the turno-browser page): each one is written in
- * every language at the same path, so it links its own address and the other languages, with
- * English as the default for readers of any other language.
+ * The metadata of a landing page (the home page): it is written in every language at the same
+ * path, so it links its own address and the other languages, with English as the default for
+ * readers of any other language.
  */
 export function landingMetadata(lang: string, path: string, metadata: Metadata = {}): Metadata {
   const languages: Record<string, string> = Object.fromEntries(i18n.languages.map((code) => [code, localePath(code, path)]));

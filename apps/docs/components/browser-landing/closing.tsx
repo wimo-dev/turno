@@ -1,12 +1,12 @@
-import { localePath } from "@/lib/layout.shared";
+import { cliSiteHome, localePath } from "@/lib/layout.shared";
 import s from "./closing.module.css";
 import type { ClosingCopy, HeroCopy } from "./copy";
 import { CopyCommand } from "./copy-command";
 
 /*
  * The closing call (the install command to copy, the docs, turno), the note on acceptable use,
- * and the line that says turno browser is part of turno, beside a parked tab. The site footer
- * follows; this is not a second footer.
+ * and the line that says turno browser is part of turno, beside a parked tab. Both turno links go
+ * to turno's own site. The site footer follows; this is not a second footer.
  */
 
 export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; install: HeroCopy["install"]; docs: string; lang: string }) {
@@ -22,7 +22,7 @@ export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; i
           <a href={localePath(lang, "/docs/browser")} className={s.button}>
             {docs}
           </a>
-          <a href={localePath(lang, "/")} className={s.button}>
+          <a href={cliSiteHome(lang)} className={s.button}>
             {t.turno}
           </a>
         </div>
@@ -39,7 +39,7 @@ export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; i
         </span>
         <p className={s.parkedText}>
           {t.parked.text.before}
-          <a href={localePath(lang, "/")}>{t.parked.text.link}</a>
+          <a href={cliSiteHome(lang)}>{t.parked.text.link}</a>
           {t.parked.text.after}
         </p>
       </div>
