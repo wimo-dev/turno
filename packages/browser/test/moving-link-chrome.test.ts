@@ -11,8 +11,10 @@ import { sandbox } from "./helpers/sandbox.js";
 const bin = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "bin", "mcp.js");
 const reason = chromeUnavailable();
 const TOKEN = "tok_live_9f8e7d6c5b4a";
-// It slides all the time and jumps away once the pointer is over it, so the one click lands beside it.
-const JUMPS = `<style>@keyframes s{to{transform:translateX(40px)}} a{display:inline-block;padding:10px;animation:s .4s linear infinite alternate} a:hover{margin-left:400px}</style><p>Next step</p><a id="go" href="/next?step=2&token=${TOKEN}">Continue</a>`;
+// It moves in every animation frame and jumps away once the pointer is over it, so the one click
+// lands beside it. Moved by its own frames, not by a CSS animation: frames the browser holds back
+// and then draws back to back can show a CSS animation at the same place twice, which reads as still.
+const JUMPS = `<style>a{display:inline-block;padding:10px} a:hover{margin-left:400px}</style><p>Next step</p><a id="go" href="/next?step=2&token=${TOKEN}">Continue</a><script>const a = document.getElementById("go"); let x = 0; (function f() { x = (x + 3) % 40; a.style.transform = "translateX(" + x + "px)"; requestAnimationFrame(f); })();</script>`;
 
 describe.skipIf(reason !== undefined)(reason ? `moving link (skipped: ${reason})` : "moving link", () => {
   it("says a link kept moving and names its address with the token masked", async () => {

@@ -388,8 +388,11 @@ describe.skipIf(reason !== undefined)(
       expect(cpu).toHaveLength(3);
       expect(cpu[0]).toMatch(/^cpu: the tab: script (\d+) ms, layout \d+ ms, style \d+ ms$/);
       expect(Number(/script (\d+) ms/.exec(cpu[0]!)![1])).toBeGreaterThanOrEqual(170);
+      // The handler's task is the longest, whatever else ran long on a loaded machine. The line is
+      // checked first, so a failure shows what was read.
+      expect(cpu[1]).toMatch(/^cpu: long tasks: \d+, longest \d+ ms/);
       // The loop ends a fraction of a millisecond short of 180 ms when its start fell mid-millisecond.
-      expect(Number(/^cpu: long tasks: 1, longest (\d+) ms/.exec(cpu[1]!)?.[1])).toBeGreaterThanOrEqual(175);
+      expect(Number(/longest (\d+) ms/.exec(cpu[1]!)![1])).toBeGreaterThanOrEqual(175);
       expect(cpu[2]).toMatch(/^cpu: its renderer process, every tab in it: main thread busy \d+ ms, JS heap [+-]\d/);
       // The call's phases come with it (`_meta.timing`): the click's own time and the wait after it.
       const phase = (name: string) => Number(new RegExp(`\\b${name} (\\d+(?:\\.\\d)?) ms`).exec(click.stdout)?.[1]);

@@ -312,7 +312,9 @@ describe("turno mcp list, top and log", () => {
   });
 
   it("log on a terminal: every line fits at 80 and 100 columns, agent first and sizes next go when narrow", () => {
+    // Midday in the runner's zone: a minute before it is the same day at any hour the test runs.
     const now = new Date();
+    now.setHours(12, 0, 0, 0);
     const today = new Date(now.getTime() - 60_000).toISOString();
     const records = [
       call({

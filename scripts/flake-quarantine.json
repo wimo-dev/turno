@@ -42,13 +42,6 @@
     "added": "2026-12-14"
   },
   {
-    "file": "packages/browser/test/moving-link-chrome.test.ts",
-    "name": "moving link > says a link kept moving and names its address with the token masked",
-    "tracking": "https://github.com/wimo-dev/turno/issues/528",
-    "pr": null,
-    "added": "2026-12-16"
-  },
-  {
     "file": "packages/browser/test/route-after-fill.test.ts",
     "name": "browser_route after browser_login on real Chrome > adds a route with a status alone, or request headers alone, before and after a fill",
     "tracking": "https://github.com/wimo-dev/turno/issues/454",

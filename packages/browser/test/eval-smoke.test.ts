@@ -63,9 +63,10 @@ describe.skipIf(reason)(`evaluation smoke${reason ? ` (skipped: ${reason})` : ""
 
   it("finds no automation markers on the probe page", { timeout: 240_000 }, async () => {
     const res = await run("fingerprint.mjs", ["--json", "--no-reference"]);
-    const report = JSON.parse(res.stdout) as { configs: { status: string; checks: Check[] }[] };
+    const report = JSON.parse(res.stdout) as { configs: { status: string; detail?: string; checks: Check[] }[] };
     const [cfg] = report.configs;
-    expect(cfg?.status, res.stderr).toBe("ran");
+    // A configuration that did not run says why in its own `detail`; stderr may be empty.
+    expect(cfg?.status, `${cfg?.detail ?? "no detail"}\n${res.stderr}`).toBe("ran");
     const status = Object.fromEntries(cfg!.checks.map((c) => [c.id, c.status]));
     for (const id of [
       "webdriver",

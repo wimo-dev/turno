@@ -1,13 +1,14 @@
 import { writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { POPUP_GRACE_MS } from "../src/governor.js";
 import { identityStateDir } from "../src/ids.js";
+import { ResourceCache } from "../src/resources.js";
 import { writeIdentitySettings } from "../src/settings.js";
 import { applyDelta } from "./helpers/apply-delta.js";
 import { chromeUnavailable, stopSandboxProcesses } from "./helpers/chrome.js";
@@ -858,9 +859,13 @@ describe.skipIf(reason !== undefined)(
       onTestFinished(() => web.close());
       const n = (path: string) => web.count.get(path) ?? 0;
       writeIdentitySettings("res-a", { block: { types: ["image"], patterns: ["*/promo/*"] }, cache: {} }, sb.env);
-      const load = async (client: Client) => {
+      // The stylesheet's entry is whole once its `.json` is on disk (`ResourceCache`, written last).
+      const css = (id: string) =>
+        join(identityStateDir(id, sb.env), "resource-cache", `${ResourceCache.key(`${web.url}/static/app.css`)}.json`);
+      const load = async (client: Client, id = "res-a") => {
         await call(client, "browser_navigate", { url: `${web.url}/res` });
-        await sleep(500); // the body is stored when the request finishes
+        // The body is stored after its request finishes: the next load is served from it only then.
+        await vi.waitUntil(() => existsSync(css(id)), { timeout: 10_000, interval: 20 });
       };
       let client = await start("res-a");
       await load(client);
@@ -890,7 +895,7 @@ describe.skipIf(reason !== undefined)(
       // Never across identities, and nothing blocked without a block setting.
       writeIdentitySettings("res-b", { cache: {} }, sb.env);
       const other = await start("res-b");
-      await load(other);
+      await load(other, "res-b");
       expect(n("/static/app.css")).toBe(2);
       expect(n("/static/logo.svg")).toBe(1);
       expect(n("/promo/ad.js")).toBe(1);

@@ -159,9 +159,17 @@ describe.skipIf(reason)("the storage capability with a real Chrome", () => {
     results.push(await call(client, "browser_evaluate", { function: "() => localStorage.getItem('auth')" }));
     results.push(await call(client, "browser_console_messages"));
     results.push(await call(client, "browser_snapshot"));
-    const requests = await call(client, "browser_network_requests");
+    // The page has read the answer, but the browser's news of it can come after: the body is there to
+    // read once the list shows the request's status. Every list read is checked for session values.
+    const answered = /(\d+)\. \[GET\] [^\n]*\/api => \[\d+\]/;
+    let requests = await call(client, "browser_network_requests");
     results.push(requests);
-    const api = /(\d+)\. \[GET\] [^\n]*\/api/.exec(requests.text)?.[1];
+    for (const until = Date.now() + 10_000; !answered.test(requests.text) && Date.now() < until; ) {
+      await new Promise((r) => setTimeout(r, 100));
+      requests = await call(client, "browser_network_requests");
+      results.push(requests);
+    }
+    const api = answered.exec(requests.text)?.[1];
     expect(api, requests.text).toBeDefined();
     results.push(await call(client, "browser_network_request", { index: Number(api) }));
     const apiBody = await call(client, "browser_network_request", { index: Number(api), part: "response-body" });
