@@ -1,0 +1,398 @@
+/* "Everything else in the box" (box.tsx), with the values of the Main board. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  padding: 80px 0 60px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+.title {
+  margin: 0;
+  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+}
+.title > span,
+.title > em {
+  display: block;
+}
+.title > em {
+  color: var(--at);
+}
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+.lead code {
+  color: var(--ink);
+  font: 400 14.5px/1 var(--mono);
+}
+.muted {
+  color: var(--muted);
+}
+
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  box-sizing: border-box;
+  border-radius: 26px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+}
+.name {
+  margin: 0;
+  color: var(--at);
+  font: italic 400 28px/1.05 var(--serif);
+}
+.items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.items > li {
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--chip);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.cmd {
+  margin-top: auto;
+  color: var(--muted);
+  font: 400 12.5px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+.cmd::before {
+  content: "$ ";
+  opacity: 0.6;
+}
+
+/* The picture at the top of a card. */
+.pic {
+  min-height: 178px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--a) 8%, var(--chip));
+}
+
+/* See it and steer it: a page with the agent's cursor, a notification and the two buttons. */
+.picTwo {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+.page {
+  position: relative;
+  height: 150px;
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+.pageBody {
+  display: grid;
+  gap: 9px;
+  padding: 18px;
+}
+.ln {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.target {
+  display: inline-grid;
+  place-items: center;
+  width: 112px;
+  height: 32px;
+  margin-top: 8px;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 0 0 2px var(--at),
+    0 0 0 5px color-mix(in srgb, var(--a) 16%, transparent);
+  color: var(--at);
+  font: 500 12px/1 var(--sans);
+}
+.cursor {
+  position: absolute;
+  left: 96px;
+  top: 96px;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.ping {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a) 70%, transparent);
+  animation: ping 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+@keyframes ping {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.cursorName {
+  margin-top: 13px;
+  padding: 4px 8px;
+  border-radius: 4px 9px 9px 9px;
+  background: var(--a);
+  color: #fff;
+  font: 500 10.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.side {
+  display: grid;
+  gap: 10px;
+}
+.toast {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow:
+    0 14px 30px -18px rgba(18, 12, 40, 0.5),
+    inset 0 0 0 1px var(--line);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.toast b {
+  display: block;
+  font-weight: 600;
+}
+.toastMark {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, var(--a2), var(--a) 55%, var(--a3));
+}
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font: 500 11.5px/1 var(--sans);
+}
+.pill,
+.pillOn {
+  padding: 8px 11px;
+  border-radius: 999px;
+}
+.pill {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.pillOn {
+  background: var(--ink);
+  color: var(--page);
+}
+
+/* Less to read: twenty actions become one call. */
+.picBatch {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  align-content: center;
+}
+.batch {
+  display: grid;
+  grid-template-columns: repeat(10, 16px);
+  gap: 6px;
+}
+.batch > i {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--a) 26%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 40%, transparent);
+}
+.one {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--page);
+  font: 500 12.5px/1 var(--mono);
+}
+.one > span {
+  opacity: 0.6;
+}
+
+/* The browser you want: the engines and the network of an identity. */
+.picEngines {
+  display: grid;
+  gap: 14px;
+  align-content: center;
+}
+.engines {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.chips > span {
+  padding: 7px 10px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Your accounts stay yours: cookies with the session ones masked. */
+.picCookies {
+  display: grid;
+  align-content: center;
+}
+.cookies {
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font: 400 12px/1 var(--mono);
+  overflow: hidden;
+}
+.cookieHead,
+.cookie {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.cookieHead {
+  padding: 11px 14px;
+  color: var(--muted);
+}
+.cookie {
+  padding: 10px 14px;
+}
+.cookie:last-child {
+  border-bottom: 0;
+}
+.masked {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--a) 13%, var(--win));
+  color: var(--at);
+}
+
+/* Move it, script it: a terminal, and a session file going from one machine to another. */
+.card.wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 22px 34px;
+  align-items: center;
+}
+.term {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px 20px;
+  border-radius: 16px;
+  background: #0c0b14;
+  color: #e9e6f5;
+  font: 400 12.5px/1.5 var(--mono);
+  box-shadow: 0 24px 50px -28px rgba(0, 0, 0, 0.7);
+}
+.lights {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 6px;
+}
+.lights > i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+}
+.tl {
+  overflow-wrap: anywhere;
+}
+.prompt {
+  color: #8f93a3;
+}
+.caret {
+  color: #ffd27a;
+}
+.moveText {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ship {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 12px/1 var(--mono);
+}
+.host {
+  padding: 10px 13px;
+  border-radius: 11px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.lane {
+  flex: 1;
+  min-width: 60px;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 5px, transparent 5px 10px) center / 100% 2px no-repeat;
+}
+.pkg {
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--at);
+  color: var(--page);
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.foot {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+@container (max-width: 760px) {
+  .bento > * {
+    grid-column: 1 / -1 !important;
+  }
+  .picTwo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

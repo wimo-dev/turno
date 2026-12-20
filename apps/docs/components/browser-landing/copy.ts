@@ -208,6 +208,42 @@ export interface CompareCopy {
   notePath: string;
 }
 
+export interface BoxGroup {
+  title: string;
+  items: string[];
+  /** The command at the foot of the card. */
+  cmd?: string;
+}
+
+export interface BoxCopy {
+  title: Marked;
+  lead: WithCode;
+  steer: BoxGroup;
+  read: BoxGroup;
+  browser: BoxGroup;
+  accounts: BoxGroup;
+  move: BoxGroup;
+  /** The words drawn in the cards' pictures. */
+  drawn: {
+    timesheet: string;
+    toastTitle: string;
+    toast: string;
+    pause: string;
+    handBack: string;
+    batch: string;
+    oneCall: string;
+    network: [string, string, string];
+    cookies: string;
+    cookieSite: string;
+    /** A cookie and its value as shown; masked ones are set apart. */
+    cookieRows: { name: string; value: string; masked?: boolean }[];
+    ship: { from: string; file: string; to: string };
+    term: string[];
+  };
+  foot: Linked;
+  footPath: string;
+}
+
 export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
@@ -215,6 +251,7 @@ export interface LandingCopy {
   problems: ProblemsCopy;
   measured: MeasuredCopy;
   compare: CompareCopy;
+  box: BoxCopy;
 }
 
 const en: LandingCopy = {
@@ -675,6 +712,95 @@ const en: LandingCopy = {
       after: ". Names and marks belong to their projects.",
     },
     notePath: "/docs/browser/alternatives",
+  },
+  box: {
+    title: { before: "Everything else", em: "in the box." },
+    lead: {
+      before: "It works the moment it is installed, and every setting is one command. ",
+      code: "turno-browser show school",
+      after: " prints every value of an identity and where it came from.",
+    },
+    steer: {
+      title: "See it and steer it",
+      items: [
+        "The agent's cursor, drawn above the page",
+        "Live view, pause and hand back",
+        "A notification when it needs you",
+        "In Spanish for a Spanish identity",
+      ],
+      cmd: "turno-browser live school",
+    },
+    read: {
+      title: "Less to read",
+      items: [
+        "Compact pages for the model",
+        "Twenty actions, one call",
+        "Steps that end when the page is done",
+        "Actions in plain words",
+        "Captchas, solved with your solver's key or handed to you",
+      ],
+      cmd: "turno-browser set school --settle 100ms",
+    },
+    browser: {
+      title: "The browser you want",
+      items: [
+        "Chrome, Brave or Edge",
+        "Attach to your own Chrome",
+        "Read mode on Lightpanda",
+        "Camoufox",
+        "A proxy and a geolocation per identity",
+        "Your own extensions",
+        "Lighter pages",
+        "Human-like input",
+      ],
+      cmd: "turno-browser set school --browser brave",
+    },
+    accounts: {
+      title: "Your accounts stay yours",
+      items: [
+        "Several agents, one browser",
+        "Cookies and storage, sessions masked",
+        "Passkeys leave when you say so",
+        "A policy no tool of the agent can change",
+        "Consent, on your own accounts",
+        "Know when a session has expired",
+        "A pace for your own sessions on a site",
+      ],
+      cmd: "turno-browser reputation school",
+    },
+    move: {
+      title: "Move it, script it",
+      items: [
+        "Take a session to another machine",
+        "Drive it from a shell",
+        "doctor, status and show",
+        "The session's traffic and a page, kept",
+        "Rewrite a page's requests",
+        "Recordings",
+        "Set up by a script, removed cleanly",
+      ],
+    },
+    drawn: {
+      timesheet: "Timesheet",
+      toastTitle: "turno browser",
+      toast: "The agent waits for you",
+      pause: "Pause",
+      handBack: "Hand back",
+      batch: "browser_batch",
+      oneCall: "one call",
+      network: ["proxy.example.com:8080", "48.86, 2.35", "es-MX"],
+      cookies: "cookies",
+      cookieSite: "campus.example.edu",
+      cookieRows: [
+        { name: "session", value: "[masked]", masked: true },
+        { name: "csrf_token", value: "[masked]", masked: true },
+        { name: "theme", value: "dark" },
+      ],
+      ship: { from: "laptop", file: "school.session", to: "devbox" },
+      term: ["turno-browser export school --out school.session", "turno-browser do school snapshot", "turno-browser doctor"],
+    },
+    foot: { before: "No account, no server of its own and no telemetry. ", link: "What leaves your machine, and what never does", after: "." },
+    footPath: "/docs/browser/what-leaves-your-machine",
   },
 };
 

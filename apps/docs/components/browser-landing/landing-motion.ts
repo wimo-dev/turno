@@ -19,6 +19,13 @@ import { EASE, prefersReducedMotion } from "@/components/brand/ease";
  * data-reveal="mc"   a measurement card: its drawing plays (by data-viz) when it scrolls in.
  * data-reveal="lay"  the layered drawing: its layers drop in, then a pulse travels down it and
  *                    the marks of each layer it reaches bounce, over and over.
+ * data-reveal="toast" a notification slides in from the right.
+ * data-reveal="batch" its children pop in, then the element with data-one beside it.
+ * data-reveal="eng"  its children (the engines) rise and pop in.
+ * data-reveal="term" its lines (data-tl) type in one by one.
+ * data-reveal="ship" the element with data-pkg goes back and forth along data-lane.
+ * data-reveal="stg"  its children (steps) slide in from the right.
+ * data-reveal="tln"  its children (a timeline) grow from the left.
  *
  * A reveal hides only what starts below the window, and plays once when it scrolls in. A kind
  * marked `always` also plays when it was already in view (its show starts from hidden values
@@ -176,6 +183,41 @@ function layers(lay: HTMLElement, delay: number): () => void {
   };
 }
 
+/** power1.inOut, one step softer than power2.inOut as PORT.md maps the curves (sine in-out). */
+const POWER1_IN_OUT = "cubic-bezier(0.445, 0.05, 0.55, 0.95)";
+const BACK_STRONG = "cubic-bezier(0.34, 1.8, 0.64, 1)";
+
+/** Plays each element from the same values, `each` ms apart. */
+function each(els: Iterable<Element>, values: Keyframe, duration: number, delay: number, step: number, easing: string) {
+  let i = 0;
+  for (const el of els) {
+    from(el, values, duration, delay + i * step, easing);
+    i += 1;
+  }
+}
+
+/** The session file of the box goes from one machine to the other and back, waiting 0.8 s at each end. */
+function ship(el: HTMLElement): () => void {
+  const lane = el.querySelector<HTMLElement>("[data-lane]");
+  const pkg = el.querySelector<HTMLElement>("[data-pkg]");
+  if (!lane || !pkg) return () => {};
+  const d = Math.max(0, (lane.offsetWidth - pkg.offsetWidth) / 2 - 4);
+  const go = 2600;
+  const wait = 800;
+  const round = 2 * (go + wait);
+  const animation = pkg.animate(
+    [
+      { offset: 0, translate: `${-d}px 0`, easing: POWER1_IN_OUT },
+      { offset: go / round, translate: `${d}px 0` },
+      { offset: (go + wait) / round, translate: `${d}px 0`, easing: POWER1_IN_OUT },
+      { offset: (2 * go + wait) / round, translate: `${-d}px 0` },
+      { offset: 1, translate: `${-d}px 0` },
+    ],
+    { duration: round, iterations: Number.POSITIVE_INFINITY },
+  );
+  return () => animation.cancel();
+}
+
 const REVEALS: Record<string, Reveal> = {
   hd: {
     hide: (el) => {
@@ -212,6 +254,49 @@ const REVEALS: Record<string, Reveal> = {
     always: true,
     hide: () => {},
     show: (el) => VIZ[el.dataset.viz ?? ""]?.(el),
+  },
+  toast: {
+    always: true,
+    hide: () => {},
+    show: (el) => {
+      from(el, { opacity: "0", translate: "30px 0" }, 700, 600, EASE.back);
+    },
+  },
+  batch: {
+    always: true,
+    hide: () => {},
+    show: (el) => {
+      each(el.children, { opacity: "0", scale: "0" }, 400, 300, 35, BACK_STRONG);
+      each(el.parentElement?.querySelectorAll("[data-one]") ?? [], { opacity: "0", scale: "0.6" }, 600, 1150, 0, BACK_STRONG);
+    },
+  },
+  eng: {
+    always: true,
+    hide: () => {},
+    show: (el) => each(el.children, { opacity: "0", translate: "0 18px", scale: "0.8" }, 600, 250, 70, EASE.back),
+  },
+  term: {
+    always: true,
+    hide: () => {},
+    show: (el) => each(el.querySelectorAll("[data-tl]"), { opacity: "0", translate: "-10px 0" }, 500, 300, 320, EASE.power2),
+  },
+  ship: {
+    always: true,
+    hide: () => {},
+    show: (el) => ship(el),
+  },
+  stg: {
+    always: true,
+    hide: () => {},
+    show: (el) => each(el.children, { opacity: "0", translate: "16px 0" }, 500, 350, 90, EASE.power2),
+  },
+  tln: {
+    always: true,
+    hide: () => {},
+    show: (el) => {
+      for (const child of el.children) (child as HTMLElement).style.transformOrigin = "0 50%";
+      each(el.children, { scale: "0 1" }, 500, 400, 140, EASE.power2);
+    },
   },
 };
 
