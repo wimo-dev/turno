@@ -1,6 +1,12 @@
+import type { CSSProperties } from "react";
+import s from "./diagram.module.css";
+import { DiagramFrame } from "./frame";
+
 /**
  * The memory table of docs/browser/tabs ("What it saves") as bars on one scale: each bar is the
  * row's figure over the largest one. The numbers and labels are the table's, not computed here.
+ * The defaults are the baseline (neutral), low is the subject (the accent); each row's name says
+ * which it is.
  */
 const ROWS: { session: string; mb: number; value: string; low: boolean }[] = [
   { session: "Defaults, 5 tabs open", mb: 875, value: "about 875 MB", low: false },
@@ -15,33 +21,26 @@ const MAX = 875;
 
 export function TabMemory() {
   return (
-    <figure
-      aria-label="Chrome's memory for each session of the table, measured on 2026-11-30: about 875, 765 and 485 MB with the defaults, about 385 and 315 MB with low, and 0 MB once Chrome closed"
-      className="not-prose my-6 rounded-xl border bg-fd-card p-4"
+    <DiagramFrame
+      title="What it saves"
+      bars
+      description="Chrome's memory for each session of the table, measured on 2026-11-30: about 875, 765 and 485 MB with the defaults, about 385 and 315 MB with low, and 0 MB once Chrome closed"
     >
-      <div className="text-xs text-fd-muted-foreground">
-        <span className="font-medium text-fd-foreground">Chrome&apos;s memory</span> · the median of five runs · 2026-11-30 · Chrome 158 headless
+      <div className={s.fh}>
+        <span>
+          <span className={s.em}>Chrome&apos;s memory</span> · the median of five runs · 2026-11-30 · Chrome 158 headless
+        </span>
       </div>
-      <div className="mt-3 grid gap-2.5">
-        {ROWS.map((row) => (
-          <div key={row.session}>
-            <div className="text-xs text-fd-foreground">{row.session}</div>
-            <div className="mt-1 flex items-center gap-2">
-              {/* The track leaves 9rem for the number, so the longest bar and its number fit. */}
-              <span
-                aria-hidden
-                className="h-3.5 shrink-0 rounded-sm"
-                style={{
-                  width: `calc((100% - 9rem) * ${row.mb / MAX})`,
-                  minWidth: row.mb === 0 ? "2px" : undefined,
-                  backgroundColor: row.low ? "var(--turno-4)" : "var(--turno-2)",
-                }}
-              />
-              <span className="font-mono text-xs whitespace-nowrap text-fd-foreground">{row.value}</span>
-            </div>
+      {ROWS.map((row) => (
+        // The track leaves 150 px for the value, so the longest bar and its number fit.
+        <div key={row.session} className={s.pb} style={{ "--nm": "230px", "--lab": "150px" } as CSSProperties}>
+          <span className={s.nm}>{row.session}</span>
+          <div className={s.hb} style={{ "--r": row.mb / MAX } as CSSProperties}>
+            <span className={`${s.fill} ${row.low ? s.c1 : s.c0} tb-grow`} aria-hidden="true" />
+            <span className={s.val}>{row.value}</span>
           </div>
-        ))}
-      </div>
-    </figure>
+        </div>
+      ))}
+    </DiagramFrame>
   );
 }
