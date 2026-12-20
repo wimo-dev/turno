@@ -539,7 +539,7 @@ const en: LandingCopy = {
     ],
     paragraph:
       "turno browser is an MCP server on your machine. It drives the Chrome, Brave or Edge you already have, with one signed-in profile per identity. It signs in with your passwords, codes and passkeys without showing them to the model, and leaves the clicks that matter to you.",
-    facts: ["Over 70 tools from the first run", "No cloud browser, no telemetry", "No account, no API key", "No bill per hour"],
+    facts: ["Over 70 tools from the first run", "No cloud browser, no telemetry", "No account, no sign-up", "No bill per hour"],
   },
   problems: {
     title: { before: "Start from ", em: "your problem." },
@@ -1235,7 +1235,7 @@ const es: LandingCopy = {
     ],
     paragraph:
       "turno browser es un servidor MCP en tu máquina. Maneja el Chrome, Brave o Edge que ya tienes, con un perfil con sesión iniciada por identidad. Inicia sesión con tus contraseñas, códigos y passkeys sin mostrárselos al modelo, y te deja a ti los clics que importan.",
-    facts: ["Más de 70 herramientas desde el primer arranque", "Sin navegador en la nube, sin telemetría", "Sin cuenta, sin API key", "Sin cobro por hora"],
+    facts: ["Más de 70 herramientas desde el primer arranque", "Sin navegador en la nube, sin telemetría", "Sin cuenta, sin registro", "Sin cobro por hora"],
   },
   problems: {
     title: { before: "Empieza por ", em: "tu problema." },
