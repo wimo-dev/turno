@@ -119,7 +119,7 @@ export interface HeroCopy {
   };
   momentsLabel: string;
   identitiesLabel: string;
-  install: { command: string; copy: string; copied: string; label: string };
+  install: { command: string; copy: string; copied: string; failed: string; label: string };
   docs: string;
   platforms: string;
   and: string;
@@ -341,6 +341,7 @@ export interface InstallCopy {
     prompt: string;
     copy: string;
     copied: string;
+    failed: string;
   };
 }
 
@@ -525,6 +526,7 @@ const en: LandingCopy = {
       command: "npm install --global turno-browser",
       copy: "Copy",
       copied: "Copied",
+      failed: "Copy failed",
       label: "Copy the install command",
     },
     docs: "Read the docs",
@@ -1037,6 +1039,7 @@ const en: LandingCopy = {
         "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name (for example {agentId}): it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand. The docs are at https://turno.wimo.dev/llms.txt.",
       copy: "Copy a prompt for your agent",
       copied: "Copied. Paste it into your agent.",
+      failed: "Could not copy. Select the prompt above and copy it.",
     },
   },
   closing: {
@@ -1222,6 +1225,7 @@ const es: LandingCopy = {
       command: "npm install --global turno-browser",
       copy: "Copiar",
       copied: "Copiado",
+      failed: "No se pudo copiar",
       label: "Copiar el comando de instalación",
     },
     docs: "Leer la documentación",
@@ -1737,6 +1741,7 @@ const es: LandingCopy = {
         "Configura turno-browser por mí. Corre `npm install --global turno-browser`. Pregúntame cómo llamar a la identidad, luego corre `turno-browser init --identity <nombre> --agent <agente> --yes` con el nombre de tu agente (por ejemplo {agentId}): crea la identidad y la registra contigo. En tu sesión se salta el inicio de sesión, así que dime que corra yo mismo `turno-browser login <nombre>`: inicio sesión a mano. La documentación está en https://turno.wimo.dev/llms.txt.",
       copy: "Copiar una instrucción para tu agente",
       copied: "Copiado. Pégalo en tu agente.",
+      failed: "No se pudo copiar. Selecciona la instrucción de arriba y cópiala.",
     },
   },
   closing: {

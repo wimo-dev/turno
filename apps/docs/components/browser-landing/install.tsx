@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { InstallCopy, InstallStep } from "./copy";
 import s from "./install.module.css";
 import { useTabList } from "./tabs";
+import { useCopy } from "./use-copy";
 
 /*
  * "On your machine in two commands": two ways in as a tab list (on its own, with turno), the
  * agents it sets itself up for, and a prompt to copy for the reader's agent. The button says
- * when the prompt is copied, and a live region says it to screen readers.
+ * whether the prompt was copied, and a live region says it to screen readers.
  */
 
 const WAYS = ["alone", "turno"] as const;
@@ -16,18 +17,9 @@ type Way = (typeof WAYS)[number];
 
 export function Install({ copy: t, noNodeHref, agents }: { copy: InstallCopy; noNodeHref: string; agents: readonly string[] }) {
   const [way, setWay] = useState<Way>("alone");
-  const [copied, setCopied] = useState(false);
-  const timer = useRef(0);
+  const [copied, copy] = useCopy(2200);
   const tabs = useTabList(WAYS, way, setWay);
-
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-
-  const copyPrompt = () => {
-    void navigator.clipboard?.writeText(t.agent.prompt).catch(() => {});
-    setCopied(true);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setCopied(false), 2200);
-  };
+  const copyNote = copied === "copied" ? t.agent.copied : copied === "failed" ? t.agent.failed : "";
 
   return (
     <section id="install" aria-labelledby="install-title" className={s.section}>
@@ -69,11 +61,11 @@ export function Install({ copy: t, noNodeHref, agents }: { copy: InstallCopy; no
           <div className={s.prompt}>
             <span className={s.promptTitle}>{t.agent.title}</span>
             <p className={s.promptText}>{t.agent.shown}</p>
-            <button type="button" className={s.promptButton} onClick={copyPrompt}>
-              {copied ? t.agent.copied : t.agent.copy}
+            <button type="button" className={s.promptButton} onClick={() => copy(t.agent.prompt)}>
+              {copyNote || t.agent.copy}
             </button>
             <span className="tb-sr" aria-live="polite">
-              {copied ? t.agent.copied : ""}
+              {copyNote}
             </span>
           </div>
         </div>

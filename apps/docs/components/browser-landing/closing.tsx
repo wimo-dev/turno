@@ -18,7 +18,7 @@ export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; i
           <em>{t.title.em}</em>
         </h2>
         <div className={s.actions}>
-          <CopyCommand command={install.command} copy={install.copy} copied={install.copied} label={install.label} />
+          <CopyCommand command={install.command} copy={install.copy} copied={install.copied} failed={install.failed} label={install.label} />
           <a href={localePath(lang, "/docs/browser")} className={s.button}>
             {docs}
           </a>

@@ -12,6 +12,7 @@ import { changeMoment, type HeroParts } from "./hero-motion";
 import { Scene } from "./hero-scenes";
 import { useLanding } from "./state";
 import { useTabList } from "./tabs";
+import { useCopy } from "./use-copy";
 
 /*
  * The hero: the line, the wordmark, and a browser window in orbit that plays five moments of an
@@ -38,7 +39,7 @@ interface HeroProps {
 export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
   const { identity, moment, taken, animate, pickMoment, pickIdentity, advance } = useLanding();
   const [shown, setShown] = useState<MomentId>(moment);
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopy(1600);
 
   const stage = useRef<HTMLDivElement>(null);
   const win = useRef<HTMLDivElement>(null);
@@ -53,7 +54,6 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
   const busy = useRef(false);
   const hold = useRef({ hover: false, focus: false, away: false });
   const timer = useRef(0);
-  const copyTimer = useRef(0);
   const takenRef = useRef(taken);
   const advanceRef = useRef(advance);
   useEffect(() => {
@@ -140,14 +140,8 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
     };
   }, [moment, animate, queue]);
 
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
-
-  const copyInstall = () => {
-    void navigator.clipboard?.writeText(t.install.command).catch(() => {});
-    setCopied(true);
-    window.clearTimeout(copyTimer.current);
-    copyTimer.current = window.setTimeout(() => setCopied(false), 1600);
-  };
+  const copyInstall = () => copy(t.install.command);
+  const copyNote = copied === "copied" ? t.install.copied : copied === "failed" ? t.install.failed : "";
 
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) hold.current.focus = false;
@@ -345,10 +339,10 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
             $
           </span>
           {t.install.command}
-          <span className={s.copy}>{copied ? t.install.copied : t.install.copy}</span>
+          <span className={s.copy}>{copyNote || t.install.copy}</span>
         </button>
         <span className="tb-sr" aria-live="polite">
-          {copied ? t.install.copied : ""}
+          {copyNote}
         </span>
         <a href={docsHref} className={s.docs}>
           {t.docs}
