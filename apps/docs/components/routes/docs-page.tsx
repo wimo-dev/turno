@@ -3,7 +3,7 @@ import { createRelativeLink } from "fumadocs-ui/mdx";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ComponentProps } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
@@ -12,8 +12,10 @@ import { type PageLinks, withLinks } from "@/components/routes/metadata";
 import { placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
-import { REPO } from "@/lib/layout.shared";
-import { isReleasePage } from "@/lib/releases";
+import { localePath, REPO } from "@/lib/layout.shared";
+import { productOf, withoutPrefix } from "@/lib/products";
+import { PRODUCTS } from "@/lib/release-frontmatter";
+import { isReleasePage, latestReleases } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
 
 const TEXT: Record<string, { source: string; feed: string }> = {
@@ -68,42 +70,55 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   // feed next to the other page actions.
   const feed = isReleasePage(page) ? undefined : feedOf(page.url, lang);
   const MDX = page.data.body;
+  const release = isReleasePage(page);
+  const version = release ? undefined : versionChip(lang, page.url);
   return (
     <DocsPage toc={page.data.toc} full={page.data.full} breadcrumb={{ enabled: false }} slots={{ footer: PageFooter }}>
       <header className="d-head">
         {fallback ? <p className="d-fallback">{fallback}</p> : null}
         {place ? (
-          <p className="d-eyebrow">
+          <p className="d-crumb tb-in" style={step(0)}>
             <Link href={place.area.href}>{place.area.name}</Link>
             {place.groups.map((group) => (
               <span key={group}>
-                <span aria-hidden className="d-eyebrow-sep">
+                <span aria-hidden className="d-crumb-sep">
                   /
                 </span>
                 {group}
               </span>
             ))}
+            {/* The page itself closes the trail on screen; its heading says it right after. */}
+            <span aria-hidden>
+              <span className="d-crumb-sep">/</span>
+              <span className="d-crumb-here">{page.data.title}</span>
+            </span>
           </p>
         ) : null}
-        <DocsTitle lang={contentLang} className="d-title">
-          {page.data.title}
+        <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)}>
+          {release ? page.data.title : accentLast(page.data.title)}
         </DocsTitle>
-        <DocsDescription lang={contentLang} className="d-description">
+        <DocsDescription lang={contentLang} className="d-lead tb-in" style={step(2)}>
           {page.data.description}
         </DocsDescription>
-        <div className="d-actions">
-          <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="d-action" />
-          <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="d-action">
+        <div className="d-chips tb-in" style={step(3)}>
+          {version ? (
+            <span className="tb-ch">
+              <b>npm</b>
+              {version}
+            </span>
+          ) : null}
+          <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="tb-ch d-action" />
+          <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="tb-ch d-action">
             {t.source}
           </a>
           {feed ? (
-            <a href={feed.href} type="application/atom+xml" className="d-action">
+            <a href={feed.href} type="application/atom+xml" className="tb-ch d-action">
               {t.feed}
             </a>
           ) : null}
         </div>
       </header>
-      {isReleasePage(page) ? <ReleaseFacts page={page} lang={lang} /> : null}
+      {release ? <ReleaseFacts page={page} lang={lang} /> : null}
       <DocsBody lang={contentLang}>
         <MDX
           components={getMDXComponents({
@@ -115,6 +130,33 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
       </DocsBody>
     </DocsPage>
   );
+}
+
+/** The stagger of the page head as it comes in (tb-in waits var(--tb-i) steps of 70 ms). */
+function step(i: number): CSSProperties {
+  return { "--tb-i": i } as CSSProperties;
+}
+
+/**
+ * A title with its last word in the accent, as the canvas sets its titles ("Get <em>started.</em>").
+ * The text stays the same; a title of one word stays whole.
+ */
+function accentLast(title: string): ReactNode {
+  const at = title.trimEnd().lastIndexOf(" ");
+  if (at <= 0) return title;
+  return (
+    <>
+      {title.slice(0, at + 1)}
+      <em>{title.slice(at + 1)}</em>
+    </>
+  );
+}
+
+/** The package and the newest version of the tool a docs page is about, for the first chip. */
+function versionChip(lang: string, url: string): string | undefined {
+  const product = productOf(withoutPrefix(url, localePath(lang, ""))) === "browser" ? "browser" : "cli";
+  const latest = latestReleases(lang)[product];
+  return latest ? `${PRODUCTS[product].package} ${latest.version}` : undefined;
 }
 
 /** The slugs of one language under one section ("docs", "releases" or "blog"), for generateStaticParams. */

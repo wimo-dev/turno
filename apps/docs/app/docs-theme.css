@@ -297,108 +297,131 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Page header                                                                                 */
+/* The page column                                                                             */
+/* ------------------------------------------------------------------------------------------ */
+
+/* The canvas main: 44 px from the top, 56 px to the sidebar and to the rail, 90 px at the end. */
+#nd-page {
+  max-width: none;
+  gap: 0;
+  padding: 28px 18px 72px;
+}
+@media (min-width: 768px) {
+  #nd-page {
+    padding: 40px 40px 84px;
+  }
+  /* A collapsed sidebar leaves its small panel over the top left corner. */
+  #nd-docs-layout[data-sidebar-collapsed="true"] #nd-page {
+    padding-top: 72px;
+  }
+}
+@media (min-width: 1280px) {
+  #nd-page {
+    padding: 44px 56px 90px;
+  }
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* Page head                                                                                   */
 /* ------------------------------------------------------------------------------------------ */
 
 .d-head {
   display: flex;
   flex-direction: column;
-  padding-bottom: 20px;
+  padding-bottom: 8px;
 }
 
-/* A Spanish page that is the English one: one quiet line, before anything else. */
+/* A Spanish page that is the English one: one line on the warning's tint, before anything else. */
 .d-fallback {
-  margin-bottom: 22px;
-  padding-bottom: 10px;
-  border-bottom: 1px dashed var(--d-line);
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--d-dim);
+  align-self: flex-start;
+  margin: 0 0 22px;
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 9%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent);
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
-/* Where the page sits: the area, then its group, in the landing's label style. */
-.d-eyebrow {
+/* Where the page sits, as the canvas .crumb: the area, its groups, then the page in ink. */
+.d-crumb {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 8px;
-  font-family: var(--d-mono);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  gap: 6px 8px;
+  margin: 0;
+  color: var(--muted);
+  font: 500 12.5px/1.3 var(--mono);
 }
-.d-eyebrow::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  background: var(--d-keep);
-}
-.d-eyebrow > span {
+.d-crumb > span {
   display: inline-flex;
   gap: 8px;
 }
-.d-eyebrow a {
-  color: var(--d-ink);
+.d-crumb a {
+  color: inherit;
+  text-decoration: none;
 }
-.d-eyebrow a:hover {
-  background: var(--d-ink);
-  color: var(--d-paper);
+.d-crumb a:hover {
+  color: var(--at);
 }
-.d-eyebrow-sep {
-  color: var(--d-line);
+.d-crumb-here {
+  color: var(--ink);
 }
 
+/* The title in the serif, the last word in the accent (canvas .h1). */
 .d-title {
-  margin-top: 18px;
-  font-size: clamp(30px, 3.2vw, 42px);
-  font-weight: 500;
-  line-height: 1.08;
+  margin: 18px 0 0;
+  color: var(--ink);
+  font: 400 clamp(42px, 7.6vw, 76px) / 1 var(--serif);
   letter-spacing: -0.03em;
   text-wrap: balance;
+  overflow-wrap: break-word;
 }
-.d-description {
-  margin: 14px 0 0;
+.d-title em {
+  color: var(--at);
+}
+.d-lead {
+  margin: 18px 0 0;
   max-width: 36em;
-  font-size: 18px;
+  color: var(--muted);
+  font-size: 19px;
   line-height: 1.5;
-  color: var(--d-dim);
   text-wrap: pretty;
 }
+@media (max-width: 767px) {
+  .d-lead {
+    font-size: 17px;
+  }
+}
 
-.d-actions {
+/* The chips under the lead: the package and its version, then the page's own actions. */
+.d-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 22px;
+  margin-top: 24px;
 }
 .d-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--d-line);
-  background: var(--d-paper);
-  color: var(--d-ink);
-  font-family: var(--d-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  transition: none;
+  border: 0;
+  color: var(--ink);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
 }
 .d-action svg {
-  color: inherit;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
 }
 .d-action:hover {
-  background: var(--d-ink);
-  border-color: var(--d-ink);
-  color: var(--d-paper);
+  background: color-mix(in srgb, var(--a) 10%, transparent);
+  color: var(--at);
 }
 .d-action:hover svg {
-  color: inherit !important;
+  color: inherit;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -406,75 +429,130 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* ------------------------------------------------------------------------------------------ */
 
 #nd-page .prose {
-  --tw-prose-body: var(--d-ink);
-  color: color-mix(in oklab, var(--d-ink) 88%, var(--d-paper));
+  --tw-prose-body: var(--ink);
+  color: var(--ink);
+  font-size: 15.5px;
+  line-height: 1.65;
 }
 
-/* Text keeps a comfortable measure; code, tables and figures use the whole column. */
-#nd-page .prose > :is(p, ul, ol, blockquote, h2, h3, h4, dl) {
+/* Text keeps the canvas measure; code, tables and figures use the whole column. */
+#nd-page .prose > :is(p, ul, ol, blockquote, h3, h4, dl) {
   max-width: var(--d-measure);
 }
-
-#nd-page .prose :is(h2, h3, h4) {
-  color: var(--d-ink);
-  font-weight: 500;
+#nd-page .prose > p {
+  margin: 18px 0 0;
 }
+
+/* h2 as the canvas .art h2: the serif over a hairline across the column. */
 #nd-page .prose h2 {
-  margin-top: 64px;
-  padding-top: 22px;
-  border-top: 1px solid var(--d-line);
-  font-size: 26px;
-  line-height: 1.2;
-  letter-spacing: -0.025em;
+  margin: 64px 0 0;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font: 400 42px/1.05 var(--serif);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
-/* The rule above an h2 belongs to the measure of the page, not of the heading. */
-#nd-page .prose > h2 {
-  max-width: none;
+#nd-page .prose > h2:first-child {
+  margin-top: 48px;
 }
+@media (max-width: 767px) {
+  #nd-page .prose h2 {
+    margin-top: 52px;
+    padding-top: 22px;
+    font-size: 34px;
+  }
+}
+/* h3 and h4 stay in the sans: the serif is for the page's big steps. */
 #nd-page .prose h3 {
-  margin-top: 40px;
-  font-size: 19px;
-  line-height: 1.3;
-  letter-spacing: -0.015em;
+  margin: 40px 0 0;
+  color: var(--ink);
+  font: 600 18px/1.3 var(--sans);
+  letter-spacing: -0.01em;
 }
-#nd-page .prose > :first-child:is(h2) {
-  margin-top: 0;
+#nd-page .prose h4 {
+  margin: 28px 0 0;
+  color: var(--ink);
+  font: 600 15.5px/1.4 var(--sans);
 }
-#nd-page .prose :is(h2, h3) button {
-  transition: none;
+#nd-page .prose :is(h2, h3, h4) a {
+  color: inherit;
+  text-decoration: none;
+}
+#nd-page .prose :is(h2, h3, h4) button {
+  border-radius: 8px;
+}
+/* The anchors land under the site header, with room to breathe (canvas: 96 px). */
+#nd-page .prose :is(h2, h3, h4)[id] {
+  scroll-margin-top: calc(var(--fd-docs-row-3, 64px) + 32px);
 }
 
-#nd-page .prose a:not([data-card], .d-card) {
-  font-weight: 450;
-  text-decoration-color: color-mix(in oklab, var(--d-keep) 70%, transparent);
+/* Links in the accent with a soft underline (canvas .art a). */
+#nd-page .prose a:not([data-card], .d-card, .tb-card) {
+  color: var(--at);
+  font-weight: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--a) 35%, transparent);
   text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-  transition: none;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.2s ease;
 }
-#nd-page .prose a:not([data-card], .d-card):hover {
-  opacity: 1;
-  background: var(--d-ink);
-  color: var(--d-paper);
-  text-decoration-color: transparent;
+#nd-page .prose a:not([data-card], .d-card, .tb-card):hover {
+  text-decoration-color: currentColor;
 }
 
 #nd-page .prose strong {
   font-weight: 600;
 }
+#nd-page .prose :is(ul, ol) > li::marker {
+  color: var(--muted);
+}
+#nd-page .prose blockquote {
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-style: normal;
+}
+#nd-page .prose hr {
+  margin-block: 48px;
+  border-color: var(--line);
+}
 
-/* Inline code: a hairline box on the card color. */
+/* Inline code: a chip in mono (canvas .art p code). */
 #nd-page .prose :not(pre) > code {
-  padding: 0.1em 0.35em;
-  border: 1px solid var(--d-line);
-  background: var(--d-card);
-  font-size: 0.86em;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--chip);
+  color: inherit;
+  font: 400 0.88em/1.4 var(--mono);
 }
 #nd-page .prose a > code {
-  background: transparent;
+  color: inherit;
 }
 
-#nd-page .prose hr {
-  border-color: var(--d-line);
+/* Images: rounded, on a hairline ring. */
+#nd-page .prose img {
+  border-radius: 16px;
+  box-shadow: var(--d-ring);
+}
+
+/*
+ * The frame of the diagrams (components/diagrams): a canvas window, rounded on the window color
+ * with a ring and a soft drop. What is inside each diagram is Phase 6's.
+ */
+#nd-page .prose figure.not-prose:not(.shiki) {
+  margin: 28px 0 0;
+  padding: 20px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--win);
+  box-shadow: var(--d-ring), var(--d-drop);
+}
+@media (max-width: 767px) {
+  #nd-page .prose figure.not-prose:not(.shiki) {
+    padding: 14px;
+    border-radius: 16px;
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -529,49 +607,62 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* Tables                                                                                      */
 /* ------------------------------------------------------------------------------------------ */
 
-/* Unboxed: no card, no column rules, rows on hairlines and the header on an ink rule. */
+/*
+ * The canvas .tbl: a rounded box on a hairline, the header on the chip color in mono. Fumadocs
+ * wraps each table in a box that scrolls sideways; the frame goes on that box, so a wide table
+ * (the reference) scrolls inside its own frame and never moves the page.
+ */
+#nd-page .prose div:has(> table) {
+  margin: 18px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--win) 70%, transparent);
+}
 #nd-page .prose table {
-  margin-block: 0;
+  width: 100%;
+  margin: 0;
   border: 0;
   border-radius: 0;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   background: transparent;
   font-size: 14px;
   line-height: 1.55;
 }
 #nd-page .prose :is(th, td) {
-  border-inline-start: 0;
-  border-bottom: 1px solid var(--d-line);
+  border: 0;
   background: transparent;
+  text-align: left;
 }
 #nd-page .prose thead th {
-  padding: 0 16px 8px 0;
-  border-bottom-color: var(--d-ink);
-  font-family: var(--d-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  padding: 11px 16px;
+  background: var(--chip);
+  color: var(--muted);
+  font: 500 11.5px/1.2 var(--mono);
+  white-space: nowrap;
   vertical-align: bottom;
 }
 #nd-page .prose tbody td {
-  padding: 10px 16px 10px 0;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
   vertical-align: top;
 }
-#nd-page .prose :is(th, td):last-child {
-  padding-right: 0;
-}
-/* Code in a cell is already in a column of its own: mono is enough, a box would break across lines. */
+/* Code in a cell keeps the inline chip, and breaks only where it must. */
 #nd-page .prose td code {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: 0.92em;
+  overflow-wrap: anywhere;
 }
-/* Fumadocs wraps each table in a box that scrolls sideways on narrow screens; the space goes on it. */
-#nd-page .prose div:has(> table) {
-  margin-block: 28px;
+/* A header row with no text (a table of two columns read as pairs) is left out. */
+#nd-page .prose thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+#nd-page .prose thead:not(:has(th:not(:empty))) + tbody tr:first-child td {
+  border-top: 0;
+}
+/* On a phone a table of three columns or more keeps them readable: its frame scrolls instead. */
+@media (max-width: 639px) {
+  #nd-page .prose table:has(th:nth-child(3)) {
+    min-width: 560px;
+  }
 }
 
 /* ------------------------------------------------------------------------------------------ */
