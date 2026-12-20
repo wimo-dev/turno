@@ -1057,7 +1057,7 @@ const en: LandingCopy = {
 
 /*
  * Spanish. The metadata is today's Spanish title and description of /browser. Sentences that the
- * old page (components/browser-page) already had in Spanish keep its wording. Sample pages
+ * old page of /browser already had in Spanish keep its wording. Sample pages
  * (GitHub, Hacker News, campus.example.edu), tool results, commands and names stay in English,
  * as the product shows them; turno browser's own words and the page's are in Spanish.
  */

@@ -59,7 +59,7 @@ export function useReducedMotion(): boolean {
 }
 
 /** True while at least `amount` of the element is on screen. */
-export function useInView(ref: RefObject<Element | null>, amount = 0.45): boolean {
+function useInView(ref: RefObject<Element | null>, amount = 0.45): boolean {
   const [inView, setInView] = useState(false);
   useEffect(() => {
     const node = ref.current;
