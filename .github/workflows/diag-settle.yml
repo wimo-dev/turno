@@ -1,8 +1,9 @@
 name: diag settle
 
-# Diagnostic only, never merged: runs the settle tests named below 20 times each on the runners,
-# and keeps every run's output (the wait's report, the page's frame gaps and, where the branch has
-# it, the settle check's per-tick records) as an artifact.
+# Diagnostic only, never merged: runs the test suites 5 times on the runners, as ci.yml runs them,
+# and keeps every run's output as an artifact. Two settle tests print the
+# wait's report, the page's frame gaps over the wait, the machine's load and, where the branch has
+# it, the settle check's per-tick records.
 on:
   push:
     branches: ['diag/settle-runners-*']
@@ -22,7 +23,7 @@ jobs:
           - { os: ubuntu-latest, node: 24 }
           - { os: windows-latest, node: 22 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read # check out the code
     steps:
@@ -61,33 +62,45 @@ jobs:
           else
             /opt/google/chrome/chrome --version || true
           fi
-      - name: Run each test 20 times
+      # The suites as ci.yml runs them: on Linux `pnpm test`, the check job's tests of every package
+      # (pnpm runs them side by side), on Windows the windows job's browser suite alone. CI is set
+      # by the runner, so vitest runs two files at a time. Only the reporter is named: pnpm passes
+      # it on to each package's `vitest run`, and the default one prints the target tests' output.
+      - name: Run the suite 5 times
         shell: bash
-        working-directory: packages/browser
+        env:
+          TURNO_SKIP_E2E: "1"
         run: |
-          logs=../../diag-logs
+          # As ci.yml's windows job: pnpm runs the package scripts with Git Bash there.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            export npm_config_script_shell='C:\Program Files\Git\bin\bash.exe'
+            suite=(pnpm --filter turno-browser run test --reporter=default)
+          else
+            suite=(pnpm test --reporter=default)
+          fi
+          logs=diag-logs
           mkdir -p "$logs"
-          names=(
-            "follows a link to a page that changes every frame without waiting for the cap"
-            "ends a click that keeps the page changing for good about 500 ms after its request, when it hears that request late"
-          )
-          for t in "${!names[@]}"; do
-            name="${names[$t]}"
-            for i in $(seq 1 20); do
-              log="$logs/test$((t + 1))-run$i.log"
-              code=0
-              npx vitest run test/page-api.test.ts --reporter=default -t "$name\$" > "$log" 2>&1 || code=$?
-              report=$(grep -o 'REPORT .*' "$log" | head -1 || true)
-              gaps=$(grep -o 'GAPS .*' "$log" | tr '\n' ' ' || true)
-              passed=$(grep -cE 'Tests +1 passed' "$log" || true)
-              line="test$((t + 1)) run $i: exit=$code passed=$passed ${report:-REPORT none} $gaps"
-              echo "$line"
-              echo "$line" >> "$logs/summary.txt"
-            done
-            echo "::group::test$((t + 1)) run 1, whole output"
-            cat "$logs/test$((t + 1))-run1.log"
-            echo "::endgroup::"
+          for i in $(seq 1 5); do
+            log="$logs/suite-run$i.log"
+            code=0
+            started=$(date +%s)
+            "${suite[@]}" > "$log" 2>&1 || code=$?
+            took=$(( $(date +%s) - started ))
+            # In a recursive run pnpm starts each line with the package's name: no anchors.
+            tests=$(grep -E ' Tests +[0-9]' "$log" | sed -E 's/ +Tests +/ Tests /; s/^ +//' | paste -sd ';' - || true)
+            {
+              echo "suite run $i: exit=$code ${took}s ${tests:-no Tests line}"
+              grep -E '(^|[: ]) *FAIL +[^ ]' "$log" | sed -E 's/^ +//' | sort -u | sed 's/^/  /' || true
+              for row in row1 row2; do
+                for tag in REPORT WAITGAPS LOAD; do
+                  grep -o "$tag $row .*" "$log" | head -1 | sed 's/^/  /' || true
+                done
+              done
+            } | tee -a "$logs/summary.txt"
           done
+          echo "::group::suite run 1, whole output"
+          cat "$logs/suite-run1.log"
+          echo "::endgroup::"
           { echo '```'; cat "$logs/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
