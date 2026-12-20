@@ -271,6 +271,16 @@
         }
       ]
     },
+    "turno-cli@0.13.4": {
+      "pullRequests": 2,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 2,
+          "first": false
+        }
+      ]
+    },
     "turno-browser@0.1.1": {
       "pullRequests": 2,
       "people": [
@@ -612,6 +622,16 @@
         {
           "login": "william-monroy",
           "commits": 4,
+          "first": false
+        }
+      ]
+    },
+    "turno-browser@0.21.1": {
+      "pullRequests": 6,
+      "people": [
+        {
+          "login": "william-monroy",
+          "commits": 6,
           "first": false
         }
       ]
