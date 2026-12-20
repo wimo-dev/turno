@@ -13,13 +13,6 @@
  */
 
 :root {
-  --d-ink: var(--ink);
-  --d-paper: var(--page);
-  --d-dim: var(--muted);
-  --d-line: var(--line);
-  --d-card: var(--color-fd-card);
-  --d-keep: var(--at);
-  --d-mono: var(--mono);
   /* The measure of running text: the canvas article column. */
   --d-measure: 760px;
   /* Shadows of the canvas: a hairline ring and a soft drop tinted with the ink. */

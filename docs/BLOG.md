@@ -58,7 +58,8 @@ changes:
 - `environment`: optional, only with `measured`. The machine, system and browser the numbers
   were taken on, in at most 120 characters.
 - `stat`: optional, the post's headline number, shown large in the list of posts and on the
-  social card instead of a picture. `value` is a string of at most 8 characters (`2x`, `14.5k`,
+  social card (`apps/docs/components/og/card.tsx`, in the palette of the post's first tag)
+  instead of a picture. `value` is a string of at most 8 characters (`2x`, `14.5k`,
   `-82%`); `label` says what it counts in at most 60 characters.
 
 There is no `author` field: every post is by William Monroy (`AUTHOR` in the same file), and
@@ -136,7 +137,8 @@ caption: `<Figure caption="Where a request goes."><div>...</div></Figure>`.
 Two screenshots of the same thing, before and after a change, split by a divider the reader
 drags (or moves with the arrow keys). Before, Split and After show either one whole, and either
 opens at full size. Both images have the same size. `alt` says what both show; `beforeLabel` and
-`afterLabel` default to Before and After; `start` is where the divider begins, in percent.
+`afterLabel` default to Before and After (Antes and Después under `/es`); `start` is where the
+divider begins, in percent.
 
 ```mdx
 <Compare
@@ -154,8 +156,8 @@ opens at full size. Both images have the same size. `alt` says what both show; `
 ### Bench
 
 Measured results as bars on an axis, with the exact values, how and when they were taken, and a
-table of the same numbers ("View data"). `better` is `lower` or `higher` (or `none` when the rows are parts of one thing and not rivals); the best row is blue
-and a row with `tone: "base"` is the baseline the others are compared with ("2.2x less"). With
+table of the same numbers ("View data"). `better` is `lower` or `higher` (or `none` when the rows are parts of one thing and not rivals); the best row is drawn
+in the accent of the post's palette and a row with `tone: "base"` is the baseline the others are compared with ("2.2x less"). With
 exactly two rows the one that is not the best is the baseline. `scale="log"` is for values that
 span decades; a row's `min` and `max` draw the spread of its runs, and a row with `min` and `max` but no `value` is a range, drawn from one to the other with no point. With `unit` `ms` or `s` and no
 value over 10 seconds, "Replay in real time" grows each bar for exactly the time it measured.
@@ -184,7 +186,8 @@ when it was taken. `env`, `runs` and `reproduce` (an `https://` URL or a site pa
 
 A note on the paragraph above it. On a wide screen it sits in the right margin, level with that
 paragraph, and a wide or full figure after it starts below it; on a narrower screen it is a small
-box right after the paragraph. `label` is the word on top, Note by default.
+box right after the paragraph. `label` is the word on top, Note by default (Nota under
+`/es`).
 
 ```mdx
 The metrics are read on every draw, not once.
