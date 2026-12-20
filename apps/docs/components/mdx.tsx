@@ -4,6 +4,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
 import { Callout, Card, Cards } from "@/components/docs/cards";
+import { DocsPre } from "@/components/docs/code-block";
 import { FindingFilter } from "@/components/docs/finding-filter";
 import { BrowserLayers } from "@/components/diagrams/browser-layers";
 import { EngineCards } from "@/components/diagrams/engine-cards";
@@ -35,6 +36,9 @@ export function getMDXComponents(components?: MDXComponents) {
     // The site has a handful of images, so they load with the page: a lazy one stays blank in
     // print and in full-page captures until it is scrolled to.
     img: (props: ComponentProps<typeof MdxImage>) => <MdxImage {...props} loading="eager" />,
+    // Fenced code as the canvas draws it: the dark block for commands and files, the light one
+    // for what a command prints (components/docs/code-block.tsx).
+    pre: DocsPre,
     // Cards and callouts in the site's own look (components/docs/cards.tsx), same props.
     Card,
     Cards,

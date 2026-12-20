@@ -556,51 +556,182 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Code blocks                                                                                 */
+/* Code blocks (components/docs/code-block.tsx, components/install.tsx, recording.tsx)      */
 /* ------------------------------------------------------------------------------------------ */
 
-#nd-page figure.shiki {
-  border: 1px solid var(--d-line);
-  background: var(--d-card);
+/*
+ * The canvas .cb: a dark block in both themes, a 40 px bar with three dots, the label and the
+ * Copy button, the code in mono at 13.5/1.7. Long lines scroll inside the block, never the page.
+ */
+#nd-page .d-cb {
+  --padding-left: 18px;
+  --padding-right: 18px;
+  margin: 18px 0 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--code);
+  color: var(--codeink);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -30px rgba(18, 12, 40, 0.6);
 }
-#nd-page figure.shiki > div:first-child:has(figcaption) {
-  height: 34px;
-  border-color: var(--d-line);
-  font-family: var(--d-mono);
-  font-size: 12px;
-  color: var(--d-dim);
+#nd-page .d-code > div:first-child:has(figcaption) {
+  gap: 12px;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  font: 500 11.5px/1 var(--mono);
 }
-#nd-page figure.shiki > div:first-child:has(figcaption) svg:first-child {
-  display: none;
+#nd-page .d-cb > div:first-child:has(figcaption) {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--codemut);
 }
-#nd-page figure.shiki [role="region"] {
-  font-size: 13px;
-  line-height: 1.65;
+#nd-page .d-code > div:first-child:has(figcaption) > div:last-child {
+  margin: 0 0 0 auto;
 }
-#nd-page figure.shiki button {
-  background: var(--d-card);
-  color: var(--d-dim);
-  transition: none;
-  backdrop-filter: none;
+#nd-page .d-code [role="region"] {
+  padding-block: 16px 18px;
+  font: 400 13.5px/1.7 var(--mono);
 }
-#nd-page figure.shiki button:hover {
-  background: var(--d-ink);
-  color: var(--d-paper);
+#nd-page .d-code [role="region"]:focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+#nd-page .d-cb .d-cpy:focus-visible {
+  outline-color: var(--av);
 }
 
 /*
- * Code in ink. Color on this site means an account, so syntax colors would say something false;
- * comments step back to the dim gray and everything else is ink. The selectors match the colors
- * of the github themes that render the code.
+ * Code in the code ink. Color on this site means an identity, so syntax colors would say
+ * something false: comments step back to the muted code color and keywords to the canvas's flag
+ * gray. The selectors match the colors of the github themes that render the code.
  */
-#nd-page .shiki code span {
-  color: var(--d-ink);
+#nd-page .d-cb code span {
+  color: var(--codeink);
 }
-#nd-page .shiki code span[style*="--shiki-light:#6A737D"] {
-  color: var(--d-dim);
+#nd-page .d-cb code span[style*="--shiki-light:#6A737D"] {
+  color: var(--codemut);
 }
-#nd-page .shiki code span[style*="--shiki-light:#D73A49"] {
-  color: var(--d-dim);
+#nd-page .d-cb code span[style*="--shiki-light:#D73A49"] {
+  color: #c8cbe0;
+}
+
+/* What a command prints, as the canvas .out: the light block, muted mono, the label above it. */
+#nd-page .d-out {
+  --padding-left: 18px;
+  --padding-right: 18px;
+  margin: 10px 0 0;
+  border: 0;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--a) 4%, var(--chip));
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+#nd-page .prose > :not(.d-cb, .d-cmd) + .d-out {
+  margin-top: 18px;
+}
+#nd-page .d-out > div:first-child:has(figcaption) {
+  height: auto;
+  padding: 10px 8px 0 18px;
+  border: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+#nd-page .d-out [role="region"] {
+  padding-block: 14px 16px;
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+#nd-page .d-out code span {
+  color: inherit;
+}
+#nd-page .d-out .d-cpy {
+  background: var(--chip);
+  color: var(--ink);
+}
+#nd-page .d-out .d-cpy:hover {
+  background: color-mix(in srgb, var(--a) 10%, transparent);
+  color: var(--at);
+}
+/* Without a title the Copy button floats in the top corner, as Fumadocs places it. */
+#nd-page .d-out > div:first-child:not(:has(figcaption)) {
+  top: 8px;
+  right: 8px;
+  border-radius: 8px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* The install block: the package managers as tabs in the bar of a dark block (.d-cmd). */
+#nd-page .d-cmd {
+  position: relative;
+  margin: 18px 0 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--code);
+  color: var(--codeink);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -30px rgba(18, 12, 40, 0.6);
+}
+#nd-page .d-cmd > [role="tablist"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 96px 0 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  scrollbar-width: none;
+}
+#nd-page .d-cmd > [role="tablist"] > .tb-cbd {
+  margin: 0 8px 0 0;
+}
+#nd-page .d-cmd [role="tab"] {
+  flex: none;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--codemut);
+  font: 500 11.5px/1 var(--sans);
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+#nd-page .d-cmd [role="tab"]:hover {
+  color: var(--codeink);
+}
+#nd-page .d-cmd [role="tab"][data-state="active"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+#nd-page .d-cmd [role="tab"]:focus-visible {
+  outline-color: var(--av);
+  outline-offset: -2px;
+}
+#nd-page .d-cmd [role="tabpanel"] {
+  position: static;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+}
+#nd-page .d-cmd .d-cmd-pre {
+  margin: 0;
+  padding: 16px 18px 18px;
+  overflow-x: auto;
+  background: transparent;
+  color: var(--codeink);
+  font: 400 13.5px/1.7 var(--mono);
+  white-space: pre;
+}
+#nd-page .d-cmd .d-cpy {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+}
+#nd-page .d-cmd .d-cpy:focus-visible {
+  outline-color: var(--av);
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -669,222 +800,341 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 /* Cards and callouts (components/docs/cards.tsx)                                              */
 /* ------------------------------------------------------------------------------------------ */
 
+/* The canvas grids of cards (.g3, .g4): 14 px apart; four cards go two by two in an article. */
 .d-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  margin-block: 28px;
-  /* Cells share their hairlines: each one pulls the next over its border. */
-  padding: 1px 0 0 1px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 14px;
+  margin: 26px 0 0;
 }
-/* Four cards read better as two by two than as three and one. */
 .d-cards:has(> :nth-child(4):last-child) {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
 }
-.d-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: -1px 0 0 -1px;
-  padding: 16px 18px 18px;
-  border: 1px solid var(--d-line);
-  background: var(--d-paper);
-  color: var(--d-ink);
-  text-decoration: none;
-}
+/* The card itself is tb-card (app/brand.css): the window color, a ring, a soft drop. */
 .d-card-title {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.35;
 }
 .d-card-arrow {
   flex: none;
-  font-family: var(--d-mono);
-  font-size: 13px;
-  color: var(--d-dim);
+  color: var(--at);
+  font: 500 14px/1 var(--sans);
+  transition: transform 0.25s ease;
 }
-.d-card-text {
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--d-dim);
-}
-a.d-card:hover,
-a.d-card:focus-visible {
-  z-index: 1;
-  background: var(--d-ink);
-  border-color: var(--d-ink);
-  color: var(--d-paper);
-}
-a.d-card:hover :is(.d-card-text, .d-card-arrow),
-a.d-card:focus-visible :is(.d-card-text, .d-card-arrow) {
-  color: inherit;
-  opacity: 0.75;
+a.d-card:hover .d-card-arrow {
+  transform: translateX(3px);
 }
 a.d-card:focus-visible {
-  outline-offset: -4px;
-  outline-color: var(--d-paper);
+  outline-offset: 3px;
 }
 
-.d-callout {
-  margin-block: 28px;
+/* The canvas .note: a tinted box on a ring, its sign in a rounded square, the title in bold. */
+#nd-page .d-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
   max-width: var(--d-measure);
+  margin: 22px 0 0;
+  padding: 16px 18px;
+  border-radius: 16px;
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+#nd-page .d-note-info {
+  background: color-mix(in srgb, var(--a) 6%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--a) 26%, transparent);
+}
+#nd-page .d-note-warn {
+  background: color-mix(in srgb, var(--warn) 9%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent);
+}
+#nd-page .d-note-sign {
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+#nd-page .d-note-info .d-note-sign {
+  background: color-mix(in srgb, var(--a) 14%, transparent);
+  color: var(--at);
+}
+#nd-page .d-note-warn .d-note-sign {
+  background: color-mix(in srgb, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+#nd-page .d-note-title {
+  align-self: center;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
+}
+#nd-page .d-note-warn .d-note-title {
+  color: var(--warn);
+}
+#nd-page .d-note-body > :first-child {
+  margin-top: 0;
+}
+#nd-page .d-note-body > :last-child {
+  margin-bottom: 0;
+}
+#nd-page .d-note-body > * + * {
+  margin-top: 10px;
+}
+#nd-page .d-note-body p {
+  margin-block: 0;
+}
+
+/* The blog draws callouts its own way (app/blog.css); this is the base it builds on. */
+.b-prose .d-callout {
   padding: 14px 18px 16px;
-  border-left: 2px solid var(--d-dim);
   background: var(--d-card);
   font-size: 15px;
   line-height: 1.6;
 }
-.d-callout-strong {
-  border-left-color: var(--d-ink);
-}
-.d-callout-title {
+.b-prose .d-callout-title {
   margin: 0 0 6px !important;
-  font-family: var(--d-mono);
-  font-size: 12px;
+  color: var(--ink);
+  font: 400 12px/1.4 var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--d-ink);
 }
-.d-callout-body > :first-child {
+.b-prose .d-callout-body > :first-child {
   margin-top: 0;
 }
-.d-callout-body > :last-child {
+.b-prose .d-callout-body > :last-child {
   margin-bottom: 0;
 }
-
-/* ------------------------------------------------------------------------------------------ */
-/* Tabs and steps                                                                              */
-/* ------------------------------------------------------------------------------------------ */
-
-#nd-page div[data-orientation="horizontal"]:has(> [role="tablist"]) {
-  border: 1px solid var(--d-line);
-  background: var(--d-card);
-}
-#nd-page [role="tablist"] {
-  gap: 0;
-  padding: 0;
-  border-bottom: 1px solid var(--d-line);
-}
-#nd-page [role="tab"] {
-  padding: 8px 12px;
-  border-bottom: 0;
-  border-right: 1px solid var(--d-line);
-  font-family: var(--d-mono);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  color: var(--d-dim);
-  transition: none;
-}
-#nd-page [role="tab"]:hover {
-  background: var(--d-ink);
-  color: var(--d-paper);
-}
-#nd-page [role="tab"][data-state="active"] {
-  background: var(--d-paper);
-  color: var(--d-ink);
-  box-shadow: inset 0 -2px 0 var(--d-ink);
-}
-#nd-page [role="tabpanel"] {
-  background: var(--d-paper);
-}
-
-/* Steps: a square counter in mono on a hairline. */
-#nd-page .fd-steps {
-  border-color: var(--d-line);
-}
-#nd-page .fd-step::before {
-  width: 28px;
-  height: 28px;
-  inset-inline-start: -14px;
-  border: 1px solid var(--d-ink);
-  background: var(--d-paper);
-  color: var(--d-ink);
-  font-family: var(--d-mono);
-  font-size: 12px;
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* Table of contents                                                                           */
-/* ------------------------------------------------------------------------------------------ */
-
-#toc-title {
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
-}
-#toc-title svg {
+.b-prose .d-note-sign {
   display: none;
 }
-#nd-toc a {
-  font-size: 13px;
-  color: var(--d-dim);
-  transition: none;
+
+/* ------------------------------------------------------------------------------------------ */
+/* Steps                                                                                       */
+/* ------------------------------------------------------------------------------------------ */
+
+/* Fumadocs' steps: the line as a hairline, each counter in the canvas's rounded accent square. */
+#nd-page .fd-steps {
+  margin-top: 26px;
+  border-color: var(--line);
 }
-#nd-toc a:hover {
-  color: var(--d-ink);
+#nd-page .fd-step {
+  padding-bottom: 6px;
 }
-#nd-toc a[data-active="true"] {
-  color: var(--d-ink);
+#nd-page .fd-step::before {
+  width: 30px;
+  height: 30px;
+  inset-inline-start: -15px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--a) 11%, var(--page));
+  color: var(--at);
+  font: 500 12px/1 var(--mono);
+  box-shadow: 0 0 0 4px var(--page);
+}
+#nd-page .fd-step > :first-child {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------------------------------ */
+/* The rail (components/docs/docs-toc.tsx)                                                     */
+/* ------------------------------------------------------------------------------------------ */
+
+/* The canvas .rail: 236 px, sticky under the header, from 1280 px up. */
+@media (min-width: 1280px) {
+  #nd-docs-layout:is(:has(> #nd-toc), :has(> #nd-toc-placeholder)) {
+    --fd-toc-width: 236px;
+  }
+}
+#nd-toc {
+  position: sticky;
+  top: var(--fd-docs-row-1);
+  grid-area: toc;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: var(--fd-toc-width);
+  height: calc(var(--fd-docs-height) - var(--fd-docs-row-1));
+  padding: 36px 0 40px;
+  box-sizing: border-box;
+}
+#nd-toc-placeholder {
+  grid-area: toc;
+}
+@media (max-width: 1279px) {
+  #nd-toc {
+    display: none;
+  }
+}
+
+/* "On this page" as the canvas .toc: a card with the count, squares before the headings. */
+.d-toc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--win);
+  box-shadow: var(--d-ring), var(--d-drop);
+}
+.d-toc-head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 2px 8px 8px;
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
+}
+.d-toc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-block: 0;
+  mask-image: none;
+}
+.d-ti {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  color: var(--muted);
+  font: 400 13px/1.3 var(--sans);
+  text-decoration: none;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+.d-ti[data-depth="3"] {
+  padding-left: 20px;
+}
+.d-ti[data-depth="4"],
+.d-ti[data-depth="5"],
+.d-ti[data-depth="6"] {
+  padding-left: 32px;
+}
+.d-ti i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--line);
+  transition: background 0.3s ease;
+}
+.d-ti:hover {
+  color: var(--ink);
+}
+.d-ti[data-on="y"] {
+  background: color-mix(in srgb, var(--a) 10%, transparent);
+  color: var(--ink);
+  font-weight: 500;
+}
+.d-ti[data-on="y"] i {
+  background: var(--at);
+}
+.d-ti[data-on="d"] i {
+  background: color-mix(in srgb, var(--a) 45%, var(--line));
+}
+.d-ti:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Below 1280 px, Fumadocs' popover under the header stands for the rail: glass, as the header. */
+[data-toc-popover] > header {
+  border-color: var(--line);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
 }
 [data-toc-popover-trigger] {
-  font-size: 13px;
+  color: var(--muted);
+  font: 500 13px/1 var(--sans);
+}
+[data-toc-popover-trigger] svg[role="progressbar"] {
+  color: var(--at);
+}
+[data-toc-popover-content] a {
+  border-radius: 9px;
+  font-size: 13.5px;
+}
+[data-toc-popover-content] a[data-active="true"] {
+  color: var(--at);
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Previous and next (components/docs/page-footer.tsx)                                         */
+/* The page foot (components/docs/page-footer.tsx)                                             */
 /* ------------------------------------------------------------------------------------------ */
 
+.d-foot {
+  display: grid;
+  gap: 22px;
+  margin-top: 72px;
+}
+
+/* Previous and next as the canvas .pn: two cards with a mono label and the name in the serif. */
 .d-pager {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: 48px;
-  border-top: 1px solid var(--d-line);
+  gap: 14px;
 }
 .d-pager-link {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 18px 18px 20px 0;
-  color: var(--d-ink);
+  gap: 8px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  transition: box-shadow 0.25s ease;
 }
 .d-pager-next {
   align-items: flex-end;
-  padding: 18px 0 20px 18px;
-  border-left: 1px solid var(--d-line);
   text-align: end;
 }
-.d-pager-empty + .d-pager-next {
-  border-left-color: var(--d-line);
-}
 .d-pager-dir {
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
 }
 .d-pager-name {
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.3;
+  font: 400 28px/1.1 var(--serif);
+  overflow-wrap: break-word;
 }
-.d-pager-link:hover,
+.d-pager-link:hover {
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
 .d-pager-link:focus-visible {
-  background: var(--d-ink);
-  color: var(--d-paper);
-  padding-inline: 18px;
+  outline-offset: 3px;
 }
-.d-pager-link:hover .d-pager-dir,
-.d-pager-link:focus-visible .d-pager-dir {
-  color: inherit;
-  opacity: 0.75;
+@media (max-width: 639px) {
+  .d-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .d-pager-empty {
+    display: none;
+  }
+  .d-pager-name {
+    font-size: 24px;
+  }
+}
+
+/* The editor of the page, under the cards: a quiet link in mono. */
+.d-edit {
+  justify-self: start;
+  color: var(--muted);
+  font: 500 12.5px/1.3 var(--mono);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 3px;
+}
+.d-edit:hover {
+  color: var(--at);
+  text-decoration-color: currentColor;
 }
 
 /* ------------------------------------------------------------------------------------------ */
