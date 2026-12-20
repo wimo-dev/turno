@@ -1,6 +1,7 @@
 "use client";
 
 import { type ComponentProps, useEffect, useRef } from "react";
+import { useFigureText } from "./use-figure-text";
 
 /**
  * Marks the edges of a sideways scroller that hide more, for the shadow cue of app/blog.css:
@@ -40,10 +41,11 @@ export function useScrollEdges<T extends HTMLElement>() {
  * numeric, which the CSS sets in tabular figures.
  */
 export function PostTable(props: ComponentProps<"table">) {
+  const t = useFigureText();
   const ref = useScrollEdges<HTMLDivElement>();
   return (
     <div className="b-table" data-edges="">
-      <div ref={ref} className="b-table-scroll" role="region" aria-label="Table">
+      <div ref={ref} className="b-table-scroll" role="region" aria-label={t.table}>
         <table {...props} />
       </div>
     </div>

@@ -58,9 +58,9 @@ export function Rhythm({ pages, products, lang }: { pages: ReleasePage[]; produc
 
   const names = products.map((product) => PRODUCTS[product].name).join(` ${t.and} `);
   return (
-    <section className="d-rhy tb-stg" aria-label={t.rhythm(pages.length, names, releaseDate(firstDate), releaseDate(lastDate))}>
+    <section className="d-rhy tb-stg" aria-label={t.rhythm(pages.length, names, releaseDate(firstDate, lang), releaseDate(lastDate, lang))}>
       <p className="d-rhy-head">
-        <b>{t.since(pages.length, releaseDate(firstDate))}</b>
+        <b>{t.since(pages.length, releaseDate(firstDate, lang))}</b>
         <span className="d-gap" />
         <span className="d-lg">
           <i aria-hidden className="d-mo" />
@@ -96,7 +96,7 @@ export function Rhythm({ pages, products, lang }: { pages: ReleasePage[]; produc
           <div className="d-rhy-tk-row">
             {ticks.map((tick, i) => (
               <span key={tick.iso} className="d-rhy-tk" data-odd={i % 2 ? "" : undefined} style={{ left: `${tick.x.toFixed(2)}%` }}>
-                {shortDate(tick.iso)}
+                {shortDate(tick.iso, lang)}
               </span>
             ))}
           </div>

@@ -24,6 +24,7 @@ import { PRODUCTS } from "@/lib/release-frontmatter";
 import { releaseNotes } from "@/lib/release-notes";
 import { isReleasePage, latestReleases, releaseContributors, releaseNeighbors } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
+import { Upgrade } from "@/components/releases/upgrade";
 
 const TEXT: Record<string, { source: string; feed: string; edit: string }> = {
   en: { source: "View source", feed: "Feed", edit: "Edit this page on GitHub" },
@@ -203,6 +204,8 @@ export async function DocsPageView({ lang, slugs }: { lang: string; slugs: strin
             a: createRelativeLink(source, page),
             // The lists link the pages of the reader's language.
             ReleaseList: (props: ComponentProps<typeof ReleaseList>) => <ReleaseList {...props} lang={lang} />,
+            // The upgrade steps speak the reader's language around the release's own text.
+            Upgrade: (props: ComponentProps<typeof Upgrade>) => <Upgrade {...props} lang={lang} />,
           })}
         />
       </DocsBody>

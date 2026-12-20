@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { releaseDate, shortDate } from "@/components/releases/data";
+import { monthDate, releaseDate, shortDate } from "@/components/releases/data";
 import { type FilterOption, Filter } from "@/components/site/filter";
 import { type PostPage, postPages } from "@/lib/blog";
 import { Cover } from "./cover";
@@ -44,7 +44,7 @@ export function PostList({ lang = "en" }: { lang?: string }) {
           <ul className="b-cards tb-stg">
             {rest.slice(0, 3).map((page) => (
               <li key={page.url}>
-                <PostCard page={page} />
+                <PostCard page={page} lang={lang} />
               </li>
             ))}
           </ul>
@@ -67,11 +67,11 @@ export function PostList({ lang = "en" }: { lang?: string }) {
         {[...months].map(([month, posts]) => (
           <section key={month} className="b-month" aria-labelledby={`month-${month}`}>
             <h3 id={`month-${month}`} className="b-month-label">
-              {monthName(month)}
+              {monthName(month, lang)}
             </h3>
             <ol className="tb-stg">
               {posts.map((page) => (
-                <PostRow key={page.url} page={page} />
+                <PostRow key={page.url} page={page} lang={lang} />
               ))}
             </ol>
           </section>
@@ -81,11 +81,9 @@ export function PostList({ lang = "en" }: { lang?: string }) {
   );
 }
 
-const MONTH = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-
-/** "2026-12" to "December 2026", in the format of the other dates of the blog. */
-function monthName(month: string): string {
-  return MONTH.format(new Date(`${month}-01T00:00:00Z`));
+/** "2026-12" to "December 2026" ("diciembre de 2026" in Spanish), as the other dates of the blog. */
+function monthName(month: string, lang: string): string {
+  return monthDate(`${month}-01`, lang);
 }
 
 /** The latest post, large: its tags, day, title, description and facts beside its cover. */
@@ -100,7 +98,7 @@ function Feature({ page, lang }: { page: PostPage; lang: string }) {
             <TagChip key={tag} tag={tag} />
           ))}
           <time className="b-date" dateTime={date}>
-            {releaseDate(date)}
+            {releaseDate(date, lang)}
           </time>
         </div>
         <h2 className="b-feat-title">{title}</h2>
@@ -127,7 +125,7 @@ function Feature({ page, lang }: { page: PostPage; lang: string }) {
 }
 
 /** A post as a card: the cover on top, then its first tag, day, title and description. */
-export function PostCard({ page, side = false }: { page: PostPage; side?: boolean }) {
+export function PostCard({ page, lang, side = false }: { page: PostPage; lang: string; side?: boolean }) {
   const { date, tags, title, description } = page.data;
   return (
     <Link href={page.url} className={`b-card ${postPalette(tags)}`} data-side={side ? "" : undefined}>
@@ -136,7 +134,7 @@ export function PostCard({ page, side = false }: { page: PostPage; side?: boolea
           <TagChip tag={tags[0]!} />
           {side ? null : (
             <time className="b-date" dateTime={date}>
-              {shortDate(date)}
+              {shortDate(date, lang)}
             </time>
           )}
         </div>
@@ -149,13 +147,13 @@ export function PostCard({ page, side = false }: { page: PostPage; side?: boolea
 }
 
 /** A post on the list: its day, title and tags, and its number on the right. */
-function PostRow({ page }: { page: PostPage }) {
+function PostRow({ page, lang }: { page: PostPage; lang: string }) {
   const { date, tags, title, stat } = page.data;
   return (
     <li className="b-row" data-keys={tags.join(" ")}>
       <Link href={page.url} className={`b-row-link ${postPalette(tags)}`}>
         <time className="b-row-date" dateTime={date}>
-          {shortDate(date)}
+          {shortDate(date, lang)}
         </time>
         <span className="b-row-main">
           <span className="b-row-title">{title}</span>

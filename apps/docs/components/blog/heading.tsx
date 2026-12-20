@@ -1,6 +1,7 @@
 "use client";
 
 import { type ComponentProps, useEffect, useRef, useState } from "react";
+import { useFigureText } from "./use-figure-text";
 
 /**
  * A section heading of a post, with a control in the gutter that copies the link to it. The
@@ -8,6 +9,7 @@ import { type ComponentProps, useEffect, useRef, useState } from "react";
  * (aria-labelledby), so the control is not read as part of it.
  */
 export function PostHeading({ as: Tag, id, children, ...props }: ComponentProps<"h2"> & { as: "h2" | "h3" }) {
+  const t = useFigureText();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -25,12 +27,12 @@ export function PostHeading({ as: Tag, id, children, ...props }: ComponentProps<
 
   return (
     <Tag {...props} id={id} className="b-h" aria-labelledby={`${id}--text`}>
-      <button type="button" className="b-anchor" onClick={copy} aria-label="Copy the link to this section">
+      <button type="button" className="b-anchor" onClick={copy} aria-label={t.copySection}>
         <span aria-hidden>#</span>
       </button>
       <span id={`${id}--text`}>{children}</span>
       <span className="b-anchor-note" role="status">
-        {copied ? "Link copied" : ""}
+        {copied ? t.linkCopied : ""}
       </span>
     </Tag>
   );

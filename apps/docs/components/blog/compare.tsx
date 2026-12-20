@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { CompareView } from "./compare-view";
 import { Caption, type FigureSize, pixels, sizeOf } from "./figure";
+import { blogText } from "./text";
 
 /**
  * Two screenshots of the same thing, before and after a change, as one numbered figure:
@@ -28,14 +29,15 @@ import { Caption, type FigureSize, pixels, sizeOf } from "./figure";
 export function Compare({
   before,
   after,
-  beforeLabel = "Before",
-  afterLabel = "After",
+  beforeLabel,
+  afterLabel,
   alt,
   width,
   height,
   caption,
   size,
   start = 50,
+  lang = "en",
 }: {
   before: string;
   after: string;
@@ -47,7 +49,10 @@ export function Compare({
   caption?: ReactNode;
   size?: FigureSize;
   start?: number;
+  /** The page's language, for the default labels; the blog's MDX components pass it. */
+  lang?: string;
 }) {
+  const t = blogText(lang).figure;
   const layout = sizeOf("Compare", size);
   const which = `<Compare before="${before}">`;
   if (typeof before !== "string" || !before || typeof after !== "string" || !after) {
@@ -63,8 +68,8 @@ export function Compare({
       <CompareView
         before={before}
         after={after}
-        beforeLabel={beforeLabel}
-        afterLabel={afterLabel}
+        beforeLabel={beforeLabel ?? t.before}
+        afterLabel={afterLabel ?? t.after}
         alt={alt}
         width={pixels("Compare", "width", width)}
         height={pixels("Compare", "height", height)}

@@ -73,7 +73,7 @@ export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: 
         <div>
           <dt>{t.published}</dt>
           <dd>
-            <time dateTime={date}>{releaseDate(date)}</time>
+            <time dateTime={date}>{releaseDate(date, lang)}</time>
           </dd>
         </div>
         {updated ? (
@@ -81,7 +81,7 @@ export function PostHeader({ page, lang, contentLang }: { page: PostPage; lang: 
             <dt>{t.updated}</dt>
             <dd>
               <a href={`#${CHANGES_ID}`}>
-                <time dateTime={updated}>{releaseDate(updated)}</time>
+                <time dateTime={updated}>{releaseDate(updated, lang)}</time>
               </a>
             </dd>
           </div>
@@ -250,7 +250,7 @@ export function PostEnd({ page, lang, sourceUrl }: { page: PostPage; lang: strin
           <ul className="b-more-cards tb-stg">
             {related.map((post) => (
               <li key={post.url}>
-                <PostCard page={post} side />
+                <PostCard page={post} lang={lang} side />
               </li>
             ))}
           </ul>

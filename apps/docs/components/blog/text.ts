@@ -1,6 +1,6 @@
 /*
  * The words of the blog's own parts (the head of the list, covers, the head and end of a post,
- * the rail), in English and Spanish. The posts themselves are mostly English pages; under /es
+ * the rail, the controls of the figures inside a post), in English and Spanish. The posts themselves are mostly English pages; under /es
  * they keep their text and these parts speak Spanish around them.
  */
 
@@ -41,6 +41,42 @@ const en = {
   changes: "changes",
   keepReading: ["Keep ", "reading"] as readonly [string, string],
   author: (name: string): readonly [string, string, string] => ["Written by ", name, ", who builds turno and turno-browser."],
+  /** The controls and labels of the figures, code and data inside a post (Bench, Compare, Aside, code blocks). */
+  figure: {
+    units: { ms: "milliseconds", s: "seconds", "%": "percent" } as Record<string, string>,
+    logScale: "log scale",
+    oneScale: "one scale",
+    better: (which: "lower" | "higher") => `${which} is better`,
+    inUnit: (title: string, unit: string) => `${title}, in ${unit}`,
+    result: "Result",
+    vsBaseline: "Vs. baseline",
+    min: "Min",
+    max: "Max",
+    baseline: "baseline",
+    rangeTo: "to",
+    reproduce: "Reproduce",
+    replay: "Replay in real time",
+    stop: "Stop",
+    viewData: "View data",
+    viewChart: "View chart",
+    before: "Before",
+    after: "After",
+    split: "Split",
+    view: "View",
+    divider: (before: string, after: string) => `Divider between ${before} and ${after}`,
+    fullSize: "Full size",
+    image: "Image",
+    close: "Close",
+    openFull: (alt: string) => `${alt}. Open at full size`,
+    wrap: "Wrap",
+    copy: "Copy",
+    copied: "Copied",
+    code: "Code",
+    table: "Table",
+    copySection: "Copy the link to this section",
+    linkCopied: "Link copied",
+    note: "Note",
+  },
 };
 
 export type BlogText = typeof en;
@@ -80,6 +116,41 @@ const es: BlogText = {
   changes: "cambios",
   keepReading: ["Seguir ", "leyendo"],
   author: (name) => ["Escrito por ", name, ", que hace turno y turno-browser."],
+  figure: {
+    units: { ms: "milisegundos", s: "segundos", "%": "por ciento" },
+    logScale: "escala logarítmica",
+    oneScale: "una sola escala",
+    better: (which) => (which === "lower" ? "menos es mejor" : "más es mejor"),
+    inUnit: (title, unit) => `${title}, en ${unit}`,
+    result: "Resultado",
+    vsBaseline: "Frente a la base",
+    min: "Mín.",
+    max: "Máx.",
+    baseline: "base",
+    rangeTo: "a",
+    reproduce: "Reproducir",
+    replay: "Repetir en tiempo real",
+    stop: "Detener",
+    viewData: "Ver datos",
+    viewChart: "Ver gráfica",
+    before: "Antes",
+    after: "Después",
+    split: "Dividido",
+    view: "Vista",
+    divider: (before, after) => `Divisor entre ${before} y ${after}`,
+    fullSize: "Tamaño completo",
+    image: "Imagen",
+    close: "Cerrar",
+    openFull: (alt) => `${alt}. Abrir a tamaño completo`,
+    wrap: "Ajustar",
+    copy: "Copiar",
+    copied: "Copiado",
+    code: "Código",
+    table: "Tabla",
+    copySection: "Copiar el enlace a esta sección",
+    linkCopied: "Enlace copiado",
+    note: "Nota",
+  },
 };
 
 const TEXT: Record<string, BlogText> = { en, es };

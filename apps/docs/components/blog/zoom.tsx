@@ -1,6 +1,7 @@
 "use client";
 
 import { type CSSProperties, type MouseEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useFigureText } from "./use-figure-text";
 
 /*
  * The full-size view of a figure's image (components/blog/figure.tsx and compare.tsx): a native
@@ -75,6 +76,7 @@ export function ZoomDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const t = useFigureText();
   const dialog = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -142,11 +144,11 @@ export function ZoomDialog({
     >
       <div className="b-zoom-bar">
         {shots.length > 1 ? (
-          <div role="radiogroup" aria-label="Image" className="b-seg b-seg-dark">
+          <div role="radiogroup" aria-label={t.image} className="b-seg b-seg-dark">
             {shots.map((s, i) => (
               <label key={`${i}-${s.src}`} className="b-seg-item">
                 <input type="radio" name={name} checked={i === index} onChange={() => onIndex?.(i)} />
-                <span>{s.label ?? `Image ${i + 1}`}</span>
+                <span>{s.label ?? `${t.image} ${i + 1}`}</span>
               </label>
             ))}
           </div>
@@ -154,7 +156,7 @@ export function ZoomDialog({
           <span />
         )}
         <button ref={close} type="button" className="b-zoom-close" onClick={() => dialog.current?.close()}>
-          Close
+          {t.close}
           <kbd aria-hidden>Esc</kbd>
         </button>
       </div>
@@ -194,6 +196,7 @@ export function ZoomImage({
   height: number;
   caption?: ReactNode;
 }) {
+  const t = useFigureText();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const shot = { src, dark };
@@ -204,7 +207,7 @@ export function ZoomImage({
         type="button"
         className="b-zoom"
         aria-haspopup="dialog"
-        aria-label={`${alt}. Open at full size`}
+        aria-label={t.openFull(alt)}
         onClick={() => setOpen(true)}
       >
         <Shot shot={shot} alt="" width={width} height={height} />

@@ -58,10 +58,11 @@ export function blogMDXComponents(page: SourcePage, lang: string) {
     img: PostImage,
     p: Paragraph,
     // Figures and data of a post (docs/BLOG.md).
+    // Their own words (labels, units, buttons) follow the page's language.
     Figure,
-    Compare,
-    Bench,
-    Aside,
+    Compare: (props: ComponentProps<typeof Compare>) => <Compare {...props} lang={lang} />,
+    Bench: (props: ComponentProps<typeof Bench>) => <Bench {...props} lang={lang} />,
+    Aside: (props: ComponentProps<typeof Aside>) => <Aside {...props} lang={lang} />,
     // The list links the posts of the reader's language.
     PostList: (props: ComponentProps<typeof PostList>) => <PostList {...props} lang={lang} />,
   });

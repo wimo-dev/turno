@@ -3,6 +3,7 @@ import { BenchControls } from "./bench-controls";
 import { type BenchScaleKind, decimalsOf, formatValue, position, ratioOf, scaleOf, ticksOf } from "./bench-scale";
 import { isDay } from "@/lib/release-frontmatter";
 import { Caption, type FigureSize, sizeOf } from "./figure";
+import { blogText } from "./text";
 
 /** One measured result: a bar of the chart and a row of its table. */
 export interface BenchRow {
@@ -18,9 +19,6 @@ export interface BenchRow {
   min?: number;
   max?: number;
 }
-
-/** The long name of a unit, for the line under the title and the head of the table. */
-const UNIT_NAMES: Record<string, string> = { ms: "milliseconds", s: "seconds", "%": "percent" };
 
 /** Replaying in real time is worth it up to this long: a longer wait loses the reader. */
 const REPLAY_LIMIT_SECONDS = 10;
@@ -69,6 +67,7 @@ export function Bench({
   reproduce,
   size,
   caption,
+  lang = "en",
 }: {
   title: string;
   unit: string;
@@ -82,7 +81,10 @@ export function Bench({
   reproduce?: string;
   size?: FigureSize;
   caption?: ReactNode;
+  /** The page's language, for the chart's own words; the blog's MDX components pass it. */
+  lang?: string;
 }) {
+  const t = blogText(lang).figure;
   const layout = sizeOf("Bench", size);
   checkBench({ title, unit, better, rows, scale: scaleKind, method, measured, reproduce });
 
@@ -95,7 +97,7 @@ export function Bench({
   const decimals = rows.map((row, i) => (isRange[i] ? Math.max(decimalsOf(row.min as number), decimalsOf(row.max as number)) : decimalsOf(values[i]!)));
   const plain = (value: number, d: number) => formatValue(value, d, "");
   const text = rows.map((row, i) =>
-    isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${formatValue(row.max as number, decimals[i]!, unit)}` : formatValue(values[i]!, decimals[i]!, unit),
+    isRange[i] ? `${plain(row.min as number, decimals[i]!)} ${t.rangeTo} ${formatValue(row.max as number, decimals[i]!, unit)}` : formatValue(values[i]!, decimals[i]!, unit),
   );
   // The value column is as wide as its longest value, so a replay that counts up does not move it.
   const valueWidth = Math.max(...text.map((t) => t.length));
@@ -114,7 +116,8 @@ export function Bench({
   const ratios = rows.map((row, i) => (base === -1 || i === base || row.value === undefined ? undefined : ratioOf(row.value, rows[base]!.value as number)));
   const spread = rows.some((row, i) => !isRange[i] && (row.min !== undefined || row.max !== undefined));
 
-  const unitName = UNIT_NAMES[unit] ?? unit;
+  // The long name of a unit, for the line under the title and the head of the table.
+  const unitName = t.units[unit] ?? unit;
   const seconds = unit === "s" ? Math.max(...values) : unit === "ms" ? Math.max(...values) / 1000 : Number.POSITIVE_INFINITY;
   const replay = seconds <= REPLAY_LIMIT_SECONDS;
   const tableUnit = unitName.charAt(0).toUpperCase() + unitName.slice(1);
@@ -145,8 +148,8 @@ export function Bench({
         ) : null}
         <span className="b-fh-gap" />
         <span>
-          {unitName} · {scale.kind === "log" ? "log scale" : "one scale"}
-          {better === "none" ? "" : ` · ${better} is better`}
+          {unitName} · {scale.kind === "log" ? t.logScale : t.oneScale}
+          {better === "none" ? "" : ` · ${t.better(better)}`}
         </span>
       </div>
 
@@ -172,7 +175,7 @@ export function Bench({
                   {!isRange[i] && (row.min !== undefined || row.max !== undefined) ? <span className="b-bench-spread" /> : null}
                   <span className="b-bench-x">
                     <b className="b-bench-value">{text[i]}</b>
-                    {base === -1 ? null : <span className="b-bench-ratio">{i === base ? "baseline" : ratios[i]}</span>}
+                    {base === -1 ? null : <span className="b-bench-ratio">{i === base ? t.baseline : ratios[i]}</span>}
                   </span>
                 </span>
               </li>
@@ -199,23 +202,23 @@ export function Bench({
       <div className="b-bench-data">
         <table className="b-bench-table">
           <caption>
-            {title}, in {unitName}
-            {better === "none" ? "" : `, ${better} is better`}
+            {t.inUnit(title, unitName)}
+            {better === "none" ? "" : `, ${t.better(better)}`}
           </caption>
           <thead>
             <tr>
-              <th scope="col">Result</th>
+              <th scope="col">{t.result}</th>
               <th scope="col" data-num="">
                 {tableUnit}
               </th>
-              {base === -1 ? null : <th scope="col">Vs. baseline</th>}
+              {base === -1 ? null : <th scope="col">{t.vsBaseline}</th>}
               {spread ? (
                 <>
                   <th scope="col" data-num="">
-                    Min
+                    {t.min}
                   </th>
                   <th scope="col" data-num="">
-                    Max
+                    {t.max}
                   </th>
                 </>
               ) : null}
@@ -229,9 +232,9 @@ export function Bench({
                   {row.note ? <span className="b-bench-note">{row.note}</span> : null}
                 </th>
                 <td data-num="">
-                  {isRange[i] ? `${plain(row.min as number, decimals[i]!)} to ${plain(row.max as number, decimals[i]!)}` : plain(values[i]!, decimals[i]!)}
+                  {isRange[i] ? `${plain(row.min as number, decimals[i]!)} ${t.rangeTo} ${plain(row.max as number, decimals[i]!)}` : plain(values[i]!, decimals[i]!)}
                 </td>
-                {base === -1 ? null : <td>{i === base ? "baseline" : ratios[i]}</td>}
+                {base === -1 ? null : <td>{i === base ? t.baseline : ratios[i]}</td>}
                 {spread ? (
                   <>
                     <td data-num="">{isRange[i] || row.min === undefined ? "" : plain(row.min, decimalsOf(row.min))}</td>
@@ -249,16 +252,16 @@ export function Bench({
         <p className="b-bench-method">{method}</p>
         <div className="b-bench-facts">
           <span className="b-bench-fact">
-            measured <time dateTime={measured}>{measured}</time>
+            {blogText(lang).measured} <time dateTime={measured}>{measured}</time>
           </span>
           {runs ? <span className="b-bench-fact">{runs}</span> : null}
           {env ? <span className="b-bench-fact">{env}</span> : null}
         </div>
         <div className="b-bench-actions">
-          <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} />
+          <BenchControls replay={replay} values={values} texts={text} decimals={decimals} unit={unit} scale={scale} labels={{ replay: t.replay, stop: t.stop, viewData: t.viewData, viewChart: t.viewChart }} />
           {reproduce ? (
             <a className="tb-fb b-fig-btn" href={reproduce} target={reproduce.startsWith("/") ? undefined : "_blank"} rel="noreferrer noopener">
-              Reproduce
+              {t.reproduce}
               <span aria-hidden>↗</span>
             </a>
           ) : null}

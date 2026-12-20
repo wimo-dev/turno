@@ -2,6 +2,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useScrollEdges } from "./scroll-edges";
+import { useFigureText } from "./use-figure-text";
 
 /**
  * A code block of a post, around the <pre> that Shiki rendered, as the canvas's dark block: the
@@ -11,6 +12,7 @@ import { useScrollEdges } from "./scroll-edges";
  * of a prompt. Styles: app/blog.css.
  */
 export function CodeFrame({ title, language, shell, className, children }: { title?: string; language?: string; shell: boolean; className?: string; children: ReactNode }) {
+  const t = useFigureText();
   const scrollRef = useScrollEdges<HTMLDivElement>();
   const [wrap, setWrap] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -41,14 +43,14 @@ export function CodeFrame({ title, language, shell, className, children }: { tit
           {language ? <span className="b-code-lang">{language}</span> : null}
         </span>
         <button type="button" className="tb-cpy b-code-btn b-code-wrap" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-          Wrap
+          {t.wrap}
         </button>
         <button type="button" className="tb-cpy b-code-btn" onClick={copy} aria-live="polite" data-copied={copied ? "" : undefined}>
-          {copied ? "Copied" : "Copy"}
+          {copied ? t.copied : t.copy}
         </button>
       </div>
       <div className="b-code-body">
-        <div ref={scrollRef} className="b-code-scroll" role="region" aria-label={title ? `Code: ${title}` : language ? `Code: ${language}` : "Code"}>
+        <div ref={scrollRef} className="b-code-scroll" role="region" aria-label={title ? `${t.code}: ${title}` : language ? `${t.code}: ${language}` : t.code}>
           <pre className={className}>{children}</pre>
         </div>
       </div>

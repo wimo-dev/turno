@@ -138,7 +138,7 @@ function LatestRelease({ page, notes, lang }: { page: ReleasePage; notes: Releas
             {t.latest}
           </span>
           <span className="tb-pill tb-pill-m">
-            <time dateTime={date}>{releaseDate(date)}</time>
+            <time dateTime={date}>{releaseDate(date, lang)}</time>
           </span>
         </p>
         <p aria-hidden className="d-latest-num">
@@ -210,7 +210,7 @@ function ReleaseRow({
   return (
     <li className="d-row" data-k={kind}>
       <p className="d-row-when">
-        <time dateTime={date}>{releaseDate(date)}</time>
+        <time dateTime={date}>{releaseDate(date, lang)}</time>
         {withLabels(page, lang).map((label) => (
           <span key={label} className="tb-pill tb-pill-m">
             {label}

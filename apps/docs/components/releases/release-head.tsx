@@ -89,7 +89,7 @@ export function ReleaseHead({
       )}
       <div className="d-chips tb-in" style={step(3)}>
         <span className="tb-ch">
-          {t.released} <time dateTime={date}>{releaseDate(date)}</time>
+          {t.released} <time dateTime={date}>{releaseDate(date, lang)}</time>
         </span>
         <a href={`https://www.npmjs.com/package/${pkg.name}/v/${version}`} rel="noreferrer noopener" className="tb-ch d-action">
           <b>npm</b>

@@ -2,6 +2,7 @@
 
 import { type CSSProperties, type PointerEvent, type ReactNode, useId, useRef, useState } from "react";
 import { Shot, ZoomDialog, ZoomHint } from "./zoom";
+import { useFigureText } from "./use-figure-text";
 
 type Mode = "before" | "split" | "after";
 
@@ -50,6 +51,7 @@ export function CompareView({
   start: number;
   caption?: ReactNode;
 }) {
+  const t = useFigureText();
   const name = useId();
   const [mode, setMode] = useState<Mode>("split");
   const [pos, setPos] = useState(start);
@@ -153,19 +155,19 @@ export function CompareView({
           max={100}
           step={1}
           value={Math.round(pos)}
-          aria-label={`Divider between ${beforeLabel} and ${afterLabel}`}
+          aria-label={t.divider(beforeLabel, afterLabel)}
           aria-valuetext={`${beforeLabel} ${Math.round(pos)}%, ${afterLabel} ${100 - Math.round(pos)}%`}
           disabled={mode !== "split"}
           onChange={(event) => setPos(Number(event.target.value))}
         />
       </div>
       <div className="b-compare-bar">
-        <div role="radiogroup" aria-label="View" className="b-seg">
+        <div role="radiogroup" aria-label={t.view} className="b-seg">
           {(
             [
-              ["before", "Before"],
-              ["split", "Split"],
-              ["after", "After"],
+              ["before", t.before],
+              ["split", t.split],
+              ["after", t.after],
             ] as const
           ).map(([value, text]) => (
             <label key={value} className="b-seg-item">
@@ -176,7 +178,7 @@ export function CompareView({
         </div>
         <button ref={enlarge} type="button" className="tb-fb b-fig-btn b-compare-zoom" aria-haspopup="dialog" onClick={() => setZoom(sideShown)}>
           <ZoomHint />
-          Full size
+          {t.fullSize}
         </button>
       </div>
       <ZoomDialog
