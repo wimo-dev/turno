@@ -541,29 +541,11 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   color: inherit;
 }
 
-/* Images: rounded, on a hairline ring. */
-#nd-page .prose img {
+/* Images: rounded, on a hairline ring. The marks inside a diagram (components/diagrams, which
+   draws its own frame in diagram.module.css) keep their own corners. */
+#nd-page .prose img:not(figure.not-prose *) {
   border-radius: 16px;
   box-shadow: var(--d-ring);
-}
-
-/*
- * The frame of the diagrams (components/diagrams): a canvas window, rounded on the window color
- * with a ring and a soft drop. What is inside each diagram is Phase 6's.
- */
-#nd-page .prose figure.not-prose:not(.shiki) {
-  margin: 28px 0 0;
-  padding: 20px;
-  border: 0;
-  border-radius: 20px;
-  background: var(--win);
-  box-shadow: var(--d-ring), var(--d-drop);
-}
-@media (max-width: 767px) {
-  #nd-page .prose figure.not-prose:not(.shiki) {
-    padding: 14px;
-    border-radius: 16px;
-  }
 }
 
 /* ------------------------------------------------------------------------------------------ */

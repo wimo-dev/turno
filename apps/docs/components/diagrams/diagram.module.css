@@ -1,0 +1,380 @@
+/*
+ * The docs diagrams in the language of the Figures boards (ronda-4/parts/site.css and docs.css):
+ * a rounded frame on the window color with a serif title, boxes on the page color joined by
+ * connectors with a falling dot, arrows that turn downward when the columns stack, mono labels,
+ * bars on one scale. Values are the canvas's; text never goes under 12 px. Each figure is a size
+ * container, so a drawing reflows by the width it gets, not by the width of the window.
+ */
+
+/* The frame ------------------------------------------------------------------------------- */
+
+.fig {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 28px 0 0;
+  padding: 22px 24px;
+  border-radius: 26px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 34px 60px -46px color-mix(in srgb, var(--a) 70%, transparent);
+  color: var(--ink);
+  font: 400 13px/1.4 var(--sans);
+}
+@media (max-width: 767px) {
+  .fig {
+    padding: 18px 16px;
+    border-radius: 20px;
+  }
+}
+.fk {
+  margin: 0 0 20px;
+  color: var(--ink);
+  font: 400 24px/1.1 var(--serif);
+  letter-spacing: -0.005em;
+  text-wrap: balance;
+}
+.fn {
+  margin: auto 0 0;
+  padding-top: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.fn.mono {
+  font-size: 12px;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The shared pieces in a diagram keep 12 px text on a phone. */
+.fig :global(.tb-pill-m),
+.fig :global(.tb-cbh),
+.fig :global(.tb-url) {
+  font-size: 12px;
+}
+
+/* Text ------------------------------------------------------------------------------------ */
+
+.t {
+  display: block;
+  color: var(--ink);
+  font: 600 14px/1.3 var(--sans);
+}
+.n {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.mono {
+  font-family: var(--mono);
+}
+.ink {
+  color: var(--ink);
+}
+.acct {
+  color: var(--at);
+}
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+/* Boxes and connectors -------------------------------------------------------------------- */
+
+.bx {
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--page);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 13px;
+  line-height: 1.4;
+}
+/* The subject of a drawing: a wash of the accent on a ring of it. */
+.acc {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--a2) 16%, var(--win)), color-mix(in srgb, var(--a) 16%, var(--win)));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 50%, transparent);
+}
+/* What may or may not be there. */
+.dash {
+  box-shadow: none;
+  border: 1.5px dashed var(--line);
+}
+/* A box that belongs to an identity: a ring in its accent. */
+.ring {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 55%, transparent);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* A connector down, with a dot that falls along it. */
+.dn {
+  position: relative;
+  flex: none;
+  width: 2px;
+  height: 26px;
+  margin: 0 auto;
+  background: linear-gradient(180deg, var(--line), color-mix(in srgb, var(--a) 60%, var(--line)));
+}
+.dn::after {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--at);
+  box-shadow: 0 0 10px var(--at);
+  animation: fall 2.4s cubic-bezier(0.6, 0, 0.4, 1) infinite;
+}
+@keyframes fall {
+  0% {
+    transform: translateY(-6px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(22px);
+    opacity: 0;
+  }
+}
+/* Still under reduced motion: the line stays, the dot goes. */
+@media (prefers-reduced-motion: reduce) {
+  .dn::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* An arrow between two columns with its word: down while the columns stack, across when they
+   sit side by side (each drawing turns it in its wide layout, see .vault and .flows). */
+.ar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+}
+.ar::before {
+  content: "";
+  flex: none;
+  width: 2px;
+  height: 24px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, var(--line), var(--at));
+}
+
+/* A key and its value in mono. */
+.kv {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 400 12px/1.2 var(--mono);
+}
+.kv > span:first-child {
+  color: var(--muted);
+}
+.kv.start {
+  justify-content: flex-start;
+}
+
+.logos {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+}
+.logos img,
+.logo {
+  display: block;
+  border-radius: 6px;
+}
+
+/* The layers ------------------------------------------------------------------------------ */
+
+.layers {
+  display: flex;
+  flex-direction: column;
+}
+.split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.profiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* One identity, one profile --------------------------------------------------------------- */
+
+.ids {
+  display: grid;
+  gap: 22px;
+}
+@container (min-width: 520px) {
+  .ids {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px;
+  }
+}
+.idcol {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.idhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.files {
+  display: grid;
+  gap: 3px;
+  font: 400 12.5px/1.35 var(--mono);
+}
+.files .n {
+  font-family: var(--mono);
+}
+.files .gap {
+  margin-top: 6px;
+}
+
+/* A vault sign-in ------------------------------------------------------------------------- */
+
+.vault {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@container (min-width: 640px) {
+  .vault {
+    grid-template-columns: minmax(0, 1fr) 60px minmax(0, 1.15fr) 60px minmax(0, 1fr);
+    align-items: center;
+  }
+  .vault > .ar {
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+  }
+  .vault > .ar::before {
+    width: 34px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--line), var(--at));
+  }
+}
+.store {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+.store .kv:first-of-type {
+  margin-top: 4px;
+}
+.page {
+  display: grid;
+  gap: 9px;
+  padding: 16px 18px;
+}
+.page .url {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 4px 11px;
+  border-radius: 12px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pageTitle {
+  color: var(--ink);
+  font: 400 22px/1 var(--serif);
+}
+.field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+}
+.input {
+  display: block;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--a) 8%, var(--page));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 40%, transparent);
+  color: var(--ink);
+  font: 400 13px/30px var(--mono);
+}
+.dots {
+  display: flex;
+  gap: 5px;
+}
+.dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.agent {
+  margin: 0;
+}
+.agentBody {
+  display: grid;
+  gap: 3px;
+  padding: 16px 18px 18px;
+  font: 400 12.5px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.agentBody .c {
+  color: var(--codemut);
+}
+.agentBody .v {
+  color: var(--av);
+}
+.agentBody .gap {
+  margin-top: 10px;
+}
+.agentBody .end {
+  margin-top: 14px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
