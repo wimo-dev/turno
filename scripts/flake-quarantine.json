@@ -68,5 +68,12 @@
     "tracking": "https://github.com/wimo-dev/turno/issues/469",
     "pr": null,
     "added": "2026-12-19"
+  },
+  {
+    "file": "packages/browser/test/press-key-read-chrome.test.ts",
+    "name": "the focused-field read before a key press > follows the focus into a frame of a frame from another origin, and reads it again when that frame navigates",
+    "tracking": "https://github.com/wimo-dev/turno/issues/702",
+    "pr": null,
+    "added": "2026-12-20"
   }
 ]
