@@ -46,13 +46,14 @@ export const rootViewport: Viewport = {
 /**
  * The title Next prints for a content page, given its path without the language prefix. A title
  * that names turno browser stands alone. A page of turno, the CLI, outside troubleshooting and the
- * blog, ends in "· turno" instead of the site's name. Any other page takes the site's template.
+ * blog, ends in "· turno" instead of the site's name, unless its title already says turno. Any
+ * other page takes the site's template.
  */
 export function pageTitle(title: string, path: string): string | { absolute: string } {
   if (/turno[- ]browser/i.test(title)) return { absolute: title };
   const ofCli = productOf(path) === "turno" && !/^\/(docs\/troubleshooting|blog)(\/|$)/.test(path);
   if (!ofCli) return title;
-  return { absolute: /\bturno$/i.test(title) ? title : `${title} · turno` };
+  return { absolute: /\bturno\b/i.test(title) ? title : `${title} · turno` };
 }
 
 /**
