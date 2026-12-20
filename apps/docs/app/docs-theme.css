@@ -72,6 +72,12 @@
     opacity: 0;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  #nd-sidebar,
+  #nd-toc {
+    animation: none;
+  }
+}
 
 /* Keyboard focus is always visible, in the accent, on the docs and in their dialogs. */
 #nd-docs-layout :focus-visible,
