@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BROWSER_API } from "../src/cli/commands/browser.js";
@@ -310,6 +311,7 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
   }
 
   const newest = `turno ${packageInfo().version} is already the newest on latest`;
+  const LOOKUP_FAILED = "turno-browser: could not ask the registry for its newest version (registry answered HTTP 404)";
 
   it("updates an older turno-browser to the newest on the channel, with turno's tool", async () => {
     const self = turno();
@@ -373,7 +375,7 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
     });
   });
 
-  it("does only what it did before when turno-browser is the newest, newer, missing or unknown to the registry", async () => {
+  it("does only what it did before when turno-browser is the newest, newer or missing, and says so when the registry does not know it", async () => {
     const self = turno();
     await withRegistry({ latest: "0.21.1" }, async (env, asked) => {
       // Not installed: the registry is not asked about it.
@@ -386,7 +388,7 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
     });
     browser(NPM, "0.21.0");
     await withRegistry({}, async (env) => {
-      expect(await upgrade(env, [], self)).toEqual({ code: 0, ran: [], lines: [newest], errors: [] });
+      expect(await upgrade(env, [], self)).toEqual({ code: 0, ran: [], lines: [newest], errors: [LOOKUP_FAILED] });
     });
   });
 
@@ -432,13 +434,24 @@ describe("upgrade when turno is the newest and turno-browser is not", () => {
     });
   });
 
-  it("--check --json has browser null, and exits 0, when only the turno-browser lookup fails", async () => {
+  it("--check says so in one line, and --json has browser null, when only the turno-browser lookup fails", async () => {
     const self = turno();
     browser(NPM, "0.21.0");
     await withRegistry({}, async (env) => {
-      const r = await upgrade(env, ["--check", "--json"], self);
-      expect(r.code).toBe(0);
+      let r = await upgrade(env, ["--check"], self);
+      expect([r.code, r.lines, r.errors]).toEqual([
+        0,
+        [`turno ${packageInfo().version} is the newest on latest`],
+        [LOOKUP_FAILED],
+      ]);
+      r = await upgrade(env, ["--check", "--json"], self);
+      expect([r.code, r.errors]).toEqual([0, [LOOKUP_FAILED]]);
       expect(JSON.parse(r.lines.join("\n"))).toMatchObject({ updateAvailable: false, error: null, browser: null });
+    });
+    // Not installed: nothing is asked and nothing is said.
+    await rm(join(sb.home, NPM, "turno-browser"), { recursive: true });
+    await withRegistry({}, async (env) => {
+      expect((await upgrade(env, ["--check"], self)).errors).toEqual([]);
     });
   });
 

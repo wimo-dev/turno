@@ -30,16 +30,8 @@ import {
 } from "../launchers.js";
 
 /** `turno upgrade --check --json`. */
-const CHECK_JSON = jsonOutput([
-  "current",
-  "latest",
-  "channel",
-  "method",
-  "updateAvailable",
-  "error",
-  "note",
-  "browser",
-]);
+const CHECK_FIELDS = ["current", "latest", "channel", "method", "updateAvailable", "error", "note", "browser"];
+const CHECK_JSON = jsonOutput(CHECK_FIELDS);
 
 const USAGE = `Usage:
   turno upgrade [--channel latest|next] [--to <version>] [--dry-run] [--yes]
@@ -206,12 +198,13 @@ async function findBrowser(env: NodeJS.ProcessEnv, deps: BrowserUpdateDeps) {
   return { pkg: OPTIONAL.browser, found, folder, asked };
 }
 
-/** The version of the installed turno-browser and the newest on `channel`, when there are both. */
-async function newestBrowser(env: NodeJS.ProcessEnv, deps: BrowserUpdateDeps, channel: string) {
-  const current = (await findBrowser(env, deps)).found?.version;
+/** The version of the installed turno-browser and the newest on `channel`; says why when the registry has none. */
+async function newestBrowser(io: Io, deps: BrowserUpdateDeps, channel: string) {
+  const current = (await findBrowser(io.env, deps)).found?.version;
   if (!isSemver(current)) return undefined;
-  const latest = (await fetchTag(env, "turno-browser", channel)).version;
-  return latest ? { current, latest, updateAvailable: compareVersions(current, latest) < 0 } : undefined;
+  const { version: latest, error } = await fetchTag(io.env, "turno-browser", channel);
+  if (!latest) return void io.err(`turno-browser: could not ask the registry for its newest version (${error})`);
+  return { current, latest, updateAvailable: compareVersions(current, latest) < 0 };
 }
 
 /**
@@ -361,7 +354,7 @@ export async function runUpgrade(
     const s = await fetchLatest(io.env, channel);
     const newer = s.latest && compareVersions(s.latest, pkg.version) > 0;
     // When turno is the newest, a newer turno-browser can still be on the channel.
-    const b = s.latest && !newer ? await newestBrowser(io.env, deps.browser ?? {}, channel) : undefined;
+    const b = s.latest && !newer ? await newestBrowser(io, deps.browser ?? {}, channel) : undefined;
     const again = channel === "latest" ? "turno upgrade" : `turno upgrade --channel ${channel}`;
     if (bool(p, "json"))
       emit(io, p, CHECK_JSON, {
@@ -401,7 +394,7 @@ export async function runUpgrade(
     if (s.latest && compareVersions(s.latest, pkg.version) <= 0) {
       io.out(`turno ${pkg.version} is already the newest on ${channel}`);
       // A turno-browser release that turno does not move with: updated by the same rules as --finish.
-      const b = await newestBrowser(io.env, deps.browser ?? {}, channel);
+      const b = await newestBrowser(io, deps.browser ?? {}, channel);
       if (!b?.updateAvailable) return 0;
       const preview = bool(p, "dry-run") ? "turno upgrade updates it" : undefined;
       const target = { version: b.latest, from: `the newest on ${channel}`, preview };
