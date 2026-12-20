@@ -134,6 +134,8 @@ export interface ProblemsCopy {
   title: Marked;
   lead: string;
   label: string;
+  /** The word on the button drawn on the "your click" card. */
+  pay: string;
   tool: string;
   items: Record<ChapterId, ProblemCopy>;
 }
@@ -325,6 +327,7 @@ const en: LandingCopy = {
     title: { before: "Start from ", em: "your problem." },
     lead: "Five things go wrong when an agent gets a browser. Pick yours and see what turno browser does about it.",
     label: "Problems",
+    pay: "Pay",
     tool: "tool",
     items: {
       identities: {

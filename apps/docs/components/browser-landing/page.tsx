@@ -3,6 +3,7 @@ import { localePath } from "@/lib/layout.shared";
 import { fill, landingCopy } from "./copy";
 import { Hero } from "./hero";
 import { Pitch } from "./pitch";
+import { Problems } from "./problems";
 import { LandingShell } from "./shell";
 
 /**
@@ -19,6 +20,10 @@ export function BrowserLanding({ lang }: { lang: string }) {
         platforms={fill(t.hero.platforms, { agents: joinList(BROWSER_AGENTS, t.hero.and) })}
       />
       <Pitch copy={t.pitch} />
+      <Problems copy={t.problems} lang={lang} />
+      {/* Phase 2b continues here: Measured (#measured), the layer above the driver (#compare),
+          everything else in the box (#box), Watch it work, Install (#install), the closing call
+          and the legal note. */}
     </LandingShell>
   );
 }
