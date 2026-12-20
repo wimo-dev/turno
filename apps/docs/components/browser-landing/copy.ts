@@ -620,7 +620,7 @@ const en: LandingCopy = {
         kicker: "a browser that cleans up",
         title: { before: "Left open for hours, it ", em: "stays light." },
         body: "An agent that browses for an hour leaves dozens of pages behind. turno browser caps them, parks the ones nobody uses and closes Chrome when no agent is calling it. The next call opens it again with the same profile.",
-        note: "When the system reports memory pressure as Chrome starts, low-resource mode turns on by itself: 2 pages, parked after 2 minutes, Chrome closed after 5 idle minutes. A five-tab session went from about 875 MB to about 385 MB while the agent worked (2026-11-30).",
+        note: "When the system reports memory pressure as Chrome starts, low-resource mode turns on by itself: 2 pages, parked after 2 minutes, Chrome closed after 5 idle minutes. A session of five pages used about 875 MB with the defaults and about 385 MB in low-resource mode, with 2 tabs open while the agent worked (2026-11-30).",
         link: { text: "Tabs and lifecycle", path: "/docs/browser/tabs" },
         rows: [
           { tool: "browser_tabs", note: "The agent opens a ninth page. The least recently used one closes, never its current tab." },
@@ -667,7 +667,7 @@ const en: LandingCopy = {
       now: "low-resource mode, while the agent works",
       unit: "MB",
       down: "down from 875 MB",
-      text: "Chrome's memory in a five-tab session: about 875 MB with the defaults, about 385 MB in low-resource mode while the agent works.",
+      text: "Chrome's memory in a session of five pages: about 875 MB with the defaults and all 5 tabs open; about 385 MB in low-resource mode, which keeps 2 tabs open while the agent works (2026-11-30).",
     },
     tokens: {
       kind: "tokens",
@@ -1317,7 +1317,7 @@ const es: LandingCopy = {
         kicker: "un navegador que limpia solo",
         title: { before: "Abierto por horas, ", em: "sigue ligero." },
         body: "Un agente que navega una hora deja decenas de páginas abiertas. turno browser les pone un tope, pausa las que nadie usa y cierra Chrome cuando ningún agente lo llama. La siguiente llamada lo abre otra vez con el mismo perfil.",
-        note: "Cuando el sistema reporta presión de memoria al arrancar Chrome, el modo de pocos recursos se activa solo: 2 páginas, en pausa a los 2 minutos, Chrome cerrado tras 5 minutos sin llamadas. Una sesión de cinco pestañas pasó de unos 875 MB a unos 385 MB mientras el agente trabajaba (2026-11-30).",
+        note: "Cuando el sistema reporta presión de memoria al arrancar Chrome, el modo de pocos recursos se activa solo: 2 páginas, en pausa a los 2 minutos, Chrome cerrado tras 5 minutos sin llamadas. Una sesión de cinco páginas usó unos 875 MB con los valores por defecto y unos 385 MB en modo de pocos recursos, con 2 pestañas abiertas mientras el agente trabajaba (2026-11-30).",
         link: { text: "Pestañas y ciclo de vida", path: "/docs/browser/tabs" },
         rows: [
           { tool: "browser_tabs", note: "El agente abre una novena página. Se cierra la que lleva más tiempo sin usarse, nunca su pestaña actual." },
@@ -1365,7 +1365,7 @@ const es: LandingCopy = {
       now: "modo de pocos recursos, mientras el agente trabaja",
       unit: "MB",
       down: "bajó de 875 MB",
-      text: "La memoria de Chrome en una sesión de cinco pestañas: unos 875 MB con los valores por defecto, unos 385 MB en modo de pocos recursos mientras el agente trabaja.",
+      text: "La memoria de Chrome en una sesión de cinco páginas: unos 875 MB con los valores por defecto y las 5 pestañas abiertas; unos 385 MB en modo de pocos recursos, que deja 2 pestañas abiertas mientras el agente trabaja (2026-11-30).",
     },
     tokens: {
       kind: "tokens",
