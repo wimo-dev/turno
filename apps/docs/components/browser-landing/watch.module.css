@@ -1,0 +1,579 @@
+/* "Watch it work" (watch.tsx), with the values of the Main board. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  padding: 80px 0 60px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 760px;
+}
+.title {
+  margin: 0;
+  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+}
+.title em {
+  color: var(--at);
+}
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+.grow {
+  flex: 1;
+}
+.miniOrb {
+  flex: none;
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.9) 0, transparent 46%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--a) 45%, transparent);
+}
+
+/* Pills of the drawn panels. */
+.pl {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font: 500 12px/1 var(--sans);
+  white-space: nowrap;
+}
+.plId {
+  background: color-mix(in srgb, var(--a) 13%, var(--win));
+  color: var(--at);
+  font-family: var(--mono);
+}
+.plLine {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.plInk {
+  background: var(--ink);
+  color: var(--page);
+}
+.plTyping {
+  gap: 7px;
+  background: var(--a);
+  color: #fff;
+}
+.plPicked {
+  background: var(--win);
+  color: var(--ink);
+  box-shadow: 0 1px 3px rgba(18, 12, 40, 0.18);
+}
+.plSmall {
+  font-size: 11.5px;
+}
+.live {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fff;
+  animation: glow 1.8s ease-in-out infinite;
+}
+@keyframes glow {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The live view. */
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  will-change: transform;
+}
+.view {
+  border-radius: 20px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 60px -26px rgba(18, 12, 40, 0.4),
+    0 70px 130px -50px color-mix(in srgb, var(--a) 70%, transparent);
+  overflow: hidden;
+  text-align: left;
+}
+.liveBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  min-height: 54px;
+  padding: 8px 16px;
+  box-sizing: border-box;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+  font: 500 12.5px/1 var(--sans);
+}
+.liveName {
+  font: 400 19px/1 var(--serif);
+}
+.effects {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+}
+.liveBody {
+  display: flex;
+  flex-wrap: wrap;
+}
+.stage {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--a) 6%, var(--chip));
+}
+.tab {
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 22px 44px -26px rgba(18, 12, 40, 0.45);
+  overflow: hidden;
+}
+.tabBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+.lights {
+  display: flex;
+  gap: 5px;
+}
+.lights > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.url {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--muted);
+  font: 400 11.5px/22px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.form {
+  display: grid;
+  gap: 16px;
+  padding: 24px 26px 26px;
+}
+.formHead {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.formTitle {
+  font: 400 30px/1.05 var(--serif);
+}
+.formSub {
+  color: var(--muted);
+  font-size: 13px;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 14px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.field {
+  display: grid;
+  gap: 7px;
+}
+.fieldOn {
+  position: relative;
+}
+.fieldLabel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.action {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--a);
+  color: #fff;
+  font: 500 11px/1 var(--sans);
+}
+.input {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font-size: 14px;
+}
+.inputOn {
+  box-shadow:
+    inset 0 0 0 2px var(--at),
+    0 0 0 5px color-mix(in srgb, var(--a) 18%, transparent);
+  font: 400 14px/1 var(--mono);
+  letter-spacing: 0.2em;
+}
+.caret {
+  letter-spacing: 0;
+  color: var(--at);
+}
+.cursor {
+  position: absolute;
+  left: 46%;
+  top: 62%;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+.ping {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a) 70%, transparent);
+  animation: ping 2.4s cubic-bezier(0.2, 0.7, 0.3, 1) infinite;
+}
+@keyframes ping {
+  0% {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  70%,
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+.cursorName {
+  margin-top: 14px;
+  padding: 5px 9px;
+  border-radius: 4px 10px 10px 10px;
+  background: var(--a);
+  color: #fff;
+  font: 500 11.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  font: 500 13px/1 var(--sans);
+}
+.submit,
+.draft {
+  padding: 12px 18px;
+  border-radius: 10px;
+}
+.submit {
+  background: var(--ink);
+  color: var(--page);
+}
+.draft {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.lg::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+}
+.panel {
+  flex: 1 1 280px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--line);
+}
+.small {
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
+}
+.count {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.count.countSide {
+  margin-top: 6px;
+}
+.now {
+  display: grid;
+  gap: 5px;
+  padding: 13px 14px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--a) 10%, var(--win));
+  box-shadow: inset 0 0 0 1.5px var(--at);
+}
+.nowLabel {
+  color: var(--muted);
+  font: 500 11px/1 var(--mono);
+}
+.nowStep {
+  font: 600 14px/1.2 var(--sans);
+}
+.nowTyped {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.steps {
+  display: grid;
+  gap: 2px;
+}
+.sr {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 6px;
+  color: var(--ink);
+  font: 500 12.5px/1.2 var(--sans);
+}
+.sr > i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--line);
+}
+.sr > b {
+  margin-left: auto;
+  color: var(--muted);
+  font: 400 11px/1 var(--mono);
+}
+.sr[data-k="type"] > i,
+.lg[data-k="type"]::before {
+  background: var(--at);
+}
+.sr[data-k="click"] > i,
+.lg[data-k="click"]::before {
+  background: var(--a2);
+}
+.sr[data-k="read"] > i,
+.lg[data-k="read"]::before {
+  background: var(--ok);
+}
+.sr[data-k="nav"] > i,
+.lg[data-k="nav"]::before {
+  background: var(--a3);
+}
+.sr[data-k="think"] {
+  color: var(--muted);
+  font-weight: 400;
+}
+.timeline {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.tln {
+  flex: 1;
+  display: flex;
+  gap: 3px;
+  height: 10px;
+}
+.tln > i {
+  border-radius: 3px;
+}
+.caption {
+  color: var(--muted);
+  font-size: 14px;
+}
+.caption strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The side panel, the review of teach mode and their words. */
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 26px 30px;
+}
+.card {
+  flex: 0 1 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 20px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 60px -30px rgba(18, 12, 40, 0.45);
+  text-align: left;
+}
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.cardName {
+  font: 400 18px/1 var(--serif);
+}
+.start {
+  align-self: flex-start;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  font: 500 12.5px/1 var(--sans);
+  text-align: center;
+}
+.pair.pairEnd {
+  margin-top: auto;
+}
+.pairInk,
+.pairLine {
+  padding: 11px 0;
+  border-radius: 10px;
+}
+.pairInk {
+  background: var(--ink);
+  color: var(--page);
+}
+.pairLine {
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.waiting {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--warn) 11%, var(--win));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+}
+.waitingTitle {
+  color: var(--warn);
+  font: 600 13px/1.2 var(--sans);
+}
+.waitingNote {
+  color: var(--muted);
+  font-size: 12px;
+}
+.teachNote {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.reviewSteps {
+  display: grid;
+  gap: 8px;
+}
+.reviewStep {
+  display: grid;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 13px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.reviewStep > .sr {
+  padding: 0;
+}
+.reviewTyped {
+  color: var(--muted);
+  font-size: 12px;
+}
+.select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--chip);
+  font-size: 12px;
+}
+.never {
+  color: var(--at);
+  font: 500 12px/1.3 var(--sans);
+}
+.texts {
+  flex: 1 1 300px;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  max-width: 420px;
+  align-self: center;
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.textTitle {
+  margin: 0;
+  font: 400 30px/1.1 var(--serif);
+}
+.textTitle em {
+  color: var(--at);
+}
+.textBody {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+.textLink {
+  font: 500 14px/1.4 var(--sans);
+}
+
+@container (max-width: 760px) {
+  .wide {
+    display: none !important;
+  }
+}

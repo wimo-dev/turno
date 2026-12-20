@@ -9,6 +9,7 @@ import { Measured } from "./measured";
 import { Pitch } from "./pitch";
 import { Problems } from "./problems";
 import { LandingShell } from "./shell";
+import { Watch } from "./watch";
 
 /**
  * The turno browser landing, in the order of the Main board. Each section is its own component
@@ -28,6 +29,7 @@ export function BrowserLanding({ lang }: { lang: string }) {
       <Measured copy={t.measured} lang={lang} />
       <Compare copy={t.compare} lang={lang} />
       <Box copy={t.box} lang={lang} />
+      <Watch copy={t.watch} lang={lang} />
     </LandingShell>
   );
 }

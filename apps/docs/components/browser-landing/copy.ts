@@ -244,6 +244,78 @@ export interface BoxCopy {
   footPath: string;
 }
 
+/** A step of the live view or the side panel: the kind of action sets the color of its dot. */
+export interface StepRow {
+  kind: "type" | "think" | "click" | "read" | "nav";
+  text: string;
+  time: string;
+}
+
+export interface WatchText {
+  title: Marked;
+  body: string;
+  link: string;
+  path: string;
+}
+
+export interface WatchCopy {
+  title: Marked;
+  lead: string;
+  /** Words both drawn panels share. */
+  typing: string;
+  pause: string;
+  handBack: string;
+  now: string;
+  steps: string;
+  live: {
+    figure: string;
+    name: string;
+    effects: [string, string, string];
+    url: string;
+    page: string;
+    sub: string;
+    project: string;
+    projectValue: string;
+    hours: string;
+    typeInto: string;
+    notes: string;
+    submit: string;
+    draft: string;
+    legend: [string, string, string, string];
+    legendNote: string;
+    nowStep: string;
+    typed: string;
+    rows: StepRow[];
+    time: string;
+    caption: { strong: string; text: string; link: string; path: string };
+  };
+  side: {
+    figure: string;
+    name: string;
+    liveView: string;
+    nowStep: string;
+    typed: string;
+    rows: StepRow[];
+    waiting: string;
+    waitingNote: string;
+  };
+  teach: {
+    figure: string;
+    name: string;
+    review: string;
+    note: string;
+    username: string;
+    typed: string;
+    keep: string;
+    password: string;
+    never: string;
+    click: string;
+    save: string;
+    discard: string;
+  };
+  texts: WatchText[];
+}
+
 export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
@@ -252,6 +324,7 @@ export interface LandingCopy {
   measured: MeasuredCopy;
   compare: CompareCopy;
   box: BoxCopy;
+  watch: WatchCopy;
 }
 
 const en: LandingCopy = {
@@ -801,6 +874,94 @@ const en: LandingCopy = {
     },
     foot: { before: "No account, no server of its own and no telemetry. ", link: "What leaves your machine, and what never does", after: "." },
     footPath: "/docs/browser/what-leaves-your-machine",
+  },
+  watch: {
+    title: { before: "Watch it work. ", em: "Step in", after: " when you want." },
+    lead: "The live view you open from another window, the side panel in the agent's own window, and the review of a task you taught. Drawn here in the page's own style: the docs show the screens themselves.",
+    typing: "Typing",
+    pause: "Pause",
+    handBack: "Hand back",
+    now: "now",
+    steps: "steps",
+    live: {
+      figure:
+        "The live view of the identity school while Claude Code types into the Hours field of a timesheet: the agent's tab on the left with the field outlined, the step it runs now and the ones before it on the right, and a timeline below with Pause and Hand back.",
+      name: "turno live",
+      effects: ["Full", "Balanced", "Calm"],
+      url: "campus.example.edu/timesheet",
+      page: "Timesheet",
+      sub: "Thesis seminar, this week",
+      project: "Project",
+      projectValue: "Thesis seminar",
+      hours: "Hours",
+      typeInto: "Type into",
+      notes: "Notes",
+      submit: "Submit",
+      draft: "Save draft",
+      legend: ["type", "click", "read", "navigate"],
+      legendNote: "one color per kind of action",
+      nowStep: "Type into Hours",
+      typed: "typed 2 characters",
+      rows: [
+        { kind: "type", text: "Type into", time: "3 s" },
+        { kind: "think", text: "Thought for 3 s", time: "" },
+        { kind: "click", text: "Click", time: "2 s" },
+        { kind: "read", text: "Read the page", time: "0.1 s" },
+        { kind: "nav", text: "Open campus.example.edu", time: "2 s" },
+      ],
+      time: "00:10",
+      caption: {
+        strong: "The live view.",
+        text: " The agent's tab with each action drawn in its own color, the timeline of its steps, Pause and Hand back. ",
+        link: "The live view, and a recorded run",
+        path: "/docs/browser/live-view#the-live-view",
+      },
+    },
+    side: {
+      figure:
+        "The side panel while the agent signs in: the step it runs now, Pause and Hand back, the steps before it, and an amber card for when it waits for you.",
+      name: "turno browser",
+      liveView: "Live view",
+      nowStep: "Type into Username",
+      typed: "typed 13 characters",
+      rows: [
+        { kind: "read", text: "Read the page", time: "0.0 s" },
+        { kind: "read", text: "Locate an element", time: "0.0 s" },
+        { kind: "read", text: "Read the page", time: "0.0 s" },
+        { kind: "nav", text: "Open campus.example.edu", time: "2 s" },
+      ],
+      waiting: "Waiting for you",
+      waitingNote: "The amber card, when a step is yours.",
+    },
+    teach: {
+      figure:
+        "The review of a taught sign-in: the Username field asked at each run, the Password field marked as never kept, a click on Login, then Save flow and Discard.",
+      name: "turno browser",
+      review: "Review campus-sign-in",
+      note: "Rename a step, choose how each value is kept, then save. Values you typed are never shown here.",
+      username: "Type into Username",
+      typed: "typed 13 characters",
+      keep: "Ask each run, typed value as default",
+      password: "Type into Password",
+      never: "Never kept: asked at each run",
+      click: "Click Login",
+      save: "Save flow",
+      discard: "Discard",
+    },
+    texts: [
+      {
+        title: { before: "The side panel, ", em: "in the agent's own window." },
+        body: "The step it runs now, the ones before it, and an amber card when it waits for you. Nothing to open.",
+        link: "The side panel",
+        path: "/docs/browser/live-view#the-side-panel-in-the-agents-window",
+      },
+      {
+        title: { before: "Teach mode's review, ", em: "before anything is saved." },
+        body: "What you typed shows only as its length, and the password is never kept.",
+        link: "Teach mode",
+        path: "/docs/browser/teach-mode",
+      },
+    ],
   },
 };
 
