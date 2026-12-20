@@ -150,6 +150,11 @@ describe.skipIf(reason !== undefined)(
         sb.env,
       );
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
+      // Chrome starts within the first call, and on a busy machine that alone takes about the 2 s:
+      // the browser is up before the calls the test times.
+      await expect
+        .poll(async () => (await call(client, "browser_navigate", { url: `${url}/a` })).isError, { timeout: 30_000 })
+        .toBe(false);
       expect((await call(client, "browser_navigate", { url: `${url}/b` })).isError).toBe(false);
       await call(client, "browser_navigate", { url: `${url}/a` });
       // The pace holds the second /b until its slot, past the call's limit: the watchdog answers it.
