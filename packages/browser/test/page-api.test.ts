@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
+import * as os from "node:os";
 import { type Browser, type Dialog, type Page, chromium } from "patchright-core";
 import {
   type SettlePage,
@@ -358,6 +360,119 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       undefined,
       false,
     );
+  /** Diagnostic only: count, min, p50, p90, max and the gaps over 50 and 100 ms, in ms. */
+  const gapStats = (gaps: number[]) => {
+    const s = [...gaps].sort((a, b) => a - b);
+    const at = (q: number) => Math.round((s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? -1) * 10) / 10;
+    return {
+      count: s.length,
+      min: at(0),
+      p50: at(0.5),
+      p90: at(0.9),
+      max: at(1),
+      over50: s.filter((g) => g > 50).length,
+      over100: s.filter((g) => g > 100).length,
+    };
+  };
+  /**
+   * Diagnostic only: records the page's animation-frame gaps in its main world from now until the
+   * returned function is called, which prints them (`WAITGAPS <label>`) with the machine's load
+   * and this process's CPU time over the wait (`LOAD <label>`). A navigation's new document gets
+   * a recorder of its own once its DOM is loaded; the old one leaves its gaps in sessionStorage.
+   */
+  const watchWait = async (page: Page, label: string) => {
+    const start = () =>
+      page
+        .evaluate(
+          () => {
+            const w = globalThis as unknown as { __diagWait?: { since: number; gaps: number[]; stop: boolean } };
+            if (w.__diagWait) return;
+            const rec = { since: performance.now(), gaps: [] as number[], stop: false };
+            w.__diagWait = rec;
+            let last = -1;
+            const f = () => {
+              if (rec.stop) return;
+              const now = performance.now();
+              if (last >= 0) rec.gaps.push(now - last);
+              last = now;
+              requestAnimationFrame(f);
+            };
+            requestAnimationFrame(f);
+            addEventListener("pagehide", () => {
+              try {
+                sessionStorage.setItem(
+                  "__diagWaitPrev",
+                  JSON.stringify({ url: location.href, since: rec.since, gaps: rec.gaps }),
+                );
+              } catch {}
+            });
+          },
+          undefined,
+          undefined,
+          false,
+        )
+        .catch(() => {});
+    const onLoad = () => void start();
+    page.on("domcontentloaded", onLoad);
+    await start();
+    const cpu = process.cpuUsage();
+    const t0 = performance.now();
+    return async () => {
+      page.off("domcontentloaded", onLoad);
+      const wallMs = performance.now() - t0;
+      const used = process.cpuUsage(cpu);
+      let procLoadavg: string | null = null;
+      if (process.platform === "linux")
+        try {
+          procLoadavg = readFileSync("/proc/loadavg", "utf8").trim();
+        } catch {}
+      console.log(
+        `LOAD ${label} ${JSON.stringify({
+          platform: process.platform,
+          cpus: os.cpus().length,
+          procLoadavg,
+          loadavg: os.loadavg().map((l) => Math.round(l * 100) / 100),
+          wallMs: Math.round(wallMs),
+          processCpuMs: { user: Math.round(used.user / 1000), system: Math.round(used.system / 1000) },
+          processCpuPct: Math.round(((used.user + used.system) / 1000 / wallMs) * 100),
+        })}`,
+      );
+      type Segment = { url: string; since: number | null; gaps: number[] | null };
+      const seen = await page
+        .evaluate(
+          () => {
+            const w = globalThis as unknown as { __diagWait?: { since: number; gaps: number[]; stop: boolean } };
+            const rec = w.__diagWait;
+            if (rec) rec.stop = true;
+            let prev: string | null = null;
+            try {
+              prev = sessionStorage.getItem("__diagWaitPrev");
+              sessionStorage.removeItem("__diagWaitPrev");
+            } catch {}
+            return { url: location.href, since: rec?.since ?? null, gaps: rec?.gaps ?? null, prev };
+          },
+          undefined,
+          undefined,
+          false,
+        )
+        .catch((e: unknown) => String(e));
+      if (typeof seen === "string") return console.log(`WAITGAPS ${label} ${JSON.stringify({ error: seen })}`);
+      const segments: Segment[] = [
+        ...(seen.prev ? [JSON.parse(seen.prev) as Segment] : []),
+        { url: seen.url, since: seen.since, gaps: seen.gaps },
+      ];
+      console.log(
+        `WAITGAPS ${label} ${JSON.stringify({
+          all: gapStats(segments.flatMap((g) => g.gaps ?? [])),
+          segments: segments.map((g) => ({
+            url: g.url,
+            startedAt: g.since === null ? null : Math.round(g.since),
+            ...gapStats(g.gaps ?? []),
+          })),
+        })}`,
+      );
+    };
+  };
   /** Diagnostic only: `page` as the wait sees it when each request event reaches it `ms` late. */
   const hearsRequestsLate = (page: Page, ms: number): Page => {
     const heard = new Map<(...a: never[]) => unknown, (...a: never[]) => unknown>();
@@ -400,11 +515,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       "/": `<button onclick="const t = document.getElementById('t'); (function f() { t.textContent = String(Number(t.textContent) + 1); requestAnimationFrame(f); })(); fetch('/api')">Go</button><p id="t">0</p>`,
     });
     await page.goto("https://app.test/");
-    console.log(`GAPS first ${JSON.stringify(await frameGaps(page))}`);
+    console.log(`GAPS first row2 ${JSON.stringify(await frameGaps(page))}`);
     const reports: SettleReport[] = [];
+    const waitEnd = await watchWait(page, "row2");
     await settleAfter(hearsRequestsLate(page, 60), () => page.click("button"), { onReport: (r) => reports.push(r) });
-    console.log(`REPORT ${JSON.stringify(reports[0])}`);
-    console.log(`GAPS after ${JSON.stringify(await frameGaps(page))}`);
+    console.log(`REPORT row2 ${JSON.stringify(reports[0])}`);
+    await waitEnd();
+    console.log(`GAPS after row2 ${JSON.stringify(await frameGaps(page))}`);
     await page.close();
   });
 
@@ -412,11 +529,13 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     const page = await browser.newPage();
     await busySite(page, { "/": `<a href="/busy">Go</a>`, "/busy": BUSY });
     await page.goto("https://app.test/");
-    console.log(`GAPS first ${JSON.stringify(await frameGaps(page))}`);
+    console.log(`GAPS first row1 ${JSON.stringify(await frameGaps(page))}`);
     const reports: SettleReport[] = [];
+    const waitEnd = await watchWait(page, "row1");
     await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
-    console.log(`REPORT ${JSON.stringify(reports[0])}`);
-    console.log(`GAPS busy ${JSON.stringify(await frameGaps(page))}`);
+    console.log(`REPORT row1 ${JSON.stringify(reports[0])}`);
+    await waitEnd();
+    console.log(`GAPS busy row1 ${JSON.stringify(await frameGaps(page))}`);
     expect(page.url()).toBe("https://app.test/busy");
     // Settled, not cut at the ceiling of 11 s; the new page's text counts for its first frames,
     // so this takes a few more than on a still page (about 0.2 s on a laptop).
