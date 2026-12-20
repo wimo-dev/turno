@@ -210,10 +210,15 @@
   color: var(--at);
 }
 
-.tiles {
+.logos {
   display: inline-flex;
   flex: none;
   gap: 6px;
+}
+.logos img,
+.logo {
+  display: block;
+  border-radius: 6px;
 }
 
 /* The layers ------------------------------------------------------------------------------ */

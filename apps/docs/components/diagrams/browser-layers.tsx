@@ -1,15 +1,14 @@
 import { Orb } from "@/components/brand/orb";
-import { ProductTile } from "@/components/brand/product-tile";
 import s from "./diagram.module.css";
 import { DiagramFrame } from "./frame";
 
 /**
  * The layers of turno-browser as the home page of the browser docs names them: your agent, the
  * gateway when turno runs it, the MCP server, and the Chrome on your machine with one profile per
- * identity. Words from docs/browser/index only. The tiles of the browsers and the three orbs (one
+ * identity. Words from docs/browser/index only. The marks of the browsers and the three orbs (one
  * per identity palette) are pictures; the words beside them say the same.
  */
-const BROWSERS = ["Chrome", "Brave", "Edge"];
+const BROWSERS = ["chrome", "brave", "edge"];
 const PALETTES = ["tb-pal-s", "tb-pal-w", "tb-pal-p"];
 
 export function BrowserLayers() {
@@ -43,9 +42,9 @@ export function BrowserLayers() {
               <span className={s.t}>the Chrome installed on your machine</span>
               <span className={s.n}>or Brave or Edge</span>
             </div>
-            <span className={s.tiles} aria-hidden="true">
+            <span className={s.logos} aria-hidden="true">
               {BROWSERS.map((name) => (
-                <ProductTile key={name} name={name} size={22} />
+                <img key={name} src={`/browser/logos/${name}.png`} alt="" width={22} height={22} />
               ))}
             </span>
           </div>

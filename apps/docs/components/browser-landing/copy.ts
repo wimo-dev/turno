@@ -182,6 +182,8 @@ export interface MeasuredCopy {
 
 export interface CompareRow {
   name: string;
+  /** Its mark in /browser/logos/; turno browser has none (its own window mark is drawn). */
+  logo?: string;
   cells: [string, string, string, string];
 }
 
@@ -750,6 +752,7 @@ const en: LandingCopy = {
       },
       {
         name: "Playwright MCP",
+        logo: "playwright.png",
         cells: [
           "Your machine: Chrome, Firefox, WebKit or Edge.",
           "A secrets file whose values are replaced in tool responses. Its docs call this a convenience, not a security feature.",
@@ -759,6 +762,7 @@ const en: LandingCopy = {
       },
       {
         name: "chrome-devtools-mcp",
+        logo: "chrome-devtools.png",
         cells: [
           "Your machine: Chrome or Chrome for Testing.",
           "Its docs say it exposes the browser's content to the MCP client.",
@@ -768,6 +772,7 @@ const en: LandingCopy = {
       },
       {
         name: "browser-use",
+        logo: "browser-use.png",
         cells: [
           "Browser Use Cloud by default, or a local Chrome or Chromium.",
           "The model types a secret by name and the value is redacted. Its docs say this is not a sandbox.",
@@ -777,6 +782,7 @@ const en: LandingCopy = {
       },
       {
         name: "Stagehand",
+        logo: "browserbase.png",
         cells: [
           "A local Chrome, or Browserbase.",
           "Your code fills credentials, so the values never reach the model.",
@@ -786,6 +792,7 @@ const en: LandingCopy = {
       },
       {
         name: "Steel",
+        logo: "steel.png",
         cells: [
           "Steel Cloud, or self-hosted with Docker or Node.",
           "Its MCP server hands the browser to a person at a login and redacts credentials.",
@@ -795,6 +802,7 @@ const en: LandingCopy = {
       },
       {
         name: "Browserbase",
+        logo: "browserbase.png",
         cells: [
           "Browserbase's cloud.",
           "A 1Password integration fills a login the user approves.",
@@ -804,6 +812,7 @@ const en: LandingCopy = {
       },
       {
         name: "agent-browser",
+        logo: "vercel-labs.png",
         cells: [
           "Your machine, or a cloud provider.",
           "An encrypted auth vault. Its docs say passwords in it never reach the model's context.",
@@ -1447,6 +1456,7 @@ const es: LandingCopy = {
       },
       {
         name: "Playwright MCP",
+        logo: "playwright.png",
         cells: [
           "Tu máquina: Chrome, Firefox, WebKit o Edge.",
           "Un archivo de secretos cuyos valores se reemplazan en las respuestas de las herramientas. Su documentación lo llama una comodidad, no una función de seguridad.",
@@ -1456,6 +1466,7 @@ const es: LandingCopy = {
       },
       {
         name: "chrome-devtools-mcp",
+        logo: "chrome-devtools.png",
         cells: [
           "Tu máquina: Chrome o Chrome for Testing.",
           "Su documentación dice que expone el contenido del navegador al cliente MCP.",
@@ -1465,6 +1476,7 @@ const es: LandingCopy = {
       },
       {
         name: "browser-use",
+        logo: "browser-use.png",
         cells: [
           "Browser Use Cloud por defecto, o un Chrome o Chromium local.",
           "El modelo escribe un secreto por su nombre y el valor se oculta. Su documentación dice que esto no es un sandbox.",
@@ -1474,6 +1486,7 @@ const es: LandingCopy = {
       },
       {
         name: "Stagehand",
+        logo: "browserbase.png",
         cells: [
           "Un Chrome local, o Browserbase.",
           "Tu código llena las credenciales, así que los valores nunca llegan al modelo.",
@@ -1483,6 +1496,7 @@ const es: LandingCopy = {
       },
       {
         name: "Steel",
+        logo: "steel.png",
         cells: [
           "Steel Cloud, o en tu propio servidor con Docker o Node.",
           "Su servidor MCP le pasa el navegador a una persona en un inicio de sesión y oculta las credenciales.",
@@ -1492,6 +1506,7 @@ const es: LandingCopy = {
       },
       {
         name: "Browserbase",
+        logo: "browserbase.png",
         cells: [
           "La nube de Browserbase.",
           "Una integración con 1Password llena un inicio de sesión que el usuario aprueba.",
@@ -1501,6 +1516,7 @@ const es: LandingCopy = {
       },
       {
         name: "agent-browser",
+        logo: "vercel-labs.png",
         cells: [
           "Tu máquina, o un proveedor en la nube.",
           "Una bóveda de autenticación cifrada. Su documentación dice que las contraseñas en ella nunca llegan al contexto del modelo.",

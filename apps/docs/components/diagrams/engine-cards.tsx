@@ -1,5 +1,4 @@
 import { Orb } from "@/components/brand/orb";
-import { ProductTile } from "@/components/brand/product-tile";
 import s from "./diagram.module.css";
 import { DiagramFrame } from "./frame";
 
@@ -16,6 +15,10 @@ const ENGINES: Engine[] = [
   { name: "Attach", flag: "--attach auto", line: "working in the Chrome you already have open and signed in", picture: "attach" },
   { name: "Camoufox", flag: "--engine camoufox", line: "a Firefox build, on its own profile", picture: "camoufox" },
 ];
+
+function Logo({ file }: { file: string }) {
+  return <img className={s.logo} src={`/browser/logos/${file}.png`} alt="" width={34} height={34} />;
+}
 
 function Lines({ widths, text }: { widths: number[]; text?: boolean }) {
   return (
@@ -37,20 +40,20 @@ function Picture({ kind }: { kind: Engine["picture"] }) {
       </div>
       {kind === "chrome" ? (
         <div className={s.mwc}>
-          <ProductTile name="Chrome" size={34} />
+          <Logo file="chrome" />
           <Lines widths={[80, 56]} />
         </div>
       ) : null}
       {kind === "read" ? (
         // Text only: Lightpanda lays out no page.
         <div className={s.mwc}>
-          <ProductTile name="Lightpanda" size={34} />
+          <Logo file="lightpanda" />
           <Lines widths={[92, 70, 84, 48]} text />
         </div>
       ) : null}
       {kind === "attach" ? (
         <div className={`${s.mwc} ${s.attach}`}>
-          <ProductTile name="Chrome" size={34} />
+          <Logo file="chrome" />
           <span className={s.link} />
           <span className={s.dot} />
         </div>

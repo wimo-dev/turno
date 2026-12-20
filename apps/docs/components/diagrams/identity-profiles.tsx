@@ -1,5 +1,4 @@
 import { Orb } from "@/components/brand/orb";
-import { ProductTile } from "@/components/brand/product-tile";
 import s from "./diagram.module.css";
 import { DiagramFrame } from "./frame";
 
@@ -32,7 +31,7 @@ export function IdentityProfiles() {
             </div>
             <div className={s.dn} aria-hidden="true" />
             <div className={`${s.bx} ${s.ring} ${s.row}`}>
-              <ProductTile name="Chrome" size={28} />
+              <img className={s.logo} src="/browser/logos/chrome.png" alt="" width={28} height={28} aria-hidden="true" />
               <div>
                 <span className={s.t}>Google Chrome</span>
                 <span className={s.n}>headed · runtime lock</span>

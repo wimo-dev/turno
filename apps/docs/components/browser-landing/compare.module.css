@@ -300,19 +300,14 @@
   background: linear-gradient(135deg, var(--a2), var(--a) 55%, var(--a3));
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25);
 }
-/* The other products carry no mark: a neutral tile with the first letter keeps the names aligned. */
-.initial {
+.logo {
   flex: none;
-  display: grid;
-  place-items: center;
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: var(--chip);
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--muted);
-  font: 600 12px/1 var(--mono);
-  font-style: normal;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--line);
+  object-fit: cover;
 }
 .note {
   margin: 0;
