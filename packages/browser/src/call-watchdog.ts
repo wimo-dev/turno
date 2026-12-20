@@ -36,6 +36,18 @@ export const DEFAULT_CALL_TIMEOUT_MS = 90_000;
 /** A call that is not a script tool's is answered by then however long pace held it, before those clients give up. */
 export const HELD_CALL_ANSWER_BY_MS = 115_000;
 
+/** The most of a call's limit that starting the browser and opening the call's tab may leave uncounted. */
+export const OPENING_UNCOUNTED_MS = 30_000;
+
+/**
+ * The call's opening (starting the browser, opening its tab) inside `[since, now]`: its span, the
+ * time of it that goes uncounted, and whether the call has its page. Undefined: the call opens nothing.
+ */
+export type Opening = (
+  since: number,
+  now: number,
+) => { from: number; to: number; ms: number; done: boolean } | undefined;
+
 /** Tools that wait by design, which the watchdog leaves alone. */
 export const UNWATCHED_TOOLS: ReadonlySet<string> = new Set([
   "browser_act",
@@ -239,7 +251,9 @@ export interface DialogWatch {
  * and by one limit at most over the whole call: the holds of every phase draw on that one limit,
  * the smallest the call counted under, so back-to-back holds cannot hold the answer off for good.
  * A call that is not a script tool's is answered by `HELD_CALL_ANSWER_BY_MS` at the latest (a
- * limit set past it gets no extension); no limit stays none.
+ * limit set past it gets no extension); no limit stays none. The call's opening (`opening`) is
+ * not counted either, up to `OPENING_UNCOUNTED_MS`: it draws on the same extension as the holds,
+ * and a hold inside it counts once.
  */
 export async function watchCall<T>(
   work: Promise<T>,
@@ -249,6 +263,8 @@ export async function watchCall<T>(
   dialogs?: DialogWatch,
   pace?: { gate: PaceGate; session: string },
   pauseEnded?: () => number | undefined,
+  opening?: Opening,
+  checkBeforeAction?: (expired: () => boolean) => void,
 ): Promise<T> {
   const limitMs = () => (typeof limit === "number" ? limit : limit.ms);
   if (typeof limit === "number" && !limit && !dialogs) return await work;
@@ -264,10 +280,49 @@ export async function watchCall<T>(
     let most = limitMs();
     // Whether the person's pause ran at the last look (or as the call began): what it held since extended nothing.
     let paused = held();
+    // What the call's holds since `start` add to the limit, a hold inside its opening left out.
+    const holdsMs = (now: number) => {
+      if (!pace) return 0;
+      const heldSince = (since: number) => pace.gate.heldMs(pace.session, since);
+      const open = opening?.(start, now);
+      return heldSince(start) - (open && open.to > open.from ? heldSince(open.from) - heldSince(open.to) : 0);
+    };
+    // The holds draw on what is left of their extension; the opening adds up to
+    // OPENING_UNCOUNTED_MS; together never past the cap a call that is not a script's is answered by.
+    const cap = () =>
+      typeof limit === "number" ? Math.max(0, HELD_CALL_ANSWER_BY_MS - limit) : Number.POSITIVE_INFINITY;
+    const extension = (now: number) => {
+      const open = opening?.(start, now);
+      const opened = Math.min(open?.ms ?? 0, OPENING_UNCOUNTED_MS);
+      return {
+        ms: Math.min(Math.min(holdsMs(now), most - spent) + opened, cap()),
+        most: Math.min(most - spent + OPENING_UNCOUNTED_MS, cap()),
+        opening: open !== undefined && !open.done && opened < OPENING_UNCOUNTED_MS,
+      };
+    };
     const from = (now: number, charge = true) => {
-      if (pace && charge) spent += Math.min(pace.gate.heldMs(pace.session, start), most - spent);
+      if (charge) spent += Math.min(holdsMs(now), most - spent);
       start = now;
     };
+    const updatePause = () => {
+      // A pause that ended since the count began, even between two looks: it counts again from
+      // its end. A pause with no end time (a person step) shows only at the first look after it.
+      const inPause = held();
+      const ended = pauseEnded?.();
+      if (!inPause && ended !== undefined && ended > start) from(ended, false);
+      else if (inPause || paused) from(Date.now(), !paused);
+      paused = inPause;
+    };
+    // An action may be ready before a due timer gets its turn on the event loop.
+    checkBeforeAction?.(() => {
+      if (!limitMs()) return false;
+      updatePause();
+      if (paused) arm();
+      const now = Date.now();
+      if (now < start + limitMs() + extension(now).ms) return false;
+      resolve("limit");
+      return true;
+    });
     const arm = (ms = limitMs(), restart = false) => {
       if (restart) from(Date.now(), !paused);
       clearTimeout(timer);
@@ -279,17 +334,18 @@ export async function watchCall<T>(
       // In the pause a look comes once a second at most, so the count restarts at most 1 s after it ends.
       const wait = held() ? Math.min(ms, 1_000) : ms;
       timer = setTimeout(() => {
-        // A pause that ended since the count began, even between two looks: it counts again from
-        // its end. A pause with no end time (a person step) shows only at the first look after it.
-        const inPause = held();
-        const ended = pauseEnded?.();
-        if (!inPause && ended !== undefined && ended > start) from(ended, false);
-        else if (inPause || paused) from(Date.now(), !paused);
-        paused = inPause;
-        const holds = pace ? Math.min(pace.gate.heldMs(pace.session, start), most - spent) : 0;
-        const left = start + limitMs() + holds - Date.now();
+        updatePause();
+        const now = Date.now();
+        const extra = extension(now);
+        const left = start + limitMs() + extra.ms - now;
         if (left <= 0) resolve("limit");
-        else arm(Math.max(left, pace?.gate.holding(pace.session) ? Math.min(limitMs(), 1_000) : 0));
+        else {
+          // While a hold or the opening runs, a look comes once a second, never past the extension's end.
+          if (extra.opening) return arm(Math.min(left, 1_000));
+          const growing = pace?.gate.holding(pace.session);
+          const last = start + limitMs() + extra.most - now;
+          arm(growing ? Math.min(Math.max(left, Math.min(limitMs(), 1_000)), last) : left);
+        }
       }, wait);
       timer.unref?.();
     };

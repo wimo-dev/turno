@@ -227,6 +227,16 @@ describe("tab sharing: each session's own tab", () => {
     expect(s.sharing.owner(fresh.current as unknown as Page)).toBe(B);
   });
 
+  it("stops counting a working tab once another session holds it", async () => {
+    const s = setup();
+    const page = (await s.call(A, "browser_navigate")).current as unknown as Page;
+    expect(s.sharing.hasTab(A)).toBe(true);
+    s.advance(61_000);
+    expect(s.sharing.locks.claim(B, page)).toBe(true);
+    expect(s.sharing.hasTab(A)).toBe(false);
+    expect(s.sharing.hasTab(B)).toBe(true);
+  });
+
   it("frees a session's tabs and drops its backend when it ends; a lapsed session's backend goes too", async () => {
     const s = setup();
     const a = (await s.call(A, "browser_navigate")).current!;

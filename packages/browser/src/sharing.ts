@@ -526,21 +526,29 @@ export class TabSharing {
     this.working.clear();
   }
 
+  private usable(session: string, page: Page | undefined): page is Page {
+    if (!page || page.isClosed()) return false;
+    const holder = this.locks.holder(page);
+    return holder === undefined || holder === session;
+  }
+
+  private ownTab(session: string): Page | undefined {
+    const working = this.working.get(session);
+    return this.usable(session, working) ? working : this.locks.pagesOf(session).find((p) => !p.isClosed());
+  }
+
+  hasTab(session: string): boolean {
+    return this.ownTab(session) !== undefined;
+  }
+
   /** The tab `session` should act on, or undefined when it needs a new one. */
   private pick(session: string, ctx: UpstreamContext): Page | undefined {
-    const usable = (p: Page | undefined): p is Page => {
-      if (!p || p.isClosed()) return false;
-      const holder = this.locks.holder(p);
-      return holder === undefined || holder === session;
-    };
-    const working = this.working.get(session);
-    if (usable(working)) return working;
-    const own = this.locks.pagesOf(session).find((p) => !p.isClosed());
+    const own = this.ownTab(session);
     if (own) return own;
     // A free tab, but only one no other session worked in (the browser's first tab, a tab the
     // person opened): a tab another session left is a new tab's job.
     const current = ctx.currentTab()?.page;
-    if (!usable(current)) return undefined;
+    if (!this.usable(session, current)) return undefined;
     const last = this.usedBy.get(current);
     return last === undefined || last === session ? current : undefined;
   }

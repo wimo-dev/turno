@@ -4,6 +4,7 @@ import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
   type DialogWatch,
   HELD_CALL_ANSWER_BY_MS,
+  OPENING_UNCOUNTED_MS,
   ScriptLimit,
   callTimeoutMs,
   scriptTimeoutMs,
@@ -434,5 +435,117 @@ describe("call watchdog", () => {
     expect(text).toContain("Still pending: the checks turno runs on the page after the call.");
     expect(text).toContain('the page shows an "alert" dialog with message "Wrong profile"');
     expect(text).toContain("browser_handle_dialog");
+  });
+
+  it("refuses an action when the deadline passed before the timer could run", async () => {
+    vi.useFakeTimers();
+    try {
+      let expired: (() => boolean) | undefined;
+      const answer = watchCall(
+        new Promise<string>(() => {}),
+        2000,
+        () => false,
+        () => "limit",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (check) => {
+          expired = check;
+        },
+      );
+      expect(expired?.()).toBe(false);
+      vi.setSystemTime(Date.now() + 2100);
+      expect(expired?.()).toBe(true);
+      expect(await answer).toBe("limit");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not count the call's opening, up to 30 s, within the extension the holds share", async () => {
+    vi.useFakeTimers();
+    try {
+      // `limit` ms; the call has its page at `pageAt` (undefined: never); `pause` [from, to) the
+      // person has the browser; `hold` [from, to) a pace hold of the call. When is it answered?
+      const answeredAt = async (
+        limit: number,
+        pageAt: number | undefined,
+        { pause, hold }: { pause?: [number, number]; hold?: [number, number] } = {},
+      ) => {
+        const t0 = Date.now();
+        const gate = new PaceGate({}, "unused");
+        const opening = (since: number, now: number) => {
+          const from = Math.max(t0, since);
+          const to = Math.min(pageAt === undefined ? now : t0 + pageAt, now);
+          return { from, to, ms: Math.max(0, to - from), done: pageAt !== undefined && now >= t0 + pageAt };
+        };
+        const at = (ms: number) => t0 + ms;
+        const held = () => pause !== undefined && Date.now() >= at(pause[0]) && Date.now() < at(pause[1]);
+        const ended = () => (pause && Date.now() >= at(pause[1]) ? at(pause[1]) : undefined);
+        let answered: number | undefined;
+        const pace = { gate, session: "s" };
+        void watchCall(new Promise(() => {}), limit, held, () => "limit", undefined, pace, ended, opening).then(() => {
+          answered = Date.now() - t0;
+        });
+        let release: (() => void) | undefined;
+        for (let ms = 0; ms < 200_000 && answered === undefined; ms += 100) {
+          if (hold && ms === hold[0]) release = gate.hold({ session: "s", agent: true, until: Date.now() + 60_000 });
+          if (hold && ms === hold[1]) release?.();
+          await vi.advanceTimersByTimeAsync(100);
+        }
+        return answered;
+      };
+      expect(OPENING_UNCOUNTED_MS).toBe(30_000);
+      // A 2 s limit: counted from min(pageAt, start + 30 s).
+      expect(await answeredAt(2_000, 2_500)).toBe(4_500);
+      expect(await answeredAt(2_000, undefined)).toBe(32_000);
+      expect(await answeredAt(2_000, 40_000)).toBe(32_000);
+      expect(await answeredAt(2_000, 1_000)).toBe(3_000);
+      // A pace hold inside the opening counts once.
+      expect(await answeredAt(2_000, 3_000, { hold: [1_000, 2_500] })).toBe(5_000);
+      // A 90 s limit: a start that never ends is answered by the cap.
+      expect(await answeredAt(90_000, undefined)).toBe(HELD_CALL_ANSWER_BY_MS);
+      // A pause before the page: counted from the page, after the pause.
+      expect(await answeredAt(90_000, 60_000, { pause: [5_000, 50_000] })).toBe(150_000);
+      // A pause after the page: counted again from the pause's end.
+      expect(await answeredAt(90_000, 10_000, { pause: [40_000, 70_000] })).toBe(160_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("counts again from the end of a person step an action check saw, not from the next look", async () => {
+    vi.useFakeTimers();
+    try {
+      const t0 = Date.now();
+      // A person step holds the browser from 10 s to 20 s and has no end time.
+      const held = () => Date.now() >= t0 + 10_000 && Date.now() < t0 + 20_000;
+      let expired: (() => boolean) | undefined;
+      let answered: number | undefined;
+      void watchCall(
+        new Promise(() => {}),
+        90_000,
+        held,
+        () => "limit",
+        undefined,
+        undefined,
+        () => undefined,
+        undefined,
+        (check) => {
+          expired = check;
+        },
+      ).then(() => {
+        answered = Date.now() - t0;
+      });
+      for (let ms = 0; ms < 200_000 && answered === undefined; ms += 100) {
+        // The call's action check comes while the step holds the browser.
+        if (ms === 15_000) expect(expired?.()).toBe(false);
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(answered).toBe(110_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
