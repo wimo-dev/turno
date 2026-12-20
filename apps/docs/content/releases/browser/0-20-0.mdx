@@ -121,7 +121,7 @@ An identity loads your own unpacked Manifest V3 extensions each time turno opens
 - **Output with more in it**: `do --metrics --json` adds `timing`, and a result asked for with `_meta.metrics` adds `_meta.timing`. `browser_route_list` adds `rewrites` and `browser_unroute` adds `rewritesRemoved`. `doctor` adds lines about the proxy's exit.
 - **`browser_capture` and frames without an address of their own**: their requests are listed once their origin is read, so they can come after later ones. Take a request's number from a fresh `list`.
 - **Extension folders**: `--no-extension` needs an absolute path, as `--extension` does.
-- **`init`** prints "To replace it, run:" instead of "To replace it:", and the commands and config it writes for turno carry `TURNO_BROWSER_NAMES`.
+- **`init`** prints "To replace it, run:" instead of "To replace it:", and the commands and config it writes for turno carry `TURNO_BROWSER_NAMES`. *Correction: `init` runs only as `turno-browser init`, on its own; under turno, `turno browser serve <id>` gives an existing identity to your agents.*
 - **identity.json** moves to format 18.
 - **mcpd fetches each turno-browser server's tool list once more** after the upgrade.
 
@@ -133,7 +133,7 @@ An identity loads your own unpacked Manifest V3 extensions each time turno opens
 - **Recorded flows**: a key or a value typed into a secret field, or into a field that cannot be read, is recorded as sensitive, so a replay asks for it. Steps that type a one-time code are left out.
 - **One-time codes typed one character per box** are masked once every box has its character. A call that fills several boxes at once can still show the code; see [password fields](/docs/browser/vault#password-fields-and-credentials).
 - **Block pages**: DataDome's and PerimeterX's challenge pages count as a vendor's block page.
-- **`turno browser init`** no longer counts a server registered without turno's names as already there, and prints the command that removes it.
+- **`turno browser init`** no longer counts a server registered without turno's names as already there, and prints the command that removes it. *Correction: this is `turno-browser init`, on its own; under turno, `turno browser serve <id>` gives an existing identity to your agents.*
 - **On Windows**, the commands `setup`, `init` and the extension warnings print are quoted for PowerShell.
 - **`--disable` help** names every feature a policy can turn off, `extensions` included.
 - **Several servers in one container**: a second server no longer stops the first one's virtual display.

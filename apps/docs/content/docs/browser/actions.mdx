@@ -811,8 +811,9 @@ has the help of every command.
 With turno installed, `turno browser do <id> <action>` runs the same actions through mcpd instead
 of a background server, with the same output, session rules (`session`, `end`, `--session`) and
 exit codes. The identity must be served by mcpd: its `[server.browser-<id>]` block in `mcp.toml`,
-which `turno browser add` prints. When mcpd is not running, the command exits 5. Every other
-`turno-browser <command>` on these pages also runs as `turno browser <command>`.
+which `turno browser add` prints. When mcpd is not running, the command exits 5. Most other
+`turno-browser <command>` on these pages also run as `turno browser <command>`;
+[With turno](/docs/browser/get-started#with-turno) lists the ones that do not.
 
 ### The skill
 

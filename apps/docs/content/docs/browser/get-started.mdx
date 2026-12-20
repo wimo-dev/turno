@@ -230,7 +230,7 @@ Start a new agent session to load it. Sign in to your sites once with turno-brow
 
 Without `--identity` it uses the only identity there is.
 
-Run as `turno browser setup` (or `init`), each form also sets `TURNO_BROWSER_NAMES=turno` on the server, so its messages name turno's commands: `-e` for Claude Code and Gemini, `--env` for Codex and Copilot, and an `env` entry in the config file. A server registered before, without that entry, is left as it is: `init` says so and prints the command that removes it, so the next `init` registers it again.
+`setup` and `init` are turno-browser's own: `turno browser` does not run them ([#706](https://github.com/wimo-dev/turno/issues/706) asks whether it should). With turno, `turno browser serve <id>` gives the identity to your agents; see [With turno](#with-turno).
 
 ## The first call
 
@@ -267,7 +267,7 @@ turno identity add browser:school
 turno identity login browser:school
 ```
 
-With turno installed, every `turno-browser <command>` on these pages also runs as `turno browser <command>`. The guide [Let an agent use my signed-in browser](/docs/guides/signed-in-browser) goes through it.
+With turno installed, most `turno-browser <command>` on these pages also run as `turno browser <command>`, and `turno browser --help` lists them. Both CLIs accept `list` and `identities`; `turno browser --help` shows `identities`. `setup`, `init`, `secret`, `sessions`, `tabs`, `background` and `completion` do not run under turno. The guide [Let an agent use my signed-in browser](/docs/guides/signed-in-browser) goes through it.
 
 ## Next
 
