@@ -18,10 +18,7 @@ const INLINE = "apps/docs/components/browser-landing/marks-data.ts";
 const HEADER = "apps/docs/components/site/github-mark.ts";
 const MARKS = [
   ["Brave", `${LOGOS}/brave.png`, "Brave Software, Inc."],
-  ["Browser Use", `${LOGOS}/browser-use.png`, "Browser Use"],
-  ["Browserbase (also for Stagehand)", `${LOGOS}/browserbase.png`, "Browserbase, Inc."],
   ["Chrome", `${LOGOS}/chrome.png`, "Google LLC"],
-  ["Chrome DevTools", `${LOGOS}/chrome-devtools.png`, "Google LLC"],
   ["Claude", INLINE, "Anthropic, PBC"],
   ["Cursor", INLINE, "Anysphere, Inc."],
   ["Edge", `${LOGOS}/edge.png`, "Microsoft Corporation"],
@@ -31,8 +28,6 @@ const MARKS = [
   ["Lightpanda", `${LOGOS}/lightpanda.png`, "Lightpanda (Selecy SAS)"],
   ["OpenAI (for Codex)", `${LOGOS}/openai.png`, "OpenAI"],
   ["Playwright", `${LOGOS}/playwright.png`, "Microsoft Corporation"],
-  ["Steel", `${LOGOS}/steel.png`, "Steel"],
-  ["Vercel (for agent-browser)", `${LOGOS}/vercel-labs.png`, "Vercel, Inc."],
 ];
 
 const out = execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], { cwd: root, encoding: "utf8" });

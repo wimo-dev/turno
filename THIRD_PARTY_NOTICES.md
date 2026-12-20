@@ -32,10 +32,7 @@ project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in
 | Mark | Where | Owner |
 |---|---|---|
 | Brave | `apps/docs/public/browser/logos/brave.png` | Brave Software, Inc. |
-| Browser Use | `apps/docs/public/browser/logos/browser-use.png` | Browser Use |
-| Browserbase (also for Stagehand) | `apps/docs/public/browser/logos/browserbase.png` | Browserbase, Inc. |
 | Chrome | `apps/docs/public/browser/logos/chrome.png` | Google LLC |
-| Chrome DevTools | `apps/docs/public/browser/logos/chrome-devtools.png` | Google LLC |
 | Claude | `apps/docs/components/browser-landing/marks-data.ts` | Anthropic, PBC |
 | Cursor | `apps/docs/components/browser-landing/marks-data.ts` | Anysphere, Inc. |
 | Edge | `apps/docs/public/browser/logos/edge.png` | Microsoft Corporation |
@@ -45,8 +42,6 @@ project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in
 | Lightpanda | `apps/docs/public/browser/logos/lightpanda.png` | Lightpanda (Selecy SAS) |
 | OpenAI (for Codex) | `apps/docs/public/browser/logos/openai.png` | OpenAI |
 | Playwright | `apps/docs/public/browser/logos/playwright.png` | Microsoft Corporation |
-| Steel | `apps/docs/public/browser/logos/steel.png` | Steel |
-| Vercel (for agent-browser) | `apps/docs/public/browser/logos/vercel-labs.png` | Vercel, Inc. |
 
 ## npm dependencies
 

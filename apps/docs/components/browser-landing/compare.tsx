@@ -143,10 +143,12 @@ export function Compare({ copy: t, lang }: { copy: CompareCopy; lang: string }) 
               <tr key={row.name} className={i === 0 ? s.own : undefined}>
                 <th scope="row">
                   <span className={s.name}>
-                    {row.logo ? (
-                      <img src={`/browser/logos/${row.logo}`} alt="" width={24} height={24} className={s.logo} />
-                    ) : (
+                    {i === 0 ? (
                       <i aria-hidden="true" className={s.ownMark} />
+                    ) : (
+                      <i aria-hidden="true" className={s.initial}>
+                        {row.name.charAt(0).toUpperCase()}
+                      </i>
                     )}
                     {row.name}
                   </span>
