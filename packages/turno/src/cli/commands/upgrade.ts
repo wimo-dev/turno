@@ -425,13 +425,8 @@ export async function runUpgrade(
   }
   if (bool(p, "dry-run")) {
     // `upgrade --finish` of the new version runs in that version; this says what it will do.
-    const preview = "turno upgrade --finish updates it";
-    if (browser)
-      await updateBrowser(
-        io,
-        { ...deps.browser, install },
-        { version: browser, from: "which the new turno was published with", preview },
-      );
+    const target = { from: "which the new turno was published with", preview: "turno upgrade --finish updates it" };
+    if (browser) await updateBrowser(io, { ...deps.browser, install }, { ...target, version: browser });
     return 0;
   }
   // The new files are in place: let the new version finish its own upgrade.
