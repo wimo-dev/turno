@@ -15,6 +15,7 @@ const OWN = new Set(["turno", "turno-cli", "turno-browser", "turno-fonts"]);
 /** Other products' logos and marks on the website: name, file, owner. Keep in step with REUSE.toml. */
 const LOGOS = "apps/docs/public/browser/logos";
 const INLINE = "apps/docs/components/browser-landing/marks.tsx";
+const HEADER = "apps/docs/components/site/site-header.tsx";
 const MARKS = [
   ["Brave", `${LOGOS}/brave.png`, "Brave Software, Inc."],
   ["Browser Use", `${LOGOS}/browser-use.png`, "Browser Use"],
@@ -25,6 +26,7 @@ const MARKS = [
   ["Cursor", INLINE, "Anysphere, Inc."],
   ["Edge", `${LOGOS}/edge.png`, "Microsoft Corporation"],
   ["Gemini", INLINE, "Google LLC"],
+  ["GitHub", HEADER, "GitHub, Inc."],
   ["GitHub Copilot", INLINE, "GitHub, Inc."],
   ["Lightpanda", `${LOGOS}/lightpanda.png`, "Lightpanda (Selecy SAS)"],
   ["OpenAI (for Codex)", `${LOGOS}/openai.png`, "OpenAI"],
@@ -71,9 +73,11 @@ const lines = [
   "The turno browser page of the website shows the logos and marks of the products it names: the",
   "agents it works with, the browsers it drives and the projects its comparison lists. They are the",
   "files in `apps/docs/public/browser/logos/` and the drawings in",
-  "`apps/docs/components/browser-landing/marks.tsx`. Each is a trademark of its owner, shown only to",
-  "identify the product the page names, and is not covered by this project's license",
-  "(`LicenseRef-Trademarks` in `REUSE.toml`, text in `LICENSES/LicenseRef-Trademarks.txt`).",
+  "`apps/docs/components/browser-landing/marks.tsx`. The site header also draws the GitHub mark, in",
+  "`apps/docs/components/site/site-header.tsx`, on its link to the repository. Each is a trademark of",
+  "its owner, shown only to identify the product the page names or the repository it links to, and is",
+  "not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in",
+  "`LICENSES/LicenseRef-Trademarks.txt`).",
   "",
   "| Mark | Where | Owner |",
   "|---|---|---|",

@@ -22,9 +22,11 @@ file next to the binaries, as `turno-input/THIRD_PARTY_LICENSES.txt`.
 The turno browser page of the website shows the logos and marks of the products it names: the
 agents it works with, the browsers it drives and the projects its comparison lists. They are the
 files in `apps/docs/public/browser/logos/` and the drawings in
-`apps/docs/components/browser-landing/marks.tsx`. Each is a trademark of its owner, shown only to
-identify the product the page names, and is not covered by this project's license
-(`LicenseRef-Trademarks` in `REUSE.toml`, text in `LICENSES/LicenseRef-Trademarks.txt`).
+`apps/docs/components/browser-landing/marks.tsx`. The site header also draws the GitHub mark, in
+`apps/docs/components/site/site-header.tsx`, on its link to the repository. Each is a trademark of
+its owner, shown only to identify the product the page names or the repository it links to, and is
+not covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in
+`LICENSES/LicenseRef-Trademarks.txt`).
 
 | Mark | Where | Owner |
 |---|---|---|
@@ -37,6 +39,7 @@ identify the product the page names, and is not covered by this project's licens
 | Cursor | `apps/docs/components/browser-landing/marks.tsx` | Anysphere, Inc. |
 | Edge | `apps/docs/public/browser/logos/edge.png` | Microsoft Corporation |
 | Gemini | `apps/docs/components/browser-landing/marks.tsx` | Google LLC |
+| GitHub | `apps/docs/components/site/site-header.tsx` | GitHub, Inc. |
 | GitHub Copilot | `apps/docs/components/browser-landing/marks.tsx` | GitHub, Inc. |
 | Lightpanda | `apps/docs/public/browser/logos/lightpanda.png` | Lightpanda (Selecy SAS) |
 | OpenAI (for Codex) | `apps/docs/public/browser/logos/openai.png` | OpenAI |

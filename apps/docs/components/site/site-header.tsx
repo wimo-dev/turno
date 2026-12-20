@@ -180,6 +180,7 @@ function SearchNotch({ label }: { label: string }) {
   );
 }
 
+/** The GitHub mark is a trademark of GitHub, Inc., shown only to link to the repository (see THIRD_PARTY_NOTICES.md). */
 function GitHubLink({ repo, label }: { repo: string; label: string }) {
   return (
     <a className="tb-ib" href={repo} aria-label={label}>

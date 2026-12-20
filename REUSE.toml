@@ -96,3 +96,13 @@ SPDX-FileCopyrightText = [
   "Google LLC (the Gemini mark)",
 ]
 SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-Trademarks"
+
+# The header's code is the project's; the GitHub mark drawn in it is GitHub, Inc.'s.
+[[annotations]]
+path = "apps/docs/components/site/site-header.tsx"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2026 William Frank Monroy Mamani",
+  "GitHub, Inc. (the GitHub mark)",
+]
+SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-Trademarks"
