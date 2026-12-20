@@ -850,7 +850,7 @@ const en: LandingCopy = {
       title: "Less to read",
       items: [
         "Compact pages for the model",
-        "Twenty actions, one call",
+        "Up to 20 actions in one call",
         "Steps that end when the page is done",
         "Actions in plain words",
         "Captchas, solved with your solver's key or handed to you",
@@ -1554,7 +1554,7 @@ const es: LandingCopy = {
       title: "Menos que leer",
       items: [
         "Páginas compactas para el modelo",
-        "Veinte acciones, una llamada",
+        "Hasta 20 acciones en una llamada",
         "Pasos que terminan cuando la página acabó",
         "Acciones en lenguaje natural",
         "Captchas resueltos con la clave de tu servicio, o que pasan a ti",

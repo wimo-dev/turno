@@ -217,7 +217,7 @@
   color: var(--page);
 }
 
-/* Less to read: twenty actions become one call. */
+/* Less to read: up to 20 actions become one call. */
 .picBatch {
   display: grid;
   gap: 14px;
