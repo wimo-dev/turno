@@ -261,6 +261,10 @@ describe("versions and upgrades", () => {
     expect(compareVersions("1.0.0-rc.1+abc", "1.0.0-rc.1+xyz")).toBe(0);
     expect(compareVersions("1.0.0-1a", "1.0.0-2")).toBe(1);
     expect(compareVersions("1.0.0+build", "1.0.0")).toBe(0);
+    // Past Number.MAX_SAFE_INTEGER both would round to the same number.
+    expect(compareVersions("1.0.0-rc.9007199254740992", "1.0.0-rc.9007199254740993")).toBe(-1);
+    expect(compareVersions("1.0.0-rc.9007199254740993", "1.0.0-rc.9007199254740992")).toBe(1);
+    expect(compareVersions("1.0.0-rc.10", "1.0.0-rc.9")).toBe(1);
     // The order the semver specification lists, each against every later one.
     const order = ["alpha", "alpha.1", "alpha.beta", "beta", "beta.2", "beta.11", "rc.1", ""];
     const v = (pre: string) => (pre ? `1.0.0-${pre}` : "1.0.0");

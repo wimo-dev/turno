@@ -193,7 +193,8 @@ export function compareVersions(a: string, b: string): number {
     if (p === q) continue;
     const pn = /^\d+$/.test(p);
     const qn = /^\d+$/.test(q);
-    if (pn && qn) return Number(p) < Number(q) ? -1 : 1;
+    // No leading zeros (isSemver): the longer number is the larger, and equal lengths compare as text.
+    if (pn && qn && p.length !== q.length) return p.length < q.length ? -1 : 1;
     if (pn !== qn) return pn ? -1 : 1;
     return p < q ? -1 : 1;
   }
