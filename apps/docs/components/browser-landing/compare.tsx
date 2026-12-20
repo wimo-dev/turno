@@ -52,7 +52,8 @@ const HEAD_ID = "compare-table";
 export function Compare({ copy: t, lang }: { copy: CompareCopy; lang: string }) {
   return (
     <section id="compare" aria-labelledby="compare-title" className={s.section}>
-      <div className={s.top}>
+      {/* #layers is where links to the page's earlier section on the layers still land. */}
+      <div id="layers" className={s.top}>
         <div className={s.words}>
           <h2 id="compare-title" className={s.title} data-reveal="hd">
             <span>{t.title.before}</span>

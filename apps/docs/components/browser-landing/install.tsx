@@ -23,7 +23,8 @@ export function Install({ copy: t, noNodeHref, agents }: { copy: InstallCopy; no
 
   return (
     <section id="install" aria-labelledby="install-title" className={s.section}>
-      <div className={s.head}>
+      {/* #setup is where links to the page's earlier setup section still land. */}
+      <div id="setup" className={s.head}>
         <h2 id="install-title" className={s.title} data-reveal="hd">
           {t.title.before}
           <em>{t.title.em}</em>

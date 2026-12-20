@@ -12,7 +12,7 @@ import { CopyCommand } from "./copy-command";
 export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; install: HeroCopy["install"]; docs: string; lang: string }) {
   return (
     <>
-      <section aria-labelledby="start-title" className={s.section}>
+      <section id="start" aria-labelledby="start-title" className={s.section}>
         <h2 id="start-title" className={s.title} data-reveal="hd">
           {t.title.before}
           <em>{t.title.em}</em>
@@ -26,7 +26,7 @@ export function Closing({ copy: t, install, docs, lang }: { copy: ClosingCopy; i
             {t.turno}
           </a>
         </div>
-        <p className={s.legal}>
+        <p id="use" className={s.legal}>
           {t.legal.before}
           <a href={localePath(lang, t.legalPath)}>{t.legal.link}</a>
           {t.legal.after}

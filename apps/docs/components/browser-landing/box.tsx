@@ -17,7 +17,8 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
   const d = t.drawn;
   return (
     <section id="box" aria-labelledby="box-title" className={s.section}>
-      <div className={s.head}>
+      {/* #included, #opt-in and the #box-<group> headings are where links to the page's earlier box still land. */}
+      <div id="included" className={s.head}>
         <h2 id="box-title" className={s.title} data-reveal="hd">
           <span>{t.title.before}</span>
           <em>{t.title.em}</em>
@@ -29,8 +30,8 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
         </p>
       </div>
 
-      <div className={s.bento} data-reveal="rvg">
-        <Card group={t.steer} span={7}>
+      <div id="opt-in" className={s.bento} data-reveal="rvg">
+        <Card group={t.steer} span={7} anchor="box-see">
           <div aria-hidden="true" className={`${s.pic} ${s.picTwo}`}>
             <div className={s.page}>
               <div className={s.pageBody}>
@@ -65,7 +66,7 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
           </div>
         </Card>
 
-        <Card group={t.read} span={5}>
+        <Card group={t.read} span={5} anchor="box-tokens">
           <div aria-hidden="true" className={`${s.pic} ${s.picBatch}`}>
             <div className={s.batch} data-reveal="batch">
               {Array.from({ length: 20 }, (_, i) => (
@@ -82,7 +83,7 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
           </div>
         </Card>
 
-        <Card group={t.browser} span={5}>
+        <Card group={t.browser} span={5} anchor="box-browser">
           <div aria-hidden="true" className={`${s.pic} ${s.picEngines}`}>
             <div className={s.engines} data-reveal="eng">
               {ENGINES.map((name, i) => (
@@ -97,7 +98,7 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
           </div>
         </Card>
 
-        <Card group={t.accounts} span={7}>
+        <Card group={t.accounts} span={7} anchor="box-accounts">
           <div aria-hidden="true" className={`${s.pic} ${s.picCookies}`}>
             <div className={s.cookies}>
               <div className={s.cookieHead}>
@@ -139,7 +140,7 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
               </span>
               <span className={s.host}>{d.ship.to}</span>
             </div>
-            <Words group={t.move} />
+            <Words group={t.move} anchor="box-move" />
           </div>
         </div>
       </div>
@@ -153,20 +154,22 @@ export function Box({ copy: t, lang }: { copy: BoxCopy; lang: string }) {
   );
 }
 
-function Card({ group, span, children }: { group: BoxGroup; span: 5 | 7; children: ReactNode }) {
+function Card({ group, span, anchor, children }: { group: BoxGroup; span: 5 | 7; anchor: string; children: ReactNode }) {
   return (
     <div className={s.card} style={{ gridColumn: `span ${span}` }}>
       {children}
-      <Words group={group} />
+      <Words group={group} anchor={anchor} />
       {group.cmd ? <code className={s.cmd}>{group.cmd}</code> : null}
     </div>
   );
 }
 
-function Words({ group }: { group: BoxGroup }) {
+function Words({ group, anchor }: { group: BoxGroup; anchor: string }) {
   return (
     <>
-      <h3 className={s.name}>{group.title}</h3>
+      <h3 id={anchor} className={s.name}>
+        {group.title}
+      </h3>
       <ul className={s.items}>
         {group.items.map((item) => (
           <li key={item}>{item}</li>

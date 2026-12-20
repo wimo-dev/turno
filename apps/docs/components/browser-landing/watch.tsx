@@ -15,7 +15,7 @@ export function Watch({ copy: t, lang }: { copy: WatchCopy; lang: string }) {
   const live = t.live;
   const identity = IDENTITIES[0];
   return (
-    <section aria-labelledby="watch-title" className={s.section}>
+    <section id="watch" aria-labelledby="watch-title" className={s.section}>
       <div className={s.head}>
         <h2 id="watch-title" className={s.title} data-reveal="hd">
           {t.title.before}

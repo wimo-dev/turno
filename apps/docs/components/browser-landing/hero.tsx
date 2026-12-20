@@ -155,6 +155,7 @@ export function Hero({ copy: t, docsHref, platforms }: HeroProps) {
 
   return (
     <section
+      id="hero"
       aria-label={t.label}
       className={s.hero}
       onPointerEnter={() => {
