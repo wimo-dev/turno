@@ -81,30 +81,29 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
 
   const githubSource = sourceUrl(page);
   return (
-    <>
+    <article className={`b-post b-wrap ${postPalette(page.data.tags)}`}>
+      {/* Fixed to the top of the window, in the palette of the post. */}
       <div className="tb-prog" aria-hidden />
-      <article className={`b-post b-wrap ${postPalette(page.data.tags)}`}>
-        {fallback ? <p className="b-fallback">{fallback}</p> : null}
-        <PostHeader page={page} lang={lang} contentLang={contentLang} />
-        <PostCover page={page} lang={lang} />
-        <div className="b-two">
-          <div className="b-prose" lang={contentLang}>
-            <MDX components={components} />
-          </div>
-          <aside className="b-rail">
-            <Thread items={threadItems(page.data.toc)} heading={t.inThisPost} contents={t.contents} />
-            <NumberBox page={page} lang={lang} />
-            <PostActions url={page.url} source={githubSource} lang={lang} items={["markdown", "source"]} />
-          </aside>
+      {fallback ? <p className="b-fallback">{fallback}</p> : null}
+      <PostHeader page={page} lang={lang} contentLang={contentLang} />
+      <PostCover page={page} lang={lang} />
+      <div className="b-two">
+        <div className="b-prose" lang={contentLang}>
+          <MDX components={components} />
         </div>
-        <PostEnd page={page} lang={lang} sourceUrl={githubSource} />
-        <script
-          type="application/ld+json"
-          // Escaped so a title cannot close the script tag.
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(postJsonLd(page)).replace(/</g, "\\u003c") }}
-        />
-      </article>
-    </>
+        <aside className="b-rail">
+          <Thread items={threadItems(page.data.toc)} heading={t.inThisPost} contents={t.contents} />
+          <NumberBox page={page} lang={lang} />
+          <PostActions url={page.url} source={githubSource} lang={lang} items={["markdown", "source"]} />
+        </aside>
+      </div>
+      <PostEnd page={page} lang={lang} sourceUrl={githubSource} />
+      <script
+        type="application/ld+json"
+        // Escaped so a title cannot close the script tag.
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(postJsonLd(page)).replace(/</g, "\\u003c") }}
+      />
+    </article>
   );
 }
 
