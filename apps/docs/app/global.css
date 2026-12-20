@@ -198,6 +198,7 @@
 .recording pre {
   white-space: pre;
 }
+@import "./brand.css";
 @import "./docs-theme.css";
 
 /* The two tools of the toolkit, next to the logo in every header: the current one is filled. */

@@ -5,6 +5,7 @@ import { GeistMono } from "geist/font/mono";
 import { GeistSans } from "geist/font/sans";
 import { Instrument_Serif } from "next/font/google";
 import type { ReactNode } from "react";
+import { Motion } from "@/components/brand/motion";
 import { translations } from "@/lib/layout.shared";
 
 /* The display face of the redesign: titles, numerals and the wordmark. It has one weight. */
@@ -28,7 +29,10 @@ export function RootLayout({ lang, children }: { lang: string; children: ReactNo
       suppressHydrationWarning
     >
       <body className="flex min-h-screen flex-col">
-        <RootProvider i18n={i18nProvider(translations, lang)}>{children}</RootProvider>
+        <RootProvider i18n={i18nProvider(translations, lang)}>
+          {children}
+          <Motion />
+        </RootProvider>
       </body>
     </html>
   );

@@ -1,0 +1,644 @@
+/*
+ * The shared pieces of the redesign, ported from its canvas with the values as they are there:
+ * the identity orb, the wordmark, chips, pill links, buttons, the dark code block, cards, the
+ * window frame, the motion helpers and the palette helpers. Every class starts with tb-. Rules
+ * that belong to one page live in that page's CSS module. Tokens: app/global.css.
+ */
+
+:root {
+  /* The canvas eased with gsap; these are the same curves for CSS and the Web Animations API
+     (components/brand/ease.ts holds the same values). */
+  --tb-ease-power3: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --tb-ease-power2: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --tb-ease-power2-in: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --tb-ease-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --tb-ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.tb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The identity orb ------------------------------------------------------------------------ */
+
+/* A lit sphere in the colors of the identity. Its size is --tb-orb-size; the shadows scale with
+   it as on the Icon board. tb-orb-s and tb-orb-l are the two sizes of the docs boards. */
+.tb-orb {
+  --tb-orb-size: 28px;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--tb-orb-size);
+  height: var(--tb-orb-size);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.96) 0, rgba(255, 255, 255, 0.5) 13%, transparent 44%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  box-shadow:
+    0 0 calc(var(--tb-orb-size) * 0.444) calc(var(--tb-orb-size) * 0.04) color-mix(in srgb, var(--a) 50%, transparent),
+    inset 0 calc(var(--tb-orb-size) * -0.095) calc(var(--tb-orb-size) * 0.2) color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 calc(var(--tb-orb-size) * 0.05) calc(var(--tb-orb-size) * 0.13) rgba(255, 255, 255, 0.55);
+  transition:
+    background 0.6s ease,
+    box-shadow 0.6s ease;
+}
+.tb-orb.tb-orb-s {
+  --tb-orb-size: 28px;
+  box-shadow:
+    0 0 16px color-mix(in srgb, var(--a) 50%, transparent),
+    inset 0 -3px 6px color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 2px 4px rgba(255, 255, 255, 0.55);
+}
+.tb-orb.tb-orb-l {
+  --tb-orb-size: 188px;
+  box-shadow:
+    0 0 90px 10px color-mix(in srgb, var(--a) 50%, transparent),
+    inset 0 -18px 38px color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 10px 24px rgba(255, 255, 255, 0.55);
+}
+/* Small orbs (chips, tabs, the footer) have no glow, only the light inside. */
+.tb-orb.tb-orb-flat {
+  box-shadow:
+    inset 0 calc(var(--tb-orb-size) * -0.095) calc(var(--tb-orb-size) * 0.2) color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 calc(var(--tb-orb-size) * 0.05) calc(var(--tb-orb-size) * 0.13) rgba(255, 255, 255, 0.55);
+}
+/* The dial: thirty ticks around the orb that keep turning, a turn in progress. */
+.tb-dial {
+  --tb-dial-t: max(3px, calc(var(--tb-orb-size) * 0.0316));
+  position: absolute;
+  inset: calc(var(--tb-orb-size) * -0.084);
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--ink) 0 0.9deg, transparent 0.9deg 12deg);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - var(--tb-dial-t)), #000 calc(100% - var(--tb-dial-t) + 1px));
+  mask: radial-gradient(closest-side, transparent calc(100% - var(--tb-dial-t)), #000 calc(100% - var(--tb-dial-t) + 1px));
+  opacity: 0.3;
+  animation: tb-spin 80s linear infinite;
+  pointer-events: none;
+}
+.tb-orb.tb-orb-l > .tb-dial {
+  --tb-dial-t: 7px;
+  inset: -16px;
+}
+/* The agent's cursor inside the orb. */
+.tb-orb-cursor {
+  position: relative;
+  width: 27%;
+  height: auto;
+  filter: drop-shadow(0 calc(var(--tb-orb-size) * 0.035) calc(var(--tb-orb-size) * 0.05) rgba(10, 6, 32, 0.45));
+}
+@keyframes tb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* The wordmark ---------------------------------------------------------------------------- */
+
+/* "turno" in the serif, where the o is a globe. Its size is the font size of its parent. */
+.tb-wm {
+  display: inline-block;
+  font: 400 1em/1 var(--serif);
+  letter-spacing: -0.04em;
+  white-space: nowrap;
+}
+.tb-wm-o {
+  position: relative;
+  display: inline-block;
+  width: 0.5em;
+  text-align: center;
+}
+.tb-wm-og {
+  display: inline-block;
+  opacity: 0;
+  transform-origin: 50% 50%;
+}
+.tb-wm-gg {
+  position: absolute;
+  left: 0;
+  top: 0.3365em;
+  width: 0.5em;
+  height: 0.5em;
+  overflow: visible;
+  transform-origin: 50% 50%;
+}
+/* The animated form: the name rises in, then the o turns over and comes back as the globe. */
+.tb-wm[data-intro] {
+  animation: tb-wm-in 1.4s var(--tb-ease-expo) backwards;
+}
+.tb-wm[data-intro] .tb-wm-og {
+  opacity: 1;
+  transform: scaleX(0);
+  animation: tb-wm-turn 0.34s var(--tb-ease-power2-in) 1.5s backwards;
+}
+.tb-wm[data-intro] .tb-wm-gg {
+  animation: tb-wm-globe 0.6s var(--tb-ease-back) 1.84s backwards;
+}
+@keyframes tb-wm-in {
+  from {
+    opacity: 0;
+    transform: translateY(16%) scale(0.96);
+  }
+}
+@keyframes tb-wm-turn {
+  from {
+    transform: scaleX(1);
+  }
+}
+@keyframes tb-wm-globe {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* Chips, pills and labels ----------------------------------------------------------------- */
+
+.tb-ch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--chip);
+  font: 500 12.5px/1 var(--sans);
+  white-space: nowrap;
+}
+.tb-ch b {
+  font: 500 12px/1 var(--mono);
+  color: var(--at);
+}
+
+.tb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 500 12px/1 var(--sans);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.tb-pill.tb-pill-m {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.tb-pill.tb-pill-a {
+  background: color-mix(in srgb, var(--a) 11%, transparent);
+  color: var(--at);
+}
+.tb-pill.tb-pill-o {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.tb-pill.tb-pill-ok {
+  background: color-mix(in srgb, var(--ok) 13%, transparent);
+  color: var(--ok);
+}
+.tb-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* A section label in mono with the accent's square in front. */
+.tb-kick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font: 500 12.5px/1 var(--mono);
+}
+.tb-kick i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--at);
+}
+
+.tb-kbd {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 500 11px/1 var(--mono);
+}
+
+/* Links and buttons ----------------------------------------------------------------------- */
+
+/* A pill link: muted, and on a chip when it is the current one. */
+.tb-tl {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 13.5px/1 var(--sans);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tb-tl:hover {
+  color: var(--at);
+}
+.tb-tl[data-on="y"],
+.tb-tl[aria-current]:not([aria-current="false"]) {
+  background: var(--chip);
+  color: var(--ink);
+}
+
+/* A round icon button. */
+.tb-ib {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--muted);
+}
+.tb-ib:hover {
+  color: var(--at);
+}
+
+/* The version chip: a dot in the color of "it works" and the version in mono. */
+.tb-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 12px/1 var(--mono);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.tb-ver:hover {
+  color: var(--at);
+}
+.tb-ver i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+/* A filter button: a hairline pill, ink on the page when it is on. */
+.tb-fb {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font: 500 13.5px/1 var(--sans);
+  transition:
+    background 0.25s,
+    color 0.25s;
+}
+.tb-fb:hover {
+  color: var(--ink);
+}
+.tb-fb[data-on="y"],
+.tb-fb[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--page);
+  box-shadow: none;
+}
+.tb-fb small {
+  font: 500 11px/1 var(--mono);
+  opacity: 0.7;
+}
+
+.tb-go {
+  color: var(--at);
+  font: 500 14px/1.3 var(--sans);
+  text-decoration: none;
+}
+.tb-lk {
+  color: var(--at);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--a) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+/* The dark code block --------------------------------------------------------------------- */
+
+.tb-cb {
+  border-radius: 16px;
+  background: var(--code);
+  color: var(--codeink);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -30px rgba(18, 12, 40, 0.6);
+  overflow: hidden;
+}
+.tb-cbh {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--codemut);
+  font: 500 11.5px/1 var(--mono);
+}
+.tb-cbd {
+  display: flex;
+  gap: 5px;
+}
+.tb-cbd i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+}
+.tb-cb-tab {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  color: var(--codemut);
+  font: 500 11.5px/1 var(--sans);
+}
+.tb-cb-tab[data-on="y"],
+.tb-cb-tab[aria-selected="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.tb-cpy {
+  margin-left: auto;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9eaf2;
+  font: 500 11.5px/1 var(--sans);
+}
+.tb-cpy:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+.tb-cb pre {
+  margin: 0;
+  padding: 16px 18px 18px;
+  font: 400 13.5px/1.7 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* The prompt, comments, values and flags inside a command. */
+.tb-cb-p {
+  color: var(--codemut);
+  user-select: none;
+}
+.tb-cb-c {
+  color: var(--codemut);
+}
+.tb-cb-v {
+  color: var(--av);
+  transition: color 0.4s;
+}
+.tb-cb-f {
+  color: #c8cbe0;
+}
+
+/* Cards and windows ----------------------------------------------------------------------- */
+
+.tb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -34px rgba(18, 12, 40, 0.5);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+a.tb-card:hover {
+  color: var(--ink);
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1.5px var(--at),
+    0 30px 50px -30px color-mix(in srgb, var(--a) 60%, transparent);
+}
+.tb-card-k {
+  color: var(--muted);
+  font: 500 11px/1 var(--mono);
+}
+.tb-card-q {
+  font: 400 27px/1.1 var(--serif);
+}
+.tb-card-t {
+  font: 600 15px/1.3 var(--sans);
+}
+.tb-card-d {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.tb-card-go {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--at);
+  font: 500 13.5px/1.3 var(--sans);
+}
+/* The square that holds a card's icon. */
+.tb-ic {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--a) 11%, transparent);
+  color: var(--at);
+}
+
+/* A browser window: the frame, its bar, its address. */
+.tb-win {
+  border-radius: 16px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 28px 56px -30px rgba(18, 12, 40, 0.5),
+    0 50px 90px -50px color-mix(in srgb, var(--a) 70%, transparent);
+  overflow: hidden;
+}
+.tb-wbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  background: var(--bar);
+  border-bottom: 1px solid var(--line);
+}
+.tb-url {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--win);
+  color: var(--muted);
+  font: 400 11.5px/24px var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The light behind the top of a page: three blurred washes of the identity that drift. */
+.tb-veil {
+  position: absolute;
+  inset: -6% -10% auto -10%;
+  height: 900px;
+  pointer-events: none;
+  opacity: 0.7;
+  background:
+    radial-gradient(38% 40% at 74% 20%, color-mix(in srgb, var(--a) 26%, transparent), transparent 70%),
+    radial-gradient(34% 38% at 22% 30%, color-mix(in srgb, var(--a2) 20%, transparent), transparent 70%),
+    radial-gradient(26% 26% at 56% 70%, color-mix(in srgb, var(--a3) 22%, transparent), transparent 70%);
+  animation: tb-drift 26s ease-in-out infinite alternate;
+  transition: background 0.6s ease;
+}
+.tb-caret {
+  animation: tb-blink 1.1s steps(1) infinite;
+}
+@keyframes tb-drift {
+  to {
+    transform: translate3d(-3%, 2%, 0) scale(1.06);
+  }
+}
+@keyframes tb-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Palettes -------------------------------------------------------------------------------- */
+
+/* One part of a page in another identity's colors (data-id does the same for a whole subtree). */
+.tb-pal-s {
+  --a: var(--school-a);
+  --a2: var(--school-a2);
+  --a3: var(--school-a3);
+}
+.tb-pal-w {
+  --a: var(--work-a);
+  --a2: var(--work-a2);
+  --a3: var(--work-a3);
+}
+.tb-pal-p {
+  --a: var(--personal-a);
+  --a2: var(--personal-a2);
+  --a3: var(--personal-a3);
+}
+.tb-pal-s,
+.tb-pal-w,
+.tb-pal-p {
+  --at: var(--a);
+  --av: color-mix(in oklab, var(--a) 42%, #fff);
+}
+.dark .tb-pal-s,
+.dark .tb-pal-w,
+.dark .tb-pal-p {
+  --at: color-mix(in oklab, var(--a) 48%, #fff);
+}
+
+/* Motion ---------------------------------------------------------------------------------- */
+
+/*
+ * tb-in enters when the page loads, after var(--tb-i) steps of 70 ms. The others are run by
+ * components/brand/motion.tsx: tb-stg (its children enter in turn when it scrolls into view),
+ * tb-bars (its tb-grow children grow from zero), tb-cnt (counts up to data-to, with data-dec
+ * decimals and the suffix data-suf) and tb-prog (the reading progress bar). Only what starts
+ * below the window is hidden first, and only on a page that scrolls.
+ */
+.tb-in {
+  animation: tb-in 0.75s var(--tb-ease-power3) calc(var(--tb-i, 0) * 70ms) backwards;
+}
+@keyframes tb-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+.tb-stg[data-tb-held] > * {
+  opacity: 0;
+  transform: translateY(26px);
+}
+.tb-grow {
+  transform-origin: 0 50%;
+}
+.tb-bars[data-tb-held] .tb-grow {
+  transform: scaleX(0);
+}
+.tb-prog {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 60;
+  width: 100%;
+  height: 3px;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, var(--a2), var(--a), var(--a3));
+  pointer-events: none;
+}
+@supports (animation-timeline: scroll()) {
+  .tb-prog {
+    animation: tb-prog linear both;
+    animation-timeline: scroll(root);
+  }
+}
+@keyframes tb-prog {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-dial,
+  .tb-veil,
+  .tb-caret,
+  .tb-in,
+  .tb-wm[data-intro],
+  .tb-wm[data-intro] .tb-wm-og,
+  .tb-wm[data-intro] .tb-wm-gg {
+    animation: none;
+  }
+  .tb-wm[data-intro] .tb-wm-og {
+    opacity: 0;
+  }
+  .tb-stg[data-tb-held] > *,
+  .tb-bars[data-tb-held] .tb-grow {
+    opacity: 1;
+    transform: none;
+  }
+  .tb-orb,
+  .tb-card,
+  .tb-fb,
+  .tb-veil,
+  .tb-cb-v {
+    transition: none;
+  }
+}
