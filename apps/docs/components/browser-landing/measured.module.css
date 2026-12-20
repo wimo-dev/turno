@@ -1,0 +1,218 @@
+/* "Lighter on your machine" (measured.tsx), with the values of the Main board. */
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  padding: 80px 0 60px;
+}
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 820px;
+}
+.title {
+  margin: 0;
+  font: 400 clamp(40px, 5.4cqw, 68px) / 1.02 var(--serif);
+  letter-spacing: -0.02em;
+}
+.title > span,
+.title > em {
+  display: block;
+}
+.title > em {
+  color: var(--at);
+}
+.lead {
+  margin: 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr));
+  gap: 16px;
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 28px;
+  border-radius: 26px;
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--sheen),
+    inset 0 0 0 1px var(--line);
+}
+.top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.kind {
+  color: var(--at);
+  font: 500 12.5px/1 var(--mono);
+}
+.date {
+  color: var(--muted);
+  font-size: 13px;
+}
+.value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: auto;
+}
+.big {
+  font: 400 clamp(54px, 6cqw, 76px) / 0.9 var(--serif);
+  letter-spacing: -0.03em;
+}
+.unit {
+  font: 500 15px/1 var(--sans);
+}
+.down {
+  color: var(--muted);
+  font-size: 14px;
+}
+.text {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.now {
+  color: var(--at);
+}
+
+/* Memory: two rows of 35 blocks. */
+.stack {
+  display: grid;
+  gap: 10px;
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.stack > .now {
+  margin-top: 6px;
+}
+.cells {
+  display: grid;
+  grid-template-columns: repeat(35, minmax(0, 1fr));
+  gap: 3px;
+}
+.cell {
+  height: 40px;
+  border-radius: 4px;
+  background: var(--at);
+}
+.cell[data-k="was"] {
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.cell[data-k="off"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.cell[data-k="part"] {
+  background: linear-gradient(90deg, var(--at) 40%, transparent 40%);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* Tokens: a snapshot as 32 lines in two columns. */
+.doc {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 22px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--win);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.line {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--at);
+}
+.line[data-k="drop"] {
+  background: var(--line);
+}
+
+/* Time: two bars racing. */
+.race {
+  display: grid;
+  gap: 12px;
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.raceLabel {
+  display: flex;
+  justify-content: space-between;
+}
+.raceLabel.now {
+  margin-top: 6px;
+}
+.track {
+  position: relative;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--chip);
+}
+.bar {
+  display: block;
+  height: 100%;
+  border-radius: 8px;
+}
+.barWas {
+  background: color-mix(in srgb, var(--ink) 26%, transparent);
+}
+.barNow {
+  background: linear-gradient(90deg, var(--a2), var(--a));
+}
+.gap {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 0 8px 8px 0;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: 500 11px/1 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Replay: two grids of 45 steps. */
+.dots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 26px;
+  color: var(--muted);
+  font: 400 11.5px/1 var(--mono);
+}
+.dotGrid {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 9px;
+  justify-items: center;
+}
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+.dot[data-k="bad"] {
+  background: var(--warn);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 24%, transparent);
+}
+
+@container (max-width: 760px) {
+  .cell {
+    height: 22px;
+  }
+}

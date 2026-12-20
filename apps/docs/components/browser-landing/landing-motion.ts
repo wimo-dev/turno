@@ -16,15 +16,21 @@ import { EASE, prefersReducedMotion } from "@/components/brand/ease";
  *                    and smaller away from it.
  * data-scrub="tilt"  a figure: leans back 16 degrees until it is three quarters of a window in.
  *
- * A reveal hides only what starts below the window, and plays once when it scrolls in. With
- * reduced motion nothing moves and everything stays visible. More kinds go in REVEALS.
+ * data-reveal="mc"   a measurement card: its drawing plays (by data-viz) when it scrolls in.
+ *
+ * A reveal hides only what starts below the window, and plays once when it scrolls in. A kind
+ * marked `always` also plays when it was already in view (its show starts from hidden values
+ * itself, or loops). With reduced motion nothing moves and everything stays visible. More kinds
+ * go in REVEALS.
  */
 
 type Values = Record<string, string>;
 
 interface Reveal {
   hide: (el: HTMLElement) => void;
-  show: (el: HTMLElement) => void;
+  /** Plays the reveal; `armed` says whether hide ran first. May return a stop for a loop. */
+  show: (el: HTMLElement, armed: boolean) => (() => void) | undefined | void;
+  always?: boolean;
 }
 
 function set(els: Iterable<Element>, values: Values) {
@@ -47,6 +53,61 @@ const HD_EM_FROM = { opacity: "0", translate: "-18px 0" };
 const RV_FROM = { opacity: "0", translate: "0 24px" };
 const RVG_FROM = { opacity: "0", translate: "0 40px", scale: "0.97" };
 
+/** power1.in of the canvas (quadratic in). */
+const POWER1_IN = "cubic-bezier(0.55, 0.085, 0.68, 0.53)";
+const SINE_IN_OUT = "cubic-bezier(0.37, 0, 0.63, 1)";
+
+const background = (el: Element | undefined | null) => (el ? getComputedStyle(el).backgroundColor : "rgba(0, 0, 0, 0)");
+
+/** Plays from one set of values to the element's own, after delay. */
+function from(el: Element, values: Keyframe, duration: number, delay: number, easing: string): Animation {
+  return el.animate([{ ...values, offset: 0 }], { duration, delay, easing, fill: "backwards" });
+}
+
+function shuffled<T>(items: T[]): T[] {
+  const out = items.slice();
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j] as T, out[i] as T];
+  }
+  return out;
+}
+
+/** The drawings of the four measurement cards (measured.tsx), with the canvas timings. */
+const VIZ: Record<string, (card: HTMLElement) => void> = {
+  // The blocks low-resource mode frees fade out one by one, from the last.
+  memory: (card) => {
+    const cells = Array.from(card.querySelectorAll<HTMLElement>("[data-drain] > i"));
+    const used = background(cells[0]);
+    const off = cells.filter((cell) => cell.dataset.k === "off");
+    off.forEach((cell, i) => from(cell, { backgroundColor: used }, 450, 300 + (off.length - 1 - i) * 45, POWER1_IN));
+  },
+  // The lines a compact snapshot leaves out fade, in no order.
+  tokens: (card) => {
+    const kept = background(card.querySelector('[data-k="keep"]'));
+    const dropped = shuffled(Array.from(card.querySelectorAll('[data-k="drop"]')));
+    dropped.forEach((line, i) => from(line, { backgroundColor: kept }, 500, 300 + i * 30, POWER1_IN));
+  },
+  // Both bars grow at the same speed, so the shorter one ends first; then the gap shows.
+  time: (card) => {
+    const bars = Array.from(card.querySelectorAll<HTMLElement>("[data-bar]"));
+    for (const bar of bars) {
+      const share = Number.parseFloat(bar.style.width) / 100 || 1;
+      from(bar, { width: "0%" }, 1700 * share, 250, "linear");
+    }
+    const gap = card.querySelector("[data-gap]");
+    if (gap) from(gap, { opacity: "0" }, 500, 1750, EASE.power2);
+  },
+  // The steps pop in, then the wrong ones pulse three times.
+  replay: (card) => {
+    const dots = Array.from(card.querySelectorAll('[data-k="fine"], [data-k="bad"]'));
+    dots.forEach((dot, i) => from(dot, { scale: "0", opacity: "0" }, 350, 200 + i * 12, EASE.back));
+    for (const bad of card.querySelectorAll('[data-k="bad"]')) {
+      bad.animate([{ scale: "1" }, { scale: "1.7" }], { duration: 320, delay: 1000, iterations: 6, direction: "alternate", easing: SINE_IN_OUT });
+    }
+  },
+};
+
 const REVEALS: Record<string, Reveal> = {
   hd: {
     hide: (el) => {
@@ -66,6 +127,11 @@ const REVEALS: Record<string, Reveal> = {
     hide: (el) => set(el.children, RVG_FROM),
     show: (el) => enter(el.children, RVG_FROM, 950, 0, 90),
   },
+  mc: {
+    always: true,
+    hide: () => {},
+    show: (el) => VIZ[el.dataset.viz ?? ""]?.(el),
+  },
 };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -77,6 +143,7 @@ export function useLandingMotion(root: RefObject<HTMLElement | null>) {
     if (!el || prefersReducedMotion()) return;
 
     const armed = new WeakSet<Element>();
+    const stops: Array<() => void> = [];
     const io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -85,7 +152,10 @@ export function useLandingMotion(root: RefObject<HTMLElement | null>) {
           if (!kind) continue;
           if (entry.isIntersecting) {
             io.unobserve(target);
-            if (armed.has(target)) kind.show(target);
+            if (armed.has(target) || kind.always) {
+              const stop = kind.show(target, armed.has(target));
+              if (stop) stops.push(stop);
+            }
           } else if (!armed.has(target) && entry.boundingClientRect.top >= window.innerHeight - 1) {
             armed.add(target);
             kind.hide(target);
@@ -129,6 +199,7 @@ export function useLandingMotion(root: RefObject<HTMLElement | null>) {
 
     return () => {
       io.disconnect();
+      for (const stop of stops) stop();
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);

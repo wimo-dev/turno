@@ -59,3 +59,31 @@ export const STEP_KINDS: Record<MomentId, [StepKind, StepKind, StepKind]> = {
 
 /** The tilt of each small window around the hero (the moment it stands for). */
 export const SATELLITE_TILT: Record<MomentId, number> = { signed: -6, vault: 4, click: -4, tabs: 6, replay: -5 };
+
+/** The four measurements of "Lighter on your machine", in their order. */
+export const MEASURES = ["memory", "tokens", "time", "replay"] as const;
+export type MeasureId = (typeof MEASURES)[number];
+
+/** Each measurement counts down from the value before to the value after. */
+export const COUNT: Record<MeasureId, [number, number]> = {
+  memory: [875, 385],
+  tokens: [12238, 3786],
+  time: [16969, 13676],
+  replay: [3, 0],
+};
+
+/** The memory drawing: 35 blocks of 25 MB; in low-resource mode 15 are in use and one in part. */
+export const MEMORY_BLOCKS = 35;
+export const MEMORY_IN_USE = 15;
+
+/** The snapshot drawing: 32 lines of these widths (in %), of which the kept ones stay colored. */
+export const SNAPSHOT_LINES = 32;
+export const SNAPSHOT_WIDTHS = [92, 64, 78, 100, 56, 84, 70, 96, 48, 88, 74, 60, 100, 82, 52, 90];
+export const SNAPSHOT_KEPT = [0, 3, 6, 9, 13, 17, 20, 24, 27, 30];
+
+/** The time drawing: the bar of 0.20.0 ends at 13,676 / 16,969 of the bar of 0.19.0. */
+export const RACE_SHARE = "80.6%";
+
+/** The replay drawing: five replays of nine steps, and the steps that clicked the wrong element. */
+export const REPLAY_STEPS = 45;
+export const REPLAY_WRONG = [12, 23, 37];

@@ -141,11 +141,51 @@ export interface ProblemsCopy {
   items: Record<ChapterId, ProblemCopy>;
 }
 
+/** A sentence with one link in it. */
+export interface Linked {
+  before: string;
+  link: string;
+  after: string;
+}
+
+/** A sentence with one command or tool name in it, set in monospace. */
+export interface WithCode {
+  before: string;
+  code: string;
+  after: string;
+}
+
+export interface MeasureCopy {
+  /** The word at the top of the card, and the date of the measurement. */
+  kind: string;
+  date: string;
+  /** The text and the docs path of the link that says how it was measured. */
+  how: string;
+  path: string;
+  /** The drawing, for screen readers. */
+  figure: string;
+  unit: string;
+  down: string;
+  text: string;
+}
+
+export interface MeasuredCopy {
+  title: Marked;
+  lead: string;
+  /** "Measured {date}". */
+  measured: string;
+  memory: MeasureCopy & { was: string; now: string };
+  tokens: MeasureCopy;
+  time: MeasureCopy & { was: string; wasValue: string; now: string; nowValue: string; gap: string };
+  replay: MeasureCopy & { was: string; now: string };
+}
+
 export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
   pitch: PitchCopy;
   problems: ProblemsCopy;
+  measured: MeasuredCopy;
 }
 
 const en: LandingCopy = {
@@ -434,6 +474,60 @@ const en: LandingCopy = {
           },
         ],
       },
+    },
+  },
+  measured: {
+    title: { before: "Lighter on your machine.", em: "Lighter on your model." },
+    lead: "The same task, done two ways and measured. Every figure carries its date and the page that says how it was taken.",
+    measured: "Measured {date}",
+    memory: {
+      kind: "memory",
+      date: "2026-11-30",
+      how: "how",
+      path: "/docs/browser/tabs#what-it-saves",
+      figure: "Two bars of 35 blocks of 25 MB each. With the defaults all 35 are in use. In low-resource mode about 15 are.",
+      was: "Chrome defaults",
+      now: "low-resource mode, while the agent works",
+      unit: "MB",
+      down: "down from 875 MB",
+      text: "Chrome's memory in a five-tab session: about 875 MB with the defaults, about 385 MB in low-resource mode while the agent works.",
+    },
+    tokens: {
+      kind: "tokens",
+      date: "2026-11-25",
+      how: "how",
+      path: "/docs/browser/actions#snapshots",
+      figure: "A page snapshot drawn as 32 lines. About a third of them stay: the ones an agent can act on or needs to read.",
+      unit: "tokens",
+      down: "down from 12,238",
+      text: "One snapshot of the Hacker News front page, whole and compact. Every element the agent can act on kept its ref.",
+    },
+    time: {
+      kind: "time",
+      date: "2026-12-19",
+      how: "the run",
+      path: "/docs/benchmarks#turno-browser-0200-against-0190",
+      figure: "Two bars for the time of the same eleven tasks. The bar of 0.20.0 ends at about four fifths of the bar of 0.19.0.",
+      was: "0.19.0",
+      wasValue: "16,969 ms",
+      now: "0.20.0",
+      nowValue: "13,676 ms",
+      gap: "3.3 s",
+      unit: "ms",
+      down: "down from 16,969",
+      text: "The eleven tasks of the evaluation suite with 0.19.0 and with 0.20.0, median of three rounds. Every task passed with both.",
+    },
+    replay: {
+      kind: "replay",
+      date: "2026-11-30",
+      how: "how",
+      path: "/docs/browser/flows#the-element-must-be-the-same-one",
+      figure: "Two grids of 45 steps, five replays of nine steps. Before, three steps clicked the wrong element. After, none.",
+      was: "before, 3 wrong",
+      now: "each step checks its element",
+      unit: "wrong clicks",
+      down: "down from 3 in 45 steps",
+      text: "A flow replayed on five changed versions of a form: 3 clicks on the wrong element in 45 steps before each step checked its element, none after.",
     },
   },
 };

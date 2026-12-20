@@ -37,20 +37,26 @@ function rise(items: Element[]): Animation[] {
   );
 }
 
-/** Counts an element up from 0 to data-to, then puts back its own text (the final value as written). */
+/**
+ * Counts an element from data-from (0 by default) to data-to, then puts back its own text (the
+ * final value as written). When that text groups thousands with commas, so does the count.
+ */
 function countUp(el: HTMLElement, frames: Set<number>): () => void {
   const to = Number.parseFloat(el.dataset.to ?? "");
   const final = el.textContent;
   if (!Number.isFinite(to)) return () => {};
+  const from = Number.parseFloat(el.dataset.from ?? "0") || 0;
   const dec = Number.parseInt(el.dataset.dec ?? "0", 10) || 0;
   const suffix = el.dataset.suf ?? "";
+  const grouped = (final ?? "").includes(",");
+  const format = (value: number) => (grouped ? Math.round(value).toLocaleString("en-US") : value.toFixed(dec)) + suffix;
   const start = performance.now() + 350;
   const duration = 1500;
-  el.textContent = (0).toFixed(dec) + suffix;
+  el.textContent = format(from);
   const step = (now: number) => {
     const t = Math.min(1, Math.max(0, (now - start) / duration));
     if (t < 1) {
-      el.textContent = (to * easeOut(t)).toFixed(dec) + suffix;
+      el.textContent = format(from + (to - from) * easeOut(t));
       frames.add(requestAnimationFrame(step));
     } else {
       el.textContent = final;

@@ -569,9 +569,9 @@ a.tb-card:hover {
 /*
  * tb-in enters when the page loads, after var(--tb-i) steps of 70 ms. The others are run by
  * components/brand/motion.tsx: tb-stg (its children enter in turn when it scrolls into view),
- * tb-bars (its tb-grow children grow from zero), tb-cnt (counts up to data-to, with data-dec
- * decimals and the suffix data-suf) and tb-prog (the reading progress bar). Only what starts
- * below the window is hidden first, and only on a page that scrolls.
+ * tb-bars (its tb-grow children grow from zero), tb-cnt (counts from data-from, 0 by default,
+ * to data-to, with data-dec decimals and the suffix data-suf) and tb-prog (the reading progress
+ * bar). Only what starts below the window is hidden first, and only on a page that scrolls.
  */
 .tb-in {
   animation: tb-in 0.75s var(--tb-ease-power3) calc(var(--tb-i, 0) * 70ms) backwards;
