@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { i18n } from "@/lib/i18n";
 import { localePath, SITE } from "@/lib/layout.shared";
 
@@ -24,11 +24,23 @@ export function rootMetadata(lang: string): Metadata {
     metadataBase: new URL(SITE),
     title: { default: "turno", template: "%s · turno" },
     description: DESCRIPTION[lang] ?? DESCRIPTION.en!,
-    icons: { icon: "/icon.svg" },
+    icons: {
+      icon: [{ url: "/icon.svg", type: "image/svg+xml" }],
+      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
+    manifest: "/manifest.webmanifest",
     openGraph: siteOpenGraph(lang),
     twitter: { card: "summary_large_image" },
   };
 }
+
+/** The browser's own chrome takes the page color of each theme (app/global.css: --page). */
+export const rootViewport: Viewport = {
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0b0b12" },
+  ],
+};
 
 /**
  * Where a page lives: the address search engines and social cards should use for its content,

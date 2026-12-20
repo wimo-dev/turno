@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
-import { blogCard, INK } from "@/components/blog/card";
+import { blogCard, INK } from "@/components/og/card";
 import { SITE } from "@/lib/layout.shared";
 import { source } from "@/lib/source";
 
 /*
  * The social card of the list of posts (/blog and /es/blog), in the same frame as a post's card
- * (components/blog/card.tsx), in the school palette: the blog's one-line description as the
+ * (components/og/card.tsx), in the school palette: the blog's one-line description as the
  * title and the blog's address at the foot. No number and no date: it stands for every post.
  */
 

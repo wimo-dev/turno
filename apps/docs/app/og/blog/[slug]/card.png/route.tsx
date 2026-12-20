@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
-import { blogCard, cardPalette, INK } from "@/components/blog/card";
+import { blogCard, cardPalette, INK } from "@/components/og/card";
 import { postPalette } from "@/components/blog/tags";
 import { releaseDate } from "@/components/releases/data";
 import { postPages } from "@/lib/blog";
 import { AUTHOR } from "@/lib/blog-frontmatter";
 
 /*
- * The social card of each post (components/blog/card.tsx), in the palette of its first tag: the
+ * The social card of each post (components/og/card.tsx), in the palette of its first tag: the
  * title, the post's headline number (`stat`) when it has one, the tags after the wordmark, and the
  * date and author at the foot. The page routes are catch-alls
  * under two root layouts, so the card is a route of its own instead of an opengraph-image file.

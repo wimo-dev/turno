@@ -37,7 +37,7 @@ const GEIST = join(process.cwd(), "node_modules/geist/dist/fonts");
 const SERIF = join(process.cwd(), "app/og/_fonts/InstrumentSerif-Regular.ttf");
 
 /** The orb of public/icon.svg, painted in a palette: a lit sphere with the agent's cursor. */
-function CardOrb({ size, palette }: { size: number; palette: CardPalette }) {
+export function CardOrb({ size, palette }: { size: number; palette: CardPalette }) {
   const p = PALETTES[palette];
   return (
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width={size} height={size}>
