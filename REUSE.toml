@@ -21,3 +21,72 @@ path = "CODE_OF_CONDUCT.md"
 precedence = "override"
 SPDX-FileCopyrightText = "Organization for Ethical Source"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
+
+# Logos of other products that the turno browser page names. Each is a trademark of its owner,
+# shown only to identify the product, and not under this project's license (THIRD_PARTY_NOTICES.md).
+[[annotations]]
+path = "apps/docs/public/browser/logos/brave.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Brave Software, Inc."
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/browser-use.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Browser Use"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/browserbase.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Browserbase, Inc."
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = ["apps/docs/public/browser/logos/chrome.png", "apps/docs/public/browser/logos/chrome-devtools.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "Google LLC"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = ["apps/docs/public/browser/logos/edge.png", "apps/docs/public/browser/logos/playwright.png"]
+precedence = "override"
+SPDX-FileCopyrightText = "Microsoft Corporation"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/lightpanda.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Lightpanda (Selecy SAS)"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/openai.png"
+precedence = "override"
+SPDX-FileCopyrightText = "OpenAI"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/steel.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Steel"
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+[[annotations]]
+path = "apps/docs/public/browser/logos/vercel-labs.png"
+precedence = "override"
+SPDX-FileCopyrightText = "Vercel, Inc."
+SPDX-License-Identifier = "LicenseRef-Trademarks"
+
+# The component's code is the project's; the four agent marks drawn in it are their owners'.
+[[annotations]]
+path = "apps/docs/components/browser-landing/marks.tsx"
+precedence = "override"
+SPDX-FileCopyrightText = [
+  "2026 William Frank Monroy Mamani",
+  "Anthropic, PBC (the Claude mark)",
+  "Anysphere, Inc. (the Cursor mark)",
+  "GitHub, Inc. (the Copilot mark)",
+  "Google LLC (the Gemini mark)",
+]
+SPDX-License-Identifier = "Apache-2.0 AND LicenseRef-Trademarks"

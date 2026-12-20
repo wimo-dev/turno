@@ -13,6 +13,35 @@ linked into those binaries, written by `node scripts/crate-licenses.mjs` when th
 built. Once a release is pinned in `packages/browser/turno-input.json`, turno-browser packs that
 file next to the binaries, as `turno-input/THIRD_PARTY_LICENSES.txt`.
 
+## Logos and marks of other products
+
+The turno browser page of the website shows the logos and marks of the products it names: the
+agents it works with, the browsers it drives and the projects its comparison lists. They are the
+files in `apps/docs/public/browser/logos/` and the drawings in
+`apps/docs/components/browser-landing/marks.tsx`. Each is a trademark of its owner, shown only to
+identify the product the page names, and is not covered by this project's license
+(`LicenseRef-Trademarks` in `REUSE.toml`, text in `LICENSES/LicenseRef-Trademarks.txt`).
+
+| Mark | Where | Owner |
+|---|---|---|
+| Brave | `apps/docs/public/browser/logos/brave.png` | Brave Software, Inc. |
+| Browser Use | `apps/docs/public/browser/logos/browser-use.png` | Browser Use |
+| Browserbase (also for Stagehand) | `apps/docs/public/browser/logos/browserbase.png` | Browserbase, Inc. |
+| Chrome | `apps/docs/public/browser/logos/chrome.png` | Google LLC |
+| Chrome DevTools | `apps/docs/public/browser/logos/chrome-devtools.png` | Google LLC |
+| Claude | `apps/docs/components/browser-landing/marks.tsx` | Anthropic, PBC |
+| Cursor | `apps/docs/components/browser-landing/marks.tsx` | Anysphere, Inc. |
+| Edge | `apps/docs/public/browser/logos/edge.png` | Microsoft Corporation |
+| Gemini | `apps/docs/components/browser-landing/marks.tsx` | Google LLC |
+| GitHub Copilot | `apps/docs/components/browser-landing/marks.tsx` | GitHub, Inc. |
+| Lightpanda | `apps/docs/public/browser/logos/lightpanda.png` | Lightpanda (Selecy SAS) |
+| OpenAI (for Codex) | `apps/docs/public/browser/logos/openai.png` | OpenAI |
+| Playwright | `apps/docs/public/browser/logos/playwright.png` | Microsoft Corporation |
+| Steel | `apps/docs/public/browser/logos/steel.png` | Steel |
+| Vercel (for agent-browser) | `apps/docs/public/browser/logos/vercel-labs.png` | Vercel, Inc. |
+
+## npm dependencies
+
 | Package | Version | License | Homepage |
 |---|---|---|---|
 | @hono/node-server | 2.1.6 | MIT | https://github.com/honojs/node-server |

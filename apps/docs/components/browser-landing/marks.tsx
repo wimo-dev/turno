@@ -2,10 +2,13 @@ import type { ReactNode } from "react";
 import s from "./marks.module.css";
 
 /*
- * The marks of the agents, the driver and the browsers, as the Main board draws them: a white
- * rounded tile with the mark and the name under it (or beside it, `row`). Agents whose mark is a
- * simple path are inline SVG (from the canvas); the others are the files in /browser/logos/.
- * Names and marks belong to their projects.
+ * The marks of the agents, the driver and the browsers: a white rounded tile with the mark and
+ * the name under it (or beside it, `row`). Agents whose mark is a simple path are inline SVG; the
+ * others are the files in /browser/logos/.
+ *
+ * Every mark here is a trademark of its owner (Claude: Anthropic, PBC; Cursor: Anysphere, Inc.;
+ * Copilot: GitHub, Inc.; Gemini: Google LLC; the files: see THIRD_PARTY_NOTICES.md). They are
+ * shown only to identify the product the page names and are not covered by this project's license.
  */
 
 const LOGO = "/browser/logos";

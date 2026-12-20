@@ -1,0 +1,8 @@
+Trademarks of their owners
+
+The files marked with this identifier show logos and marks of other companies and projects.
+Each logo or mark is a trademark of its owner, named in REUSE.toml and THIRD_PARTY_NOTICES.md.
+
+They appear only to identify the products that the turno website names. They are not covered by
+the license of this project (Apache-2.0), and nothing in this repository grants any right to use
+them. Any use of a logo or mark is subject to its owner's terms.
