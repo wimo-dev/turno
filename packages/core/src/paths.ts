@@ -36,6 +36,7 @@ export const TURNO_NAMES = Object.freeze({
   subject: "browser ",
   identity: (sub: string, id: string) => `turno identity ${sub} browser:${id}`,
   secretSet: (item: string) => `turno secret set ${item}`,
+  secretRemove: (item: string) => `turno secret rm ${item}`,
   secretStore: "turno secret set",
 });
 

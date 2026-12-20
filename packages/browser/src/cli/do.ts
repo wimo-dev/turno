@@ -1137,7 +1137,9 @@ export async function browserDo(c: Ctx, args: string[], io: Io): Promise<number>
       r.page = null;
       r.result = null;
       r.error =
-        head.server === "background"
+        // Only turno-browser has `background`: under turno, a server the user named "background" is
+        // an MCP server like any other.
+        head.server === "background" && c.names.subject === ""
           ? `the background server of ${id} is from an older turno-browser: ${older}. Restart it with \`${b} background stop ${id}\`; the next command starts the current one`
           : `the server of ${id} is from an older turno-browser: ${older}. Restart it`;
     }

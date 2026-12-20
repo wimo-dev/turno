@@ -4,12 +4,14 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pidAlive, readProcTable } from "turno-core/process";
+import { TURNO_NAMES, turnoRoots } from "turno-core/paths";
 import type { SecretStore } from "turno-core/secrets";
 import { type ExecCommand, readRegistrations, recordRegistration } from "../../src/agent-mcp.js";
 import type { BrowserFunctions } from "../../src/api.js";
 import { backgroundStatePath } from "../../src/background-state.js";
 import { planRemoval, runRemoval } from "../../src/destroy.js";
 import { identityDir, identityStateDir } from "../../src/ids.js";
+import { STANDALONE_NAMES, useNames } from "../../src/names.js";
 import { runtimeLockPath } from "../../src/runtime-lock.js";
 import { recordExportFile } from "../../src/session-export.js";
 import { identitySettingsPath } from "../../src/settings.js";
@@ -635,6 +637,29 @@ describe("turno-browser remove", () => {
       expect(existsSync(identityDir("school", sb.env))).toBe(false);
     },
   );
+
+  it("names a secret it cannot check with the command that deletes it, in turno-browser's names and in turno's", async () => {
+    await school();
+    // turno's mcp.toml cannot be read (a folder in its place), so no secret can be checked.
+    mkdirSync(join(turnoRoots(sb.env).config, "mcp.toml"), { recursive: true });
+    const options = { env: sb.env, exec: fakeAgentCli(sb.env).exec, store: null };
+    const commandFor = async (item: string) =>
+      (await planRemoval("school", options)).left.find((l) => l.item === item && l.unchecked)?.command;
+    useNames(STANDALONE_NAMES);
+    expect(await commandFor("shared-user")).toBe("turno-browser secret remove shared-user, once nothing else uses it");
+    useNames(TURNO_NAMES);
+    try {
+      // `turno browser secret remove` is no command: turno's is `turno secret rm`.
+      expect(await commandFor("shared-user")).toBe("turno secret rm shared-user, once nothing else uses it");
+      // A turno whose names predate `secretRemove` gets turno-browser's own command.
+      useNames({ ...TURNO_NAMES, secretRemove: undefined });
+      expect(await commandFor("shared-user")).toBe(
+        "turno-browser secret remove shared-user, once nothing else uses it",
+      );
+    } finally {
+      useNames(STANDALONE_NAMES);
+    }
+  });
 
   // Permission bits: POSIX, and not as root.
   it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(

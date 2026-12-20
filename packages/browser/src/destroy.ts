@@ -28,7 +28,7 @@ import {
   usesProfile,
   waitForEndingChrome,
 } from "./lifecycle.js";
-import { names } from "./names.js";
+import { names, secretRemove } from "./names.js";
 import { readRuntimeLock, runtimeLockAlive, stopCommand } from "./runtime-lock.js";
 import { exportFiles, exportRecord } from "./session-export.js";
 import { identitySettingsPath } from "./settings.js";
@@ -583,7 +583,7 @@ export async function planRemoval(id: string, options: RemovalOptions): Promise<
         what,
         item,
         reason: `kept: could not check whether ${unknown.join(" or ")} uses it`,
-        command: `${names().browser} secret remove ${item}, once nothing else uses it`,
+        command: `${secretRemove(names(), item)}, once nothing else uses it`,
         unchecked: true,
       });
     else secrets.push({ kind: "keychain", what, item });

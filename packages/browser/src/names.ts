@@ -21,6 +21,13 @@ export interface CliNames {
   identity(sub: string, id: string): string;
   /** How a person stores a secret store item that a `keychain:<item>` reference names. */
   secretSet(item: string): string;
+  /**
+   * How a person deletes a secret store item. Optional, so a turno whose names predate it still
+   * fits: `secretRemove` (below) then names turno-browser's own command, which runs where
+   * turno-browser is installed globally with its binary on PATH (turno can also load the package
+   * from its own install, without that binary).
+   */
+  secretRemove?(item: string): string;
   /** The secret store in short, where a line has no room for `secretSet` (default: `secretSet("<item>")`). */
   secretStore?: string;
 }
@@ -32,10 +39,16 @@ export const STANDALONE_NAMES: CliNames = {
   subject: "",
   identity: (sub, id) => `turno-browser ${sub} ${id}`,
   secretSet: (item) => `turno-browser secret set ${item}`,
+  secretRemove: (item) => `turno-browser secret remove ${item}`,
 };
 
 /** turno's names (`turno browser <cmd>`, `turno identity <cmd> browser:<id>`), from turno-core. */
 const TURNO_NAMES: CliNames = CORE_TURNO_NAMES;
+
+/** The command that deletes a secret store item, as `n` types it. */
+export function secretRemove(n: CliNames, item: string): string {
+  return n.secretRemove?.(item) ?? `turno-browser secret remove ${item}`;
+}
 
 /** The names a turno-browser-mcp uses: turno's when turno started it (`BROWSER_NAMES_VAR` is exactly "turno"). */
 export function namesFor(env: NodeJS.ProcessEnv): CliNames {

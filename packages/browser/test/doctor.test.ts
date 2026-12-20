@@ -767,6 +767,16 @@ describe("browser doctor: the agents that have each identity", () => {
     ).toMatchObject({
       level: "warn",
     });
+    // turno has no `turno browser setup`: under turno's names too, the fix names turno-browser's.
+    const lost = /no longer has browser-school, which init registered/;
+    const setup = /^turno-browser setup \S+ --identity school$/;
+    expect(find(checks, "identity school", lost)?.fix).toMatch(setup);
+    useNames({ ...STANDALONE_NAMES, browser: "turno browser", subject: "browser " });
+    try {
+      expect(find((await doctor({ agents: agents() })).checks, "identity school", lost)?.fix).toMatch(setup);
+    } finally {
+      useNames(STANDALONE_NAMES);
+    }
   });
 });
 

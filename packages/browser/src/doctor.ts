@@ -59,7 +59,7 @@ import {
   systemTimezone,
 } from "./settings.js";
 import { extensionReport } from "./extensions.js";
-import { names } from "./names.js";
+import { type CliNames, names } from "./names.js";
 import {
   AGENTS,
   type AgentServers,
@@ -1114,7 +1114,11 @@ function passkeyRows(id: string, env: NodeJS.ProcessEnv): DoctorCheck[] {
   return [{ area, level: "ok", text: `vault: passkeys for ${listed}; browser_login signs in with them` }];
 }
 
-/** Which agents have each identity's server, and the servers that point nowhere. */
+/**
+ * Which agents have each identity's server, and the servers that point nowhere. Their fix is
+ * `turno-browser setup` in either host: only turno-browser on its own has `setup` (turno gives
+ * agents an identity through mcp.toml), so it is not written as a `turno browser` command.
+ */
 function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNullable<DoctorOptions["agents"]>) {
   const out: DoctorCheck[] = [];
   for (const e of agents.errors)
@@ -1149,7 +1153,7 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
           area,
           level: "warn",
           text: `${label} runs ${e.server} with ${e.command ?? "no command"}, which is not there`,
-          fix: `turno browser setup ${e.agent} --identity ${id}`,
+          fix: `turno-browser setup ${e.agent} --identity ${id}`,
         });
     }
     for (const r of readRegistrations(id, env))
@@ -1158,14 +1162,14 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
           area,
           level: "warn",
           text: `${AGENTS[r.agent].label} no longer has ${r.server}, which init registered in ${tildify(r.file, env)}`,
-          fix: `turno browser setup ${r.agent} --identity ${id}`,
+          fix: `turno-browser setup ${r.agent} --identity ${id}`,
         });
     if (!mine.length)
       out.push({
         area,
         level: "info",
         text: `no agent here has ${serverName(id)} in its config`,
-        fix: `turno browser setup <agent> --identity ${id}`,
+        fix: `turno-browser setup <agent> --identity ${id}`,
       });
   }
   return out;
@@ -1323,18 +1327,23 @@ export async function runDoctor(opts: DoctorOptions = {}): Promise<DoctorReport>
 }
 
 /**
- * A check's fix and text with the commands named the way this process's host types them: the
- * checks are written with turno's names (the troubleshooting docs are generated from them), and
- * turno-browser on its own prints `turno-browser set <id> ...` instead.
+ * A line of a check with the commands named as `n` types them: the checks are written with
+ * turno's names (the troubleshooting docs are generated from them), and turno-browser on its own
+ * prints `turno-browser set <id> ...` instead. A `turno-browser <command>` stays as it is.
  */
+export function withNames(line: string, n: CliNames): string {
+  if (n.browser === "turno browser") return line;
+  return line
+    .replace(/turno identity (\w+) browser:(\S+)/g, (_m, sub: string, id: string) => n.identity(sub, id))
+    .replace(/turno secret set (\S+)/g, (_m, item: string) => n.secretSet(item))
+    .replace(/turno browser /g, `${n.browser} `);
+}
+
+/** A check's fix and text with the commands named the way this process's host types them. */
 function named(check: DoctorCheck): DoctorCheck {
   const n = names();
   if (n.browser === "turno browser") return check;
-  const swap = (s: string) =>
-    s
-      .replace(/turno identity (\w+) browser:(\S+)/g, (_m, sub: string, id: string) => n.identity(sub, id))
-      .replace(/turno secret set (\S+)/g, (_m, item: string) => n.secretSet(item))
-      .replace(/turno browser /g, `${n.browser} `);
+  const swap = (s: string) => withNames(s, n);
   return {
     ...check,
     text: swap(check.text),
