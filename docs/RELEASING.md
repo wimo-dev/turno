@@ -260,8 +260,9 @@ updates turno-browser when its plain x.y.z version is lower than the one the new
 published with (its `devDependencies` pin) and it sits in the global folder the same tool
 reports, with npm, pnpm or yarn (else it prints the command, or says to update it with the
 tool that installed it), and
-shows the changelog since the previous version. `turno upgrade --check` only asks the
-registry. Interactive commands mention a new version at most once a day. The check sends only
+shows the changelog since the previous version. When turno is already the newest, `turno
+upgrade` compares turno-browser with the newest on the same channel and updates it by the same
+rules. `turno upgrade --check` only asks the registry. Interactive commands mention a new version at most once a day. The check sends only
 the package name, and it is off in CI, outside a terminal, with `update_check = false` in
 config.toml, or with any of `TURNO_NO_UPDATE_CHECK=1`, `NO_UPDATE_NOTIFIER=1` or
 `DO_NOT_TRACK=1`.

@@ -74,35 +74,47 @@ export function registryUrl(env: NodeJS.ProcessEnv, name: string, channel: strin
   return `${base}/${name.replace("/", "%2F")}/${encodeURIComponent(channel)}`;
 }
 
-/** Ask the registry for the version of a dist-tag. Sends nothing but the package name. */
+/**
+ * The version of `name`'s dist-tag and the dev dependencies it was published with, or why there is
+ * none. Sends nothing but the package name.
+ */
+export async function fetchTag(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  channel: string,
+  doFetch: typeof fetch = fetch,
+): Promise<{ version?: string; devDependencies?: Record<string, unknown>; error?: string }> {
+  try {
+    const res = await doFetch(registryUrl(env, name, channel), {
+      headers: { accept: "application/json", "user-agent": `turno/${packageInfo().version}` },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return { error: `registry answered HTTP ${res.status}` };
+    // The answer becomes part of an install command: accept a plain version only.
+    const json = (await res.json()) as { version?: unknown; devDependencies?: Record<string, unknown> };
+    const { devDependencies } = json;
+    if (isSemver(json.version)) return { version: json.version, devDependencies };
+    return { devDependencies, error: "the registry answered with an invalid version" };
+  } catch (err) {
+    return { error: (err as Error).message };
+  }
+}
+
+/** Ask the registry for the version of turno's dist-tag, and remember the answer. */
 export async function fetchLatest(
   env: NodeJS.ProcessEnv,
   channel = "latest",
   doFetch: typeof fetch = fetch,
 ): Promise<UpdateState> {
-  const { name, version } = packageInfo();
   const state: UpdateState = {
     checkedAt: Date.now(),
     channel,
     ...(readUpdateState(env)?.notifiedAt ? { notifiedAt: readUpdateState(env)!.notifiedAt! } : {}),
   };
-  try {
-    const res = await doFetch(registryUrl(env, name, channel), {
-      headers: { accept: "application/json", "user-agent": `turno/${version}` },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!res.ok) state.error = `registry answered HTTP ${res.status}`;
-    else {
-      // The answer becomes part of an install command: accept a plain version only.
-      const json = (await res.json()) as { version?: unknown; devDependencies?: Record<string, unknown> };
-      const v = json.version;
-      if (isSemver(json.devDependencies?.["turno-browser"])) state.browser = json.devDependencies["turno-browser"];
-      if (isSemver(v)) state.latest = v;
-      else state.error = "the registry answered with an invalid version";
-    }
-  } catch (err) {
-    state.error = (err as Error).message;
-  }
+  const r = await fetchTag(env, packageInfo().name, channel, doFetch);
+  if (isSemver(r.devDependencies?.["turno-browser"])) state.browser = r.devDependencies["turno-browser"];
+  if (r.version) state.latest = r.version;
+  if (r.error) state.error = r.error;
   writeUpdateState(env, state);
   return state;
 }

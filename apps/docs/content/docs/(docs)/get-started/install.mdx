@@ -69,7 +69,7 @@ turno upgrade --check
 turno upgrade
 ```
 
-If turno-browser is installed and older than the one the new turno was published with, `turno upgrade` updates it too when the same tool (npm, pnpm 10 or yarn) installed both. Otherwise it prints the command, or says to update it with the tool that installed it. It never replaces a newer one, and it does not find one installed with Volta: update that one yourself.
+If turno-browser is installed and older than the one the new turno was published with, or than the newest on the channel when turno is already the newest, `turno upgrade` updates it too when the same tool (npm, pnpm 10 or yarn) installed both. Otherwise it prints the command, or says to update it with the tool that installed it. It never replaces a newer one, and it does not find one installed with Volta: update that one yourself. When turno is the newest, `turno upgrade --check` names a newer turno-browser.
 
 Interactive commands ask the npm registry for a newer version at most once a day, sending only the package name. Turn that off with `update_check = false` in config.toml or `TURNO_NO_UPDATE_CHECK=1` ([more ways](/docs/security#when-turno-goes-online)).
 

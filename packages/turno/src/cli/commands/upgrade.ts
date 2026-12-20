@@ -5,7 +5,7 @@ import { loadConfig } from "../../core/config.js";
 import { Journal } from "../../core/journal.js";
 import { paths, tildify, writePrivateFile } from "../../core/paths.js";
 import { listProfiles } from "../../core/profiles.js";
-import { fetchLatest, isSemver, updateChecksOff } from "../../core/update.js";
+import { fetchLatest, fetchTag, isSemver, updateChecksOff } from "../../core/update.js";
 import {
   type Install,
   ONE_OFF_RUNNERS,
@@ -30,7 +30,16 @@ import {
 } from "../launchers.js";
 
 /** `turno upgrade --check --json`. */
-const CHECK_JSON = jsonOutput(["current", "latest", "channel", "method", "updateAvailable", "error", "note"]);
+const CHECK_JSON = jsonOutput([
+  "current",
+  "latest",
+  "channel",
+  "method",
+  "updateAvailable",
+  "error",
+  "note",
+  "browser",
+]);
 
 const USAGE = `Usage:
   turno upgrade [--channel latest|next] [--to <version>] [--dry-run] [--yes]
@@ -180,39 +189,63 @@ function globalFolder(method: string, env: NodeJS.ProcessEnv): string | Error | 
 
 const plain = (v: string) => /^\d+\.\d+\.\d+$/.test(v);
 
-/**
- * `turno upgrade` is the old turno's, so this step of the new one updates turno-browser when its
- * version is lower than the one this turno was published with: with the tool that installed turno,
- * when the copy is in the global folder that tool reports. Else it prints the command (in the
- * global folder of another tool) or says to update it with the tool that installed it; so it does
- * for a prerelease or build on either side, which it does not compare. Not installed, as new or
- * newer, or a checkout (no version pinned): nothing. With `preview` (the version a newer turno was
- * published with), `upgrade --dry-run` says what that step will do. False when the update failed.
- */
-export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, preview?: string): Promise<boolean> {
+/** Where turno-browser is installed, asking each tool for its global folder at most once. */
+async function findBrowser(env: NodeJS.ProcessEnv, deps: BrowserUpdateDeps) {
   const { OPTIONAL, findOptional } = await import("../optional.js");
-  const pkg = OPTIONAL.browser;
-  const self = deps.self ?? packageInfo().root;
-  // pnpm writes the version it built with over `workspace:*` when it publishes turno-cli.
-  const pin =
-    preview ??
-    (JSON.parse(readFileSync(join(self, "package.json"), "utf8")) as { devDependencies?: Record<string, string> })
-      .devDependencies?.[pkg.name];
-  if (!isSemver(pin)) return true;
   const asked = new Map<string, string | Error | undefined>();
   const folder = (method: string) => {
-    if (!asked.has(method)) asked.set(method, (deps.globalFolder ?? globalFolder)(method, io.env));
+    if (!asked.has(method)) asked.set(method, (deps.globalFolder ?? globalFolder)(method, env));
     return asked.get(method);
   };
   const npmRoot = () => {
     const f = folder("npm");
     return typeof f === "string" ? f : undefined;
   };
-  const found = findOptional(pkg, { env: io.env, self, globalRoot: npmRoot, pnpmRoot: () => folder("pnpm") });
+  const self = deps.self ?? packageInfo().root;
+  const found = findOptional(OPTIONAL.browser, { env, self, globalRoot: npmRoot, pnpmRoot: () => folder("pnpm") });
+  return { pkg: OPTIONAL.browser, found, folder, asked };
+}
+
+/** The version of the installed turno-browser and the newest on `channel`, when there are both. */
+async function newestBrowser(env: NodeJS.ProcessEnv, deps: BrowserUpdateDeps, channel: string) {
+  const current = (await findBrowser(env, deps)).found?.version;
+  if (!isSemver(current)) return undefined;
+  const latest = (await fetchTag(env, "turno-browser", channel)).version;
+  return latest ? { current, latest, updateAvailable: compareVersions(current, latest) < 0 } : undefined;
+}
+
+/**
+ * A turno-browser version other than the one this turno was published with: `from` says where it
+ * comes from, and with `preview` (what runs it) the update is only described.
+ */
+interface BrowserTarget {
+  version: string;
+  from: string;
+  preview?: string;
+}
+
+/**
+ * `turno upgrade` is the old turno's, so this step of the new one updates turno-browser when its
+ * version is lower than the one this turno was published with (or `target`'s): with the tool that
+ * installed turno, when the copy is in the global folder that tool reports. Else it prints the
+ * command (in the global folder of another tool) or says to update it with the tool that installed
+ * it; so it does for a prerelease or build on either side, which it does not compare. Not
+ * installed, the same or newer, or a checkout (no version pinned): nothing. False when the update
+ * failed.
+ */
+export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, target?: BrowserTarget): Promise<boolean> {
+  const self = deps.self ?? packageInfo().root;
+  // pnpm writes the version it built with over `workspace:*` when it publishes turno-cli.
+  const pin =
+    target?.version ??
+    (JSON.parse(readFileSync(join(self, "package.json"), "utf8")) as { devDependencies?: Record<string, string> })
+      .devDependencies?.["turno-browser"];
+  if (!isSemver(pin)) return true;
+  const { pkg, found, folder, asked } = await findBrowser(io.env, deps);
   // Nothing was tried, so nothing failed; but a global folder went unchecked.
   for (const failed of found ? [] : asked.values())
     if (failed instanceof Error) io.out(`${pkg.name}: ${failed.message}, so turno did not look there`);
-  if (!found || !isSemver(found.version)) return true;
+  if (!found || !isSemver(found.version) || found.version === pin) return true;
   const compared = plain(found.version) && plain(pin);
   if (compared && compareVersions(found.version, pin) >= 0) return true;
   const theirs = detectInstall(found.dir);
@@ -231,10 +264,10 @@ export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, previe
   // bun cannot say where it installs, nor pnpm into which of its groups: their command is only printed.
   const line =
     there || theirs.method === "bun" || found.pnpmGroup ? steps?.map((s) => s.join(" ")).join(" && ") : undefined;
-  const turno = preview ? "the new turno" : "this turno";
+  const from = target?.from ?? "which this turno was published with";
   const why = compared
-    ? `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} is older than ${pin}, which ${turno} was published with`
-    : `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} may be older than ${pin}, which ${turno} was published with (a prerelease is not compared)`;
+    ? `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} is older than ${pin}, ${from}`
+    : `${pkg.name} ${found.version} in ${tildify(found.dir, io.env)} may be older than ${pin}, ${from} (a prerelease is not compared)`;
   const advice = line ? `: ${line}` : ` to ${pin} with the tool that installed it`;
   if (root instanceof Error) {
     io.out(`${why}; ${root.message}, so turno cannot tell where it installs: update it${advice}`);
@@ -244,8 +277,8 @@ export async function updateBrowser(io: Io, deps: BrowserUpdateDeps = {}, previe
     io.out(`${why}; update it${advice}`);
     return true;
   }
-  if (preview) {
-    io.out(`${why}; turno upgrade --finish updates it: ${line}`);
+  if (target?.preview) {
+    io.out(`${why}; ${target.preview}: ${line}`);
     return true;
   }
   io.out(`${why}; updating it`);
@@ -327,6 +360,8 @@ export async function runUpgrade(
     }
     const s = await fetchLatest(io.env, channel);
     const newer = s.latest && compareVersions(s.latest, pkg.version) > 0;
+    // When turno is the newest, a newer turno-browser can still be on the channel.
+    const b = s.latest && !newer ? await newestBrowser(io.env, deps.browser ?? {}, channel) : undefined;
     if (bool(p, "json"))
       emit(io, p, CHECK_JSON, {
         current: pkg.version,
@@ -335,13 +370,14 @@ export async function runUpgrade(
         method: install.method,
         updateAvailable: Boolean(newer),
         error: s.error ?? null,
+        browser: b ?? null,
       });
     else if (s.error) io.out(`could not reach the registry: ${s.error}`);
     else
       io.out(
         newer
           ? `turno ${s.latest} is available (you have ${pkg.version}): turno upgrade`
-          : `turno ${pkg.version} is the newest on ${channel}`,
+          : `turno ${pkg.version} is the newest on ${channel}${b?.updateAvailable ? `; turno-browser ${b.latest} is available (you have ${b.current}): turno upgrade` : ""}`,
       );
     return s.error ? 1 : 0;
   }
@@ -363,7 +399,12 @@ export async function runUpgrade(
     if (s.error) fail(`could not reach the registry: ${s.error}`);
     if (s.latest && compareVersions(s.latest, pkg.version) <= 0) {
       io.out(`turno ${pkg.version} is already the newest on ${channel}`);
-      return 0;
+      // A turno-browser release that turno does not move with: updated by the same rules as --finish.
+      const b = await newestBrowser(io.env, deps.browser ?? {}, channel);
+      if (!b?.updateAvailable) return 0;
+      const preview = bool(p, "dry-run") ? "turno upgrade updates it" : undefined;
+      const target = { version: b.latest, from: `the newest on ${channel}`, preview };
+      return (await updateBrowser(io, { ...deps.browser, install }, target)) ? 0 : 1;
     }
     spec = s.latest ?? channel;
   }
@@ -383,7 +424,13 @@ export async function runUpgrade(
   }
   if (bool(p, "dry-run")) {
     // `upgrade --finish` of the new version runs in that version; this says what it will do.
-    if (browser) await updateBrowser(io, { ...deps.browser, install }, browser);
+    const preview = "turno upgrade --finish updates it";
+    if (browser)
+      await updateBrowser(
+        io,
+        { ...deps.browser, install },
+        { version: browser, from: "which the new turno was published with", preview },
+      );
     return 0;
   }
   // The new files are in place: let the new version finish its own upgrade.
