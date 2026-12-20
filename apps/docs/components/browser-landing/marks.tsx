@@ -5,7 +5,7 @@ import s from "./marks.module.css";
 /*
  * The marks of the agents, the driver and the browsers: a white rounded tile with the mark and
  * the name under it (or beside it, `row`). Agents whose mark is a simple path are inline SVG; the
- * others are the files in /browser/logos/.
+ * others are the files in /browser/logos/. Camoufox has no file here and keeps its letters.
  *
  * Every mark here is a trademark of its owner (Claude: Anthropic, PBC; Cursor: Anysphere, Inc.;
  * Copilot: GitHub, Inc.; Gemini: Google LLC; the files: see THIRD_PARTY_NOTICES.md). They are
