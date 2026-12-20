@@ -136,7 +136,7 @@ export function stuckMessage(s: Stuck): string {
   return lines.join("\n");
 }
 
-type ScriptPhase = "before" | "script" | "after";
+export type ScriptPhase = "before" | "script" | "after";
 
 const PHASE_FROM: Record<ScriptPhase, string> = {
   before: "",

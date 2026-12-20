@@ -402,6 +402,24 @@ describe("call watchdog", () => {
     expect(stuckMessage(stuck)).toContain("Still pending: browser_click itself. What it did");
   });
 
+  it("names the phase a call was in when a dialog, not the limit, answers it", () => {
+    const text = stuckMessage({
+      tool: "browser_click",
+      limitMs: 90_000,
+      pending: "browser_click itself",
+      step: "settle",
+      url: "https://example.test/home",
+      dialogs: [{ type: "alert", message: "Wait" }],
+      reason: "dialog",
+    });
+    expect(text).toContain(
+      "browser_click did not finish once the page on https://example.test/home opened a dialog, so this server answers it now",
+    );
+    expect(text).toContain(
+      "Still pending: browser_click itself (in the wait after the action for the page to be done with it).",
+    );
+  });
+
   it("says what was pending, where, and the dialog that holds the page", () => {
     const text = stuckMessage({
       tool: "browser_click",

@@ -79,6 +79,8 @@ async function open(client: Client, url: string): Promise<void> {
 
 /** When the site last answered `/quote`, in this process's clock. */
 let quoteAnsweredAt = 0;
+/** How many requests `/hang` got. */
+let hangs = 0;
 
 async function site(): Promise<{ url: string; close(): Promise<void> }> {
   const server: Server = createServer((req, res) => {
@@ -152,6 +154,7 @@ async function site(): Promise<{ url: string; close(): Promise<void> }> {
     }
     if (req.url === "/hang") {
       // Never answers; the server closes the connection when the test ends.
+      hangs++;
       return;
     }
     if (req.url === "/fetch-hang") {
@@ -256,8 +259,11 @@ describe.skipIf(reason !== undefined)(
       onTestFinished(() => web.close());
       const client = await start({ TURNO_BROWSER_CALL_TIMEOUT: "2s" });
       await open(client, `${web.url}/fetch-hang`);
+      hangs = 0;
       const stuck = await timed(client, "browser_click", { target: "#send" });
       expect([stuck.isError, stuck.ms < 15_000], stuck.text).toEqual([true, true]);
+      // What held the wait: the click's request, sent and never answered.
+      expect(hangs).toBe(1);
       expect(stuck.text).toContain("browser_click did not finish within 2 s");
       expect(stuck.text).toContain(
         "Still pending: browser_click itself (in the wait after the action for the page to be done with it).",

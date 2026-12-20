@@ -22,6 +22,7 @@ import {
   type OpenDialog,
   WITHHELD_DIALOG_MESSAGE,
   ScriptLimit,
+  type ScriptPhase,
   UNWATCHED_TOOLS,
   callTimeoutMs,
   dialogRecheck,
@@ -885,6 +886,9 @@ const DEVTOOLS_STOP: ReadonlyMap<string, string> = new Map([
   ["browser_stop_video", "a video"],
   ["browser_stop_recording", "an action recording"],
 ]);
+
+/** What held a call as the watchdog answered it, read at once (`stuck`). */
+type Held = { part?: string; step?: CallPhase; limitMs: number; script?: ScriptPhase };
 
 class SessionBackend extends EventEmitter implements ServerBackend {
   private clientInfo: ClientInfo | undefined;
@@ -1818,17 +1822,20 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       () => this.watch.paused || this.steps.running !== undefined,
       async (reason) => {
         for (const call of scriptCalls) call.answered();
-        // What held the call, read together as it is answered, before anything is awaited: the part
-        // and the phase may change while the answer looks up the page.
-        const held = { part: state.part, step: clock.phase };
+        // What held the call, read together as it is answered, before anything is awaited: the part,
+        // the phase and a script's limit may change while the answer looks up the page.
+        const held: Held = {
+          part: state.part,
+          step: clock.phase,
+          limitMs: typeof limit === "number" ? limit : limit.ms,
+          ...(typeof limit === "number" ? {} : { script: limit.phase }),
+        };
         return this.host.redactor.result(
           errorResult(
             // A tab call is held by the tab it is on now (a new one), never by a dialog it left.
             await this.stuck(
               name,
               key,
-              state,
-              limit,
               reason,
               name === "browser_tabs" ? shown(await this.currentPageOf(key).catch(() => undefined)) : shown(callPage),
               held,
@@ -2180,11 +2187,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
   private async stuck(
     name: string,
     key: string,
-    call: { limit?: ScriptLimit },
-    limit: number | ScriptLimit,
     reason: "limit" | "dialog",
     shown: Page | undefined,
-    held: { part?: string; step?: CallPhase },
+    held: Held,
   ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     const page =
@@ -2204,11 +2209,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
     return stuckMessage({
       tool: name,
-      limitMs: typeof limit === "number" ? limit : limit.ms,
-      ...(typeof limit === "number" ? {} : { phase: limit.phase }),
+      limitMs: held.limitMs,
+      ...(held.script ? { phase: held.script } : {}),
       pending:
         held.part ??
-        (call.limit?.phase === "before" ? "the checks turno runs on the page before the script" : `${name} itself`),
+        (held.script === "before" ? "the checks turno runs on the page before the script" : `${name} itself`),
       // The phase it was in, when no part is named: the action, the wait after it, the reads after the call.
       ...(held.part === undefined && held.step ? { step: held.step } : {}),
       ...(url ? { url } : {}),
