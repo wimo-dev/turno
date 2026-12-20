@@ -1,4 +1,4 @@
-# production before the redesign, 2026-12-20T12:05Z, main at d233b06e
+# production before the redesign, 2026-12-20T12:05Z
 /browser html=38502 js=306172 css=37333 font=140700 files=18 total=522707
 / html=15108 js=309132 css=39193 font=140700 files=19 total=504133
 /docs/browser/get-started html=47950 js=283502 css=22103 font=140700 files=17 total=494255
@@ -6,7 +6,7 @@
 /blog/work-moved-out-of-the-call html=20710 js=290445 css=34218 font=419608 files=20 total=764981
 /releases/browser/0-21-0 html=43615 js=283502 css=22103 font=140700 files=17 total=489920
 
-# production after the redesign, 2026-12-20T15:31Z, main at b1bdb096
+# production after the redesign (commit b1bdb096), 2026-12-20T15:31Z
 /browser html=33963 js=276945 css=45670 font=171424 files=22 total=528002
 / html=16268 js=312395 css=56910 font=171424 files=23 total=556997
 /docs/browser/get-started html=49834 js=282425 css=45670 font=171424 files=22 total=549353

@@ -1,6 +1,6 @@
 ---
 title: "The site, redrawn: a mark that stands for an identity, and motion without a library"
-description: "The landing of turno browser, the docs, the release pages and this blog now share one identity: an orb that stands for a signed-in profile, a palette per identity, a wordmark whose o is a globe, and figures that follow one rule. What each part means, and what the redesign costs: the docs and release pages measured carry about a tenth more bytes, the blog about a third fewer."
+description: "The landing of turno browser, the docs, the release pages and this blog now share one identity: an orb that stands for a signed-in profile, a palette per identity, a wordmark whose o is a globe, and figures that follow one rule. What each part means, and what the redesign costs: the docs and release pages measured carry about a tenth more bytes, the blog about 30% fewer."
 date: 2026-12-21
 tags: [design]
 measured: 2026-12-20
@@ -19,9 +19,9 @@ In turno browser an identity is one Chrome profile on your machine, with the sig
 
 <Figure caption="The mark in the three sample identities of the docs: school, work and personal.">
   <div className="b-orbs" role="img" aria-label="Three marks side by side, each a lit sphere with a dial around it and a cursor inside, in the colors of the identities school, work and personal.">
-    <span data-id="school"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>school</code></span>
-    <span data-id="work"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>work</code></span>
-    <span data-id="personal"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>personal</code></span>
+    <span data-id="school"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"school"}</code></span>
+    <span data-id="work"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"work"}</code></span>
+    <span data-id="personal"><span className="tb-orb"><i className="tb-dial" /><svg className="tb-orb-cursor" viewBox="0 0 20 22" focusable="false"><path d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" strokeWidth=".6" strokeLinejoin="round" /></svg></span><code>{"personal"}</code></span>
   </div>
 </Figure>
 
@@ -37,27 +37,27 @@ Each identity has three colors. A page takes its accent, its glows and the fill 
 | work | `#c8381d` | `#f0457e` | `#ffc94d` |
 | personal | `#0b7a5e` | `#2ea8c9` | `#d9e86a` |
 
-On the [landing of turno browser](/browser) the dial under the browser window switches the identity, and the page's accent and the window's profile chip change with it. In this blog each tag takes one palette: research and design use school, benchmarks and performance use work, debugging uses personal. A post takes the palette of its first tag. Color is never the only signal: a tag is also a word, a bar also has a label, and an outcome that is good or bad uses the two outcome colors with its text.
+On the [landing of turno browser](/browser) the three buttons under the browser window switch the identity, and the page's accent and the window's profile chip change with it. In this blog each tag takes one palette: research and design use school, benchmarks and performance use work, debugging uses personal. A post takes the palette of its first tag. Color is never the only signal: a tag is also a word, a bar also has a label, and an outcome that is good or bad uses the two outcome colors with its text.
 
 ## The o is a globe
 
 The wordmark is set in Instrument Serif and its o is a globe. On the home page and on the landing of turno browser the letter turns into the globe when the page opens; in the header it is drawn already turned. Titles across the site use the same serif, text uses Geist and anything you would type (commands, tool names, flags, labels of data) uses Geist Mono.
 
-The blog used to set its text in a reading serif of its own, loaded only on the blog. It reads in Geist now. The one serif a post still loads is the display face of the titles, and it weighs far less than the reading face did; the numbers are in the last section.
+The blog used to set its text in a reading serif of its own, loaded only on the blog. It reads in Geist now. The one serif a post loads now is the display face of the titles, and it weighs far less than the reading face did; the numbers are in [What it costs](#what-it-costs).
 
 ## One rule for figures
 
-Every chart in a post follows the same rule now. It has one scale, said in its header. The baseline is drawn in a neutral tone and the result in the accent. When a measurement has a range, the range is drawn as whiskers and written next to the bar. Under the chart, one line says how and when it was measured.
+Every chart in a post follows the same rule now. It has one scale, said in its header. The baseline is drawn in a neutral tone and the result in the accent. When a measurement has a range, it is drawn as a whisker, and the minimum and maximum are in the table under the chart. Under the chart, one line says how and when it was measured.
 
-A post's cover is its headline number. It draws two bars only when the number says by itself how two things compare, such as a change in percent or a multiple: "-19.4%" is one bar at full length and one at 80.6% of it. A number that does not carry a ratio, such as a size in megabytes, gets no bars, because the cover would have to invent the other length.
+A post with a headline number gets that number as its cover; a post without one gets a drawing for its first tag. The number draws two bars only when the number says by itself how two things compare, such as a change in percent or a multiple: "-19.4%" is one bar at full length and one at 80.6% of it. A number that does not carry a ratio, such as a size in megabytes, gets no bars, because the cover would have to invent the other length.
 
 The fifteen diagrams of the docs were redrawn with the same tokens, and each one now has a title over it. Their labels and numbers did not change.
 
 ## Releases name who made them
 
-Each [release page](/releases) now ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
+A [release page](/releases) ends with the people who made that version: the authors of the commits between the previous tag of that product and this one that touch its package, with the number of commits, and a mark on a first contribution. The accounts of bots are left out. A person is drawn as the mark with the initial of their GitHub login, next to the login; the site stores no photo of anyone.
 
-The site is built from a shallow clone, so git history is not there at build time. A script reads the tags once per release and writes a small file that is committed with the page: GitHub logins and counts, never a name or an address.
+The site is built from a shallow clone, so git history is not there at build time. A script reads the tags once per release and writes a small file that is committed with the page: GitHub logins and counts, never a name or an address. A version the script has not read yet has no such block.
 
 Above the list of versions, a strip shows when each one came out, a lit orb for a minor version and a small dot for a patch, so the rhythm of releases can be read at a glance.
 
@@ -74,13 +74,14 @@ The motion is written with what the browser has:
 - CSS transitions and keyframes for reveals, the drifting light and the opening of the landing;
 - the Web Animations API where a step depends on state, such as the window flying to a small one and back when the moment changes;
 - IntersectionObserver to start a reveal, a counter or a set of bars when it enters the view;
-- requestAnimationFrame for what changes on every frame, such as a counter on its way to its number and the slow sway of the globe in the wordmark.
+- requestAnimationFrame for what changes on every frame, such as a counter on its way to its number and the slow sway of the globe in the wordmark;
+- WebGL2 for the hero of the home page, with a still drawing in its place where WebGL2 cannot start.
 
 With `prefers-reduced-motion: reduce` nothing moves by itself: every drawing shows its final state and every counter its final number. The one thing that still moves is the reading progress bar of a post or a docs page, which follows your scroll.
 
 ## What it costs
 
-On 2026-12-20 the same six pages were fetched from the production site twice: at 12:05 UTC, before the redesign was merged (`main` at `d233b06e`), and at 15:31 UTC, after it (`main` at `b1bdb096`). Each number is the bytes of the page's HTML plus every script, stylesheet and font under `/_next/static` that the HTML names, each requested once with Brotli.
+On 2026-12-20 the same six pages were fetched from the production site twice: at 12:05 UTC, before the redesign was merged, and at 15:31 UTC, after it was merged and deployed. Each number is the bytes of the page's HTML plus every script, stylesheet and font under `/_next/static` that the HTML names, each requested once with Brotli.
 
 | Page | Before | After | Change |
 |---|---:|---:|---:|
@@ -91,7 +92,7 @@ On 2026-12-20 the same six pages were fetched from the production site twice: at
 | `/blog/work-moved-out-of-the-call` | 764,981 | 541,245 | -29.2% |
 | `/releases/browser/0-21-0` | 489,920 | 545,616 | +11.4% |
 
-Docs pages, release pages and the home got about a tenth heavier. The blog got lighter by almost a third, and the landing of turno browser stayed about where it was, 1.0% heavier. Split by kind of file, in bytes:
+Docs pages, release pages and the home got about a tenth heavier. The blog got lighter by about 30%, and the landing of turno browser stayed about where it was, 1.0% heavier. Split by kind of file, in bytes:
 
 | Page | HTML | Scripts | Stylesheets | Fonts |
 |---|---:|---:|---:|---:|
@@ -102,12 +103,12 @@ Docs pages, release pages and the home got about a tenth heavier. The blog got l
 | `/blog/work-moved-out-of-the-call` | +2,456 | +164 | +21,828 | -248,184 |
 | `/releases/browser/0-21-0` | +2,482 | -1,077 | +23,567 | +30,724 |
 
-- **The serif.** Instrument Serif adds 30,724 bytes of font to every page outside the blog, which had no serif before. On the docs, the release pages and the home it is more than half of the increase.
+- **The serif.** Instrument Serif adds 30,724 bytes of font to each of the six pages, the two blog pages included. The four pages outside the blog had no serif before. On the docs, the release pages and the home it is more than half of the increase.
 - **The blog's reading serif.** The font of a blog page went from 419,608 to 171,424 bytes: the reading face is gone, and the display serif that replaces it is a fraction of its size. That is the whole of the blog's drop, and it is larger than everything the blog gained.
 - **Stylesheets.** They grew on every page: by 8,337 bytes on the landing of turno browser and by 17,717 to 23,567 bytes on the others. Each page also names two to five more files than before.
 - **The landing's scripts.** The landing of turno browser sends 29,227 bytes less script than the page it replaced, which pays for most of its new font and stylesheets.
 
-The script is [`page-weight.sh`](/blog/the-site-redrawn/page-weight.sh), and [`page-weight.txt`](/blog/the-site-redrawn/page-weight.txt) holds both runs as it printed them, each under a line that says when it ran and on which commit. It runs in zsh and takes the origin, then the paths:
+The script is [`page-weight.sh`](/blog/the-site-redrawn/page-weight.sh), and [`page-weight.txt`](/blog/the-site-redrawn/page-weight.txt) holds both runs as it printed them, each under a line that says when it ran. It runs in zsh and takes the origin, then the paths:
 
 ```sh
 zsh page-weight.sh https://turno.wimo.dev /browser / /docs/browser/get-started /blog /blog/work-moved-out-of-the-call /releases/browser/0-21-0
@@ -118,7 +119,7 @@ For each page it fetches the HTML, collects every distinct path under `/_next/st
 - It is not the transfer size a browser reports. Response headers are not counted, and nothing comes from a cache, so a file that two pages share counts on both.
 - It counts the files the HTML names, not the files a browser ends up loading. A script, stylesheet or font that is requested only later, by a click or by a stylesheet, is not in it, and images are not counted at all.
 - Each URL was fetched once, so the numbers carry no range.
-- The two runs are about three and a half hours apart, and five other commits were merged to `main` between them; one of them added two release pages. Whatever they changed in the HTML is inside the HTML column.
+- The two runs are about three and a half hours apart. Five other commits were merged to `main` between the two runs, and one of them added two release pages. Whatever they changed in the HTML is inside the HTML column.
 
 Three more costs, none of them in bytes:
 
