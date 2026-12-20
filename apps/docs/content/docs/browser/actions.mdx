@@ -274,7 +274,10 @@ back longer than that (between 320 and 360 ms, measured) can still end the wait 
 draws about a frame a second, as one behind its popup can, waits about 350 ms after the action
 where it would otherwise wait 100 ms. One that draws a frame now and then, under 300 ms apart,
 waits through each of those stretches, and an iframe of the page that changes on each of them keeps
-the wait going up to its limit. A popup the action
+the wait going up to its limit. Measured with frames 150 and 250 ms apart, a page with an iframe
+that animates for good, or a click with a request that starts an animation that never stops, waits
+6 s after the click and 11 s after a navigation, as it does at normal speed, where 0.21.0 ended in
+0.2 to 0.35 s. A popup the action
 opens is part of it: the wait goes on, through the popup's redirects, until the popup has reached
 `DOMContentLoaded` and its page is still, up to the limit below, so the result lists the new tab.
 A dialog the popup shows ends the wait, as one on the page does. It holds the tab's scripts too, so
@@ -308,7 +311,10 @@ changing at `settle`, it looks again once the action's requests are done: the pa
 What the page changes on its own does not count: a part of a node (its text and children, or one
 attribute) that the page kept changing before the action's first click, key, wheel or fill, such
 as a clock, a ticker or a carousel; and on a page the action navigated to or opened, a part once
-it has changed in every frame, or every other one, for 500 ms. Nodes the action adds to a node's
+it has changed in every frame the page draws, or every other one, for 500 ms and at least five
+times. A 50 ms tick with neither a frame nor a change does not count toward that run, so frames 150
+or 250 ms apart do not end it; a tick with no frame that changes another part does count, and two
+of them between the part's changes start its run again. Nodes the action adds to a node's
 children always count, and so does a change the action makes to another part of a node that was
 already changing. An action that only replaces children of a node the page was already changing,
 one removed for each one added, as a list that rotates its items does, looks like the page's own

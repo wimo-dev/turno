@@ -1035,10 +1035,10 @@ function sampleStart(id: number): boolean {
  *   changed in two frames or more before the action's first input, unless the previous action's
  *   checks counted it as that action's own (`ownRead`);
  * - in a document no action sampled (`NEW_DOCUMENT`, or a navigation replaced the one sampled), a
- *   part once it has changed in every frame, or every other one (a 30 fps animation), for
- *   `STREAK_MS`. The runs are kept on the document's mark, so the action's later checks go on with
- *   them when the part last changed less than `RUN_GAP_MS` before (within one check, a long task
- *   of the page does not end a run);
+ *   part once it has changed in every frame the page draws, or every other one (a 30 fps
+ *   animation), for `STREAK_MS` and `STREAK_CHANGES` times. The runs are kept on the document's
+ *   mark, so the action's later checks go on with them when the part last changed less than
+ *   `RUN_GAP_MS` before (within one check, a long task of the page does not end a run);
  * - never a change that adds nodes: a node that gained children in one batch of changes, net of
  *   those it lost (a rotating item swapped for a new one gains none);
  * - nothing when the sample did not start in time, did not end at an input event, or another
@@ -1050,7 +1050,7 @@ function sampleStart(id: number): boolean {
  * new document, once the check ends quiet, not cut at its ceiling or hidden. A check that counts
  * every change keeps every part it saw change.
  */
-function stillFor({
+export function stillFor({
   frames,
   maxMs,
   id,
@@ -1065,12 +1065,13 @@ function stillFor({
   const FRAMELESS_MS = 300;
   const SAMPLE_FRAMES = 2;
   const STREAK_MS = 500;
+  const STREAK_CHANGES = 5;
   const RUN_GAP_MS = 150;
   return new Promise((resolve) => {
     const record = { changes: 0 };
     type Parts = WeakMap<Node, Map<string, { n: number }>>;
     type Own = WeakMap<Node, Set<string>>;
-    type Runs = WeakMap<Node, Map<string, { start: number; last: number; lastAt: number }>>;
+    type Runs = WeakMap<Node, Map<string, { start: number; last: number; lastAt: number; count: number }>>;
     let mode: "all" | "sample" | "streak" = "all";
     let parts: Parts | undefined;
     let ownRead: Own | undefined;
@@ -1234,12 +1235,15 @@ function stillFor({
     const tick = () => {
       if (done) return;
       if (mode !== "all") {
-        // A part that changed in this tick counts until its run is `STREAK_MS` long. A run goes on
+        // A part that changed in this tick counts until its run is `STREAK_MS` long and holds
+        // `STREAK_CHANGES` changes, so a few changes far apart are not an animation. A run goes on
         // through one tick without a change (a 30 fps animation, a 33 ms timer); two end it, and so
         // does a pause of `RUN_GAP_MS` between the action's checks, whose ticks it does not see.
         // Within one check a long task of the page (hydration) is no such pause: the run goes on.
+        // A tick with no frame and no change is not counted: a page that draws a frame every 150 ms
+        // gets two or three of them between its changes, which would end every run.
         const now = performance.now();
-        const n = ++ticks.n;
+        const n = framed || changed.size > 0 ? ++ticks.n : ticks.n;
         for (const [node, set] of changed) {
           let mine = runs.get(node);
           if (!mine) {
@@ -1251,8 +1255,9 @@ function stillFor({
             const carried = run && run.last < firstTick;
             const goesOn = run && run.last >= n - 2 && (!carried || now - run.lastAt < RUN_GAP_MS);
             const start = goesOn ? run.start : now;
-            mine.set(part, { start, last: n, lastAt: now });
-            if (now - start < STREAK_MS) {
+            const count = goesOn ? run.count + 1 : 1;
+            mine.set(part, { start, last: n, lastAt: now, count });
+            if (now - start < STREAK_MS || count < STREAK_CHANGES) {
               real = true;
               keep(counted, node, part);
             } else {

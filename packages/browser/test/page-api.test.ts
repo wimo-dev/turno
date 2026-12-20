@@ -14,7 +14,7 @@ import {
   tableOfContents,
 } from "turno-browser/page";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type SettleFrame, installAdaptiveWait, isolates } from "../src/action-wait.js";
+import { type SettleFrame, installAdaptiveWait, isolates, stillFor } from "../src/action-wait.js";
 import { chromeEnv } from "../src/settings.js";
 import type { UpstreamTab } from "../src/upstream.js";
 import { applyDelta } from "./helpers/apply-delta.js";
@@ -655,6 +655,229 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
       }
     },
   );
+
+  /**
+   * Runs `fn` on a page of a Chrome of the test's own whose frames come about every `everyMs`: its
+   * GPU process stopped for all but 6 ms of each period, from before `fn` until it returns. A
+   * failure of `fn` says how far apart the GPU process was resumed (not the page's frames) and what
+   * the page's counter `#t` reads; a signal that failed is thrown once the GPU process runs again
+   * and the browser is closed, with `fn`'s failure when both failed.
+   */
+  const withFramesEvery = async (
+    everyMs: number,
+    pages: Record<string, string>,
+    fn: (page: Page) => Promise<void>,
+  ): Promise<void> => {
+    const before = new Set(children(process.pid).map((p) => p.pid));
+    const own = await chromium.launch({ channel: "chrome", headless: true, env: chromeEnv(home.env) });
+    let gpu: Proc | undefined;
+    let stopped = false;
+    let cycling = false;
+    let cycle: Promise<void> | undefined;
+    let cycleError: unknown;
+    let fnError: unknown;
+    /** When the GPU process was let run, each time. */
+    const resumes: number[] = [];
+    try {
+      const started = children(process.pid).filter((p) => !before.has(p.pid));
+      expect(started, "the Chrome this test started").toHaveLength(1);
+      const page = await own.newPage();
+      await busySite(page, pages);
+      await page.goto("https://app.test/");
+      await expect
+        .poll(() => {
+          const found = children(started[0]!.pid)
+            .flatMap((p) => [p, ...children(p.pid)])
+            .filter((p) => argv(p.pid).includes("--type=gpu-process"));
+          if (found.length === 1) gpu = found[0];
+          return found.length;
+        })
+        .toBe(1);
+      const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      cycling = true;
+      cycle = (async () => {
+        while (cycling) {
+          signalGpu(gpu!, "SIGSTOP");
+          stopped = true;
+          await pause(everyMs - 6);
+          signalGpu(gpu!, "SIGCONT");
+          stopped = false;
+          resumes.push(performance.now());
+          await pause(6);
+        }
+      })().catch((error) => {
+        cycleError = error;
+      });
+      // The page draws slowly from before the action, as on a slow machine.
+      await pause(400);
+      try {
+        await fn(page);
+      } catch (error) {
+        const gaps = resumes.slice(1).map((at, i) => Math.round(at - resumes[i]!));
+        const sorted = [...gaps].sort((a, b) => a - b);
+        const counter = await page
+          .evaluate(() => document.getElementById("t")?.textContent ?? "no #t", undefined, undefined, false)
+          .catch((e: unknown) => `unread (${String(e).split("\n")[0]})`);
+        const said = gaps.length
+          ? `${gaps.length + 1} times, ${sorted[0]} to ${sorted.at(-1)} ms apart, median ${sorted[Math.floor(sorted.length / 2)]} ms`
+          : `${resumes.length} times`;
+        fnError = new Error(`${(error as Error).message}\n(the GPU process was resumed ${said}; #t reads ${counter})`, {
+          cause: error,
+        });
+      }
+    } finally {
+      cycling = false;
+      await cycle;
+      try {
+        if (gpu && stopped) signalGpu(gpu, "SIGCONT");
+      } finally {
+        await own.close();
+      }
+    }
+    if (fnError && cycleError)
+      throw new AggregateError([fnError, cycleError], "the test failed, and so did a signal to the GPU process");
+    if (fnError) throw fnError;
+    if (cycleError) throw cycleError;
+  };
+
+  it.skipIf(process.platform !== "linux")(
+    "follows a link to a page that changes in every frame it draws, 150 ms apart, without waiting for the cap",
+    async () => {
+      await withFramesEvery(150, { "/": `<a href="/busy">Go</a>`, "/busy": BUSY }, async (page) => {
+        const reports: SettleReport[] = [];
+        await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
+        expect(page.url()).toBe("https://app.test/busy");
+        // Settled, not cut at the ceiling of 11 s.
+        expectReport(reports[0], { outcome: "settled", navigated: true });
+        expect(reports[0]!.ms, JSON.stringify(reports[0])).toBeLessThan(5_000);
+      });
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")(
+    "ends a click whose request's answer opens a page that changes in every frame it draws, 150 ms apart, without waiting for the cap",
+    async () => {
+      const pages = {
+        "/": `<button onclick="fetch('/api').then((r) => r.json()).then(() => { location.href = '/busy'; })">Go</button>`,
+        "/busy": BUSY,
+      };
+      await withFramesEvery(150, pages, async (page) => {
+        const reports: SettleReport[] = [];
+        await settleAfter(page, () => page.click("button"), { onReport: (r) => reports.push(r) });
+        expect(page.url()).toBe("https://app.test/busy");
+        expectReport(reports[0], { outcome: "settled", navigated: true });
+        expect(reports[0]!.ms, JSON.stringify(reports[0])).toBeLessThan(5_000);
+      });
+    },
+  );
+
+  it("counts a text set twice, 500 ms apart with one frame between, in a new document", async () => {
+    const page = await browser.newPage();
+    await page.setContent(`<p id="t">0</p>`);
+    type Timer = { at: number; fn: () => void };
+    type Clock = { now: number; id: number; timers: Map<number, Timer>; frames: FrameRequestCallback[] };
+    const inMain = <A, R>(fn: (arg: A) => R | Promise<R>, arg: A): Promise<R> =>
+      page.evaluate(fn as (arg: unknown) => R | Promise<R>, arg, undefined, false);
+    // A clock the test moves by hand, in the main world, where the check runs here: frames come
+    // only when the test draws one, and the check's 50 ms ticks fall between them.
+    await inMain(() => {
+      const c: Clock = { now: 0, id: 0, timers: new Map(), frames: [] };
+      Object.assign(window, {
+        clock: c,
+        setTimeout: (fn: () => void, ms = 0) => {
+          c.timers.set(++c.id, { at: c.now + ms, fn });
+          return c.id;
+        },
+        clearTimeout: (id: number) => c.timers.delete(id),
+        requestAnimationFrame: (fn: FrameRequestCallback) => {
+          c.frames.push(fn);
+          return ++c.id;
+        },
+      });
+      Object.defineProperty(performance, "now", { value: () => c.now });
+    }, undefined);
+    // The check's tick runs from a message it posts: let it run before the next step.
+    const settle = () =>
+      inMain(
+        () =>
+          new Promise<void>((done) => {
+            const m = new MessageChannel();
+            m.port1.onmessage = () => done();
+            m.port2.postMessage(0);
+          }),
+        undefined,
+      );
+    const write = (text: string) =>
+      inMain((t) => {
+        document.getElementById("t")!.textContent = t;
+      }, text);
+    const frame = async (at: number) => {
+      await inMain((at) => {
+        const c = (window as unknown as { clock: Clock }).clock;
+        c.now = at;
+        for (const f of c.frames.splice(0)) f(at);
+      }, at);
+      await settle();
+    };
+    /** Runs the check's timers due by `to`, one at a time, then sets the clock to `to`. */
+    const until = async (to: number) => {
+      while (
+        await inMain((to) => {
+          const c = (window as unknown as { clock: Clock }).clock;
+          const next = [...c.timers].sort((a, b) => a[1].at - b[1].at)[0];
+          if (!next || next[1].at > to) {
+            c.now = to;
+            return false;
+          }
+          c.timers.delete(next[0]);
+          c.now = next[1].at;
+          next[1].fn();
+          return true;
+        }, to)
+      )
+        await settle();
+    };
+    // The check's result once it has one; an error it throws fails the test at the next look.
+    let ended: { still: boolean | "hidden" } | undefined;
+    let failed: unknown;
+    void inMain(stillFor, { frames: 2, maxMs: 10_000, id: 1, sample: { id: 7, trusted: true } }).then(
+      (still) => {
+        ended = { still };
+      },
+      (error: unknown) => {
+        failed = error;
+      },
+    );
+    const result = () => {
+      if (failed) throw failed;
+      return ended;
+    };
+    try {
+      await settle();
+      // The text changes at 0 ms, a frame with no change comes at 250, the text changes at 500.
+      await write("1");
+      await frame(0);
+      await until(249);
+      await frame(250);
+      await until(499);
+      await write("2");
+      await frame(500);
+      await until(749);
+      // Two changes of one part are no animation: the check still waits, for the change at 750.
+      expect(result(), "the check ended before the text's last change").toBeUndefined();
+      await write("final");
+      await frame(750);
+      expect(result(), "the check ended at the text's last change").toBeUndefined();
+      // Two frames with no change: the check ends, still.
+      await until(999);
+      await frame(1000);
+      await until(1249);
+      await frame(1250);
+      await expect.poll(result, { timeout: 5_000 }).toEqual({ still: true });
+    } finally {
+      await page.close();
+    }
+  });
 
   it("waits for a page the action navigates to that changes its text for a while, then stops", async () => {
     const page = await browser.newPage();
