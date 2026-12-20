@@ -1334,7 +1334,7 @@ a.d-card:focus-visible {
 /* Release pages (components/releases/), as the canvas Release and Releases boards            */
 /* ------------------------------------------------------------------------------------------ */
 
-/* Shared bits: a flexible gap, the overlapping avatars, the lit orb and the patch dot. */
+/* Shared bits: a flexible gap, the overlapping person orbs, the lit orb and the patch dot. */
 .d-gap {
   flex: 1;
 }
@@ -1343,13 +1343,12 @@ a.d-card:focus-visible {
   flex: none;
   align-items: center;
 }
-#nd-page .d-av {
-  display: inline-block;
-  flex: none;
-  border-radius: 50%;
-  background: var(--chip);
-  object-fit: cover;
-  box-shadow: 0 0 0 2px var(--win);
+/* A small person orb: the page's color around it to part it from the next, and no glow. */
+.tb-orb.d-av {
+  box-shadow:
+    0 0 0 2px var(--win),
+    inset 0 calc(var(--tb-orb-size) * -0.095) calc(var(--tb-orb-size) * 0.2) color-mix(in srgb, var(--a) 70%, #0a0620),
+    inset 0 calc(var(--tb-orb-size) * 0.05) calc(var(--tb-orb-size) * 0.13) rgba(255, 255, 255, 0.55);
 }
 .d-av + .d-av {
   margin-left: -9px;
@@ -1768,29 +1767,34 @@ a.d-card:focus-visible {
   gap: 24px;
   min-width: 0;
 }
-/* The avatar in the identity's ring, with the dial turning around it. */
+/* The person's orb, with the dial turning around it. */
 .d-ring {
-  --tb-orb-size: 104px;
-  position: relative;
   display: grid;
   flex: none;
   place-items: center;
   width: 104px;
   height: 104px;
   border-radius: 50%;
-  background: conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
-  box-shadow: 0 0 44px color-mix(in srgb, var(--a) 46%, transparent);
 }
-.d-ring img {
-  width: 92px;
-  height: 92px;
+/*
+ * The person's initial: white on a disc of the palette's color darkened with 30% of the ink of
+ * the orb's shadow. The disc is opaque, so the contrast is the same on every part of the orb and
+ * in both themes: 8.67:1 for school, 8.39:1 for work, 8.45:1 for personal.
+ */
+.d-person-l {
+  display: grid;
+  place-items: center;
+  width: 62%;
+  height: 62%;
   border-radius: 50%;
-  box-shadow: 0 0 0 4px var(--win);
-  object-fit: cover;
+  background: color-mix(in srgb, var(--a) 70%, #0a0620);
+  color: #fff;
+  font: 400 calc(var(--tb-orb-size) * 0.4) / 1 var(--serif);
 }
-.d-ring .tb-dial {
-  inset: -13px;
-  opacity: 0.26;
+.d-av .d-person-l {
+  width: 74%;
+  height: 74%;
+  font: 600 calc(var(--tb-orb-size) * 0.42) / 1 var(--sans);
 }
 .d-who-id {
   display: grid;
@@ -1838,16 +1842,12 @@ a.d-card:focus-visible {
     gap: 16px;
   }
   .d-ring {
-    --tb-orb-size: 76px;
     width: 76px;
     height: 76px;
   }
-  .d-ring img {
-    width: 66px;
-    height: 66px;
-  }
-  .d-ring .tb-dial {
-    inset: -9px;
+  /* The orb sets its size inline; on a phone the block draws it smaller. */
+  .d-ring > .tb-orb {
+    --tb-orb-size: 76px !important;
   }
   .d-who-people[data-single] .d-who-login {
     font-size: 30px;

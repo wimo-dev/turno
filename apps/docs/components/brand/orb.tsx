@@ -1,22 +1,24 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 /**
  * The identity mark: a lit sphere in the colors of the identity (--a, --a2, --a3, so it follows
  * data-id and the theme), the dial that keeps turning around it and the agent's cursor inside.
- * As on the Icon board, it carries the dial from 64 px up and the cursor from 32 px up; below
- * 24 px it has no glow. "s" (28 px) and "l" (188 px) are the two sizes of the docs boards, with
- * their own shadows. Styles: app/brand.css (tb-orb).
+ * It carries the dial from 64 px up and the cursor from 32 px up; below 24 px it has no glow. "s"
+ * (28 px) and "l" (188 px) are the two fixed sizes, with their own shadows. Anything passed as
+ * children sits at its center (a contributor's initial). Styles: app/brand.css (tb-orb).
  */
 export function Orb({
   size = "s",
   dial,
   cursor,
   className,
+  children,
 }: {
   size?: "s" | "l" | number;
   dial?: boolean;
   cursor?: boolean;
   className?: string;
+  children?: ReactNode;
 }) {
   const px = size === "s" ? 28 : size === "l" ? 188 : size;
   const classes = ["tb-orb"];
@@ -29,6 +31,7 @@ export function Orb({
     <span aria-hidden="true" className={classes.join(" ")} style={style}>
       {(dial ?? px >= 64) ? <i className="tb-dial" /> : null}
       {(cursor ?? px >= 32) ? <OrbCursor /> : null}
+      {children}
     </span>
   );
 }

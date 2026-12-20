@@ -64,7 +64,7 @@ export function releaseKind(version: string): ReleaseKind {
 }
 
 export interface Contributor {
-  /** The GitHub login: the name shown and the avatar in public/contributors/<login>.png. */
+  /** The GitHub login: the name shown, linked to the profile, and the letter on the person's orb. */
   login: string;
   /** Commits in the range that touch the package's folder. */
   commits: number;

@@ -5,7 +5,7 @@ import { PRODUCTS, type Product, parseTag } from "@/lib/release-frontmatter";
 import { type ReleaseContributors, type ReleasePage, releaseContributors, releaseKind, releasePages } from "@/lib/releases";
 import { source } from "@/lib/source";
 import { type FilterOption, Filter } from "@/components/site/filter";
-import { Avatars, logins } from "./contributors";
+import { logins, PeopleOrbs } from "./contributors";
 import { packageLabel, releaseDate } from "./data";
 import { Rhythm } from "./rhythm";
 import { releaseText } from "./text";
@@ -105,7 +105,7 @@ function People({ people, lang, size }: { people: ReleaseContributors; lang: str
   const first = people.people.filter((person) => person.first);
   return (
     <>
-      <Avatars people={people.people} size={size} />
+      <PeopleOrbs people={people.people} size={size} />
       <span className="d-meta">
         {logins(people.people)} · {t.commits(commits)}
       </span>
@@ -162,7 +162,7 @@ function LatestRelease({ page, notes, lang }: { page: ReleasePage; notes: Releas
         <div className="d-latest-foot">
           {people ? (
             <>
-              <Avatars people={people.people} size={30} />
+              <PeopleOrbs people={people.people} size={30} />
               <span className="d-meta">
                 {[logins(people.people), people.pullRequests > 0 ? t.pulls(people.pullRequests) : undefined, ...withLabels(page, lang)]
                   .filter(Boolean)

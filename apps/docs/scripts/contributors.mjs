@@ -3,16 +3,20 @@
 // people whose commits between the previous tag of the same package and this one touch the
 // package's folder, with their commit count and whether it is their first release, and the count
 // of pull requests in that range. The site builds on a shallow clone, so it reads this committed
-// file instead of git. Run it from a full clone with every tag after a release:
+// file instead of git.
+//
+// When: after the release tags of turno-cli or turno-browser are pushed, so that the new release
+// pages get their "Who made" block and the lists show who made the newest version. Until it runs,
+// a version with no entry simply has no such block. How: from the repository root of a clone with
+// the full history and every tag (git fetch --unshallow --tags), then commit the JSON:
 //
 //   node apps/docs/scripts/contributors.mjs
 //
 // The file keys people by GitHub login and never holds a name or an email address. A new author
-// needs a line in LOGINS below and an avatar in public/contributors/<login>.png, fetched once with:
-//
-//   curl -sL "https://github.com/<login>.png?size=160" -o apps/docs/public/contributors/<login>.png
+// needs a line in LOGINS below; the site draws each person as an orb with the login's first letter,
+// so there is no picture to fetch.
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -112,15 +116,8 @@ for (const [pkg, folder] of Object.entries(PACKAGES)) {
 if (unmapped.size > 0) {
   fail(
     `no GitHub login for ${[...unmapped].map((name) => `"${name}"`).join(", ")}. Add each to LOGINS in scripts/contributors.mjs ` +
-      "(the login is on the commit's page on GitHub), fetch the avatar as the comment at the top says, and run it again.",
+      "(the login is on the commit's page on GitHub) and run it again.",
   );
-}
-
-const logins = new Set(Object.values(releases).flatMap((release) => release.people.map((person) => person.login)));
-for (const login of logins) {
-  if (!existsSync(join(APP, "public/contributors", `${login}.png`))) {
-    fail(`public/contributors/${login}.png is missing; fetch it with the command at the top of this script`);
-  }
 }
 
 const data = {
