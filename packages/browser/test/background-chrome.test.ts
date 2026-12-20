@@ -377,22 +377,38 @@ describe.skipIf(reason !== undefined)(
       const tb = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], run);
       expect(tb("add", ID).status).toBe(0);
       expect(tb("background", "start", ID, "--headless").status).toBe(0);
+      // The page keeps its own list of its long tasks, to check the line against, in the DOM, where
+      // a read from outside the page's own scripts sees it.
       const busy = pages.url(
-        "<title>busy</title><button onclick='const t = Date.now(); while (Date.now() - t < 180);'>go</button>",
+        "<title>busy</title><script>const seen = []; new PerformanceObserver((list) => { for (const e of list.getEntries()) seen.push([e.startTime, e.duration]); document.documentElement.dataset.longTasks = JSON.stringify(seen); }).observe({ type: 'longtask' });</script><button onclick='const t = Date.now(); while (Date.now() - t < 180);'>go</button>",
       );
       tb("do", ID, "open", busy);
       const ref = /button "go" \[ref=(\w+)\]/.exec(tb("do", ID, "snapshot").stdout)?.[1];
+      const inPage = (fn: string) => {
+        const read = tb("do", ID, "call", "browser_evaluate", "--arg", `function=${fn}`, "--result-only");
+        expect(read.status, read.stderr).toBe(0);
+        return JSON.parse(read.stdout);
+      };
+      const from = inPage("() => performance.now()") as number;
       const click = tb("do", ID, "click", ref!, "--metrics");
       expect(click.status).toBe(0);
       const cpu = click.stdout.split("\n").filter((l) => l.startsWith("cpu: "));
       expect(cpu).toHaveLength(3);
       expect(cpu[0]).toMatch(/^cpu: the tab: script (\d+) ms, layout \d+ ms, style \d+ ms$/);
       expect(Number(/script (\d+) ms/.exec(cpu[0]!)![1])).toBeGreaterThanOrEqual(170);
-      // The handler's task is the longest, whatever else ran long on a loaded machine. The line is
-      // checked first, so a failure shows what was read.
-      expect(cpu[1]).toMatch(/^cpu: long tasks: \d+, longest \d+ ms/);
-      // The loop ends a fraction of a millisecond short of 180 ms when its start fell mid-millisecond.
-      expect(Number(/longest (\d+) ms/.exec(cpu[1]!)![1])).toBeGreaterThanOrEqual(175);
+      // The page's long tasks since just before the click, and among them the handler's (the loop
+      // ends a fraction of a millisecond short of 180 ms when its start fell mid-millisecond).
+      const seen = (
+        inPage("() => JSON.parse(document.documentElement.dataset.longTasks ?? '[]')") as [number, number][]
+      ).filter(([start]) => start >= from);
+      const handler = seen.find(([, duration]) => duration >= 175);
+      expect(handler, JSON.stringify(seen)).toBeDefined();
+      // The line counts at least one and its longest is at least the handler's. Its count is not
+      // held to the page's, which also sees tasks before the click and after the measurement. It
+      // is checked first, so a failure shows what was read.
+      expect(cpu[1]).toMatch(/^cpu: long tasks: [1-9]\d*, longest \d+ ms/);
+      const longest = Number(/longest (\d+) ms/.exec(cpu[1]!)![1]);
+      expect(longest, JSON.stringify(seen)).toBeGreaterThanOrEqual(Math.round(handler![1]));
       expect(cpu[2]).toMatch(/^cpu: its renderer process, every tab in it: main thread busy \d+ ms, JS heap [+-]\d/);
       // The call's phases come with it (`_meta.timing`): the click's own time and the wait after it.
       const phase = (name: string) => Number(new RegExp(`\\b${name} (\\d+(?:\\.\\d)?) ms`).exec(click.stdout)?.[1]);
