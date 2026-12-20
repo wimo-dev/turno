@@ -39,7 +39,6 @@
 #nd-docs-layout {
   --fd-layout-width: 1328px;
   position: relative;
-  isolation: isolate;
 }
 @media (min-width: 768px) {
   #nd-docs-layout {
@@ -52,8 +51,14 @@
   }
 }
 
-/* The drifting light (tb-veil) sits behind the three columns, inside the layout's own layer. */
+/*
+ * The drifting light (tb-veil) sits behind the three columns. Below zero it paints over the page
+ * color only (the body's, which is the canvas's) and under everything else; the layout makes no
+ * layer of its own, so the drawer of small screens still opens over the site header.
+ */
 #nd-docs-layout > .d-veil {
+  /* From under the header, whatever the page's length (tb-veil's top is a share of the height). */
+  top: calc(var(--tb-header-h) * -1);
   z-index: -1;
 }
 
@@ -683,8 +688,15 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   scrollbar-width: none;
 }
-#nd-page .d-cmd > [role="tablist"] > .tb-cbd {
+/* Fumadocs puts the label (the three dots) first in the list, pushed away with an auto margin. */
+#nd-page .d-cmd > [role="tablist"] > span:first-child {
+  display: flex;
+  flex: none;
   margin: 0 8px 0 0;
+}
+/* The upgrade block of a release page spaces its own parts. */
+#nd-page .d-up .d-cmd {
+  margin-top: 0;
 }
 #nd-page .d-cmd [role="tab"] {
   flex: none;
@@ -732,6 +744,36 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 }
 #nd-page .d-cmd .d-cpy:focus-visible {
   outline-color: var(--av);
+}
+
+/* Other tabs an MDX page writes (<Tabs> and <Tab>): a rounded card with the tabs as pills. */
+#nd-page div[data-orientation="horizontal"]:has(> [role="tablist"]):not(.d-cmd) {
+  margin: 18px 0 0;
+  border: 0;
+  border-radius: 16px;
+  background: var(--win);
+  box-shadow: var(--d-ring), var(--d-drop);
+}
+#nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tablist"] {
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+}
+#nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tablist"] [role="tab"] {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 13px/1 var(--sans);
+}
+#nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tablist"] [role="tab"][data-state="active"] {
+  background: var(--chip);
+  color: var(--ink);
+}
+#nd-page div[data-orientation="horizontal"]:not(.d-cmd) > [role="tabpanel"] {
+  border-radius: 0 0 16px 16px;
+  background: transparent;
 }
 
 /* ------------------------------------------------------------------------------------------ */
