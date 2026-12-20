@@ -11,8 +11,8 @@ import type { UpstreamTab } from "./upstream.js";
  *
  * This wait ends as soon as the page is done with the action:
  *
- * - the requests the action started have finished, and none started for `GRACE_MS`, or none
- *   started at all in that window;
+ * - the requests the action started have finished or failed, and none started for `GRACE_MS`,
+ *   or none started at all in that window;
  * - after a navigation of the top document, it has committed and reached `DOMContentLoaded`;
  * - no element, attribute or text of the page changed for two animation frames (a frame or 50 ms,
  *   whichever comes first: a page behind its popup draws few frames; a hidden one draws none, so
@@ -90,11 +90,11 @@ const DEFAULT_SETTLE_MS = 500;
  * without a cast.
  */
 export interface SettlePage {
-  on(event: "request", listener: (request: SettleRequest) => void): unknown;
+  on(event: "request" | "requestfailed", listener: (request: SettleRequest) => void): unknown;
   on(event: "framenavigated", listener: (frame: SettleFrame) => void): unknown;
   on(event: "close", listener: () => void): unknown;
   on(event: "popup", listener: (popup: SettlePage) => void): unknown;
-  off(event: "request", listener: (request: SettleRequest) => void): unknown;
+  off(event: "request" | "requestfailed", listener: (request: SettleRequest) => void): unknown;
   off(event: "framenavigated", listener: (frame: SettleFrame) => void): unknown;
   off(event: "close", listener: () => void): unknown;
   off(event: "popup", listener: (popup: SettlePage) => void): unknown;
@@ -116,9 +116,9 @@ export interface SettlePage {
  * (`Page.windowOpen`, on a CDP session), and the popup's first request shows on the context.
  */
 export interface SettleContext {
-  on(event: "request", listener: (request: SettleRequest) => void): unknown;
+  on(event: "request" | "requestfailed", listener: (request: SettleRequest) => void): unknown;
   on(event: "page", listener: (page: SettlePage) => void): unknown;
-  off(event: "request", listener: (request: SettleRequest) => void): unknown;
+  off(event: "request" | "requestfailed", listener: (request: SettleRequest) => void): unknown;
   off(event: "page", listener: (page: SettlePage) => void): unknown;
   newCDPSession?(target: SettlePage | SettleFrame): Promise<SettleCDPSession>;
 }
@@ -450,6 +450,16 @@ class ActionWatch {
   private readonly context: SettleContext | undefined;
   private wake: (() => void) | undefined;
   private readonly onRequest = (request: SettleRequest) => this.request(request);
+  /**
+   * A request that fails after its answer came (a body aborted, a child frame's document
+   * replaced) ends here: Playwright never settles its `finished()`. Heard on the page and on the
+   * context, where a popup's first request is heard.
+   */
+  private readonly onFailed = (request: SettleRequest) => {
+    let ended = this.pending.delete(request);
+    for (const opening of this.openings) if (opening.request === request) ended = this.openings.delete(opening);
+    if (ended) this.bump();
+  };
   private readonly onNavigated = (frame: SettleFrame) => {
     if (frame !== this.page.mainFrame()) return;
     this.committed = true;
@@ -520,11 +530,13 @@ class ActionWatch {
   ) {
     this.settle = timings.settle;
     page.on("request", this.onRequest);
+    page.on("requestfailed", this.onFailed);
     page.on("framenavigated", this.onNavigated);
     page.on("close", this.onClose);
     page.on("popup", this.onPopup);
     this.context = opens ? page.context?.() : undefined;
     this.context?.on("request", this.onContextRequest);
+    this.context?.on("requestfailed", this.onFailed);
     this.context?.on("page", this.onContextPage);
     opens?.listeners.add(this.onWindowOpen);
   }
@@ -554,12 +566,16 @@ class ActionWatch {
 
   dispose(): void {
     this.page.off("request", this.onRequest);
+    this.page.off("requestfailed", this.onFailed);
     this.page.off("framenavigated", this.onNavigated);
     this.page.off("close", this.onClose);
     this.page.off("popup", this.onPopup);
     this.context?.off("request", this.onContextRequest);
+    this.context?.off("requestfailed", this.onFailed);
     this.context?.off("page", this.onContextPage);
     this.opens?.listeners.delete(this.onWindowOpen);
+    // A request still pending stays out of reach once the wait is over.
+    this.pending.clear();
     this.wake?.();
   }
 
