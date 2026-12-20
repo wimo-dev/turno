@@ -109,7 +109,7 @@ const VIZ: Record<string, (card: HTMLElement) => void> = {
   },
   // The steps pop in, then the wrong ones pulse three times.
   replay: (card) => {
-    const dots = Array.from(card.querySelectorAll('[data-k="fine"], [data-k="bad"]'));
+    const dots = Array.from(card.querySelectorAll('[data-k="fine"], [data-k="bad"], [data-k="refused"], [data-k="skip"]'));
     dots.forEach((dot, i) => from(dot, { scale: "0", opacity: "0" }, 350, 200 + i * 12, EASE.back));
     for (const bad of card.querySelectorAll('[data-k="bad"]')) {
       bad.animate([{ scale: "1" }, { scale: "1.7" }], { duration: 320, delay: 1000, iterations: 6, direction: "alternate", easing: SINE_IN_OUT });

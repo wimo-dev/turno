@@ -84,6 +84,15 @@ export const SNAPSHOT_KEPT = [0, 3, 6, 9, 13, 17, 20, 24, 27, 30];
 /** The time drawing: the bar of 0.20.0 ends at 13,676 / 16,969 of the bar of 0.19.0. */
 export const RACE_SHARE = "80.6%";
 
-/** The replay drawing: five replays of nine steps, and the steps that clicked the wrong element. */
+/**
+ * The replay drawing, from the result file the flows page links (2026-11-30): a row for each of
+ * the five variants of the form (normal, moved, shuffled, relabeled, swapped), each row the three
+ * replays of its three steps. Before the check, the third step of every swapped replay clicked the
+ * wrong element. With it, the relabeled field is refused at the first step, and since a replay
+ * stops at a refused step its other two steps are not reached; the swapped button is refused at
+ * the third step. 33 steps land on the recorded element, 6 are refused, 6 are not reached.
+ */
 export const REPLAY_STEPS = 45;
-export const REPLAY_WRONG = [12, 23, 37];
+export const REPLAY_WRONG = [38, 41, 44];
+export const REPLAY_REFUSED = [27, 30, 33, 38, 41, 44];
+export const REPLAY_UNREACHED = [28, 29, 31, 32, 34, 35];

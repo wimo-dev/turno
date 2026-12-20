@@ -7,7 +7,9 @@ import {
   MEMORY_IN_USE,
   type MeasureId,
   RACE_SHARE,
+  REPLAY_REFUSED,
   REPLAY_STEPS,
+  REPLAY_UNREACHED,
   REPLAY_WRONG,
   SNAPSHOT_KEPT,
   SNAPSHOT_LINES,
@@ -143,7 +145,11 @@ function Replays({ m }: { m: MeasuredCopy["replay"] }) {
       </div>
       <div className={s.dotGrid}>
         {range(REPLAY_STEPS).map((i) => (
-          <i key={i} className={s.dot} data-k="fine" />
+          <i
+            key={i}
+            className={s.dot}
+            data-k={REPLAY_REFUSED.includes(i) ? "refused" : REPLAY_UNREACHED.includes(i) ? "skip" : "fine"}
+          />
         ))}
       </div>
     </div>

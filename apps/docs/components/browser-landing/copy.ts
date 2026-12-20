@@ -699,12 +699,13 @@ const en: LandingCopy = {
       date: "2026-11-30",
       how: "how",
       path: "/docs/browser/flows#the-element-must-be-the-same-one",
-      figure: "Two grids of 45 steps, five replays of nine steps. Before, three steps clicked the wrong element. After, none.",
+      figure:
+        "Two grids of 45 steps, a row for each of five variants of a form, each row three replays of three steps. Before the check: 45 steps, 3 on the wrong element. With the check: 39 steps reached, 33 on the recorded element, 6 refused, none on the wrong one; a replay stops at a refused step, so 6 steps were not reached.",
       was: "before, 3 wrong",
-      now: "each step checks its element",
+      now: "with the check, 6 refused",
       unit: "wrong clicks",
       down: "down from 3 in 45 steps",
-      text: "A flow replayed on five changed versions of a form: 3 clicks on the wrong element in 45 steps before each step checked its element, none after.",
+      text: "A flow of three steps replayed 3 times on each of five variants of a form. Before each step checked its element, 3 of 45 steps hit the wrong element. With the check, 39 steps were reached: 33 on the recorded element, 6 refused, none on the wrong one.",
     },
   },
   compare: {
@@ -1399,12 +1400,12 @@ const es: LandingCopy = {
       how: "cómo",
       path: "/docs/browser/flows#the-element-must-be-the-same-one",
       figure:
-        "Dos cuadrículas de 45 pasos, cinco repeticiones de nueve pasos. Antes, tres pasos hicieron clic en el elemento equivocado. Después, ninguno.",
+        "Dos cuadrículas de 45 pasos, una fila por cada una de cinco variantes de un formulario, cada fila con tres repeticiones de tres pasos. Antes de la revisión: 45 pasos, 3 en el elemento equivocado. Con la revisión: 39 pasos alcanzados, 33 en el elemento grabado, 6 rechazados y ninguno en el equivocado; una repetición se detiene en un paso rechazado, así que 6 pasos no se alcanzaron.",
       was: "antes, 3 errados",
-      now: "cada paso revisa su elemento",
+      now: "con la revisión, 6 rechazados",
       unit: "clics errados",
       down: "bajó de 3 en 45 pasos",
-      text: "Un flujo repetido en cinco versiones modificadas de un formulario: 3 clics en el elemento equivocado en 45 pasos antes de que cada paso revisara su elemento, ninguno después.",
+      text: "Un flujo de tres pasos repetido 3 veces en cada una de cinco variantes de un formulario. Antes de que cada paso revisara su elemento, 3 de 45 pasos dieron en el elemento equivocado. Con la revisión se alcanzaron 39 pasos: 33 en el elemento grabado, 6 rechazados y ninguno en el equivocado.",
     },
   },
   compare: {
