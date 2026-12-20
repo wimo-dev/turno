@@ -1,0 +1,40 @@
+/* The marks of the agents, the driver and the browsers (marks.tsx), the .mk of the Main board. */
+
+.mk {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font: 500 11.5px/1 var(--sans);
+}
+.tile {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 8px 16px -10px rgba(18, 12, 40, 0.5),
+    inset 0 0 0 1px rgba(21, 20, 29, 0.1);
+  overflow: hidden;
+}
+.row {
+  flex-direction: row;
+  gap: 10px;
+  font-size: 14px;
+}
+.on > .tile {
+  box-shadow:
+    0 0 0 2px var(--page),
+    0 0 0 4px var(--at);
+}
+.tile img {
+  display: block;
+  border-radius: 7px;
+}
+.letters {
+  color: #15141d;
+  font: 400 21px/1 var(--serif);
+}

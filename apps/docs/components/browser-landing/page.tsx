@@ -1,5 +1,6 @@
 import { BROWSER_AGENTS, joinList } from "@/lib/browser-agents";
 import { localePath } from "@/lib/layout.shared";
+import { Compare } from "./compare";
 import { landingCopy } from "./copy";
 import { fill } from "./fill";
 import { Hero } from "./hero";
@@ -24,6 +25,7 @@ export function BrowserLanding({ lang }: { lang: string }) {
       <Pitch copy={t.pitch} />
       <Problems copy={t.problems} lang={lang} />
       <Measured copy={t.measured} lang={lang} />
+      <Compare copy={t.compare} lang={lang} />
     </LandingShell>
   );
 }

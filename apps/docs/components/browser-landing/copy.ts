@@ -180,12 +180,41 @@ export interface MeasuredCopy {
   replay: MeasureCopy & { was: string; now: string };
 }
 
+export interface CompareRow {
+  name: string;
+  /** Its mark in /browser/logos/; turno browser has none (its own window mark is drawn). */
+  logo?: string;
+  cells: [string, string, string, string];
+}
+
+export interface CompareCopy {
+  title: Marked;
+  lead: string;
+  /** The three steps of a call: who does it, and what. */
+  way: { lead: string; before: string; code?: string; after?: string }[];
+  /** The layered drawing, for screen readers; {agents} is the list of agents. */
+  figure: string;
+  agents: string;
+  core: string;
+  driver: string;
+  browser: string;
+  /** The labels on the line between the layers, top to bottom. */
+  hops: [string, string, string];
+  /** The parts of turno browser in the middle layer, in the order of their icons. */
+  parts: string[];
+  head: [string, string, string, string, string];
+  rows: CompareRow[];
+  note: Linked;
+  notePath: string;
+}
+
 export interface LandingCopy {
   meta: { title: string; description: string };
   hero: HeroCopy;
   pitch: PitchCopy;
   problems: ProblemsCopy;
   measured: MeasuredCopy;
+  compare: CompareCopy;
 }
 
 const en: LandingCopy = {
@@ -529,6 +558,123 @@ const en: LandingCopy = {
       down: "down from 3 in 45 steps",
       text: "A flow replayed on five changed versions of a form: 3 clicks on the wrong element in 45 steps before each step checked its element, none after.",
     },
+  },
+  compare: {
+    title: { before: "The layer", em: "above the driver." },
+    lead: "A driver moves the browser. turno browser decides which browser that is, whose session it carries, which secrets reach the page and never a result, which clicks wait for you, and how long it stays open. Playwright is underneath.",
+    way: [
+      { lead: "Your agent asks.", before: "A tool call such as ", code: "browser_click", after: ", over MCP." },
+      { lead: "turno browser decides.", before: "Whose signed-in profile, whether the policy allows the site, and whether this click is yours." },
+      { lead: "The driver acts.", before: "Playwright moves the Chrome, Brave or Edge you already have." },
+    ],
+    figure:
+      "Four layers, top to bottom: your agents ({agents}), turno browser with its ten parts, the driver Playwright, and the browser: Chrome, Brave or Edge. A call travels from the top layer to the bottom one.",
+    agents: "your agents",
+    core: "turno browser",
+    driver: "the driver",
+    browser: "the browser",
+    hops: ["MCP · browser_click", "allowed · the click", "signed-in profile"],
+    parts: [
+      "identities",
+      "vault and passkeys",
+      "person steps",
+      "the last click",
+      "policy",
+      "tabs and lifecycle",
+      "shared tabs",
+      "record, teach and replay",
+      "live view",
+      "portable sessions",
+    ],
+    head: ["next to the tools you know", "where the browser runs", "passwords and the model", "left open on a laptop", "license and cost"],
+    rows: [
+      {
+        name: "turno browser",
+        cells: [
+          "Your machine: your installed Chrome, one persistent profile per identity.",
+          "A vault per identity in the system's secret store. The agent never sees the values, and they are hidden from later results.",
+          "Chrome closes after 15 minutes without a call. 8 pages at most, unused ones parked.",
+          "Apache-2.0, free.",
+        ],
+      },
+      {
+        name: "Playwright MCP",
+        logo: "playwright.png",
+        cells: [
+          "Your machine: Chrome, Firefox, WebKit or Edge.",
+          "A secrets file whose values are replaced in tool responses. Its docs call this a convenience, not a security feature.",
+          "Headless closes after an hour without a call. A headed browser stays open unless you set it.",
+          "Apache-2.0, free.",
+        ],
+      },
+      {
+        name: "chrome-devtools-mcp",
+        logo: "chrome-devtools.png",
+        cells: [
+          "Your machine: Chrome or Chrome for Testing.",
+          "Its docs say it exposes the browser's content to the MCP client.",
+          "It starts the browser only when a tool needs one.",
+          "Apache-2.0, free. Usage statistics go to Google unless you opt out.",
+        ],
+      },
+      {
+        name: "browser-use",
+        logo: "browser-use.png",
+        cells: [
+          "Browser Use Cloud by default, or a local Chrome or Chromium.",
+          "The model types a secret by name and the value is redacted. Its docs say this is not a sandbox.",
+          "In its cloud, the browser takes no memory on your machine.",
+          "MIT library. Models and cloud browsers are billed per use.",
+        ],
+      },
+      {
+        name: "Stagehand",
+        logo: "browserbase.png",
+        cells: [
+          "A local Chrome, or Browserbase.",
+          "Your code fills credentials, so the values never reach the model.",
+          "On Browserbase, the browser takes no memory on your machine.",
+          "MIT. Its actions call a model you pay for.",
+        ],
+      },
+      {
+        name: "Steel",
+        logo: "steel.png",
+        cells: [
+          "Steel Cloud, or self-hosted with Docker or Node.",
+          "Its MCP server hands the browser to a person at a login and redacts credentials.",
+          "In its cloud, the browser takes no memory on your machine.",
+          "Apache-2.0. Steel Cloud starts with free credits, then usage.",
+        ],
+      },
+      {
+        name: "Browserbase",
+        logo: "browserbase.png",
+        cells: [
+          "Browserbase's cloud.",
+          "A 1Password integration fills a login the user approves.",
+          "In its cloud, the browser takes no memory on your machine.",
+          "Hosted: a free plan, then billed per browser hour.",
+        ],
+      },
+      {
+        name: "agent-browser",
+        logo: "vercel-labs.png",
+        cells: [
+          "Your machine, or a cloud provider.",
+          "An encrypted auth vault. Its docs say passwords in it never reach the model's context.",
+          "A headless browser closes after an hour without commands.",
+          "Apache-2.0, free.",
+        ],
+      },
+    ],
+    note: {
+      before:
+        "Every claim about another project comes from its own docs or repository, checked on 2026-11-19. Projects change quickly, so check theirs before you decide. turno browser does not run in the cloud, has no SDK and does not do performance profiling: ",
+      link: "the full comparison says when each one is the better choice",
+      after: ". Names and marks belong to their projects.",
+    },
+    notePath: "/docs/browser/alternatives",
   },
 };
 

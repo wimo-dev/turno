@@ -17,6 +17,8 @@ import { EASE, prefersReducedMotion } from "@/components/brand/ease";
  * data-scrub="tilt"  a figure: leans back 16 degrees until it is three quarters of a window in.
  *
  * data-reveal="mc"   a measurement card: its drawing plays (by data-viz) when it scrolls in.
+ * data-reveal="lay"  the layered drawing: its layers drop in, then a pulse travels down it and
+ *                    the marks of each layer it reaches bounce, over and over.
  *
  * A reveal hides only what starts below the window, and plays once when it scrolls in. A kind
  * marked `always` also plays when it was already in view (its show starts from hidden values
@@ -108,6 +110,72 @@ const VIZ: Record<string, (card: HTMLElement) => void> = {
   },
 };
 
+const POWER2_IN_OUT = "cubic-bezier(0.455, 0.03, 0.515, 0.955)";
+const LAY_FROM = { opacity: "0", translate: "0 -26px", scale: "0.96" };
+
+/**
+ * The loop of the layered drawing (compare.tsx): the marks of the top layer bounce, the pulse
+ * drops to the next layer, its marks bounce, and so on to the browsers; then it waits 0.9 s and
+ * starts again. One infinite animation per element over the length of a round. Positions are
+ * layout offsets inside the drawing, read once.
+ */
+function layers(lay: HTMLElement, delay: number): () => void {
+  const slabs = Array.from(lay.querySelectorAll<HTMLElement>("[data-slab]"));
+  const pulse = lay.querySelector<HTMLElement>("[data-pulse]");
+  if (slabs.length < 4 || !pulse) return () => {};
+  const base = pulse.offsetTop + 6;
+  const top = (el: HTMLElement) => el.offsetTop - base;
+  const bottom = (el: HTMLElement) => el.offsetTop + el.offsetHeight - base;
+
+  const BLIP = 500;
+  const UP = 160;
+  const EACH = 50;
+  const DROP = 500;
+  const scales = [1.1, 1.05, 1.08, 1.12];
+  const blips: { el: Element; at: number; scale: number }[] = [];
+  const drops: { at: number; from: number; to: number }[] = [];
+  let t = 0;
+  slabs.slice(0, 4).forEach((slab, i) => {
+    const marks = Array.from(slab.querySelectorAll("[data-blip]"));
+    marks.forEach((el, j) => blips.push({ el, at: t + j * EACH, scale: scales[i] ?? 1.1 }));
+    t += BLIP + Math.max(0, marks.length - 1) * EACH;
+    const next = slabs[i + 1];
+    if (i < 3 && next) {
+      drops.push({ at: t, from: bottom(slab), to: top(next) });
+      t += DROP;
+    }
+  });
+  const round = t + 900;
+  const at = (ms: number) => ms / round;
+  const timing = { duration: round, delay, iterations: Number.POSITIVE_INFINITY };
+
+  const animations = blips.map(({ el, at: start, scale }) =>
+    el.animate(
+      [
+        { offset: 0, scale: "1", translate: "0 0" },
+        { offset: at(start), scale: "1", translate: "0 0", easing: EASE.power2 },
+        { offset: at(start + UP), scale: String(scale), translate: "0 -2px", easing: POWER2_IN_OUT },
+        { offset: at(start + BLIP), scale: "1", translate: "0 0" },
+        { offset: 1, scale: "1", translate: "0 0" },
+      ],
+      timing,
+    ),
+  );
+  const path: Keyframe[] = [];
+  const first = drops[0];
+  if (first) path.push({ offset: 0, translate: `0 ${first.from}px` });
+  for (const drop of drops) {
+    path.push({ offset: at(drop.at), translate: `0 ${drop.from}px`, easing: POWER1_IN });
+    path.push({ offset: at(drop.at + DROP), translate: `0 ${drop.to}px` });
+  }
+  const last = drops[drops.length - 1];
+  if (last) path.push({ offset: 1, translate: `0 ${last.to}px` });
+  animations.push(pulse.animate(path, timing));
+  return () => {
+    for (const animation of animations) animation.cancel();
+  };
+}
+
 const REVEALS: Record<string, Reveal> = {
   hd: {
     hide: (el) => {
@@ -126,6 +194,19 @@ const REVEALS: Record<string, Reveal> = {
   rvg: {
     hide: (el) => set(el.children, RVG_FROM),
     show: (el) => enter(el.children, RVG_FROM, 950, 0, 90),
+  },
+  lay: {
+    always: true,
+    hide: (el) => set(el.querySelectorAll("[data-slab], [data-hop]"), LAY_FROM),
+    show: (el, armed) => {
+      if (armed) {
+        Array.from(el.querySelectorAll("[data-slab], [data-hop]")).forEach((part, i) => {
+          for (const key of Object.keys(LAY_FROM)) (part as HTMLElement).style.removeProperty(key);
+          from(part, LAY_FROM, 800, i * 110, EASE.back);
+        });
+      }
+      return layers(el, armed ? 2000 : 900);
+    },
   },
   mc: {
     always: true,
