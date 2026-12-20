@@ -268,6 +268,7 @@ export interface WatchCopy {
   now: string;
   steps: string;
   live: {
+    /** For screen readers; {identity} and {agent} are those of the demo's default identity. */
     figure: string;
     name: string;
     effects: [string, string, string];
@@ -335,7 +336,7 @@ export interface InstallCopy {
   anyClient: string;
   agent: {
     title: string;
-    /** The prompt as the page shows it, and as the button copies it. */
+    /** The prompt as the page shows it, and as the button copies it ({agentId}: an agent's id). */
     shown: string;
     prompt: string;
     copy: string;
@@ -922,7 +923,7 @@ const en: LandingCopy = {
     steps: "steps",
     live: {
       figure:
-        "The live view of the identity school while Claude Code types into the Hours field of a timesheet: the agent's tab on the left with the field outlined, the step it runs now and the ones before it on the right, and a timeline below with Pause and Hand back.",
+        "The live view of the identity {identity} while {agent} types into the Hours field of a timesheet: the agent's tab on the left with the field outlined, the step it runs now and the ones before it on the right, and a timeline below with Pause and Hand back.",
       name: "turno live",
       effects: ["Full", "Balanced", "Calm"],
       url: "campus.example.edu/timesheet",
@@ -1032,7 +1033,7 @@ const en: LandingCopy = {
       shown:
         "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name: it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand.",
       prompt:
-        "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name (for example claude-code): it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand. The docs are at https://turno.wimo.dev/llms.txt.",
+        "Set up turno-browser for me. Run `npm install --global turno-browser`. Ask me what to call the identity, then run `turno-browser init --identity <name> --agent <agent> --yes` with your own agent name (for example {agentId}): it creates the identity and registers it with you. In your session it skips the sign-in, so tell me to run `turno-browser login <name>` myself: I sign in by hand. The docs are at https://turno.wimo.dev/llms.txt.",
       copy: "Copy a prompt for your agent",
       copied: "Copied. Paste it into your agent.",
     },
@@ -1055,15 +1056,702 @@ const en: LandingCopy = {
 };
 
 /*
- * Spanish: the metadata is today's Spanish title and description of /browser. Every other string
- * falls back to English until Phase 2b writes the Spanish landing.
+ * Spanish. The metadata is today's Spanish title and description of /browser. Sentences that the
+ * old page (components/browser-page) already had in Spanish keep its wording. Sample pages
+ * (GitHub, Hacker News, campus.example.edu), tool results, commands and names stay in English,
+ * as the product shows them; turno browser's own words and the page's are in Spanish.
  */
 const es: LandingCopy = {
-  ...en,
   meta: {
     title: "turno-browser: Un navegador que tus agentes usan con tus cuentas",
     description:
       "Un navegador que tus agentes usan con tus cuentas. Inicia sesión con tus contraseñas, códigos y passkeys sin mostrárselos al modelo, y te deja a ti los clics que importan.",
+  },
+  hero: {
+    label: "turno browser",
+    tagline: { before: "Un navegador que tus agentes usan ", em: "con tus cuentas." },
+    you: "tú",
+    satellites: {
+      signed: "github.com",
+      vault: "iniciar sesión",
+      vaultNote: "desde la bóveda",
+      click: "pago",
+      clickNote: "tuyo",
+      tabs: "8 pestañas",
+      replay: "repetir",
+    },
+    window: {
+      otherTabs: ["campus.example.edu", "docs.example.com"],
+      driving: "{agent} está manejando",
+      steps: "Pasos",
+      pause: "Pausar",
+      stepsNote: "Lo que escribe el agente aparece aquí como un número de caracteres.",
+      figure: "Una ventana de Chrome de la identidad {identity} en {url}, manejada por {agent}, con sus pasos listados en el panel lateral. {say}",
+    },
+    moments: {
+      signed: {
+        label: "con sesión",
+        tab: "wimo-dev/turno",
+        url: "github.com/wimo-dev/turno",
+        ask: "Abre el repo de turno en GitHub",
+        say: "Ya tenía la sesión iniciada. Las cookies estaban en este perfil.",
+        steps: [
+          ["browser_navigate", "github.com/wimo-dev/turno"],
+          ["browser_snapshot", "con sesión iniciada, sin página de login"],
+          ["browser_read", "README.md"],
+        ],
+      },
+      vault: {
+        label: "bóveda",
+        tab: "Sign in to GitHub",
+        url: "github.com/login",
+        ask: "Inicia sesión en GitHub por mí",
+        say: "Sesión iniciada. Nunca vi la contraseña.",
+        steps: [
+          ["browser_navigate", "github.com/login"],
+          ["browser_login", 'sitio "github", desde la bóveda'],
+          ["3 campos llenados", "ocultos como [vault: ...]"],
+        ],
+      },
+      click: {
+        label: "tu clic",
+        tab: "Fall term fees",
+        url: "campus.example.edu/fees",
+        ask: "Paga mis cuotas del semestre de otoño",
+        say: "Este clic paga, así que es tuyo.",
+        steps: [
+          ["browser_navigate", "campus.example.edu/fees"],
+          ["browser_snapshot", "un total de $95.50"],
+          ["browser_click", "sin clic: es tuyo"],
+        ],
+      },
+      tabs: {
+        label: "pestañas",
+        tab: "Hacker News",
+        url: "news.ycombinator.com",
+        ask: "Lee estas ocho páginas",
+        say: "Cinco páginas en pausa. Chrome sigue ligero.",
+        steps: [
+          ["browser_tabs", "8 páginas abiertas"],
+          ["5 pestañas en pausa", "sin uso por 5 minutos"],
+          ["browser_navigate", "news.ycombinator.com"],
+        ],
+      },
+      replay: {
+        label: "repetir",
+        tab: "Timesheet",
+        url: "campus.example.edu/timesheet",
+        ask: "Envía el registro de horas de esta semana",
+        say: "Corrí tu flujo otra vez, paso a paso.",
+        steps: [
+          ["browser_replay", "submit-timesheet"],
+          ["revisé cada elemento", "igual que al grabarlo"],
+          ["4 de 4 pasos", "listo"],
+        ],
+      },
+    },
+    scenes: {
+      signed: {
+        owner: "wimo-dev",
+        repo: "turno",
+        visibility: "Public",
+        status: "con sesión iniciada",
+        nav: ["Code", "Issues", "Pull requests", "Releases"],
+        files: [
+          ["apps", "docs site and landing"],
+          ["packages", "turno, browser, core"],
+          ["bench", "results, with the method"],
+          ["README.md", "Apache-2.0"],
+        ],
+        note: "La página abre con la sesión iniciada: las cookies ya estaban en el perfil.",
+      },
+      vault: {
+        title: "Sign in to GitHub",
+        user: "dev-{identity}",
+        fromVault: "desde la bóveda",
+        oneTime: "código de un solo uso",
+        submit: "Sign in",
+        modelLabel: "lo que ve el modelo",
+        model: {
+          before:
+            'Filled the username, password and one-time code of "github" from the vault of identity "{identity}" on https://github.com. The values are hidden as ',
+          em: "[vault: ...]",
+          after: " in every result.",
+        },
+      },
+      click: {
+        warning: "Sin clic. Este clic paga $95.50, así que es tuyo.",
+        title: "Fall term fees",
+        lines: [
+          ["Tuition, one course", "$80.00"],
+          ["Library", "$15.50"],
+        ],
+        total: ["Total", "$95.50"],
+        pay: "Pay $95.50",
+        note: "el último clic es tuyo",
+      },
+      tabs: {
+        pages: [
+          { host: "news.ycombinator.com", state: "la pestaña del agente", kind: "agent" },
+          { host: "github.com", state: "activa", kind: "running" },
+          { host: "en.wikipedia.org", state: "activa", kind: "running" },
+          { host: "docs.example.com", state: "en pausa", kind: "parked" },
+          { host: "docs.example.com/api", state: "en pausa", kind: "parked" },
+          { host: "campus.example.edu", state: "en pausa", kind: "parked" },
+          { host: "library.example.org", state: "en pausa", kind: "parked" },
+          { host: "example.com", state: "en pausa", kind: "parked" },
+        ],
+        note: "Máximo 8 páginas. Una que nadie usa pasa a pausa a los 5 minutos, y Chrome se cierra tras 15 minutos sin llamadas. La siguiente llamada lo abre otra vez, con la sesión iniciada.",
+      },
+      replay: {
+        name: "submit-timesheet",
+        sub: "un flujo que enseñaste una vez",
+        steps: [
+          { text: 'browser_login { site: "campus" }', tag: "mismo elemento" },
+          { text: "Clic en Timesheet", tag: "mismo elemento" },
+          { text: "Escribir en Hours", tag: "parámetro", param: true },
+          { text: "Clic en Submit", tag: "mismo elemento" },
+        ],
+        note: "4 de 4 pasos, cada uno en su elemento grabado. Un paso cuyo elemento cambió se rechaza, nunca recibe el clic.",
+      },
+    },
+    momentsLabel: "El momento que muestra la ventana",
+    identitiesLabel: "La identidad",
+    install: {
+      command: "npm install --global turno-browser",
+      copy: "Copiar",
+      copied: "Copiado",
+      label: "Copiar el comando de instalación",
+    },
+    docs: "Leer la documentación",
+    platforms: "Código abierto · Apache-2.0 · macOS, Linux y Windows · para {agents}",
+    and: "y",
+  },
+  pitch: {
+    statements: [
+      { line: { before: "Todo agente abre un navegador ", em: "sin nadie con sesión iniciada." }, drawing: "Inicia sesión para continuar" },
+      { line: { before: "O renta uno ", em: "en la nube de alguien más." }, drawing: "cobrado por hora" },
+      { line: { before: "", em: "Dale al tuyo el que ya tienes." }, drawing: "con sesión iniciada, en tu máquina", accent: true },
+    ],
+    paragraph:
+      "turno browser es un servidor MCP en tu máquina. Maneja el Chrome, Brave o Edge que ya tienes, con un perfil con sesión iniciada por identidad. Inicia sesión con tus contraseñas, códigos y passkeys sin mostrárselos al modelo, y te deja a ti los clics que importan.",
+    facts: ["Más de 70 herramientas desde el primer arranque", "Sin navegador en la nube, sin telemetría", "Sin cuenta, sin API key", "Sin cobro por hora"],
+  },
+  problems: {
+    title: { before: "Empieza por ", em: "tu problema." },
+    lead: "Cinco cosas salen mal cuando un agente tiene un navegador. Elige la tuya y mira qué hace turno browser al respecto.",
+    label: "Problemas",
+    pay: "Pay",
+    tool: "tool",
+    items: {
+      identities: {
+        name: "identidades",
+        problem: "Mi agente abre un navegador sin mi sesión",
+        kicker: "un perfil por identidad",
+        title: { before: "Con la sesión iniciada ", em: "antes de que llegue el agente." },
+        body: "Cada identidad es un perfil real de Chrome en tu máquina. Inicias sesión a mano una vez y las cookies se quedan ahí. Después el agente abre ese mismo navegador y sigue donde lo dejaste.",
+        note: "El perfil guarda cookies vivas. Trata su carpeta como credenciales.",
+        link: { text: "Identidades y ajustes", path: "/docs/browser/identities" },
+        rows: [
+          { cmd: "turno-browser add school", out: ['identity "school" ready at ~/.local/share/turno/browser/identities/school'] },
+          {
+            cmd: "turno-browser login school",
+            out: [
+              'Opening Chrome for identity "school". Sign in to your sites, then close the window to save the session.',
+              "Saved. Sites you opened: campus.example.edu. The agent starts with the same cookies on them.",
+            ],
+          },
+          { tool: "browser_navigate", note: "El agente abre el sitio en ese perfil, con la sesión ya iniciada." },
+        ],
+      },
+      vault: {
+        name: "bóveda",
+        problem: "No quiero que un modelo vea mis contraseñas",
+        kicker: "contraseñas, códigos y passkeys fuera del modelo",
+        title: { before: "El modelo ", em: "nunca ve", after: " tus contraseñas." },
+        body: "Una identidad guarda por sitio un usuario, una contraseña, el secreto de un código de un solo uso y passkeys, en el llavero de tu sistema. El agente pide iniciar sesión por el nombre del sitio. La herramienta llena el formulario o responde a la solicitud de passkey, solo en las direcciones de ese sitio, y oculta cada valor en los resultados que siguen.",
+        note: "Una contraseña o un código que escribas tú tampoco llega al modelo: en el snapshot aparece [sensitive field]. Si una página pide una passkey que la bóveda no tiene, el navegador pasa a ti, para Touch ID, tu teléfono o una llave de seguridad.",
+        link: { text: "Bóveda y passkeys", path: "/docs/browser/vault" },
+        rows: [
+          {
+            cmd: "turno-browser vault add school campus --url https://campus.example.edu/login --totp",
+            note: "La contraseña y el secreto del código se piden sin mostrarse en pantalla.",
+          },
+          {
+            tool: "browser_login",
+            out: [
+              'Filled the username, password and one-time code of "campus" from the vault of identity "school" on https://campus.example.edu. The values are hidden as [vault: ...] in every result.',
+            ],
+          },
+          { cmd: "turno-browser vault passkey add school campus", note: "Agrega una passkey en la página de seguridad del sitio y la bóveda la guarda." },
+          { tool: 'browser_login { method: "passkey" }', note: "El resultado nombra la passkey por su etiqueta y nunca lleva una clave." },
+        ],
+      },
+      control: {
+        name: "tu clic",
+        problem: "Quiero hacer yo los clics que pagan o envían",
+        kicker: "una persona en el proceso",
+        title: { before: "Los pasos que te tocan ", em: "siguen siendo tuyos." },
+        body: "El agente trabaja en una ventana que puedes ver, con sus pasos listados junto a la página. Cuando llega a un paso que solo tú puedes hacer, te pasa el navegador. Cuando un clic pagaría, enviaría, publicaría o borraría algo, se detiene y el clic es tuyo. Y puedes tomar el control cuando quieras.",
+        note: "Los pasos intermedios, como Agregar al carrito o Continuar al pago, nunca cuentan como el último clic. Con el consentimiento, que solo tú activas desde tu propia terminal, el agente hace el último clic él mismo en tus propias cuentas.",
+        link: { text: "Vista en vivo y tomar el control", path: "/docs/browser/live-view" },
+        rows: [
+          {
+            tool: "browser_request_human",
+            note: "Una contraseña, un captcha o un segundo factor: la pestaña pasa al frente con la instrucción y un botón de listo. El agente se entera de que terminaste, nunca de lo que escribiste.",
+          },
+          {
+            tool: "browser_click",
+            note: "Un clic que haría un pedido, un pago, enviaría un mensaje o dinero, publicaría algo o confirmaría un borrado no se hace. El agente te lo pide, y el aviso dice qué hace el clic, tomado de la página.",
+          },
+          {
+            cmd: "turno-browser live school",
+            note: "Abre la vista en vivo junto a la ventana del agente. Haz clic o escribe ahí y el agente espera. El navegador vuelve a él 5 segundos después de tu última acción, y se le dice qué cambió.",
+          },
+        ],
+      },
+      tabs: {
+        name: "pestañas",
+        problem: "Un navegador abierto se come mi máquina",
+        kicker: "un navegador que limpia solo",
+        title: { before: "Abierto por horas, ", em: "sigue ligero." },
+        body: "Un agente que navega una hora deja decenas de páginas abiertas. turno browser les pone un tope, pausa las que nadie usa y cierra Chrome cuando ningún agente lo llama. La siguiente llamada lo abre otra vez con el mismo perfil.",
+        note: "Cuando el sistema reporta presión de memoria al arrancar Chrome, el modo de pocos recursos se activa solo: 2 páginas, en pausa a los 2 minutos, Chrome cerrado tras 5 minutos sin llamadas. Una sesión de cinco pestañas pasó de unos 875 MB a unos 385 MB mientras el agente trabajaba (2026-11-30).",
+        link: { text: "Pestañas y ciclo de vida", path: "/docs/browser/tabs" },
+        rows: [
+          { tool: "browser_tabs", note: "El agente abre una novena página. Se cierra la que lleva más tiempo sin usarse, nunca su pestaña actual." },
+          { out: ["parked a tab unused for 5 minutes on about:blank (https://docs.example.com/api); using it again loads that page"] },
+          { cmd: "turno-browser set school --tabs-max 12 --tabs-park 10m", note: "Cada límite es un ajuste de la identidad." },
+        ],
+      },
+      replay: {
+        name: "repetir",
+        problem: "Mi agente vuelve a descifrar la misma página cada vez",
+        kicker: "flujos, modo enseñar y repetición",
+        title: { before: "Muéstraselo una vez, ", em: "y lo repite." },
+        body: "Cada sesión que corre el agente se guarda como un flujo, y tú puedes enseñarle uno haciendo la tarea una vez en la ventana de la identidad. Una repetición corre los pasos sin tener que entender la página otra vez, y cada paso revisa que actúa sobre el mismo elemento con el que se grabó.",
+        note: "Nunca se guarda una contraseña ni un código de un solo uso. Un parámetro sensible nunca va como valor en la línea de comandos: sale del llavero o de una pregunta oculta.",
+        link: { text: "Flujos y repetición", path: "/docs/browser/flows" },
+        rows: [
+          {
+            cmd: "turno-browser teach school --name submit-timesheet --url https://campus.example.edu/timesheet",
+            note: "Haces la tarea una vez y cada paso queda escrito. Lo que escribes se vuelve un parámetro, y un inicio de sesión de la bóveda se vuelve un solo paso browser_login.",
+          },
+          {
+            cmd: "turno-browser replay school submit-timesheet",
+            note: "Corre los pasos en el Chrome de la identidad, sin agente. El agente corre el mismo flujo con browser_replay.",
+          },
+          {
+            err: 'stopped before step 4: its name is "Delete timesheet", not "Submit"',
+            note: "Cuando el elemento es otro, la repetición se detiene en lugar de hacer clic, dice qué cambió y devuelve un snapshot nuevo.",
+          },
+        ],
+      },
+    },
+  },
+  measured: {
+    title: { before: "Más ligero para tu máquina.", em: "Más ligero para tu modelo." },
+    lead: "La misma tarea, hecha de dos formas y medida. Cada cifra lleva su fecha y la página que dice cómo se tomó.",
+    measured: "Medido el {date}",
+    memory: {
+      kind: "memoria",
+      date: "2026-11-30",
+      how: "cómo",
+      path: "/docs/browser/tabs#what-it-saves",
+      figure:
+        "Dos barras de 35 bloques de 25 MB cada una. Con los valores por defecto, los 35 están en uso. En modo de pocos recursos, unos 15.",
+      was: "valores por defecto de Chrome",
+      now: "modo de pocos recursos, mientras el agente trabaja",
+      unit: "MB",
+      down: "bajó de 875 MB",
+      text: "La memoria de Chrome en una sesión de cinco pestañas: unos 875 MB con los valores por defecto, unos 385 MB en modo de pocos recursos mientras el agente trabaja.",
+    },
+    tokens: {
+      kind: "tokens",
+      date: "2026-11-25",
+      how: "cómo",
+      path: "/docs/browser/actions#snapshots",
+      figure:
+        "Un snapshot de una página dibujado como 32 líneas. Se queda cerca de un tercio: lo que un agente puede usar para actuar o necesita leer.",
+      unit: "tokens",
+      down: "bajó de 12,238",
+      text: "Un snapshot de la portada de Hacker News, completo y compacto. Cada elemento sobre el que el agente puede actuar conservó su referencia.",
+    },
+    time: {
+      kind: "tiempo",
+      date: "2026-12-19",
+      how: "la corrida",
+      path: "/docs/benchmarks#turno-browser-0200-against-0190",
+      figure:
+        "Dos barras con el tiempo de las mismas once tareas. La barra de 0.20.0 termina en unas cuatro quintas partes de la barra de 0.19.0.",
+      was: "0.19.0",
+      wasValue: "16,969 ms",
+      now: "0.20.0",
+      nowValue: "13,676 ms",
+      gap: "3.3 s",
+      unit: "ms",
+      down: "bajó de 16,969",
+      text: "Las once tareas de la suite de evaluación con 0.19.0 y con 0.20.0, mediana de tres rondas. Todas las tareas pasaron con las dos.",
+    },
+    replay: {
+      kind: "repetición",
+      date: "2026-11-30",
+      how: "cómo",
+      path: "/docs/browser/flows#the-element-must-be-the-same-one",
+      figure:
+        "Dos cuadrículas de 45 pasos, cinco repeticiones de nueve pasos. Antes, tres pasos hicieron clic en el elemento equivocado. Después, ninguno.",
+      was: "antes, 3 errados",
+      now: "cada paso revisa su elemento",
+      unit: "clics errados",
+      down: "bajó de 3 en 45 pasos",
+      text: "Un flujo repetido en cinco versiones modificadas de un formulario: 3 clics en el elemento equivocado en 45 pasos antes de que cada paso revisara su elemento, ninguno después.",
+    },
+  },
+  compare: {
+    title: { before: "La capa", em: "encima del driver." },
+    lead: "Un driver mueve el navegador. turno browser decide qué navegador es, de quién es la sesión que lleva, qué secretos llegan a la página y nunca a un resultado, qué clics te esperan y cuánto tiempo sigue abierto. Debajo está Playwright.",
+    way: [
+      { lead: "Tu agente pide.", before: "Una llamada de herramienta como ", code: "browser_click", after: ", por MCP." },
+      { lead: "turno browser decide.", before: "De quién es el perfil con sesión iniciada, si la política permite el sitio y si este clic es tuyo." },
+      { lead: "El driver actúa.", before: "Playwright mueve el Chrome, Brave o Edge que ya tienes." },
+    ],
+    figure:
+      "Cuatro capas, de arriba abajo: tus agentes ({agents}), turno browser con sus diez partes, el driver Playwright y el navegador: Chrome, Brave o Edge. Una llamada viaja de la capa de arriba a la de abajo.",
+    agents: "tus agentes",
+    core: "turno browser",
+    driver: "el driver",
+    browser: "el navegador",
+    hops: ["MCP · browser_click", "permitido · el clic", "perfil con sesión iniciada"],
+    parts: [
+      "identidades",
+      "bóveda y passkeys",
+      "pasos de persona",
+      "el último clic",
+      "política",
+      "pestañas y ciclo de vida",
+      "pestañas compartidas",
+      "grabar, enseñar y repetir",
+      "vista en vivo",
+      "sesiones portables",
+    ],
+    head: ["junto a las herramientas que conoces", "dónde corre el navegador", "las contraseñas y el modelo", "abierto en una laptop", "licencia y costo"],
+    rows: [
+      {
+        name: "turno browser",
+        cells: [
+          "Tu máquina: tu Chrome instalado, un perfil persistente por identidad.",
+          "Una bóveda por identidad en el almacén de secretos del sistema. El agente nunca ve los valores, y se ocultan en los resultados que siguen.",
+          "Chrome se cierra tras 15 minutos sin llamadas. Máximo 8 páginas, las que no se usan quedan en pausa.",
+          "Apache-2.0, gratis.",
+        ],
+      },
+      {
+        name: "Playwright MCP",
+        logo: "playwright.png",
+        cells: [
+          "Tu máquina: Chrome, Firefox, WebKit o Edge.",
+          "Un archivo de secretos cuyos valores se reemplazan en las respuestas de las herramientas. Su documentación lo llama una comodidad, no una función de seguridad.",
+          "Sin ventana, se cierra tras una hora sin llamadas. Un navegador con ventana sigue abierto salvo que lo configures.",
+          "Apache-2.0, gratis.",
+        ],
+      },
+      {
+        name: "chrome-devtools-mcp",
+        logo: "chrome-devtools.png",
+        cells: [
+          "Tu máquina: Chrome o Chrome for Testing.",
+          "Su documentación dice que expone el contenido del navegador al cliente MCP.",
+          "Arranca el navegador solo cuando una herramienta lo necesita.",
+          "Apache-2.0, gratis. Manda estadísticas de uso a Google salvo que lo desactives.",
+        ],
+      },
+      {
+        name: "browser-use",
+        logo: "browser-use.png",
+        cells: [
+          "Browser Use Cloud por defecto, o un Chrome o Chromium local.",
+          "El modelo escribe un secreto por su nombre y el valor se oculta. Su documentación dice que esto no es un sandbox.",
+          "En su nube, el navegador no ocupa memoria en tu máquina.",
+          "Biblioteca MIT. Los modelos y los navegadores en la nube se cobran por uso.",
+        ],
+      },
+      {
+        name: "Stagehand",
+        logo: "browserbase.png",
+        cells: [
+          "Un Chrome local, o Browserbase.",
+          "Tu código llena las credenciales, así que los valores nunca llegan al modelo.",
+          "En Browserbase, el navegador no ocupa memoria en tu máquina.",
+          "MIT. Sus acciones llaman a un modelo que tú pagas.",
+        ],
+      },
+      {
+        name: "Steel",
+        logo: "steel.png",
+        cells: [
+          "Steel Cloud, o en tu propio servidor con Docker o Node.",
+          "Su servidor MCP le pasa el navegador a una persona en un inicio de sesión y oculta las credenciales.",
+          "En su nube, el navegador no ocupa memoria en tu máquina.",
+          "Apache-2.0. Steel Cloud empieza con créditos gratis, luego se cobra por uso.",
+        ],
+      },
+      {
+        name: "Browserbase",
+        logo: "browserbase.png",
+        cells: [
+          "La nube de Browserbase.",
+          "Una integración con 1Password llena un inicio de sesión que el usuario aprueba.",
+          "En su nube, el navegador no ocupa memoria en tu máquina.",
+          "Alojado: un plan gratis, luego se cobra por hora de navegador.",
+        ],
+      },
+      {
+        name: "agent-browser",
+        logo: "vercel-labs.png",
+        cells: [
+          "Tu máquina, o un proveedor en la nube.",
+          "Una bóveda de autenticación cifrada. Su documentación dice que las contraseñas en ella nunca llegan al contexto del modelo.",
+          "Un navegador sin ventana se cierra tras una hora sin comandos.",
+          "Apache-2.0, gratis.",
+        ],
+      },
+    ],
+    note: {
+      before:
+        "Cada afirmación sobre otro proyecto sale de su propia documentación o repositorio, revisada el 2026-11-19. Los proyectos cambian rápido, así que revisa los suyos antes de decidir. turno browser no corre en la nube, no tiene SDK y no hace perfilado de rendimiento: ",
+      link: "la comparación completa dice cuándo conviene cada uno",
+      after: ". Los nombres y las marcas pertenecen a sus proyectos.",
+    },
+    notePath: "/docs/browser/alternatives",
+  },
+  box: {
+    title: { before: "Todo lo demás", em: "viene incluido." },
+    lead: {
+      before: "Funciona en cuanto lo instalas, y cada ajuste es un comando. ",
+      code: "turno-browser show school",
+      after: " imprime cada valor de una identidad y de dónde viene.",
+    },
+    steer: {
+      title: "Míralo y guíalo",
+      items: [
+        "El cursor del agente, dibujado encima de la página",
+        "Vista en vivo, pausar y devolver el control",
+        "Una notificación cuando te necesita",
+        "En español para una identidad en español",
+      ],
+      cmd: "turno-browser live school",
+    },
+    read: {
+      title: "Menos que leer",
+      items: [
+        "Páginas compactas para el modelo",
+        "Veinte acciones, una llamada",
+        "Pasos que terminan cuando la página acabó",
+        "Acciones en lenguaje natural",
+        "Captchas resueltos con la clave de tu servicio, o que pasan a ti",
+      ],
+      cmd: "turno-browser set school --settle 100ms",
+    },
+    browser: {
+      title: "El navegador que quieras",
+      items: [
+        "Chrome, Brave o Edge",
+        "Conéctalo a tu propio Chrome",
+        "Modo lectura en Lightpanda",
+        "Camoufox",
+        "Un proxy y una geolocalización por identidad",
+        "Tus propias extensiones",
+        "Páginas más ligeras",
+        "Entrada como la de una persona",
+      ],
+      cmd: "turno-browser set school --browser brave",
+    },
+    accounts: {
+      title: "Tus cuentas siguen siendo tuyas",
+      items: [
+        "Varios agentes, un navegador",
+        "Cookies y almacenamiento, sesiones ocultas",
+        "Tus passkeys salen cuando tú lo decides",
+        "Una política que ninguna herramienta del agente puede cambiar",
+        "Consentimiento, en tus propias cuentas",
+        "Sabe cuándo venció una sesión",
+        "Un ritmo para tus propias sesiones en un sitio",
+      ],
+      cmd: "turno-browser reputation school",
+    },
+    move: {
+      title: "Muévelo, automatízalo",
+      items: [
+        "Lleva una sesión a otra máquina",
+        "Manéjalo desde la terminal",
+        "doctor, status y show",
+        "El tráfico de la sesión y una página, guardados",
+        "Reescribe las solicitudes de una página",
+        "Grabaciones",
+        "Se configura con un script, se quita limpio",
+      ],
+    },
+    drawn: {
+      timesheet: "Timesheet",
+      toastTitle: "turno browser",
+      toast: "El agente te espera",
+      pause: "Pausar",
+      handBack: "Devolver el control",
+      batch: "browser_batch",
+      oneCall: "una llamada",
+      network: ["proxy.example.com:8080", "48.86, 2.35", "es-MX"],
+      cookies: "cookies",
+      cookieSite: "campus.example.edu",
+      cookieRows: [
+        { name: "session", value: "[masked]", masked: true },
+        { name: "csrf_token", value: "[masked]", masked: true },
+        { name: "theme", value: "dark" },
+      ],
+      ship: { from: "laptop", file: "school.session", to: "devbox" },
+      term: ["turno-browser export school --out school.session", "turno-browser do school snapshot", "turno-browser doctor"],
+    },
+    foot: { before: "Sin cuenta, sin servidor propio y sin telemetría. ", link: "Qué sale de tu máquina, y qué nunca", after: "." },
+    footPath: "/docs/browser/what-leaves-your-machine",
+  },
+  watch: {
+    title: { before: "Míralo trabajar. ", em: "Entra", after: " cuando quieras." },
+    lead: "La vista en vivo que abres desde otra ventana, el panel lateral en la propia ventana del agente y la revisión de una tarea que enseñaste. Dibujados aquí con el estilo de la página: la documentación muestra las pantallas reales.",
+    typing: "Escribiendo",
+    pause: "Pausar",
+    handBack: "Devolver el control",
+    now: "ahora",
+    steps: "pasos",
+    live: {
+      figure:
+        "La vista en vivo de la identidad {identity} mientras {agent} escribe en el campo Hours de un timesheet: la pestaña del agente a la izquierda con el campo resaltado, el paso que corre ahora y los anteriores a la derecha, y abajo una línea de tiempo con Pausar y Devolver el control.",
+      name: "turno live",
+      effects: ["Full", "Balanced", "Calm"],
+      url: "campus.example.edu/timesheet",
+      page: "Timesheet",
+      sub: "Thesis seminar, this week",
+      project: "Project",
+      projectValue: "Thesis seminar",
+      hours: "Hours",
+      typeInto: "Escribir en",
+      notes: "Notes",
+      submit: "Submit",
+      draft: "Save draft",
+      legend: ["escribir", "clic", "leer", "navegar"],
+      legendNote: "un color por tipo de acción",
+      nowStep: "Escribir en Hours",
+      typed: "2 caracteres escritos",
+      rows: [
+        { kind: "type", text: "Escribir en", time: "3 s" },
+        { kind: "think", text: "Pensó por 3 s", time: "" },
+        { kind: "click", text: "Clic", time: "2 s" },
+        { kind: "read", text: "Leer la página", time: "0.1 s" },
+        { kind: "nav", text: "Abrir campus.example.edu", time: "2 s" },
+      ],
+      time: "00:10",
+      caption: {
+        strong: "La vista en vivo.",
+        text: " La pestaña del agente con cada acción dibujada en su color, la línea de tiempo de sus pasos, Pausar y Devolver el control. ",
+        link: "La vista en vivo, y una corrida grabada",
+        path: "/docs/browser/live-view#the-live-view",
+      },
+    },
+    side: {
+      figure:
+        "El panel lateral mientras el agente inicia sesión: el paso que corre ahora, Pausar y Devolver el control, los pasos anteriores y una tarjeta ámbar para cuando te espera.",
+      name: "turno browser",
+      liveView: "Vista en vivo",
+      nowStep: "Escribir en Username",
+      typed: "13 caracteres escritos",
+      rows: [
+        { kind: "read", text: "Leer la página", time: "0.0 s" },
+        { kind: "read", text: "Ubicar un elemento", time: "0.0 s" },
+        { kind: "read", text: "Leer la página", time: "0.0 s" },
+        { kind: "nav", text: "Abrir campus.example.edu", time: "2 s" },
+      ],
+      waiting: "Te está esperando",
+      waitingNote: "La tarjeta ámbar, cuando un paso es tuyo.",
+    },
+    teach: {
+      figure:
+        "La revisión de un inicio de sesión enseñado: el campo Username que se pide en cada corrida, el campo Password marcado como nunca guardado, un clic en Login, y luego Guardar flujo y Descartar.",
+      name: "turno browser",
+      review: "Revisar campus-sign-in",
+      note: "Cambia el nombre de un paso, elige cómo se guarda cada valor y luego guarda. Los valores que escribiste nunca se muestran aquí.",
+      username: "Escribir en Username",
+      typed: "13 caracteres escritos",
+      keep: "Preguntar en cada corrida, con el valor escrito por defecto",
+      password: "Escribir en Password",
+      never: "Nunca se guarda: se pide en cada corrida",
+      click: "Clic en Login",
+      save: "Guardar flujo",
+      discard: "Descartar",
+    },
+    texts: [
+      {
+        title: { before: "El panel lateral, ", em: "en la propia ventana del agente." },
+        body: "El paso que corre ahora, los anteriores y una tarjeta ámbar cuando te espera. No hay nada que abrir.",
+        link: "El panel lateral",
+        path: "/docs/browser/live-view#the-side-panel-in-the-agents-window",
+      },
+      {
+        title: { before: "La revisión del modo enseñar, ", em: "antes de guardar nada." },
+        body: "Lo que escribiste solo aparece como su longitud, y la contraseña nunca se guarda.",
+        link: "Modo enseñar",
+        path: "/docs/browser/teach-mode",
+      },
+    ],
+  },
+  install: {
+    title: { before: "En tu máquina ", em: "con dos comandos." },
+    ways: "Dos formas de empezar",
+    alone: "Por su cuenta",
+    turno: "Con turno",
+    aloneSteps: [
+      {
+        cmd: "npm install --global turno-browser",
+        text: "El paquete y su comando. En Windows se instala igual, sin permisos de administrador.",
+      },
+      {
+        cmd: "turno-browser init",
+        text: "Pregunta un nombre para la identidad, abre Chrome para que inicies sesión a mano y la registra con tu agente, o imprime el bloque para pegar.",
+      },
+    ],
+    turnoSteps: [
+      { cmd: "npm install --global turno-cli turno-browser", text: "Los dos paquetes." },
+      { cmd: "turno identity add browser:school", text: "La identidad. Imprime su bloque de mcp.toml." },
+      {
+        cmd: "turno browser serve school",
+        text: "Escribe el bloque en mcp.toml y sincroniza, para que cada sesión llegue a ella. El gateway de turno corre un solo servidor de navegador para todas las sesiones de todos los agentes, y lo detiene cuando nadie lo usa.",
+      },
+    ],
+    noNode: "¿Sin Node en la máquina? Un ejecutable independiente",
+    noNodePath: "/docs/browser/get-started#install-without-node",
+    setsUp: "se configura para",
+    anyClient: "cualquier cliente MCP",
+    agent: {
+      title: "O deja que tu agente lo haga.",
+      shown:
+        "Configura turno-browser por mí. Corre `npm install --global turno-browser`. Pregúntame cómo llamar a la identidad, luego corre `turno-browser init --identity <nombre> --agent <agente> --yes` con el nombre de tu agente: crea la identidad y la registra contigo. En tu sesión se salta el inicio de sesión, así que dime que corra yo mismo `turno-browser login <nombre>`: inicio sesión a mano.",
+      prompt:
+        "Configura turno-browser por mí. Corre `npm install --global turno-browser`. Pregúntame cómo llamar a la identidad, luego corre `turno-browser init --identity <nombre> --agent <agente> --yes` con el nombre de tu agente (por ejemplo {agentId}): crea la identidad y la registra contigo. En tu sesión se salta el inicio de sesión, así que dime que corra yo mismo `turno-browser login <nombre>`: inicio sesión a mano. La documentación está en https://turno.wimo.dev/llms.txt.",
+      copy: "Copiar una instrucción para tu agente",
+      copied: "Copiado. Pégalo en tu agente.",
+    },
+  },
+  closing: {
+    title: { before: "Dos comandos, y ", em: "tu agente ya tiene tu sesión." },
+    turno: "Ver turno",
+    legal: {
+      before:
+        "Úsalo con tus propias cuentas, en sitios cuyos términos te permitan el acceso automatizado, y a ritmo humano. No lo uses para sortear controles de acceso, muros de pago o límites, para extraer datos a gran escala, ni para entrar a cuentas que no son tuyas. ",
+      link: "Leer la nota completa",
+      after: ".",
+    },
+    legalPath: "/docs/browser/natural-language-and-captchas#acceptable-use",
+    parked: {
+      drawing: "en pausa",
+      text: { before: "turno browser es parte de ", link: "turno", after: ". Nadie está llamando a este, así que está en pausa." },
+    },
   },
 };
 

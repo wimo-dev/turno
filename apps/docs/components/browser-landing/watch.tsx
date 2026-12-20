@@ -1,5 +1,7 @@
 import { localePath } from "@/lib/layout.shared";
 import type { StepRow, WatchCopy } from "./copy";
+import { AGENT_OF, IDENTITIES } from "./data";
+import { fill } from "./fill";
 import { AgentName, IdentityName } from "./live-names";
 import s from "./watch.module.css";
 
@@ -11,6 +13,7 @@ import s from "./watch.module.css";
 
 export function Watch({ copy: t, lang }: { copy: WatchCopy; lang: string }) {
   const live = t.live;
+  const identity = IDENTITIES[0];
   return (
     <section aria-labelledby="watch-title" className={s.section}>
       <div className={s.head}>
@@ -25,7 +28,7 @@ export function Watch({ copy: t, lang }: { copy: WatchCopy; lang: string }) {
       </div>
 
       <figure className={s.figure} data-scrub="tilt">
-        <div role="img" aria-label={live.figure} className={s.view}>
+        <div role="img" aria-label={fill(live.figure, { identity, agent: AGENT_OF[identity] })} className={s.view}>
           <div className={s.liveBar}>
             <i className={s.miniOrb} />
             <span className={s.liveName}>{live.name}</span>
