@@ -328,21 +328,34 @@ describe.skipIf(reason !== undefined)(
       const pages = hostPages();
       await ok(client, "browser_navigate", { url: `${web.url}/nest` });
       const page = pages[0]!;
-      const inner = async () => {
+      // Every wait of the test has a bound that names its step, so a test that runs out of time
+      // says where: each read of a frame being replaced can wait for good.
+      const bounded = <T>(work: Promise<T>, ms: number, step: string): Promise<T> => {
+        let timer: NodeJS.Timeout | undefined;
+        const late = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms ${step}`)), ms);
+        });
+        return Promise.race([work, late]).finally(() => clearTimeout(timer));
+      };
+      /** The inner frame once its password field has the focus, within `ms`. */
+      const inner = async (step: string, ms = 10_000) => {
+        const until = Date.now() + ms;
         for (;;) {
           const frame = page.frames().find((f) => /\/inner2?$/.test(f.url()));
-          if (frame && (await frame.evaluate(() => document.activeElement?.id === "pw").catch(() => false)))
-            return frame;
+          const read = frame?.evaluate(() => document.activeElement?.id === "pw").catch(() => false);
+          if (frame && (await bounded(read!, 1_000, "").catch(() => false))) return frame;
+          if (Date.now() >= until) throw new Error(`the inner frame's field had no focus within ${ms} ms ${step}`);
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
       };
-      await inner();
+      await inner("after the first navigation");
       // The first read of the focus in the inner frame runs into a navigation of that frame, to
       // another page whose password field takes the focus once it loads.
       const proto = Object.getPrototypeOf(page.mainFrame()) as Frame;
       const own = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
       const walked: string[] = [];
       let cut: string | undefined;
+      let lost: string | undefined;
       vi.spyOn(proto, "evaluate").mockImplementation(async function (this: Frame, ...args: unknown[]) {
         if (!String(args[0]).includes("document.hasFocus")) return await own.apply(this, args);
         walked.push(new URL(this.url()).pathname);
@@ -361,19 +374,28 @@ describe.skipIf(reason !== undefined)(
         } catch (error) {
           cut = (error as Error).message;
         }
-        await inner();
+        // Within the key press's 5 s, so the call answers what this wait found.
+        await inner("in the cut read, after the navigation", 4_000).catch((error: Error) => {
+          lost = error.message;
+          throw error;
+        });
         throw new Error(cut || "the read was not cut");
       });
       // browser_press_sequentially takes the same walk; upstream offers it to its skills only, not
       // over MCP, so the key press stands for it here.
-      const typed = await call(client, "browser_press_key", { key: "h" });
+      const typed = await bounded(
+        call(client, "browser_press_key", { key: "h" }),
+        15_000,
+        "from browser_press_key, whose action timeout is 5 s",
+      );
+      expect(lost).toBeUndefined();
       expect(cut).toMatch(/Execution context was destroyed|Frame was detached/);
       vi.restoreAllMocks();
       expect(typed.isError, typed.text).toBe(true);
       expect(typed.text).toContain("that field takes a password");
       // The walk went down the focused frames only, and again from the top once the frame navigated.
       expect(walked).toEqual(["/nest", "/outer", "/inner", "/nest", "/outer", "/inner2"]);
-      const frame = await inner();
+      const frame = await inner("after the key press");
       expect(frame.url()).toMatch(/\/inner2$/);
       expect(await frame.evaluate(() => (document.getElementById("pw") as HTMLInputElement).value)).toBe("");
     }, 60_000);
