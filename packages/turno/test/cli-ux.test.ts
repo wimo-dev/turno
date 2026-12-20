@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { planAuto } from "../src/cli/commands/auto.js";
@@ -481,6 +490,76 @@ describe("first-run paths (02-H12, 02-H13, 02-H14)", () => {
       text: "codex not found on PATH, and profiles use it",
       hint: "npm install --global @openai/codex",
     });
+  });
+
+  it("warns when a Cursor profile would follow an intermediate link to grok", async () => {
+    sb.env.PATH = "/usr/bin:/bin";
+    const actual = fakeCommand(sb, "actual", "exit 0");
+    symlinkSync(actual, join(sb.home, "GrOk"));
+    symlinkSync("../GrOk", join(sb.home, "fakebin", "cursor-agent"));
+    writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
+    expect(await collectChecks(sb.env)).toContainEqual(
+      expect.objectContaining({ level: "warn", text: "cursor-agent resolves to grok" }),
+    );
+  });
+
+  it("warns when a Cursor profile's cursor-agent is a hard link to the grok on PATH", async () => {
+    sb.env.PATH = "/usr/bin:/bin";
+    const grok = fakeCommand(sb, "grok", "exit 0");
+    linkSync(grok, join(sb.home, "fakebin", "cursor-agent"));
+    writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
+    expect(await collectChecks(sb.env)).toContainEqual(
+      expect.objectContaining({ level: "warn", text: "cursor-agent resolves to grok" }),
+    );
+  });
+
+  it("doctor reports grok in place of cursor-agent, and Grok Build's switch off of ~/.cursor/mcp.json", async () => {
+    sb.env.PATH = "/usr/bin:/bin";
+    fakeCommand(sb, "grok", "exit 0");
+    const grok = (await collectChecks(sb.env)).find((c) => c.text.startsWith("grok at "));
+    expect(grok).toMatchObject({
+      level: "info",
+      text: expect.stringContaining(
+        "grok at ~/fakebin/grok in place of cursor-agent, which Cursor CLI profiles run: per-profile sign-in is not documented for grok",
+      ),
+    });
+    writeFileSync(cfgFile(), `${readFileSync(cfgFile(), "utf8")}\n[profiles.cu]\nagent = "cursor"\n`);
+    expect((await collectChecks(sb.env)).find((c) => c.text.startsWith("grok at "))?.level).toBe("warn");
+    fakeCommand(sb, "cursor-agent", "exit 0");
+    const both = await collectChecks(sb.env);
+    expect(both.find((c) => c.text.startsWith("grok at "))).toMatchObject({
+      level: "info",
+      text: "grok at ~/fakebin/grok",
+    });
+    expect(both.find((c) => c.text.startsWith("cursor-agent at "))).toMatchObject({
+      level: "ok",
+      text: "cursor-agent at ~/fakebin/cursor-agent",
+    });
+    const compat = () => collectChecks(sb.env).then((all) => all.find((c) => c.text.includes(".grok/config.toml")));
+    expect(await compat()).toBeUndefined();
+    sb.write(".grok/config.toml", "[compat.cursor]\nmcps = true\n");
+    expect(await compat()).toBeUndefined();
+    sb.write(".grok/config.toml", "[other]\nmcps = false\n");
+    expect(await compat()).toBeUndefined();
+    const config = "[ compat.cursor ] # options\nmcps=false # off\n";
+    sb.write(".grok/config.toml", config);
+    expect(await compat()).toMatchObject({
+      level: "warn",
+      text: expect.stringContaining("mcps = false in ~/.grok/config.toml"),
+    });
+    const path = join(sb.home, ".grok/config.toml");
+    expect(readFileSync(path, "utf8")).toBe(config);
+    const invalid = 'label = "REVIEW_MARKER"\n[compat.cursor\n';
+    sb.write(".grok/config.toml", invalid);
+    const text = "~/.grok/config.toml: invalid TOML at line 2, column 15";
+    expect(await compat()).toMatchObject({ level: "info", text });
+    for (const args of [["doctor"], ["doctor", "--json"]]) {
+      const { io } = await run(args);
+      const output = [...io.lines, ...io.errors].join("\n");
+      expect(output).toContain(text);
+      expect(output).not.toContain("REVIEW_MARKER");
+    }
+    expect(readFileSync(path, "utf8")).toBe(invalid);
   });
 
   it("profile add --agent warns when the agent is not installed", async () => {

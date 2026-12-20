@@ -49,7 +49,9 @@ describe("agent registry", () => {
       const a = adapter(id);
       const text = launcherText("p1", sb.env, id, "darwin");
       expect(text).toContain(`export ${a.homeEnv}="$HOME/${a.dirPrefix}p1"`);
-      expect(text).toContain(`exec ${a.command} "$@"`);
+      // An adapter that refuses another program runs the path it checked (`agent`), not the bare name.
+      expect(text).toContain(a.refused ? `agent="$(command -v ${a.command})"` : `exec ${a.command} "$@"`);
+      if (a.refused) expect(text).toContain('exec "$agent" "$@"');
       expect(text.includes("TURNO_MCPD_TOKEN=")).toBe(a.tokenFromEnv || Boolean(a.legacyTokenLine));
       expect(text.includes(`export TURNO_AGENT="${id}"`)).toBe(!a.classicLauncher);
       for (const [k, v] of Object.entries(a.launcherEnv)) expect(text).toContain(`export ${k}=${v}`);

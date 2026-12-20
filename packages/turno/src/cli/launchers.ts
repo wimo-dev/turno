@@ -97,7 +97,33 @@ const esc = (s: string) => s.replace(/(["\\$`])/g, "\\$1");
 /** A launcher line that stops with a clear message when the agent is not installed. */
 function requireAgent(agent: AgentId): string {
   const a = adapter(agent);
-  return `command -v ${a.command} >/dev/null 2>&1 || { echo "turno: ${esc(a.command)} is not installed (${esc(a.install)})" >&2; exit 127; }`;
+  const missing = `echo "turno: ${esc(a.command)} is not installed (${esc(a.install)})" >&2`;
+  if (!a.refused) return `command -v ${a.command} >/dev/null 2>&1 || { ${missing}; exit 127; }`;
+  const { command: alt, label, why } = a.refused;
+  const reason = `this profile does not run it: ${why}. Install ${a.command} (${a.install}), or run ${alt} outside the profile.`;
+  const refused = `${a.command} is not installed; ${alt} (${label}) is, but ${reason}`;
+  const linked = `${a.command} resolves to ${alt}, but ${reason}`;
+  return `agent="$(command -v ${a.command})"
+other="$(command -v ${alt})"
+if [ -z "$agent" ]; then
+  if [ -n "$other" ]; then echo "turno: ${esc(refused)}" >&2
+  else echo "turno: neither ${a.command} nor ${alt} is installed (${esc(a.install)})" >&2
+  fi
+  exit 127
+fi
+refuse() { echo "turno: $1" >&2; exit 127; }
+linked() { refuse "${esc(linked)}"; }
+if [ -n "$other" ] && [ "$agent" -ef "$other" ]; then linked; fi
+case "$agent" in */*) p="$agent" ;; *) p="./$agent" ;; esac
+hops=0
+while :; do
+  case "\${p##*/}" in [gG][rR][oO][kK]|[gG][rR][oO][kK].[eE][xX][eE]) linked ;; esac
+  [ -L "$p" ] || break
+  target="$(readlink "$p")" || refuse "cannot read ${a.command} link"
+  case "$target" in /*) p="$target" ;; *) p="\${p%/*}/$target" ;; esac
+  hops="$((hops + 1))"
+  [ "$hops" -lt 40 ] || refuse "too many ${a.command} links"
+done`;
 }
 
 /** Programs that run `turno open`: turno-open, and the helpers of the bash claudio. */
@@ -241,7 +267,7 @@ export function launcherText(
     "# exec keeps the PID, so turno sessions knows which account each session uses.",
     `mkdir -p ${run} && echo ${name} >${runFile} 2>/dev/null`,
     requireAgent(agent),
-    `exec ${a.command} "$@"`,
+    `exec ${a.refused ? '"$agent"' : a.command} "$@"`,
     "",
   ].join("\n");
 }

@@ -114,7 +114,8 @@ describe("agent launchers", () => {
     const text = launcherText("cur", sb.env, "cursor");
     expect(text).toContain('export CURSOR_CONFIG_DIR="$HOME/.cursor-cur"');
     expect(text).toContain("export AGENT_CLI_CREDENTIAL_STORE=file");
-    expect(text).toContain('exec cursor-agent "$@"');
+    expect(text).toContain('agent="$(command -v cursor-agent)"');
+    expect(text).toContain('exec "$agent" "$@"');
   });
 
   it("keeps the Claude Code launcher as it was", () => {

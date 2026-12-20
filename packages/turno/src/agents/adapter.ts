@@ -106,6 +106,7 @@ export interface AgentAdapter {
   launcherPrefix: string;
   /** Install hint for doctor and the launcher. */
   install: string;
+  refused?: { command: string; label: string; why: string };
   /** The subcommand that signs in (`codex login`); without one, the person types /login inside the agent. */
   loginSubcommand?: string;
   /** The agent's own home, shared by every profile of the agent: ~/.claude, ~/.codex, ... */
