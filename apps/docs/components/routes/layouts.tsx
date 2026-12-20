@@ -53,6 +53,8 @@ export function DocsLayoutView({ lang, children }: { lang: string; children: Rea
           banner: <AreaTabs lists={areaLists(tree, lang)} prefix={localePath(lang, "")} label={AREAS_LABEL[lang] ?? AREAS_LABEL.en!} />,
         }}
       >
+        {/* The light behind the top of every docs page, under the sidebar, the page and the rail. */}
+        <div aria-hidden className="tb-veil d-veil" />
         {children}
       </DocsLayout>
     </SiteChrome>

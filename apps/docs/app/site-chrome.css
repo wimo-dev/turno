@@ -24,7 +24,7 @@
   -webkit-backdrop-filter: blur(20px) saturate(1.6);
   backdrop-filter: blur(20px) saturate(1.6);
 }
-/* With the id, so it keeps its shape against the square corners of app/docs-theme.css. */
+/* Scoped by the layout id, like the rules of app/docs-theme.css. */
 #nd-docs-layout .tb-subnav-trigger {
   display: inline-flex;
   align-items: center;
