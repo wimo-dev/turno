@@ -116,31 +116,16 @@
 }
 
 /*
- * The variables of the site before the redesign, still read by the home page and the diagrams.
- * They derive from the new palette: blue is school, the tones are the identities.
+ * The tones of the site before the redesign, still read by the home page (components/landing).
+ * They derive from the new palette: keep is the accent, the others are the identities.
+ * Each tone reads at 4.5:1 or better on the page background.
  */
 :root,
 .dark {
-  --turno-1: color-mix(in srgb, var(--at) 40%, var(--page));
-  --turno-2: color-mix(in srgb, var(--at) 58%, var(--page));
-  --turno-3: color-mix(in srgb, var(--at) 80%, var(--page));
-  --turno-4: var(--at);
-  --turno-ink: var(--ink);
-  /*
-   * Color means account. Blue is turno itself, the part that stays; every other tone is an
-   * account that can change. Each tone reads at 4.5:1 or better on the page background.
-   */
   --tone-keep: var(--at);
   --tone-work: var(--work-a);
   --tone-personal: var(--personal-a);
   --tone-third: #a8500a;
-  /* Profile pills, as the status line draws them. */
-  --pill-work: var(--tone-work);
-  --pill-personal: var(--tone-personal);
-  --pill-codex: var(--tone-third);
-  --term-bg: var(--code);
-  --term-fg: var(--codeink);
-  --term-muted: var(--codemut);
 }
 
 .dark {
@@ -149,49 +134,10 @@
   --tone-third: #f0a13a;
 }
 
-/* The soft version of each tone: a tint of it on the page background, for fills. */
-:root,
-.dark {
-  --tone-keep-soft: color-mix(in oklab, var(--tone-keep) 14%, var(--color-fd-background));
-  --tone-work-soft: color-mix(in oklab, var(--tone-work) 14%, var(--color-fd-background));
-  --tone-personal-soft: color-mix(in oklab, var(--tone-personal) 14%, var(--color-fd-background));
-  --tone-third-soft: color-mix(in oklab, var(--tone-third) 14%, var(--color-fd-background));
-}
-
 @theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
   --font-serif: var(--font-instrument-serif), "Iowan Old Style", Georgia, serif;
-  --color-turno: var(--turno-4);
-}
-
-/* Diagrams: lines that show requests flowing to the gateway. */
-@keyframes turno-flow {
-  to {
-    stroke-dashoffset: -16;
-  }
-}
-@keyframes turno-pulse {
-  0%,
-  100% {
-    opacity: 0.35;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-.turno-flow {
-  stroke-dasharray: 3 5;
-  animation: turno-flow 1.2s linear infinite;
-}
-.turno-pulse {
-  animation: turno-pulse 2.4s ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .turno-flow,
-  .turno-pulse {
-    animation: none;
-  }
 }
 
 /* Terminal recordings keep their columns: no wrapping, scroll sideways on small screens. */
