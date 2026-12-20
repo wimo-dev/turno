@@ -322,6 +322,62 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     });
   };
 
+  /**
+   * Diagnostic only: the gaps between the page's animation frames over `ms`, measured in its main
+   * world so the utility world is not made earlier than the test would make it.
+   */
+  const frameGaps = (page: Page, ms = 2_000) =>
+    page.evaluate(
+      (ms) =>
+        new Promise((resolve) => {
+          const gaps: number[] = [];
+          let last = -1;
+          let end = 0;
+          const f = () => {
+            const now = performance.now();
+            if (last < 0) end = now + ms;
+            else gaps.push(now - last);
+            last = now;
+            if (now < end) return void requestAnimationFrame(f);
+            const s = [...gaps].sort((a, b) => a - b);
+            const at = (q: number) => Math.round((s[Math.min(s.length - 1, Math.floor(q * s.length))] ?? -1) * 10) / 10;
+            resolve({
+              count: s.length,
+              min: at(0),
+              p50: at(0.5),
+              p90: at(0.9),
+              max: at(1),
+              over50: s.filter((g) => g > 50).length,
+              over100: s.filter((g) => g > 100).length,
+              visibility: document.visibilityState,
+            });
+          };
+          requestAnimationFrame(f);
+        }),
+      ms,
+      undefined,
+      false,
+    );
+  /** Diagnostic only: `page` as the wait sees it when each request event reaches it `ms` late. */
+  const hearsRequestsLate = (page: Page, ms: number): Page => {
+    const heard = new Map<(...a: never[]) => unknown, (...a: never[]) => unknown>();
+    return new Proxy(page, {
+      get(target, key) {
+        if (key === "on" || key === "off")
+          return (event: string, listener: (...a: never[]) => unknown) => {
+            if (event !== "request")
+              return (target[key] as (e: string, l: unknown) => unknown).call(target, event, listener);
+            if (key === "off") return target.off("request", (heard.get(listener) ?? listener) as never);
+            const later = (...a: never[]) => void setTimeout(() => listener(...a), ms);
+            heard.set(listener, later);
+            return target.on("request", later as never);
+          };
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+
   it("ends a click on a page that changes every frame as soon as the click's own request and DOM change are done", async () => {
     const page = await browser.newPage();
     await busySite(page, {
@@ -336,12 +392,31 @@ describe.skipIf(reason)(`turno-browser/page on a real Chrome${reason ? ` (skippe
     await page.close();
   });
 
-  it("follows a link to a page that changes every frame without waiting for the cap", async () => {
+  // Diagnostic only: the page and action of a later test (a click that keeps the page changing for
+  // good, heard late), with no expectation: it prints the report and the frame gaps.
+  it("diag probe: a click that keeps the page changing for good, heard late", { timeout: 60_000 }, async () => {
+    const page = await browser.newPage();
+    await busySite(page, {
+      "/": `<button onclick="const t = document.getElementById('t'); (function f() { t.textContent = String(Number(t.textContent) + 1); requestAnimationFrame(f); })(); fetch('/api')">Go</button><p id="t">0</p>`,
+    });
+    await page.goto("https://app.test/");
+    console.log(`GAPS first ${JSON.stringify(await frameGaps(page))}`);
+    const reports: SettleReport[] = [];
+    await settleAfter(hearsRequestsLate(page, 60), () => page.click("button"), { onReport: (r) => reports.push(r) });
+    console.log(`REPORT ${JSON.stringify(reports[0])}`);
+    console.log(`GAPS after ${JSON.stringify(await frameGaps(page))}`);
+    await page.close();
+  });
+
+  it("follows a link to a page that changes every frame without waiting for the cap", { timeout: 60_000 }, async () => {
     const page = await browser.newPage();
     await busySite(page, { "/": `<a href="/busy">Go</a>`, "/busy": BUSY });
     await page.goto("https://app.test/");
+    console.log(`GAPS first ${JSON.stringify(await frameGaps(page))}`);
     const reports: SettleReport[] = [];
     await settleAfter(page, () => page.click("a"), { onReport: (r) => reports.push(r) });
+    console.log(`REPORT ${JSON.stringify(reports[0])}`);
+    console.log(`GAPS busy ${JSON.stringify(await frameGaps(page))}`);
     expect(page.url()).toBe("https://app.test/busy");
     // Settled, not cut at the ceiling of 11 s; the new page's text counts for its first frames,
     // so this takes a few more than on a still page (about 0.2 s on a laptop).
