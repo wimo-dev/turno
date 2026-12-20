@@ -261,7 +261,13 @@ describe.skipIf(reason !== undefined)(
       await ok(client, "browser_navigate", { url: `${web.url}/empty` });
       const page = pages[0]!;
       // A harmless button that is there for any look the check sends 2 s or more after its first
-      // read, as a page that answers late shows what it added meanwhile.
+      // read, as a page that answers late shows what it added meanwhile. The check stops looking at
+      // its own 2 s, which start at the call, before the first read, and it reads the clock just
+      // before a look while this spy reads it just after: a look sent in time can read later here,
+      // with the 2 s passed. LATE_MS only makes that less likely: a pause of more than LATE_MS
+      // between the check's clock and this spy's can still add the button for a look sent in time.
+      // The boundary itself is pinned on a fake clock in target-read.unit.test.ts.
+      const LATE_MS = 50;
       let firstRead = 0;
       const proto = Object.getPrototypeOf(page.locator("body")) as Locator;
       const read = proto.evaluate as (...a: unknown[]) => Promise<unknown>;
@@ -270,11 +276,14 @@ describe.skipIf(reason !== undefined)(
         return await read.apply(this, args);
       });
       const lateLooks: string[] = [];
+      const looks: number[] = [];
       const pageProto = Object.getPrototypeOf(page) as Page;
       for (const method of ["$", "$$eval"] as const) {
         const own = pageProto[method] as (...a: unknown[]) => Promise<unknown>;
         vi.spyOn(pageProto, method).mockImplementation(async function (this: Page, ...args: unknown[]) {
-          if (args[0] === "#go" && firstRead && Date.now() - firstRead >= SHOW_MS) {
+          const elapsed = Date.now() - firstRead;
+          if (args[0] === "#go" && firstRead) looks.push(elapsed);
+          if (args[0] === "#go" && firstRead && elapsed >= SHOW_MS + LATE_MS) {
             lateLooks.push(method);
             await page.evaluate(() => {
               if (document.getElementById("go")) return;
@@ -292,11 +301,11 @@ describe.skipIf(reason !== undefined)(
         });
       }
       const clicked = await call(client, "browser_click", { target: "#go", element: "Show more button" });
+      expect(firstRead).toBeGreaterThan(0);
+      expect(lateLooks, `looks at ${looks.join(", ")} ms after the first read`).toEqual([]);
       expect(clicked.isError, clicked.text).toBe(true);
       expect(clicked.text).toContain('"#go" does not match any elements');
       expect(await result(client, "() => document.title")).toBe("checkout");
-      expect(firstRead).toBeGreaterThan(0);
-      expect(lateLooks).toEqual([]);
     }, 60_000);
 
     it("gives a form's fields one time to show between them, not 2 s each", async () => {
