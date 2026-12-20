@@ -90,10 +90,10 @@ The text is Markdown; these parts of it have their own look on the blog:
 - A blockquote is a pull quote: one or two sentences from the post itself.
 - A block can be wider than the text: `<div data-width="wide">` or `<div data-width="full">`.
   What each does depends on the width of the window:
-  - 1240px and wider: `wide` reaches into the right margin; `full` spans the rail, the text and
-    the margin.
+  - 1240px and wider: `wide` reaches into the margin on the right of the text; `full` spans the
+    text, the margin and the rail.
   - 900px to 1239px, where there is no margin: `wide` is the width of the text; `full` spans the
-    rail and the text, and ends where the text ends.
+    text and the rail on its right.
   - Under 900px, where the rail becomes a bar under the header: both are the width of the text.
 
 ## Figures and data
