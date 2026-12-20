@@ -96,9 +96,10 @@ function assertClean(text: string, codes: string[] = []): void {
   expect(leaks.length, "vault values in a tool result").toBe(0);
 }
 
-/** A sign-in page and a code page on 127.0.0.1; `posted` collects form bodies. */
-async function site(): Promise<{ url: string; posted: string[]; close(): Promise<void> }> {
+/** A sign-in page and a code page on 127.0.0.1; `posted` collects form bodies, `seen` each address asked for. */
+async function site(): Promise<{ url: string; posted: string[]; seen: string[]; close(): Promise<void> }> {
   const posted: string[] = [];
+  const seen: string[] = [];
   const pages: Record<string, string> = {
     "/login": `<title>Sign in</title><h1>Sign in</h1>
       <form method="post" action="/session">
@@ -193,6 +194,7 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
       <button type="button" onclick="document.getElementById('out').textContent = document.getElementById('user').value + ' / ' + document.querySelector('[name=pw]').value">Show</button></form><p id="out"></p>`,
   };
   const server: Server = createServer((req, res) => {
+    seen.push(req.url ?? "/");
     if (req.method === "POST") {
       let body = "";
       req.on("data", (c) => {
@@ -230,7 +232,12 @@ async function site(): Promise<{ url: string; posted: string[]; close(): Promise
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const { port } = server.address() as { port: number };
-  return { url: `http://127.0.0.1:${port}`, posted, close: () => new Promise((r) => server.close(() => r())) };
+  return {
+    url: `http://127.0.0.1:${port}`,
+    posted,
+    seen,
+    close: () => new Promise((r) => server.close(() => r())),
+  };
 }
 
 async function store(id: string, url: string, withTotp = false): Promise<void> {
@@ -868,6 +875,76 @@ describe.skipIf(reason !== undefined)(
         expect(tabs.text).toContain(`${web.url}/login`);
         for (const text of [ran.text, replayed.text, snapshot.text, tabs.text]) assertClean(text, [codes]);
         expect(web.posted).toEqual([]);
+      }, 120_000);
+
+      /**
+       * Replays `steps` as flow "outer" of identity `id`, and cancels the call 500 ms after the
+       * replay asks for /login?began, its first step, so the cancel lands in the wait after it.
+       */
+      const cancelInWait = async (id: string, steps: (url: string) => unknown[], inner?: unknown) => {
+        const web = await site();
+        onTestFinished(() => web.close());
+        await store(id, web.url);
+        const calls = join(sb.home, "secret-calls.txt");
+        sb.env.FAKE_SECRETS_CALLS = calls;
+        const at = new Date().toISOString();
+        const flow = { version: 1, identity: id, created: at, updated: at, params: [] };
+        writeFlow(id, { ...flow, name: "outer", steps: steps(web.url) } as never, sb.env);
+        if (inner) writeFlow(id, { ...flow, ...inner } as never, sb.env);
+        const client = await start(id);
+        await call(client, "browser_navigate", { url: `${web.url}/login` });
+        rmSync(calls, { force: true });
+        const cancel = new AbortController();
+        const replay = client.callTool(
+          { name: "browser_replay", arguments: { flow: "outer", snapshot: false } },
+          undefined,
+          {
+            signal: cancel.signal,
+          },
+        );
+        expect(await waitFor(() => web.seen.includes("/login?began"), 10_000)).toBe(true);
+        await new Promise((r) => setTimeout(r, 500));
+        cancel.abort();
+        // The call was cancelled, not answered before: the replay was in its wait.
+        await expect(replay).rejects.toThrow(/AbortError/);
+        // The wait ends at 3 s; nothing after it asks the vault, nor fills the page.
+        await new Promise((r) => setTimeout(r, 4_000));
+        expect(existsSync(calls)).toBe(false);
+        const now = await call(client, "browser_evaluate", {
+          function: `() => [...document.querySelectorAll("input, textarea")].map((e) => e.value).join("")`,
+        });
+        expect(now.text).toMatch(/### Result\n""/);
+        expect(web.posted).toEqual([]);
+      };
+
+      it("runs no browser_login step of a flow once the client cancelled the replay", async () => {
+        await cancelInWait("flowcancel", (url) => [
+          { tool: "browser_navigate", args: { url: `${url}/login?began` } },
+          { tool: "browser_wait_for", args: { time: 3 } },
+          { tool: "browser_login", args: { site: "local" } },
+        ]);
+      }, 120_000);
+
+      it("asks the vault for no child flow's parameter once the client cancelled the replay", async () => {
+        await cancelInWait(
+          "flowchild",
+          (url) => [
+            { tool: "browser_navigate", args: { url: `${url}/login?began` } },
+            { tool: "browser_wait_for", args: { time: 3 } },
+            { tool: "browser_replay", args: { flow: "inner", params: { notes: "keychain:child-notes" } } },
+          ],
+          {
+            name: "inner",
+            params: [{ name: "notes", sensitive: true }],
+            steps: [
+              {
+                tool: "browser_type",
+                args: { text: { $param: "notes" } },
+                targets: { target: { description: "Notes", locators: [{ kind: "css", selector: "textarea" }] } },
+              },
+            ],
+          },
+        );
       }, 120_000);
 
       it("refuses the origin of an about:blank window a script ran in", async () => {

@@ -60,6 +60,9 @@ class Browser {
   }
 }
 
+/** Called as a fake context starts to open a tab. */
+let openingTab: (() => void) | undefined;
+
 /** Upstream's `Context`, as far as turno uses it. */
 class FakeContext {
   private list: { page: FakePage }[] = [];
@@ -78,6 +81,7 @@ class FakeContext {
     return this.current;
   }
   async newTab() {
+    openingTab?.();
     const page = this.browser.open("about:blank");
     this.current = this.list.find((t) => t.page === page);
     return this.current!;
@@ -152,6 +156,37 @@ function setup(policy: TabLockPolicy = { waitMs: 0, releaseMs: 60_000 }) {
 }
 
 describe("tab sharing: each session's own tab", () => {
+  it("checks why a tab must not open in the same turn as it opens, after the wait before it", async () => {
+    // The call ends (`ended`) some microtasks after the wait before the new tab is over: at every
+    // depth the tab is refused, or it started to open before the call ended, never after.
+    const outcomes = new Set<string>();
+    for (let depth = 0; depth < 12; depth++) {
+      const s = setup();
+      await s.call(A, "browser_navigate");
+      let ended = false;
+      let endedAtOpen: boolean | undefined;
+      openingTab = () => {
+        endedAtOpen = ended;
+      };
+      const id = s.sharing.locks.begin(B, "browser_navigate");
+      const view = await s.sharing.view(B);
+      const wait = async () => {
+        let n = depth;
+        const tick = () => (n-- > 0 ? queueMicrotask(tick) : (ended = true));
+        queueMicrotask(tick);
+      };
+      const refused = await s.sharing.before(B, id, "browser_navigate", {}, view, undefined, wait, () =>
+        ended ? "ended" : undefined,
+      );
+      openingTab = undefined;
+      s.sharing.locks.end(B, id);
+      expect(refused === undefined ? endedAtOpen : undefined, `at depth ${depth}`).not.toBe(true);
+      expect(refused === undefined || endedAtOpen === undefined, `at depth ${depth}`).toBe(true);
+      outcomes.add(refused ?? "opened");
+    }
+    expect([...outcomes].sort()).toEqual(["ended", "opened"]);
+  });
+
   it("gives the first session the free tab and the next one a new tab, never the first one's", async () => {
     const s = setup();
     const first = await s.call(A, "browser_navigate");

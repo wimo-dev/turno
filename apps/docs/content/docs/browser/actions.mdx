@@ -383,8 +383,12 @@ limit; the next calls run as usual.
 
 A call that still has not finished after 90 seconds is answered with an error that says what was
 pending and what the page shows (a dialog, with its message), and the server goes on serving:
-the next calls, `browser_handle_dialog` among them, run as usual. What the call did in the
-browser stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
+the next calls, `browser_handle_dialog` among them, run as usual. An action the call had not
+started by then (a navigation the [pace](/docs/browser/network#a-pace-for-your-own-sessions-on-a-site)
+still held, a click waiting for the page) does not start afterwards, and the answer says it was not
+run and may be called again. The same holds when the client cancels a call, and a batch, act or
+flow starts no further step, a snapshot included. What the call did in the browser before that
+stays done; a result it returns later is dropped. `TURNO_BROWSER_CALL_TIMEOUT` sets the
 limit (`"2m"`; `"0"` turns it off). Clients built on the MCP TypeScript SDK give up on a call
 after 60 seconds by default, before this answer comes: set the client's request timeout above 90 seconds,
 or set `TURNO_BROWSER_CALL_TIMEOUT` below the client's timeout. Tools that wait by design are not limited: for a person

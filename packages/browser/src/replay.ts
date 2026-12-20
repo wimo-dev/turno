@@ -159,6 +159,10 @@ async function runStep(
   next: readonly FlowStep[] = [],
 ): Promise<{ ok: true; note?: string; enter?: LoginEnter } | { ok: false; message: string }> {
   const { ctx, stock } = run;
+  // Every step, a child flow's included, checks the call's mark first: once the call was answered or
+  // cancelled, no step asks the vault or looks for a target. A stock step checks it again as it runs.
+  const over = stock.ended?.(step.tool);
+  if (over) return { ok: false, message: over };
   if (step.tool === "browser_login") {
     try {
       const method = loginMethod(step, next);
@@ -261,6 +265,7 @@ async function runStep(
   const type = () =>
     stock.call(step.tool, args, {
       snapshot: false,
+      asked: true,
       ...(fromSecretStore ? { fromSecretStore } : {}),
     });
   const result = secrets.length && ctx.typeSecret ? await ctx.typeSecret(stock.currentPage(), type) : await type();

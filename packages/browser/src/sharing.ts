@@ -278,6 +278,8 @@ export class TabSharing {
     view: SessionView,
     signal?: AbortSignal,
     beforeNewTab?: () => Promise<void>,
+    /** Why the tab does not open: run in the same turn as it opens, so nothing lands in between. */
+    refusedNow?: () => string | undefined,
   ): Promise<string | undefined> {
     const ctx = backendContext(view.backend);
     if (!ctx) return undefined;
@@ -309,6 +311,8 @@ export class TabSharing {
     if (!page) {
       if (name === "browser_evaluate") return `${name}: ${NO_TAB_YET}`;
       await beforeNewTab?.();
+      const refused = refusedNow?.();
+      if (refused) return refused;
       page = (await ctx.newTab()).page;
       this.noteOpened(session, page, true);
     }

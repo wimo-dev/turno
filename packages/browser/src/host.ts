@@ -445,12 +445,72 @@ const SHOTS_BEFORE = "the screenshot of the last step";
  * ends, and the part of the call it is in, for the watchdog's answer. One per call, so a call the
  * watchdog answered, still running, does not write over the next call's part.
  */
-const calls = new AsyncLocalStorage<{
+const calls = new AsyncLocalStorage<CallState>();
+
+/**
+ * One tool call as it runs (`calls`). `answered` and `cancelled` are its mark: once the watchdog
+ * answered it, or the client cancelled it, no stock action of it starts (`stockAction`).
+ * `actionBegan` says one did, which the watchdog's answer tells the agent.
+ */
+interface CallState {
   started: number;
   limit?: ScriptLimit;
   part?: string;
   dialogCutoff?: ReturnType<typeof dialogRecheck>;
-}>();
+  answered?: boolean;
+  cancelled?: boolean;
+  actionBegan?: boolean;
+}
+
+/**
+ * Set around the backend call of a stock tool that acts (`callStock`, `callShared`): the
+ * backend's wrapper checks the call's mark right before upstream runs it, with nothing awaited in
+ * between. turno's own backend calls (a snapshot after the action, the one after a pause) are not
+ * marked, and run whatever the mark says.
+ */
+const stockAction = new AsyncLocalStorage<true>();
+
+/** Why a call's action does not start: the call was answered or cancelled before it (`CallState`). */
+function ended(call: CallState | undefined): string | undefined {
+  if (call?.cancelled) return "the client cancelled the call";
+  if (call?.answered) return "this server already answered the call";
+  return undefined;
+}
+
+/** What a step or an action that does not start because its call ended says. */
+function endedRefusal(name: string, why: string): string {
+  return `${name} was not run: ${why} before its action started. Nothing was done; you may call it again.`;
+}
+
+/**
+ * The calls that only read, by name, and by their action where a tool both reads and acts: they
+ * may still run once their call ended. Any other call acts, a new tool included (`startsAction`).
+ */
+const ONLY_READS = new Map<string, (args: Record<string, unknown>) => boolean>([
+  ["browser_snapshot", () => true],
+  ["browser_console_messages", () => true],
+  ["browser_network_requests", () => true],
+  ["browser_tabs", (args) => args.action === "list"],
+  ["browser_record", (args) => args.action === "status"],
+]);
+
+/** Whether a call acts on the browser or writes anything (`ONLY_READS`). */
+function startsAction(name: string, args: Record<string, unknown>): boolean {
+  return !ONLY_READS.get(name)?.(args);
+}
+
+/**
+ * The call's mark, checked right before an effect of a call that acts, with nothing awaited between
+ * the check and the effect: the refusal when the call ended. With `begins`, the effect is the
+ * action itself, and the call is marked as begun (`actionBegan`).
+ */
+function refuseEnded(name: string, args: Record<string, unknown>, begins: boolean): string | undefined {
+  const call = startsAction(name, args) ? calls.getStore() : undefined;
+  const why = ended(call);
+  if (why) return endedRefusal(name, why);
+  if (call && begins) call.actionBegan = true;
+  return undefined;
+}
 
 /**
  * A stock call that is the tool call itself (not a step of a batch, a flow or an act run): the
@@ -1794,10 +1854,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           )
         : [];
     };
-    const state: Parameters<typeof calls.run>[0] = {
+    const state: CallState = {
       started: performance.now(),
       ...(typeof limit === "number" ? {} : { limit, dialogCutoff: dialogRecheck(dialogs) }),
     };
+    // The client's own cancel marks the call as the watchdog's answer does.
+    const cancel = () => {
+      state.cancelled = true;
+    };
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener("abort", cancel, { once: true });
     void this.currentPageOf(key)
       .then((page) => {
         callPage = page;
@@ -1821,6 +1887,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // The person has the browser: the call waits for them by design.
       () => this.watch.paused || this.steps.running !== undefined,
       async (reason) => {
+        // Marked before anything awaits: from here no stock action of the call starts, and one
+        // that had not started was not run.
+        state.answered = true;
+        const notRun = !state.actionBegan && startsAction(name, args);
         for (const call of scriptCalls) call.answered();
         // What held the call, read together as it is answered, before anything is awaited: the part,
         // the phase and a script's limit may change while the answer looks up the page.
@@ -1839,6 +1909,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               reason,
               name === "browser_tabs" ? shown(await this.currentPageOf(key).catch(() => undefined)) : shown(callPage),
               held,
+              notRun,
             ),
             json,
           ),
@@ -2190,6 +2261,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     reason: "limit" | "dialog",
     shown: Page | undefined,
     held: Held,
+    notRun: boolean,
   ): Promise<string> {
     let timer: NodeJS.Timeout | undefined;
     const page =
@@ -2219,6 +2291,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       ...(url ? { url } : {}),
       dialogs: page ? (this.openDialogs.get(page) ?? []) : [],
       reason,
+      notRun,
     });
   }
 
@@ -2709,6 +2782,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       try {
         try {
           await scope?.writes?.ready();
+          // The call's mark, checked with nothing awaited between it and upstream's call.
+          const over = stockAction.getStore() ? refuseEnded(name, callArgs, true) : undefined;
+          if (over) return errorResult(over, json);
           if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
           result = await call(name, callArgs, signal);
         } finally {
@@ -3050,6 +3126,11 @@ class SessionBackend extends EventEmitter implements ServerBackend {
     }
   }
 
+  /** Runs a stock tool's backend call under the call's mark when the call acts (`stockAction`). */
+  private marked<T>(name: string, args: Record<string, unknown>, run: () => Promise<T>): Promise<T> {
+    return startsAction(name, args) ? stockAction.run(true, run) : run();
+  }
+
   /** False for a tool that only reads or waits, or a person's step: what the page does meanwhile is not the agent's. */
   private acts(name: string): boolean {
     return !this.readsOnly(name) && this.host.stockTypes.get(name) !== "assertion" && name !== HUMAN_STEP_TOOL;
@@ -3189,7 +3270,17 @@ class SessionBackend extends EventEmitter implements ServerBackend {
         const call = running.sharing.locks.begin(key, name);
         try {
           view = await running.sharing.view(key);
-          const refused = await running.sharing.before(key, call, name, {}, view, signal, () => shotsTaken(running));
+          // Its first effect when the session has no tab yet: one opens.
+          const refused = await running.sharing.before(
+            key,
+            call,
+            name,
+            {},
+            view,
+            signal,
+            () => shotsTaken(running),
+            () => refuseEnded(name, args, false),
+          );
           if (refused) {
             running.sharing.locks.end(key, call);
             endCall?.();
@@ -3366,6 +3457,9 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       // The watcher stops on every way out, a throw before the call's promise exists included.
       try {
         await scope?.writes?.ready();
+        // The call's mark, as for a stock action (`stockAction`): nothing awaited between it and the tool.
+        const over = refuseEnded(name, args, true);
+        if (over) return errorResult(over, json);
         if (SCRIPT_TOOLS.has(name)) this.scriptStarted();
         const handled = await (pin && scriptView
           ? onPinned(pin, scriptView.backend, () => tool.handle(context, parsed.params))
@@ -3507,13 +3601,16 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       await governor.quiet();
       const front = tuning.backgroundThrottling && !launched.userBrowser && name !== "browser_tabs";
       await this.shotsBefore(running, name, args, acting(), front);
-      // A parked tab loads again first, so the field a call would type into is the one it reaches.
-      await governor.prepare(name, args);
+      // The call's first effect: a parked tab loads again, so the field a call would type into is
+      // the one it reaches.
+      const over = refuseEnded(name, args, false);
+      if (!over) await governor.prepare(name, args);
       // A dialog in a popup of the call's tab (or in its opener) is answered where it shows.
       const movedTo = name === "browser_handle_dialog" ? this.toDialogTab(backend) : undefined;
       // What the checks before the action read of its targets, read once for all of them.
       const reads = new TargetReads();
       const refusedField =
+        over ??
         refuseDuringCeremony(running, name) ??
         (await timed("guard", () =>
           this.refuseSensitive(name, args, acting(), options, session ?? DIRECT_SESSION, reads, running.lastClick),
@@ -3544,7 +3641,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                 this.backendCall(
                   options.step,
                   launched.userBrowser ? undefined : () => backendContext(backend)?.currentTab()?.page,
-                  () => backend.callTool(name, args, signal),
+                  () => this.marked(name, args, () => backend.callTool(name, args, signal)),
                 ),
               ),
             ),
@@ -3622,12 +3719,23 @@ class SessionBackend extends EventEmitter implements ServerBackend {
       const refused =
         name === "browser_close"
           ? undefined
-          : await sharing.before(key, options.outerCall ?? call, name, args, view, signal, () => shotsTaken(running));
+          : // The call's first effect when its session has no tab yet: one opens.
+            await sharing.before(
+              key,
+              options.outerCall ?? call,
+              name,
+              args,
+              view,
+              signal,
+              () => shotsTaken(running),
+              () => refuseEnded(name, args, false),
+            );
       if (refused) result = errorResult(refused, json);
       else if (name === "browser_close") {
         // The last steps' screenshots are taken before the session's tabs close.
         await this.shotsBefore(running, name, args, undefined, false);
-        result = await sharing.close(key);
+        const over = refuseEnded(name, args, true);
+        result = over ? errorResult(over, json) : await sharing.close(key);
       } else {
         // A batch step runs now: an ended session's close lets it end first (`closeEnded`).
         if (options.outerCall !== undefined) sharing.stepStarted(call);
@@ -3656,10 +3764,12 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           const acting = () => (pin ? pin.page : tabs.current());
           const front = tuning.backgroundThrottling && name !== "browser_tabs";
           await this.shotsBefore(running, name, args, acting(), front);
-          await governor.prepare(name, args, tabs);
+          const over = refuseEnded(name, args, false);
+          if (!over) await governor.prepare(name, args, tabs);
           // What the checks before the action read of its targets, read once for all of them.
           const reads = new TargetReads();
           const refusedField =
+            over ??
             refuseDuringCeremony(running, name) ??
             (await timed("guard", () =>
               this.refuseSensitive(name, args, acting(), options, key, reads, running.lastClick),
@@ -3692,7 +3802,7 @@ class SessionBackend extends EventEmitter implements ServerBackend {
                         const current = tabs.current();
                         return current && !sharing.othersPage(key, current) ? current : undefined;
                       },
-                      () => backend.callTool(name, args, signal),
+                      () => this.marked(name, args, () => backend.callTool(name, args, signal)),
                     ),
                   ),
                 ),
@@ -4342,6 +4452,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
               json,
             ),
           );
+        // A call answered or cancelled starts no further step the agent asked for, a read included;
+        // turno's own reads (a capture after a step) still run.
+        const over = options.asked ? ended(calls.getStore()) : undefined;
+        if (over) return Promise.resolve(errorResult(endedRefusal(name, over), json));
         // A step that answers a dialog with text it would drop fails as the call does.
         const why = name === "browser_handle_dialog" ? this.textRefusal(name, args, pageOrNone()) : undefined;
         if (why) return Promise.resolve(this.host.redactor.result(errorResult(why, json)));
@@ -4355,6 +4469,10 @@ class SessionBackend extends EventEmitter implements ServerBackend {
           reports?.note(result);
           return result;
         });
+      },
+      ended: (name) => {
+        const why = ended(calls.getStore());
+        return why && endedRefusal(name, why);
       },
       held: () => (this.watch.paused ? PAUSED_STEP : undefined),
       page: async () => {

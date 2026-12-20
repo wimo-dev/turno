@@ -52,13 +52,17 @@ export interface StockAccess {
    * Runs a stock tool the way a call of its own runs (tab governor, click diagnosis); with
    * `snapshot: false` the result leaves out the page snapshot an action would add.
    * `fromSecretStore` says the text typed was read from the secret store (a flow replay's
-   * `keychain:` parameter), so it may go into a password or one-time code field.
+   * `keychain:` parameter), so it may go into a password or one-time code field. `asked` says
+   * the agent asked for the step (a batch's, act's or flow's): once the call was answered or
+   * cancelled, it does not run, a read included; turno's own captures leave it out and still run.
    */
   call(
     name: string,
     args: Record<string, unknown>,
-    options: { snapshot: boolean; fromSecretStore?: boolean },
+    options: { snapshot: boolean; fromSecretStore?: boolean; asked?: boolean },
   ): Promise<ToolResult>;
+  /** Why a step `name` the agent asked for does not start, once its call was answered or cancelled. */
+  ended?(name: string): string | undefined;
   /**
    * URL and title of the current tab, when there is one. While another page of its tab family
    * (a popup it opened, or its opener) shows a dialog, the tab runs no script either, so its title

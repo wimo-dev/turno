@@ -276,7 +276,7 @@ export async function runAction(
   args: Record<string, unknown>,
 ): Promise<ToolResult | undefined> {
   const watched = !unwatched(tool, args) && stock.familyDialog && !stock.shownDialog?.();
-  const run = stock.call(tool, args, { snapshot: false });
+  const run = stock.call(tool, args, { snapshot: false, asked: true });
   if (!watched) return run;
   const others = () => {
     const shown = stock.shownDialog?.();

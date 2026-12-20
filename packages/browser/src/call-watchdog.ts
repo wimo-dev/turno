@@ -98,6 +98,11 @@ export interface Stuck {
   reason?: "limit" | "dialog";
   /** Where a `ScriptLimit` was: its limit ran from the start or the end of the call's script. */
   phase?: ScriptPhase;
+  /**
+   * The call's action had not started when it was answered, and now never starts (the host's
+   * answered mark, `host.ts`): it was not run, and the agent may call it again.
+   */
+  notRun?: boolean;
 }
 
 /** What each phase of a call is, in the watchdog's answer (`timing.ts`). */
@@ -123,7 +128,11 @@ export function stuckMessage(s: Stuck): string {
       ? `${s.tool} did not finish once the page${where} opened a dialog`
       : `${s.tool} did not finish within ${seconds(s.limitMs)}${s.phase ? PHASE_FROM[s.phase] : ""}${where}`;
   const lines = [
-    `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}${s.step ? ` (in ${STEP_WORDS[s.step]})` : ""}. What it did in the browser stays done, and its result, if it comes, is dropped.`,
+    `${why}, so this server answers it now and keeps serving: the next calls run. Still pending: ${s.pending}${s.step ? ` (in ${STEP_WORDS[s.step]})` : ""}. ${
+      s.notRun
+        ? `${s.tool} was not run: its action had not started, and it will not start now. You may call it again.`
+        : "What it did in the browser stays done, and its result, if it comes, is dropped."
+    }`,
   ];
   for (const d of s.dialogs)
     lines.push(
