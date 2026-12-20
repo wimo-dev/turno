@@ -12,23 +12,9 @@ const root = new URL("..", import.meta.url).pathname;
 const FILE = join(root, "THIRD_PARTY_NOTICES.md");
 const OWN = new Set(["turno", "turno-cli", "turno-browser", "turno-fonts"]);
 
-/** Other products' logos and marks on the website: name, file, owner. Keep in step with REUSE.toml. */
-const LOGOS = "apps/docs/public/browser/logos";
-const INLINE = "apps/docs/components/browser-landing/marks-data.ts";
+/** Other products' marks on the website: name, file, owner. Keep in step with REUSE.toml. */
 const HEADER = "apps/docs/components/site/github-mark.ts";
-const MARKS = [
-  ["Brave", `${LOGOS}/brave.png`, "Brave Software, Inc."],
-  ["Chrome", `${LOGOS}/chrome.png`, "Google LLC"],
-  ["Claude", INLINE, "Anthropic, PBC"],
-  ["Cursor", INLINE, "Anysphere, Inc."],
-  ["Edge", `${LOGOS}/edge.png`, "Microsoft Corporation"],
-  ["Gemini", INLINE, "Google LLC"],
-  ["GitHub", HEADER, "GitHub, Inc."],
-  ["GitHub Copilot", INLINE, "GitHub, Inc."],
-  ["Lightpanda", `${LOGOS}/lightpanda.png`, "Lightpanda (Selecy SAS)"],
-  ["OpenAI (for Codex)", `${LOGOS}/openai.png`, "OpenAI"],
-  ["Playwright", `${LOGOS}/playwright.png`, "Microsoft Corporation"],
-];
+const MARKS = [["GitHub", HEADER, "GitHub, Inc."]];
 
 const out = execFileSync("pnpm", ["licenses", "list", "--prod", "--json"], { cwd: root, encoding: "utf8" });
 const byLicense = JSON.parse(out.slice(out.indexOf("{")));
@@ -63,17 +49,14 @@ const lines = [
   "built. Once a release is pinned in `packages/browser/turno-input.json`, turno-browser packs that",
   "file next to the binaries, as `turno-input/THIRD_PARTY_LICENSES.txt`.",
   "",
-  "## Logos and marks of other products",
+  "## Marks of other products",
   "",
-  "The turno browser page of the website shows the logos and marks of the products it names: the",
-  "agents it works with, the browsers it drives and the projects its comparison lists. They are the",
-  "files in `apps/docs/public/browser/logos/` and the drawings in",
-  "`apps/docs/components/browser-landing/marks-data.ts` (their path data, drawn by `marks.tsx`). The",
-  "site header also draws the GitHub mark on its link to the repository, from the path data in",
-  "`apps/docs/components/site/github-mark.ts`. Each is a trademark of its owner, shown only to",
-  "identify the product the page names or the repository it links to, and is not covered by this",
-  "project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in",
-  "`LICENSES/LicenseRef-Trademarks.txt`).",
+  "The site header draws the GitHub mark on its link to the repository, from the path data in",
+  "`apps/docs/components/site/github-mark.ts` (the `mark-github-16` icon of primer/octicons,",
+  "unmodified). It is a trademark of GitHub, Inc., shown only to link to the repository, and is not",
+  "covered by this project's license (`LicenseRef-Trademarks` in `REUSE.toml`, text in",
+  "`LICENSES/LicenseRef-Trademarks.txt`). Everywhere else the website names other products in words,",
+  "beside tiles of its own with their letters, and shows none of their logos or marks.",
   "",
   "| Mark | Where | Owner |",
   "|---|---|---|",

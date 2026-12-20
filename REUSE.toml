@@ -28,51 +28,8 @@ precedence = "override"
 SPDX-FileCopyrightText = "Organization for Ethical Source"
 SPDX-License-Identifier = "CC-BY-SA-4.0"
 
-# Logos of other products that the turno browser page names. Each is a trademark of its owner,
-# shown only to identify the product, and not under this project's license (THIRD_PARTY_NOTICES.md).
-[[annotations]]
-path = "apps/docs/public/browser/logos/brave.png"
-precedence = "override"
-SPDX-FileCopyrightText = "Brave Software, Inc."
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
-[[annotations]]
-path = "apps/docs/public/browser/logos/chrome.png"
-precedence = "override"
-SPDX-FileCopyrightText = "Google LLC"
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
-[[annotations]]
-path = ["apps/docs/public/browser/logos/edge.png", "apps/docs/public/browser/logos/playwright.png"]
-precedence = "override"
-SPDX-FileCopyrightText = "Microsoft Corporation"
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
-[[annotations]]
-path = "apps/docs/public/browser/logos/lightpanda.png"
-precedence = "override"
-SPDX-FileCopyrightText = "Lightpanda (Selecy SAS)"
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
-[[annotations]]
-path = "apps/docs/public/browser/logos/openai.png"
-precedence = "override"
-SPDX-FileCopyrightText = "OpenAI"
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
-# Path data of the marks drawn in the site's components. The components' code is the project's; the
-# marks are their owners'.
-[[annotations]]
-path = "apps/docs/components/browser-landing/marks-data.ts"
-precedence = "override"
-SPDX-FileCopyrightText = [
-  "Anthropic, PBC (the Claude mark)",
-  "Anysphere, Inc. (the Cursor mark)",
-  "GitHub, Inc. (the Copilot mark)",
-  "Google LLC (the Gemini mark)",
-]
-SPDX-License-Identifier = "LicenseRef-Trademarks"
-
+# Path data of the GitHub mark drawn in the site header. The component's code is the project's;
+# the mark is GitHub's.
 [[annotations]]
 path = "apps/docs/components/site/github-mark.ts"
 precedence = "override"
