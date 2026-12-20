@@ -4,13 +4,16 @@ import { createRelativeLink } from "fumadocs-ui/mdx";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { Orb } from "@/components/brand/orb";
 import { DocsToc } from "@/components/docs/docs-toc";
+import { accentLast, step } from "@/components/docs/head-parts";
 import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
-import { ReleaseFacts } from "@/components/releases/release-facts";
+import { ContributorsBlock } from "@/components/releases/contributors";
+import { ReleaseHead } from "@/components/releases/release-head";
 import { ReleaseList } from "@/components/releases/release-list";
+import { releaseText } from "@/components/releases/text";
 import { type PageLinks, withLinks } from "@/components/routes/metadata";
 import { isDocsHome, placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
@@ -18,7 +21,8 @@ import { i18n } from "@/lib/i18n";
 import { localePath, REPO } from "@/lib/layout.shared";
 import { productOf, withoutPrefix } from "@/lib/products";
 import { PRODUCTS } from "@/lib/release-frontmatter";
-import { isReleasePage, latestReleases } from "@/lib/releases";
+import { releaseNotes } from "@/lib/release-notes";
+import { isReleasePage, latestReleases, releaseContributors, releaseNeighbors } from "@/lib/releases";
 import { type SourcePage, source } from "@/lib/source";
 
 const TEXT: Record<string, { source: string; feed: string; edit: string }> = {
@@ -65,10 +69,11 @@ function sourceFile(page: SourcePage): string {
 
 /**
  * A page of the content folder, by its full slugs: the docs route passes ["docs", ...] and the
- * releases route ["releases", ...]. A release page gets its facts (date, packages, older and
- * newer) from its frontmatter, under the title. The blog has views of its own (components/routes/blog.tsx).
+ * releases route ["releases", ...]. A version's page takes the release head (components/releases/
+ * release-head.tsx) and ends with the people who made it; the three lists of releases run across
+ * the rail's column, as the canvas Releases board. The blog has views of its own (components/routes/blog.tsx).
  */
-export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
+export async function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] }) {
   const page = source.getPage(slugs, lang);
   if (!page) notFound();
 
@@ -77,25 +82,56 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   // The English text of a fallback page says so to screen readers and translators.
   const contentLang = fallback ? i18n.defaultLanguage : undefined;
   const place = placeOf(source.getPageTree(lang), lang, page.url);
-  // The three lists of releases (the pages under /releases that are not a version) offer their
-  // feed next to the other page actions.
-  const feed = isReleasePage(page) ? undefined : feedOf(page.url, lang);
   const MDX = page.data.body;
-  const release = isReleasePage(page);
+  const release = isReleasePage(page) ? page : undefined;
+  // The three lists of releases (the pages under /releases that are not a version) offer their
+  // feed next to the other page actions, and take the whole width as the canvas list does.
+  const releaseList = !release && page.slugs[0] === "releases";
+  const feed = release ? undefined : feedOf(page.url, lang);
   const version = release ? undefined : versionChip(lang, page.url);
   // The home of a docs area takes the canvas's docs home: a bigger head with the orb, the page
   // across the rail's column, no table of contents (DocsHome hides the rail).
   const home = !release && isDocsHome(lang, page.url);
+  const wide = home || releaseList;
+  const notes = release ? await releaseNotes(release) : undefined;
+  const people = release ? releaseContributors(release) : undefined;
+  const neighbors = release ? releaseNeighbors(release, lang) : undefined;
+  const rt = releaseText(lang);
+  const toc = people ? [...page.data.toc, { title: rt.contributorsToc, url: "#contributors", depth: 2 }] : page.data.toc;
+
+  const actions = (
+    <>
+      <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="tb-ch d-action" />
+      <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="tb-ch d-action">
+        {t.source}
+      </a>
+      {feed ? (
+        <a href={feed.href} type="application/atom+xml" className="tb-ch d-action">
+          {t.feed}
+        </a>
+      ) : null}
+    </>
+  );
+
   return (
     <DocsPage
-      toc={page.data.toc}
+      toc={toc}
       full={page.data.full}
       breadcrumb={{ enabled: false }}
-      tableOfContent={{ enabled: !home && !page.data.full }}
-      tableOfContentPopover={{ enabled: home ? false : undefined }}
+      tableOfContent={{ enabled: !wide && !page.data.full }}
+      tableOfContentPopover={{ enabled: wide ? false : undefined }}
       data-home={home ? "" : undefined}
+      data-wide={wide ? "" : undefined}
+      data-release={release ? "" : undefined}
       slots={{ footer: PageFooter, toc: TOC_SLOTS }}
       footer={{
+        // A version's page steps to the versions around it by semver, not by the sidebar.
+        items: neighbors
+          ? {
+              previous: neighbors.older ? { name: neighbors.older.data.version, url: neighbors.older.url } : undefined,
+              next: neighbors.newer ? { name: neighbors.newer.data.version, url: neighbors.newer.url } : undefined,
+            }
+          : undefined,
         // A release page is a record of what shipped: it is never edited, so it offers no editor.
         children: release ? undefined : (
           <a href={editUrl(page)} rel="noreferrer noopener" target="_blank" className="d-edit">
@@ -106,61 +142,56 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
     >
       {/* The reading progress (tb-prog, app/brand.css): decoration, so assistive tech skips it. */}
       <div aria-hidden className="tb-prog" />
-      <header className={home ? "d-head d-head-home" : "d-head"}>
-        {fallback ? <p className="d-fallback">{fallback}</p> : null}
-        <div className="d-head-top">
-          <div>
-            {place ? (
-              <p className="d-crumb tb-in" style={step(0)}>
-                <Link href={place.area.href}>{place.area.name}</Link>
-                {place.groups.map((group) => (
-                  <span key={group}>
-                    <span aria-hidden className="d-crumb-sep">
-                      /
+      {release && notes ? (
+        <ReleaseHead page={release} lang={lang} notes={notes} fallback={fallback} contentLang={contentLang} actions={actions} />
+      ) : (
+        <header className={home ? "d-head d-head-home" : "d-head"}>
+          {fallback ? <p className="d-fallback">{fallback}</p> : null}
+          <div className="d-head-top">
+            <div>
+              {place ? (
+                <p className="d-crumb tb-in" style={step(0)}>
+                  <Link href={place.area.href}>{place.area.name}</Link>
+                  {place.groups.map((group) => (
+                    <span key={group}>
+                      <span aria-hidden className="d-crumb-sep">
+                        /
+                      </span>
+                      {group}
                     </span>
-                    {group}
+                  ))}
+                  {/* The page itself closes the trail on screen; its heading says it right after. */}
+                  <span aria-hidden>
+                    <span className="d-crumb-sep">/</span>
+                    <span className="d-crumb-here">{page.data.title}</span>
                   </span>
-                ))}
-                {/* The page itself closes the trail on screen; its heading says it right after. */}
-                <span aria-hidden>
-                  <span className="d-crumb-sep">/</span>
-                  <span className="d-crumb-here">{page.data.title}</span>
-                </span>
-              </p>
-            ) : null}
-            <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)} data-long={page.data.title.length > 18 ? "" : undefined}>
-              {release ? page.data.title : accentLast(page.data.title)}
-            </DocsTitle>
-            <DocsDescription lang={contentLang} className="d-lead tb-in" style={step(2)}>
-              {page.data.description}
-            </DocsDescription>
-          </div>
-          {home ? (
-            // The orb of the docs home in its halo, with the dial and the agent's cursor.
-            <div aria-hidden className="d-head-orb tb-in" style={step(2)}>
-              <Orb size="l" dial cursor />
+                </p>
+              ) : null}
+              <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)} data-long={page.data.title.length > 18 ? "" : undefined}>
+                {accentLast(page.data.title)}
+              </DocsTitle>
+              <DocsDescription lang={contentLang} className="d-lead tb-in" style={step(2)}>
+                {page.data.description}
+              </DocsDescription>
             </div>
-          ) : null}
-        </div>
-        <div className="d-chips tb-in" style={step(3)}>
-          {version ? (
-            <span className="tb-ch">
-              <b>npm</b>
-              {version}
-            </span>
-          ) : null}
-          <MarkdownCopyButton markdownUrl={`${page.url}.md`} className="tb-ch d-action" />
-          <a href={sourceUrl(page)} rel="noreferrer noopener" target="_blank" className="tb-ch d-action">
-            {t.source}
-          </a>
-          {feed ? (
-            <a href={feed.href} type="application/atom+xml" className="tb-ch d-action">
-              {t.feed}
-            </a>
-          ) : null}
-        </div>
-      </header>
-      {release ? <ReleaseFacts page={page} lang={lang} /> : null}
+            {home ? (
+              // The orb of the docs home in its halo, with the dial and the agent's cursor.
+              <div aria-hidden className="d-head-orb tb-in" style={step(2)}>
+                <Orb size="l" dial cursor />
+              </div>
+            ) : null}
+          </div>
+          <div className="d-chips tb-in" style={step(3)}>
+            {version ? (
+              <span className="tb-ch">
+                <b>npm</b>
+                {version}
+              </span>
+            ) : null}
+            {actions}
+          </div>
+        </header>
+      )}
       <DocsBody lang={contentLang}>
         <MDX
           components={getMDXComponents({
@@ -170,27 +201,10 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
           })}
         />
       </DocsBody>
+      {release && people ? (
+        <ContributorsBlock data={people} name={PRODUCTS[release.data.product].name} version={release.data.version} lang={lang} />
+      ) : null}
     </DocsPage>
-  );
-}
-
-/** The stagger of the page head as it comes in (tb-in waits var(--tb-i) steps of 70 ms). */
-function step(i: number): CSSProperties {
-  return { "--tb-i": i } as CSSProperties;
-}
-
-/**
- * A title with its last word in the accent, as the canvas sets its titles ("Get <em>started.</em>").
- * The text stays the same; a title of one word stays whole.
- */
-function accentLast(title: string): ReactNode {
-  const at = title.trimEnd().lastIndexOf(" ");
-  if (at <= 0) return title;
-  return (
-    <>
-      {title.slice(0, at + 1)}
-      <em>{title.slice(at + 1)}</em>
-    </>
   );
 }
 

@@ -1,4 +1,5 @@
-import { compareVersions, PRODUCTS, type Product, parseTag, type ReleaseFrontmatter } from "@/lib/release-frontmatter";
+import contributors from "@/lib/release-contributors.json";
+import { compareVersions, PRODUCTS, type Product, parseTag, parseVersion, type ReleaseFrontmatter } from "@/lib/release-frontmatter";
 import { type SourcePage, source } from "@/lib/source";
 
 /*
@@ -53,4 +54,34 @@ export function latestReleases(lang: string): Partial<Record<Product, { version:
     if (page) latest[product] = { version: page.data.version, url: page.url };
   }
   return latest;
+}
+
+/** A minor version (x.y.0) or a patch (x.y.z with z above 0): the dots and the filter of the lists. */
+export type ReleaseKind = "minor" | "patch";
+
+export function releaseKind(version: string): ReleaseKind {
+  return parseVersion(version)?.[2] === 0 ? "minor" : "patch";
+}
+
+export interface Contributor {
+  /** The GitHub login: the name shown and the avatar in public/contributors/<login>.png. */
+  login: string;
+  /** Commits in the range that touch the package's folder. */
+  commits: number;
+  /** No commit of theirs is in the repository before the previous release of the package. */
+  first: boolean;
+}
+
+export interface ReleaseContributors {
+  pullRequests: number;
+  people: Contributor[];
+}
+
+/**
+ * Who made a version, from lib/release-contributors.json (written by scripts/contributors.mjs
+ * from git, since the site builds without the history). A version with no entry has no block.
+ */
+export function releaseContributors(page: ReleasePage): ReleaseContributors | undefined {
+  const tag = `${PRODUCTS[page.data.product].package}@${page.data.version}`;
+  return (contributors.releases as Record<string, ReleaseContributors | undefined>)[tag];
 }

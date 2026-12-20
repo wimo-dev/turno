@@ -14,16 +14,17 @@ const TEXT: Record<string, { previous: string; next: string; label: string }> = 
 /**
  * The foot of a page: the previous and next pages inside the current area (useFooterItems reads
  * the sidebar of the area the page is in), as the canvas's two cards with a mono label and the
- * name in the serif; then what the page passes as children (the edit link of
- * components/routes/docs-page.tsx).
+ * name in the serif, or the items the page passes instead; then what the page passes as children
+ * (the edit link of components/routes/docs-page.tsx).
  */
 export function PageFooter({ items, children }: FooterProps) {
   const list = useFooterItems();
   const pathname = usePathname();
   const t = TEXT[useI18n().locale ?? "en"] ?? TEXT.en!;
   const index = list.findIndex((item) => item.url === pathname);
-  const previous = items?.previous ?? (index > 0 ? list[index - 1] : undefined);
-  const next = items?.next ?? (index !== -1 ? list[index + 1] : undefined);
+  // Items a page passes (a release page's versions around it) replace the sidebar's, gaps included.
+  const previous = items ? items.previous : index > 0 ? list[index - 1] : undefined;
+  const next = items ? items.next : index !== -1 ? list[index + 1] : undefined;
   if (!previous && !next && !children) return null;
 
   return (

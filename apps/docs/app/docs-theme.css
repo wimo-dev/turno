@@ -1380,10 +1380,10 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* Release pages (components/releases/)                                                        */
+/* Release pages (components/releases/), as the canvas Release and Releases boards            */
 /* ------------------------------------------------------------------------------------------ */
 
-/* A package and its version as one chip: the name in ink, the version after a hairline. */
+/* A package and its version as one chip: the name in ink, the version after a hairline (the blog). */
 .d-chip {
   display: inline-flex;
   align-items: stretch;
@@ -1404,225 +1404,307 @@ a.d-card:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* The facts under the title: when, which packages, where the full notes are. */
-.d-rel {
-  margin-bottom: 36px;
-  border-block: 1px solid var(--d-line);
+/* Shared bits: a flexible gap, the overlapping avatars, the lit orb and the patch dot. */
+.d-gap {
+  flex: 1;
 }
-.d-rel-facts {
+.d-avs {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+#nd-page .d-av {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  background: var(--chip);
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--win);
+}
+.d-av + .d-av {
+  margin-left: -9px;
+}
+.d-meta {
+  min-width: 0;
+  color: var(--muted);
+  font: 500 12px/1.4 var(--mono);
+}
+.d-mo {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(255, 255, 255, 0.95) 0, rgba(255, 255, 255, 0.5) 14%, transparent 46%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--a) 50%, transparent);
+}
+.d-pt {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--a) 50%, var(--muted));
+}
+/* A link stretched over the card it sits in, so the card is one target with a short name. */
+.d-stretch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+/* The head of a version ---------------------------------------------------------------------- */
+
+/* Sized to its column, so the big number fits beside the sidebar and on a phone. */
+.d-head-release {
+  container-type: inline-size;
+  padding-bottom: 20px;
+}
+.d-crumb a.d-crumb-back {
+  margin-left: auto;
+  color: var(--ink);
+}
+.d-crumb a.d-crumb-back:hover {
+  color: var(--at);
+}
+.d-rel-product {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 26px 0 0;
+  color: var(--ink);
+  font: 500 13px/1 var(--mono);
+}
+/* The version as the canvas .num: the serif at 264 px, fading out at its foot. */
+.d-title.d-num {
+  margin: 6px 0 0 -0.03em;
+  font-size: min(264px, 34cqi);
+  line-height: 0.86;
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
+}
+.d-rel-headline {
+  margin: -6px 0 0;
+  max-width: 21em;
+  color: var(--ink);
+  font: 400 clamp(26px, 6cqi, 40px) / 1.12 var(--serif);
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.d-rel-headline em {
+  color: var(--at);
+}
+.d-head-release .d-lead {
+  margin-top: 6px;
+}
+/* The facts as the canvas mono pills. */
+.d-head-release .d-chips {
+  margin-top: 26px;
+}
+.d-head-release .tb-ch {
+  font: 500 11.5px/1 var(--mono);
+}
+.d-head-release .d-chip-post {
+  max-width: min(100%, 30em);
+}
+.d-chip-post > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What the version changes, as the canvas .glance tiles: the count large, the kind under it. */
+.d-glance {
+  margin-top: 34px;
+}
+.d-glance ul {
   display: grid;
-  grid-template-columns: minmax(150px, max-content) minmax(0, 1fr);
-  margin: 0;
-}
-.d-rel-fact {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 24px 16px 0;
-}
-.d-rel-fact + .d-rel-fact {
-  padding-left: 24px;
-  padding-right: 0;
-  border-left: 1px solid var(--d-line);
-}
-/* The packages published with it: a row of its own under the other two. */
-.d-rel-fact.d-rel-fact-wide {
-  grid-column: 1 / -1;
-  padding-left: 0;
-  border-left: 0;
-  border-top: 1px solid var(--d-line);
-}
-.d-rel-fact dt,
-.d-rel-step-dir {
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
-}
-.d-rel-fact dd {
-  margin: 0;
-  font-size: 15px;
-  line-height: 1.4;
-  color: var(--d-ink);
-}
-.d-rel-pkgs {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.d-rel-pkg {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-}
-.d-rel-pkg .d-chip {
-  min-width: 15ch;
-  justify-content: space-between;
-}
-.d-rel-pkg-links {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 13px;
-}
-.d-rel-pkg-links a {
-  color: var(--d-dim);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in oklab, var(--d-keep) 70%, transparent);
-  text-underline-offset: 4px;
-}
-.d-rel-pkg-links a:hover {
-  background: var(--d-ink);
-  color: var(--d-paper);
-  text-decoration-color: transparent;
-}
-
-/* A phone stacks the facts: the date, then a row per package. */
-@media (max-width: 640px) {
-  .d-rel-facts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .d-rel-fact + .d-rel-fact {
-    padding-left: 0;
-    border-left: 0;
-    border-top: 1px solid var(--d-line);
-  }
-}
-
-/* Older and newer: two cells on the header's lower hairline. */
-.d-rel-nav {
+.d-gt {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-top: 1px solid var(--d-line);
+  gap: 6px;
+  height: 100%;
+  padding: 16px 18px;
+  border-radius: 18px;
+  background: var(--win);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+  text-decoration: none;
+  transition:
+    box-shadow 0.25s,
+    transform 0.25s;
 }
-.d-rel-step {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 10px 12px 10px 0;
-  font-family: var(--d-mono);
-  font-size: 12px;
-  color: var(--d-ink);
+.d-gt:hover {
+  color: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--at);
+  transform: translateY(-2px);
 }
-.d-rel-step + .d-rel-step {
-  justify-content: flex-end;
-  padding: 10px 0 10px 12px;
-  border-left: 1px solid var(--d-line);
+.d-gt b {
+  font: 400 44px/1 var(--serif);
 }
-.d-rel-step-name {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
+.d-gt span {
+  color: var(--muted);
+  font: 500 12px/1.2 var(--sans);
 }
-.d-rel-step-none {
-  color: var(--d-dim);
-}
-a.d-rel-step:hover,
-a.d-rel-step:focus-visible {
-  background: var(--d-ink);
-  color: var(--d-paper);
-  padding-inline: 12px;
-}
-a.d-rel-step:hover .d-rel-step-dir,
-a.d-rel-step:focus-visible .d-rel-step-dir {
-  color: inherit;
-  opacity: 0.75;
-}
-a.d-rel-step:focus-visible {
-  outline-offset: -2px;
+
+/* The notes ---------------------------------------------------------------------------------- */
+
+/* The opening paragraph reads larger, as the canvas lead of the article. */
+#nd-page[data-release] .prose > p:first-child {
+  margin-top: 26px;
+  font-size: 18.5px;
+  line-height: 1.6;
 }
 
 /*
- * The change lists. A page with release facts (ReleaseFacts) reads as release notes: each item opens with the thing that changed, in
- * ink, and the rest steps back, so a column of names can be scanned down the left edge. Items
- * sit on hairlines instead of bullets.
+ * The change lists as the canvas .li rows: each item opens with the thing that changed, in ink,
+ * and the rest steps back, so a column of names can be scanned down the left edge. Items sit on
+ * hairlines instead of bullets.
  */
-#nd-page:has(.d-rel) .prose > ul {
+#nd-page[data-release] .prose > ul {
+  margin-top: 18px;
   padding-left: 0;
   list-style: none;
-  border-top: 1px solid var(--d-line);
 }
-#nd-page:has(.d-rel) .prose > ul > li {
+#nd-page[data-release] .prose > ul > li {
   margin: 0;
-  padding: 11px 0 12px;
-  border-bottom: 1px solid var(--d-line);
-  font-size: 15px;
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14.5px;
   line-height: 1.6;
-  color: var(--d-dim);
 }
-#nd-page:has(.d-rel) .prose > ul > li::marker {
+#nd-page[data-release] .prose > ul > li:first-child {
+  border-top: 0;
+}
+#nd-page[data-release] .prose > ul > li::marker {
   content: none;
 }
-#nd-page:has(.d-rel) .prose > ul > li > :first-child {
+#nd-page[data-release] .prose > ul > li > :first-child {
   margin-top: 0;
 }
-#nd-page:has(.d-rel) .prose > ul > li > :last-child {
+#nd-page[data-release] .prose > ul > li > :last-child {
   margin-bottom: 0;
 }
-#nd-page:has(.d-rel) .prose > ul > li > p > strong:first-child,
-#nd-page:has(.d-rel) .prose > ul > li > strong:first-child {
-  color: var(--d-ink);
-  font-weight: 600;
+#nd-page[data-release] .prose > ul > li > :is(p > strong, strong):first-child {
+  color: var(--ink);
+  font: 600 14.5px/1.45 var(--sans);
 }
-#nd-page:has(.d-rel) .prose > ul > li code {
-  color: var(--d-ink);
+#nd-page[data-release] .prose > ul > li code {
+  color: var(--ink);
 }
-/* A lead-in that is a command reads as a name, not as a box among the boxes of the text. */
-#nd-page:has(.d-rel) .prose > ul > li > :is(p > strong, strong):first-child code {
-  padding: 0;
+#nd-page[data-release] .prose > ul > li ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+#nd-page[data-release] .prose > ul > li ul > li {
+  margin: 4px 0 0;
+}
+/* Changes and fixes are the canvas .fx boxes: a ring, the name over its text. */
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li,
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li {
+  margin-top: 14px;
+  padding: 20px 22px;
   border: 0;
-  background: transparent;
-  font-size: 0.9em;
-  font-weight: 600;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
-/* An h2 right above a list: the list's own top rule is enough. */
-#nd-page:has(.d-rel) .prose > h2 + ul,
-#nd-page:has(.d-rel) .prose > h2 + p + ul {
-  margin-top: 18px;
-}
-
-/* Highlights: one headline feature each, down the page like the landing's chapters. */
-.d-hl {
-  margin-block: 0;
-  padding-block: 28px 30px;
-  border-top: 1px solid var(--d-line);
-}
-.d-hl + .d-hl {
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li:first-child,
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li:first-child {
   margin-top: 0;
 }
-#nd-page .prose h2 + .d-hl {
-  margin-top: 24px;
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li > :is(p > strong, strong):first-child,
+#nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li > :is(p > strong, strong):first-child {
+  font-size: 15.5px;
+  line-height: 1.35;
+}
+@media (max-width: 767px) {
+  #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + ul > li,
+  #nd-page[data-release] .prose > h2:is(#changes, #fixes, #security) + p + ul > li {
+    padding: 16px 16px;
+  }
+}
+
+/* Highlights: each the canvas .hl card, the tag, the serif title, the body, the way to the docs. */
+#nd-page .d-hl {
+  margin: 22px 0 0;
+  padding: 24px 0 0;
+  border-radius: 24px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 34px 60px -44px color-mix(in srgb, var(--a) 80%, transparent);
+  overflow: hidden;
 }
 #nd-page .prose .d-hl-area {
-  margin: 0;
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 26px;
+  color: var(--at);
+  font: 500 11.5px/1 var(--mono);
+}
+.d-hl-area > i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
 }
 #nd-page .prose .d-hl-title {
-  margin: 10px 0 0;
-  font-size: 22px;
-  line-height: 1.25;
-  letter-spacing: -0.02em;
+  margin: 10px 26px 0;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  font: 400 34px/1.08 var(--serif);
+  letter-spacing: -0.015em;
   text-wrap: balance;
 }
 .d-hl-body {
-  font-size: 15px;
+  padding: 0 26px 22px;
+  color: var(--muted);
+  font-size: 15.5px;
   line-height: 1.6;
 }
 #nd-page .prose .d-hl-body > p {
-  max-width: var(--d-measure);
+  max-width: none;
   margin: 12px 0 0;
 }
-#nd-page .prose .d-hl-body > figure {
+#nd-page .prose .d-hl-body > :is(figure, div, ul, ol) {
   margin: 18px 0 0;
+}
+#nd-page .prose .d-hl-body > :last-child {
+  margin-bottom: 0;
+}
+#nd-page .prose .d-hl-body > ul {
+  padding: 0;
+  list-style: none;
+}
+#nd-page .prose .d-hl-body > ul > li {
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+#nd-page .prose .d-hl-body > ul > li::marker {
+  content: none;
+}
+#nd-page .prose .d-hl-body > ul > li > :is(p > strong, strong):first-child {
+  color: var(--ink);
+  font: 600 14.5px/1.45 var(--sans);
+}
+#nd-page .prose .d-hl-body > ul > li ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  list-style: disc;
 }
 /* A screenshot as the example: a tall, narrow one shows its top, where the content is. */
 #nd-page .prose .d-hl-shot img {
@@ -1633,59 +1715,43 @@ a.d-rel-step:focus-visible {
   margin: 0;
   object-fit: cover;
   object-position: top left;
-  border: 1px solid var(--d-line);
-  border-radius: 12px;
 }
-/* A wide screenshot runs across the column, between the paragraphs. */
-#nd-page .prose .d-hl-wide {
-  margin: 18px 0 0;
-}
+/* A wide screenshot runs across the card, between the paragraphs. */
 #nd-page .prose .d-hl-wide img {
   display: block;
   width: 100%;
   height: auto;
   margin: 0;
-  border: 1px solid var(--d-line);
-  border-radius: 12px;
-}
-.d-hl-more {
-  display: inline-flex;
-  gap: 6px;
-  margin-top: 14px;
-  font-family: var(--d-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 #nd-page .prose a.d-hl-more {
-  font-weight: 400;
-  color: var(--d-ink);
+  display: flex;
+  gap: 6px;
+  padding: 16px 26px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--at);
+  font: 500 14px/1.3 var(--sans);
+  text-decoration: none;
 }
-/* Wide: the text on the left, the example on the right, both under the title. */
-@media (min-width: 1100px) {
-  .d-hl:has(.d-hl-body > figure) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
-    column-gap: 32px;
-    align-items: start;
+#nd-page .prose a.d-hl-more:hover {
+  color: var(--ink);
+}
+@media (max-width: 767px) {
+  #nd-page .d-hl {
+    padding-top: 20px;
+    border-radius: 20px;
   }
-  .d-hl:has(.d-hl-body > figure) > :is(.d-hl-area, .d-hl-title) {
-    grid-column: 1 / -1;
+  #nd-page .prose .d-hl-area,
+  #nd-page .prose .d-hl-title {
+    margin-inline: 18px;
   }
-  .d-hl:has(.d-hl-body > figure) .d-hl-body {
-    display: contents;
+  #nd-page .prose .d-hl-title {
+    font-size: 27px;
   }
-  .d-hl:has(.d-hl-body > figure) .d-hl-body > :not(figure),
-  .d-hl:has(.d-hl-body > figure) .d-hl-more {
-    grid-column: 1;
+  .d-hl-body {
+    padding-inline: 18px;
   }
-  #nd-page .prose .d-hl:has(.d-hl-body > figure) .d-hl-body > figure {
-    grid-column: 2;
-    grid-row: 3 / span 12;
-    margin-top: 14px;
-  }
-  .d-hl:has(.d-hl-body > figure) .d-hl-more {
-    justify-self: start;
+  #nd-page .prose a.d-hl-more {
+    padding-inline: 18px;
   }
 }
 
@@ -1698,156 +1764,665 @@ a.d-rel-step:focus-visible {
 }
 #nd-page .prose .d-up-label {
   margin: 0 0 8px;
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
 }
 #nd-page .prose .d-up-note {
   max-width: var(--d-measure);
   margin: 10px 0 0;
-  font-size: 14px;
+  color: var(--muted);
+  font-size: 14.5px;
   line-height: 1.55;
-  color: var(--d-dim);
 }
-.d-up figure.shiki,
-.d-up div[data-orientation="horizontal"] {
-  margin-block: 0;
+.d-up-cb .tb-cbh > span:not(.tb-cbd) {
+  flex: 1;
 }
-.d-up .d-callout {
+.d-up-cb pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+#nd-page .d-up-cb pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.d-up-cb .tb-cpy:focus-visible {
+  outline-color: var(--av);
+}
+#nd-page .d-up .d-note {
   max-width: none;
   margin-top: 26px;
 }
 
-/* ------------------------------------------------------------------------------------------ */
-/* The list of releases: every version on one blue line (components/releases/release-line.tsx) */
-/* ------------------------------------------------------------------------------------------ */
+/* Who made the version: the canvas .who card ------------------------------------------------- */
 
-#nd-page .prose .d-line {
+.d-who-wrap {
+  margin-top: 84px;
+}
+.d-who-title {
+  margin: 0;
+  color: var(--ink);
+  font: 400 clamp(36px, 5vw, 54px) / 1.04 var(--serif);
+  letter-spacing: -0.02em;
+  scroll-margin-top: calc(var(--fd-docs-row-3, 64px) + 32px);
+}
+.d-who-title em {
+  color: var(--at);
+}
+.d-who {
   position: relative;
-  margin: 40px 0 0;
+  margin-top: 26px;
+  padding: 30px;
+  border-radius: 28px;
+  background:
+    radial-gradient(70% 120% at 0 0, color-mix(in srgb, var(--a) 14%, transparent), transparent 70%),
+    radial-gradient(60% 100% at 100% 100%, color-mix(in srgb, var(--a3) 20%, transparent), transparent 70%),
+    var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 40px 70px -50px color-mix(in srgb, var(--a) 80%, transparent);
+  overflow: hidden;
+}
+.d-who-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 24px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
-#nd-page .prose .d-line-item {
+.d-who-person {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+}
+/* The avatar in the identity's ring, with the dial turning around it. */
+.d-ring {
+  --tb-orb-size: 104px;
   position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  background: conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  box-shadow: 0 0 44px color-mix(in srgb, var(--a) 46%, transparent);
+}
+.d-ring img {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 4px var(--win);
+  object-fit: cover;
+}
+.d-ring .tb-dial {
+  inset: -13px;
+  opacity: 0.26;
+}
+.d-who-id {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.d-who-login {
+  color: var(--ink);
+  font: 400 28px/1 var(--serif);
+  letter-spacing: -0.015em;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.d-who-people[data-single] .d-who-login {
+  font-size: 38px;
+}
+.d-who-login:hover {
+  color: var(--at);
+}
+.d-who-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.d-who-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13.5px;
+}
+@media (max-width: 767px) {
+  .d-who-wrap {
+    margin-top: 64px;
+  }
+  .d-who {
+    padding: 22px 18px;
+    border-radius: 22px;
+  }
+  .d-who-person {
+    gap: 16px;
+  }
+  .d-ring {
+    --tb-orb-size: 76px;
+    width: 76px;
+    height: 76px;
+  }
+  .d-ring img {
+    width: 66px;
+    height: 66px;
+  }
+  .d-ring .tb-dial {
+    inset: -9px;
+  }
+  .d-who-people[data-single] .d-who-login {
+    font-size: 30px;
+  }
+}
+
+/* The lists of releases (components/releases/release-list.tsx) ------------------------------ */
+
+/* The three lists run across the rail's column, as the canvas Releases board. */
+@media (min-width: 1280px) {
+  #nd-page[data-wide]:not([data-home]) {
+    padding-right: 0;
+  }
+}
+.d-rl {
+  margin-top: 44px;
+}
+#nd-page .prose .d-rl a {
+  color: inherit;
+  text-decoration: none;
+}
+#nd-page .prose .d-rl img {
+  border-radius: 50%;
+}
+
+/* The latest version as the canvas .latest card: the day and the number left, the rest right. */
+.d-latest {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  border-radius: 28px;
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 40px 80px -50px color-mix(in srgb, var(--a) 80%, transparent),
+    0 30px 60px -40px rgba(18, 12, 40, 0.5);
+  overflow: hidden;
+  transition: transform 0.35s ease;
+}
+.d-latest + .d-latest {
+  margin-top: 22px;
+}
+.d-latest:hover {
+  transform: translateY(-3px);
+}
+.d-latest:has(.d-stretch:focus-visible) {
+  outline: 2px solid var(--at);
+  outline-offset: 3px;
+}
+.d-latest .d-stretch:focus-visible {
+  outline: none;
+}
+.d-latest-l {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 340px;
+  padding: 28px 32px 0;
+  overflow: hidden;
+  container-type: inline-size;
+  background:
+    radial-gradient(90% 90% at 12% 110%, color-mix(in srgb, var(--a) 22%, transparent), transparent 70%),
+    radial-gradient(70% 70% at 96% 0, color-mix(in srgb, var(--a3) 26%, transparent), transparent 70%);
+}
+.d-latest-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
   margin: 0;
-  padding: 0 0 44px 40px;
 }
-#nd-page .prose .d-line-item::marker {
-  content: none;
+.d-latest-num {
+  margin: 0 0 -0.11em -0.03em;
+  color: var(--ink);
+  font: 400 min(196px, 38cqi) / 0.86 var(--serif);
+  letter-spacing: -0.05em;
+  white-space: nowrap;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 96%);
 }
-/* The line: from the first knot down through the last one, where it stops: turno began there. */
-#nd-page .prose .d-line-item::before {
-  content: "";
-  position: absolute;
-  top: 6px;
-  bottom: -6px;
-  left: 6px;
-  width: 1px;
-  background: color-mix(in oklab, var(--d-keep) 70%, transparent);
+.d-latest-r {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+  padding: 32px 34px;
+  border-left: 1px solid var(--line);
 }
-#nd-page .prose .d-line-item:last-child {
-  padding-bottom: 0;
+.d-latest-link {
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
 }
-#nd-page .prose .d-line-item:last-child::before {
-  display: none;
+.d-latest-head {
+  margin: 0;
+  font: 400 31px/1.14 var(--serif);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
-/* Each version hangs on the line as an empty square; the latest is filled. */
-.d-line-knot {
-  position: absolute;
-  top: 2px;
-  left: 3px;
+.d-latest-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.d-latest-foot,
+.d-rc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+.d-latest-foot {
+  margin-top: auto;
+  padding-top: 8px;
+}
+@media (max-width: 899px) {
+  .d-latest {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .d-latest-l {
+    min-height: 0;
+    gap: 28px;
+    padding: 22px 22px 0;
+  }
+  .d-latest-r {
+    padding: 22px;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .d-latest-head {
+    font-size: 26px;
+  }
+}
+
+/* The phrases a version's notes open with, as pills. */
+.d-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.d-terms > li {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-rc .d-terms > li {
+  height: 26px;
+}
+
+/* The rhythm of releases, as the canvas .rhy strip. */
+.d-rhy {
+  position: relative;
+  margin-top: 26px;
+  padding: 22px 26px 18px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--a) 4%, var(--chip));
+}
+.d-rhy-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 0;
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
+}
+.d-rhy-head b {
+  color: var(--ink);
+  font: 600 14px/1.2 var(--sans);
+}
+.d-lg {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.d-lg .d-mo {
+  width: 12px;
+  height: 12px;
+}
+.d-lg .d-pt {
   width: 7px;
   height: 7px;
-  border: 1px solid var(--d-keep);
-  background: var(--d-paper);
 }
-.d-line-item[data-latest] .d-line-knot {
-  top: 1px;
-  left: 2px;
-  width: 9px;
-  height: 9px;
-  background: var(--d-keep);
+.d-rhy-plot {
+  margin: 6px 12px 0;
 }
-#nd-page .prose .d-line-meta {
+.d-rhy-lane {
+  display: grid;
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+.d-rhy-plot[data-lanes="2"] .d-rhy-lane {
+  grid-template-columns: 104px minmax(0, 1fr);
+}
+.d-rhy-name {
+  align-self: start;
+  padding-top: 54px;
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-rhy-ax {
+  position: relative;
+  height: 90px;
+}
+.d-rhy-ax::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 60px;
+  height: 1px;
+  background: var(--line);
+}
+.d-rhy-d {
+  position: absolute;
+  top: 60px;
+  width: 0;
+  height: 0;
+}
+.d-rhy-d i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin-top: var(--d-stack, 0);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.d-rhy-d[data-k="minor"] i {
+  width: 15px;
+  height: 15px;
+  background:
+    radial-gradient(circle at 30% 26%, rgba(255, 255, 255, 0.9), transparent 46%),
+    conic-gradient(from 205deg, var(--a2), var(--a) 36%, var(--a3) 70%, var(--a2));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--a) 50%, transparent);
+}
+.d-rhy-d[data-k="patch"] i {
+  width: 7px;
+  height: 7px;
+  background: color-mix(in srgb, var(--a) 50%, var(--muted));
+}
+.d-rhy-d b {
+  position: absolute;
+  left: 0;
+  top: 14px;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font: 500 10.5px/1 var(--mono);
+  white-space: nowrap;
+}
+.d-rhy-tk-row {
+  position: relative;
+  height: 20px;
+}
+.d-rhy-tk {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font: 500 10.5px/1 var(--mono);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .d-rhy {
+    padding: 18px 16px 14px;
+  }
+  .d-rhy-plot[data-lanes="2"] .d-rhy-lane {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .d-rhy-d:not([data-edge]) b,
+  .d-rhy-tk[data-odd] {
+    display: none;
+  }
+}
+
+/* "Every version" and the filter, as the canvas .sh heading and .fb buttons. */
+.d-rl-list {
+  margin-top: 60px;
+}
+.d-rl-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 0;
-  font-family: var(--d-mono);
-  font-size: 11px;
-  line-height: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  align-items: center;
+  gap: 8px;
 }
-.d-line-flag {
-  color: var(--d-keep);
-}
-#nd-page .prose .d-line-version {
-  margin: 10px 0 0;
+#nd-page .prose .d-rl-h {
+  margin: 0 auto 0 0;
   padding: 0;
   border: 0;
-  font-family: var(--d-mono);
-  font-size: 22px;
-  font-weight: 400;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
+  color: var(--ink);
+  font: 400 46px/1.04 var(--serif);
+  letter-spacing: -0.02em;
 }
-#nd-page .prose .d-line-item[data-latest] .d-line-version {
-  font-size: clamp(30px, 3.4vw, 40px);
-  letter-spacing: -0.03em;
+.d-rl-h em {
+  color: var(--at);
 }
-#nd-page .prose .d-line-version a {
-  color: var(--d-ink);
-  font-weight: inherit;
-  text-decoration: none;
-}
-.d-line-name {
-  color: var(--d-dim);
-}
-#nd-page .prose .d-line-version a:hover .d-line-name {
-  color: inherit;
-}
-#nd-page .prose .d-line-pkgs {
+.d-rl-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin: 14px 0 0;
+  gap: 8px;
+}
+@media (max-width: 767px) {
+  #nd-page .prose .d-rl-h {
+    font-size: 36px;
+  }
+}
+/* The rows the filter leaves out. */
+.d-rl-list[data-f="minor"] .d-row[data-k="patch"],
+.d-rl-list[data-f="patch"] .d-row[data-k="minor"] {
+  display: none;
+}
+
+/* Each version on the line, as the canvas .rel row: the day, the node on the line, the card. */
+.d-rows {
+  position: relative;
+  margin: 26px 0 0;
   padding: 0;
   list-style: none;
 }
-#nd-page .prose .d-line-pkgs > li {
+.d-rows::before {
+  content: "";
+  position: absolute;
+  left: 207px;
+  top: 8px;
+  bottom: 40px;
+  width: 1px;
+  background: linear-gradient(180deg, var(--line), var(--line) 92%, transparent);
+}
+.d-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 176px 64px minmax(0, 1fr);
+  align-items: start;
   margin: 0;
-  padding: 0;
+  padding: 30px 0;
 }
-#nd-page .prose .d-line-summary {
-  max-width: var(--d-measure);
+.d-row-when {
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  margin: 0;
+  padding-top: 14px;
+  color: var(--muted);
+  font: 500 12.5px/1 var(--mono);
+  text-align: right;
 }
-#nd-page .prose .d-line-summary > p {
-  margin: 12px 0 0;
+.d-row-when .tb-pill {
+  height: 24px;
 }
-#nd-page .prose .d-line-item:not([data-latest]) .d-line-summary {
-  font-size: 15px;
-  color: var(--d-dim);
+.d-row-node {
+  display: grid;
+  justify-self: center;
+  place-items: center;
+  margin-top: 13px;
 }
-#nd-page .prose a.d-line-go {
-  display: inline-flex;
-  gap: 6px;
-  margin-top: 14px;
-  font-family: var(--d-mono);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--d-ink);
+.d-row-node .d-mo {
+  width: 24px;
+  height: 24px;
+  box-shadow:
+    0 0 0 6px var(--page),
+    0 0 18px color-mix(in srgb, var(--a) 50%, transparent);
 }
-/* The way into the latest notes is a button: ink border, and ink and paper swap on hover. */
-#nd-page .prose a.d-line-go-strong {
-  margin-top: 20px;
-  padding: 9px 12px;
-  border: 1px solid var(--d-ink);
-  text-decoration: none;
+.d-row-node .d-pt {
+  width: 9px;
+  height: 9px;
+  margin-top: 7px;
+  background: var(--page);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--a) 50%, var(--muted));
+}
+.d-rc {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 22px 26px;
+  border-radius: 22px;
+  color: var(--ink);
+  transition:
+    background 0.3s,
+    box-shadow 0.3s,
+    transform 0.3s;
+}
+.d-rc:hover,
+.d-rc:has(.d-stretch:focus-visible) {
+  background: var(--win);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 30px 50px -36px color-mix(in srgb, var(--a) 70%, transparent);
+  transform: translateX(4px);
+}
+.d-rc:has(.d-stretch:focus-visible) {
+  outline: 2px solid var(--at);
+  outline-offset: 2px;
+}
+.d-rc .d-stretch:focus-visible {
+  outline: none;
+}
+.d-rc-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.d-rc-top .tb-pill {
+  height: 24px;
+}
+#nd-page .prose .d-rc-v {
+  margin: 0;
+  color: var(--ink);
+  font: 400 58px/0.95 var(--serif);
+  letter-spacing: -0.03em;
+}
+#nd-page .prose .d-row[data-k="patch"] .d-rc-v {
+  font-size: 40px;
+}
+.d-rc-name {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0;
+}
+.d-rc-desc {
+  margin: 0;
+  max-width: 44em;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.55;
+}
+.d-row[data-k="minor"] .d-rc-desc {
+  color: var(--ink);
+}
+.d-rc-foot .tb-go,
+.d-latest-foot .tb-go {
+  white-space: nowrap;
+}
+.d-first {
+  height: 24px;
+}
+/* A phone: the day over the card, the node on a line at the left edge. */
+@media (max-width: 767px) {
+  .d-rows::before {
+    left: 11px;
+  }
+  .d-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+    column-gap: 10px;
+    padding: 18px 0;
+  }
+  .d-row-when {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-items: start;
+    gap: 8px;
+    padding: 0 0 4px 16px;
+    text-align: left;
+  }
+  .d-row-node {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+  .d-row-node .d-mo {
+    width: 18px;
+    height: 18px;
+    box-shadow:
+      0 0 0 4px var(--page),
+      0 0 14px color-mix(in srgb, var(--a) 50%, transparent);
+  }
+  .d-row-node .d-pt {
+    margin-top: 4px;
+  }
+  .d-rc {
+    grid-column: 2;
+    padding: 14px 16px 16px;
+    border-radius: 18px;
+  }
+  #nd-page .prose .d-rc-v {
+    font-size: 44px;
+  }
+  #nd-page .prose .d-row[data-k="patch"] .d-rc-v {
+    font-size: 32px;
+  }
+  .d-rc-desc {
+    font-size: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .d-gt,
+  .d-latest,
+  .d-rc {
+    transition: none;
+  }
+  .d-gt:hover,
+  .d-latest:hover,
+  .d-rc:hover,
+  .d-rc:has(.d-stretch:focus-visible) {
+    transform: none;
+  }
 }

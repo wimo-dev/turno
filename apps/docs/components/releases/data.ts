@@ -1,5 +1,5 @@
 import { REPO } from "@/lib/layout.shared";
-import { PACKAGE_DIRS, parseTag } from "@/lib/release-frontmatter";
+import { PACKAGE_DIRS, PRODUCTS, parseTag } from "@/lib/release-frontmatter";
 
 export interface ReleasedPackage {
   name: string;
@@ -35,4 +35,18 @@ const LONG_DATE = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone
 export function releaseDate(iso: string): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) throw new Error(`release pages: date "${iso}" is not YYYY-MM-DD`);
   return LONG_DATE.format(new Date(`${iso}T00:00:00Z`));
+}
+
+const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/** "2026-11-16" to "Nov 16", for the ticks of the rhythm strip, in the same format as releaseDate. */
+export function shortDate(iso: string): string {
+  return SHORT_DATE.format(new Date(`${iso}T00:00:00Z`));
+}
+
+/** A package written as a git tag, by the name a reader knows: "turno-cli@0.13.3" to "turno 0.13.3". */
+export function packageLabel(tag: string): string {
+  const { name, version } = releasedPackage(tag);
+  const product = Object.values(PRODUCTS).find((p) => p.package === name);
+  return `${product ? product.name : name} ${version}`;
 }

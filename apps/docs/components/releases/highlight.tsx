@@ -12,8 +12,9 @@ import type { ReactNode } from "react";
  *   ```
  *   </Highlight>
  *
- * `area` is a mono label (CLI, Gateway, Browser, Accounts, Docs), never a color: color on this
- * site means an account. On wide screens the first code block moves beside the text.
+ * Drawn as the canvas highlight card: `area` is a mono tag (CLI, Gateway, Browser, Accounts, Docs)
+ * after the orb's dot, the title in the serif, the body in the card, and the way to the docs
+ * across its foot. On wide screens the first figure moves beside the text.
  */
 export function Highlight({
   area,
@@ -30,7 +31,10 @@ export function Highlight({
 }) {
   return (
     <section className="d-hl">
-      <p className="d-hl-area">{area}</p>
+      <p className="d-hl-area">
+        <i aria-hidden />
+        {area}
+      </p>
       <h3 className="d-hl-title">{title}</h3>
       <div className="d-hl-body">{children}</div>
       {href ? (
