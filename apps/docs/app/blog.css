@@ -1507,20 +1507,18 @@
     padding: 20px 22px;
   }
 
+  /* A block, not a grid: a grid item sticks only inside its own area, and the bar has to stick
+     for the length of the text. */
   .b-two {
-    grid-template-columns: minmax(0, 1fr);
+    display: block;
     margin-top: 28px;
   }
   .b-rail {
-    grid-column: 1;
-    grid-row: 1;
     z-index: 20;
     top: var(--tb-header-h);
     margin: 0 -20px;
   }
   .b-prose {
-    grid-column: 1;
-    grid-row: 2;
     margin-top: 28px;
     font-size: 16.5px;
   }
