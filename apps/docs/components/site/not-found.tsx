@@ -45,7 +45,7 @@ export function NotFoundView({ lang }: { lang: string }) {
   const t = COPY[lang] ?? COPY.en!;
   return (
     <HomeLayoutView lang={lang}>
-      <main className={s.page}>
+      <div className={s.page}>
         <div aria-hidden className={`tb-veil ${s.veil}`} />
         <div className={s.wrap}>
           <p className={s.label}>{t.label}</p>
@@ -67,7 +67,7 @@ export function NotFoundView({ lang }: { lang: string }) {
             ))}
           </nav>
         </div>
-      </main>
+      </div>
     </HomeLayoutView>
   );
 }
