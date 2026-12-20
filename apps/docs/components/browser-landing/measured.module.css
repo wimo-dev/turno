@@ -222,6 +222,24 @@
   border: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
   background: none;
 }
+.dots > .now {
+  line-height: 1.3;
+}
+/* The key sits under the second grid, in its own column, so the two grids keep their place. */
+.key {
+  grid-column: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.keyItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.keyItem > .dot {
+  flex: none;
+}
 
 @container (max-width: 760px) {
   .cell {

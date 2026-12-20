@@ -152,6 +152,16 @@ function Replays({ m }: { m: MeasuredCopy["replay"] }) {
           />
         ))}
       </div>
+      <span className={s.key}>
+        <span className={s.keyItem}>
+          <i className={s.dot} data-k="refused" />
+          {m.refused}
+        </span>
+        <span className={s.keyItem}>
+          <i className={s.dot} data-k="skip" />
+          {m.unreached}
+        </span>
+      </span>
     </div>
   );
 }
