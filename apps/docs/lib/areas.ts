@@ -131,6 +131,14 @@ export function areaLists(tree: PageTree.Root, lang: string): AreaLists {
   return { turno: list("turno", "short"), browser: list("browser", "short"), releases: list("releases", "full") };
 }
 
+/** The areas of the docs whose home takes the docs home's look; the releases have their own. */
+const DOCS_HOMES: AreaId[] = ["docs", "browser", "reference", "troubleshooting"];
+
+/** Whether a page is the home of a docs area (/docs, /docs/browser, /docs/reference, /docs/troubleshooting). */
+export function isDocsHome(lang: string, url: string): boolean {
+  return DOCS_HOMES.some((id) => localePath(lang, PATHS[id]) === url);
+}
+
 export interface PagePlace {
   /** The area the page belongs to, with a link to its home. */
   area: { name: string; href: string };

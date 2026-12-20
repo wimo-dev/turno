@@ -1138,36 +1138,123 @@ a.d-card:focus-visible {
 }
 
 /* ------------------------------------------------------------------------------------------ */
+/* The home of an area (DocsHome): /docs, /docs/browser, /docs/reference, /docs/troubleshooting */
+/* ------------------------------------------------------------------------------------------ */
+
+/* The page runs across the rail's column, as the canvas main[data-wide]. */
+@media (min-width: 1280px) {
+  #nd-page[data-home] {
+    padding-right: 0;
+  }
+}
+/* The head: the text on the left, the orb in its halo on the right (canvas .hm). */
+.d-head-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.d-head-home .d-head-top {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 30px;
+  align-items: center;
+}
+.d-head-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 320px;
+  height: 280px;
+}
+.d-head-orb::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--a) 40%, transparent),
+    color-mix(in srgb, var(--a2) 18%, transparent) 55%,
+    transparent
+  );
+  filter: blur(26px);
+}
+/* The orb needs the wide column: below 1280 px the head is the text alone. */
+@media (max-width: 1279px) {
+  .d-head-home .d-head-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .d-head-orb {
+    display: none;
+  }
+}
+.d-head-home .d-title {
+  font-size: clamp(56px, 7.4vw, 118px);
+  letter-spacing: -0.045em;
+}
+/* A title of a sentence is set smaller than the name of an area. */
+.d-head-home .d-title[data-long] {
+  font-size: clamp(44px, 6.6vw, 84px);
+  letter-spacing: -0.035em;
+}
+.d-head-home .d-lead {
+  font-size: 21px;
+}
+@media (max-width: 767px) {
+  .d-head-home .d-lead {
+    font-size: 18px;
+  }
+}
+
+/* Its sections as the canvas .hm h2: bigger, with no rule, 76 px apart. */
+#nd-page[data-home] .prose h2 {
+  margin-top: 76px;
+  padding-top: 0;
+  border-top: 0;
+  font-size: 46px;
+  line-height: 1.04;
+}
+@media (max-width: 767px) {
+  #nd-page[data-home] .prose h2 {
+    margin-top: 56px;
+    font-size: 36px;
+  }
+}
+/* Cards across the wide column: four in a row (.g4), six as two rows of three. */
+#nd-page[data-home] .d-cards:has(> :nth-child(4):last-child) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+}
+#nd-page[data-home] .d-cards:has(> :nth-child(6):last-child) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+}
+
+/* ------------------------------------------------------------------------------------------ */
 /* Troubleshooting filter (components/docs/finding-filter.tsx)                                 */
 /* ------------------------------------------------------------------------------------------ */
 
+/* A glass bar that stays under the header, the field a rounded pill like the header's search. */
 .d-filter-bar {
   position: sticky;
-  top: calc(var(--fd-docs-row-3, 0px));
+  top: var(--fd-docs-row-3, 0px);
   z-index: 5;
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px 16px;
+  gap: 10px 16px;
   margin: 36px 0 8px;
   padding: 14px 0;
-  border-bottom: 1px solid var(--d-line);
-  background: var(--d-paper);
+  border-bottom: 1px solid var(--line);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
 }
 .d-filter-label {
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--d-dim);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
 }
 .d-filter-count {
   grid-row: 1;
   grid-column: 2;
   margin: 0;
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--d-dim);
+  color: var(--muted);
+  font: 500 11.5px/1 var(--mono);
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -1175,68 +1262,75 @@ a.d-card:focus-visible {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  border: 1px solid var(--d-ink);
-  background: var(--d-paper);
+  gap: 8px;
+  height: 44px;
+  padding: 0 6px 0 16px;
+  border-radius: 999px;
+  background: var(--win);
+  box-shadow:
+    var(--d-ring),
+    0 12px 28px -20px rgba(18, 12, 40, 0.45);
 }
 .d-filter-field:focus-within {
-  outline: 2px solid var(--d-keep);
+  outline: 2px solid var(--at);
   outline-offset: 2px;
 }
 .d-filter-input {
   flex: 1;
   min-width: 0;
-  padding: 10px 12px;
+  height: 100%;
   background: transparent;
-  font-family: var(--d-mono);
-  font-size: 14px;
-  color: var(--d-ink);
+  color: var(--ink);
+  font: 400 14.5px/1 var(--sans);
   outline: none;
 }
 .d-filter-input::placeholder {
-  color: var(--d-dim);
+  color: var(--muted);
 }
 .d-filter-input::-webkit-search-cancel-button {
   display: none;
 }
 .d-filter-key {
-  margin-right: 10px;
-  padding: 1px 6px;
-  border: 1px solid var(--d-line);
-  font-family: var(--d-mono);
-  font-size: 11px;
-  color: var(--d-dim);
+  margin-right: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--chip);
+  color: var(--muted);
+  font: 500 11px/1 var(--mono);
 }
 .d-filter-clear {
-  align-self: stretch;
-  padding: 0 12px;
-  border-left: 1px solid var(--d-ink);
-  font-family: var(--d-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--d-ink);
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 500 12.5px/1 var(--sans);
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
 }
 .d-filter-clear:hover {
-  background: var(--d-ink);
-  color: var(--d-paper);
+  background: color-mix(in srgb, var(--a) 10%, transparent);
+  color: var(--at);
 }
 .d-filter-none {
   padding: 18px 0;
-  color: var(--d-dim);
+  color: var(--muted);
 }
 /* The bar's rule already separates the first group from what is above it. */
 #nd-page .d-filter > div:last-child > h2:first-child {
-  margin-top: 28px !important;
-  border-top: 0;
+  margin-top: 28px;
   padding-top: 0;
+  border-top: 0;
 }
-/* Inside the filter the groups sit closer: it reads as one list. */
-.d-filter :is(h2, h3) {
-  scroll-margin-top: 160px;
+/* Inside the filter the groups sit closer, and their anchors land under the bar. */
+#nd-page .d-filter :is(h2, h3) {
+  scroll-margin-top: calc(var(--fd-docs-row-3, 64px) + 140px);
 }
-.d-filter h2 {
-  margin-top: 40px !important;
+#nd-page .prose .d-filter h2 {
+  margin-top: 56px;
 }
+
 /* ------------------------------------------------------------------------------------------ */
 /* Release pages (components/releases/)                                                        */
 /* ------------------------------------------------------------------------------------------ */

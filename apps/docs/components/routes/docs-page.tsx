@@ -5,13 +5,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { Orb } from "@/components/brand/orb";
 import { DocsToc } from "@/components/docs/docs-toc";
 import { PageFooter } from "@/components/docs/page-footer";
 import { getMDXComponents } from "@/components/mdx";
 import { ReleaseFacts } from "@/components/releases/release-facts";
 import { ReleaseList } from "@/components/releases/release-list";
 import { type PageLinks, withLinks } from "@/components/routes/metadata";
-import { placeOf } from "@/lib/areas";
+import { isDocsHome, placeOf } from "@/lib/areas";
 import { feedOf } from "@/lib/feed";
 import { i18n } from "@/lib/i18n";
 import { localePath, REPO } from "@/lib/layout.shared";
@@ -82,11 +83,17 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
   const MDX = page.data.body;
   const release = isReleasePage(page);
   const version = release ? undefined : versionChip(lang, page.url);
+  // The home of a docs area takes the canvas's docs home: a bigger head with the orb, the page
+  // across the rail's column, no table of contents (DocsHome hides the rail).
+  const home = !release && isDocsHome(lang, page.url);
   return (
     <DocsPage
       toc={page.data.toc}
       full={page.data.full}
       breadcrumb={{ enabled: false }}
+      tableOfContent={{ enabled: !home && !page.data.full }}
+      tableOfContentPopover={{ enabled: home ? false : undefined }}
+      data-home={home ? "" : undefined}
       slots={{ footer: PageFooter, toc: TOC_SLOTS }}
       footer={{
         // A release page is a record of what shipped: it is never edited, so it offers no editor.
@@ -99,32 +106,42 @@ export function DocsPageView({ lang, slugs }: { lang: string; slugs: string[] })
     >
       {/* The reading progress (tb-prog, app/brand.css): decoration, so assistive tech skips it. */}
       <div aria-hidden className="tb-prog" />
-      <header className="d-head">
+      <header className={home ? "d-head d-head-home" : "d-head"}>
         {fallback ? <p className="d-fallback">{fallback}</p> : null}
-        {place ? (
-          <p className="d-crumb tb-in" style={step(0)}>
-            <Link href={place.area.href}>{place.area.name}</Link>
-            {place.groups.map((group) => (
-              <span key={group}>
-                <span aria-hidden className="d-crumb-sep">
-                  /
+        <div className="d-head-top">
+          <div>
+            {place ? (
+              <p className="d-crumb tb-in" style={step(0)}>
+                <Link href={place.area.href}>{place.area.name}</Link>
+                {place.groups.map((group) => (
+                  <span key={group}>
+                    <span aria-hidden className="d-crumb-sep">
+                      /
+                    </span>
+                    {group}
+                  </span>
+                ))}
+                {/* The page itself closes the trail on screen; its heading says it right after. */}
+                <span aria-hidden>
+                  <span className="d-crumb-sep">/</span>
+                  <span className="d-crumb-here">{page.data.title}</span>
                 </span>
-                {group}
-              </span>
-            ))}
-            {/* The page itself closes the trail on screen; its heading says it right after. */}
-            <span aria-hidden>
-              <span className="d-crumb-sep">/</span>
-              <span className="d-crumb-here">{page.data.title}</span>
-            </span>
-          </p>
-        ) : null}
-        <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)}>
-          {release ? page.data.title : accentLast(page.data.title)}
-        </DocsTitle>
-        <DocsDescription lang={contentLang} className="d-lead tb-in" style={step(2)}>
-          {page.data.description}
-        </DocsDescription>
+              </p>
+            ) : null}
+            <DocsTitle lang={contentLang} className="d-title tb-in" style={step(1)} data-long={page.data.title.length > 18 ? "" : undefined}>
+              {release ? page.data.title : accentLast(page.data.title)}
+            </DocsTitle>
+            <DocsDescription lang={contentLang} className="d-lead tb-in" style={step(2)}>
+              {page.data.description}
+            </DocsDescription>
+          </div>
+          {home ? (
+            // The orb of the docs home in its halo, with the dial and the agent's cursor.
+            <div aria-hidden className="d-head-orb tb-in" style={step(2)}>
+              <Orb size="l" dial cursor />
+            </div>
+          ) : null}
+        </div>
         <div className="d-chips tb-in" style={step(3)}>
           {version ? (
             <span className="tb-ch">
