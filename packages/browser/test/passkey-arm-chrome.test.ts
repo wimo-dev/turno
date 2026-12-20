@@ -98,7 +98,12 @@ const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * shows it, on a document the watch never saw. So a plain page first, until it answers.
  */
 async function openSignin(client: Client, url: string, query: string): Promise<void> {
-  await call(client, "browser_navigate", { url: `${url}/` });
+  // Answered before its navigation began, a navigate never runs: it is called again, up to 3 times.
+  let first = await call(client, "browser_navigate", { url: `${url}/` });
+  for (let i = 1; i < 3 && first.text.includes("browser_navigate was not run"); i++)
+    first = await call(client, "browser_navigate", { url: `${url}/` });
+  if (first.text.includes("browser_navigate was not run"))
+    throw new Error(`${url}/ did not open in 3 calls; the last answer: ${first.text}`);
   await expect
     .poll(
       async () => {

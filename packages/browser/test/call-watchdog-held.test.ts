@@ -111,6 +111,19 @@ function holdAnswerLookup(move: () => void, moved: Promise<unknown>, holdChecks 
   return { held, afterCall };
 }
 
+/**
+ * Opens `url`. The first call starts Chrome, and a slow start can outlast the 2 s limit: the call
+ * is then answered before its navigation begins, which then never runs, so it is called again.
+ */
+async function open(call: (name: string, args: Record<string, unknown>) => Promise<string>, url: string) {
+  let last = "";
+  for (let i = 0; i < 3; i++) {
+    last = await call("browser_navigate", { url });
+    if (!last.includes("browser_navigate was not run")) return;
+  }
+  throw new Error(`${url} did not open in 3 calls; the last answer: ${last}`);
+}
+
 /** Answers /late, which must have been asked for by now. */
 function answer(): void {
   expect(answerLate, "the page asked for /late").toBeDefined();
@@ -120,10 +133,10 @@ function answer(): void {
 describe.skipIf(reason !== undefined)(
   reason ? `what the watchdog names (skipped: ${reason})` : "what the watchdog names",
   () => {
-    it("names the step a call was held in, though the call goes on to its action while the answer is written", async () => {
+    it("names the step a call was held in, and that its action did not start, though the step ends while the answer is written", async () => {
       const call = await start();
       const url = await site();
-      await call("browser_navigate", { url });
+      await open(call, url);
       // The click is held in the screenshot before it until the answer looks up the page; the
       // screenshot then ends, and the click goes on to its action.
       let release: () => void = () => {};
@@ -142,12 +155,15 @@ describe.skipIf(reason !== undefined)(
       expect(held).toEqual({ intercepted: true, moved: true });
       expect(text).toContain("browser_click did not finish within 2 s");
       expect(text).toContain("Still pending: the screenshot of the last step.");
+      // The step was held until the answer was written, so the action had not begun: it never runs.
+      expect(text).toContain("browser_click was not run: its action had not started, and it will not start now.");
+      expect(text).not.toContain("stays done");
     }, 60_000);
 
     it("names the phase a call was in, though a step of it starts while the answer is written", async () => {
       const call = await start();
       const url = await site();
-      await call("browser_navigate", { url });
+      await open(call, url);
       // The click waits after its action for /late; once it answers, the checks after the call
       // start, and are held on their page lookup.
       let started: () => void = () => {};
@@ -160,6 +176,9 @@ describe.skipIf(reason !== undefined)(
       expect(text).toContain(
         "Still pending: browser_click itself (in the wait after the action for the page to be done with it).",
       );
+      // The click acted before the answer: what it did stays.
+      expect(text).toContain("What it did in the browser stays done");
+      expect(text).not.toContain("was not run");
     }, 60_000);
 
     it("names a script's own limit, though the script returns while the answer is written", async () => {
@@ -168,7 +187,7 @@ describe.skipIf(reason !== undefined)(
       sb.env.TURNO_BROWSER_SCRIPT_TIMEOUT = "2s";
       const call = await start();
       const url = await site();
-      await call("browser_navigate", { url });
+      await open(call, url);
       let started: () => void = () => {};
       const checks = new Promise<void>((r) => (started = r));
       const { held, afterCall } = holdAnswerLookup(() => answer(), checks, true);
