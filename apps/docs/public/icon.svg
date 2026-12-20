@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>turno</title>
+  <defs>
+    <radialGradient id="violet" cx="0.31" cy="0.91" r="0.58">
+      <stop offset="0" stop-color="#8b6cf7"/>
+      <stop offset="0.45" stop-color="#8b6cf7" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#8b6cf7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="peach" cx="0.95" cy="0.55" r="0.6">
+      <stop offset="0" stop-color="#ffbe7a"/>
+      <stop offset="0.45" stop-color="#ffbe7a" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#ffbe7a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="shade" cx="0.5" cy="0.32" r="0.74">
+      <stop offset="0.7" stop-color="#1c3fb5" stop-opacity="0"/>
+      <stop offset="1" stop-color="#1c3fb5" stop-opacity="0.8"/>
+    </radialGradient>
+    <radialGradient id="light" cx="0.3" cy="0.24" r="1.033">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.96"/>
+      <stop offset="0.13" stop-color="#fff" stop-opacity="0.5"/>
+      <stop offset="0.44" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="#2457f5"/>
+  <circle cx="32" cy="32" r="30" fill="url(#violet)"/>
+  <circle cx="32" cy="32" r="30" fill="url(#peach)"/>
+  <circle cx="32" cy="32" r="30" fill="url(#shade)"/>
+  <circle cx="32" cy="32" r="30" fill="url(#light)"/>
+  <path transform="translate(23.9 23.1) scale(0.81)" d="M2 2l5.2 16.5 3.1-6.6 6.9-2.6L2 2Z" fill="#fff" stroke="rgba(10,6,32,.35)" stroke-width=".6" stroke-linejoin="round"/>
+</svg>

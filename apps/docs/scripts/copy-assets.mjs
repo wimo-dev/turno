@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const APP = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ASSETS = join(APP, "../../docs/assets");
 mkdirSync(join(APP, "public"), { recursive: true });
-for (const name of ["icon.svg", "demo.gif", "statusline.png", "social-preview.png"]) {
+// The site's icon is its own (public/icon.svg): the identity orb of the redesign.
+for (const name of ["demo.gif", "statusline.png", "social-preview.png"]) {
   copyFileSync(join(ASSETS, name), join(APP, "public", name));
 }

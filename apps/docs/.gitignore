@@ -5,7 +5,6 @@ next-env.d.ts
 # Screenshots and scratch output of local previews
 .tmp/
 # Copied from docs/assets by scripts/copy-assets.mjs
-public/icon.svg
 public/demo.gif
 public/statusline.png
 public/social-preview.png
