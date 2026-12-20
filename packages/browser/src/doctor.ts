@@ -59,13 +59,18 @@ import {
   systemTimezone,
 } from "./settings.js";
 import { extensionReport } from "./extensions.js";
+import { mcpCommand, setupConfig } from "./cli/setup.js";
 import { type CliNames, names } from "./names.js";
 import {
   AGENTS,
   type AgentServers,
   type McpEntry,
+  compareEntry,
   entryCommandFound,
   entryIdentity,
+  entryDetail,
+  isTurnoEntry,
+  findEntry,
   readRegistrations,
   serverName,
 } from "./agent-mcp.js";
@@ -1128,7 +1133,15 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
       text: `could not read ${AGENTS[e.agent].label}'s config ${tildify(e.file, env)}: ${e.error}`,
       manual: "fix the file by hand; doctor only reads it, to see which identities the agent has",
     });
-  for (const e of agents.entries) {
+  const registrations = ids.flatMap((id) =>
+    readRegistrations(id, env)
+      .filter((r) => r.file === AGENTS[r.agent].file(env) && r.server === serverName(id))
+      .map((r) => ({ ...r, id })),
+  );
+  const other = agents.entries.filter((e) => !registrations.some((r) => r.agent === e.agent && r.server === e.server));
+  const { command, args: lead } = mcpCommand(env);
+  for (const e of other) {
+    if (e.unread || e.transport) continue;
     const id = entryIdentity(e);
     if (id === undefined || ids.includes(id)) continue;
     const remove = AGENTS[e.agent].remove?.(e.server);
@@ -1143,7 +1156,49 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
   }
   for (const id of ids) {
     const area = `identity ${id}`;
-    const mine = agents.entries.filter((e) => entryIdentity(e) === id);
+    const mine = other.filter((e) => entryIdentity(e) === id);
+    const recorded = registrations.filter((r) => r.id === id);
+    for (const r of recorded) {
+      const agent = AGENTS[r.agent];
+      if (agents.errors.some((e) => e.agent === r.agent)) continue;
+      const entry = findEntry(r.agent, id, env);
+      const state = compareEntry(entry, command, setupConfig(r.agent, id, command, lead).args);
+      const file = tildify(r.file, env);
+      if (!entry) {
+        out.push({
+          area,
+          level: "warn",
+          text: `${agent.label} no longer has ${r.server}, which init registered in ${file}`,
+          fix: `turno-browser setup ${r.agent} --identity ${id}`,
+        });
+      } else if (state === "gateway" || state === "remote" || state === "unreadable") {
+        out.push({ area, level: "info", text: `${r.server} in ${file} ${entryDetail[state]}. Leave it as it is.` });
+      } else if (
+        state === "match" ||
+        // Another installation of turno-browser, named for this identity in its arguments, still serves it.
+        ((state === "command" || state === "args") &&
+          isTurnoEntry(entry) &&
+          entryIdentity({ ...entry, server: "" }) === id)
+      ) {
+        mine.push(entry);
+      } else if (state === "command") {
+        const remove = agent.remove?.(r.server);
+        const removal = remove ? `run ${remove.join(" ")}` : `delete "${r.server}" from ${file}`;
+        out.push({
+          area,
+          level: "warn",
+          text: `${r.server} in ${file} runs another command (${entry.command})`,
+          manual: `To replace it, ${removal}, then run turno-browser setup ${r.agent} --identity ${id}. Or leave it as it is.`,
+        });
+      } else {
+        out.push({
+          area,
+          level: "warn",
+          text: `${r.server} in ${file} has different ${state === "args" ? "arguments" : "environment settings"}`,
+          manual: `Run turno-browser init --agent ${r.agent} --identity ${id} again to review the entry.`,
+        });
+      }
+    }
     for (const e of mine) {
       const label = AGENTS[e.agent].label;
       if (e.enableWith)
@@ -1163,15 +1218,7 @@ function agentRows(ids: readonly string[], env: NodeJS.ProcessEnv, agents: NonNu
           fix: `turno-browser setup ${e.agent} --identity ${id}`,
         });
     }
-    for (const r of readRegistrations(id, env))
-      if (!mine.some((e) => e.agent === r.agent && e.server === r.server) && r.file === AGENTS[r.agent].file(env))
-        out.push({
-          area,
-          level: "warn",
-          text: `${AGENTS[r.agent].label} no longer has ${r.server}, which init registered in ${tildify(r.file, env)}`,
-          fix: `turno-browser setup ${r.agent} --identity ${id}`,
-        });
-    if (!mine.length)
+    if (!mine.length && !recorded.length)
       out.push({
         area,
         level: "info",

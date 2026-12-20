@@ -60,6 +60,8 @@ With turno installed, `turno browser doctor` runs the same checks. It exits with
 | [An agent has the identity's server turned off](/docs/browser/troubleshooting/agent-server-disabled) | `<label> has <server> in <file>, but it is disabled there, so the agent does not start it` | warning |
 | [An agent still has the server of a deleted identity](/docs/browser/troubleshooting/agent-stale-server) | `<label> still has the MCP server <server> (<file>), and there is no identity "<id>"` | warning |
 | [An agent runs turno-browser-mcp from a path that is gone](/docs/browser/troubleshooting/agent-command-missing) | `<label> runs <server> with <e>, which is not there` | warning |
+| [An agent's browser entry runs another command](/docs/browser/troubleshooting/agent-command-differs) | `<server> in <file> runs another command (<command>)` | warning |
+| [An agent runs the browser with different settings](/docs/browser/troubleshooting/agent-settings-differ) | `<server> in <file> has different <arguments\|environment settings>` | warning |
 | [An agent lost the server init registered](/docs/browser/troubleshooting/agent-registration-lost) | `<label> no longer has <server>, which init registered in <file>` | warning |
 | [No Chrome to attach to](/docs/browser/troubleshooting/attach-not-listening) | `attach: no Chrome with remote debugging on< for <dir>>, so the next tool call fails` | warning |
 | [Several sessions share one tab](/docs/browser/troubleshooting/sharing-not-exclusive) | `[server.<name>] in mcp.toml lets several sessions in (exclusive = false), but this identity serves one at a time ("sharing": "session"<, the default in attach mode>), so those sessions share one current tab` | warning |

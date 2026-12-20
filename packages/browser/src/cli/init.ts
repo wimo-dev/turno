@@ -16,7 +16,16 @@ import {
   str,
 } from "turno-core/cli";
 import { findOnPath, tildify } from "turno-core/paths";
-import { AGENTS, agentReachable, execCommand, findEntry, recordRegistration, spawnPlan } from "../agent-mcp.js";
+import {
+  AGENTS,
+  agentReachable,
+  compareEntry,
+  entryDetail,
+  execCommand,
+  findEntry,
+  recordRegistration,
+  spawnPlan,
+} from "../agent-mcp.js";
 import { namesEnv } from "../names.js";
 import type { Ctx } from "./context.js";
 import { describePolicy, readPolicyFile, rehearse } from "./identity.js";
@@ -188,9 +197,6 @@ interface McpReport {
 
 /** `init --json`: what each step created, registered or skipped. */
 export const INIT_JSON = jsonOutput(["dryRun", "identity", "login", "mcp", "next"]);
-
-const sameArgs = (a: readonly string[] | undefined, b: readonly string[]) =>
-  a !== undefined && a.length === b.length && a.every((w, i) => w === b[i]);
 
 export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = runCommand): Promise<number> {
   const p = parseFlags(args, INIT_FLAGS, 0);
@@ -387,10 +393,9 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
       mcp.config = cfg.config;
       for (const l of setupLines(cfg)) say(l);
     } else if (there) {
-      const same = there.command === command && sameArgs(there.args, cfg.args);
-      // Registered without turno's names: it runs the same, but names turno-browser's commands.
-      const before = same && Object.entries(namesEnv()).some(([k, v]) => there.env?.[k] !== v);
-      const matches = same && !before;
+      const state = compareEntry(there, command, cfg.args);
+      const before = state === "env";
+      const matches = state === "match";
       // Turning it on is offered only for this very server: a server of that name with another command is not ours.
       const enable = matches ? there.enableWith : undefined;
       mcp.status = !matches ? "differs" : enable ? "disabled" : "already";
@@ -403,10 +408,12 @@ export async function init(c: Ctx, args: string[], io: Io, run: RunCommand = run
       else {
         const note = before
           ? `${label} has the browser "${id}" (${cfg.server} in ${mcp.file}) registered without turno's names, so its messages name turno-browser's commands; it was left as it is.`
-          : `${label} already has a server named ${cfg.server} in ${mcp.file}, with another command (${[there.command ?? "?", ...(there.args ?? [])].join(" ")}); it was left as it is.`;
+          : state === "gateway" || state === "remote" || state === "unreadable"
+            ? `${label} already has ${cfg.server} in ${mcp.file}. It ${entryDetail[state]} and was left as it is.`
+            : `${label} already has a server named ${cfg.server} in ${mcp.file}, with another command (${[there.command ?? "?", ...(there.args ?? [])].join(" ")}); it was left as it is.`;
         mcp.notes = [...mcp.notes, note];
         say(note);
-        if (info?.remove)
+        if (info?.remove && (state === "command" || state === "args" || state === "env"))
           say(`To replace it, run${pasteIn()}: ${shellLine(info.remove(cfg.server))}, then run this again.`);
       }
       remember();

@@ -254,6 +254,21 @@ describe("turno-browser init without a terminal", () => {
     expect(agent.calls).toEqual([]);
   });
 
+  it.each([
+    [{ url: "http://127.0.0.1:8765/mcp/browser-school" }, "uses turno's gateway"],
+    [{ url: "https://example.com/mcp" }, "uses a remote server"],
+    [{ args: [42] }, "could not be read"],
+  ] as const)("reports %s without suggesting removal", async (entry, detail) => {
+    sb.agent("claude");
+    writeFileSync(join(sb.env.HOME!, ".claude.json"), JSON.stringify({ mcpServers: { "browser-school": entry } }));
+    const agent = fakeAgentCli(sb.env);
+    const io = fakeIo(sb.env);
+    expect(await init(ctx(api, { exec: agent.exec }), flags, io)).toBe(0);
+    expect(io.lines.join("\n")).toContain(detail);
+    expect(io.lines.join("\n")).not.toMatch(/another command|To replace it/);
+    expect(agent.calls).toEqual([]);
+  });
+
   it("tells a server registered without turno's names from one with another command", async () => {
     sb.agent("claude");
     const agent = fakeAgentCli(sb.env);
