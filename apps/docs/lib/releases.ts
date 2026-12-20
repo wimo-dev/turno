@@ -44,3 +44,13 @@ export function releasePageOf(tag: string, lang: string): ReleasePage | undefine
   if (!parsed || !product) return undefined;
   return releasePages(lang, product).find((page) => page.data.version === parsed.version);
 }
+
+/** The newest release of each product in one language, for the version chip of the header. */
+export function latestReleases(lang: string): Partial<Record<Product, { version: string; url: string }>> {
+  const latest: Partial<Record<Product, { version: string; url: string }>> = {};
+  for (const product of Object.keys(PRODUCTS) as Product[]) {
+    const page = releasePages(lang, product)[0];
+    if (page) latest[product] = { version: page.data.version, url: page.url };
+  }
+  return latest;
+}

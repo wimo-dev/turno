@@ -1,7 +1,4 @@
 import { uiTranslations } from "fumadocs-ui/i18n";
-import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { NavTitle } from "@/components/nav-title";
-import { ProductSwitch } from "@/components/product-switch";
 import { i18n } from "@/lib/i18n";
 
 export const REPO = "https://github.com/wimo-dev/turno";
@@ -36,26 +33,29 @@ export function localePath(lang: string, path: string): string {
   return lang === i18n.defaultLanguage ? path : `/${lang}${path === "/" ? "" : path}`;
 }
 
-const NAV: Record<string, { docs: string; reference: string; troubleshooting: string; releases: string; blog: string }> = {
+export type SiteLinkKey = "docs" | "reference" | "troubleshooting" | "releases" | "blog";
+
+const NAV: Record<string, Record<SiteLinkKey, string>> = {
   en: { docs: "Docs", reference: "Reference", troubleshooting: "Troubleshooting", releases: "Releases", blog: "Blog" },
   es: { docs: "Documentación", reference: "Referencia", troubleshooting: "Solución de problemas", releases: "Versiones", blog: "Blog" },
 };
 
-export function baseOptions(lang: string): BaseLayoutProps {
+const PATHS: Record<SiteLinkKey, string> = {
+  docs: "/docs",
+  reference: "/docs/reference",
+  troubleshooting: "/docs/troubleshooting",
+  releases: "/releases",
+  blog: "/blog",
+};
+
+export interface SiteLink {
+  key: SiteLinkKey;
+  text: string;
+  url: string;
+}
+
+/** The sections of the site, in the order of the header and the footer. */
+export function siteLinks(lang: string): SiteLink[] {
   const t = NAV[lang] ?? NAV.en!;
-  return {
-    nav: {
-      title: NavTitle,
-      url: localePath(lang, "/"),
-      children: <ProductSwitch lang={lang} home={localePath(lang, "/")} />,
-    },
-    githubUrl: REPO,
-    links: [
-      { text: t.docs, url: localePath(lang, "/docs"), active: "nested-url" },
-      { text: t.reference, url: localePath(lang, "/docs/reference"), active: "nested-url" },
-      { text: t.troubleshooting, url: localePath(lang, "/docs/troubleshooting"), active: "nested-url" },
-      { text: t.releases, url: localePath(lang, "/releases"), active: "nested-url" },
-      { text: t.blog, url: localePath(lang, "/blog"), active: "nested-url" },
-    ],
-  };
+  return (Object.keys(PATHS) as SiteLinkKey[]).map((key) => ({ key, text: t[key], url: localePath(lang, PATHS[key]) }));
 }

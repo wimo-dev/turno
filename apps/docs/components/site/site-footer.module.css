@@ -1,0 +1,47 @@
+/* The site footer (site-footer.tsx), from the .foot of the docs, releases and blog boards. */
+
+.foot {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 22px;
+  width: 100%;
+  max-width: 1384px;
+  margin: 0 auto;
+  padding: 26px 28px 34px;
+  box-sizing: border-box;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: 400 13px/1.4 var(--sans);
+}
+.foot a {
+  color: inherit;
+  text-decoration: none;
+}
+.foot a:hover {
+  color: var(--at);
+}
+.foot a:focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: 2px;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 18px;
+}
+.space {
+  flex: 1;
+}
+@media (max-width: 899px) {
+  .foot {
+    padding: 22px 16px 30px;
+  }
+  .space {
+    flex-basis: 100%;
+    height: 0;
+  }
+}

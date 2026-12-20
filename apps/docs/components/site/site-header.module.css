@@ -1,0 +1,261 @@
+/* The site header (site-header.tsx), from the .top bar of the docs boards. */
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: var(--tb-header-h);
+  box-sizing: border-box;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-family: var(--sans);
+}
+.bar :focus-visible {
+  outline: 2px solid var(--at);
+  outline-offset: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  height: 100%;
+  padding: 0 28px;
+  box-sizing: border-box;
+}
+.start,
+.end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+}
+.end {
+  gap: 6px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 24px;
+  text-decoration: none;
+}
+.brand .wordmark {
+  letter-spacing: -0.01em;
+}
+
+/* The two tools, as a segmented pill: the current one on a raised chip. */
+.products {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--chip);
+}
+.product {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: var(--muted);
+  font: 500 12px/1 var(--mono);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.product:hover {
+  color: var(--ink);
+}
+.product[aria-current="true"] {
+  background: var(--win);
+  color: var(--ink);
+  box-shadow:
+    0 1px 3px rgba(18, 12, 40, 0.2),
+    inset 0 0 0 1px var(--line);
+}
+
+/* The search: a black notch hanging from the top edge, between the two ends of the bar. */
+.notch {
+  container-type: inline-size;
+  display: flex;
+  flex: 0 1 440px;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 10px;
+  min-width: 46px;
+  height: 46px;
+  margin-inline: auto;
+  padding: 0 10px 2px 18px;
+  box-sizing: border-box;
+  border-radius: 0 0 22px 22px;
+  background: #000;
+  color: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 16px 36px -18px rgba(0, 0, 0, 0.6);
+  font: 400 13.5px/1 var(--sans);
+  cursor: pointer;
+}
+.notch:hover {
+  color: rgba(255, 255, 255, 0.86);
+}
+.notch > svg {
+  flex: none;
+}
+.notchText {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.notchKbd {
+  flex: none;
+  margin-left: auto;
+}
+/* Too narrow for the words: the notch keeps only the glass. */
+@container (max-width: 170px) {
+  .notchText,
+  .notchKbd {
+    display: none;
+  }
+}
+.notchSpace {
+  flex: 1 1 0;
+}
+
+.nav,
+.tools {
+  display: flex;
+  align-items: center;
+}
+.nav {
+  gap: 2px;
+}
+.nav > :global(.tb-ver) {
+  margin-right: 6px;
+}
+.tools {
+  gap: 2px;
+}
+.theme {
+  flex: none;
+  margin-inline: 4px;
+}
+.icon {
+  width: 17px;
+  height: 17px;
+}
+
+/* The menu: what does not fit in the bar. Its button shows only when something is folded. */
+/* Two classes, so these win over the tb- primitives whatever order the stylesheets load in. */
+.end .menuButton {
+  display: none;
+}
+.panel {
+  position: absolute;
+  top: 100%;
+  right: 16px;
+  display: grid;
+  gap: 14px;
+  width: 340px;
+  max-height: calc(100dvh - var(--tb-header-h) - 16px);
+  padding: 14px 16px 18px;
+  box-sizing: border-box;
+  overflow: auto;
+  border-radius: 0 0 18px 18px;
+  background: var(--page);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 24px 44px -30px rgba(18, 12, 40, 0.5);
+}
+.panel[hidden] {
+  display: none;
+}
+.panelProducts {
+  justify-self: start;
+}
+.panelLinks {
+  display: grid;
+  gap: 2px;
+}
+.panelLinks .panelLink {
+  height: 40px;
+  font-size: 15px;
+}
+.panelTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.panelLanguage {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--muted);
+  font: 500 13px/1 var(--sans);
+}
+
+@media (min-width: 1280px) {
+  .panel,
+  .panel:not([hidden]) {
+    display: none;
+  }
+}
+@media (max-width: 1279px) {
+  .nav .full {
+    display: none;
+  }
+  .end .menuButton {
+    display: inline-grid;
+  }
+}
+@media (max-width: 1099px) {
+  .row {
+    gap: 12px;
+    padding: 0 16px;
+  }
+  .start {
+    gap: 10px;
+  }
+  .nav > :global(.tb-tl) {
+    padding: 0 10px;
+  }
+}
+/* Collapsed: the wordmark, the search and the menu. */
+@media (max-width: 899px) {
+  .wide {
+    display: none;
+  }
+  .brand {
+    font-size: 22px;
+  }
+  .notch {
+    flex: none;
+    width: 46px;
+    height: 40px;
+    margin: 0 0 0 auto;
+    padding: 0 0 2px;
+    border-radius: 0 0 18px 18px;
+  }
+  .panel {
+    left: 0;
+    right: 0;
+    width: auto;
+    border-radius: 0;
+  }
+}

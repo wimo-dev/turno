@@ -24,7 +24,6 @@
 /* Square corners for the chrome and the page; the landing has no rounded shapes. */
 #nd-docs-layout :where(*:not(svg, svg *)),
 #nd-sidebar-mobile :where(*:not(svg, svg *)),
-#nd-nav :where(*:not(svg, svg *)),
 [data-radix-popper-content-wrapper] :where(*),
 [role="dialog"]:has([aria-controls="fd-search-list"]),
 [role="dialog"]:has([aria-controls="fd-search-list"]) :where(*:not(svg, svg *)) {
@@ -46,7 +45,6 @@
 
 /* Keyboard focus is always visible, in turno's blue, even where hover is only a color swap. */
 #nd-docs-layout :focus-visible,
-#nd-nav :focus-visible,
 [role="dialog"] :focus-visible {
   outline: 2px solid var(--d-keep);
   outline-offset: 2px;
@@ -836,52 +834,6 @@ div[data-state]:has(+ [role="dialog"] [aria-controls="fd-search-list"]),
 .fixed.inset-0.z-50.bg-fd-overlay {
   backdrop-filter: none;
   background: color-mix(in oklab, var(--d-paper) 72%, transparent);
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* The header of the landing page (HomeLayout) shares the chrome                               */
-/* ------------------------------------------------------------------------------------------ */
-
-#nd-nav button[data-search-full] {
-  min-width: 220px;
-}
-#nd-nav [data-theme-toggle] {
-  flex: none;
-  border-color: var(--d-line);
-}
-/* Just above the width where the bar folds into a menu (1024px), its links leave less room: the
-   search gives way first, so the header never runs past the window and the toggle keeps its size.
-   It can then be narrower than its label and the keyboard hint, so the hint is hidden at every
-   width in this range. The button clips whatever is still too wide, and nothing shows past its
-   border. */
-@media (max-width: 1100px) {
-  #nd-nav button[data-search-full] {
-    min-width: 0;
-    overflow: hidden;
-  }
-  #nd-nav button[data-search-full] > :has(kbd) {
-    display: none;
-  }
-}
-/* Fumadocs folds the links into the menu below 640px, but with the tool switch beside the logo
-   they need about 770px in Spanish: up to 800px they go in the menu, laid out as on a phone.
-   The menu's panel is the one element of the header with sm:flex-row; its links are its
-   sm:hidden children and the row of icons under them is its max-sm:mt-2 child. */
-@media (min-width: 640px) and (max-width: 799px) {
-  #nd-nav nav > ul.max-sm\:hidden {
-    display: none;
-  }
-  #nd-nav .sm\:flex-row {
-    flex-direction: column;
-    align-items: normal;
-    justify-content: normal;
-  }
-  #nd-nav .sm\:flex-row > .sm\:hidden {
-    display: inline-flex;
-  }
-  #nd-nav .sm\:flex-row > .max-sm\:mt-2 {
-    margin-top: 0.5rem;
-  }
 }
 
 /* ------------------------------------------------------------------------------------------ */

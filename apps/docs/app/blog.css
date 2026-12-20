@@ -33,8 +33,8 @@
   --b-rail: 12.5rem;
   --b-gap: 3.5rem;
   --b-gutter: 32px;
-  /* The site's sticky header (Fumadocs' HomeLayout). */
-  --b-nav: 56px;
+  /* The site's sticky header (components/site/site-header.tsx). */
+  --b-nav: var(--tb-header-h);
   /* The margin as wide as it is at this window: it gives way first when the window narrows. */
   --b-margin-now: clamp(0px, 100cqw - 2 * var(--b-gutter) - var(--b-rail) - 2 * var(--b-gap) - var(--b-text), var(--b-margin));
 
@@ -127,7 +127,6 @@
 @media (max-width: 899px) {
   .b-root {
     --b-gutter: 20px;
-    --b-nav: 56px;
   }
   .b-grid {
     grid-template-columns: [rail-start rail-end text-start] minmax(0, var(--b-text)) [text-end margin-start margin-end];

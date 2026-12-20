@@ -1,0 +1,52 @@
+/*
+ * The site header (components/site/site-header.tsx) over Fumadocs' docs layout: the layout's
+ * sticky sidebar and table of contents start under the header, the way they start under a
+ * Fumadocs banner, and below 768 px the docs keep a thin bar of their own with the button that
+ * opens the page tree (components/site/docs-chrome.tsx).
+ */
+
+:root {
+  --fd-banner-height: var(--tb-header-h);
+}
+
+.tb-subnav {
+  grid-area: header;
+  position: sticky;
+  top: var(--fd-docs-row-1);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--line);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+}
+/* With the id, so it keeps its shape against the square corners of app/docs-theme.css. */
+#nd-docs-layout .tb-subnav-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: var(--chip);
+  color: var(--ink);
+  font: 500 13px/1 var(--sans);
+}
+#nd-docs-layout .tb-subnav-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+@media (min-width: 768px) {
+  .tb-subnav {
+    display: none;
+  }
+}
+@media (max-width: 767px) {
+  #nd-docs-layout:has(> .tb-subnav) {
+    --fd-header-height: 44px;
+  }
+}

@@ -75,7 +75,7 @@
 
 .t-section {
   border-top: 1px solid var(--line);
-  scroll-margin-top: 56px;
+  scroll-margin-top: var(--tb-header-h);
 }
 
 /*
@@ -290,7 +290,7 @@
 /* The hero owns its whole section: it only gets the height, one screen under the header. */
 .t-hero {
   position: relative;
-  min-height: calc(100svh - 56px);
+  min-height: calc(100svh - var(--tb-header-h));
   overflow: hidden;
 }
 

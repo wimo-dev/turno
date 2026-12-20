@@ -12,7 +12,7 @@
   --before: clamp(64px, 8vw, 112px);
   --after: clamp(56px, 6.5vw, 96px);
   border-top: 1px solid var(--line);
-  scroll-margin-top: 56px;
+  scroll-margin-top: var(--tb-header-h);
 }
 .chapter[data-quiet] {
   --before: clamp(48px, 5.5vw, 80px);
