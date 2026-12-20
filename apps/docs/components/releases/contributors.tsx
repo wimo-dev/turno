@@ -5,7 +5,7 @@ import { releaseText } from "./text";
 const GITHUB = "https://github.com";
 
 /** A person's GitHub profile. */
-export function profileUrl(login: string): string {
+function profileUrl(login: string): string {
   return `${GITHUB}/${login}`;
 }
 
@@ -88,7 +88,7 @@ export function ContributorsBlock({
         </ul>
         <div className="d-who-foot">
           {data.pullRequests > 0 ? <span className="tb-pill tb-pill-m">{t.pulls(data.pullRequests)}</span> : null}
-          <span className="d-who-gap" />
+          <span className="d-gap" />
           <a className="tb-go" href={`${REPO}/blob/main/CONTRIBUTING.md`}>
             {t.yourPull} <span aria-hidden>→</span>
           </a>

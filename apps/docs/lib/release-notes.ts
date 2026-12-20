@@ -17,7 +17,7 @@ export interface ReleaseTerm {
   highlight: boolean;
 }
 
-export interface ReleaseSection {
+interface ReleaseSection {
   id: string;
   title: string;
   count: number;

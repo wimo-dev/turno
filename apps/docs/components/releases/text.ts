@@ -45,7 +45,7 @@ const en = {
   } as Record<string, readonly [string, string]>,
 };
 
-export type ReleaseText = typeof en;
+type ReleaseText = typeof en;
 
 const es: ReleaseText = {
   releases: "Versiones",

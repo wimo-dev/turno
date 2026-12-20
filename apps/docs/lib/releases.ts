@@ -57,7 +57,7 @@ export function latestReleases(lang: string): Partial<Record<Product, { version:
 }
 
 /** A minor version (x.y.0) or a patch (x.y.z with z above 0): the dots and the filter of the lists. */
-export type ReleaseKind = "minor" | "patch";
+type ReleaseKind = "minor" | "patch";
 
 export function releaseKind(version: string): ReleaseKind {
   return parseVersion(version)?.[2] === 0 ? "minor" : "patch";

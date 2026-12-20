@@ -91,8 +91,8 @@ export function Rhythm({ pages, products, lang }: { pages: ReleasePage[]; produc
             </div>
           </div>
         ))}
-        <div className="d-rhy-lane d-rhy-ticks">
-          <span className="d-rhy-name" />
+        <div className="d-rhy-lane">
+          <span />
           <div className="d-rhy-tk-row">
             {ticks.map((tick, i) => (
               <span key={tick.iso} className="d-rhy-tk" data-odd={i % 2 ? "" : undefined} style={{ left: `${tick.x.toFixed(2)}%` }}>
