@@ -15,12 +15,12 @@ import { blogText } from "./text";
 /*
  * The parts around a post's text, all from its frontmatter, as the canvas Post board: the head
  * (trail, title, description, the line of facts), the cover with the headline number, the box of
- * the number in the rail, and the end (sources, changes, tags and actions, related posts).
+ * the number in the rail, and the end (the evidence, changes, tags and actions, related posts).
  * Styles: app/blog.css.
  */
 
-/** The id of the sources at the end of a post: the rail's last entry links it. */
-export const SOURCES_ID = "post-sources";
+/** The id of the evidence at the end of a post: the record of how it was made and where it lives. */
+const EVIDENCE_ID = "post-evidence";
 /** The id of the list of changes, linked from "updated" in the head. */
 const CHANGES_ID = "post-changes";
 
@@ -167,9 +167,9 @@ export function PostEnd({ page, lang, sourceUrl }: { page: PostPage; lang: strin
 
   return (
     <footer className="b-end">
-      <section id={SOURCES_ID} className="b-sources" aria-labelledby={`${SOURCES_ID}-h`}>
-        <h2 id={`${SOURCES_ID}-h`} className="b-end-h">
-          {t.sources}
+      <section id={EVIDENCE_ID} className="b-evidence" aria-labelledby={`${EVIDENCE_ID}-h`}>
+        <h2 id={`${EVIDENCE_ID}-h`} className="b-end-h">
+          {t.evidence}
         </h2>
         <ul className="b-src">
           {measured && method ? (

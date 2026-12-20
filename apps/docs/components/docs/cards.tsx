@@ -56,18 +56,18 @@ const WARN = (
 
 /**
  * A note beside the text: the accent's tint for information, the warning's tint for what needs
- * care (`warn`, `warning`, `error`), each with its sign in a rounded square. The d-callout
- * classes stay for the blog, which draws callouts its own way (app/blog.css).
+ * care (`warn`, `warning`, `error`), each with its sign in a rounded square. Styles:
+ * app/docs-theme.css, and app/blog.css in a post.
  */
 export function Callout({ title, type = "info", children }: { title?: ReactNode; type?: CalloutType; children?: ReactNode; icon?: ReactNode }) {
   const strong = type === "warn" || type === "warning" || type === "error";
   return (
-    <aside className={`d-note d-callout ${strong ? "d-note-warn d-callout-strong" : "d-note-info"}`}>
+    <aside className={`d-note ${strong ? "d-note-warn" : "d-note-info"}`}>
       <span aria-hidden className="d-note-sign">
         {strong ? WARN : INFO}
       </span>
-      {title ? <p className="d-note-title d-callout-title">{title}</p> : null}
-      <div className="d-note-body d-callout-body">{children}</div>
+      {title ? <p className="d-note-title">{title}</p> : null}
+      <div className="d-note-body">{children}</div>
     </aside>
   );
 }

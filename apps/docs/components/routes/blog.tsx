@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { step } from "@/components/docs/head-parts";
-import { NumberBox, PostCover, PostEnd, PostHeader, SOURCES_ID } from "@/components/blog/post-parts";
+import { NumberBox, PostCover, PostEnd, PostHeader } from "@/components/blog/post-parts";
 import { PostActions } from "@/components/blog/post-actions";
 import { blogMDXComponents } from "@/components/blog/prose";
 import { postPalette } from "@/components/blog/tags";
@@ -92,7 +92,7 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
             <MDX components={components} />
           </div>
           <aside className="b-rail">
-            <Thread items={threadItems(page.data.toc, t.sources)} heading={t.inThisPost} contents={t.contents} />
+            <Thread items={threadItems(page.data.toc)} heading={t.inThisPost} contents={t.contents} />
             <NumberBox page={page} lang={lang} />
             <PostActions url={page.url} source={githubSource} lang={lang} items={["markdown", "source"]} />
           </aside>
@@ -108,12 +108,9 @@ export function BlogPageView({ lang, slugs }: { lang: string; slugs: string[] })
   );
 }
 
-/** The sections and their parts in the rail, then the sources at the end of every post. */
-function threadItems(toc: TOCItemType[], sources: string): ThreadItem[] {
-  return [
-    ...toc.filter((item) => item.depth === 2 || item.depth === 3).map((item) => ({ id: item.url.slice(1), title: item.title, depth: item.depth })),
-    { id: SOURCES_ID, title: sources, depth: 2 },
-  ];
+/** The sections and their parts in the rail. */
+function threadItems(toc: TOCItemType[]): ThreadItem[] {
+  return toc.filter((item) => item.depth === 2 || item.depth === 3).map((item) => ({ id: item.url.slice(1), title: item.title, depth: item.depth }));
 }
 
 export function blogMetadata(lang: string, slugs: string[]): Metadata {

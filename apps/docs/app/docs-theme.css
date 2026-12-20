@@ -936,30 +936,6 @@ a.d-card:focus-visible {
   margin-block: 0;
 }
 
-/* The blog draws callouts its own way (app/blog.css); this is the base it builds on. */
-.b-prose .d-callout {
-  padding: 14px 18px 16px;
-  background: var(--d-card);
-  font-size: 15px;
-  line-height: 1.6;
-}
-.b-prose .d-callout-title {
-  margin: 0 0 6px !important;
-  color: var(--ink);
-  font: 400 12px/1.4 var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.b-prose .d-callout-body > :first-child {
-  margin-top: 0;
-}
-.b-prose .d-callout-body > :last-child {
-  margin-bottom: 0;
-}
-.b-prose .d-note-sign {
-  display: none;
-}
-
 /* ------------------------------------------------------------------------------------------ */
 /* Steps                                                                                       */
 /* ------------------------------------------------------------------------------------------ */
