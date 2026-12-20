@@ -47,8 +47,8 @@ changes:
   UTC, or the build fails) and a `note` of one sentence. The last one is the day the post
   counts as updated (in the feed, the structured data, `llms.txt` and the line under the title).
   A typo fix is not a change. There is no `updated` field.
-- `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`. The
-  list lives in `TAGS` in `apps/docs/lib/blog-frontmatter.ts`; a new tag is one line there.
+- `tags`: required, at least one of `performance`, `debugging`, `benchmarks`, `research`, `design`.
+  The list lives in `TAGS` in `apps/docs/lib/blog-frontmatter.ts`; a new tag is one line there.
 - `product`: optional, `cli` or `browser`. Leave it out when the post is about both tools or
   neither.
 - `releases`: optional, the releases the post is about, as git tags (`turno-browser@0.12.1`).

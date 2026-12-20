@@ -4,9 +4,9 @@ import { type ReleaseNotes, type ReleaseTerm, releaseNotes } from "@/lib/release
 import { PRODUCTS, type Product, parseTag } from "@/lib/release-frontmatter";
 import { type ReleaseContributors, type ReleasePage, releaseContributors, releaseKind, releasePages } from "@/lib/releases";
 import { source } from "@/lib/source";
+import { type FilterOption, Filter } from "@/components/site/filter";
 import { Avatars, logins } from "./contributors";
 import { packageLabel, releaseDate } from "./data";
-import { type FilterOption, ReleaseFilter } from "./release-filter";
 import { Rhythm } from "./rhythm";
 import { releaseText } from "./text";
 
@@ -43,7 +43,10 @@ export async function ReleaseList({ product, lang = "en" }: { product?: Product;
         <LatestRelease key={page.url} page={page} notes={notes.get(page.url)!} lang={lang} />
       ))}
       <Rhythm pages={pages} products={products} lang={lang} />
-      <ReleaseFilter
+      <Filter
+        className="d-rl-list"
+        barClassName="d-rl-bar"
+        groupClassName="d-rl-filter"
         heading={
           <h2 className="d-rl-h">
             {every}
@@ -65,7 +68,7 @@ export async function ReleaseList({ product, lang = "en" }: { product?: Product;
             />
           ))}
         </ol>
-      </ReleaseFilter>
+      </Filter>
     </div>
   );
 }

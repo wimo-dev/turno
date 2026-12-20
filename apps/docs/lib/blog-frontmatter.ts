@@ -17,6 +17,7 @@ export const TAGS = {
   debugging: "Debugging",
   benchmarks: "Benchmarks",
   research: "Research",
+  design: "Design",
 } as const;
 
 export type Tag = keyof typeof TAGS;
